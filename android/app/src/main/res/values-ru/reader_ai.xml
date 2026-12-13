@@ -5,4 +5,5 @@
     <string name="reader_ai_publisher">Есть опубликованный перевод. Его можно прочитать в разделе «Текст и переводы».</string>
     <string name="reader_ai_private_note">Перевод создан только для вас. Он не опубликован и может содержать ошибки.</string>
     <string name="reader_ai_denied">ИИ-перевод этого отрывка на выбранный язык не разрешён.</string>
+    <string name="reader_community_source">Сообщество</string>
 </resources>

@@ -107,12 +107,35 @@ class LayeredAiReaderTest {
     }
 
     @Test
+    fun readingOnlyLanguagesReuseSharedTextWithoutRequestingGeneration() = runTest {
+        val reader = LayeredAiReader(backgroundScope, transport) { testScheduler.currentTime }
+        val tamil = target.copy(locale = "ta")
+        val reading =
+            LayeredAiSelection(tamil, "account-A", original, "22", null, { false }, { true })
+        val shared =
+            CuratedTranslationState.Shared("rev", original, "ta", "community", "Text", 99.0)
+        transport.eligibility = LayeredGenerationEligibility("shared", translation = shared)
+        reader.resolveOpened(reading, allowGeneration = true)
+        runCurrent()
+        assertEquals(LayeredAiStage.Complete("Text", shared), reader.state.value?.stage)
+        reader.clear()
+        transport.eligibility = LayeredGenerationEligibility("eligible")
+        reader.resolveOpened(reading, allowGeneration = true)
+        runCurrent()
+        assertEquals(listOf("opened:ta:account-A", "opened:ta:account-A"), transport.calls)
+    }
+
+    @Test
     fun guestReadsOnlyExactSharedResultWithoutGeneration() = runTest {
         val reader = LayeredAiReader(backgroundScope, transport) { testScheduler.currentTime }
         val guest = LayeredAiSelection(target, null, original, "22", null, { false }, { true })
         val shared =
             CuratedTranslationState.Shared("rev", original, "ru", "community", "Text", 99.0)
         transport.eligibility = LayeredGenerationEligibility("shared", translation = shared)
+        reader.open(guest)
+        runCurrent()
+        assertEquals(LayeredAiStage.Complete("Text", shared), reader.state.value?.stage)
+        reader.clear()
         reader.resolveOpened(guest, allowGeneration = true)
         runCurrent()
         assertEquals(LayeredAiStage.Complete("Text", shared), reader.state.value?.stage)
@@ -123,7 +146,7 @@ class LayeredAiReaderTest {
         reader.resolveOpened(guest, allowGeneration = true)
         runCurrent()
         assertEquals(LayeredAiStage.Blocked("sign_in_required"), reader.state.value?.stage)
-        assertEquals(listOf("opened:ru:null", "opened:ru:null"), transport.calls)
+        assertEquals(List(3) { "opened:ru:null" }, transport.calls)
     }
 
     @Test

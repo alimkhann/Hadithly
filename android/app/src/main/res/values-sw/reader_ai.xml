@@ -5,4 +5,5 @@
     <string name="reader_ai_publisher">Tafsiri iliyochapishwa inapatikana. Isome katika sehemu ya Maandishi na tafsiri.</string>
     <string name="reader_ai_private_note">Imetengenezwa kwa ajili yako tu. Si tafsiri iliyochapishwa na inaweza kuwa na makosa.</string>
     <string name="reader_ai_denied">Tafsiri ya AI hairuhusiwi kwa kifungu hiki katika lugha hii.</string>
+    <string name="reader_community_source">Jamii</string>
 </resources>

@@ -577,6 +577,12 @@ test("an opened passage never silently switches to an alternative when the defau
   expect(await resolve()).toEqual({ state: "publisher", manifestSHA256: primary.sha256 });
   await f.db.mutation(internal.layeredContentAdmin.revokeLayerGrant, { grantId: primary.grantId });
   expect(await resolve()).toEqual({ state: "source_missing" });
+  expect(await f.owner.action(api.layeredTranslation.inspectPublisher, { target: f.target, expectedSubject: subject }))
+    .toBe("source_missing");
+  expect(await f.info()).toEqual({ state: "source_missing" });
+  expect(await f.owner.action(api.layeredTranslation.inspectPublisher, {
+    target, expectedSubject: subject, expectedTranslationManifestSHA256: second.sha256,
+  })).toBe("publisher");
   expect(await f.db.query(api.layeredContent.getLayeredReadingTranslation, {
     schemaVersion: 3, arabicManifestSHA256: f.release.sha256, locale: "ru",
     expectedTranslationManifestSHA256: second.sha256,

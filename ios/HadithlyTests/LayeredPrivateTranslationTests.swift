@@ -108,6 +108,49 @@ final class LayeredPrivateTranslationTests: XCTestCase {
         XCTAssertEqual(fixture.calls, [.inspect(target)])
     }
 
+    func testOptionsReuseOnlyCurrentSharedTextAfterAnExactPublisherGap() async {
+        let fixture = Fixture()
+        let model = LayeredPrivateTranslation(transport: fixture.transport(), now: { 1 })
+        defer { model.close() }
+        let shared = CuratedTranslationState.Shared(
+            revisionId: "rev", originalRevision: digest, locale: "ru", kind: "community",
+            content: "Text", validUntil: 90_000)
+        fixture.inspection = .init(state: .shared, jobId: nil, retryAt: nil, translation: shared)
+        model.open()
+        model.inspect(isCurrent: { true }, resolve: { self.selection() })
+        await waitFor(model, .result(.init(content: "Text", expiresAt: 90_000, shared: shared)))
+        model.generate()
+        XCTAssertEqual(fixture.calls, [.publisher(target, "account-A", publisherDigest), .inspect(target)])
+        fixture.inspection.translation = .init(
+            revisionId: "rev", originalRevision: publisherDigest, locale: "ru", kind: "community",
+            content: "Other passage", validUntil: 90_000)
+        model.inspect(isCurrent: { true }, resolve: { self.selection() })
+        await waitFor(model, .unavailable)
+    }
+
+    func testReadOnlyLanguageCanUseSharedTextWithoutStartingGeneration() async {
+        let fixture = Fixture()
+        let model = LayeredPrivateTranslation(transport: fixture.transport(), now: { 1 })
+        defer { model.close() }
+        let tamil = LayeredGenerationTarget(
+            collectionId: target.collectionId, editionId: target.editionId,
+            arabicManifestSHA256: target.arabicManifestSHA256, canonicalId: target.canonicalId, locale: "ta")
+        let reading = LayeredPrivateTranslation.Selection(
+            source: .init(target: tamil, originalRevision: digest, accessExpiresAt: 100_000),
+            subject: "account-A", publisherIsRendered: false, selectedPublisherDigest: nil)
+        let shared = CuratedTranslationState.Shared(
+            revisionId: "rev", originalRevision: digest, locale: "ta", kind: "community",
+            content: "Text", validUntil: 90_000)
+        fixture.inspection = .init(state: .shared, jobId: nil, retryAt: nil, translation: shared)
+        model.open()
+        model.inspect(isCurrent: { true }, resolve: { reading })
+        await waitFor(model, .result(.init(content: "Text", expiresAt: 90_000, shared: shared)))
+        fixture.inspection = .init(state: .eligible, jobId: nil, retryAt: nil)
+        model.inspect(automatic: true, isCurrent: { true }, resolve: { reading })
+        await waitFor(model, .unavailable)
+        XCTAssertEqual(fixture.calls, [.inspect(tamil), .inspect(tamil)])
+    }
+
     func testOpenedGuestReceivesOnlyVerifiedSharedContent() async {
         let fixture = Fixture()
         let model = LayeredPrivateTranslation(transport: fixture.transport(), now: { 1 })

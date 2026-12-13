@@ -56,7 +56,8 @@ async function sourceBinding(ctx: QueryCtx, target: LayeredGenerationTarget, acc
   const locale = await findLayeredLocale(ctx, target.collectionId, release.arabicContentSHA256, target.locale);
   const explicit = expectedTranslationManifestSHA256 && SHA256.test(expectedTranslationManifestSHA256)
     ? await findLayer(ctx, expectedTranslationManifestSHA256) : null;
-  const ids = [locale?.translatedOutlineReleaseId, locale?.releaseId, ...(locale?.readingAlternativeIds ?? []).slice(0, 2), explicit?._id];
+  const ids = [locale?.releaseId, locale?.translatedOutlineReleaseId, ...(locale?.readingAlternativeIds ?? []).slice(0, 2), explicit?._id];
+  let primaryDigest: string | null = null;
   const publishers = [];
   for (const id of new Set(ids)) {
     if (!id) continue;
@@ -65,10 +66,14 @@ async function sourceBinding(ctx: QueryCtx, target: LayeredGenerationTarget, acc
     const grant = await deliveryGrant(pack);
     if (!grant || pack.manifest.translatedOutline &&
       (delivery.audience.kind !== "account" || grant.audience.kind !== "account")) continue;
+    if (id === locale?.releaseId && !pack.manifest.translatedOutline) primaryDigest = pack.manifestSHA256;
     const shards = pack.manifest.shards.filter(item => item.arabicIndexSHA256 === shard.index.sha256);
     if (shards.length) publishers.push({ digest: pack.manifestSHA256, shards });
   }
-  return { state: "bound", release, delivery, location, shard, publishers } as const;
+  return {
+    state: "bound", release, delivery, location, shard, publishers, primaryDigest,
+    primaryUnavailable: !!locale?.releaseId && !primaryDigest,
+  } as const;
 }
 
 async function registeredArtifact(ctx: QueryCtx, receipt: ArtifactReceipt): Promise<Artifact> {
@@ -255,10 +260,11 @@ function latestLayeredGrant(ctx: QueryCtx, sourceId: Id<"v2TranslationSources">,
 export async function layeredProcessingContext(ctx: QueryCtx, target: LayeredGenerationTarget, accountDigest: string) {
   const binding = await sourceBinding(ctx, target, accountDigest);
   if (binding.state !== "bound") return binding;
+  if (binding.primaryUnavailable) return { state: "source_missing" } as const;
   const source = await sourceFor(ctx, binding.release._id, target.canonicalId);
   if (source) {
     const outcome = await outcomeFor(ctx, { offlineAccessUntil: binding.delivery.expiresAt }, source, target.locale, Date.now());
-    if (outcome.state === "shared") return { state: "cached" } as const;
+    if (outcome.state === "shared") return outcome;
     if (outcome.state !== "missing") return { state: "processing_denied" } as const;
   }
   const grant = source && await latestLayeredGrant(ctx, source._id, accountDigest, target.locale);
@@ -297,6 +303,9 @@ export const openedSource = internalQuery({
     const binding = await sourceBinding(ctx, target, accountDigest, undefined, localQaKey);
     if (binding.state !== "bound" || !sameDigests(publisherDigests, binding.publishers.map(row => row.digest))) {
       return { state: "source_changed" } as const;
+    }
+    if (binding.primaryUnavailable || publisher && publisher !== binding.primaryDigest) {
+      return { state: "source_missing" } as const;
     }
     if (publisher && publisherDigests.includes(publisher)) return { state: "publisher", manifestSHA256: publisher } as const;
     const source = await sourceFor(ctx, binding.release._id, target.canonicalId);
@@ -344,7 +353,9 @@ export const inspectPublisher = action({
     if (!identity || identity.clerkId !== expectedSubject) return "sign_in_required";
     const accountDigest = await translationTextDigest(identity.tokenIdentifier);
     const before = await ctx.runQuery(internal.layeredTranslation.processingContext, { target, accountDigest });
-    if (before.state === "source_missing" || before.state === "source_changed") return before.state;
+    if (before.state === "source_changed" || before.state === "source_missing" && !expectedTranslationManifestSHA256) {
+      return before.state;
+    }
     try {
       const source = await verifiedSource(ctx, target, accountDigest, expectedTranslationManifestSHA256);
       const after = await ctx.runQuery(internal.layeredTranslation.sourceArtifacts, {

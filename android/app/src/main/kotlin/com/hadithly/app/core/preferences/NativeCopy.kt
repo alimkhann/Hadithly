@@ -29,6 +29,7 @@ internal fun android.content.res.Resources.nativeText(source: String, vararg arg
 }
 
 private fun nativeCopyResource(source: String): Int? = when (source) {
+    "Community" -> R.string.reader_community_source
     "Text and translations" -> R.string.unified_text_and_translations
     "Reading language" -> R.string.unified_reading_language
     "Main translation" -> R.string.unified_main_translation

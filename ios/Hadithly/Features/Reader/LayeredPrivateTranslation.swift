@@ -244,7 +244,7 @@ final class LayeredPrivateTranslation {
                     state = .publisher
                     return
                 }
-                if let automatic {
+                if automatic != nil || found.subject == nil || !Self.locales.contains(target.locale) {
                     let reply = try await transport.resolveOpened(target, found.subject)
                     guard accepts(ticket) else { return }
                     if reply.state == .publisher {
@@ -258,8 +258,12 @@ final class LayeredPrivateTranslation {
                         state = .signInRequired
                         return
                     }
+                    if reply.state == .eligible && !Self.locales.contains(target.locale) {
+                        state = .unavailable
+                        return
+                    }
                     await apply(reply, ticket: ticket)
-                    if automatic && accepts(ticket) && state == .eligible { generate() }
+                    if automatic == true && accepts(ticket) && state == .eligible { generate() }
                     return
                 }
                 guard let subject = found.subject else {

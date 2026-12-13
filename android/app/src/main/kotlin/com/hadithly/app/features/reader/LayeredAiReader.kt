@@ -117,7 +117,7 @@ internal class LayeredAiReader(
                 reading.subject == null -> block(reading, "sign_in_required")
                 reply?.state == "job" || reply?.state == "private_cached" ->
                     observe(reading, reply.jobId)
-                reply?.state == "eligible" -> {
+                reply?.state == "eligible" && reading.target.locale in layeredAiLocales -> {
                     set(reading, LayeredAiStage.Eligible)
                     if (allowGeneration) generate(verifiedPublisherGap = true)
                 }
@@ -146,7 +146,10 @@ internal class LayeredAiReader(
     }
 
     fun open(reading: LayeredAiSelection) {
-        requireNotNull(reading.subject)
+        if (reading.subject == null || reading.target.locale !in layeredAiLocales) {
+            resolveOpened(reading, allowGeneration = false)
+            return
+        }
         clear()
         selection = reading
         panel.value =
@@ -157,6 +160,7 @@ internal class LayeredAiReader(
                 withTimeoutOrNull(15_000) { transport.inspect(reading.target, reading.subject) }
             requireCurrent(reading)
             when (eligibility?.state) {
+                "shared" -> displayShared(reading, eligibility.translation)
                 "eligible" -> set(reading, LayeredAiStage.Eligible)
                 "job", "private_cached" -> observe(reading, eligibility.jobId)
                 else -> block(reading, eligibility?.state, eligibility?.retryAt)
