@@ -25,9 +25,16 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
 
     override fun close() = db.close()
 
-    val supportsPrintedReferences: Boolean get() = db.version == 2
+    fun matches(manifestDigest: String): Boolean = db.version == 3 &&
+        db.rawQuery("SELECT digest FROM indexed_layer", null).use {
+            it.moveToFirst() && it.getString(0) == manifestDigest && !it.moveToNext()
+        }
 
-    suspend fun build(manifest: LayeredManifest, read: (LayeredArtifact) -> ByteArray) {
+    suspend fun build(
+        manifest: LayeredManifest,
+        manifestDigest: String,
+        read: (LayeredArtifact) -> ByteArray
+    ) {
         db.pageSize = 4096
         db.maximumSize = 32L * 1024 * 1024
         db.execSQL(
@@ -108,7 +115,9 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
                     }
                 }
             }
-            db.version = 2
+            db.execSQL("CREATE TABLE indexed_layer (digest TEXT NOT NULL)")
+            db.execSQL("INSERT INTO indexed_layer VALUES (?)", arrayOf(manifestDigest))
+            db.version = 3
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()

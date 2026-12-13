@@ -57,6 +57,7 @@ final class OfflineStore {
     private var layeredClient: LayeredContentClient?
     private var layeredInstallation: LayeredInstallation?
     private var layeredCatalogURL: URL?
+    private let layeredLocalAPI: URL?
     private let layeredHostedAPI: URL?
     private let layeredHostedAccount: @MainActor () -> LayeredContentClient.Account?
     private var layeredSession: LibrarySyncSession?
@@ -120,6 +121,7 @@ final class OfflineStore {
         self.registry = OfflineRegistry.empty()
         let layeredClient = LayeredContentClient(localAPI: layeredLocalAPI)
         self.layeredClient = layeredClient
+        self.layeredLocalAPI = layeredLocalAPI
         self.layeredHostedAPI = layeredHostedAPI
         self.layeredHostedAccount = layeredHostedAccount
         if layeredClient != nil, let layeredLocalAPI {
@@ -182,8 +184,18 @@ final class OfflineStore {
         layeredInstallation = nil
         layeredCatalogURL = nil
         layeredClient = nil
-        guard let account, let client = LayeredContentClient(accountAPI: api, account: account) else { return true }
-        let namespace = LayeredContent.digest(Data((api.absoluteString + "|" + account.subject).utf8))
+        let client: LayeredContentClient
+        let scope: String
+        if let account {
+            guard let signedIn = LayeredContentClient(accountAPI: api, account: account) else { return true }
+            client = signedIn
+            scope = api.absoluteString + "|" + account.subject
+        } else {
+            guard let layeredLocalAPI, let guest = LayeredContentClient(localAPI: layeredLocalAPI) else { return true }
+            client = guest
+            scope = layeredLocalAPI.absoluteString
+        }
+        let namespace = LayeredContent.digest(Data(scope.utf8))
         let directory = rootURL.appendingPathComponent("layered", isDirectory: true)
             .appendingPathComponent(namespace, isDirectory: true)
         layeredClient = client

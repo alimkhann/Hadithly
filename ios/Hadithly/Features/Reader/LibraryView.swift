@@ -388,7 +388,7 @@ struct LibraryView: View {
         }
         let preferences = environment.preferences.preferences
         let showsTranslation = profile?.translationVisible ?? preferences.translationVisible
-        let language = showsTranslation ? (profile?.language ?? preferences.translationLocale) : "ar"
+        let language = showsTranslation ? preferences.translationLocale : "ar"
         let preferred = UserDefaults.standard.string(
             forKey: LibraryEditionGroup.referencePreference(group.id, subject: owner))
         let routes = group.routeSlugs
@@ -405,9 +405,11 @@ struct LibraryView: View {
             language: language, preferred: preferred, recent: recent?.collectionSlug,
             supportsStandard: standardMatches, offlineBase: offlineBase
         ) { slug in
-            environment.offline.hasLayeredTranslation(slug, locale: language, preferred: profile?.preferred[language])
+            let scoped = PublishedReadingProfile.restored(key: key, referenceEdition: slug)
+            return store.hasLayeredTranslation(slug, locale: language, preferred: scoped.preferred[language])
         }
-        return (edition, language, profile?.preferred[language])
+        let scoped = PublishedReadingProfile.restored(key: key, referenceEdition: edition.slug)
+        return (edition, language, scoped.preferred[language])
     }
 
     private func openGroup(_ group: LibraryEditionGroup) {

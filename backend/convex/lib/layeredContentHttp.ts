@@ -4,7 +4,7 @@ import { LAYERED_ARTIFACT_PATH } from "./layeredRelease";
 import { layeredR2Available, readLayeredR2 } from "./layeredR2";
 
 export const deliverLayeredArtifact = httpAction(async (ctx, request) => {
-  const privateHeaders = { "Cache-Control": "private, no-store", "Vary": "Authorization" };
+  const privateHeaders = { "Cache-Control": "private, no-store", "Vary": "Authorization, X-Hadithly-Local-QA" };
   const denied = () => new Response(null, { status: 404, headers: privateHeaders });
   const path = new URL(request.url).pathname.slice(LAYERED_ARTIFACT_PATH.length);
   const match = /^([0-9a-f]{64})\/([0-9a-f]{64})\/([0-9a-f]{64})$/.exec(path);
@@ -12,6 +12,7 @@ export const deliverLayeredArtifact = httpAction(async (ctx, request) => {
   const [, arabicManifestSHA256, layerManifestSHA256, sha256] = match;
   const artifact = await ctx.runQuery(internal.layeredContent.authorizeLayeredArtifact, {
     arabicManifestSHA256, layerManifestSHA256, sha256,
+    localQaKey: request.headers.get("X-Hadithly-Local-QA") ?? undefined,
   });
   if (!artifact || artifact.authorizedUntil <= Date.now()) return denied();
   const headers = new Headers(privateHeaders);

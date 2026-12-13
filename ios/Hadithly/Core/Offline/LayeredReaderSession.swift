@@ -68,8 +68,7 @@ actor LayeredReaderSession {
     var referenceName: String { selection.arabic.manifest.edition.publisher }
     var basePassageCount: Int { selection.arabic.manifest.passageCount }
 
-    func privateTranslationSource(for hadith: ReaderHadith, locale: String) async throws -> LayeredTranslationSource {
-        try await requireArabicAccess()
+    private func verifiedVolume(for hadith: ReaderHadith) throws -> String {
         let arabic = selection.arabic.manifest
         guard hadith.provider == "layered", hadith.collectionSlug == arabic.collectionId,
             hadith.layeredArabicEdition == arabic.edition, let volume = hadith.volumeId,
@@ -77,6 +76,13 @@ actor LayeredReaderSession {
             indexesByVolume[volume]?.contains(where: { arabic.shards[$0].index.sha256 == indexDigest }) == true,
             !hadith.canonicalId.isEmpty, !hadith.arabicText.isEmpty
         else { throw PublishedReadingFailure.unverifiedMapping }
+        return volume
+    }
+
+    func privateTranslationSource(for hadith: ReaderHadith, locale: String) async throws -> LayeredTranslationSource {
+        try await requireArabicAccess()
+        _ = try verifiedVolume(for: hadith)
+        let arabic = selection.arabic.manifest
         return .init(
             target: .init(
                 collectionId: arabic.collectionId, editionId: arabic.edition.editionId,
@@ -193,6 +199,7 @@ actor LayeredReaderSession {
         _ hadith: ReaderHadith, locale: String, choice: PublishedLayerChoice?, expectedDigest: String? = nil,
         role: PublishedReadingRole
     ) async throws -> PublishedReadingBlock {
+        let volume = try verifiedVolume(for: hadith)
         let layer = try await readingLayer(locale: locale, choice: choice, expectedDigest: expectedDigest, role: role)
         try Task.checkCancellation()
         if role == .main {
@@ -204,9 +211,6 @@ actor LayeredReaderSession {
         } else if role == .comparison {
             comparisonReadingLayer = layer
         }
-        guard let volume = hadith.volumeId, hadith.collectionSlug == selection.arabic.manifest.collectionId,
-            hadith.layeredArabicEdition == selection.arabic.manifest.edition, hadith.layeredArabicIndexSHA256 != nil
-        else { throw PublishedReadingFailure.unverifiedMapping }
         guard let text = try await renderedTranslation(hadith: hadith, volume: volume, layer: layer)
         else {
             try await requireArabicAccess()

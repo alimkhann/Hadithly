@@ -791,7 +791,13 @@ internal class LayeredReaderSession(
                 val volume = hadith.volumeId
                 val arabicIndex = hadith.layeredArabicIndexSHA256
                 if (volume == null || arabicIndex == null ||
-                    hadith.collectionSlug != selection.arabic.manifest.collectionId
+                    hadith.provider != "layered" || hadith.canonicalId.isEmpty() ||
+                    hadith.arabicText.isEmpty() ||
+                    hadith.collectionSlug != selection.arabic.manifest.collectionId ||
+                    hadith.layeredArabicEdition != selection.arabic.manifest.edition ||
+                    indexesByVolume[volume].orEmpty().none {
+                        shards[it].index.sha256 == arabicIndex
+                    }
                 ) {
                     return@withLock LayeredReadingTranslation.UnverifiedMapping
                 }

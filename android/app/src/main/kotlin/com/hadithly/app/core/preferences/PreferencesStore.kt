@@ -51,6 +51,7 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
             }
             return "en"
         }
+        private const val AUTOMATIC_KEY = "reader.automaticTranslation.v1"
         const val STORE_KEY = "reader.preferences.v1"
         const val TYPOGRAPHY_KEY = "reader.typography.v1"
         const val TRANSLATION_WORD_SPACING_KEY = "reader.translationWordSpacing.v1"
@@ -125,6 +126,11 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
     fun setUILocale(code: String) {
         val canonical = LocaleFallback.canonicalizeLocaleTag(code) ?: return
         update { it.copy(uiLocale = canonical) }
+    }
+
+    fun setAutomaticTranslation(enabled: Boolean) {
+        prefs.edit().putBoolean(AUTOMATIC_KEY, enabled).apply()
+        _preferences.value = _preferences.value.copy(automaticTranslationChoice = enabled)
     }
 
     fun setTranslationLocale(code: String) {
@@ -263,6 +269,7 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
      */
     fun adoptServer(incoming: ReaderPreferences, preserveTranslationFont: Boolean = false) {
         val merged = incoming.copy(
+            automaticTranslationChoice = _preferences.value.automaticTranslationChoice,
             translationFont = if (preserveTranslationFont || _preferences.value.translationFont.isDeviceOnly) _preferences.value.translationFont else incoming.translationFont,
             typography = _preferences.value.typography,
             readerStyle = _preferences.value.readerStyle?.takeIf {
@@ -311,7 +318,15 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
             )
         } else result.preferences).let { loaded ->
             val effectiveTheme = if (loaded.usesSeparateReaderTheme) loaded.readerTheme else loaded.appTheme
-            loaded.copy(typography = localTypography, readerStyle = localStyle?.takeIf { it.projectedTheme == effectiveTheme })
+            loaded.copy(
+                automaticTranslationChoice = if (target.contains(AUTOMATIC_KEY)) {
+                    target.getBoolean(AUTOMATIC_KEY, false)
+                } else {
+                    null
+                },
+                typography = localTypography,
+                readerStyle = localStyle?.takeIf { it.projectedTheme == effectiveTheme }
+            )
         }
         target.edit().putString(STORE_KEY, storeJson.encodeToString(initial)).apply()
         return initial

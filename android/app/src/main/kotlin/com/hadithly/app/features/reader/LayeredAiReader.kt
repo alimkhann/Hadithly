@@ -1,5 +1,6 @@
 package com.hadithly.app.features.reader
 
+import com.hadithly.app.core.data.CuratedTranslationState
 import com.hadithly.app.core.data.LayeredGenerationRejected
 import com.hadithly.app.core.data.LayeredGenerationTarget
 import com.hadithly.app.core.data.LayeredGenerationTransport
@@ -22,12 +23,13 @@ internal val layeredAiLocales = listOf(
 
 internal class LayeredAiSelection(
     val target: LayeredGenerationTarget,
-    val subject: String,
+    val subject: String?,
     val originalDigest: String,
     val reference: String,
     val translationDigest: String?,
     val hasRenderedPublisher: () -> Boolean,
-    val isCurrent: () -> Boolean
+    val isCurrent: () -> Boolean,
+    val passageId: String? = null
 )
 
 internal sealed interface LayeredAiStage {
@@ -38,13 +40,15 @@ internal sealed interface LayeredAiStage {
     data class Pending(val cancelRequested: Boolean = false, val cancelFailed: Boolean = false) :
         LayeredAiStage
     data class Blocked(val reason: String, val retryAt: Double? = null) : LayeredAiStage
-    data class Complete(val text: String) : LayeredAiStage
+    data class Complete(val text: String, val shared: CuratedTranslationState.Shared? = null) :
+        LayeredAiStage
 }
 
 internal data class LayeredAiPanel(
     val reference: String,
     val locale: String,
-    val stage: LayeredAiStage
+    val stage: LayeredAiStage,
+    val passageId: String? = null
 )
 
 internal class LayeredAiReader(
@@ -78,7 +82,71 @@ internal class LayeredAiReader(
         panel.value = LayeredAiPanel(reference, locale, LayeredAiStage.Blocked(reason))
     }
 
+    fun resolveOpened(
+        reading: LayeredAiSelection,
+        allowGeneration: Boolean,
+        readPublisher: suspend (String) -> Unit = {}
+    ) {
+        if (selection?.target == reading.target && selection?.subject == reading.subject &&
+            selection?.isCurrent?.invoke() == true
+        ) {
+            return
+        }
+        clear()
+        selection = reading
+        if (reading.hasRenderedPublisher()) {
+            set(reading, LayeredAiStage.Publisher)
+            return
+        }
+        set(reading, LayeredAiStage.Checking)
+        run(reading) {
+            val reply = withTimeoutOrNull(15_000) {
+                transport.resolveOpened(reading.target, reading.subject)
+            }
+            requireCurrent(reading)
+            when {
+                reading.hasRenderedPublisher() -> set(reading, LayeredAiStage.Publisher)
+                reply?.state == "publisher" -> {
+                    val digest = requireNotNull(reply.manifestSHA256)
+                    require(digest.matches(Regex("[a-f0-9]{64}")))
+                    readPublisher(digest)
+                    requireCurrent(reading)
+                    set(reading, LayeredAiStage.Publisher)
+                }
+                reply?.state == "shared" -> displayShared(reading, reply.translation)
+                reading.subject == null -> block(reading, "sign_in_required")
+                reply?.state == "job" || reply?.state == "private_cached" ->
+                    observe(reading, reply.jobId)
+                reply?.state == "eligible" -> {
+                    set(reading, LayeredAiStage.Eligible)
+                    if (allowGeneration) generate(verifiedPublisherGap = true)
+                }
+                else -> block(reading, reply?.state, reply?.retryAt)
+            }
+        }
+    }
+
+    private fun displayShared(
+        reading: LayeredAiSelection,
+        shared: CuratedTranslationState.Shared?
+    ) {
+        if (shared == null || shared.locale != reading.target.locale ||
+            shared.originalRevision != reading.originalDigest || shared.content.isBlank() ||
+            shared.kind !in setOf("community", "gemini_ai") || shared.revisionId.isBlank() ||
+            !shared.validUntil.isFinite() || shared.validUntil <= clock()
+        ) {
+            block(reading, "source_changed")
+            return
+        }
+        set(reading, LayeredAiStage.Complete(shared.content, shared))
+        resultDeadline = scope.launch {
+            delay((shared.validUntil - clock()).toLong().coerceAtLeast(0))
+            block(reading, "superseded")
+        }
+    }
+
     fun open(reading: LayeredAiSelection) {
+        requireNotNull(reading.subject)
         clear()
         selection = reading
         panel.value =
@@ -96,12 +164,22 @@ internal class LayeredAiReader(
         }
     }
 
-    fun generate() {
+    fun generate() = generate(verifiedPublisherGap = false)
+
+    private fun generate(verifiedPublisherGap: Boolean) {
         val reading = selection ?: return
-        if (!isCurrent(reading) || panel.value?.stage != LayeredAiStage.Eligible) return
+        if (reading.subject == null || !isCurrent(reading) ||
+            panel.value?.stage != LayeredAiStage.Eligible
+        ) {
+            return
+        }
         set(reading, LayeredAiStage.Starting)
         run(reading) {
-            if (!publisherAllowsAi(reading)) return@run
+            if (!verifiedPublisherGap && !publisherAllowsAi(reading)) return@run
+            if (reading.hasRenderedPublisher()) {
+                set(reading, LayeredAiStage.Publisher)
+                return@run
+            }
             val ticket =
                 withTimeoutOrNull(15_000) { transport.begin(reading.target, reading.subject) }
             requireCurrent(reading)
@@ -137,6 +215,7 @@ internal class LayeredAiReader(
 
     fun cancel() {
         val reading = selection ?: return
+        val subject = reading.subject ?: return
         val jobId = pendingJobId ?: return
         val pending = panel.value?.stage as? LayeredAiStage.Pending ?: return
         if (!isCurrent(reading) || pending.cancelRequested || cancellation?.isActive == true) return
@@ -144,7 +223,7 @@ internal class LayeredAiReader(
         cancellation = scope.launch {
             val cancelled = try {
                 requireCurrent(reading)
-                withTimeoutOrNull(15_000) { transport.cancel(jobId, reading.subject) } == true
+                withTimeoutOrNull(15_000) { transport.cancel(jobId, subject) } == true
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -180,7 +259,11 @@ internal class LayeredAiReader(
             return false
         }
         val publisher = withTimeoutOrNull(15_000) {
-            transport.inspectPublisher(reading.target, reading.subject, reading.translationDigest)
+            transport.inspectPublisher(
+                reading.target,
+                requireNotNull(reading.subject),
+                reading.translationDigest
+            )
         }
         requireCurrent(reading)
         if (publisher == "publisher" || reading.hasRenderedPublisher()) {
@@ -200,7 +283,7 @@ internal class LayeredAiReader(
             return
         }
         try {
-            transport.status(jobId, reading.subject).firstOrNull { event ->
+            transport.status(jobId, requireNotNull(reading.subject)).firstOrNull { event ->
                 requireCurrent(reading)
                 resultDeadline?.cancel()
                 pendingJobId = null
@@ -262,7 +345,8 @@ internal class LayeredAiReader(
             clear()
             return
         }
-        panel.value = LayeredAiPanel(reading.reference, reading.target.locale, stage)
+        panel.value =
+            LayeredAiPanel(reading.reference, reading.target.locale, stage, reading.passageId)
     }
 
     private fun isCurrent(reading: LayeredAiSelection) =

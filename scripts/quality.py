@@ -393,9 +393,12 @@ def android_checks(files: list[str], changes: dict[str, list[tuple[int, int]]]) 
     return checks(
         [
             (ROOT, [sys.executable, "-B", "scripts/test_android_ui_target.py"]),
+            (ROOT, [sys.executable, "-B", "scripts/test_local_convex.py"]),
             (
                 ROOT / "android",
                 [
+                    "env",
+                    "CONVEX_URL=http://127.0.0.1:3210",
                     "./gradlew",
                     ":app:assembleDebug",
                     ":app:assembleRelease",

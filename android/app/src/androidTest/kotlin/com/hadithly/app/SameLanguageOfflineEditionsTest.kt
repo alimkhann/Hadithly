@@ -89,6 +89,28 @@ class SameLanguageOfflineEditionsTest {
             assertEquals(fixture.b2.manifest.edition.publisher, exactHit.searchSource)
             val bIndex = File(directory, "search-v1/${Fixture.SLUG}/$b2.sqlite")
             assertTrue(bIndex.exists())
+            File(bIndex.parentFile, "$a2.sqlite").copyTo(bIndex, overwrite = true)
+            assertTrue(
+                reader.search("amberquasar", "en", networkAvailable = false, preferredDigest = b2)
+                    .isEmpty()
+            )
+            assertEquals(
+                b2,
+                reader.search("bluequasar", "en", networkAvailable = false, preferredDigest = b2)
+                    .single().searchDigest
+            )
+
+            val stale = checkNotNull(place.layeredArabicEdition).copy(revision = "stale")
+            for (other in listOf(
+                place.copy(layeredArabicEdition = stale),
+                place.copy(layeredArabicIndexSHA256 = "0".repeat(64)),
+                place.copy(volumeId = "other-volume")
+            )) {
+                assertEquals(
+                    LayeredReadingTranslation.UnverifiedMapping,
+                    reader.readingTranslation(other, "en", b2, networkAvailable = false)
+                )
+            }
 
             suspend fun rendered(digest: String) =
                 reader.readingTranslation(place, "en", digest, networkAvailable = false)

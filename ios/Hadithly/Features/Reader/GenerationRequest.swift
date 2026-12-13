@@ -28,7 +28,6 @@ private struct CuratedGenerationChallenge: Decodable {
     let challenge: GenerationChallenge?
 }
 
-/// Device proof is created only for an explicit translation request.
 @MainActor
 enum GenerationRequest {
     static func arguments(hadithId: String, language: String, convex: ConvexClientWithAuth<String>) async throws
@@ -61,12 +60,13 @@ enum GenerationRequest {
 
     static func startLayered(
         target: LayeredGenerationTarget, expectedSubject: String, isCurrent: @MainActor () -> Bool,
-        convex: ConvexClientWithAuth<String>
+        convex: ConvexClientWithAuth<String>, automatic: Bool = false
     ) async throws -> String {
         guard isCurrent(), Clerk.shared.user?.id == expectedSubject else { throw CancellationError() }
-        let base: [String: ConvexEncodable?] = ["target": target.arguments, "expectedSubject": expectedSubject]
+        var base: [String: ConvexEncodable?] = ["target": target.arguments, "expectedSubject": expectedSubject]
+        if automatic { base["automatic"] = true }
         var existing: String?
-        let credentials = try await proof { keyId in
+        let credentials = try await proof(automatic: automatic) { keyId in
             guard isCurrent() else { throw CancellationError() }
             var request = base
             if let keyId { request["keyId"] = keyId }
@@ -93,8 +93,15 @@ enum GenerationRequest {
     }
 
     private static func proof(
+        automatic: Bool = false,
         begin: (String?) async throws -> GenerationChallenge?
     ) async throws -> [String: ConvexEncodable?]? {
+        if automatic {
+            guard let challenge = try await begin(nil) else { return nil }
+            guard challenge.allowUnavailable else { throw GenerationRequestError.integrity }
+            let unavailable: [String: ConvexEncodable?] = ["kind": "unavailable"]
+            return ["challengeId": challenge.challengeId, "proof": unavailable]
+        }
         let service = DCAppAttestService.shared
         guard let accountId = Clerk.shared.user?.id else { throw GenerationRequestError.signIn }
         let storageKey = "q1.appAttest.\(accountId)"

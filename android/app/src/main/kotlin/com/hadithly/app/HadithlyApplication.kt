@@ -274,7 +274,7 @@ class HadithlyApplication : Application() {
                     it,
                     BuildConfig.DEBUG,
                     BuildConfig.AUTOMATION,
-                    BuildConfig.PROTECTED_CORPUS_ENABLED,
+                    BuildConfig.PROTECTED_CORPUS_ENABLED || BuildConfig.LOCAL_QA_KEY.isNotEmpty(),
                     BuildConfig.CLERK_PUBLISHABLE_KEY
                 )
             },

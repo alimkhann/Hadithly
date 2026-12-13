@@ -412,7 +412,7 @@ internal class LayeredInstallation(
         val digest = layer.access.manifestSHA256
         try {
             LayeredSearchIndex(temporary, create = true).use { database ->
-                database.build(layer.manifest) { receipt ->
+                database.build(layer.manifest, digest) { receipt ->
                     if (isDenied(arabicDigest) || isDenied(digest)) {
                         throw SearchLayerWithdrawn()
                     }
@@ -447,7 +447,7 @@ internal class LayeredInstallation(
         file.setLastModified(now())
         val index = LayeredSearchIndex(file)
         try {
-            if (!index.supportsPrintedReferences) throw StaleSearchIndex(layer)
+            if (!index.matches(layer.access.manifestSHA256)) throw StaleSearchIndex(layer)
             return index
         } catch (error: Exception) {
             index.close()
