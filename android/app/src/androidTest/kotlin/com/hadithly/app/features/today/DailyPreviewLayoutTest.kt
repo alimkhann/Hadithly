@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -23,7 +24,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import com.hadithly.app.HadithlyApplication
+import com.hadithly.app.R
 import com.hadithly.app.core.data.AuthenticityClaim
 import com.hadithly.app.core.data.DailyHadith
 import com.hadithly.app.core.data.DailyTranslation
@@ -39,6 +42,19 @@ import org.junit.Test
 
 class DailyPreviewLayoutTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun missingTranslationUsesReadableCopyOnlyWhenTranslationsAreShown() {
+        val reading = fixture("نص قصير.", "Unused translation.").copy(translation = null)
+        val preferences = mutableStateOf(ReaderPreferences(translationLocale = "ru"))
+        val label = InstrumentationRegistry.getInstrumentation()
+            .targetContext.getString(R.string.native_4a4cd514fe4b)
+        compose.setContent { PreviewHost(reading, preferences.value) }
+
+        compose.onNodeWithText(label).assertExists()
+
+        compose.runOnIdle { preferences.value = preferences.value.copy(translationVisible = false) }
+        compose.onNodeWithText(label).assertDoesNotExist()
+    }
 
     @Test fun hiddenLongLanguageDoesNotCreateDisclosure() {
         val reading = mutableStateOf(fixture("كلمة ".repeat(160), "Short translation."))
