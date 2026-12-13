@@ -24,7 +24,9 @@ struct ContinueReadingRail: View {
                                 onOpen(entry, hadith)
                             } label: {
                                 ContinueReadingCard(
-                                    hadith: hadith, position: collectionPosition(entry.collectionSlug), width: cardWidth
+                                    hadith: hadith,
+                                    position: Self.coverPosition(for: entry.collectionSlug),
+                                    width: cardWidth
                                 )
                             }
                             .buttonStyle(.plain)
@@ -43,8 +45,8 @@ struct ContinueReadingRail: View {
         entries.filter { $0.hadith != nil }.sorted { $0.updatedAt > $1.updatedAt }.prefix(3)
     }
 
-    private func collectionPosition(_ slug: String) -> Int {
-        (ReaderModels.collections.firstIndex(where: { $0.slug == slug }) ?? 0) + 1
+    static func coverPosition(for slug: String) -> Int {
+        ReaderModels.collections.firstIndex(where: { $0.slug == slug }).map { $0 + 1 } ?? 0
     }
 }
 
