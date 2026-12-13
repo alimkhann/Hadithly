@@ -3,26 +3,30 @@
 import argparse
 import json
 import os
-from pathlib import Path
-import re
 import subprocess
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--check', action='store_true')
+parser.add_argument('--all-tests', action='store_true', help='Run the full backend suite while checking native contracts.')
 args = parser.parse_args()
+if args.all_tests and not args.check:
+    parser.error('--all-tests requires --check')
 with tempfile.TemporaryDirectory(prefix='hadithly-sync-contract-') as directory:
     environment = dict(os.environ, HADITHLY_LIBRARY_SYNC_CONTRACT_DIR=directory)
-    result = subprocess.run(['npm', 'test', '--', 'convex/lib/librarySyncPolicy.test.ts'], cwd=ROOT/'backend', env=environment, capture_output=True, text=True)
-    if result.returncode:
-        raise SystemExit('Sync contract source tests failed; inspect backend tests.')
-    parity_result = subprocess.run(['npm', 'test', '--', 'convex/librarySavedFacts.test.ts', '-t', 'source facts preserve canonical'], cwd=ROOT/'backend', env=environment, capture_output=True, text=True)
-    if parity_result.returncode:
-        raise SystemExit('Saved parity fixture source failed; inspect backend tests.')
-    reads_result = subprocess.run(['npm', 'test', '--', 'convex/librarySavedReads.test.ts', '-t', 'metadata excludes passages'], cwd=ROOT/'backend', env=environment, capture_output=True, text=True)
-    if reads_result.returncode:
-        raise SystemExit('Saved read parity fixture source failed; inspect backend tests.')
+
+    def backend_tests(*filters):
+        subprocess.run(["npm", "test", *filters], cwd=ROOT / "backend", env=environment, check=True)
+
+    if args.all_tests:
+        backend_tests()
+    else:
+        backend_tests("--", "convex/lib/librarySyncPolicy.test.ts")
+        backend_tests("--", "convex/librarySavedFacts.test.ts", "-t", "source facts preserve canonical")
+        backend_tests("--", "convex/librarySavedReads.test.ts", "-t", "metadata excludes passages")
+
     saved_reads_parity = json.loads((Path(directory)/'saved-reads-parity.json').read_text())
     saved_parity = json.loads((Path(directory)/'saved-parity.json').read_text())
     roots = json.loads((Path(directory)/'contract.json').read_text())
@@ -149,6 +153,7 @@ swift_text=old.split(marker)[0].rstrip()+'\n\n'+swift_code
 outputs={swift_path:swift_text,ROOT/'android/app/src/main/kotlin/com/hadithly/app/core/data/LibrarySyncWire.kt':kotlin_code}
 for path,text in outputs.items():
     if args.check:
-        assert path.exists() and path.read_text()==text, 'Sync wire code out of date: '+str(path.relative_to(ROOT))
+        if not path.exists() or path.read_text() != text:
+            raise SystemExit(f'Sync wire code out of date: {path.relative_to(ROOT)}')
     else:path.write_text(text)
 print('Native sync wire values verified from actual Convex validators.' if args.check else 'Generated both native sync wire value sets from actual Convex validators.')

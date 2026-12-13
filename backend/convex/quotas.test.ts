@@ -78,6 +78,18 @@ describe("Q1 rolling allowance", () => {
     expect(rollingAllowance({ now, limit: 5, successes: [now - WINDOW_MS, now - WINDOW_MS + 1, now, now + 1], reservations: [now, now + 1] }))
       .toMatchObject({ used: 2, reserved: 1, remaining: 2, retryAt: null });
   });
+  test("fresh allowance reads reject a stale identity and release the first eligible charge", async () => {
+    const f = await fixture();
+    const now = Date.now();
+    await seedCharges(f, [now - WINDOW_MS + 1, now, now, now, now]);
+    const read = api.quotas.readTranslationAllowance;
+    const args = { expectedAccountId: "q1-owner" };
+    await expect(f.t.mutation(read, args)).rejects.toThrow("Unauthenticated");
+    await expect(f.owner.mutation(read, { expectedAccountId: "other" })).rejects.toThrow("SUBSCRIPTION_ACCOUNT_CHANGED");
+    expect(await f.owner.mutation(read, args)).toMatchObject({ remaining: 0, retryAt: now + 1 });
+    vi.setSystemTime(now + 1);
+    expect(await f.owner.mutation(read, args)).toMatchObject({ remaining: 1, retryAt: null });
+  });
   test("window boundary executes the indexed query", async () => {
     const f = await fixture(); const now = Date.now();
     await seedCharges(f, [now - WINDOW_MS + 1, now, now, now, now]);
@@ -357,6 +369,62 @@ test("public action races call the provider once and retries reuse the result", 
   expect(await f.owner.action(api.actions.ai.translateHadith, input)).toMatchObject({ cached: true });
   expect(provider).toHaveBeenCalledTimes(1);
   expect(await f.t.run(ctx => ctx.db.query("aiUsageEvents").collect())).toHaveLength(1);
+});
+
+test.each([
+  ["AI_MONTHLY_BUDGET_USD", "0"],
+  ["AI_MONTHLY_BUDGET_USD", "0.01"],
+  ["AI_MONTHLY_BUDGET_USD", "NaN"],
+  ["AI_MONTHLY_BUDGET_USD", "1001"],
+  ["AI_MONTHLY_ATTEMPT_LIMIT", "0"],
+  ["AI_MONTHLY_ATTEMPT_LIMIT", "1.5"],
+  ["AI_MONTHLY_ATTEMPT_LIMIT", "0x10"],
+  ["AI_FREE_MONTHLY_BUDGET_USD", "-1"],
+  ["AI_FREE_MONTHLY_BUDGET_USD", "invalid"],
+])("%s=%s blocks new spend before reserving the first attempt", async (key, value) => {
+  const f = await fixture();
+  vi.stubEnv(key, value);
+  expect(await f.admit()).toMatchObject({ kind: "rejected", code: "AI_SERVICE_LIMIT" });
+  expect(await f.t.run(ctx => ctx.db.query("aiSpendReservations").take(1))).toEqual([]);
+  expect(await f.t.run(ctx => ctx.db.query("aiSpendBudgets").take(1))).toEqual([]);
+  await f.t.run(ctx => ctx.db.patch(f.userId, { subscriptionTier: "pro", entitlementExpiresAt: Date.now() + WINDOW_MS }));
+  expect((await f.admit()).kind).toBe(key === "AI_FREE_MONTHLY_BUDGET_USD" ? "claimed" : "rejected");
+});
+
+test.each([
+  {},
+  { promptTokenCount: 100 },
+  { promptTokenCount: 100, candidatesTokenCount: -1 },
+  { promptTokenCount: 100, candidatesTokenCount: 10, thoughtsTokenCount: 0.5 },
+])("unusable token receipt %j retains spend and permits cache reuse", async usageMetadata => {
+  const f = await fixture();
+  vi.stubEnv("GEMINI_API_KEY", "fixture-not-real");
+  vi.stubEnv("AI_MONTHLY_BUDGET_USD", "0.02");
+  provider.mockResolvedValue({ text: JSON.stringify({ ...output, glossaryNotes: [] }), usageMetadata });
+  const translate = (index: number) => f.t.action(internal.actions.ai.generateServiceTranslation,
+    { hadithId: f.hadithIds[index], language: "ru" });
+  expect(await translate(0)).toMatchObject({ content: output.translation, cached: false });
+  expect(await translate(0)).toMatchObject({ cached: true });
+  await expect(translate(1)).rejects.toThrow("AI_SERVICE_LIMIT");
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(await f.t.run(ctx => ctx.db.query("aiCostEvents").unique())).toMatchObject({ tokenUsageKnown: false });
+  expect(await f.t.run(ctx => ctx.db.query("aiSpendBudgets").unique()))
+    .toMatchObject({ committedMicroUsd: 20_000, freeCommittedMicroUsd: 20_000 });
+});
+
+test("missing provider configuration releases the reservation for a retry after recovery", async () => {
+  const f = await fixture();
+  vi.stubEnv("AI_MONTHLY_BUDGET_USD", "0.02");
+  vi.stubEnv("GEMINI_API_KEY", undefined);
+  const translate = () => f.t.action(internal.actions.ai.generateServiceTranslation, { hadithId: f.hadithIds[0], language: "ru" });
+  await expect(translate()).rejects.toThrow("AI_GENERATION_RETRY");
+  expect(provider).not.toHaveBeenCalled();
+  expect(await f.t.run(ctx => ctx.db.query("aiSpendBudgets").unique()))
+    .toMatchObject({ committedMicroUsd: 0, freeCommittedMicroUsd: 0 });
+  vi.stubEnv("GEMINI_API_KEY", "fixture-not-real");
+  provider.mockResolvedValue({ text: JSON.stringify({ ...output, glossaryNotes: [] }) });
+  expect(await translate()).toMatchObject({ content: output.translation, cached: false });
+  expect(provider).toHaveBeenCalledTimes(1);
 });
 
 test("cost reservation settles known tokens but keeps unknown failure spend", async () => {

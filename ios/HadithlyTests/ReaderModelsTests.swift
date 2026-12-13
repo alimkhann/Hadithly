@@ -3,6 +3,123 @@ import XCTest
 @testable import Hadithly
 
 final class ReaderModelsTests: XCTestCase {
+    func testOnlyAnExactSearchHitOverridesHiddenTranslation() {
+        let arabic = ReaderPassageWindow.Channels(arabic: true, translation: false)
+        XCTAssertFalse(arabic.readsPrimary(language: "en", exactSearchHit: false))
+        XCTAssertTrue(arabic.readsPrimary(language: "en", exactSearchHit: true))
+        let bilingual = ReaderPassageWindow.Channels(arabic: true, translation: true)
+        XCTAssertTrue(bilingual.readsPrimary(language: "en", exactSearchHit: false))
+        XCTAssertFalse(bilingual.readsPrimary(language: "ar", exactSearchHit: false))
+    }
+
+    func testDeniedPublicationNeverCountsAsAnOmissionOrBlocksHiddenChannels() {
+        let denied = PublishedReadingOutcome.unavailable(.accessUnavailable)
+        let gap = PublishedReadingOutcome.unavailable(.missingText)
+        let arabic = ReaderPassageWindow.Channels(arabic: true, translation: false)
+        let bilingual = ReaderPassageWindow.Channels(arabic: true, translation: true)
+        let translation = ReaderPassageWindow.Channels(arabic: false, translation: true)
+        XCTAssertTrue(arabic.canContinue(language: "en", main: denied, comparison: denied))
+        XCTAssertFalse(bilingual.canContinue(language: "en", main: denied, comparison: nil))
+        XCTAssertFalse(bilingual.canContinue(language: "en", main: gap, comparison: denied))
+        XCTAssertTrue(bilingual.canContinue(language: "en", main: gap, comparison: nil))
+        XCTAssertFalse(translation.canContinue(language: "en", main: gap, comparison: nil))
+    }
+
+    func testMeasuredWindowRetainsExactPassageIdentityAndStopsAtEditionBoundaries() throws {
+        func passage(_ number: Int, volume: String = "v", version: String = "a", id: String? = nil) -> ReaderPageResult
+        {
+            let canonical = id ?? "canonical-\(number)"
+            let row = ReaderHadith(
+                _id: canonical, provider: "layered", canonicalId: canonical, providerHadithId: canonical,
+                collectionSlug: "work", volumeId: volume, chapterId: nil, arabicText: "نص",
+                englishText: nil, narrator: nil, referenceDisplay: "Ref. \(number)", collectionName: "Book",
+                chapterName: nil,
+                authenticity: ReaderAuthenticity(
+                    kind: "unverified", normalizedGrade: nil, claimScope: "none", sourceLabel: "Print",
+                    sourceName: "Publisher", sourceUrl: "https://example.org", verificationMethod: "unavailable"),
+                layeredArabicIndexSHA256: "index-\(number)",
+                layeredArabicEdition: .init(
+                    editionId: "print", publisher: "Publisher", sourceUrl: "https://example.org", revision: "1",
+                    snapshotSHA256: "snapshot"),
+                layeredLegacyAnchor: .init(
+                    provider: "publisher", collectionSlug: "legacy", providerHadithId: "x-\(number)"))
+            return ReaderPageResult(
+                items: [row], page: number, pageSize: 1, totalPages: 30, hasMore: number < 30,
+                contentVersion: version, paginationVersion: 3, pageKey: "key-\(number)")
+        }
+
+        var window = try XCTUnwrap(ReaderPassageWindow(passage(17)))
+        XCTAssertNil(window.nextIndex(contentHeight: 0, viewportHeight: 800))
+        XCTAssertNil(window.nextIndex(contentHeight: 800, viewportHeight: 800))
+        XCTAssertNil(window.nextIndex(contentHeight: 1_500, viewportHeight: 800))
+        XCTAssertEqual(window.nextIndex(contentHeight: 340, viewportHeight: 800), 17)
+        XCTAssertFalse(window.accepts(passage(18, version: "b")))
+        XCTAssertFalse(window.accepts(passage(18, volume: "other")))
+        XCTAssertFalse(window.accepts(passage(19)))
+        XCTAssertFalse(window.accepts(passage(18, id: "canonical-17")))
+        func request(index: Int = 17, account: Int = 1, generation: Int = 1, origin: String = "17", access: Int = 0)
+            -> ReaderPassageWindow.Demand
+        {
+            .init(
+                access: access, generation: generation, account: account, revision: 1, epoch: 1,
+                index: index, origin: origin, channels: .init(arabic: true, translation: true))
+        }
+        for stale in [request(account: 3), request(generation: 2), request(origin: "42")] {
+            XCTAssertFalse(window.append(passage(18), for: request(), current: stale))
+        }
+        var review = ReaderPassageWindow.AccessReview()
+        let before = try XCTUnwrap(review.receipt)
+        let delayed = request(access: before)
+        let first = review.begin()
+        let replacement = review.begin()
+        review.finish(first)
+        XCTAssertNil(review.receipt)
+        XCTAssertFalse(window.append(passage(18), for: delayed, current: nil))
+        review.finish(replacement)
+        let after = request(access: try XCTUnwrap(review.receipt))
+        XCTAssertFalse(window.append(passage(18), for: delayed, current: after))
+        XCTAssertEqual(window.rows.map(\.internalId), ["canonical-17"])
+        XCTAssertEqual(window.activeIndex(leading: window.rows.first), 16)
+        XCTAssertNil(window.compactPageID(leading: window.rows.first))
+        XCTAssertTrue(window.append(passage(18), for: after, current: after))
+        let progress = ReaderScrollProgress()
+        progress.fraction = 0.35
+        let firstID = try XCTUnwrap(window.compactPageID(leading: window.rows.first))
+        let nextID = try XCTUnwrap(window.compactPageID(leading: window.rows.last))
+        progress.measurePage(id: firstID, frame: .init(minY: 160, height: 130), viewportHeight: 750)
+        XCTAssertEqual(progress.pageFraction(for: firstID), 1)
+        XCTAssertEqual(progress.pageFraction(for: nextID), 0.35)
+        progress.measurePage(id: nextID, frame: .init(minY: 0, height: 1750), viewportHeight: 750)
+        XCTAssertEqual(progress.pageFraction(for: nextID), 0)
+        progress.measurePage(id: nextID, frame: .init(minY: -500, height: 1750), viewportHeight: 750)
+        XCTAssertEqual(progress.pageFraction(for: nextID), 0.5)
+        XCTAssertEqual(progress.pageFraction(for: nil), 0.35)
+        XCTAssertEqual(progress.fraction, 0.35)
+        XCTAssertEqual(window.nextIndex(contentHeight: 630, viewportHeight: 800), 18)
+        XCTAssertNil(window.nextIndex(contentHeight: 630, viewportHeight: 520))
+        XCTAssertEqual(window.rows.map(\.internalId), ["canonical-17", "canonical-18"])
+        let active = try XCTUnwrap(window.page(for: window.rows[1]))
+        XCTAssertEqual(active.pageKey, "key-18")
+        XCTAssertEqual(active.items.first?.layeredLegacyAnchor?.providerHadithId, "x-18")
+        XCTAssertEqual(window.activeIndex(leading: nil), 16)
+        let settled = window.activeIndex(leading: window.rows[1])
+        XCTAssertEqual(settled, 17)
+        let turns = ReaderPagePills.state(
+            pageIndex: settled, hasPreviousPage: true, hasNextPage: true, atLoadedPage: true,
+            volumes: [], selectedVolumeId: "v")
+        XCTAssertEqual(turns.previous?.target, .page(16))
+        XCTAssertEqual(turns.next?.target, .page(18))
+        XCTAssertEqual(window.activeIndex(leading: try XCTUnwrap(passage(28).items.first)), 16)
+        XCTAssertNil(window.page(for: try XCTUnwrap(passage(19).items.first)))
+        XCTAssertNil(ReaderPassageWindow(passage(30))?.nextIndex(contentHeight: 300, viewportHeight: 800))
+        for index in 19...29 {
+            let demand = request(index: index - 1)
+            _ = window.append(passage(index), for: demand, current: demand)
+        }
+        XCTAssertLessThan(window.rows.count, 13)
+        XCTAssertNil(window.nextIndex(contentHeight: 200, viewportHeight: 9_000))
+    }
+
     func testUnifiedReadingFallbackPreservesLanguageAndBoundsReads() async throws {
         struct Vector: Decodable {
             let name: String, locale: String, primary: String, outcome: String
@@ -75,6 +192,32 @@ final class ReaderModelsTests: XCTestCase {
         XCTAssertEqual(bukhari.id, legacy.0)
         XCTAssertEqual(bukhari.primary.slug, legacy.0)
         XCTAssertEqual(bukhari.readingEdition.slug, original.0)
+        func opening(
+            _ language: String, pin: String? = nil, recent: String? = nil, installed: String? = nil
+        ) -> String {
+            bukhari.readingEdition(language: language, preferred: pin, recent: recent) { $0 == installed }.slug
+        }
+        XCTAssertEqual(opening("en"), legacy.0)
+        let offline = bukhari.readingEdition(
+            language: "en", preferred: nil, recent: nil, offlineBase: samt.0
+        ) { _ in false }
+        XCTAssertEqual(offline.slug, samt.0)
+        let overridden = bukhari.readingEdition(
+            language: "en", preferred: nil, recent: nil, supportsStandard: false
+        ) { _ in false }
+        XCTAssertEqual(overridden.slug, original.0)
+        let partial = try XCTUnwrap(LibraryEditionGroup.visible([legacy, samt]).first)
+        let fallback = partial.readingEdition(
+            language: "en", preferred: nil, recent: nil, supportsStandard: false
+        ) { _ in false }
+        XCTAssertEqual(fallback.slug, samt.0)
+        XCTAssertEqual(opening("ru"), original.0)
+        XCTAssertEqual(opening("ar"), original.0)
+        XCTAssertEqual(opening("en", recent: original.0), original.0)
+        XCTAssertEqual(opening("ru", recent: legacy.0), legacy.0)
+        XCTAssertEqual(opening("en", pin: samt.0, recent: legacy.0), samt.0)
+        XCTAssertEqual(opening("en", pin: unreviewed.0), legacy.0)
+        XCTAssertEqual(opening("ru", installed: samt.0), samt.0)
         XCTAssertEqual(LibraryEditionGroup.selection(of: legacy.0, in: visible)?.edition.slug, legacy.0)
         XCTAssertEqual(LibraryEditionGroup.selection(of: samt.0, in: visible)?.edition.slug, samt.0)
         XCTAssertEqual(visible.count, 2)

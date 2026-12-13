@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -18,12 +18,13 @@ const issuer = "https://had49-fixture.invalid";
 const fixtureKey = "had49-inert-provider-fixture";
 const suppliedPort = process.argv[2] ?? "3270";
 const port = Number(suppliedPort);
-assert(process.argv.length < 4 && /^\d+$/.test(suppliedPort) && port > 1024 && port < 65535, "Pass one local port");
+const recovery = process.argv[3] === "--recovery";
+assert(process.argv.length <= (recovery ? 4 : 3) && /^\d+$/.test(suppliedPort) && port > 1024 && port < 65535, "Pass one local port");
 const loopback = "http://127.0.0.1:" + port;
 const childEnvironment = {
   ...Object.fromEntries(["PATH", "HOME", "USER", "TMPDIR", "LANG", "LC_ALL"]
     .filter(name => process.env[name]).map(name => [name, process.env[name]])),
-  CONVEX_AGENT_MODE: "anonymous",
+  CONVEX_AGENT_MODE: "anonymous", CONVEX_DISABLE_METRICS: "1", DISABLE_BEACON: "1",
 };
 const digest = value => createHash("sha256").update(value).digest("hex");
 const encode = value => Buffer.from(JSON.stringify(value));
@@ -58,7 +59,7 @@ function makeTokens() {
   return { configuration, signFor(subject, aud = "convex") {
     const now = Math.floor(Date.now() / 1000);
     const header = encode({ kid: jwk.kid, alg: "RS256", typ: "JWT" }).toString("base64url");
-    const claims = encode({ sub: subject, aud, iss: issuer, iat: now, exp: now + 600 }).toString("base64url");
+    const claims = encode({ sub: subject, jti: randomUUID(), aud, iss: issuer, iat: now, exp: now + 600 }).toString("base64url");
     const material = header + "." + claims;
     return material + "." + sign("RSA-SHA256", Buffer.from(material), key.privateKey).toString("base64url");
   } };
@@ -91,7 +92,21 @@ async function waitFor(look, message, seconds = 12) {
 }
 
 const artifacts = new Map();
+const subscriberKey = randomUUID();
+let subscriber;
+let subscriberCalls = 0;
 const originServer = createServer((req, res) => {
+  if (req.url?.startsWith("/v1/subscribers/")) {
+    subscriberCalls++;
+    if (req.method !== "GET" || req.headers.authorization !== "Bearer " + subscriberKey ||
+        req.url !== "/v1/subscribers/" + subscriber?.original_app_user_id) {
+      res.writeHead(403).end();
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(encode({ request_date_ms: Date.now(), subscriber }));
+    return;
+  }
   const bytes = req.method === "GET" && artifacts.get(req.url);
   if (bytes) {
     res.writeHead(200, { "Content-Type": "application/json", "Content-Length": bytes.length });
@@ -125,6 +140,12 @@ try {
   originServer.listen(0, "127.0.0.1");
   await once(originServer, "listening");
   const origin = "http://127.0.0.1:" + originServer.address().port;
+  const subscriberFile = join(backend, "convex/actions/subscriptions.ts");
+  const subscriberCode = await readFile(subscriberFile, "utf8");
+  const vendor = "https://api.revenuecat.com";
+  assert.equal(subscriberCode.split(vendor).length, 2);
+  await writeFile(subscriberFile, subscriberCode.replace(vendor, origin));
+  const webhookSecret = randomUUID();
   const tokens = makeTokens();
   await writeFile(join(backend, "convex/auth.config.ts"), tokens.configuration);
   await writeFile(join(backend, "convex/crons.ts"), 'import { cronJobs } from "convex/server";\nexport default cronJobs();\n');
@@ -136,7 +157,7 @@ try {
     '"use node";',
     "export async function requestGeminiTranslation(key: string, _prompt: string[]) {",
     "  if (key !== " + JSON.stringify(fixtureKey) + ") throw new Error('INACTIVE_FIXTURE_TRANSPORT');",
-    "  return { text: JSON.stringify({ translation: 'Synthetic fixture draft.', confidence: 0.99,",
+    "  return { candidates: [{ finishReason: 'STOP' }], text: JSON.stringify({ translation: 'Synthetic fixture draft.', confidence: 0.99,",
     "    riskFlags: [], glossaryNotes: [], usedReferenceIds: [] }),",
     "    usageMetadata: { promptTokenCount: 3000, candidatesTokenCount: 500, thoughtsTokenCount: 0 } };",
     "}",
@@ -144,6 +165,14 @@ try {
   ].join("\n"));
 
   stage = "anonymous local deployment";
+  const fixtureHome = join(scratch, "home");
+  const cache = join(fixtureHome, ".cache/convex");
+  await mkdir(cache, { recursive: true });
+  const binaries = join(childEnvironment.HOME, ".cache/convex/binaries");
+  if (await stat(binaries).then(info => info.isDirectory(), () => false)) {
+    await symlink(binaries, join(cache, "binaries"), "dir");
+  }
+  childEnvironment.HOME = fixtureHome;
   daemon = spawn(process.execPath, [cliScript, "dev", "--typecheck", "disable", "--tail-logs", "disable",
     "--local-cloud-port", String(port), "--local-site-port", String(port + 1)],
   { cwd: backend, env: childEnvironment, stdio: ["ignore", "pipe", "pipe"], detached: true });
@@ -164,6 +193,8 @@ try {
   stage = "set isolated fixture flags";
   for (const [name, value] of Object.entries({
     HADITHLY_PUBLISHED_CONTENT_ORIGIN: origin, HADITHLY_CONTENT_DELIVERY_ENABLED: "true",
+    REVENUECAT_REST_API_KEY: subscriberKey, REVENUECAT_WEBHOOK_SECRET: webhookSecret,
+    REVENUECAT_APP_IDS: "app_fixture", REVENUECAT_ENVIRONMENT: "PRODUCTION",
     AI_ENABLE_V2_GENERATION: "true", GEMINI_API_KEY: fixtureKey,
   })) await cli(["env", "set", name, value]);
 
@@ -173,20 +204,80 @@ try {
   await rpc("query", "quotas:getTranslationAllowance", {}, undefined, true);
   await rpc("query", "quotas:getTranslationAllowance", {}, tokens.signFor(subjects[0], "wrong-audience"), true);
   for (const token of [free, pro]) await rpc("mutation", "users:ensureCurrentUser", {}, token);
-  const allowance = token => rpc("query", "quotas:getTranslationAllowance", {}, token);
+  const allowance = token => rpc("mutation", "quotas:readTranslationAllowance",
+    { expectedAccountId: token === free ? subjects[0] : subjects[1] }, token);
+  await rpc("mutation", "quotas:readTranslationAllowance", { expectedAccountId: subjects[1] }, free, true);
   assert.equal((await allowance(free)).remaining, 5);
   assert.equal((await allowance(pro)).remaining, 5);
-  const snapshotForPro = async (purchases) => {
-    const ticket = await internal("subscriptions:beginRefresh", { clerkId: subjects[1], deny: false, ownershipConflict: false });
-    return internal("subscriptions:applySnapshot", { ...ticket, observedAt: Date.now(), ownershipConflict: false, purchases });
+  stage = "webhook ownership and lifecycle";
+  const product = "com.hadithly.app.pro.monthly";
+  const paid = { store: "app_store", ownership_type: "PURCHASED", is_sandbox: false, refunded_at: null,
+    expires_date: new Date(Date.now() + 3600000).toISOString() };
+  const setSubscription = row => {
+    subscriber = { original_app_user_id: subjects[1], entitlements: { pro: { product_identifier: product } },
+      subscriptions: { [product]: row } };
   };
-  const until = Date.now() + 3_600_000;
-  assert.deepEqual(await snapshotForPro([{ productId: "com.hadithly.app.pro.monthly", store: "app_store",
-    paidUntil: until, until, phase: "paid" }]), { applied: true, pro: true });
+  const post = async (event, authorization = webhookSecret) => {
+    const response = await fetch("http://127.0.0.1:" + (port + 1) + "/webhooks/revenuecat", {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
+      headers: { Authorization: authorization, "Content-Type": "application/json" }, body: encode({ event }),
+    });
+    return response.status;
+  };
+  const event = type => ({ id: randomUUID(), type, app_id: "app_fixture", environment: "PRODUCTION",
+    app_user_id: subjects[1], event_timestamp_ms: Date.now() });
+  const deviceB = tokens.signFor(subjects[1]);
+  assert.notEqual(deviceB, pro);
+  const status = token => rpc("query", "subscriptions:getStatus", {}, token);
+  const deliver = async (delivery, row, phase) => {
+    setSubscription(row);
+    assert.equal(await post(delivery), 200);
+    await waitFor(async () => (await getRows("subscriptionWebhookReceipts"))
+      .some(receipt => receipt.eventId === delivery.id && receipt.state === "completed"), "Webhook did not settle");
+    const access = await status(deviceB);
+    assert.equal(access.accountId, subjects[1]);
+    assert.equal(access.phase, phase);
+    assert.equal((await allowance(pro)).limit, phase === "free" ? 5 : 100);
+    assert.equal((await allowance(free)).limit, 5);
+  };
+  const initial = event("INITIAL_PURCHASE");
+  assert.equal(await post(initial, "wrong"), 401);
+  assert.equal(await post({ ...initial, app_id: "other" }), 400);
+  assert.equal(await post({ ...initial, environment: "SANDBOX" }), 200);
+  assert.deepEqual(await getRows("subscriptionWebhookReceipts"), []);
+  assert.equal(subscriberCalls, 0);
+  await deliver(initial, paid, "paid");
+  await deliver(initial, paid, "paid");
+  assert.equal(subscriberCalls, 1);
+  const past = new Date(Date.now() - 60000).toISOString();
+  await deliver(event("CANCELLATION"), { ...paid, unsubscribe_detected_at: past }, "cancelled");
+  await deliver(event("BILLING_ISSUE"), { ...paid, expires_date: past,
+    grace_period_expires_date: paid.expires_date, billing_issues_detected_at: past }, "grace");
+  await deliver(event("EXPIRATION"), { ...paid, expires_date: past }, "free");
+  await deliver(event("RENEWAL"), paid, "paid");
+  await deliver({ ...event("EXPIRATION"), event_timestamp_ms: initial.event_timestamp_ms }, paid, "paid");
+  await deliver({ ...event("CANCELLATION"), cancel_reason: "CUSTOMER_SUPPORT" }, { ...paid, refunded_at: past }, "free");
+  setSubscription(paid);
+  await rpc("action", "actions/subscriptions:refresh", { expectedAccountId: subjects[0] }, deviceB, true);
+  assert.equal(await rpc("action", "actions/subscriptions:refresh", { expectedAccountId: subjects[1] }, deviceB), true);
   assert.equal((await allowance(pro)).remaining, 100);
   assert.equal((await rpc("query", "subscriptions:getStatus", {}, pro)).subscriptionTier, "pro");
   assert.equal((await allowance(free)).remaining, 5);
   assert.equal((await rpc("query", "subscriptions:getStatus", {}, free)).subscriptionTier, "free");
+
+  stage = "expiry without webhook";
+  const deadline = Date.now() + 3500;
+  setSubscription({ ...paid, expires_date: new Date(deadline).toISOString() });
+  const refresh = () => rpc("action", "actions/subscriptions:refresh", { expectedAccountId: subjects[1] }, deviceB);
+  assert.equal(await refresh(), true);
+  assert.equal((await status(pro)).subscriptionTier, "pro");
+  assert.equal((await rpc("query", "quotas:getTranslationAllowance", {}, pro)).limit, 100);
+  await delay(Math.max(0, deadline - Date.now()));
+  assert.equal((await allowance(pro)).limit, 5);
+  await waitFor(async () => (await status(pro)).subscriptionTier === "free", "Cached Pro did not expire", 3);
+  assert.equal((await rpc("query", "quotas:getTranslationAllowance", {}, pro)).limit, 5);
+  setSubscription(paid);
+  assert.equal(await refresh(), true);
 
   stage = "synthetic v2 release";
   const collectionSlug = "had49-fixture";
@@ -309,12 +400,75 @@ try {
   assert(costs.every(item => item.outcome === "private" && item.estimatedMicroUsd === 500));
   assert.equal(reservations.filter(item => item.freePool && item.settled).length, 5);
   assert.equal(reservations.filter(item => !item.freePool && item.settled).length, 2);
-  assert.deepEqual(await snapshotForPro([]), { applied: true, pro: false });
-  assert.equal((await allowance(pro)).limit, 5);
-  assert.equal((await allowance(pro)).remaining, 0);
-  assert.equal((await allowance(pro)).used, 100);
-  assert.equal((await allowance(free)).remaining, 0);
-  console.log(JSON.stringify({ commit: head, deployment: "disposable loopback", signedFixtureIdentities: 2,
+  const backup = join(scratch, "paid.zip");
+  const requireFixture = async () => {
+    const config = JSON.parse(await readFile(join(backend, ".convex/local/default/config.json"), "utf8"));
+    assert.equal(config.deploymentName, "anonymous-agent");
+    assert.equal(config.cloudProjectId, undefined);
+    assert.equal(config.ports.cloud, port);
+    assert((await readFile(join(backend, ".env.local"), "utf8")) === dotenv, "Fixture deployment selection changed");
+    assert.equal(daemon.exitCode, null);
+    const account = await rpc("query", "users:getCurrentUser", {}, free);
+    assert.equal(account?.clerkId, subjects[0]);
+  };
+  if (recovery) {
+    stage = "isolated paid snapshot";
+    await requireFixture();
+    await cli(["export", "--path", backup]);
+  }
+  const expiry = event("EXPIRATION");
+  const replayExpiryAndDeletion = async () => {
+    const jobs = (await getRows("aiGenerationJobs")).filter(row => row.userId === proAccount._id);
+    assert.equal(jobs.length, 2);
+    assert(jobs.every(job => job.v2?.result?.content === "Synthetic fixture draft."));
+    await deliver(expiry, { ...paid, expires_date: past }, "free");
+    const downgraded = await allowance(pro);
+    assert.equal(downgraded.limit, 5);
+    assert.equal(downgraded.remaining, 0);
+    assert.equal(downgraded.used, 100);
+    for (const expected of [true, false]) {
+      const { authorization } = await rpc("mutation", "users:prepareAccountDeletion", {}, deviceB);
+      await rpc("mutation", "users:deleteCurrentUser", { authorization }, free, true);
+      const result = await rpc("mutation", "users:deleteCurrentUser", { authorization }, pro);
+      assert.equal(result.deleted, expected);
+    }
+    await rpc("mutation", "users:ensureCurrentUser", {}, deviceB, true);
+    assert.equal(await rpc("query", "users:getCurrentUser", {}, pro), null);
+    const charges = await getRows("aiUsageCharges", 120);
+    assert.equal(charges.length, 5);
+    assert(charges.every(row => row.userId !== proAccount._id));
+    const after = await getRows("aiGenerationJobs");
+    for (const job of jobs) {
+      const retained = after.find(row => row._id === job._id);
+      assert.equal(retained?.userId, undefined);
+      assert.equal(retained?.v2?.result, undefined);
+    }
+    assert.deepEqual(await getRows("subscriptionWebhookTargets"), []);
+    const calls = subscriberCalls;
+    assert.equal(await rpc("action", "actions/subscriptions:refresh", {}, pro), false);
+    assert.equal(subscriberCalls, calls);
+    assert.equal((await allowance(free)).used, 5);
+    const [marker] = await getRows("accountDeletionMarkers");
+    assert.equal(marker.subjectDigest, digest(subjects[1]));
+  };
+  stage = "expiry, deletion and lost response";
+  await replayExpiryAndDeletion();
+  let restoreReceipt;
+  if (recovery) {
+    stage = "isolated account restore";
+    await requireFixture();
+    const start = Date.now();
+    await cli(["import", "--replace-all", "--yes", backup]);
+    assert.equal((await status(deviceB)).subscriptionTier, "pro");
+    assert.equal((await allowance(pro)).used, 100);
+    assert.deepEqual(await getRows("accountDeletionMarkers"), []);
+    stage = "post-snapshot expiry and erasure replay";
+    await replayExpiryAndDeletion();
+    restoreReceipt = { restoredStalePro: true, expiryReconciled: true, erasureReplayed: true,
+      erasedPrivateResults: 2, retainedOtherUserCharges: 5, restoreAndReplayMs: Date.now() - start, productionRestoreTested: false };
+  }
+  console.log(JSON.stringify({ commit: head, restoreReceipt, subscriberCalls, expiryWithoutWebhook: true, crossSessionRestore: true, deletionReplay: true,
+    webhookPhases: ["paid", "replay", "cancelled", "grace", "expired", "renewed", "delayed expiry", "refunded", "restored", "expired"], deployment: "disposable loopback", signedFixtureIdentities: 2,
     guestAndWrongAudienceDenied: true, freeCompleted: 5, sixthFreeDenied: true, proLimit: 100, proAtLimitDenied: true, proSeededHistory: 98,
     ownerIsolation: true, guestAndExhaustedClientCacheReuse: true, proAfterDowngradeUsed: 100,
     fixtureProviderCompletions: 7, fixtureMicroUsd: 3_500, hostedProviderCalls: 0 }, null, 2));

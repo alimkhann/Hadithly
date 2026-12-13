@@ -282,6 +282,11 @@ final class LayeredSearchTests: XCTestCase {
         let archived = try XCTUnwrap(
             migrated.first(where: { $0.previous?.access.manifestSHA256 == b.access.manifestSHA256 }))
         XCTAssertNil(archived.current)
+        let retained = await reopened.retainedCollections()
+        let restored = try XCTUnwrap(retained.first { $0.slug == slug })
+        XCTAssertEqual(restored.active?.arabic.access.manifestSHA256, arabic.access.manifestSHA256)
+        let defaults = restored.slots.filter(\.isDefault).compactMap { $0.current?.access.manifestSHA256 }
+        XCTAssertEqual(defaults, [a1.access.manifestSHA256])
         let recovered = try await reopened.rollbackTranslation(
             collection: slug, arabicDigest: base, currentDigest: nil,
             previousDigest: b.access.manifestSHA256, check: check)

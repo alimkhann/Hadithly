@@ -228,6 +228,28 @@ removed afterward. `LA3_RECOVERY_EVIDENCE.json` proves this drill, not a product
 data restore or the promised RPO/RTO. Test at least quarterly and before a schema
 or storage migration. The first production encrypted off-device copy is still open.
 
+### Rehearse deletion and revocation after a restore
+
+Run `node backend/scripts/verify-v2-entitlements.mjs 34570 --recovery`
+from a committed checkout with the locked backend dependencies. The runner
+uses the next port for webhooks. It verifies the disposable deployment and
+fixture owner before exporting or replacing data.
+
+The snapshot contains an active Pro account with 100 charges and a separate
+Free account with five. The runner expires Pro and deletes the account, then
+imports the older ZIP. At this point the deleted account can read stale Pro
+state. Keep the restored service isolated. Replay the later expiration against
+the current fixture subscriber, verify the exhausted Free allowance, then replay
+erasure twice. Check that the account cannot return and the other owner still
+has five charges. The runner removes the temporary ZIP and database.
+
+This drill uses signed fixture sessions and the known sequence of events.
+A real recovery requires an independent, durable record of later deletions,
+revocations and license changes. A deleted Clerk session may no longer exist.
+Keep production recovery blocked until the operator can apply those records
+without relying on a deleted person's credentials and verify all surviving
+accounts against current subscriber state.
+
 ## Budget operation
 
 `LA3_COST_LEDGER.json` records each provider, unit, boundary, evidence, recipient,

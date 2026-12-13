@@ -174,3 +174,27 @@ purchasing-power discounts without another margin check.
 The generic checker accepts normalized rows with `region`, `monthlyUsd`,
 `annualUsd`, `taxRate`, and `storeFee` using `--regions /path/to/export.json`.
 A passing subset is not evidence of complete Google storefront coverage.
+
+## Monthly demand and headroom
+
+Run `python3 scripts/check-q2-pricing.py --monthly-load docs/q2-pricing/monthly-load.json`.
+Use a private copy of the example for other scenarios. Counts and dollar
+amounts in the example are illustrative. The [provider ledger](LA3_COST_LEDGER.json)
+records historical evidence. Current invoices and vendor limits still need
+independent verification.
+
+Count explicit requests once, subtract eligible cache hits, and add provider
+retries. Add service generation attempts to the Free pool. Use the largest
+UTC daily attempt count across both plans and service work in the modeled month. Enter
+fixed costs such as membership and domain renewals as monthly equivalents.
+Use `otherVariableUsd` for incremental costs outside the Q2 infrastructure
+reserve and ordinary translation estimate, including storage, extraction,
+review and mail. Avoid counting a cost twice.
+
+The report uses the annual plan stress case above. It holds demand and expenses
+constant when calculating how many Pro payments cover the month. Negative
+headroom shows excess demand before enforcement. The server also checks the
+$0.02 reservation before each attempt and retains it for uncertain spend, so
+actual admission can stop earlier. An 80% warning in this report is local
+and sends no messages. Run `python3 scripts/test_q2_pricing.py` for regression
+checks.

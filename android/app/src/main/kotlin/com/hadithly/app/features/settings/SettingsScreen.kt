@@ -70,6 +70,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -91,6 +92,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clerk.api.Clerk
 import com.clerk.api.network.model.error.ClerkErrorResponse
@@ -100,6 +104,7 @@ import com.clerk.api.user.update
 import com.hadithly.app.BuildConfig
 import com.hadithly.app.R
 import com.hadithly.app.core.data.Collections
+import com.hadithly.app.core.data.LibrarySyncSession
 import com.hadithly.app.core.data.LibraryWriteContext
 import com.hadithly.app.core.data.SubscriptionStatusResult
 import com.hadithly.app.core.data.SupportedLanguages
@@ -114,6 +119,7 @@ import com.hadithly.app.core.preferences.runtimeNoticeText
 import com.hadithly.app.core.push.DevicePushProfile
 import com.hadithly.app.core.push.PushNotificationManager
 import com.hadithly.app.core.push.PushRegistrationState
+import com.hadithly.app.core.session.currentLibrarySession
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.HadithlyColors
@@ -134,8 +140,13 @@ import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.onboarding.SceneryPicker
 import com.hadithly.app.features.onboarding.SearchableLanguages
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -184,7 +195,7 @@ private fun SettingsDestinationScreen(
             Text(destination.localizedTitle(), style = ChromeType.title, color = colors.textPrimary)
         }
         when (destination) {
-            SettingsDestination.PROFILE -> ProfileDestination()
+            SettingsDestination.PROFILE -> ProfileDestination(onBack)
             SettingsDestination.APPEARANCE -> AppearanceDestination()
             SettingsDestination.APP_LANGUAGE -> AppLanguageDestination()
             SettingsDestination.HADITH_TRANSLATION -> TranslationLanguageDestination()
@@ -211,19 +222,10 @@ private fun SettingsRoot(
     val syncSummary by app.session.syncSummary.collectAsStateWithLifecycle()
     val activeSession by Clerk.sessionFlow.collectAsStateWithLifecycle()
     val signedIn = activeSession?.status == com.clerk.api.session.Session.SessionStatus.ACTIVE
-    val scope = rememberCoroutineScope()
-    var subscriptionTier by remember(signedIn) { mutableStateOf<String?>(null) }
+    val subscriptionTier = observeSettingsPlan(activeSession?.planOwner()).status?.subscriptionTier
     val notificationsOn by app.settings.dailyNotificationEnabled.collectAsStateWithLifecycle()
     val notificationTime by app.settings.dailyNotificationTime.collectAsStateWithLifecycle()
     val notificationsStatus = if (!signedIn) null else if (notificationsOn) notificationTime else nativeText("Off")
-    LaunchedEffect(signedIn) {
-        subscriptionTier = if (signedIn) {
-            runCatching { app.repository.getSubscriptionStatus()?.subscriptionTier }.getOrNull()
-        } else {
-            null
-        }
-    }
-
     Column(
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
         modifier = Modifier
@@ -406,13 +408,22 @@ private fun ProfileBadge(modifier: Modifier = Modifier) {
 // ── Profile ────────────────────────────────────────────────────────────────
 
 @Composable
-private fun ProfileDestination() {
+private fun ProfileDestination(onBack: () -> Unit) {
+    val session = Clerk.sessionFlow.collectAsStateWithLifecycle().value
+    val owner = remember { currentLibrarySession() }
+    val user = session?.user
+    if (owner == null || user == null || session.id != owner.id || user.id != owner.subject ||
+        session.status != com.clerk.api.session.Session.SessionStatus.ACTIVE
+    ) {
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
     val colors = LocalHadithlyColors.current
     val scope = rememberCoroutineScope()
-    var firstName by remember { mutableStateOf(Clerk.user?.firstName.orEmpty()) }
-    var lastName by remember { mutableStateOf(Clerk.user?.lastName.orEmpty()) }
+    var firstName by remember { mutableStateOf(user.firstName.orEmpty()) }
+    var lastName by remember { mutableStateOf(user.lastName.orEmpty()) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
 
     ScrollColumn {
         CardColumn {
@@ -423,11 +434,14 @@ private fun ProfileDestination() {
                 ProfileBadge(Modifier.size(56.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(accountName(), style = ChromeType.section, color = colors.textPrimary)
-                    val email = Clerk.user?.emailAddresses?.firstOrNull { it.id == Clerk.user?.primaryEmailAddressId }?.emailAddress
+                    val email = user.emailAddresses?.firstOrNull {
+                        it.id ==
+                            user.primaryEmailAddressId
+                    }?.emailAddress
                     email?.let {
                         Text(it, style = ChromeType.caption, color = colors.textSecondary)
                     }
-                    if (Clerk.user?.hasImage != true) {
+                    if (!user.hasImage) {
                         Text(
                             nativeText("Avatar is set by your sign-in method."),
                             style = ChromeType.caption,
@@ -439,15 +453,27 @@ private fun ProfileDestination() {
         }
         CardColumn {
             Text(nativeText("Name"), style = ChromeType.section, color = colors.textPrimary)
-            OutlinedTextField(value = firstName, onValueChange = { firstName = it }, label = { Text(nativeText("First name")) }, singleLine = true, enabled = !saving)
-            OutlinedTextField(value = lastName, onValueChange = { lastName = it }, label = { Text(nativeText("Last name")) }, singleLine = true, enabled = !saving)
+            OutlinedTextField(value = firstName, onValueChange = {
+                firstName = it
+            }, label = { Text(nativeText("First name")) }, singleLine = true, enabled = !busy)
+            OutlinedTextField(value = lastName, onValueChange = {
+                lastName = it
+            }, label = { Text(nativeText("Last name")) }, singleLine = true, enabled = !busy)
             Button(
-                enabled = !saving,
+                enabled = !busy,
                 onClick = {
-                    saving = true
+                    busy = true
+                    notice = null
                     scope.launch {
-                        val result = Clerk.user?.update(User.UpdateParams(firstName = firstName.trim(), lastName = lastName.trim()))
-                        saving = false
+                        if (currentLibrarySession() != owner) return@launch
+                        val result = user.update(
+                            User.UpdateParams(
+                                firstName = firstName.trim(),
+                                lastName = lastName.trim()
+                            )
+                        )
+                        if (currentLibrarySession() != owner) return@launch
+                        busy = false
                         notice = if (result is ClerkResult.Success<*>) ProfileNotice.NAME_SAVED.source else ProfileNotice.NAME_FAILED.source
                     }
                 },
@@ -455,7 +481,19 @@ private fun ProfileDestination() {
             ) { Text(nativeText("Save name")) }
         }
         TextButton(
-            onClick = { scope.launch { Clerk.auth.signOut() } },
+            enabled = !busy,
+            onClick = {
+                busy = true
+                notice = null
+                scope.launch {
+                    if (currentLibrarySession() != owner) return@launch
+                    Clerk.auth.signOut(sessionId = owner.id)
+                    if (currentLibrarySession() == owner) {
+                        busy = false
+                        notice = ProfileNotice.RETRY.source
+                    }
+                }
+            },
             modifier = Modifier.testTag("settings.signout")
         ) { Text(nativeText("Sign out"), color = colors.textPrimary) }
         notice?.let { ProfileStatusNotice(it) }
@@ -905,7 +943,7 @@ private fun OfflineCollectionRow(
     val layered = store.isLayeredCollection(slug)
     val status = if (layered) store.layeredStatus(slug) else store.status(slug, locale)
     LaunchedEffect(slug, locale, layered) {
-        if (layered) store.updateLayeredInstallStatus(slug, locale)
+        if (layered) store.updateLayeredInstallStatus(slug)
     }
     fun report(result: OfflineEnqueueResult) {
         if (result is OfflineEnqueueResult.Blocked) {
@@ -957,11 +995,11 @@ private fun OfflineCollectionRow(
                     )
                     if (translation.canRollback) {
                         TextButton(onClick = {
-                            scope.launch { store.rollbackLayered(slug, locale, translation) }
+                            scope.launch { store.rollbackLayered(slug, translation) }
                         }) { OfflineActionLabel(Icons.Filled.Restore, nativeText("Roll back")) }
                     }
                     TextButton(onClick = {
-                        scope.launch { store.removeLayered(slug, locale, translation) }
+                        scope.launch { store.removeLayered(slug, translation) }
                     }) {
                         OfflineActionLabel(
                             Icons.Filled.DeleteOutline,
@@ -1021,12 +1059,12 @@ private fun OfflineCollectionRow(
                         }
                         if (store.canRollbackLayered(slug)) {
                             TextButton(
-                                onClick = { scope.launch { store.rollbackLayered(slug, locale) } }
+                                onClick = { scope.launch { store.rollbackLayered(slug) } }
                             ) { OfflineActionLabel(Icons.Filled.Restore, nativeText("Roll back")) }
                         }
                         if (status is OfflineCollectionStatus.Active) {
                             TextButton(onClick = {
-                                scope.launch { store.removeLayered(slug, locale) }
+                                scope.launch { store.removeLayered(slug) }
                             }) {
                                 OfflineActionLabel(
                                     Icons.Filled.DeleteOutline,
@@ -1382,34 +1420,72 @@ private fun NotificationDestination() {
 
 // ── Subscription ───────────────────────────────────────────────────────────
 
+private fun com.clerk.api.session.Session.planOwner(): LibrarySyncSession? {
+    if (status != com.clerk.api.session.Session.SessionStatus.ACTIVE) return null
+    return LibrarySyncSession(id, user?.id ?: return null)
+}
+
+private data class SettingsPlan(
+    val status: SubscriptionStatusResult? = null,
+    val failed: Boolean = false
+)
+
+@Composable
+private fun observeSettingsPlan(session: LibrarySyncSession?, retry: Int = 0): SettingsPlan {
+    val app = rememberApp()
+    val auth by app.repository.authState.collectAsStateWithLifecycle()
+    var plan by remember(session, retry) { mutableStateOf(SettingsPlan()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, session, retry) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (session == null || session != currentLibrarySession()) return@LifecycleEventObserver
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val now = System.currentTimeMillis()
+                plan = plan.copy(status = plan.status?.visibleTo(session.subject, now))
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(session, auth, retry) {
+        if (session == null) return@LaunchedEffect
+        try {
+            val updates = app.repository.observeSubscriptionStatus().flowOn(Dispatchers.IO)
+            updates.collectLatest { value ->
+                if (session != currentLibrarySession()) return@collectLatest
+                val status = value.visibleTo(session.subject, System.currentTimeMillis())
+                plan = SettingsPlan(status, failed = status == null)
+                val expiry = status?.entitlementExpiresAt?.toLong() ?: return@collectLatest
+                delay((expiry - System.currentTimeMillis()).coerceAtLeast(0))
+                if (session == currentLibrarySession()) {
+                    plan = SettingsPlan(status.visibleTo(session.subject, expiry))
+                }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            if (session == currentLibrarySession()) plan = SettingsPlan(failed = true)
+        }
+    }
+    return plan
+}
+
 @Composable
 private fun SubscriptionDestination() {
     val app = rememberApp()
     val colors = LocalHadithlyColors.current
     val uriHandler = LocalUriHandler.current
-    val scope = rememberCoroutineScope()
-    val accountId = Clerk.userFlow.collectAsStateWithLifecycle().value?.id
-    val signedIn = accountId != null
+    val activeSession by Clerk.sessionFlow.collectAsStateWithLifecycle()
+    val session = activeSession?.planOwner()
     val purchaseState by app.purchases.state.collectAsStateWithLifecycle()
-    var loading by remember(accountId) { mutableStateOf(true) }
-    var loadFailed by remember(accountId) { mutableStateOf(false) }
-    var status by remember(accountId) { mutableStateOf<SubscriptionStatusResult?>(null) }
-    var restoring by remember { mutableStateOf(false) }
-    LaunchedEffect(accountId) {
-        status = null
-        loading = true
-        loadFailed = false
-        if (signedIn) {
-            try { app.repository.observeSubscriptionStatus().collect { value ->
-                if (Clerk.user?.id == accountId) { status = value; loading = false; loadFailed = false }
-            } } catch (error: kotlinx.coroutines.CancellationException) { throw error }
-            catch (_: Exception) { loading = false; loadFailed = true }
-        }
-    }
+    var retry by remember(session) { mutableStateOf(0) }
+    var restoring by remember(session) { mutableStateOf(false) }
+    val plan = observeSettingsPlan(session, retry)
+    val status = plan.status
 
     ScrollColumn {
         CardColumn {
-            if (!signedIn) {
+            if (session == null) {
                 Text(
                     nativeText(
                         "Sign in to see your subscription. Purchases stay attached to your Hadithly account across devices."
@@ -1418,11 +1494,13 @@ private fun SubscriptionDestination() {
                     color = colors.textSecondary
                 )
             } else {
-                if (loading && status == null) {
+                if (!plan.failed && status == null) {
                     com.hadithly.app.core.theme.ContentSkeleton(com.hadithly.app.core.theme.SkeletonKind.Compact, label = "Loading subscription")
-                } else if (loadFailed && status == null) {
+                } else if (plan.failed && status == null) {
                     Text(nativeText("Subscription details could not load"), color = colors.textSecondary)
-                    TextButton(onClick = { scope.launch { loading = true; status = runCatching { app.repository.getSubscriptionStatus() }.getOrNull(); loading = false; loadFailed = status == null } }) { Text(nativeText("Try again"), color = colors.interactive) }
+                    TextButton(onClick = { retry += 1 }) {
+                        Text(nativeText("Try again"), color = colors.interactive)
+                    }
                 } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -1449,13 +1527,15 @@ private fun SubscriptionDestination() {
                 TextButton(
                     enabled = !restoring,
                     onClick = {
-                        restoring = true
-                        app.purchases.restore { _ ->
-                            restoring = false
-                            scope.launch { runCatching { app.repository.getSubscriptionStatus() }.onSuccess { status = it; loadFailed = false }.onFailure { loadFailed = true } }
+                        if (session == currentLibrarySession()) {
+                            restoring = true
+                            app.purchases.restore {
+                                if (session == currentLibrarySession()) {
+                                    restoring = false
+                                    retry += 1
+                                }
+                            }
                         }
-                        // restore() early-returns when unconfigured; never strand the spinner.
-                        if (!purchaseState.configured) restoring = false
                     },
                     modifier = Modifier.testTag("settings.subscription.restore"),
                 ) { Text(nativeText(if (restoring) "Restoring…" else "la2.restore"), color = colors.textPrimary) }

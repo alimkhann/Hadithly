@@ -228,9 +228,14 @@ class ConvexRepository internal constructor(
             )).firstOrNull() ?: emptyList()
         }
 
-    suspend fun translationAllowance(): TranslationAllowance? = withContext(Dispatchers.IO) {
-        subscribe<TranslationAllowance>("quotas:getTranslationAllowance").firstOrNull()
-    }
+    suspend fun translationAllowance(owner: String?): TranslationAllowance? =
+        withContext(Dispatchers.IO) {
+            if (owner == null) return@withContext null
+            convex.mutation<TranslationAllowance>(
+                "quotas:readTranslationAllowance",
+                mapOf("expectedAccountId" to owner)
+            )
+        }
 
     suspend fun translateHadith(hadithInternalId: String, targetLanguage: String): ReaderTranslation =
         withContext(Dispatchers.IO) {
@@ -657,15 +662,13 @@ class ConvexRepository internal constructor(
 
     fun observeSubscriptionStatus() = subscribe<SubscriptionStatusResult>("subscriptions:getStatus")
 
-    /** S1 subscription + quota status from the caller's own user row. */
-    suspend fun getSubscriptionStatus(): SubscriptionStatusResult? =
+    suspend fun refreshSubscriptionAccess(expectedAccountId: String): Boolean =
         withContext(Dispatchers.IO) {
-            subscribe<SubscriptionStatusResult>("subscriptions:getStatus").firstOrNull()
+            convex.action<Boolean>(
+                "actions/subscriptions:refresh",
+                mapOf("expectedAccountId" to expectedAccountId)
+            )
         }
-
-    suspend fun refreshSubscriptionAccess(): Boolean = withContext(Dispatchers.IO) {
-        convex.action<Boolean>("actions/subscriptions:refresh", emptyMap())
-    }
 
     /**
      * S1 portable export. Identity-scoped server side: contains only the

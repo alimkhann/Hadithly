@@ -11,7 +11,7 @@ import {
 } from "./lib/v2Generation";
 import { comparisonProvenance, translationTextDigest } from "./lib/v2Translation";
 import {
-  allowanceFor, canStartGenerationProvider, clearGenerationProbe, layeredReservationIsCurrent, recordGenerationReservation, recordProviderOutcome,
+  allowanceFor, canStartGenerationProvider, clearGenerationProbe, generationReservationIsCurrent, recordGenerationReservation, recordProviderOutcome,
   reserveGenerationAttempt, settleGenerationAttempt,
 } from "./quotas";
 import { generationLookup, processingContextFor } from "./v2Translations";
@@ -79,8 +79,9 @@ async function currentGrant(ctx: QueryCtx, job: Job) {
   const binding = await findProcessingGrant(ctx, target, "schemaVersion" in job.v2 ? job.v2.accountDigest : undefined);
   if (binding.state !== "ready" || binding.grant.grantId !== job.v2.grantId ||
     binding.grant.originalRevision !== job.sourceDigest) return null;
-  if ("schemaVersion" in target && await v2GenerationKey(
-    binding.grant.originalKey, target.locale, binding.grant.grantId, undefined, target.profile,
+  if (await v2GenerationKey(
+    binding.grant.originalKey, target.locale, binding.grant.grantId, binding.grant.comparison?.textSHA256,
+    "schemaVersion" in target ? target.profile : undefined,
   ) !== job.v2FlightKey) return null;
   return binding.grant;
 }
@@ -94,7 +95,13 @@ async function callerJob(ctx: QueryCtx, job: Doc<"aiGenerationJobs"> | null): Pr
 }
 
 export async function generationRequestContext(ctx: QueryCtx, target: V2GenerationTarget, accountDigest?: string) {
-  if (!V2_GENERATION_ENABLED() || !supportsV2GenerationLocale(target.locale)) return { state: "unavailable" as const };
+  if (!V2_GENERATION_ENABLED() || !supportsV2GenerationLocale(target.locale)) {
+    if (!("schemaVersion" in target)) {
+      const lookup = await generationLookup(ctx, target);
+      if (lookup.state === "publisher" || lookup.state === "shared") return { state: "cached" as const };
+    }
+    return { state: "unavailable" as const };
+  }
   const binding = await findProcessingGrant(ctx, target, accountDigest);
   if (binding.state !== "ready") return binding;
   const grant = binding.grant;
@@ -238,13 +245,13 @@ export const startProvider = internalMutation({
       ? !!comparison && comparison.locale === expected.locale && comparison.edition === expected.edition &&
         comparison.version === expected.version && comparison.textSHA256 === expected.textSHA256
       : !comparison;
-    if (!V2_GENERATION_ENABLED() || !job.userId || !await ctx.db.get("users", job.userId) ||
-      sourceDigest !== job.sourceDigest || !grant || !comparisonMatches) {
+    const user = job.userId && await ctx.db.get("users", job.userId);
+    if (!V2_GENERATION_ENABLED() || !user || sourceDigest !== job.sourceDigest || !grant || !comparisonMatches) {
       await closeWithoutProvider(ctx, job, "superseded");
       return false;
     }
     if (job.expiresAt < now + PROVIDER_TIMEOUT_MS + 5_000 || !await canStartGenerationProvider(ctx, job, now) ||
-      ("schemaVersion" in job.v2 && !await layeredReservationIsCurrent(ctx, job, now))) {
+      !await generationReservationIsCurrent(ctx, job, user, now)) {
       await closeWithoutProvider(ctx, job, "failed");
       return false;
     }

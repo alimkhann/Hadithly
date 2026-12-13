@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +70,6 @@ import androidx.compose.ui.unit.sp
 import com.hadithly.app.core.theme.WadiBackdrop
 import com.hadithly.app.core.theme.PrimaryAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hadithly.app.BuildConfig
 import com.hadithly.app.R
 import com.hadithly.app.core.preferences.nativeText
@@ -89,14 +89,14 @@ fun SignInScreen(
     onAuthenticationFailure: (() -> Unit)? = null,
     previewMode: SignInMode? = null,
 ) {
-    val viewModel: SignInViewModel = viewModel()
+    val scope = rememberCoroutineScope()
+    val viewModel = remember(initialSignUp, previewMode) { SignInViewModel(scope) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val colors = LocalHadithlyColors.current
     val motionAllowed = com.hadithly.app.core.theme.rememberMotionAllowed()
     var ready by remember { mutableStateOf(false) }
 
     androidx.compose.runtime.LaunchedEffect(initialSignUp, previewMode) {
-        viewModel.resetForPresentation()
         if (BuildConfig.DEBUG && previewMode != null) viewModel.seedPreview(previewMode)
         else if (initialSignUp) viewModel.showSignUp()
         ready = true
@@ -106,16 +106,16 @@ fun SignInScreen(
         if (state.errorMessage != null) onAuthenticationFailure?.invoke()
     }
 
-    // Flow completion: the custom email flow reports completion directly.
-    if (state.flowComplete) {
-        onCreationResult?.invoke(state.completedCreation)
-        viewModel.consumeCompletion()
-        onAuthenticated()
+    androidx.compose.runtime.LaunchedEffect(state.completedSessionId) {
+        val creation = state.completedCreation
+        if (state.completedSessionId != null && viewModel.consumeCompletion()) {
+            onCreationResult?.invoke(creation)
+            onAuthenticated()
+        }
     }
 
     BackHandler { if (state.mode == SignInMode.METHODS || state.isBusy) onDismiss() else viewModel.goBack() }
     Box(Modifier.fillMaxSize().pointerInput(Unit) {
-        // Own the full screen's hit path, including blank form space.
         awaitPointerEventScope { while (true) awaitPointerEvent() }
     }) {
         WadiBackdrop()

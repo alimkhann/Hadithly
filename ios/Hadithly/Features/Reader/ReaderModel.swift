@@ -29,6 +29,121 @@ enum ReaderScrollProfile {
     }
 }
 
+struct ReaderPassageWindow {
+    struct AccessReview {
+        private var revision = 0
+        private var checking = false
+        var receipt: Int? { checking ? nil : revision }
+
+        mutating func begin() -> Int {
+            revision += 1
+            checking = true
+            return revision
+        }
+
+        mutating func finish(_ ticket: Int) {
+            if ticket == revision { checking = false }
+        }
+    }
+
+    struct Channels: Equatable {
+        let arabic: Bool
+        let translation: Bool
+
+        func readsPrimary(language: String, exactSearchHit: Bool) -> Bool {
+            language != "ar" && (translation || exactSearchHit)
+        }
+
+        func canContinue(
+            language: String, main: PublishedReadingOutcome?, comparison: PublishedReadingOutcome?
+        ) -> Bool {
+            guard translation else { return arabic }
+            let now = Date.now.timeIntervalSince1970 * 1000
+            func eligible(_ outcome: PublishedReadingOutcome?, allowsGap: Bool) -> Bool {
+                switch outcome {
+                case .available(let block): block.expiresAt > now
+                case .unavailable(.missingText): allowsGap
+                default: false
+                }
+            }
+            return (language == "ar" || eligible(main, allowsGap: arabic))
+                && (comparison == nil || eligible(comparison, allowsGap: true))
+        }
+    }
+
+    struct Demand: Equatable {
+        let access: Int
+        let generation: Int
+        let account: Int
+        let revision: Int
+        let epoch: Int
+        let index: Int
+        let origin: String
+        let channels: Channels
+    }
+
+    private static let maximumResidentPages = 8
+    private var pages: [ReaderPageResult]
+
+    init?(_ first: ReaderPageResult) {
+        guard first.items.count == 1, let row = first.items.first, row.provider == "layered",
+            row.volumeId != nil, row.layeredArabicEdition != nil, row.layeredArabicIndexSHA256 != nil,
+            first.paginationVersion == 3, first.contentVersion != nil, first.pageKey != nil, first.page > 0
+        else { return nil }
+        pages = [first]
+    }
+
+    var rows: [ReaderHadith] { pages.flatMap(\.items) }
+
+    func starts(at page: ReaderPageResult) -> Bool {
+        pages[0].pageKey == page.pageKey && pages[0].page == page.page
+            && pages[0].contentVersion == page.contentVersion && pages[0].items == page.items
+    }
+
+    func page(for row: ReaderHadith) -> ReaderPageResult? {
+        pages.first { $0.items.first == row }
+    }
+
+    private func activePage(leading row: ReaderHadith?) -> ReaderPageResult {
+        row.flatMap { page(for: $0) } ?? pages[0]
+    }
+
+    func activeIndex(leading row: ReaderHadith?) -> Int {
+        activePage(leading: row).page - 1
+    }
+
+    func compactPageID(leading row: ReaderHadith?) -> String? {
+        pages.count > 1 ? activePage(leading: row).items.first?.internalId : nil
+    }
+
+    func nextIndex(contentHeight: Double, viewportHeight: Double) -> Int? {
+        guard contentHeight > 0, contentHeight < viewportHeight, viewportHeight.isFinite,
+            pages.count < Self.maximumResidentPages, let last = pages.last, last.hasMore,
+            last.page < last.totalPages
+        else { return nil }
+        return last.page
+    }
+
+    func accepts(_ page: ReaderPageResult) -> Bool {
+        guard pages.count < Self.maximumResidentPages, let last = pages.last, last.hasMore,
+            page.page == last.page + 1, page.totalPages == last.totalPages, page.page <= page.totalPages,
+            page.contentVersion == last.contentVersion, page.paginationVersion == last.paginationVersion,
+            let key = page.pageKey, page.items.count == 1, let row = page.items.first,
+            let origin = last.items.first, row.provider == "layered",
+            row.collectionSlug == origin.collectionSlug, row.volumeId == origin.volumeId,
+            row.layeredArabicEdition == origin.layeredArabicEdition, row.layeredArabicIndexSHA256 != nil,
+            !row.arabicText.isEmpty
+        else { return false }
+        return !pages.contains { $0.pageKey == key || $0.items.first?.internalId == row.internalId }
+    }
+
+    mutating func append(_ page: ReaderPageResult, for requested: Demand, current: Demand?) -> Bool {
+        guard current == requested, page.page == requested.index + 1, accepts(page) else { return false }
+        pages.append(page)
+        return true
+    }
+}
+
 /// Drives the reader: loads the collection outline, pages hadiths by content
 /// size through `actions/hadithData:getReaderPage`, prefetches forward, and
 /// pulls AI translations for the chosen language through
@@ -185,7 +300,7 @@ final class ReaderModel {
         guard arabic || translation else { return }
         publishedProfile.arabicVisible = arabic
         publishedProfile.translationVisible = translation
-        savePublishedProfile(reload: false)
+        savePublishedProfile()
     }
 
     func showsSearchTranslation(_ canonical: String) -> Bool { matchedSearchSource?.canonical == canonical }
@@ -216,7 +331,7 @@ final class ReaderModel {
     }
 
     func reviewedLanding(in destination: LibraryEditionGroup.Edition) async -> ReviewedReferenceLanding? {
-        guard let current = layeredSession, let source = currentPageHadiths.first,
+        guard let current = layeredSession, let source = positionedHadith(),
             let edition = source.layeredArabicEdition, let record = source.layeredSourceRecordID,
             let store = offlineStore, store.isLayeredCollection(destination.slug),
             referenceEditions.contains(destination)
@@ -227,7 +342,7 @@ final class ReaderModel {
         ]
         guard let other = try? await store.openLayeredReader(destination.slug, locale: "ar"),
             let target = try? await other.location(target: address),
-            layeredSession === current, currentPageHadiths.first?.canonicalId == source.canonicalId,
+            layeredSession === current, positionedHadith()?.canonicalId == source.canonicalId,
             !Task.isCancelled
         else { return nil }
         return ReviewedReferenceLanding(
@@ -305,15 +420,18 @@ final class ReaderModel {
     }
     var isLayeredReading: Bool { layeredSession != nil }
     private(set) var layeredSearchRevision = 0
+    private var publicationReview = ReaderPassageWindow.AccessReview()
 
     func refreshLayeredAuthorization() {
         guard let session = layeredSession else { return }
         curatedAccessTask?.cancel()
+        let ticket = publicationReview.begin()
         let locale = language
         curatedAccessTask = Task { [weak self] in
+            defer { self?.publicationReview.finish(ticket) }
             do {
                 try await session.refreshAccess(locale: locale) { [weak self] denial in
-                    guard let self, layeredSession === session else { return }
+                    guard let self, !Task.isCancelled, layeredSession === session else { return }
                     if denial == .arabic {
                         closeCuratedReading()
                     } else if language == locale {
@@ -330,6 +448,7 @@ final class ReaderModel {
                     do { try await session.checkDisplayed(block) } catch
                         where Task.isCancelled || isLayeredNetworkUnavailable(error)
                     { return } catch LayeredContentError.expired {
+                        guard !Task.isCancelled, layeredSession === session else { return }
                         closeCuratedReading()
                         return
                     } catch {
@@ -337,6 +456,7 @@ final class ReaderModel {
                         for (key, outcome) in mainOutcomes {
                             if case .available(let current) = outcome, current.digest == block.digest {
                                 mainOutcomes[key] = .unavailable(.init(error))
+                                fallbackPassages.remove(key)
                                 translations[key] = nil
                             }
                         }
@@ -587,7 +707,11 @@ final class ReaderModel {
     }
 
     func jumpToPage(_ destination: JumpDestination) {
-        if destination.volumeId == selectedVolumeId, destination.pageIndex == pageIndex { return }
+        if destination.volumeId == selectedVolumeId, destination.pageIndex == activePageIndex { return }
+        if destination.volumeId == selectedVolumeId, destination.pageIndex == pageIndex {
+            requestTurn(.page(destination.volumeId, pageIndex))
+            return
+        }
         requestTurn(.jump(destination))
     }
 
@@ -641,6 +765,13 @@ final class ReaderModel {
         cancelPendingTurn()
         if case let .page(volume, index) = target, volume == selectedVolumeId,
            pages.indices.contains(index), !pages[index].isPlaceholder {
+            if index == pageIndex, activePageIndex != pageIndex {
+                saveCurrentProgress()
+                lastStableAnchor = nil
+                recentPositions.removeAll { $0.volumeId == volume && $0.pageIndex == index }
+                requestHeaderLanding(for: index)
+                return
+            }
             pageIndex = index
             return
         }
@@ -855,9 +986,9 @@ final class ReaderModel {
     func renderedNeighbor(_ turn: ReaderPageTurn) -> RenderedPageContext? {
         _ = preparedPageRevision
         guard let volume = selectedVolumeId else { return nil }
-        let index = pageIndex + (turn == .next ? 1 : -1)
+        let index = activePageIndex + (turn == .next ? 1 : -1)
         if (turn == .next ? hasNextPage : hasPreviousPage) {
-            guard pages.indices.contains(index), !pages[index].isPlaceholder else { return nil }
+            guard index != pageIndex, pages.indices.contains(index), !pages[index].isPlaceholder else { return nil }
             return renderedPage(volumeId: volume, index: index, payload: pages[index])
         }
         guard let neighbor = turn == .next ? nextVolume : previousVolume else { return nil }
@@ -962,7 +1093,12 @@ final class ReaderModel {
     }
 
     func restorePositionAfterViewportResize() -> Bool {
-        guard verticalLanding == nil, let recent = recentPosition(for: pageIndex) else { return false }
+        guard verticalLanding == nil else { return false }
+        if activePageIndex != pageIndex {
+            reanchorAfterLayoutChange()
+            return verticalLanding != nil
+        }
+        guard let recent = recentPosition(for: pageIndex) else { return false }
         verticalLanding = recent.request
         return true
     }
@@ -989,13 +1125,20 @@ final class ReaderModel {
                 updatedAt: 0
             )
         }
-        recentPositions.removeAll { $0.volumeId == volume && $0.pageIndex == pageIndex }
-        recentPositions.append(RecentPagePosition(volumeId: volume, pageIndex: pageIndex,
-            pageKey: page.pageKey, contentVersion: page.contentVersion, paginationVersion: page.paginationVersion,
-            itemIDs: page.items.map(\.internalId), position: position,
-            request: ReaderVerticalLandingRequest(id: recentPositionToken,
-                page: .init(volumeId: volume, pageIndex: pageIndex),
-                landing: atHeader ? .header : .semantic(providerHadithId: anchor.providerHadithId, normalizedOffset: normalizedOffset), viewport: viewport, sessionGeneration: recentSessionGeneration)))
+        let index = activeWindow == nil ? pageIndex : page.page - 1
+        recentPositions.removeAll { $0.volumeId == volume && $0.pageIndex == index }
+        recentPositions.append(
+            RecentPagePosition(
+                volumeId: volume, pageIndex: index,
+                pageKey: page.pageKey, contentVersion: page.contentVersion, paginationVersion: page.paginationVersion,
+                itemIDs: page.items.map(\.internalId), position: position,
+                request: ReaderVerticalLandingRequest(
+                    id: recentPositionToken,
+                    page: .init(volumeId: volume, pageIndex: index),
+                    landing: atHeader
+                        ? .header
+                        : .semantic(providerHadithId: anchor.providerHadithId, normalizedOffset: normalizedOffset),
+                    viewport: index == pageIndex ? viewport : nil, sessionGeneration: recentSessionGeneration)))
         if recentPositions.count > 32 { recentPositions.removeFirst(recentPositions.count - 32) }
     }
 
@@ -1034,12 +1177,92 @@ final class ReaderModel {
 
     var currentPages: [ReaderPageResult] { pages }
 
-    var currentPageHadiths: [ReaderHadith] {
-        guard pages.indices.contains(pageIndex) else { return [] }
-        return pages[pageIndex].items
+    private var passageWindow: ReaderPassageWindow?
+    private var translationsSettled = false
+    private var scheduledChannels: ReaderPassageWindow.Channels?
+
+    func refreshReadingChannels() {
+        guard isLayeredReading, let scheduledChannels, scheduledChannels != readingChannels else { return }
+        scheduleTranslationsForCurrentPage()
     }
 
-    var currentPageNumber: Int { pageIndex + 1 }
+    private var readingChannels: ReaderPassageWindow.Channels {
+        let defaults = currentPreferences()
+        return .init(
+            arabic: language == "ar" || (publishedProfile.arabicVisible ?? defaults.arabicVisible),
+            translation: publishedProfile.translationVisible ?? defaults.translationVisible)
+    }
+
+    private var activeWindow: ReaderPassageWindow? {
+        guard pages.indices.contains(pageIndex), let passageWindow, passageWindow.starts(at: pages[pageIndex])
+        else { return nil }
+        return passageWindow
+    }
+
+    var currentPageHadiths: [ReaderHadith] {
+        guard pages.indices.contains(pageIndex) else { return [] }
+        return activeWindow?.rows ?? pages[pageIndex].items
+    }
+
+    private func backingPage(for row: ReaderHadith) -> ReaderPageResult? {
+        guard pages.indices.contains(pageIndex) else { return nil }
+        if let activeWindow { return activeWindow.page(for: row) }
+        let current = pages[pageIndex]
+        return current.items.contains(row) ? current : nil
+    }
+
+    func continuationDemand(
+        in context: RenderedPageContext, contentHeight: Double, viewportHeight: Double,
+        channels: ReaderPassageWindow.Channels
+    ) -> ReaderPassageWindow.Demand? {
+        guard translationsSettled, verticalLanding == nil, isCommitted(context), channels == readingChannels,
+            let window = activeWindow,
+            let index = window.nextIndex(contentHeight: contentHeight, viewportHeight: viewportHeight)
+        else { return nil }
+        for row in window.rows {
+            guard
+                channels.canContinue(
+                    language: language, main: mainOutcomes[row.internalId],
+                    comparison: comparisonOutcomes[row.internalId])
+            else { return nil }
+        }
+        return demandIdentity(index: index)
+    }
+
+    private func demandIdentity(index: Int) -> ReaderPassageWindow.Demand? {
+        guard let access = publicationReview.receipt, let origin = renderedCurrentPage()?.id,
+            verticalLanding == nil
+        else { return nil }
+        return .init(
+            access: access, generation: translationGeneration, account: readingBindingGeneration,
+            revision: layeredSearchRevision, epoch: pageGeneration,
+            index: index, origin: origin, channels: readingChannels)
+    }
+
+    func extendReading(_ demand: ReaderPassageWindow.Demand) async {
+        guard let session = layeredSession, let volume = selectedVolumeId else { return }
+        func current() -> ReaderPassageWindow.Demand? {
+            guard !Task.isCancelled, layeredSession === session, currentLibrarySession() == readingBinding
+            else { return nil }
+            return demandIdentity(index: demand.index)
+        }
+        guard current() == demand, let page = try? await fetchReaderPage(demand.index, volumeId: volume),
+            current() == demand, activeWindow?.accepts(page) == true, let row = page.items.first,
+            let resolved = await readPublication(for: row, session: session, generation: demand.generation)
+        else { return }
+        guard
+            demand.channels.canContinue(language: language, main: resolved.main, comparison: resolved.comparison)
+        else { return }
+        let identity = current()
+        guard passageWindow?.append(page, for: demand, current: identity) == true else { return }
+        applyPublication(resolved, to: row)
+    }
+
+    var activePageIndex: Int { activeWindow?.activeIndex(leading: lastStableAnchor) ?? pageIndex }
+
+    var compactPageID: String? { activeWindow?.compactPageID(leading: lastStableAnchor) }
+
+    var currentPageNumber: Int { activePageIndex + 1 }
 
     var totalPages: Int? {
         pages.last?.totalPages
@@ -1050,10 +1273,11 @@ final class ReaderModel {
         return volumes.first { $0.volumeId == selectedVolumeId }?.displayTitle
     }
 
-    var hasPreviousPage: Bool { pageIndex > 0 }
+    var hasPreviousPage: Bool { activePageIndex > 0 }
 
     var hasNextPage: Bool {
         guard pages.indices.contains(pageIndex) else { return false }
+        if activeWindow != nil { return activePageIndex + 1 < pages[pageIndex].totalPages }
         if pageIndex < pages.count - 1 { return true }
         return pages[pageIndex].hasMore
     }
@@ -1502,7 +1726,7 @@ final class ReaderModel {
         // is still fetching.
         let atLoadedPage = pages.indices.contains(pageIndex) && !pages[pageIndex].isPlaceholder
         return ReaderPagePills.state(
-            pageIndex: pageIndex,
+            pageIndex: activePageIndex,
             hasPreviousPage: hasPreviousPage,
             hasNextPage: hasNextPage,
             atLoadedPage: atLoadedPage,
@@ -1519,9 +1743,9 @@ final class ReaderModel {
         case .page(let index):
             // Same step semantics as the swipe path: forward onto (or
             // toward) the next page, back onto the previous page.
-            if index == pageIndex + 1, hasNextPage {
+            if index == activePageIndex + 1, hasNextPage {
                 if let volume = selectedVolumeId { requestTurn(.page(volume, index)) }
-            } else if index == pageIndex - 1, hasPreviousPage {
+            } else if index == activePageIndex - 1, hasPreviousPage {
                 if let volume = selectedVolumeId { requestTurn(.page(volume, index)) }
             }
         case .volumeFirst(let volumeId):
@@ -2203,6 +2427,9 @@ final class ReaderModel {
     /// Opening and paging only read existing exact-locale translations.
     private func clearPublishedBlocks() {
         privateTranslation.close()
+        passageWindow = nil
+        translationsSettled = false
+        scheduledChannels = nil
         mainOutcomes = [:]
         comparisonOutcomes = [:]
         fallbackPassages = []
@@ -2211,56 +2438,95 @@ final class ReaderModel {
     private func schedulePublishedReading(_ rows: [ReaderHadith], session: LayeredReaderSession) {
         translationTask?.cancel()
         publicationDeadlineTask?.cancel()
+        if let anchor = lastStableAnchor, let active = activeWindow?.page(for: anchor),
+            active.page - 1 != pageIndex
+        {
+            let index = active.page - 1
+            while pages.count <= index { pages.append(emptyPage()) }
+            pages[index] = active
+            pageIndex = index
+            return
+        }
         clearPublishedBlocks()
+        passageWindow = ReaderPassageWindow(pages[pageIndex])
+        scheduledChannels = readingChannels
         translations = [:]
-        let locale = language
-        let profile = publishedProfile
-        let search = matchedSearchSource
-        let choices = publishedChoices
         translationGeneration += 1
         let generation = translationGeneration
-        let binding = readingBinding
+        let restoring = lastStableNormalizedOffset > 0 && rows.contains { $0 == lastStableAnchor }
         translationTask = Task { [weak self] in
             for row in rows {
-                let key = row.internalId
-                let pinned = search?.canonical == row.canonicalId ? search?.digest : nil
-                let preference = pinned == nil ? profile.preferred[locale] : nil
-                var actual: PublishedReadingBlock?
-                var fallback = false
-                if locale != "ar" {
-                    let outcome: PublishedReadingOutcome
-                    do {
-                        (actual, fallback) = try await session.readPrimary(
-                            row, locale: locale, preference: preference,
-                            pinned: pinned, allowFallback: profile.allowFallback,
-                            choices: choices)
-                        outcome = actual.map(PublishedReadingOutcome.available) ?? .unavailable(.unavailable)
-                    } catch { outcome = .unavailable(.init(error)) }
-                    guard !Task.isCancelled, self?.translationGeneration == generation,
-                        self?.layeredSession === session, currentLibrarySession() == binding
-                    else { return }
-                    self?.mainOutcomes[key] = outcome
-                    if let actual { self?.translations[key] = .loaded(actual.text) }
-                    if fallback { self?.fallbackPassages.insert(key) }
-                    self?.schedulePublishedExpiry()
-                }
-                if let second = profile.comparison, !Task.isCancelled {
-                    let outcome: PublishedReadingOutcome
-                    do {
-                        let block = try await session.readPublished(
-                            row, locale: second.locale, choice: second,
-                            role: .comparison)
-                        guard block.digest != actual?.digest else { continue }
-                        outcome = .available(block)
-                    } catch { outcome = .unavailable(.init(error)) }
-                    guard !Task.isCancelled, self?.translationGeneration == generation,
-                        self?.layeredSession === session, currentLibrarySession() == binding
-                    else { return }
-                    self?.comparisonOutcomes[key] = outcome
-                    self?.schedulePublishedExpiry()
-                }
+                guard
+                    let resolved = await self?.readPublication(
+                        for: row, session: session, generation: generation, showPrimaryImmediately: true),
+                    !Task.isCancelled, self?.translationGeneration == generation
+                else { return }
+                self?.comparisonOutcomes[row.internalId] = resolved.comparison
+                if resolved.comparison != nil { self?.schedulePublishedExpiry() }
             }
+            self?.translationsSettled = true
+            if restoring, self?.verticalLanding == nil { self?.reanchorAfterLayoutChange() }
         }
+    }
+
+    private struct Publication {
+        var main: PublishedReadingOutcome?
+        var comparison: PublishedReadingOutcome?
+        var fallback = false
+    }
+
+    private func readPublication(
+        for row: ReaderHadith, session: LayeredReaderSession, generation: Int,
+        showPrimaryImmediately: Bool = false
+    ) async -> Publication? {
+        let locale = language
+        let profile = publishedProfile
+        let channels = readingChannels
+        let pinned = matchedSearchSource?.canonical == row.canonicalId ? matchedSearchSource?.digest : nil
+        let preference = pinned == nil ? profile.preferred[locale] : nil
+        func current() -> Bool {
+            !Task.isCancelled && translationGeneration == generation && layeredSession === session
+                && currentLibrarySession() == readingBinding && readingChannels == channels
+        }
+        guard current() else { return nil }
+        var result = Publication()
+        var actual: PublishedReadingBlock?
+        if channels.readsPrimary(language: locale, exactSearchHit: pinned != nil) {
+            do {
+                (actual, result.fallback) = try await session.readPrimary(
+                    row, locale: locale, preference: preference, pinned: pinned,
+                    allowFallback: profile.allowFallback, choices: publishedChoices)
+                result.main = actual.map(PublishedReadingOutcome.available) ?? .unavailable(.unavailable)
+            } catch { result.main = .unavailable(.init(error)) }
+            guard current() else { return nil }
+        }
+        if showPrimaryImmediately { applyPublication(result, to: row) }
+        if channels.translation, let second = profile.comparison {
+            do {
+                let block = try await session.readPublished(
+                    row, locale: second.locale, choice: second, role: .comparison)
+                if block.digest != actual?.digest { result.comparison = .available(block) }
+            } catch { result.comparison = .unavailable(.init(error)) }
+            guard current() else { return nil }
+        }
+        if let actual, actual.expiresAt <= Date.now.timeIntervalSince1970 * 1000 {
+            result.main = .unavailable(.accessUnavailable)
+            result.fallback = false
+        }
+        return result
+    }
+
+    private func applyPublication(_ result: Publication, to row: ReaderHadith) {
+        let key = row.internalId
+        mainOutcomes[key] = result.main
+        comparisonOutcomes[key] = result.comparison
+        if case .available(let actual)? = result.main {
+            translations[key] = .loaded(actual.text)
+        } else {
+            translations[key] = nil
+        }
+        if result.fallback { fallbackPassages.insert(key) } else { fallbackPassages.remove(key) }
+        schedulePublishedExpiry()
     }
 
     private func schedulePublishedExpiry() {
@@ -2595,8 +2861,10 @@ final class ReaderModel {
     }
 
     private func refreshTranslationAllowance(for id: String, language requestedLanguage: String, accountId: String?) async {
-        if let allowance = try? await convex.subscribe(to: "quotas:getTranslationAllowance", yielding: TranslationAllowance.self)
-            .values.first(where: { _ in true }) {
+        guard let accountId else { return }
+        if let allowance: TranslationAllowance = try? await convex.mutation(
+            "quotas:readTranslationAllowance", with: ["expectedAccountId": accountId])
+        {
             guard !Task.isCancelled else { return }
             guard language == requestedLanguage, Clerk.shared.user?.id == accountId, isSignedIn() else { return }
             translationAllowances[id] = allowance
@@ -2828,7 +3096,7 @@ final class ReaderModel {
     private func saveCurrentProgress(capturedAt: Double?) {
         cancelScrollProgress()
         guard phase == .reading, pages.indices.contains(pageIndex) else { return }
-        let page = pages[pageIndex]
+        let page = lastStableAnchor.flatMap { activeWindow?.page(for: $0) } ?? pages[pageIndex]
         guard let first = page.items.first else { return }
         let effectivePosition = recentPosition(for: pageIndex)?.position ?? restoredPosition
         let restoredHadith = effectivePosition.flatMap { position in
@@ -2894,8 +3162,11 @@ final class ReaderModel {
         viewport: ReaderViewportSnapshot? = nil
     ) {
         guard verticalLanding == nil else { return }
-        guard hadiths.indices.contains(leadingIndex), pages.indices.contains(pageIndex),
-              hadiths.map(\.internalId) == pages[pageIndex].items.map(\.internalId) else { return }
+        if !translationsSettled, let anchor = lastStableAnchor, activeWindow?.page(for: anchor) != nil { return }
+        guard hadiths.indices.contains(leadingIndex),
+            hadiths.map(\.internalId) == currentPageHadiths.map(\.internalId),
+            let page = backingPage(for: hadiths[leadingIndex])
+        else { return }
         lastViewportMotionUptime = ProcessInfo.processInfo.systemUptime
         library?.noteReaderViewportMotion(at: lastViewportMotionUptime)
         let anchor = hadiths[leadingIndex]
@@ -2903,7 +3174,7 @@ final class ReaderModel {
         lastStableAnchor = anchor
         lastStableRawPageOffset = max(0, rawPageOffset)
         lastStableNormalizedOffset = clamped
-        rememberPosition(anchor: anchor, page: pages[pageIndex], normalizedOffset: clamped, atHeader: atHeader, viewport: viewport)
+        rememberPosition(anchor: anchor, page: page, normalizedOffset: clamped, atHeader: atHeader, viewport: viewport)
         let capturedAt = nextPositionUpdatedAt()
         if pendingScrollSave != nil { pendingScrollSave?.updatedAt = capturedAt }
         if lastCapturedAnchor == anchor.internalId,
@@ -2921,7 +3192,7 @@ final class ReaderModel {
         lastCapturedNormalizedOffset = clamped
         saveProgress(
             anchor: anchor,
-            page: pages[pageIndex],
+            page: page,
             rawPageOffset: max(0, rawPageOffset),
             normalizedOffset: clamped,
             coalescingScroll: true,
@@ -2983,7 +3254,7 @@ final class ReaderModel {
     /// total. Nil when the backend has not reported a total yet.
     var compactProgressFraction: Double? {
         guard let total = totalPages, total > 0 else { return nil }
-        return Double(pageIndex + 1) / Double(total)
+        return Double(currentPageNumber) / Double(total)
     }
 
     /// Re-issues restoration against the current layout signature (R4). After
@@ -2991,11 +3262,9 @@ final class ReaderModel {
     /// last stable semantic anchor recovers the exact position.
     func reanchorAfterLayoutChange() {
         guard phase == .reading,
-              pages.indices.contains(pageIndex),
-              let anchor = lastStableAnchor,
-              pages[pageIndex].items.contains(where: { $0.internalId == anchor.internalId })
+            let anchor = lastStableAnchor,
+            let page = backingPage(for: anchor)
         else { return }
-        let page = pages[pageIndex]
         restoredPosition = Self.reanchoredPosition(
             anchor: anchor,
             page: page,

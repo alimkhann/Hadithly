@@ -96,16 +96,24 @@ fun LibraryScreen(
     val subject =
         remember(session) { com.hadithly.app.core.session.currentLibrarySession()?.subject }
     val readerPreferences by app.preferences.preferences.collectAsStateWithLifecycle()
-    val profiles = remember(curated, profileRevision, subject) {
-        libraryWorkCards(Collections.all + curated).associate { work ->
+    val works = remember(curated) { libraryWorkCards(Collections.all + curated) }
+    val profiles = remember(works, profileRevision, subject) {
+        works.associate { work ->
             work.tag to app.preferences.readingProfile(work.tag, subject)
         }
     }
+    val languages = profiles.mapValues { (_, profile) ->
+        if (profile.translationVisible ?: readerPreferences.translationVisible) {
+            profile.language ?: readerPreferences.translationLocale
+        } else {
+            "ar"
+        }
+    }
     val availability =
-        remember(curated, offlineRevision, profiles, readerPreferences.translationLocale) {
+        remember(curated, offlineRevision, profiles, languages) {
             (Collections.all + curated).mapNotNull { (slug, _) ->
                 val profile = profiles[libraryWorkIdentity(slug)]?.forReference(slug)
-                val language = profile?.language ?: readerPreferences.translationLocale
+                val language = languages.getValue(libraryWorkIdentity(slug))
                 val preferred = profile?.preferredSource?.takeIf {
                     it.locale == language
                 }?.manifestDigest
@@ -130,9 +138,33 @@ fun LibraryScreen(
         showsGrid,
         onShowsGridChange,
         curatedCollections = curated,
-        preferredEditions = profiles.mapNotNull { (work, profile) ->
-            profile.referenceEdition?.let { work to it }
-        }.toMap(),
+        preferredEditions = works.associate { work ->
+            val profile = profiles.getValue(work.tag)
+            val language = languages.getValue(work.tag)
+            val recent = progress.asSequence().filter { entry ->
+                entry.hadith != null && entry.position != null &&
+                    work.editions.any { it.slug == entry.collectionSlug }
+            }.maxByOrNull { it.updatedAt }
+            val arabic = profile.arabicVisible ?: readerPreferences.arabicVisible
+            val matchesGlobal = language == readerPreferences.translationLocale &&
+                readerPreferences.translationVisible && arabic == readerPreferences.arabicVisible
+            val standardMatches = matchesGlobal || app.offline.isLayeredCollection(work.tag)
+            val offlineBase = if (app.offline.layeredCatalogOffline) {
+                work.editions.firstOrNull {
+                    app.offline.layeredLibraryAvailability(it.slug, "ar")?.availableOffline == true
+                }?.slug
+            } else {
+                null
+            }
+            val edition = work.readingEdition(
+                language,
+                profile.referenceEdition,
+                recent?.collectionSlug,
+                standardMatches,
+                offlineBase
+            ) { availability[it]?.availableOffline == true }
+            work.tag to edition.slug
+        },
         availability = availability,
         onRememberEdition = { work, slug ->
             val profile = app.preferences.readingProfile(work, subject)

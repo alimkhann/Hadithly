@@ -333,6 +333,18 @@ internal data class LayeredPassage(
 ) {
     @Serializable
     data class PrintedNumber(val scheme: String, val label: String)
+
+    fun readerGrades(publisher: String): List<LayeredPassageGrade> {
+        if (grades == null || grades.isNotEmpty()) return grades.orEmpty()
+        val details = publisherDetails ?: return grades
+        val url = details.sourceUrl ?: return grades
+        if (!LayeredContent.label(details.gradeLabel, 256_000) ||
+            !LayeredContent.label(publisher, 512) || !LayeredContent.isSourceUrl(url)
+        ) {
+            return grades
+        }
+        return listOf(LayeredPassageGrade("unknown", details.gradeLabel, publisher, url))
+    }
 }
 
 @Serializable
