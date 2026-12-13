@@ -84,6 +84,7 @@ import com.hadithly.app.core.theme.LocalWadiFixtures
 import com.hadithly.app.core.theme.WadiBackdrop
 import com.hadithly.app.core.theme.rememberMotionAllowed
 import com.hadithly.app.core.theme.wadiGlass
+import com.hadithly.app.features.settings.AutomaticTranslationControl
 import com.hadithly.app.features.auth.SignInScreen
 import com.hadithly.app.features.reader.ReaderEntry
 import com.hadithly.app.features.reader.ReaderOpenTarget
@@ -130,6 +131,9 @@ fun OnboardingFlow(
         step = value
     }
     fun finish(metric: AnalyticsMetric) {
+        if (app.preferences.preferences.value.automaticTranslationChoice == null) {
+            app.preferences.setAutomaticTranslation(true)
+        }
         app.analytics.completeOnboarding(metric)
         prefs.edit().clear().apply()
         onComplete()
@@ -328,7 +332,18 @@ fun OnboardingFlow(
                                         preferences.appTheme,
                                         app.preferences::setTheme
                                     )
-                                    Chapter.Account -> AccountBooks()
+                                    Chapter.Account -> Column(
+                                        Modifier.padding(horizontal = 24.dp)
+                                            .verticalScroll(rememberScrollState()),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        AutomaticTranslationControl(
+                                            preferences.automaticTranslationChoice,
+                                            "onboarding",
+                                            app.preferences::setAutomaticTranslation
+                                        )
+                                        AccountBooks()
+                                    }
                                     else -> if (compact) {
                                         IntroCard(current, reading, { advance(Chapter.Language) }, {
                                             opened =
