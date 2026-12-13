@@ -166,21 +166,27 @@ export const getReaderPage = action({
         (entry) => entry.volumeId === args.volumeId,
       );
 
-      if (volume && volume.hadithCount > 0) {
-        const cached = await ctx.runQuery(internal.hadiths.listByVolume, {
-          provider: "sunnah_now",
-          collectionSlug: args.collectionSlug,
-          volumeId: args.volumeId,
-        });
-        if (cached.length >= volume.hadithCount) {
-          return serveVolumeChunk(
-            cached,
-            page,
-            pageSize,
-            args.volumeId,
-            args.targetHadithNumber,
-          );
-        }
+      const expected = volume?.hadithCount ?? 0;
+      const cached = expected > 0
+        ? await ctx.runQuery(internal.hadiths.listByVolume, {
+            provider: "sunnah_now",
+            collectionSlug: args.collectionSlug,
+            volumeId: args.volumeId,
+          })
+        : [];
+      const complete = expected > 0 && cached.length >= expected;
+      const target = args.targetHadithNumber;
+      const inVolume = target !== undefined && cached.some((row) => row.providerHadithId === target);
+      const missingTarget = target && !inVolume
+        ? await ctx.runQuery(internal.hadiths.getByProviderRef, {
+            provider: "sunnah_now", collectionSlug: args.collectionSlug, providerHadithId: target,
+          })
+        : null;
+      if (missingTarget && (complete || missingTarget.volumeId !== args.volumeId)) {
+        throw new Error("Requested hadith unavailable in this volume");
+      }
+      if (complete) {
+        return serveVolumeChunk(cached, page, pageSize, args.volumeId, target);
       }
 
       const volumeItems = await fetchVolumeHadiths({
@@ -188,6 +194,9 @@ export const getReaderPage = action({
         volumeId: args.volumeId,
         expectedHadithCount: volume?.hadithCount,
       });
+      if ((inVolume || missingTarget) && !volumeItems.some((row) => row.providerHadithId === target)) {
+        throw new Error("Requested hadith unavailable in this volume");
+      }
       const withIds: Array<ReaderHadithRecord & { _id: string }> = [];
       for (let offset = 0; offset < volumeItems.length; offset += VOLUME_UPSERT_BATCH_SIZE) {
         const items = volumeItems.slice(offset, offset + VOLUME_UPSERT_BATCH_SIZE);
