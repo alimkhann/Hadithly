@@ -895,10 +895,8 @@ private struct LibraryShelfScene: View {
         book.addChild(jacket)
         guard let image = ShelfBinding.texture(for: binding) else { throw CocoaError(.fileReadCorruptFile) }
         let texture = try await TextureResource(image: image, options: .init(semantic: .color))
-        var cloth = PhysicallyBasedMaterial()
-        let weave = PhysicallyBasedMaterial.Texture(texture)
-        cloth.baseColor = .init(texture: weave)
-        ShelfPrintedFinish.matte(&cloth, texture: weave, baseContribution: 0.40)
+        var cloth = UnlitMaterial()
+        cloth.color = .init(texture: .init(texture))
         let strip = ModelEntity(
             mesh: .generatePlane(width: 0.170, height: 1, cornerRadius: 0.004),
             materials: [cloth])
@@ -948,24 +946,16 @@ private enum ShelfPrintedFinish {
     static func apply(to entity: Entity) {
         if var model = entity.components[ModelComponent.self] {
             model.materials = model.materials.map { original in
-                guard var material = original as? PhysicallyBasedMaterial, let ink = material.baseColor.texture else {
+                guard let material = original as? PhysicallyBasedMaterial, let ink = material.baseColor.texture else {
                     return original
                 }
-                matte(&material, texture: ink, baseContribution: 0.64)
-                return material
+                var print = UnlitMaterial()
+                print.color = .init(tint: material.baseColor.tint, texture: ink)
+                return print
             }
             entity.components.set(model)
         }
         for child in entity.children { apply(to: child) }
-    }
-
-    static func matte(
-        _ material: inout PhysicallyBasedMaterial, texture: PhysicallyBasedMaterial.Texture, baseContribution: Float
-    ) {
-        material.roughness = .init(floatLiteral: 0.92)
-        material.specular = .init(floatLiteral: 0.05)
-        material.emissiveColor = .init(color: material.baseColor.tint, texture: texture)
-        material.emissiveIntensity = baseContribution
     }
 }
 
