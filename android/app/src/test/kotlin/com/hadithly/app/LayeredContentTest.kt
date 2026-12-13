@@ -134,14 +134,33 @@ class LayeredContentTest {
                 outline = null,
                 passageOrder = null,
                 shards = listOf(
-                    shard.copy(count = 2, firstPosition = null, arabicIndexSHA256 = shard.index.sha256)
+                    shard.copy(
+                        count = 2,
+                        firstPosition = null,
+                        arabicIndexSHA256 = shard.index.sha256
+                    )
                 )
             )
             val pack = AuthorizedLayer(english, access.copy(manifestSHA256 = "d".repeat(64)))
             val translated = LayeredContent.json.encodeToString(pack)
+            val alternate = AuthorizedLayer(
+                english.copy(
+                    edition = english.edition.copy(editionId = "alternate"),
+                    passageCount = 1,
+                    shards = listOf(english.shards.single().copy(count = 1))
+                ),
+                access.copy(manifestSHA256 = "f".repeat(64))
+            )
+            val unsupported = pack.copy(
+                manifest = english.copy(locale = "fr", minAppVersion = "99.0.0"),
+                access = access.copy(manifestSHA256 = "1".repeat(64))
+            )
             File(directory, "$slug.json").writeText(
                 """{"active":{"arabic":$arabic,"arabicContentSHA256":"$digest",""" +
-                    """"translations":{"en":$translated}}}"""
+                    """"defaults":{"en":"en:sample","fr":"fr:sample"},""" +
+                    """"translations":{"en:sample":$translated,""" +
+                    """"fr:sample":${LayeredContent.json.encodeToString(unsupported)},""" +
+                    """"en:alternate":${LayeredContent.json.encodeToString(alternate)}}}}"""
             )
             val store = OfflineStore(root, layeredLocalApi = api)
             store.updateLayeredInstallStatus(slug, "en")
@@ -162,6 +181,8 @@ class LayeredContentTest {
             reopened.refreshContentCatalog()
             assertEquals(2, reopened.layeredLibraryAvailability(slug, "en")?.translatedCount)
             assertFalse(reopened.hasLayeredTranslation(slug, "ru"))
+            assertFalse(reopened.hasLayeredTranslation(slug, "fr"))
+            assertEquals(1, coverage("en", alternate.access.manifestSHA256).translatedCount)
             assertTrue(reopened.curatedCollections().any { it.first == slug })
         } finally {
             root.deleteRecursively()

@@ -102,6 +102,7 @@ class OfflineStore(
     var layeredCursor: String? = null
         private set
     private var layeredCatalogRequest: Any? = null
+    private var loadedRetainedCollections = false
     private val installedLayered = mutableMapOf<String, LayeredSelection>()
     private val layeredRollback = mutableSetOf<String>()
     private val layeredTranslations =
@@ -119,6 +120,7 @@ class OfflineStore(
         layeredCatalog = emptyList()
         layeredCursor = null
         layeredCatalogRequest = null
+        loadedRetainedCollections = false
         installedLayered.clear()
         layeredRollback.clear()
         layeredTranslations.clear()
@@ -428,8 +430,15 @@ class OfflineStore(
                 it.offlineAccessUntil > System.currentTimeMillis()
         }
             .map { it.collectionId to it.collectionName }
+        val installed = installedLayered.mapNotNull { (slug, selection) ->
+            if (layeredLibraryAvailability(slug, "ar")?.availableOffline == true) {
+                slug to selection.arabic.manifest.collectionName
+            } else {
+                null
+            }
+        }
         return (
-            active.map { it.collectionSlug to it.collectionName } + layered +
+            active.map { it.collectionSlug to it.collectionName } + layered + installed +
                 listOfNotNull(
                     legacy?.let {
                         it.collectionSlug to it.developmentDisplayName
@@ -552,13 +561,24 @@ class OfflineStore(
         layeredAccountChanged()
         val session = layeredSession
         val installer = layeredInstallation
-        val next = installer?.retainedCollections().orEmpty()
+        val retained = installer?.retainedCollections().orEmpty()
         if (session != layeredSession || installer !== layeredInstallation ||
             !layeredScopeIsCurrent
         ) {
             return
         }
-        if (retainedLayeredCollections != next) {
+        loadedRetainedCollections = true
+        var restored = false
+        for (item in retained) {
+            val active = item.active ?: continue
+            if (item.slug in layeredTranslations) continue
+            if (layeredClient?.permits(active.arabic.access) != true) continue
+            installedLayered[item.slug] = active
+            layeredTranslations[item.slug] = item.translations
+            restored = true
+        }
+        val next = retained.map { it.slug to it.name }
+        if (restored || retainedLayeredCollections != next) {
             retainedLayeredCollections = next
             changed()
         }
@@ -852,6 +872,8 @@ class OfflineStore(
     }
 
     suspend fun refreshContentCatalog() {
+        layeredAccountChanged()
+        if (!loadedRetainedCollections) refreshRetainedLayeredCollections()
         refreshLayeredCatalog()
         refreshLegacyCatalog()
     }
