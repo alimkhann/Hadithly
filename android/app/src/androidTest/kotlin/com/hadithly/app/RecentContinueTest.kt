@@ -3,6 +3,7 @@ package com.hadithly.app
 import android.content.ContextWrapper
 import android.os.Process
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -152,7 +153,7 @@ class RecentContinueTest {
                 LocalizedPreview(ReaderTheme.DARK, "en") {
                     val active = target.value
                     if (active == null) {
-                        ContinueReadingRail(library.progress.value) {
+                        ContinueReadingRail(library.progress.collectAsState().value) {
                             model = reader(it, library, store)
                             target.value = it
                         }
