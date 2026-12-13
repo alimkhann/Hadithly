@@ -101,6 +101,8 @@ class OfflineStore(
     }.orEmpty()
     var layeredCursor: String? = null
         private set
+    internal var layeredCatalogOffline = false
+        private set
     private var layeredCatalogRequest: Any? = null
     private val installedLayered = mutableMapOf<String, LayeredSelection>()
     private val layeredRollback = mutableSetOf<String>()
@@ -117,6 +119,7 @@ class OfflineStore(
         if (layeredSession == session) return
         layeredSession = session
         layeredCatalog = emptyList()
+        layeredCatalogOffline = false
         layeredCursor = null
         layeredCatalogRequest = null
         installedLayered.clear()
@@ -470,6 +473,7 @@ class OfflineStore(
                 if (additions.isNotEmpty() || cursor == null) break
             }
             if (layeredCatalogRequest !== request || !layeredScopeIsCurrent) return
+            layeredCatalogOffline = false
             layeredCursor = cursor
             layeredCatalog = visible
             val file = layeredCatalogFile ?: return
@@ -489,8 +493,12 @@ class OfflineStore(
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            // Preserve cached discovery when the local control plane cannot be reached.
+        } catch (error: Exception) {
+            if (layeredCatalogRequest === request && layeredScopeIsCurrent &&
+                isLayeredNetworkUnavailable(error)
+            ) {
+                layeredCatalogOffline = true
+            }
         } finally {
             if (layeredCatalogRequest === request) layeredCatalogRequest = null
             changed()

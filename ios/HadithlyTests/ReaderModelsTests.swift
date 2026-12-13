@@ -192,10 +192,20 @@ final class ReaderModelsTests: XCTestCase {
         XCTAssertEqual(bukhari.id, legacy.0)
         XCTAssertEqual(bukhari.primary.slug, legacy.0)
         XCTAssertEqual(bukhari.readingEdition.slug, original.0)
-        func opening(_ language: String, pin: String? = nil, recent: String? = nil, installed: String? = nil) -> String {
+        func opening(
+            _ language: String, pin: String? = nil, recent: String? = nil, installed: String? = nil
+        ) -> String {
             bukhari.readingEdition(language: language, preferred: pin, recent: recent) { $0 == installed }.slug
         }
         XCTAssertEqual(opening("en"), legacy.0)
+        let offline = bukhari.readingEdition(
+            language: "en", preferred: nil, recent: nil, offlineBase: samt.0
+        ) { _ in false }
+        XCTAssertEqual(offline.slug, samt.0)
+        let overridden = bukhari.readingEdition(
+            language: "en", preferred: nil, recent: nil, supportsStandard: false
+        ) { _ in false }
+        XCTAssertEqual(overridden.slug, original.0)
         XCTAssertEqual(opening("ru"), original.0)
         XCTAssertEqual(opening("ar"), original.0)
         XCTAssertEqual(opening("en", recent: original.0), original.0)

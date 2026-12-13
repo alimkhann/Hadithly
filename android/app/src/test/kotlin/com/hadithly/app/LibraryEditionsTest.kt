@@ -121,6 +121,10 @@ class LibraryEditionsTest {
         ) = card.readingEdition(language, pin, recent) { it == installed }.slug
 
         assertEquals(standard.first, opening("en"))
+        val offline = card.readingEdition("en", null, null, offlineBase = samt.first) { false }
+        assertEquals(samt.first, offline.slug)
+        val overridden = card.readingEdition("en", null, null, supportsStandard = false) { false }
+        assertEquals(original.first, overridden.slug)
         assertEquals(original.first, opening("ru"))
         assertEquals(original.first, opening("ar"))
         assertEquals(original.first, opening("en", recent = original.first))
