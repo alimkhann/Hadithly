@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.net.URI
 import java.util.Properties
 
@@ -25,13 +26,40 @@ fun productionSecret(key: String): String =
         ?: System.getenv("PRODUCTION_${key.replace(".", "_").uppercase()}")
         ?: "PLACEHOLDER_production.$key")
 
-val developmentConvexUrl = secrets.getProperty("convex.url")
-    ?: System.getenv("CONVEX_URL")
-    ?: "http://127.0.0.1:3210"
+val developmentConvexUrl = providers.exec {
+    commandLine("python3", rootProject.file("../scripts/local_convex.py"), "android")
+}.standardOutput.asText.get().trim()
 
-val developmentConvexDeployment = URI(developmentConvexUrl).host?.substringBefore('.')
-require(!"giddy-ox-648".equals(developmentConvexDeployment, ignoreCase = true)) {
-    "Use local Convex or explicit Cloud Development for a development build."
+val useLocalProfile = System.getenv("CONVEX_URL").isNullOrEmpty()
+val isolatedConvexUrl = if (useLocalProfile) "http://127.0.0.1:3210" else developmentConvexUrl
+
+val localProfile = File(System.getenv("HOME"), ".config/hadithly/local-convex.json")
+val localQaKey = if (useLocalProfile && localProfile.exists()) {
+    val profile = JsonSlurper().parse(localProfile) as Map<*, *>
+    require(profile["url"] == developmentConvexUrl)
+    (profile["localQaKey"] as String).also { require(it.matches(Regex("[0-9a-f]{64}"))) }
+} else {
+    ""
+}
+
+abstract class DevelopmentNetwork : DefaultTask() {
+    @get:Input abstract val endpoint: Property<String>
+
+    @get:OutputDirectory abstract val resources: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val url = URI(endpoint.get())
+        val hosts = mutableSetOf("127.0.0.1", "localhost", "10.0.2.2")
+        if (url.scheme == "http") hosts.add(url.host)
+        val output = resources.file("xml/development_network_security.xml").get().asFile
+        output.parentFile.mkdirs()
+        output.writeText(
+            "<network-security-config><domain-config cleartextTrafficPermitted=\"true\">" +
+                hosts.joinToString("") { "<domain includeSubdomains=\"false\">$it</domain>" } +
+                "</domain-config></network-security-config>"
+        )
+    }
 }
 
 val hasGoogleServices = file("google-services.json").exists()
@@ -61,6 +89,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
+        buildConfigField("String", "LOCAL_QA_KEY", "\"\"")
         buildConfigField("String", "CONVEX_URL", "\"$developmentConvexUrl\"")
         buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"${secret("clerk.publishableKey")}\"")
         buildConfigField("String", "REVENUECAT_API_KEY", "\"${secret("revenuecat.apiKey")}\"")
@@ -85,8 +114,13 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            buildConfigField("String", "LOCAL_QA_KEY", "\"$localQaKey\"")
+        }
         create("automation") {
             initWith(getByName("debug"))
+            buildConfigField("String", "CONVEX_URL", "\"$isolatedConvexUrl\"")
+            buildConfigField("String", "LOCAL_QA_KEY", "\"\"")
             matchingFallbacks += listOf("debug")
             buildConfigField("boolean", "AUTOMATION", "true")
         }
@@ -109,7 +143,7 @@ android {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
             buildConfigField("boolean", "AUTOMATION", "true")
-            buildConfigField("String", "CONVEX_URL", "\"$developmentConvexUrl\"")
+            buildConfigField("String", "CONVEX_URL", "\"$isolatedConvexUrl\"")
             buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"${secret("clerk.publishableKey")}\"")
             buildConfigField("String", "REVENUECAT_API_KEY", "\"${secret("revenuecat.apiKey")}\"")
             buildConfigField("String", "DIAGNOSTICS_DSN", "\"${secrets.getProperty("diagnostics.dsn", "")}\"")
@@ -127,6 +161,13 @@ android {
         compose = true
         buildConfig = true
     }
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    val network = tasks.register<DevelopmentNetwork>("generateDebugNetwork") {
+        endpoint.set(developmentConvexUrl)
+    }
+    variant.sources.res?.addGeneratedSourceDirectory(network, DevelopmentNetwork::resources)
 }
 
 dependencies {
