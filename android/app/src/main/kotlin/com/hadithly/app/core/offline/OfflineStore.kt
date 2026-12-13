@@ -1315,7 +1315,8 @@ class OfflineStore(
         manifest: OfflineManifest,
         volume: String,
         index: Int,
-        target: String?
+        target: String?,
+        cachedOnly: Boolean = false
     ): ReaderPageResult {
         require(canReadCuratedManifest(manifest) && volume == "1")
         val pageIndex = if (target ==
@@ -1364,6 +1365,7 @@ class OfflineStore(
                 manifest
             )
         }
+        if (cachedOnly) throw java.io.IOException("Passage not cached")
         val bytes = withContext(Dispatchers.IO) {
             val authorization = protectedAuthorization(
                 manifest,
