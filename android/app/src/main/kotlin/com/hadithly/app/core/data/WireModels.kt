@@ -209,7 +209,7 @@ data class DailyHadith(
     val translation: DailyTranslation? = null,
     val referenceDisplay: String,
     val authenticity: AuthenticityClaim,
-    val readingReference: String? = null,
+    val readingReference: String? = null
 )
 
 @Serializable
