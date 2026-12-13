@@ -493,11 +493,20 @@ test("public readers can use the approved exact head until withdrawal and never 
   expect(shared).toMatchObject({ state: "shared", translation: { content, kind: "community", locale: target.locale,
     originalRevision: await translationTextDigest(f.original.text), validUntil: fixtureTime + 60_000 } });
   expect(await owner()).toEqual(shared);
+  expect(await f.owner.action(api.layeredTranslation.inspectPublisher, { target, expectedSubject: subject }))
+    .toBe("publisher_missing");
+  expect(await f.info()).toEqual(shared);
+  vi.stubEnv("AI_ENABLE_V2_GENERATION", "false");
+  expect(await f.info()).toEqual(shared);
+  expect(await f.owner.mutation(api.generationIntegrity.beginV2Challenge, { target, expectedSubject: subject }))
+    .toEqual({ kind: "unavailable" });
+  vi.stubEnv("AI_ENABLE_V2_GENERATION", "true");
   expect(await f.owner.mutation(api.generationIntegrity.beginV2Challenge, { target, expectedSubject: subject, automatic: true }))
     .toEqual({ kind: "cached" });
   await f.db.mutation(internal.v2Translations.revokeSharing, { grantId });
   expect(await guest()).toEqual({ state: "sign_in_required" });
   expect(await owner()).toEqual({ state: "eligible" });
+  expect(await f.info()).toEqual({ state: "eligible" });
   await f.db.mutation(internal.layeredContentAdmin.withdrawLayer, { releaseId: f.release.releaseId });
   expect(await guest()).toEqual({ state: "source_missing" });
   expect(await f.reservations()).toEqual([]);
@@ -552,4 +561,28 @@ test("the local reading key finds publishers but cannot grant processing or inhe
   expect(await f.other.action(resolve, { target: f.target, expectedSubject: "other-reader", localQaKey }))
     .toEqual({ state: "source_missing" });
   expect(await f.jobs()).toEqual([]);
+});
+
+test("an opened passage never silently switches to an alternative when the default grant is revoked", async () => {
+  enableLocalFixture();
+  const f = await fixture("", true);
+  const pack = await buildTranslation(f.artifacts, f.base, "ru");
+  const second = await f.stage({ ...pack, edition: { ...pack.edition, editionId: "second" } }, null, f.release.releaseId);
+  const primary = await f.stage(pack, second.sha256, f.release.releaseId);
+  await f.db.mutation(internal.layeredContentAdmin.setReadingAlternatives, {
+    primaryManifestSHA256: primary.sha256, releaseIds: [second.releaseId],
+  });
+  const target = { ...f.target, canonicalId: f.volumes[0].passages[4].canonicalId };
+  const resolve = () => f.db.action(api.layeredTranslation.resolveOpened, { target });
+  expect(await resolve()).toEqual({ state: "publisher", manifestSHA256: primary.sha256 });
+  await f.db.mutation(internal.layeredContentAdmin.revokeLayerGrant, { grantId: primary.grantId });
+  expect(await resolve()).toEqual({ state: "source_missing" });
+  expect(await f.db.query(api.layeredContent.getLayeredReadingTranslation, {
+    schemaVersion: 3, arabicManifestSHA256: f.release.sha256, locale: "ru",
+    expectedTranslationManifestSHA256: second.sha256,
+  })).toMatchObject({ status: "ready" });
+  await expect(f.approve(target)).rejects.toThrow("AI_PUBLISHER_AVAILABLE");
+  expect(await f.jobs()).toEqual([]);
+  expect(await f.reservations()).toEqual([]);
+  expect(provider).not.toHaveBeenCalled();
 });

@@ -92,6 +92,21 @@ class LayeredAiReaderTest {
     }
 
     @Test
+    fun explicitOptionsReuseTheExactSharedResultWithoutStartingAJob() = runTest {
+        val reader = LayeredAiReader(backgroundScope, transport) { testScheduler.currentTime }
+        val shared =
+            CuratedTranslationState.Shared("rev", original, "ru", "community", "Text", 99.0)
+        transport.eligibility = LayeredGenerationEligibility("shared", translation = shared)
+        reader.open(selection())
+        runCurrent()
+        assertEquals(LayeredAiStage.Complete("Text", shared), reader.state.value?.stage)
+        reader.generate()
+        advanceTimeBy(100)
+        assertEquals(LayeredAiStage.Blocked("superseded"), reader.state.value?.stage)
+        assertEquals(listOf("publisher:ru:account-A:$translation", "inspect:ru"), transport.calls)
+    }
+
+    @Test
     fun guestReadsOnlyExactSharedResultWithoutGeneration() = runTest {
         val reader = LayeredAiReader(backgroundScope, transport) { testScheduler.currentTime }
         val guest = LayeredAiSelection(target, null, original, "22", null, { false }, { true })
