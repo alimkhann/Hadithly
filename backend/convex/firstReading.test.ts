@@ -297,6 +297,11 @@ test("Daily uses an exact approved English publication when the provider has no 
   });
   await f.t.run(ctx => ctx.db.patch(f.hadithId, { englishText: "Publisher English" }));
   expect(await read()).toMatchObject({ reading: { text: { text: "Publisher English", isAI: false } } });
+  await f.t.run(async ctx => {
+    await ctx.db.patch(f.hadithId, { englishText: undefined });
+    await ctx.db.patch(f.publicationId, { status: "revoked" });
+  });
+  expect(await read()).toMatchObject({ kind: "unavailable", daily: { hasExactText: false } });
 });
 
 test("a missing English row can reuse exact cached text without generating or changing Daily", async () => {
