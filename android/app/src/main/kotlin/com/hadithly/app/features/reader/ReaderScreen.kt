@@ -5480,7 +5480,7 @@ internal fun ContentsSheet(
                                 )
                         )
                     }
-                    if (index == volume.chapters.lastIndex) {
+                    if (index == chapters.lastIndex) {
                         HorizontalDivider(color = colors.divider.copy(alpha = 0.5f))
                     }
                 }
