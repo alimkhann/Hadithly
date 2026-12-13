@@ -250,6 +250,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -545,7 +546,11 @@ fun ReaderScreen(
                             publishedLocales = viewModel.publishedTranslationLocales,
                             layeredTextSettings = if (viewModel.isLayeredReading) {
                                 LayeredTextSettings(
-                                    state.readingProfile,
+                                    state.readingProfile.copy(
+                                        preferredSource = state.readingProfile.preferredFor(
+                                            state.language
+                                        )
+                                    ),
                                     state.translationOptions,
                                     state.publishedPassages.values.firstNotNullOfOrNull { block ->
                                         if (block.selectedBySearch) {
@@ -1040,7 +1045,11 @@ private fun ReadingView(
     var touching by remember { mutableStateOf(false) }
     var lastInteraction by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val canResolvePassage = windowFocused && !modalVisible && !readerOverlayVisible
-    androidx.lifecycle.compose.LifecycleResumeEffect(viewModel, canResolvePassage, preferences.automaticTranslationChoice) {
+    androidx.lifecycle.compose.LifecycleResumeEffect(
+        viewModel,
+        canResolvePassage,
+        preferences.automaticTranslationChoice
+    ) {
         viewModel.setOpenedTranslationVisible(canResolvePassage)
         onPauseOrDispose { viewModel.setOpenedTranslationVisible(false) }
     }
@@ -2311,8 +2320,12 @@ private fun Modifier.confirmedTapGesture(onConfirmedTap: () -> Unit): Modifier =
         }
     }
 
-@Composable
 @OptIn(kotlinx.coroutines.FlowPreview::class)
+internal fun Flow<Triple<Int, Int, Int>?>.settledReaderAnchors(
+    onMotion: (Triple<Int, Int, Int>?) -> Unit
+) = distinctUntilChanged().onEach { onMotion(it) }.debounce(500).filterNotNull()
+
+@Composable
 private fun ReaderPage(
     viewModel: ReaderViewModel,
     state: ReaderViewModel.ReaderState,
@@ -2595,17 +2608,21 @@ private fun ReaderPage(
         snapshotFlow {
             val info = listState.layoutInfo
             info.visibleItemsInfo.firstOrNull { item ->
-                readerHadithIndex(item.index, hadiths.size) != null && item.offset + item.size > 0
+                readerHadithIndex(item.index, hadiths.size) != null &&
+                    item.offset + item.size > 0 && item.offset < info.viewportEndOffset
             }?.let {
                 Triple(it.index, it.offset, it.size)
             }
         }
-            .filterNotNull()
-            .distinctUntilChanged()
-            .onEach { (index, offset, size) ->
+            .settledReaderAnchors { anchor ->
+                if (anchor == null) {
+                    viewModel.clearOpenedTranslation()
+                    return@settledReaderAnchors
+                }
+                val (index, offset, size) = anchor
                 viewModel.captureStableScroll(
                     hadiths,
-                    readerHadithIndex(index, hadiths.size) ?: return@onEach,
+                    readerHadithIndex(index, hadiths.size) ?: return@settledReaderAnchors,
                     (-offset).coerceAtLeast(0).toDouble(),
                     (-offset).coerceAtLeast(0).toDouble() / size.coerceAtLeast(1),
                     persist = false,
@@ -2619,7 +2636,6 @@ private fun ReaderPage(
                     )
                 )
             }
-            .debounce(500)
             .collect { (index, offset, size) ->
                 readerHadithIndex(index, hadiths.size)?.let { hadithIndex ->
                     viewModel.observeVisibleEntry(
@@ -2796,7 +2812,8 @@ private fun ReaderPage(
                             translationState = state.translations[hadith.internalId],
                             publishedPassage = state.publishedPassages[hadith.internalId],
                             openedTranslation = inlinePanel?.takeIf {
-                                isActivePage && it.passageId == hadith.internalId && it.locale == state.language
+                                isActivePage && it.passageId == hadith.internalId &&
+                                    it.locale == state.language
                             }?.stage as? LayeredAiStage.Complete,
                             onOpenLayeredAi = if (hadith.provider == "layered") {
                                 { viewModel.openLayeredAi(hadith) }

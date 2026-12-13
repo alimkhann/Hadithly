@@ -412,6 +412,7 @@ final class ReaderModel {
             currentPageHadiths.contains(row), readingChannels.translation,
             !showsSearchTranslation(row.canonicalId), offersPrivateTranslation(for: row),
             let locale = defaultPrivateTranslationLocale(),
+            publishedProfile.allowsResolution(for: locale),
             !renderedPublisher(for: row.internalId, locale: locale),
             case .unavailable(let reason)? = mainOutcomes[row.internalId],
             reason == .missingText || reason == .unavailable,

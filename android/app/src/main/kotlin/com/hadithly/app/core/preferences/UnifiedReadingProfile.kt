@@ -16,6 +16,15 @@ data class UnifiedReadingProfile(
     val translationVisible: Boolean? = null,
     val sourceReferenceEdition: String? = null
 ) {
+    fun preferredFor(locale: String) = preferredSource?.takeIf { it.locale == locale }
+
+    fun allowsResolution(locale: String) = preferredFor(locale) == null || fillsMissing
+
+    fun forLanguage(locale: String) = copy(
+        language = null,
+        comparison = comparison?.takeUnless { it.locale == locale }
+    )
+
     fun forReference(slug: String): UnifiedReadingProfile = if (sourceReferenceEdition == slug) {
         this
     } else {

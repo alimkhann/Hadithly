@@ -322,7 +322,7 @@ class ReaderViewModel(
 
     fun chooseComparison(option: LayeredTranslationOption?) {
         val current = _state.value
-        val preferredDigest = current.readingProfile.preferredSource?.manifestDigest
+        val preferredDigest = current.readingProfile.preferredFor(current.language)?.manifestDigest
         val defaultDigest = current.translationOptions.singleOrNull {
             it.locale == current.language && it.isDefault != false
         }?.manifestDigest
@@ -1776,17 +1776,12 @@ class ReaderViewModel(
     fun setLanguage(code: String) {
         val current = _state.value
         if (code == current.language) return
-        if (layeredSession != null && code !in current.layeredLocales && code !in layeredAiLocales) return
+        if (layeredSession != null && code !in publishedTranslationLocales.orEmpty()) return
         preparedEpoch++
         cancelPendingTurn()
         cancelGenerationRequests()
         cancelTranslationRun()
-        val profile = current.readingProfile.copy(
-            language = null,
-            preferredSource = null,
-            fillsMissing = false,
-            comparison = current.readingProfile.comparison?.takeUnless { it.locale == code }
-        )
+        val profile = current.readingProfile.forLanguage(code)
         searchSelection = null
         if (layeredSession != null) {
             if (!persistReadingProfile(profile)) return
@@ -2148,10 +2143,11 @@ class ReaderViewModel(
         val block = current.publishedPassages[row.internalId] ?: return
         val visible = current.readingProfile.translationVisible
             ?: app.preferences.preferences.value.translationVisible
-        if (!visible || block.selectedBySearch || block.locale != current.language ||
-            block.locale !in layeredAiLocales || row.arabicText.isBlank() ||
-            (block.primary !is LayeredReadingTranslation.MissingText &&
-                block.primary != LayeredReadingTranslation.NoEligibleSource)
+        val missing = block.primary is LayeredReadingTranslation.MissingText ||
+            block.primary == LayeredReadingTranslation.NoEligibleSource
+        if (!visible || !missing || block.selectedBySearch || block.locale != current.language ||
+            !current.readingProfile.allowsResolution(block.locale) ||
+            block.locale !in layeredAiLocales || row.arabicText.isBlank()
         ) {
             openedTranslation.clear()
             return
@@ -2222,12 +2218,13 @@ class ReaderViewModel(
             },
             isCurrent = {
                 val now = _state.value
+                val stillVisible = openedTranslationVisible && settledPassage == passage &&
+                    app.preferences.preferences.value.automaticTranslationChoice == choice
                 layeredSession === session &&
                     isLiveLayeredSession() &&
                     currentLibrarySession() == account &&
                     session.deadline > System.currentTimeMillis() &&
-                    (!automatic || (openedTranslationVisible && settledPassage == passage &&
-                        app.preferences.preferences.value.automaticTranslationChoice == choice)) &&
+                    (!automatic || stillVisible) &&
                     now.language == current.language &&
                     now.readingProfile == current.readingProfile &&
                     now.searchSelection == current.searchSelection &&
@@ -2240,16 +2237,18 @@ class ReaderViewModel(
             openedTranslation.resolveOpened(selection, allowGeneration = choice == true) { digest ->
                 val alternative = session.readingTranslation(passage, targetLanguage, digest, true)
                 if (selection.isCurrent() && alternative is LayeredReadingTranslation.Available &&
-                    alternative.option.manifestDigest == digest && alternative.option.locale == targetLanguage &&
+                    alternative.option.manifestDigest == digest &&
+                    alternative.option.locale == targetLanguage &&
                     session.stillAllows(digest, alternative.expiresAt)
                 ) {
                     val key = passage.internalId
                     val block = _state.value.publishedPassages[key] ?: return@resolveOpened
                     val resolved = block.copy(primary = alternative, filledFromAlternative = true)
+                    val loaded = TranslationUiState.Loaded(alternative.text)
                     _state.update {
                         it.copy(
                             publishedPassages = it.publishedPassages + (key to resolved),
-                            translations = it.translations + (key to TranslationUiState.Loaded(alternative.text))
+                            translations = it.translations + (key to loaded)
                         )
                     }
                     publicationDeadlineJob?.cancel()
@@ -2274,7 +2273,7 @@ class ReaderViewModel(
         layeredAi.clear()
     }
 
-    private fun clearOpenedTranslation() {
+    internal fun clearOpenedTranslation() {
         settledPassage = null
         openedTranslation.clear()
     }
@@ -2312,7 +2311,7 @@ class ReaderViewModel(
             val blocks = linkedMapOf<String, LayeredPublishedPassage>()
             for (passage in hadiths.take(4)) {
                 val hit = match?.takeIf { it.canonicalId == passage.canonicalId }
-                val preferred = profile.preferredSource.takeIf { it?.locale == language }
+                val preferred = profile.preferredFor(language)
                 val matchedTranslation = hit?.takeUnless { it.locale == "ar" }
                 val primaryLocale = matchedTranslation?.locale ?: language
                 val primaryDigest = matchedTranslation?.digest ?: preferred?.manifestDigest

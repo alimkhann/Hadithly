@@ -321,7 +321,9 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
             loaded.copy(
                 automaticTranslationChoice = if (target.contains(AUTOMATIC_KEY)) {
                     target.getBoolean(AUTOMATIC_KEY, false)
-                } else null,
+                } else {
+                    null
+                },
                 typography = localTypography,
                 readerStyle = localStyle?.takeIf { it.projectedTheme == effectiveTheme }
             )

@@ -288,7 +288,10 @@ class ConvexRepository internal constructor(
                 if (subject != null) requireLayeredGenerationSubject(subject)
                 val args = mutableMapOf<String, Any>("target" to target.arguments())
                 if (subject != null) args["expectedSubject"] = subject
-                convex.action<LayeredGenerationEligibility>("layeredTranslation:resolveOpened", args)
+                convex.action<LayeredGenerationEligibility>(
+                    "layeredTranslation:resolveOpened",
+                    args
+                )
             }
 
             override suspend fun inspectPublisher(

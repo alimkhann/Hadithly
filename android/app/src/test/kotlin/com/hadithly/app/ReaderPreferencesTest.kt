@@ -35,7 +35,8 @@ class ReaderPreferencesTest {
         assertFalse("automaticTranslationChoice" in preferences.toWireMap())
         val payload = Json.encodeToString(ReaderPreferences.serializer(), preferences)
         assertFalse("automaticTranslationChoice" in payload)
-        assertEquals(null, Json.decodeFromString<ReaderPreferences>(payload).automaticTranslationChoice)
+        val decoded = Json.decodeFromString<ReaderPreferences>(payload)
+        assertEquals(null, decoded.automaticTranslationChoice)
     }
 
     @Test

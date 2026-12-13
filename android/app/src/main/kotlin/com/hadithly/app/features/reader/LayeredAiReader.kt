@@ -40,10 +40,8 @@ internal sealed interface LayeredAiStage {
     data class Pending(val cancelRequested: Boolean = false, val cancelFailed: Boolean = false) :
         LayeredAiStage
     data class Blocked(val reason: String, val retryAt: Double? = null) : LayeredAiStage
-    data class Complete(
-        val text: String,
-        val shared: CuratedTranslationState.Shared? = null
-    ) : LayeredAiStage
+    data class Complete(val text: String, val shared: CuratedTranslationState.Shared? = null) :
+        LayeredAiStage
 }
 
 internal data class LayeredAiPanel(
@@ -91,7 +89,9 @@ internal class LayeredAiReader(
     ) {
         if (selection?.target == reading.target && selection?.subject == reading.subject &&
             selection?.isCurrent?.invoke() == true
-        ) return
+        ) {
+            return
+        }
         clear()
         selection = reading
         if (reading.hasRenderedPublisher()) {
@@ -126,7 +126,10 @@ internal class LayeredAiReader(
         }
     }
 
-    private fun displayShared(reading: LayeredAiSelection, shared: CuratedTranslationState.Shared?) {
+    private fun displayShared(
+        reading: LayeredAiSelection,
+        shared: CuratedTranslationState.Shared?
+    ) {
         if (shared == null || shared.locale != reading.target.locale ||
             shared.originalRevision != reading.originalDigest || shared.content.isBlank() ||
             shared.kind !in setOf("community", "gemini_ai") || shared.revisionId.isBlank() ||
@@ -167,7 +170,9 @@ internal class LayeredAiReader(
         val reading = selection ?: return
         if (reading.subject == null || !isCurrent(reading) ||
             panel.value?.stage != LayeredAiStage.Eligible
-        ) return
+        ) {
+            return
+        }
         set(reading, LayeredAiStage.Starting)
         run(reading) {
             if (!verifiedPublisherGap && !publisherAllowsAi(reading)) return@run
@@ -340,7 +345,8 @@ internal class LayeredAiReader(
             clear()
             return
         }
-        panel.value = LayeredAiPanel(reading.reference, reading.target.locale, stage, reading.passageId)
+        panel.value =
+            LayeredAiPanel(reading.reference, reading.target.locale, stage, reading.passageId)
     }
 
     private fun isCurrent(reading: LayeredAiSelection) =

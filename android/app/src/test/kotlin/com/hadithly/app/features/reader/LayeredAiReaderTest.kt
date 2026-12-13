@@ -15,6 +15,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -39,6 +40,29 @@ class LayeredAiReaderTest {
     private val wireJson = Json { ignoreUnknownKeys = true }
 
     @Test
+    fun headerOnlyViewportCancelsPendingAndSettledPassages() = runTest {
+        val frames = MutableSharedFlow<Triple<Int, Int, Int>?>()
+        val settled = mutableListOf<Int>()
+        var visible: Int? = null
+        backgroundScope.launch {
+            frames.settledReaderAnchors { visible = it?.first }.collect { settled.add(it.first) }
+        }
+        runCurrent()
+        frames.emit(Triple(1, 0, 80))
+        advanceTimeBy(499)
+        frames.emit(null)
+        advanceTimeBy(501)
+        assertNull(visible)
+        assertTrue(settled.isEmpty())
+        frames.emit(Triple(2, 0, 80))
+        advanceTimeBy(501)
+        assertEquals(listOf(2), settled)
+        frames.emit(null)
+        runCurrent()
+        assertNull(visible)
+    }
+
+    @Test
     fun openedPassageRequiresDisclosureAndDeduplicatesGeneration() = runTest {
         val reader = LayeredAiReader(backgroundScope, transport)
         reader.resolveOpened(selection(), allowGeneration = false)
@@ -58,7 +82,8 @@ class LayeredAiReaderTest {
     @Test
     fun openedPublisherRoutesExactManifestWithoutStartingGeneration() = runTest {
         val reader = LayeredAiReader(backgroundScope, transport)
-        transport.eligibility = LayeredGenerationEligibility("publisher", manifestSHA256 = translation)
+        transport.eligibility =
+            LayeredGenerationEligibility("publisher", manifestSHA256 = translation)
         var requested: String? = null
         reader.resolveOpened(selection(), allowGeneration = true) { requested = it }
         runCurrent()
@@ -70,7 +95,8 @@ class LayeredAiReaderTest {
     fun guestReadsOnlyExactSharedResultWithoutGeneration() = runTest {
         val reader = LayeredAiReader(backgroundScope, transport) { testScheduler.currentTime }
         val guest = LayeredAiSelection(target, null, original, "22", null, { false }, { true })
-        val shared = CuratedTranslationState.Shared("rev", original, "ru", "community", "Text", 99.0)
+        val shared =
+            CuratedTranslationState.Shared("rev", original, "ru", "community", "Text", 99.0)
         transport.eligibility = LayeredGenerationEligibility("shared", translation = shared)
         reader.resolveOpened(guest, allowGeneration = true)
         runCurrent()
