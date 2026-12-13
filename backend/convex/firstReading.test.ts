@@ -314,12 +314,17 @@ test("a missing English row can reuse exact cached text without generating or ch
     });
   });
   await f.translated(hadithId, "en");
+  const today = () => f.t.action(api.actions.daily.getDailyHadith, { timezone, translationLocale: "en" });
+  expect(await today()).toMatchObject({
+    canonicalId: "sunnah_now:bukhari:6857", translation: { text: "Exact en translation", isAI: true },
+  });
   const read = () => f.t.query(get, { translationLocale: "en", timezone });
   expect(await read()).toMatchObject({
     kind: "ready", origin: "daily", daily: { hasExactText: true },
     reading: { canonicalId: "sunnah_now:bukhari:6857", text: { text: "Exact en translation", isAI: true } },
   });
   await f.t.run(ctx => ctx.db.patch(hadithId, { arabicText: "تغيير" }));
+  expect(await today()).toMatchObject({ translation: null });
   expect(await read()).toMatchObject({ kind: "unavailable", daily: { hasExactText: false } });
   expect(await f.t.run(ctx => ctx.db.query("aiGenerationJobs").collect())).toEqual([]);
 });
