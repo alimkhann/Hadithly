@@ -259,10 +259,13 @@ struct AutomaticTranslationControl: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Toggle("Automatic translation", isOn: Binding(
-                get: { store.preferences.automaticTranslationChoice ?? true },
-                set: { store.setAutomaticTranslation($0) }
-            ))
+            Toggle(
+                "Automatic translation",
+                isOn: Binding(
+                    get: { store.preferences.automaticTranslationChoice ?? true },
+                    set: { store.setAutomaticTranslation($0) }
+                )
+            )
             .accessibilityIdentifier("\(prefix).automaticTranslation")
             Text("Translate missing text automatically, within your allowance. Turn off to translate on request.")
                 .font(.footnote)

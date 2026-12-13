@@ -673,7 +673,12 @@ internal fun AutomaticTranslationControl(
     onChange: (Boolean) -> Unit
 ) {
     PreferenceSection(null) {
-        PreferenceSwitch("Automatic translation", choice ?: true, "$prefix.automaticTranslation", onChange)
+        PreferenceSwitch(
+            "Automatic translation",
+            choice ?: true,
+            "$prefix.automaticTranslation",
+            onChange
+        )
         val disclosure = nativeText(
             "Translate missing text automatically, within your allowance. Turn off to translate on request."
         )

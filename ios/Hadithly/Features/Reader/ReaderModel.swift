@@ -444,7 +444,8 @@ final class ReaderModel {
                 guard let self else { return false }
                 return self.layeredSession === session && self.translationGeneration == generation
                     && self.readingBindingGeneration == account && self.currentLibrarySession() == binding
-                    && self.openedTranslationVisible && self.settledPassage == row && self.currentPageHadiths.contains(row)
+                    && self.openedTranslationVisible && self.settledPassage == row
+                    && self.currentPageHadiths.contains(row)
                     && self.language == locale && self.readingChannels.translation
                     && self.currentPreferences().automaticTranslationChoice == choice
                     && !self.renderedPublisher(for: row.internalId, locale: locale)
@@ -637,10 +638,11 @@ final class ReaderModel {
     }
     func observeVisibleContent(hadiths: [ReaderHadith], frames: [String: ReaderAnchorFrame], viewport: Double) {
         if layeredSession != nil, hadiths.map(\.internalId) == currentPageHadiths.map(\.internalId) {
-            observeOpenedPassage(hadiths.first { row in
+            let visible = hadiths.first { row in
                 guard let frame = frames[row.internalId] else { return false }
                 return frame.minY < viewport && frame.minY + frame.height > 0
-            })
+            }
+            observeOpenedPassage(visible)
         }
         guard verticalLanding == nil, hadiths.contains(where: { hadith in
             guard let frame = frames[hadith.internalId] else { return false }

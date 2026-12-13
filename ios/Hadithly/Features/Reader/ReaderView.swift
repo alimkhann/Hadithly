@@ -775,10 +775,11 @@ environment.readerExperience.pageTransition == .fastFade
             toggleChrome(model)
         }
         .onPreferenceChange(ReaderHadithModalKey.self) { hadithModalPresented = $0 }
-        .onChange(of: scenePhase == .active && !readerModalPresented && !showReaderMenu, initial: true) { _, active in
-            model.setOpenedTranslationVisible(active)
-        }
-        .onDisappear { model.setOpenedTranslationVisible(false) }
+            .onChange(of: scenePhase == .active && !readerModalPresented && !showReaderMenu, initial: true) {
+                _, active in
+                model.setOpenedTranslationVisible(active)
+            }
+            .onDisappear { model.setOpenedTranslationVisible(false) }
         .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.switchControlStatusDidChangeNotification)) { _ in
             switchControlEnabled = UIAccessibility.isSwitchControlRunning
         }

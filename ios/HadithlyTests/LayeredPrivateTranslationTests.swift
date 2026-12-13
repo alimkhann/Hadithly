@@ -89,7 +89,8 @@ final class LayeredPrivateTranslationTests: XCTestCase {
         XCTAssertEqual(fixture.calls, [.inspect(target)])
         model.inspect(automatic: true, isCurrent: { true }, resolve: { self.selection() })
         await waitFor(model, .checkingJob)
-        XCTAssertEqual(fixture.calls, [.inspect(target), .inspect(target), .generate(target, "account-A"), .status("job")])
+        XCTAssertEqual(
+            fixture.calls, [.inspect(target), .inspect(target), .generate(target, "account-A"), .status("job")])
     }
 
     func testOpenedPublisherLoadsExactManifestWithoutStartingGeneration() async {

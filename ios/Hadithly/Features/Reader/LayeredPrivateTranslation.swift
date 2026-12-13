@@ -241,7 +241,8 @@ final class LayeredPrivateTranslation {
                     let reply = try await transport.resolveOpened(target, found.subject)
                     guard accepts(ticket) else { return }
                     if reply.state == .publisher {
-                        guard let digest = reply.manifestSHA256, digest.count == 64, digest.allSatisfy({ $0.isHexDigit })
+                        guard let digest = reply.manifestSHA256, digest.count == 64,
+                            digest.allSatisfy({ $0.isHexDigit })
                         else { throw LayeredPrivateTranslationFailure.unavailable }
                         try await readPublisher(digest)
                         guard accepts(ticket) else { return }
