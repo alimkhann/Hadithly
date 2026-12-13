@@ -593,7 +593,6 @@ private struct LibraryShelfStage: View {
     @Binding var focus: Int
     let open: () -> Void
 
-    @Environment(\.readerPalette) private var palette
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -612,22 +611,6 @@ private struct LibraryShelfStage: View {
             let size = viewport.size
             let step = max(80, min(size.width * 0.36, size.height * 0.46))
             ZStack {
-                if !reduceTransparency {
-                    EllipticalGradient(
-                        colors: [palette.textSecondary.opacity(palette.isDark ? 0.22 : 0.09), .clear],
-                        startRadiusFraction: 0, endRadiusFraction: 0.5
-                    )
-                    .frame(width: size.height * 1.4, height: size.height * 0.46)
-                    .offset(y: size.height * 0.26)
-                    Ellipse().fill(.black.opacity(palette.isDark ? 0.58 : 0.22))
-                        .frame(width: size.width, height: size.height * 0.045)
-                        .blur(radius: size.height * 0.026)
-                        .offset(y: size.height * 0.345)
-                    Ellipse().fill(.black.opacity(palette.isDark ? 0.82 : 0.36))
-                        .frame(width: size.height * 0.52, height: size.height * 0.032)
-                        .blur(radius: size.height * 0.013)
-                        .offset(y: size.height * 0.37)
-                }
                 if #available(iOS 18.0, *), !staticView {
                     LibraryShelfScene(books: books, rotor: rotor, focus: $focus, direction: sign, failed: $failed)
                         .id(books)
@@ -710,6 +693,7 @@ private final class ShelfRotor {
     static let fieldHeight: CGFloat = 1.56
     static let elevation: CGFloat = 0.64
     private var volumes: [Entity] = []
+    private var shadows: [Entity] = []
     private var centers: [(turn: Int, x: CGFloat)] = []
     private var direction: CGFloat = 1
     private var current: CGFloat = 0
@@ -721,9 +705,10 @@ private final class ShelfRotor {
     private var began: CFTimeInterval = 0
     private var duration: CFTimeInterval = 0
 
-    func install(_ shelf: Entity, focus: Int, direction: CGFloat) {
+    func install(_ shelf: Entity, shadows: Entity, focus: Int, direction: CGFloat) {
         stop()
         volumes = Array(shelf.children)
+        self.shadows = Array(shadows.children)
         self.direction = direction
         place(CGFloat(focus))
     }
@@ -817,18 +802,22 @@ private final class ShelfRotor {
         }
         let anchor = poses[middle].center + fraction * (poses[middle + 1].center - poses[middle].center)
         centers.removeAll(keepingCapacity: true)
+        let castsContactShadows = shadows.first?.parent?.isEnabled == true
         for pose in poses {
-            let book = volumes[ShelfBook.wrapped(pose.turn, count: volumes.count)]
+            let index = ShelfBook.wrapped(pose.turn, count: volumes.count)
+            let book = volumes[index]
             let screenX = (pose.center - anchor) * direction
             let bearing = atan(screenX / Self.distance)
             let yaw = simd_quatf(angle: Float(pose.yaw - bearing), axis: [0, 1, 0])
             let roll = simd_quatf(angle: Float(pose.lift * 0.027), axis: [0, 0, 1])
-            book.transform = Transform(
-                rotation: roll * yaw,
-                translation: [
-                    Float(screenX * (Self.distance - pose.depth) / Self.distance),
-                    Float(0.025 + 0.095 * pose.lift), Float(pose.depth),
-                ])
+            let location = SIMD3<Float>(
+                Float(screenX * (Self.distance - pose.depth) / Self.distance),
+                Float(0.025 + 0.095 * pose.lift), Float(pose.depth)
+            )
+            book.transform = Transform(rotation: roll * yaw, translation: location)
+            if castsContactShadows {
+                shadows[index].transform = Transform(rotation: yaw, translation: LocationOnShelf.contact(at: location))
+            }
             centers.append((pose.turn, screenX / Self.fieldHeight))
         }
     }
@@ -842,6 +831,10 @@ private struct LibraryShelfScene: View {
     let direction: CGFloat
     @Binding var failed: Bool
     @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(AppEnvironment.self) private var app
+
+    private var scenery: ReaderPreset { app.preferences.preferences.appScenery(systemDark: palette.isDark) }
 
     var body: some View {
         RealityView { content in
@@ -856,9 +849,9 @@ private struct LibraryShelfScene: View {
             content.add(camera)
             let lights = Entity()
             lights.name = ShelfLights.name
-            lights.addChild(ShelfLights.emitter(from: [-1.55, 2.2, 2.3], toward: [0.18, -0.12, 0.08]))
+            lights.addChild(ShelfLights.emitter(from: LocationOnShelf.keyPosition, toward: [0.18, -0.12, 0.08]))
             lights.addChild(ShelfLights.emitter(from: [0.2, 1.35, 3.4], toward: .zero))
-            ShelfLights.apply(to: lights, dark: palette.isDark)
+            ShelfLights.apply(to: lights, scenery: scenery, dark: palette.isDark)
             content.add(lights)
             do {
                 let shelf = Entity()
@@ -867,19 +860,33 @@ private struct LibraryShelfScene: View {
                     try Task.checkCancellation()
                     models.append(try await Self.book(book))
                 }
+                let shadows = Entity()
+                shadows.name = LocationOnShelf.name
+                shadows.isEnabled = !reduceTransparency
+                let shadow = try? await LocationOnShelf.shadow()
                 let copies = max(3, Int(ceil(17 / Double(models.count))))
                 for cycle in 0..<copies {
-                    for model in models { shelf.addChild(cycle == 0 ? model : model.clone(recursive: true)) }
+                    for model in models {
+                        shelf.addChild(cycle == 0 ? model : model.clone(recursive: true))
+                        if let shadow { shadows.addChild(shadow.clone(recursive: false)) }
+                    }
                 }
                 try Task.checkCancellation()
-                rotor.install(shelf, focus: focus, direction: direction)
+                rotor.install(shelf, shadows: shadows, focus: focus, direction: direction)
+                content.add(shadows)
                 content.add(shelf)
             } catch {
                 if !Task.isCancelled { failed = true }
             }
         } update: { content in
             if let lights = content.entities.first(where: { $0.name == ShelfLights.name }) {
-                ShelfLights.apply(to: lights, dark: palette.isDark)
+                ShelfLights.apply(to: lights, scenery: scenery, dark: palette.isDark)
+            }
+            if let shadows = content.entities.first(where: { $0.name == LocationOnShelf.name }),
+                shadows.isEnabled == reduceTransparency
+            {
+                shadows.isEnabled = !reduceTransparency
+                rotor.setDirection(direction)
             }
         } placeholder: {
             CollectionCover(position: books[ShelfBook.wrapped(focus, count: books.count)].position)
@@ -933,20 +940,59 @@ private enum ShelfLights {
         return emitter
     }
 
-    static func apply(to rig: Entity, dark: Bool) {
-        let keyColor = dark ? Theme.ShelfLighting.sun : UIColor.white
-        let keyIntensity: Float = dark ? 1_250 : 1_100
-        let fillColor = dark ? Theme.ShelfLighting.sky : UIColor.white
-        let fillIntensity: Float = dark ? 430 : 700
+    static func apply(to rig: Entity, scenery: ReaderPreset, dark: Bool) {
+        let colors = Theme.ShelfLighting.colors(for: scenery)
+        let keyIntensity: Float = dark ? 940 : 980
+        let fillIntensity: Float = dark ? 245 : 320
 
-        if let key = rig.children.first, key.components[SpotLightComponent.self]?.intensity != keyIntensity {
-            key.components.set(SpotLightComponent(
-                color: keyColor, intensity: keyIntensity, innerAngleInDegrees: 10,
-                outerAngleInDegrees: 37, attenuationRadius: 8))
+        if let key = rig.children.first {
+            let current = key.components[SpotLightComponent.self]
+            if current?.color != colors.key || current?.intensity != keyIntensity {
+                key.components.set(SpotLightComponent(
+                    color: colors.key, intensity: keyIntensity, innerAngleInDegrees: 10,
+                    outerAngleInDegrees: 37, attenuationRadius: 8))
+            }
         }
-        if let fill = rig.children.dropFirst().first, fill.components[DirectionalLightComponent.self]?.intensity != fillIntensity {
-            fill.components.set(DirectionalLightComponent(color: fillColor, intensity: fillIntensity))
+        if let fill = rig.children.dropFirst().first {
+            let current = fill.components[DirectionalLightComponent.self]
+            if current?.color != colors.fill || current?.intensity != fillIntensity {
+                fill.components.set(DirectionalLightComponent(color: colors.fill, intensity: fillIntensity))
+            }
         }
+    }
+}
+
+@MainActor
+private enum LocationOnShelf {
+    static let name = "Library shelf contact shadows"
+    static let keyPosition: SIMD3<Float> = [-1.55, 2.2, 2.3]
+    private static let floor: Float = -0.50
+
+    static func contact(at book: SIMD3<Float>) -> SIMD3<Float> {
+        let lightRay = book - keyPosition
+        let spread = (book.y + 0.50 - floor) / keyPosition.y * 0.32
+        return [book.x + lightRay.x * spread, floor, book.z + lightRay.z * spread]
+    }
+
+    @available(iOS 18.0, *)
+    static func shadow() async throws -> ModelEntity {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 96, height: 48), format: format).image { canvas in
+            UIColor.black.withAlphaComponent(0.055).setFill()
+            for step in 0..<8 {
+                let inset = CGFloat(step)
+                let bounds = CGRect(x: 4 + inset * 2, y: 3 + inset, width: 88 - inset * 4, height: 42 - inset * 2)
+                canvas.cgContext.addPath(UIBezierPath(roundedRect: bounds, cornerRadius: 12 - inset).cgPath)
+                canvas.cgContext.fillPath()
+            }
+        }
+        guard let pixels = image.cgImage else { throw CocoaError(.fileReadCorruptFile) }
+        let texture = try await TextureResource(image: pixels, options: .init(semantic: .color))
+        var material = UnlitMaterial()
+        material.color = .init(texture: .init(texture))
+        material.blending = .transparent(opacity: .init(floatLiteral: 1))
+        return ModelEntity(mesh: .generatePlane(width: 0.84, depth: 0.34), materials: [material])
     }
 }
 

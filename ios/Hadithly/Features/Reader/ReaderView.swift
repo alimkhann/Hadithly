@@ -234,13 +234,10 @@ environment.readerExperience.pageTransition == .fastFade
         let _ = ReaderRenderProbe.recordRoot()
 #endif
         Group {
-            if let model, model.phase == .reading {
-                readingView(model)
-                    .task(id: model.selectedVolumeId) {
-                        if let volume = model.selectedVolumeId { await model.loadLayeredVolumeTitle(volume) }
-                    }
+            if let model {
+                readerContent(model)
             } else {
-                openingView(recovery: openingRecovery)
+                openingView()
             }
         }
         .background(palette.background.ignoresSafeArea())
@@ -453,12 +450,22 @@ environment.readerExperience.pageTransition == .fastFade
         .readerBrightnessScope()
     }
 
-    private var openingRecovery: (failure: ReaderModel.OpeningFailure, retry: () -> Void)? {
-        guard let model, case .failed(let failure) = model.phase else { return nil }
-        return (failure, model.retryOpening)
+    @ViewBuilder
+    private func readerContent(_ model: ReaderModel) -> some View {
+        switch model.phase {
+        case .loadingOutline:
+            openingView()
+        case .failed(let failure):
+            openingView(recovery: (failure, model.retryOpening))
+        case .reading:
+            readingView(model)
+                .task(id: model.selectedVolumeId) {
+                    if let volume = model.selectedVolumeId { await model.loadLayeredVolumeTitle(volume) }
+                }
+        }
     }
 
-    private func openingView(recovery: (failure: ReaderModel.OpeningFailure, retry: () -> Void)?) -> some View {
+    private func openingView(recovery: (failure: ReaderModel.OpeningFailure, retry: () -> Void)? = nil) -> some View {
         GeometryReader { viewport in
             ScrollView {
                 openingContent(viewport: viewport.size, recovery: recovery)
@@ -473,14 +480,10 @@ environment.readerExperience.pageTransition == .fastFade
     ) -> some View {
         let work = LibraryEditionGroup.workID(for: collectionSlug)
         let position = ReaderModels.collections.firstIndex { $0.slug == work }.map { $0 + 1 } ?? 0
-        let isLoading = recovery == nil
+        let coverWidth = max(0, min(164, viewport.width - 2 * Theme.Spacing.xl, viewport.height * 0.20))
         return VStack(spacing: Theme.Spacing.lg) {
-            OpeningBook(
-                position: position,
-                width: OpeningBook.width(in: viewport, sideInset: Theme.Spacing.xl, isLoading: isLoading),
-                facesRight: layoutDirection == .leftToRight, isLoading: isLoading
-            )
-            .id(isLoading)
+            CollectionCover(position: position)
+                .frame(width: coverWidth)
             Text(verbatim: collectionName)
                 .font(.title2.weight(.semibold))
                 .foregroundStyle(palette.textPrimary)
