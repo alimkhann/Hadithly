@@ -500,10 +500,7 @@ internal fun DailyCard(
                 )
                 if (preferences.translationVisible && hadith.translation == null) {
                     Text(
-                        nativeText(
-                            "No %1\$s translation is available yet.",
-                            preferences.translationLocale
-                        ),
+                        nativeText("No translation yet"),
                         style = ChromeType.caption,
                         color = colors.textSecondary
                     )
