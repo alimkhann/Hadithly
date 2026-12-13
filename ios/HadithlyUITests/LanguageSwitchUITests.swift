@@ -7,18 +7,28 @@ final class LanguageSwitchUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
         app.launch()
-        app.buttons["today.settings"].tap()
-        app.buttons["settings.row.hadithTranslation"].tap()
-        app.buttons["settings.language.ur"].tap()
+        let settings = app.buttons["today.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let languageRow = app.buttons["settings.row.hadithTranslation"]
+        XCTAssertTrue(languageRow.waitForExistence(timeout: 10))
+        languageRow.tap()
+        let urdu = app.buttons["settings.language.ur"]
+        XCTAssertTrue(urdu.waitForExistence(timeout: 10))
+        urdu.tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars.buttons.firstMatch.tap()
         capture("language-english-interface-urdu-translation")
         XCTAssertLessThan(
             app.tabBars.buttons["Today"].frame.midX,
             app.tabBars.buttons["Library"].frame.midX)
-        app.buttons["today.settings"].tap()
-        app.buttons["settings.row.hadithTranslation"].tap()
-        app.buttons["settings.language.en"].tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(languageRow.waitForExistence(timeout: 10))
+        languageRow.tap()
+        let english = app.buttons["settings.language.en"]
+        XCTAssertTrue(english.waitForExistence(timeout: 10))
+        english.tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars.buttons.firstMatch.tap()
     }
