@@ -32,7 +32,11 @@ class LayeredContentTest {
         assertTrue(passage.copy(grades = null).readerGrades("Publisher").isEmpty())
         val existing = listOf(expected.copy(authority = "Named assessor"))
         assertEquals(existing, passage.copy(grades = existing).readerGrades("Publisher"))
-        for (invalid in listOf(row.replace(source, "http://example.invalid"), row.replace(label, " "))) {
+        val invalidRows = listOf(
+            row.replace(source, "http://example.invalid"),
+            row.replace(label, " ")
+        )
+        for (invalid in invalidRows) {
             val decoded = LayeredContent.json.decodeFromString<LayeredPassage>(invalid)
             assertTrue(decoded.readerGrades("Publisher").isEmpty())
         }

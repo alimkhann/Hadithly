@@ -285,7 +285,13 @@ struct LayeredPassage: Decodable, Sendable {
     let publisherDetails: LayeredPublisherDetails?
 
     func readerGrades(publisher: String) -> [Grade] {
-        grades ?? []
+        guard let grades else { return [] }
+        guard grades.isEmpty, let details = publisherDetails,
+            LayeredContent.label(details.gradeLabel, limit: 256_000),
+            LayeredContent.label(publisher, limit: 512),
+            let url = details.sourceUrl, LayeredContent.isSourceURL(url)
+        else { return grades }
+        return [Grade(grade: "unknown", label: details.gradeLabel, authority: publisher, sourceUrl: url)]
     }
 }
 
