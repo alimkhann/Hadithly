@@ -244,6 +244,14 @@ private struct FinishingSavedPreview: View {
                         volumeId: "1", hadithNumber: "\(number)"
                     ))
             }
+            if ProcessInfo.processInfo.environment["FINISH_SAVED_COLLECTIONS"] == "1" {
+                seed.addBookmark(
+                    draft: .init(
+                        hadithId: "sunnah_now:muslim:55", createdAt: Date.now.addingTimeInterval(-3600),
+                        collectionName: "Sahih Muslim", referenceDisplay: "Sahih Muslim 55",
+                        volumeId: "1", hadithNumber: "55"
+                    ))
+            }
             let preferences = environment.preferences
             preferences.setSeparateReaderTheme(true)
             preferences.setReaderTheme(.dark)

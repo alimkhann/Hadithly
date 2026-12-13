@@ -767,6 +767,46 @@ final class NativeFinishingUITests: XCTestCase {
         capture("saved-paper-card-dark-reader", app)
     }
 
+    func testSavedCanSwitchBetweenRecentAndCollectionGroups() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NativeFinishingFixture"]
+        app.launchEnvironment = [
+            "HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview",
+            "FINISH_THEME": "paper", "FINISH_LOCALE": "en", "FINISH_SAVED_COLLECTIONS": "1",
+        ]
+        app.launch()
+        let filter = app.buttons["saved.filter"]
+        let bukhari = app.buttons["saved.preview.sunnah_now:bukhari:7"]
+        let muslim = app.buttons["saved.preview.sunnah_now:muslim:55"]
+        let headings = app.staticTexts.matching(identifier: "saved.collectionHeading")
+        XCTAssertTrue(bukhari.waitForExistence(timeout: 10))
+        XCTAssertTrue(muslim.exists)
+        XCTAssertTrue(filter.isHittable)
+        XCTAssertEqual(headings.count, 0)
+        capture("saved-recent-order", app)
+
+        filter.tap()
+        let byCollection = app.buttons["By collection"].firstMatch
+        XCTAssertTrue(byCollection.waitForExistence(timeout: 5))
+        byCollection.tap()
+        let firstHeading = headings.matching(NSPredicate(format: "label == %@", "Sahih al-Bukhari")).firstMatch
+        XCTAssertTrue(firstHeading.waitForExistence(timeout: 5))
+        let secondHeading = headings.matching(NSPredicate(format: "label == %@", "Sahih Muslim")).firstMatch
+        for _ in 0..<3 where !secondHeading.exists { app.swipeUp() }
+        XCTAssertTrue(secondHeading.exists)
+        XCTAssertTrue(muslim.exists)
+        for _ in 0..<3 where !filter.isHittable { app.swipeDown() }
+        capture("saved-collection-order", app)
+
+        filter.tap()
+        let recent = app.buttons["Recent"].firstMatch
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        recent.tap()
+        XCTAssertTrue(bukhari.waitForExistence(timeout: 5))
+        XCTAssertTrue(muslim.exists)
+        XCTAssertEqual(headings.count, 0)
+    }
+
     func testSavedFiltersAdaptToLargeText() {
         let app = launch("saved", theme: "light", large: true, locale: "ar")
         let filter = app.buttons["reader.savedShortcut.filter"]
