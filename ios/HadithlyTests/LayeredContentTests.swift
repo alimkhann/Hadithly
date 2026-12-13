@@ -68,7 +68,7 @@ final class LayeredContentTests: XCTestCase {
             }
         )
         XCTAssertTrue(store.layeredAccountChanged())
-        await store.removeLayered("synthetic-work", locale: "ar")
+        await store.removeLayered("synthetic-work")
         XCTAssertEqual(store.lastError, "Another collection is downloading.")
         XCTAssertEqual(store.downloadLayered("synthetic-work", locale: "ar"), .started)
         await old.release()
