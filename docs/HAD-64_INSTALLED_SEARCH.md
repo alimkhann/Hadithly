@@ -17,6 +17,11 @@ scalars of the original passage. Search normalization removes Arabic-script
 marks in the Arabic blocks and spaces CJK characters for phrase matching,
 including single-character queries. It never changes Reader text.
 
+Installed index format 3 stores the manifest digest inside the database.
+Before reading snippets, the app checks it against the authorized layer,
+not just the filename. A legacy or mismatched index rebuilds on demand
+from the verified shards. This does not change the portable index format.
+
 SQLite limits an index to 32 MiB. The cache evicts older indexes above 96 MiB.
 Publishing an install, rolling back, removing it, or recording a denied
 grant prunes superseded indexes. Search uses the existing authorization

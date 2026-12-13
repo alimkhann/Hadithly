@@ -43,10 +43,15 @@ struct LayeredSearchIndex {
 
     func close() { sqlite3_close(db) }
 
-    func supportsPrintedReferences() throws -> Bool {
-        try statement("PRAGMA user_version") { query in
+    func matches(manifestDigest: String) throws -> Bool {
+        let current = try statement("PRAGMA user_version") { query in
             guard sqlite3_step(query) == SQLITE_ROW else { throw databaseFailure() }
-            return sqlite3_column_int(query, 0) == 2
+            return sqlite3_column_int(query, 0) == 3
+        }
+        guard current else { return false }
+        return try statement("SELECT digest FROM indexed_layer") { query in
+            guard sqlite3_step(query) == SQLITE_ROW, let digest = sqlite3_column_text(query, 0) else { return false }
+            return String(cString: digest) == manifestDigest && sqlite3_step(query) == SQLITE_DONE
         }
     }
 
@@ -80,7 +85,7 @@ struct LayeredSearchIndex {
         return result.split(separator: " ").joined(separator: " ")
     }
 
-    func build(_ manifest: LayeredManifest, read: (LayeredArtifact) throws -> Data) throws {
+    func build(_ manifest: LayeredManifest, manifestDigest: String, read: (LayeredArtifact) throws -> Data) throws {
         try run(
             """
             PRAGMA page_size=4096;
@@ -130,7 +135,9 @@ struct LayeredSearchIndex {
                 }
             }
         }
-        try run("PRAGMA user_version=2; COMMIT")
+        try run("CREATE TABLE indexed_layer (digest TEXT NOT NULL)")
+        try statement("INSERT INTO indexed_layer VALUES (?)") { try execute($0, [.text(manifestDigest)]) }
+        try run("PRAGMA user_version=3; COMMIT")
     }
 
     static let maxQueryBytes = 1024

@@ -303,6 +303,15 @@ final class LayeredSearchTests: XCTestCase {
         try await expectSearch(a1, "ambermarker")
         try await expectSearch(a2, "olivemarker")
         try await expectSearch(b, "violetmarker")
+        let indexes = root.appendingPathComponent("search-v1/\(slug)")
+        let otherIndex = indexes.appendingPathComponent(a2.access.manifestSHA256 + ".sqlite")
+        let selectedIndex = indexes.appendingPathComponent(b.access.manifestSHA256 + ".sqlite")
+        try Data(contentsOf: otherIndex).write(to: selectedIndex, options: .atomic)
+        let wrongPublisher = try await store.search(
+            collection: slug, arabicDigest: base, locale: "en",
+            translationDigest: b.access.manifestSHA256, text: "olivemarker", limit: 10)
+        XCTAssertTrue(wrongPublisher.isEmpty)
+        try await expectSearch(b, "violetmarker")
         let defaultPack = try await store.active(collection: slug, locale: "en")
         XCTAssertEqual(defaultPack?.translation?.access.manifestSHA256, a2.access.manifestSHA256)
         let session = LayeredReaderSession(
@@ -316,6 +325,25 @@ final class LayeredSearchTests: XCTestCase {
         XCTAssertTrue(withoutPreference.isEmpty)
         let page = try await session.page(volume: "volume", index: 0)
         let hadith = try XCTUnwrap(page.items.first)
+        let stale = try layer("arabic", "stale", "الأصل")
+        for (volume, index, edition) in [
+            (hadith.volumeId, hadith.layeredArabicIndexSHA256, stale.manifest.edition),
+            (hadith.volumeId, String(repeating: "0", count: 64), arabic.manifest.edition),
+            ("other-volume", hadith.layeredArabicIndexSHA256, arabic.manifest.edition),
+        ] {
+            let other = ReaderHadith(
+                _id: hadith.id, provider: hadith.provider, canonicalId: hadith.canonicalId,
+                providerHadithId: hadith.providerHadithId, collectionSlug: slug, volumeId: volume,
+                chapterId: hadith.chapterId, arabicText: hadith.arabicText, englishText: nil, narrator: nil,
+                referenceDisplay: hadith.referenceDisplay, collectionName: hadith.collectionName,
+                chapterName: hadith.chapterName, authenticity: hadith.authenticity,
+                layeredArabicIndexSHA256: index, layeredArabicEdition: edition)
+            do {
+                _ = try await session.readPublished(
+                    other, locale: "en", choice: nil, expectedDigest: b.access.manifestSHA256, role: .comparison)
+                XCTFail("Unverified Arabic anchor rendered an alternate edition")
+            } catch PublishedReadingFailure.unverifiedMapping {}
+        }
         let primary = try await session.readPublished(
             hadith, locale: "en", choice: nil, expectedDigest: a2.access.manifestSHA256, role: .main)
         let alternate = try await session.readPublished(
@@ -452,7 +480,7 @@ final class LayeredSearchTests: XCTestCase {
         let printed = try await reader.search("6857", locale: "ar", limit: 2, referencesOnly: true)
         XCTAssertEqual(printed.map(\.canonicalId), [hit.canonicalId])
         let migrated = try LayeredSearchIndex(file: arabicIndex)
-        XCTAssertTrue(try migrated.supportsPrintedReferences())
+        XCTAssertTrue(try migrated.matches(manifestDigest: base.manifestSHA256))
         migrated.close()
         try Data("Corrupt derived search database".utf8).write(to: translationIndex)
         let recovered = try await reader.search("intentions", locale: "en", limit: 25)

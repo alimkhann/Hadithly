@@ -405,9 +405,11 @@ struct LibraryView: View {
             language: language, preferred: preferred, recent: recent?.collectionSlug,
             supportsStandard: standardMatches, offlineBase: offlineBase
         ) { slug in
-            environment.offline.hasLayeredTranslation(slug, locale: language, preferred: profile?.preferred[language])
+            let scoped = PublishedReadingProfile.restored(key: key, referenceEdition: slug)
+            return store.hasLayeredTranslation(slug, locale: language, preferred: scoped.preferred[language])
         }
-        return (edition, language, profile?.preferred[language])
+        let scoped = PublishedReadingProfile.restored(key: key, referenceEdition: edition.slug)
+        return (edition, language, scoped.preferred[language])
     }
 
     private func openGroup(_ group: LibraryEditionGroup) {

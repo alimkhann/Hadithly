@@ -475,7 +475,7 @@ class LayeredSearchAcceptanceTest {
             val printed = reader.search("6857", "ar", referencesOnly = true)
             assertEquals(hit.canonicalId, printed.single().canonicalId)
             SQLiteDatabase.openDatabase(arabicIndex.path, null, SQLiteDatabase.OPEN_READONLY)
-                .use { assertEquals(2, it.version) }
+                .use { assertEquals(3, it.version) }
             val translationIndex =
                 File(searchDirectory, "${translation.access.manifestSHA256}.sqlite")
             translationIndex.writeText("Corrupt derived search database")

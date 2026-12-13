@@ -274,9 +274,7 @@ final class ReaderModel {
             reference: LibraryEditionGroup.workID(for: collectionSlug), subject: subject)
         if key == profileKey { return }
         profileKey = key
-        publishedProfile =
-            UserDefaults.standard.data(forKey: key)
-            .flatMap { try? JSONDecoder().decode(PublishedReadingProfile.self, from: $0) } ?? .init()
+        publishedProfile = .restored(key: key, referenceEdition: collectionSlug)
     }
 
     private func savePublishedProfile(resetSource: Bool = false, reload: Bool = true) {
@@ -293,9 +291,7 @@ final class ReaderModel {
 
     func selectPublishedLanguage(_ code: String) {
         setReadingLanguage(code)
-        publishedProfile.language = nil
         setLanguage(code)
-        savePublishedProfile(reload: false)
     }
 
     func setPublishedVisibility(arabic: Bool, translation: Bool) {
