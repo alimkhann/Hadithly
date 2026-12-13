@@ -311,6 +311,7 @@ environment.readerExperience.pageTransition == .fastFade
                     openPosition: openPosition,
                     targetSource: targetSource,
                     currentPreferences: { environment.preferences.preferences },
+                    setReadingLanguage: environment.preferences.setTranslationLocale,
                     widthClass: horizontalSizeClass == .regular ? .regular : .compact,
                     pageStore: collectionSlug == DevelopmentContent.slug
                         || environment.offline.isPublishedCollection(collectionSlug)
@@ -774,6 +775,10 @@ environment.readerExperience.pageTransition == .fastFade
             toggleChrome(model)
         }
         .onPreferenceChange(ReaderHadithModalKey.self) { hadithModalPresented = $0 }
+        .onChange(of: scenePhase == .active && !readerModalPresented && !showReaderMenu, initial: true) { _, active in
+            model.setOpenedTranslationVisible(active)
+        }
+        .onDisappear { model.setOpenedTranslationVisible(false) }
         .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.switchControlStatusDidChangeNotification)) { _ in
             switchControlEnabled = UIAccessibility.isSwitchControlRunning
         }
@@ -3297,7 +3302,19 @@ struct HadithBlock: View {
                     Text("Fallback edition for this passage").font(.caption)
                 }
             } else if language != "ar" {
-                if case .unavailable(let reason) = model.mainOutcomes[hadith.internalId] {
+                if case .result(let result) = model.openedTranslation(for: hadith) {
+                    translationText(result.content)
+                    Group {
+                        if let shared = result.shared {
+                            Text(shared.kind == "gemini_ai" ? "AI translation" : "Community")
+                        } else {
+                            Text("Private AI translation")
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityIdentifier("reader.openedTranslationSource")
+                } else if case .unavailable(let reason) = model.mainOutcomes[hadith.internalId] {
                     Text(LocalizedStringKey(reason.label)).foregroundStyle(palette.textSecondary)
                 } else {
                     ProgressView().accessibilityLabel("Loading translation")

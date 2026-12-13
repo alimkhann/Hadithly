@@ -40,6 +40,9 @@ struct LayeredGenerationUpdate: Decodable {
     struct Result: Decodable, Equatable {
         let content: String
         let expiresAt: Double
+        var shared: CuratedTranslationState.Shared?
+
+        enum CodingKeys: String, CodingKey { case content, expiresAt }
     }
 
     let target: LayeredGenerationTarget
@@ -60,7 +63,7 @@ enum LayeredPublisherState: String, Decodable {
 
 struct LayeredGenerationInspection: Decodable {
     enum State: String, Decodable {
-        case eligible, job, unavailable, held
+        case publisher, shared, eligible, job, unavailable, held
         case privateCached = "private_cached"
         case quotaExhausted = "quota_exhausted"
         case processingDenied = "processing_denied"
@@ -73,6 +76,8 @@ struct LayeredGenerationInspection: Decodable {
     let state: State
     let jobId: String?
     let retryAt: Double?
+    var translation: CuratedTranslationState.Shared?
+    var manifestSHA256: String?
 }
 
 @MainActor
@@ -83,7 +88,9 @@ struct LayeredTranslationTransport {
     var status: (String) -> AsyncThrowingStream<LayeredGenerationUpdate?, Error>
     var cancel: (String) async throws -> Bool
 
-    static func convex(_ client: ConvexClientWithAuth<String>) -> Self {
+    var resolveOpened: (LayeredGenerationTarget, String?) async throws -> LayeredGenerationInspection
+
+    static func convex(_ client: ConvexClientWithAuth<String>, automatic: Bool = false) -> Self {
         .init(
             publisher: { target, subject, selectedDigest in
                 var args: [String: ConvexEncodable?] = ["target": target.arguments, "expectedSubject": subject]
@@ -100,7 +107,8 @@ struct LayeredTranslationTransport {
             },
             generate: { target, subject, isCurrent in
                 try await GenerationRequest.startLayered(
-                    target: target, expectedSubject: subject, isCurrent: isCurrent, convex: client)
+                    target: target, expectedSubject: subject, isCurrent: isCurrent, convex: client,
+                    automatic: automatic)
             },
             status: { jobId in
                 AsyncThrowingStream { continuation in
@@ -120,6 +128,11 @@ struct LayeredTranslationTransport {
             },
             cancel: { jobId in
                 try await client.mutation("v2TranslationJobs:cancel", with: ["jobId": jobId])
+            },
+            resolveOpened: { target, subject in
+                var args: [String: ConvexEncodable?] = ["target": target.arguments]
+                if let subject { args["expectedSubject"] = subject }
+                return try await client.action("layeredTranslation:resolveOpened", with: args)
             })
     }
 }
@@ -147,7 +160,7 @@ final class LayeredPrivateTranslation {
 
     struct Selection {
         let source: LayeredTranslationSource
-        let subject: String
+        let subject: String?
         let publisherIsRendered: Bool
         let selectedPublisherDigest: String?
     }
@@ -199,6 +212,8 @@ final class LayeredPrivateTranslation {
     }
 
     func inspect(
+        automatic: Bool? = nil,
+        readPublisher: @escaping @MainActor (String) async throws -> Void = { _ in },
         isCurrent: @escaping @MainActor () -> Bool,
         resolve: @escaping @MainActor () async throws -> Selection
     ) {
@@ -222,7 +237,28 @@ final class LayeredPrivateTranslation {
                     state = .publisher
                     return
                 }
-                let publisher = try await transport.publisher(target, found.subject, found.selectedPublisherDigest)
+                if let automatic {
+                    let reply = try await transport.resolveOpened(target, found.subject)
+                    guard accepts(ticket) else { return }
+                    if reply.state == .publisher {
+                        guard let digest = reply.manifestSHA256, digest.count == 64, digest.allSatisfy({ $0.isHexDigit })
+                        else { throw LayeredPrivateTranslationFailure.unavailable }
+                        try await readPublisher(digest)
+                        guard accepts(ticket) else { return }
+                    }
+                    if found.subject == nil && reply.state != .shared && reply.state != .publisher {
+                        state = .signInRequired
+                        return
+                    }
+                    await apply(reply, ticket: ticket)
+                    if automatic && accepts(ticket) && state == .eligible { generate() }
+                    return
+                }
+                guard let subject = found.subject else {
+                    state = .signInRequired
+                    return
+                }
+                let publisher = try await transport.publisher(target, subject, found.selectedPublisherDigest)
                 guard accepts(ticket) else { return }
                 switch publisher {
                 case .publisher: state = .publisher
@@ -241,13 +277,13 @@ final class LayeredPrivateTranslation {
     }
 
     func generate() {
-        guard state == .eligible, let selection, accepts(stamp) else { return }
+        guard state == .eligible, let selection, let subject = selection.subject, accepts(stamp) else { return }
         let ticket = stamp
         state = .starting
         task = Task { [weak self] in
             guard let self, accepts(ticket) else { return }
             do {
-                let job = try await transport.generate(selection.source.target, selection.subject) { [weak self] in
+                let job = try await transport.generate(selection.source.target, subject) { [weak self] in
                     self?.accepts(ticket) == true
                 }
                 guard accepts(ticket) else { return }
@@ -286,6 +322,20 @@ final class LayeredPrivateTranslation {
 
     private func apply(_ eligibility: LayeredGenerationInspection, ticket: Int) async {
         switch eligibility.state {
+        case .publisher: state = .publisher
+        case .shared:
+            guard let source = selection?.source, let shared = eligibility.translation,
+                shared.locale == source.target.locale, shared.originalRevision == source.originalRevision,
+                !shared.revisionId.isEmpty, ["community", "gemini_ai"].contains(shared.kind),
+                !shared.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                shared.validUntil.isFinite, shared.validUntil > now()
+            else {
+                state = .unavailable
+                return
+            }
+            let deadline = min(source.accessExpiresAt, shared.validUntil)
+            state = .result(.init(content: shared.content, expiresAt: deadline, shared: shared))
+            expireAccess(at: deadline, ticket: ticket)
         case .eligible: state = .eligible
         case .signInRequired: state = .signInRequired
         case .processingDenied: state = .processingDenied

@@ -285,7 +285,7 @@ struct CuratedTranslationState: Decodable {
         case publisher, shared, missing, unavailable, offline, checking
     }
 
-    struct Shared: Decodable {
+    struct Shared: Decodable, Equatable {
         let revisionId: String
         let originalRevision: String
         let locale: String

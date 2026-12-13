@@ -278,8 +278,19 @@ class ConvexRepository internal constructor(
         convex.mutation<Boolean>("v2TranslationJobs:cancel", mapOf("jobId" to jobId))
     }
 
-    internal fun layeredGeneration(): LayeredGenerationTransport {
+    internal fun layeredGeneration(automatic: Boolean = false): LayeredGenerationTransport {
+        val mode = if (automatic) mapOf("automatic" to true) else emptyMap()
         return object : LayeredGenerationTransport {
+            override suspend fun resolveOpened(
+                target: LayeredGenerationTarget,
+                subject: String?
+            ): LayeredGenerationEligibility = withContext(Dispatchers.IO) {
+                if (subject != null) requireLayeredGenerationSubject(subject)
+                val args = mutableMapOf<String, Any>("target" to target.arguments())
+                if (subject != null) args["expectedSubject"] = subject
+                convex.action<LayeredGenerationEligibility>("layeredTranslation:resolveOpened", args)
+            }
+
             override suspend fun inspectPublisher(
                 target: LayeredGenerationTarget,
                 subject: String,
@@ -317,12 +328,15 @@ class ConvexRepository internal constructor(
                 requireLayeredGenerationSubject(subject)
                 convex.mutation<LayeredGenerationChallenge>(
                     "generationIntegrity:beginV2Challenge",
-                    mapOf("target" to target.arguments(), "expectedSubject" to subject)
+                    mapOf("target" to target.arguments(), "expectedSubject" to subject) + mode
                 )
             }
 
-            override suspend fun proof(challenge: GenerationChallenge): Map<String, String> =
-                generationRequest.proof(challenge)
+            override suspend fun proof(challenge: GenerationChallenge): Map<String, String> {
+                if (!automatic) return generationRequest.proof(challenge)
+                require(challenge.allowUnavailable && challenge.playProjectNumber == null)
+                return mapOf("kind" to "unavailable")
+            }
 
             override suspend fun start(
                 target: LayeredGenerationTarget,
@@ -339,7 +353,7 @@ class ConvexRepository internal constructor(
                             "expectedSubject" to subject,
                             "challengeId" to challengeId,
                             "proof" to proof
-                        )
+                        ) + mode
                     )
                 } catch (error: ConvexError) {
                     val blocked = runCatching {
