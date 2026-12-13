@@ -7,6 +7,18 @@ import org.junit.Test
 
 class LayeredDevelopmentScopeTest {
     @Test
+    fun guestLanRequiresTheExactQaBuildEndpoint() {
+        val origin = BuildConfig.CONVEX_URL
+        if (BuildConfig.LOCAL_QA_KEY.isNotEmpty()) {
+            assertTrue(LayeredContentClient.local(origin) != null)
+            assertTrue(LayeredContentClient.local("$origin/") == null)
+        }
+        for (other in listOf("http://10.0.2.2:3298", "http://192.168.1.5:3298")) {
+            if (other != origin) assertTrue(LayeredContentClient.local(other) == null)
+        }
+    }
+
+    @Test
     fun signedHttpRequiresExplicitNonAutomationDebugWithTestClerk() {
         val value = "http://127.0.0.1:3210"
         assertTrue(

@@ -30,6 +30,16 @@ class ReaderPreferencesTest {
     }
 
     @Test
+    fun automaticTranslationDisclosureStaysOnDevice() {
+        val preferences = ReaderPreferences(automaticTranslationChoice = false)
+        assertFalse("automaticTranslationChoice" in preferences.toWireMap())
+        val payload = Json.encodeToString(ReaderPreferences.serializer(), preferences)
+        assertFalse("automaticTranslationChoice" in payload)
+        val decoded = Json.decodeFromString<ReaderPreferences>(payload)
+        assertEquals(null, decoded.automaticTranslationChoice)
+    }
+
+    @Test
     fun `defaults match the contract`() {
         val preferences = ReaderPreferences()
         assertEquals("en", preferences.uiLocale)

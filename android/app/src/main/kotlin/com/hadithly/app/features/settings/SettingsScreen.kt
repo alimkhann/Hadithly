@@ -667,6 +667,34 @@ private fun LanguageList(selection: String, prefix: String, onSelect: (String) -
 }
 
 @Composable
+internal fun AutomaticTranslationControl(
+    choice: Boolean,
+    prefix: String,
+    onChange: (Boolean) -> Unit
+) {
+    PreferenceSection(null) {
+        PreferenceSwitch(
+            "Automatic translation",
+            choice,
+            "$prefix.automaticTranslation",
+            onChange
+        )
+        val disclosure = nativeText(
+            "Translate missing text automatically, within your allowance. Turn off to translate on request."
+        )
+        val label = nativeText(
+            "AI translations are labeled and may contain errors. Source details appear when available."
+        )
+        Text(
+            "$disclosure $label",
+            style = ChromeType.caption,
+            color = LocalHadithlyColors.current.textSecondary,
+            modifier = Modifier.padding(horizontal = Spacing.lg).padding(bottom = Spacing.md)
+        )
+    }
+}
+
+@Composable
 private fun ReadingTypeDestination() {
     val app = rememberApp()
     val preferences by app.preferences.preferences.collectAsStateWithLifecycle()
@@ -684,6 +712,11 @@ private fun ReadingTypeDestination() {
         onArabicFont = store::setArabicFont,
         onVisibility = { arabic, translation -> store.setVisibility(arabic = arabic, translation = translation) },
     ) {
+        AutomaticTranslationControl(
+            preferences.automaticTranslationChoice == true,
+            "settings",
+            store::setAutomaticTranslation
+        )
         PreferenceSection("Reading direction") {
             ReadingDirection.entries.forEach { direction ->
                 SettingsSingleChoiceRow(

@@ -887,3 +887,46 @@ test("schema 2 and schema 3 can coexist on the same catalog row through schema 3
   expect(await t.query(api.contentReleases.getPublishedManifest, { collectionSlug })).toEqual(baseline);
   expect(await t.query(reader.listLayeredCatalog, wire)).toEqual({ items: [], next: null });
 });
+
+test("local QA shares only reviewed delivery grants across builds without impersonating an account", async () => {
+  const t = deployment();
+  const f = await fixture(t);
+  const base = await f.stage(f.base, { account: owner.tokenIdentifier });
+  await f.publish(base.id);
+  const pack = await f.stage(await buildTranslation(f.artifacts, f.base, "en"), {
+    arabicReleaseId: base.id, account: owner.tokenIdentifier,
+  });
+  await f.publish(pack.id);
+  const localQaKey = "b".repeat(64);
+  const args = { ...wire, localQaKey, collectionId: f.base.collectionId, locale: "en" };
+  const url = asset(base.sha256, base.sha256, f.base.shards[0].pack.sha256);
+  const headers = { "X-Hadithly-Local-QA": localQaKey };
+  const keyHash = (await describeArtifact(new TextEncoder().encode(localQaKey))).sha256;
+  vi.stubEnv("HADITHLY_LOCAL_QA_KEY_SHA256", keyHash);
+  expect(await t.query(reader.getLayeredManifest, args)).toBeNull();
+  const entry = (id: string) => f.base.collectionId + ":" + id;
+  vi.stubEnv("HADITHLY_LOCAL_QA_GRANTS", entry(base.grantId));
+  for (const build of [t, t.withIdentity(owner), t.withIdentity(other)]) {
+    const page = await build.query(reader.listLayeredCatalog, { ...wire, localQaKey });
+    expect(page.items.map(item => item.manifestSHA256)).toEqual([base.sha256]);
+    const selection = await build.query(reader.getLayeredManifest, args);
+    expect(selection?.arabic.access.manifestSHA256).toBe(base.sha256);
+    expect((await build.fetch(url, { headers })).status).toBe(200);
+  }
+  expect((await t.query(reader.getLayeredManifest, args))?.translation).toBeNull();
+  expect((await t.fetch(url)).status).toBe(404);
+  expect(await t.withIdentity(other).query(reader.getLayeredManifest, { ...args, localQaKey: "a".repeat(64) })).toBeNull();
+  vi.stubEnv("HADITHLY_LOCAL_QA_GRANTS", [base.grantId, pack.grantId].map(entry).join(","));
+  expect((await t.query(reader.getLayeredManifest, args))?.translation?.access).toEqual({
+    manifestSHA256: pack.sha256, expiresAt: fixtureTime + 10_000,
+  });
+  vi.stubEnv("CONVEX_CLOUD_URL", "https://fixture.convex.cloud");
+  vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "true");
+  expect(await t.withIdentity(other).query(reader.getLayeredManifest, args)).toBeNull();
+  expect((await t.fetch(url, { headers })).status).toBe(404);
+  vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+  vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "false");
+  await t.mutation(admin.withdrawLayer, { releaseId: base.id });
+  expect((await t.fetch(url, { headers })).status).toBe(404);
+  expect(await t.query(reader.getLayeredManifest, args)).toBeNull();
+});

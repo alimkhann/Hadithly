@@ -3,6 +3,8 @@ package com.hadithly.app
 import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.offline.LayeredReadingTranslation
 import com.hadithly.app.core.offline.LayeredTranslationOption
+import com.hadithly.app.core.preferences.PublishedReadingSource
+import com.hadithly.app.core.preferences.UnifiedReadingProfile
 import com.hadithly.app.features.reader.publishedArabicVisible
 import com.hadithly.app.features.reader.resolvePublishedReading
 import java.io.File
@@ -25,6 +27,21 @@ class PublishedReadingPolicyTest {
         val reads: List<String>,
         val outcome: String
     )
+
+    @Test
+    fun pinnedEditionAndFallbackAreRetainedAcrossLanguageChanges() {
+        val source = PublishedReadingSource("ru", "pinned")
+        val pinned = UnifiedReadingProfile(preferredSource = source)
+        val changed = pinned.forLanguage("en")
+        assertEquals(null, changed.preferredFor("en"))
+        assertTrue(changed.allowsResolution("en"))
+        val restored = changed.forLanguage("ru")
+        assertEquals(source, restored.preferredFor("ru"))
+        assertFalse(restored.allowsResolution("ru"))
+        val relaxed = pinned.copy(fillsMissing = true).forLanguage("en").forLanguage("ru")
+        assertEquals(source, relaxed.preferredFor("ru"))
+        assertTrue(relaxed.allowsResolution("ru"))
+    }
 
     @Test
     fun arabicLocaleDoesNotRenderBlankWhenArabicWasHidden() {

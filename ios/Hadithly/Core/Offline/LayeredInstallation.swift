@@ -400,7 +400,7 @@ actor LayeredInstallation {
             defer { database.close() }
             try FileManager.default.setAttributes(
                 [.protectionKey: FileProtectionType.complete], ofItemAtPath: temporary.path)
-            try database.build(layer.manifest) { receipt in
+            try database.build(layer.manifest, manifestDigest: digest) { receipt in
                 guard !self.isDenied(arabicDigest), !self.isDenied(digest) else { throw Failure.denied }
                 guard let value = try self.stored(receipt) else { throw LayeredContentError.invalidArtifact }
                 return value
@@ -435,7 +435,9 @@ actor LayeredInstallation {
         try? fs.setAttributes([.modificationDate: now()], ofItemAtPath: file.path)
         let index = try LayeredSearchIndex(file: file)
         do {
-            guard try index.supportsPrintedReferences() else { throw StaleSearchIndex(layer: layer) }
+            guard try index.matches(manifestDigest: layer.access.manifestSHA256) else {
+                throw StaleSearchIndex(layer: layer)
+            }
             return index
         } catch {
             index.close()

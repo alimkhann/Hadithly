@@ -1,4 +1,3 @@
-import type { UserIdentity } from "convex/server";
 import { v } from "convex/values";
 import { internalMutation, internalQuery, query, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -9,7 +8,7 @@ import { canonicalizeLocaleTag } from "./lib/preferences";
 import {
   CORPUS_ID, LAYERED_ARTIFACT_PATH, SHA256, layerAccess, layeredHeadingSummary, layerObjects,
   layeredContentEnabled, layeredGrant, layeredHostedAccountOnly, locatorBucket, passageLocation, readableLayer, r2LayerObject,
-  storedLayerObject,
+  storedLayerObject, layerReader, type LayerReader,
 } from "./lib/layeredRelease";
 import { type LayeredSearchIndex, layeredSearchIndex, requireSearchPermissionRef, validateLayeredSearchIndex } from "./lib/layeredSearch";
 import { canonicalJson } from "./lib/offlineDumps";
@@ -57,9 +56,9 @@ export function findLegacyHadith(ctx: QueryCtx, address: Extract<CorpusAddress, 
 const loaded = (ctx: QueryCtx, id: Id<"layeredContentReleases"> | undefined) =>
   id ? ctx.db.get("layeredContentReleases", id) : null;
 
-const readArabic = async (ctx: QueryCtx, collectionId: string, identity: UserIdentity | null, now: number) => {
+const readArabic = async (ctx: QueryCtx, collectionId: string, reader: LayerReader, now: number) => {
   const pointer = await findPointer(ctx, collectionId);
-  const authorized = await readableLayer(ctx, await loaded(ctx, pointer?.layeredArabicReleaseId), identity, now);
+  const authorized = await readableLayer(ctx, await loaded(ctx, pointer?.layeredArabicReleaseId), reader, now);
   return authorized?.release.manifest.kind === "base" &&
     authorized.release.manifest.collectionId === collectionId ? authorized : null;
 };
@@ -83,23 +82,26 @@ async function chooseCurrentTranslation(
   pointer: Doc<"layeredContentLocales"> | null,
   locale: string | undefined,
   translatedOutlineVersion: 1 | undefined,
-  identity: UserIdentity | null,
+  reader: LayerReader,
   now: number,
 ) {
   const compatible = locale === "en" && translatedOutlineVersion === 1 &&
     base.access.protectedAccountSubject !== undefined
-    ? await readableLayer(ctx, await loaded(ctx, pointer?.translatedOutlineReleaseId), identity, now)
+    ? await readableLayer(ctx, await loaded(ctx, pointer?.translatedOutlineReleaseId), reader, now)
     : null;
   if (compatible && hasTranslatedOutline(compatible.release.manifest) &&
     sameProtectedSubject(base.access.protectedAccountSubject, compatible.access.protectedAccountSubject) &&
     isTranslation(compatible.release, base.release) && compatible.release.manifest.locale === locale) return compatible;
 
-  const current = await readableLayer(ctx, await loaded(ctx, pointer?.releaseId), identity, now);
+  const current = await readableLayer(ctx, await loaded(ctx, pointer?.releaseId), reader, now);
   return current && !hasTranslatedOutline(current.release.manifest) &&
     isTranslation(current.release, base.release) && current.release.manifest.locale === locale ? current : null;
 }
 
+const localQaKey = v.optional(v.string());
+
 export const layeredManifestArgs = {
+  localQaKey,
   schemaVersion: v.literal(3),
   collectionId: v.string(),
   locale: v.optional(v.string()),
@@ -109,22 +111,22 @@ export const layeredManifestArgs = {
 const layerResponse = v.object({ manifest: layerManifestValidator, access: layerAccess });
 
 export async function selectLayeredManifest(ctx: QueryCtx, args: {
-  collectionId: string; locale?: string; expectedArabicContentSHA256?: string; translatedOutlineVersion?: 1;
+  localQaKey?: string; collectionId: string; locale?: string; expectedArabicContentSHA256?: string; translatedOutlineVersion?: 1;
 }) {
   if (!layeredContentEnabled() || !CORPUS_ID.test(args.collectionId) ||
     args.locale !== undefined && canonicalizeLocaleTag(args.locale) !== args.locale ||
     args.expectedArabicContentSHA256 !== undefined && !SHA256.test(args.expectedArabicContentSHA256)) return null;
-  const identity = await ctx.auth.getUserIdentity();
-  if (layeredHostedAccountOnly() && !identity?.subject) return null;
+  const reader = await layerReader(ctx, args.localQaKey);
+  if (layeredHostedAccountOnly() && !reader.identity?.subject) return null;
   const now = Date.now();
-  const base = await readArabic(ctx, args.collectionId, identity, now);
+  const base = await readArabic(ctx, args.collectionId, reader, now);
   if (!base || args.expectedArabicContentSHA256 !== undefined &&
     args.expectedArabicContentSHA256 !== base.release.arabicContentSHA256) return null;
 
   const localePointer = args.locale && args.locale !== "ar"
     ? await findLayeredLocale(ctx, args.collectionId, base.release.arabicContentSHA256, args.locale) : null;
   const selected = await chooseCurrentTranslation(
-    ctx, base, localePointer, args.locale, args.translatedOutlineVersion, identity, now,
+    ctx, base, localePointer, args.locale, args.translatedOutlineVersion, reader, now,
   );
   const translation = selected && { manifest: selected.release.manifest, access: selected.access };
   return {
@@ -180,15 +182,23 @@ async function catalogPointers(ctx: QueryCtx, after: string, viewerTokenIdentifi
   }
 }
 
-export async function readLayeredCatalog(ctx: QueryCtx, after: string | undefined) {
+export async function readLayeredCatalog(ctx: QueryCtx, after: string | undefined, localQaKey?: string) {
   if (!layeredContentEnabled() || after !== undefined && !CORPUS_ID.test(after)) return { items: [], next: null };
   const now = Date.now();
-  const identity = await ctx.auth.getUserIdentity();
+  const reader = await layerReader(ctx, localQaKey);
   const hosted = layeredHostedAccountOnly();
-  if (hosted && !identity) return { items: [], next: null };
-  const rows = await catalogPointers(ctx, after ?? "", identity?.tokenIdentifier, hosted);
-  const items = await Promise.all(rows.slice(0, layeredCatalogPageSize).map(async row => {
-    const layer = await readableLayer(ctx, await loaded(ctx, row.layeredArabicReleaseId), identity, now);
+  if (hosted && !reader.identity) return { items: [], next: null };
+  const rows = await catalogPointers(ctx, after ?? "", reader.identity?.tokenIdentifier, hosted);
+  const pointers = new Map(rows.map(row => [row.collectionSlug, row]));
+  const collections = new Set(pointers.keys());
+  for (const slug of reader.localGrants?.values() ?? []) {
+    if (slug > (after ?? "")) collections.add(slug);
+  }
+  const page = [...collections].sort().slice(0, layeredCatalogPageSize);
+  const items = await Promise.all(page.map(async slug => {
+    const row = pointers.get(slug) ?? await findPointer(ctx, slug);
+    if (!row?.layeredActive) return null;
+    const layer = await readableLayer(ctx, await loaded(ctx, row.layeredArabicReleaseId), reader, now);
     if (!layer || layer.release.manifest.kind !== "base") return null;
     const { collectionId, collectionName, edition, passageCount } = layer.release.manifest;
     const { manifestSHA256, expiresAt, protectedAccountSubject } = layer.access;
@@ -198,26 +208,27 @@ export async function readLayeredCatalog(ctx: QueryCtx, after: string | undefine
   }));
   return {
     items: items.filter(item => item !== null),
-    next: rows.length > layeredCatalogPageSize ? rows[layeredCatalogPageSize - 1].collectionSlug : null,
+    next: collections.size > layeredCatalogPageSize ? page[layeredCatalogPageSize - 1] : null,
   };
 }
 export const listLayeredCatalog = query({
-  args: { schemaVersion: v.literal(3), after: v.optional(v.string()) },
+  args: { localQaKey, schemaVersion: v.literal(3), after: v.optional(v.string()) },
   returns: v.object({ items: v.array(catalogItem), next: v.union(v.string(), v.null()) }),
-  handler: (ctx, { after }) => readLayeredCatalog(ctx, after),
+  handler: (ctx, { localQaKey, after }) => readLayeredCatalog(ctx, after, localQaKey),
 });
 
-export async function readInstalledLayers(ctx: QueryCtx, arabicManifestSHA256: string, translationManifestSHA256?: string) {
+export async function readInstalledLayers(ctx: QueryCtx, localQaKey: string | undefined,
+  arabicManifestSHA256: string, translationManifestSHA256?: string) {
   if (!layeredContentEnabled() || !SHA256.test(arabicManifestSHA256) ||
     translationManifestSHA256 !== undefined && !SHA256.test(translationManifestSHA256)) return null;
   const now = Date.now();
-  const identity = await ctx.auth.getUserIdentity();
-  if (layeredHostedAccountOnly() && !identity?.subject) return null;
-  const arabic = await readableLayer(ctx, await findLayer(ctx, arabicManifestSHA256), identity, now);
+  const reader = await layerReader(ctx, localQaKey);
+  if (layeredHostedAccountOnly() && !reader.identity?.subject) return null;
+  const arabic = await readableLayer(ctx, await findLayer(ctx, arabicManifestSHA256), reader, now);
   if (!arabic || arabic.release.manifest.kind !== "base") return null;
   const layer = translationManifestSHA256 ? await findLayer(ctx, translationManifestSHA256) : null;
   const translation = layer && isTranslation(layer, arabic.release)
-    ? await readableLayer(ctx, layer, identity, now) : null;
+    ? await readableLayer(ctx, layer, reader, now) : null;
   if (translation && hasTranslatedOutline(translation.release.manifest) &&
     !sameProtectedSubject(arabic.access.protectedAccountSubject, translation.access.protectedAccountSubject)) {
     return { arabic, translation: null };
@@ -227,7 +238,7 @@ export async function readInstalledLayers(ctx: QueryCtx, arabicManifestSHA256: s
 
 export const getLayeredReadingTranslation = query({
   args: {
-    schemaVersion: v.literal(3),
+    localQaKey, schemaVersion: v.literal(3),
     arabicManifestSHA256: v.string(),
     locale: v.string(),
     expectedTranslationManifestSHA256: v.optional(v.string()),
@@ -238,7 +249,7 @@ export const getLayeredReadingTranslation = query({
     v.object({ status: v.literal("unavailable") }),
     v.object({ status: v.literal("accessUnavailable") }),
   ),
-  handler: async (ctx, { arabicManifestSHA256, locale, expectedTranslationManifestSHA256, translatedOutlineVersion }) => {
+  handler: async (ctx, { localQaKey, arabicManifestSHA256, locale, expectedTranslationManifestSHA256, translatedOutlineVersion }) => {
     const unavailable = { status: "unavailable" } as const;
     const accessUnavailable = { status: "accessUnavailable" } as const;
     if (!layeredContentEnabled() || !SHA256.test(arabicManifestSHA256) || locale === "ar" ||
@@ -247,14 +258,14 @@ export const getLayeredReadingTranslation = query({
       return unavailable;
     }
 
-    const identity = await ctx.auth.getUserIdentity();
-    if (layeredHostedAccountOnly() && !identity?.subject) return accessUnavailable;
+    const reader = await layerReader(ctx, localQaKey);
+    if (layeredHostedAccountOnly() && !reader.identity?.subject) return accessUnavailable;
     const now = Date.now();
-    const base = await readableLayer(ctx, await findLayer(ctx, arabicManifestSHA256), identity, now);
+    const base = await readableLayer(ctx, await findLayer(ctx, arabicManifestSHA256), reader, now);
     if (!base || base.release.manifest.kind !== "base") return accessUnavailable;
     if (!expectedTranslationManifestSHA256) {
       const pointer = await findLayeredLocale(ctx, base.release.manifest.collectionId, base.release.arabicContentSHA256, locale);
-      const current = await chooseCurrentTranslation(ctx, base, pointer, locale, translatedOutlineVersion, identity, now);
+      const current = await chooseCurrentTranslation(ctx, base, pointer, locale, translatedOutlineVersion, reader, now);
       return current ? {
         status: "ready", translation: { manifest: current.release.manifest, access: current.access },
         artifactPath: LAYERED_ARTIFACT_PATH,
@@ -265,7 +276,7 @@ export const getLayeredReadingTranslation = query({
     if (!translation || !isTranslation(translation, base.release) || translation.manifest.locale !== locale) {
       return accessUnavailable;
     }
-    const authorized = await readableLayer(ctx, translation, identity, now);
+    const authorized = await readableLayer(ctx, translation, reader, now);
     if (!authorized || hasTranslatedOutline(translation.manifest) &&
       (translatedOutlineVersion !== 1 ||
         !sameProtectedSubject(base.access.protectedAccountSubject, authorized.access.protectedAccountSubject))) {
@@ -286,16 +297,16 @@ const localeCoverage = v.object({
 
 export const listLayeredLocales = query({
   args: {
-    schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), after: v.optional(v.string()),
+    localQaKey, schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), after: v.optional(v.string()),
     translatedOutlineVersion: v.optional(v.literal(1)), includeAlternatives: v.optional(v.boolean()),
   },
   returns: v.object({ items: v.array(localeCoverage), next: v.union(v.string(), v.null()) }),
-  handler: async (ctx, { arabicManifestSHA256, after, translatedOutlineVersion, includeAlternatives }) => {
+  handler: async (ctx, { localQaKey, arabicManifestSHA256, after, translatedOutlineVersion, includeAlternatives }) => {
     if (after !== undefined && canonicalizeLocaleTag(after) !== after) return { items: [], next: null };
-    const authorized = await readInstalledLayers(ctx, arabicManifestSHA256);
+    const authorized = await readInstalledLayers(ctx, localQaKey, arabicManifestSHA256);
     if (!authorized) return { items: [], next: null };
     const base = authorized.arabic.release;
-    const identity = await ctx.auth.getUserIdentity();
+    const reader = await layerReader(ctx, localQaKey);
     const now = Date.now();
     const pageSize = includeAlternatives ? 8 : 16;
     const pointers = await ctx.db.query("layeredContentLocales")
@@ -312,14 +323,14 @@ export const listLayeredLocales = query({
     };
     const visible = await Promise.all(pointers.slice(0, pageSize).map(async pointer => {
       const primary = await chooseCurrentTranslation(
-        ctx, authorized.arabic, pointer, pointer.locale, translatedOutlineVersion, identity, now,
+        ctx, authorized.arabic, pointer, pointer.locale, translatedOutlineVersion, reader, now,
       );
       const items = primary ? [describe(primary, true)] : [];
       if (!includeAlternatives) return items;
 
       const editions = new Set(primary ? [primary.release.manifest.edition.editionId] : []);
       for (const id of (pointer.readingAlternativeIds ?? []).slice(0, 2)) {
-        const candidate = await readableLayer(ctx, await loaded(ctx, id), identity, now);
+        const candidate = await readableLayer(ctx, await loaded(ctx, id), reader, now);
         if (!candidate || !isTranslation(candidate.release, base) ||
           candidate.release.manifest.locale !== pointer.locale || hasTranslatedOutline(candidate.release.manifest) ||
           editions.has(candidate.release.manifest.edition.editionId)) continue;
@@ -333,20 +344,20 @@ export const listLayeredLocales = query({
 });
 
 export const getLayeredInstalledAccess = query({
-  args: { schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), translationManifestSHA256: v.optional(v.string()) },
+  args: { localQaKey, schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), translationManifestSHA256: v.optional(v.string()) },
   returns: v.union(v.null(), v.object({ arabic: layerAccess, translation: v.union(v.null(), layerAccess) })),
-  handler: async (ctx, { arabicManifestSHA256, translationManifestSHA256 }) => {
-    const result = await readInstalledLayers(ctx, arabicManifestSHA256, translationManifestSHA256);
+  handler: async (ctx, { localQaKey, arabicManifestSHA256, translationManifestSHA256 }) => {
+    const result = await readInstalledLayers(ctx, localQaKey, arabicManifestSHA256, translationManifestSHA256);
     return result && { arabic: result.arabic.access, translation: result.translation?.access ?? null };
   },
 });
 
 export const getLayeredContents = query({
-  args: { schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), outlineShard: v.number() },
+  args: { localQaKey, schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), outlineShard: v.number() },
   returns: v.union(v.null(), v.array(layeredHeadingSummary)),
-  handler: async (ctx, { arabicManifestSHA256, outlineShard }) => {
+  handler: async (ctx, { localQaKey, arabicManifestSHA256, outlineShard }) => {
     if (!Number.isSafeInteger(outlineShard) || outlineShard < 0) return null;
-    const selection = await readInstalledLayers(ctx, arabicManifestSHA256);
+    const selection = await readInstalledLayers(ctx, localQaKey, arabicManifestSHA256);
     if (!selection) return null;
     const { manifest, arabicContentSHA256 } = selection.arabic.release;
     if (manifest.kind !== "base" || !manifest.outline[outlineShard]) return null;
@@ -438,13 +449,13 @@ const selectableSearchIndex = v.object({
 });
 export const getLayeredSearchIndexes = query({
   args: {
-    schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), translationManifestSHA256: v.optional(v.string()),
+    localQaKey, schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), translationManifestSHA256: v.optional(v.string()),
     locale: v.optional(v.string()),
   },
   returns: v.array(selectableSearchIndex),
-  handler: async (ctx, { arabicManifestSHA256, translationManifestSHA256, locale }) => {
+  handler: async (ctx, { localQaKey, arabicManifestSHA256, translationManifestSHA256, locale }) => {
     if (locale !== undefined && canonicalizeLocaleTag(locale) !== locale) return [];
-    const selection = await readInstalledLayers(ctx, arabicManifestSHA256, translationManifestSHA256);
+    const selection = await readInstalledLayers(ctx, localQaKey, arabicManifestSHA256, translationManifestSHA256);
     if (!selection) return [];
     const base = selection.arabic.release;
     let translation = selection.translation;
@@ -452,7 +463,7 @@ export const getLayeredSearchIndexes = query({
       const pointer = await findLayeredLocale(ctx, base.manifest.collectionId, base.arabicContentSHA256, locale);
       const layer = await loaded(ctx, pointer?.releaseId);
       if (layer && isTranslation(layer, base)) {
-        translation = await readableLayer(ctx, layer, await ctx.auth.getUserIdentity(), Date.now());
+        translation = await readableLayer(ctx, layer, await layerReader(ctx, localQaKey), Date.now());
       }
     }
     const indexes = [];
@@ -472,14 +483,14 @@ export const getLayeredSearchIndexes = query({
 });
 
 export const authorizeLayeredArtifact = internalQuery({
-  args: { arabicManifestSHA256: v.string(), layerManifestSHA256: v.string(), sha256: v.string() },
+  args: { localQaKey, arabicManifestSHA256: v.string(), layerManifestSHA256: v.string(), sha256: v.string() },
   returns: v.union(v.null(),
     v.object({ ...storedLayerObject.fields, authorizedUntil: v.number(), binary: v.optional(v.literal(true)) }),
     v.object({ ...r2LayerObject.fields, authorizedUntil: v.number(), binary: v.optional(v.literal(true)) })),
-  handler: async (ctx, { arabicManifestSHA256, layerManifestSHA256, sha256 }) => {
+  handler: async (ctx, { localQaKey, arabicManifestSHA256, layerManifestSHA256, sha256 }) => {
     if (!SHA256.test(sha256)) return null;
     const baseObject = arabicManifestSHA256 === layerManifestSHA256;
-    const access = await readInstalledLayers(ctx, arabicManifestSHA256, baseObject ? undefined : layerManifestSHA256);
+    const access = await readInstalledLayers(ctx, localQaKey, arabicManifestSHA256, baseObject ? undefined : layerManifestSHA256);
     const layer = baseObject ? access?.arabic : access?.translation;
     if (!access || !layer) return null;
     const corpusObject = layerObjects(layer.release.manifest).find(object => object.sha256 === sha256);
@@ -528,11 +539,11 @@ async function resolvePassage(ctx: QueryCtx, release: Doc<"layeredContentRelease
 }
 
 export const getLayeredLegacyAnchors = query({
-  args: { schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), canonicalIds: v.array(v.string()) },
+  args: { localQaKey, schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), canonicalIds: v.array(v.string()) },
   returns: v.array(resolvedPassage),
-  handler: async (ctx, { arabicManifestSHA256, canonicalIds }) => {
+  handler: async (ctx, { localQaKey, arabicManifestSHA256, canonicalIds }) => {
     if (canonicalIds.length > 32 || canonicalIds.some(id => !CORPUS_ID.test(id))) return [];
-    const installed = await readInstalledLayers(ctx, arabicManifestSHA256);
+    const installed = await readInstalledLayers(ctx, localQaKey, arabicManifestSHA256);
     if (!installed) return [];
     const { release } = installed.arabic;
     const matches = await Promise.all([...new Set(canonicalIds)].map(async canonicalId => {
@@ -544,14 +555,14 @@ export const getLayeredLegacyAnchors = query({
 });
 
 export const listLayeredReviewedAliases = query({
-  args: { schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), after: v.optional(v.string()) },
+  args: { localQaKey, schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), after: v.optional(v.string()) },
   returns: v.union(v.null(), v.object({
     items: v.array(v.object({ location: resolvedPassage, canonical: v.boolean() })),
     next: v.union(v.null(), v.string()),
   })),
-  handler: async (ctx, { arabicManifestSHA256, after }) => {
+  handler: async (ctx, { localQaKey, arabicManifestSHA256, after }) => {
     if (after !== undefined && after.length > 4096) return null;
-    const installed = await readInstalledLayers(ctx, arabicManifestSHA256);
+    const installed = await readInstalledLayers(ctx, localQaKey, arabicManifestSHA256);
     if (!installed) return null;
     const { release } = installed.arabic;
     const collectionId = release.manifest.collectionId;
@@ -569,11 +580,11 @@ export const listLayeredReviewedAliases = query({
 });
 
 export const locateLayeredPassage = query({
-  args: { schemaVersion: v.literal(3), arabicManifestSHA256: v.string(),
+  args: { localQaKey, schemaVersion: v.literal(3), arabicManifestSHA256: v.string(),
     target: v.union(v.object({ canonicalId: v.string() }), corpusAddress) },
   returns: v.union(v.null(), resolvedPassage),
-  handler: async (ctx, { arabicManifestSHA256, target }) => {
-    const installed = await readInstalledLayers(ctx, arabicManifestSHA256);
+  handler: async (ctx, { localQaKey, arabicManifestSHA256, target }) => {
+    const installed = await readInstalledLayers(ctx, localQaKey, arabicManifestSHA256);
     if (!installed) return null;
     const { release } = installed.arabic;
     let key;

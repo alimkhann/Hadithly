@@ -52,6 +52,25 @@ struct PublishedReadingProfile: Codable, Equatable {
     var preferred: [String: PublishedLayerChoice] = [:]
     var allowFallback = false
     var comparison: PublishedLayerChoice?
+    private var sourceReferenceEdition: String?
+
+    static func restored(key: String, referenceEdition: String) -> Self {
+        var profile =
+            UserDefaults.standard.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? Self()
+        if profile.sourceReferenceEdition != referenceEdition {
+            profile.preferred.removeAll()
+            profile.comparison = nil
+            profile.allowFallback = false
+        }
+        profile.language = nil
+        profile.sourceReferenceEdition = referenceEdition
+        return profile
+    }
+
+    func allowsResolution(for locale: String) -> Bool {
+        preferred[locale] == nil || allowFallback
+    }
 
     static func key(reference: String, subject: String?) -> String {
         "reader.unified.v1." + LayeredContent.digest(Data("\(subject ?? "-guest-")\u{0}\(reference)".utf8))

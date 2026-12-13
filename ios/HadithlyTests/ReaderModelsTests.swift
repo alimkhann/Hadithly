@@ -1,8 +1,103 @@
+import ClerkConvex
 import ConvexMobile
 import XCTest
 @testable import Hadithly
 
 final class ReaderModelsTests: XCTestCase {
+    @MainActor
+    func testColdPublishedProfileKeepsAccountAndReferenceBoundChoices() throws {
+        let first = LibrarySyncSession(id: "one", subject: UUID().uuidString)
+        let second = LibrarySyncSession(id: "two", subject: UUID().uuidString)
+        let key = PublishedReadingProfile.key(reference: "bukhari", subject: first.subject)
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        let client = ConvexClientWithAuth(deploymentUrl: "http://127.0.0.1:9", authProvider: ClerkConvexAuthProvider())
+        var globalPreferences = ReaderPreferences()
+        var globalLanguageWrites: [String] = []
+        func reader(_ slug: String) -> ReaderModel {
+            let model = ReaderModel(
+                convex: client, collectionSlug: slug, collectionName: "Fixture",
+                language: globalPreferences.translationLocale, isSignedIn: { true },
+                currentPreferences: { globalPreferences },
+                setReadingLanguage: { code in
+                    globalLanguageWrites.append(code)
+                    globalPreferences.translationLocale = code
+                })
+            model.updateReadingBinding(first)
+            return model
+        }
+        func choice(_ id: String) -> PublishedLayerChoice {
+            PublishedLayerChoice(
+                .init(
+                    manifestSHA256: String(repeating: id, count: 64), locale: "ru", editionId: id,
+                    publisher: "Fixture", revision: "1", passageCount: 1))
+        }
+        let original = reader("samt-bukhari")
+        original.selectPublishedLanguage("ru")
+        original.setPublishedVisibility(arabic: false, translation: true)
+        original.preferPublished(choice("a"))
+        original.comparePublished(choice("b"))
+        original.allowPublishedFallback(true)
+        let saved = original.publishedProfile
+        XCTAssertEqual(globalPreferences.translationLocale, "ru")
+        XCTAssertNil(saved.language)
+        let cold = reader("samt-bukhari")
+        XCTAssertEqual(cold.publishedProfile, saved)
+        XCTAssertEqual(cold.language, "ru")
+        original.updateReadingBinding(second)
+        XCTAssertEqual(original.language, "ru")
+        XCTAssertNil(original.publishedProfile.language)
+        XCTAssertTrue(original.publishedProfile.preferred.isEmpty)
+        XCTAssertNil(original.publishedProfile.comparison)
+        original.updateReadingBinding(first)
+        XCTAssertEqual(original.publishedProfile, saved)
+        let siblingReader = reader("fawaz-ara-bukhari")
+        XCTAssertEqual(siblingReader.language, "ru")
+        let sibling = siblingReader.publishedProfile
+        XCTAssertNil(sibling.language)
+        XCTAssertEqual(sibling.arabicVisible, false)
+        XCTAssertTrue(sibling.preferred.isEmpty)
+        XCTAssertNil(sibling.comparison)
+        XCTAssertFalse(sibling.allowFallback)
+        XCTAssertEqual(reader("samt-bukhari").publishedProfile, saved)
+        let data = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        legacy["language"] = "en"
+        let knownSourceData = try JSONSerialization.data(withJSONObject: legacy)
+        UserDefaults.standard.set(knownSourceData, forKey: key)
+        let knownSource = reader("samt-bukhari")
+        XCTAssertEqual(knownSource.language, "ru")
+        XCTAssertEqual(knownSource.publishedProfile, saved)
+        XCTAssertEqual(UserDefaults.standard.data(forKey: key), knownSourceData)
+        legacy.removeValue(forKey: "sourceReferenceEdition")
+        let legacyData = try JSONSerialization.data(withJSONObject: legacy)
+        UserDefaults.standard.set(legacyData, forKey: key)
+        for reference in ["samt-bukhari", "fawaz-ara-bukhari"] {
+            let reopened = reader(reference)
+            XCTAssertEqual(reopened.language, "ru")
+            let profile = reopened.publishedProfile
+            XCTAssertNil(profile.language)
+            XCTAssertEqual(profile.arabicVisible, false)
+            XCTAssertEqual(profile.translationVisible, true)
+            XCTAssertTrue(profile.preferred.isEmpty)
+            XCTAssertNil(profile.comparison)
+            XCTAssertFalse(profile.allowFallback)
+        }
+        XCTAssertEqual(UserDefaults.standard.data(forKey: key), legacyData)
+        XCTAssertEqual(globalPreferences.translationLocale, "ru")
+        XCTAssertEqual(globalLanguageWrites, ["ru"])
+
+        UserDefaults.standard.set(data, forKey: key)
+        let anotherEdition = reader("fawaz-ara-bukhari")
+        anotherEdition.selectPublishedLanguage("ur")
+        XCTAssertEqual(anotherEdition.language, "ur")
+        XCTAssertEqual(globalPreferences.translationLocale, "ur")
+        XCTAssertEqual(globalLanguageWrites, ["ru", "ur"])
+        XCTAssertEqual(UserDefaults.standard.data(forKey: key), data)
+        let reopenedExact = reader("samt-bukhari")
+        XCTAssertEqual(reopenedExact.language, "ur")
+        XCTAssertEqual(reopenedExact.publishedProfile, saved)
+    }
+
     func testOnlyAnExactSearchHitOverridesHiddenTranslation() {
         let arabic = ReaderPassageWindow.Channels(arabic: true, translation: false)
         XCTAssertFalse(arabic.readsPrimary(language: "en", exactSearchHit: false))
@@ -118,6 +213,18 @@ final class ReaderModelsTests: XCTestCase {
         }
         XCTAssertLessThan(window.rows.count, 13)
         XCTAssertNil(window.nextIndex(contentHeight: 200, viewportHeight: 9_000))
+    }
+
+    func testPinnedEditionRequiresFallbackPermissionOnlyForItsLanguage() {
+        var profile = PublishedReadingProfile()
+        profile.preferred["ru"] = PublishedLayerChoice(
+            .init(
+                manifestSHA256: "pinned", locale: "ru", editionId: "edition",
+                publisher: "Test publisher", revision: "1", passageCount: 1))
+        XCTAssertFalse(profile.allowsResolution(for: "ru"))
+        XCTAssertTrue(profile.allowsResolution(for: "en"))
+        profile.allowFallback = true
+        XCTAssertTrue(profile.allowsResolution(for: "ru"))
     }
 
     func testUnifiedReadingFallbackPreservesLanguageAndBoundsReads() async throws {

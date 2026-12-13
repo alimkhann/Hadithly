@@ -1477,6 +1477,7 @@
 			);
 			inputPaths = (
 				"$(SRCROOT)/Hadithly/Info.plist",
+				"$(SRCROOT)/../scripts/local_convex.py",
 			);
 			name = "Configure development networking";
 			outputFileListPaths = (
@@ -1486,7 +1487,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -eu\ncp \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\"\nif [ \"$CONFIGURATION\" = Debug ]; then\n  case \"$(printf '%s' \"${CONVEX_URL:-}\" | tr '[:upper:]' '[:lower:]')\" in\n    *giddy-ox-648.*)\n      echo \"error: Use local Convex or explicit Cloud Development for a Debug build.\"\n      exit 1\n      ;;\n  esac\n  /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity dict' \"$SCRIPT_OUTPUT_FILE_0\"\n  /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' \"$SCRIPT_OUTPUT_FILE_0\"\n  /usr/libexec/PlistBuddy -c 'Add :NSLocalNetworkUsageDescription string Connect to the local Hadithly development server.' \"$SCRIPT_OUTPUT_FILE_0\"\nfi\n";
+			shellScript = "/usr/bin/python3 \"$SCRIPT_INPUT_FILE_1\" ios\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -1875,6 +1876,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = HadithlyIcon;
 				CODE_SIGN_ENTITLEMENTS = Hadithly/Hadithly.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CONVEX_URL = "";
 				DEVELOPMENT_TEAM = 6378AFQPXV;
 				DIAGNOSTICS_ENVIRONMENT = development;
 				INFOPLIST_FILE = "$(DERIVED_FILE_DIR)/Hadithly-Debug-Info.plist";

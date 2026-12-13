@@ -440,7 +440,7 @@ export const revokeSharing = internalMutation({
 });
 
 export async function outcomeFor(
-  ctx: QueryCtx, release: Doc<"contentReleases"> | null, source: Doc<"v2TranslationSources"> | null,
+  ctx: QueryCtx, release: Pick<Doc<"contentReleases">, "offlineAccessUntil"> | null, source: Doc<"v2TranslationSources"> | null,
   locale: string, now: number, use: "display" | "offline" = "display",
 ): Promise<Infer<typeof outcome>> {
   if (!source || !release) return { state: "unavailable" };

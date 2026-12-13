@@ -7,7 +7,7 @@ import { optionalIdentity } from "../lib/identity";
 import { injectionSuspected } from "../lib/evidenceReviewPolicy";
 import { parseTranslationPayload, untrustedProviderDataBlock } from "../lib/grounding";
 import { LEASE_MS, generationFailureReason, generationUsage } from "../lib/generationPolicy";
-import { v2GenerationTarget } from "../lib/v2Generation";
+import { automaticRequest, challengeKey, localAutomaticFixture, v2GenerationTarget } from "../lib/v2Generation";
 import { translationComparison, translationTextDigest } from "../lib/v2Translation";
 import { generationReferenceBlock } from "../lib/generationReferences";
 import { verifyGenerationProof } from "./generationIntegrity";
@@ -18,32 +18,32 @@ const startResult = v.union(v.object({ kind: v.literal("cached") }),
 type StartResult = Infer<typeof startResult>;
 
 export const start = action({
-  args: { target: v2GenerationTarget, expectedSubject: v.optional(v.string()), challengeId: v.optional(v.id("generationChallenges")), proof: v.optional(integrityProof) },
+  args: { ...automaticRequest, target: v2GenerationTarget, expectedSubject: v.optional(v.string()), challengeId: v.optional(v.id("generationChallenges")), proof: v.optional(integrityProof) },
   returns: startResult,
-  handler: async (ctx, { target, expectedSubject, challengeId, proof }): Promise<StartResult> => {
+  handler: async (ctx, { target, expectedSubject, challengeId, proof, automatic }): Promise<StartResult> => {
     const identity = await optionalIdentity(ctx);
     if (!identity) throw new ConvexError({ code: "UNAUTHENTICATED" });
     if ("schemaVersion" in target && identity.clerkId !== expectedSubject) {
       throw new ConvexError({ code: "AI_ACCOUNT_CHANGED" });
     }
+    if (automatic && (!("schemaVersion" in target) || !localAutomaticFixture() || proof && proof.kind !== "unavailable")) {
+      throw new ConvexError({ code: "AI_SERVICE_UNAVAILABLE" });
+    }
     const accountDigest = "schemaVersion" in target ? await translationTextDigest(identity.tokenIdentifier) : undefined;
     const context = await ctx.runQuery(internal.v2TranslationJobs.requestContext, { target, accountDigest });
     if (context.state === "cached") return { kind: "cached" };
-    if (context.state === "existing") {
-      if (challengeId || proof) {
-        await verifyGenerationProof(ctx, {
-          clerkId: identity.clerkId, language: target.locale, generationKey: context.generationKey, challengeId, proof,
-        });
-      }
-      return { kind: "job", jobId: context.jobId };
+    if (context.state !== "ready" && context.state !== "existing") throw new ConvexError({ code: "AI_SOURCE_UNAVAILABLE" });
+    if (context.state === "existing" && !challengeId && !proof) return { kind: "job", jobId: context.jobId };
+    if (context.state === "ready" && !automatic && !process.env.GEMINI_API_KEY) {
+      throw new ConvexError({ code: "AI_SERVICE_UNAVAILABLE" });
     }
-    if (context.state !== "ready") throw new ConvexError({ code: "AI_SOURCE_UNAVAILABLE" });
-    if (!process.env.GEMINI_API_KEY) throw new ConvexError({ code: "AI_SERVICE_UNAVAILABLE" });
     const verified = await verifyGenerationProof(ctx, {
-      clerkId: identity.clerkId, language: target.locale, generationKey: context.generationKey, challengeId, proof,
+      clerkId: identity.clerkId, language: target.locale, challengeId, proof, automatic,
+      generationKey: await challengeKey(context.generationKey, automatic),
     });
+    if (context.state === "existing") return { kind: "job", jobId: context.jobId };
     const admission = await ctx.runMutation(internal.v2TranslationJobs.enqueue, {
-      target, clerkId: identity.clerkId, accountDigest, ...verified,
+      target, clerkId: identity.clerkId, accountDigest, automatic, ...verified,
     });
     if (admission.kind === "rejected") throw new ConvexError({ code: admission.code, retryAt: admission.retryAt });
     return admission;
@@ -79,8 +79,8 @@ export const run = internalAction({
     let result: string | undefined;
     let usedComparison = false;
     try {
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) throw new Error("AI_SERVICE_UNAVAILABLE");
+      const apiKey = claim.automatic ? undefined : process.env.GEMINI_API_KEY;
+      if (claim.automatic ? !localAutomaticFixture() : !apiKey) throw new Error("AI_SERVICE_UNAVAILABLE");
       const inputs: { arabicText: string; comparison?: Infer<typeof translationComparison> } = "schemaVersion" in claim.target
         ? await ctx.runAction(internal.layeredTranslation.readForProcessing, {
           target: claim.target, accountDigest: claim.accountDigest ?? "", grantId: claim.grantId,
@@ -99,11 +99,16 @@ export const run = internalAction({
         locale: comparison.locale, edition: comparison.edition, version: comparison.version,
         sourceUrl: comparison.sourceUrl, textSHA256: comparison.textSHA256,
       };
+      const sourceDigest = await translationTextDigest(arabicText);
       if (!await ctx.runMutation(internal.v2TranslationJobs.startProvider, {
-        ...attempt, sourceDigest: await translationTextDigest(arabicText), ...(proof ? { comparison: proof } : {}),
+        ...attempt, sourceDigest, ...(proof ? { comparison: proof } : {}),
       })) return null;
       failureReason = "provider_error";
-      const response = await requestGeminiTranslation(apiKey, [
+      const response = claim.automatic ? {
+        text: JSON.stringify({ translation: `Local fixture (${claim.target.locale}) · ${sourceDigest.slice(0, 12)}`,
+          confidence: 1, riskFlags: [], glossaryNotes: [], usedReferenceIds: [] }),
+        candidates: [{ finishReason: "STOP" }], usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 15 },
+      } : await requestGeminiTranslation(apiKey!, [
         "Translate this hadith into the requested locale. Preserve meaning, negation, quantities, and sequence without adding or omitting facts.",
         `Target locale: ${claim.target.locale}.`,
         "Preserve the exact witness, speaker, chain, restrictions and uncertainty. Keep a simile as a simile. Never turn risk into certainty or import a familiar variant.",
