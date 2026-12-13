@@ -368,17 +368,19 @@ private struct ScenicHeader: ViewModifier {
                             .clipped()
                     }
                 }
-                .overlay {
+                .frame(width: frame.size.width, height: height)
+                .compositingGroup()
+                .mask {
                     LinearGradient(
                         stops: [
-                            .init(color: palette.background.opacity(0.56), location: 0),
-                            .init(color: palette.background.opacity(0.24), location: 0.25),
-                            .init(color: palette.background.opacity(library ? 0.44 : 0.16), location: 0.48),
-                            .init(color: palette.background.opacity(0.78), location: 0.79),
-                            .init(color: palette.background, location: 1),
+                            .init(color: .black.opacity(0.44), location: 0),
+                            .init(color: .black.opacity(0.76), location: 0.25),
+                            .init(color: .black.opacity(library ? 0.56 : 0.84), location: 0.48),
+                            .init(color: .black.opacity(0.22), location: 0.79),
+                            .init(color: .clear, location: 0.99),
+                            .init(color: .clear, location: 1),
                         ], startPoint: .top, endPoint: .bottom)
                 }
-                .frame(width: frame.size.width, height: height)
                 .scaleEffect(scroll.scale, anchor: .top)
                 .offset(y: scroll.translation)
                 .opacity(scroll.opacity)
