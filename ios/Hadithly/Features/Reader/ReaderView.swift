@@ -395,7 +395,7 @@ environment.readerExperience.pageTransition == .fastFade
         .sheet(isPresented: $showPageJump) {
             readerSheet {
                 if let model, let volume = model.selectedVolumeId {
-                    ReaderJumpSheet(model: model, volumeId: volume, pageIndex: model.pageIndex)
+                    ReaderJumpSheet(model: model, volumeId: volume, pageIndex: model.activePageIndex)
                         .presentationDetents([.height(400)])
                         .presentationDragIndicator(.hidden)
                 }
@@ -597,7 +597,7 @@ environment.readerExperience.pageTransition == .fastFade
                 .animation(chromeAnimation, value: model.chromeVisible)
 
                 ReaderUnfocusedProgressPills(
-                    pageNumber: model.pageIndex + 1, pageFill: 0,
+                    pageNumber: model.currentPageNumber, pageFill: 0,
                     volumeNumber: ReaderProgressBars.volumePosition(selectedVolumeId: model.selectedVolumeId, volumes: model.volumes),
                     volumeCount: model.volumes.count, volumeFill: 0, palette: palette,
                     sourceBookLabel: model.currentSourceBookLabel,
@@ -1194,7 +1194,7 @@ environment.readerExperience.pageTransition == .fastFade
         }
         if turn == .next {
             if model.hasNextPage {
-                if let volume = model.selectedVolumeId { model.requestTurn(.page(volume, model.pageIndex + 1)) }
+                if let volume = model.selectedVolumeId { model.requestTurn(.page(volume, model.activePageIndex + 1)) }
             } else if let next = model.nextVolume {
                 // An outward swipe past the last page advances to the next
                 // volume's first page — the same jump path as the pills.
@@ -1202,7 +1202,7 @@ environment.readerExperience.pageTransition == .fastFade
             }
         } else {
             if model.hasPreviousPage {
-                if let volume = model.selectedVolumeId { model.requestTurn(.page(volume, model.pageIndex - 1)) }
+                if let volume = model.selectedVolumeId { model.requestTurn(.page(volume, model.activePageIndex - 1)) }
             } else if let previous = model.previousVolume {
                 // Before the first page goes to the previous volume's last
                 // page — the same jump path as the pills.
@@ -1223,7 +1223,7 @@ environment.readerExperience.pageTransition == .fastFade
             // within the volume. Neutral, never green, never mid-screen.
             ReaderProgressPillsObserver(
                 progress: scrollProgress,
-                pageIndex: model.pageIndex,
+                pageIndex: model.activePageIndex,
                 totalPages: model.totalPages,
                 volumeNumber: ReaderProgressBars.volumePosition(selectedVolumeId: model.selectedVolumeId, volumes: model.volumes),
                 volumeCount: model.volumes.count,
@@ -1982,7 +1982,9 @@ struct ReaderPageView: View {
     @Environment(\.locale) private var locale
     let model: ReaderModel
     let context: ReaderModel.RenderedPageContext
-    private var hadiths: [ReaderHadith] { context.payload.items }
+    private var hadiths: [ReaderHadith] {
+        model.isCommitted(context) ? model.currentPageHadiths : context.payload.items
+    }
     private var currentPageIndex: Int { context.index }
     private var verticalLanding: ReaderVerticalLandingRequest? {
         if isVisualCopy && model.isCommitted(context) { return nil }
@@ -2105,6 +2107,25 @@ struct ReaderPageView: View {
                 ]
             )
         })
+    }
+
+    @ViewBuilder
+    private func continuationMonitor(viewportHeight: CGFloat) -> some View {
+        if isActive, model.isLayeredReading, !viewportIsResizing() {
+            GeometryReader { content in
+                let demand = model.continuationDemand(
+                    in: context, contentHeight: content.size.height, viewportHeight: viewportHeight,
+                    channels: .init(arabic: preferences.arabicVisible, translation: preferences.translationVisible))
+                Color.clear.task(id: demand) {
+                    guard let demand else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled, isActive, !viewportIsResizing() else { return }
+                    await model.extendReading(demand)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 
     private func framesInReadingArea(_ frames: [String: ReaderAnchorFrame]) -> [String: ReaderAnchorFrame] {
@@ -2322,11 +2343,13 @@ struct ReaderPageView: View {
 
                             ReaderVolumePills(
                                 policy: ReaderPagingPolicy(preferences: preferences),
-                                state: ReaderPagePills.state(pageIndex: context.index,
-                                    hasPreviousPage: context.index > 0,
-                                    hasNextPage: context.index + 1 < context.payload.totalPages,
-                                    atLoadedPage: true, volumes: model.volumes,
-                                    selectedVolumeId: context.volume.volumeId),
+                                state: isActive
+                                    ? model.pillState
+                                    : ReaderPagePills.state(
+                                        pageIndex: context.index, hasPreviousPage: context.index > 0,
+                                        hasNextPage: context.index + 1 < context.payload.totalPages,
+                                        atLoadedPage: true, volumes: model.volumes,
+                                        selectedVolumeId: context.volume.volumeId),
                                 palette: palette,
                                 onFollow: { model.followPill($0) },
                                 arabicVisible: preferences.arabicVisible,
@@ -2337,6 +2360,9 @@ struct ReaderPageView: View {
                         .padding(.horizontal, 22 + horizontalSafeInset)
                         .padding(.top, 20)
                         .padding(.bottom, 80)
+                        .background {
+                            continuationMonitor(viewportHeight: viewport.size.height - topContentInset)
+                        }
                         .coordinateSpace(name: "reader.content")
                         .background(ReaderScrollLocator {
                             liveAnchorFrames.scrollView = $0
@@ -2398,6 +2424,12 @@ struct ReaderPageView: View {
                 let verticalRange = point.y >= viewport.size.height * 0.15 && point.y <= viewport.size.height * 0.85
                 if !edgeTapsTurnPage || !edge || !verticalRange { onTap() }
             }
+        }
+        .onChange(
+            of: ReaderPassageWindow.Channels(
+                arabic: preferences.arabicVisible, translation: preferences.translationVisible)
+        ) { _, _ in
+            if isActive { model.refreshReadingChannels() }
         }
         .onAppear { chapterOpenings = ReaderChapterBoundaries.openingIndices(in: hadiths) }
         .onChange(of: hadiths) { _, updated in
