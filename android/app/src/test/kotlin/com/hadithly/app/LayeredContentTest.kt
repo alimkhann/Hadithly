@@ -1,10 +1,19 @@
 package com.hadithly.app
 
+import com.hadithly.app.core.offline.AuthorizedLayer
 import com.hadithly.app.core.offline.LayeredAccess
 import com.hadithly.app.core.offline.LayeredArtifact
+import com.hadithly.app.core.offline.LayeredCatalogPage
 import com.hadithly.app.core.offline.LayeredContent
 import com.hadithly.app.core.offline.LayeredIndexEntry
 import com.hadithly.app.core.offline.LayeredManifest
+import com.hadithly.app.core.offline.LayeredPassage
+import com.hadithly.app.core.offline.LayeredPassageGrade
+import com.hadithly.app.core.offline.OfflineCollectionStatus
+import com.hadithly.app.core.offline.OfflineStore
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,6 +22,33 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LayeredContentTest {
+    @Test
+    fun readerKeepsLongPublisherAssessmentsWithoutNormalizingThem() {
+        val label = "نص ".repeat(60)
+        val source = "https://example.invalid/assessment"
+        val row = """
+            {"canonicalId":"sample","sourceRecordId":"1","text":"نص","bookId":"book",
+             "grades":[],"printedNumbers":[],"publisherDetails":{"title":"","explanation":"",
+             "gradeLabel":"$label","sourceUrl":"$source","attribution":"credit","categories":[]}}
+        """.trimIndent()
+        val passage = LayeredContent.json.decodeFromString<LayeredPassage>(row)
+        val expected = LayeredPassageGrade("unknown", label, "Publisher", source)
+        assertEquals(listOf(expected), passage.readerGrades("Publisher"))
+        assertTrue(passage.grades?.isEmpty() == true)
+        assertTrue(passage.readerGrades(" ").isEmpty())
+        assertTrue(passage.copy(grades = null).readerGrades("Publisher").isEmpty())
+        val existing = listOf(expected.copy(authority = "Named assessor"))
+        assertEquals(existing, passage.copy(grades = existing).readerGrades("Publisher"))
+        val invalidRows = listOf(
+            row.replace(source, "http://example.invalid"),
+            row.replace(label, " ")
+        )
+        for (invalid in invalidRows) {
+            val decoded = LayeredContent.json.decodeFromString<LayeredPassage>(invalid)
+            assertTrue(decoded.readerGrades("Publisher").isEmpty())
+        }
+    }
+
     @Test
     fun verifiedRangeSeparatesRepeatedAndUnnumberedPassages() {
         val repeated = """
@@ -77,8 +113,7 @@ class LayeredContentTest {
         }
     }
 
-    @Test
-    fun sourceOrderArabicManifestRetainsPublisherOrderDeclaration() {
+    private fun arabicManifest(): LayeredManifest {
         val digest = "a".repeat(64)
         val artifact = """{"sha256":"$digest","byteSize":1}"""
         val payload = """
@@ -97,11 +132,117 @@ class LayeredContentTest {
                 "index":$artifact,"pack":$artifact}]}
         """.trimIndent()
 
-        val manifest = LayeredContent.json.decodeFromString<LayeredManifest>(payload)
+        return LayeredContent.json.decodeFromString<LayeredManifest>(payload)
+    }
+
+    @Test
+    fun sourceOrderArabicManifestRetainsPublisherOrderDeclaration() {
+        val manifest = arabicManifest()
         manifest.validate("source-order", "0.1.0")
         assertTrue(
             LayeredContent.json.encodeToString(manifest).contains("\"passageOrder\":\"source\"")
         )
+    }
+
+    @Test
+    fun libraryAndSettingsFollowTheRequestedLanguageAcrossStatusRefreshes() = runBlocking {
+        val root = Files.createTempDirectory("library-coverage").toFile()
+        try {
+            val api = "http://127.0.0.1:65534"
+            val directory = File(root, "layered/" + LayeredContent.digest(api.encodeToByteArray()))
+            directory.mkdirs()
+            val base = arabicManifest()
+            val slug = base.collectionId
+            val digest = "b".repeat(64)
+            val access = LayeredAccess("c".repeat(64), System.currentTimeMillis() + 60000.0)
+            val arabic = LayeredContent.json.encodeToString(AuthorizedLayer(base, access))
+            val shard = base.shards.single()
+            val english = base.copy(
+                kind = "pack",
+                locale = "en",
+                passageCount = 2,
+                arabicContentSHA256 = digest,
+                outline = null,
+                passageOrder = null,
+                shards = listOf(
+                    shard.copy(
+                        count = 2,
+                        firstPosition = null,
+                        arabicIndexSHA256 = shard.index.sha256
+                    )
+                )
+            )
+            val pack = AuthorizedLayer(english, access.copy(manifestSHA256 = "d".repeat(64)))
+            val translated = LayeredContent.json.encodeToString(pack)
+            val alternate = AuthorizedLayer(
+                english.copy(
+                    edition = english.edition.copy(editionId = "alternate"),
+                    passageCount = 1,
+                    shards = listOf(english.shards.single().copy(count = 1))
+                ),
+                access.copy(manifestSHA256 = "f".repeat(64))
+            )
+            val unsupported = pack.copy(
+                manifest = english.copy(locale = "fr", minAppVersion = "99.0.0"),
+                access = access.copy(manifestSHA256 = "1".repeat(64))
+            )
+            File(directory, "$slug.json").writeText(
+                """{"active":{"arabic":$arabic,"arabicContentSHA256":"$digest",""" +
+                    """"defaults":{"en":"en:sample","fr":"fr:sample"},""" +
+                    """"translations":{"en:sample":$translated,""" +
+                    """"fr:sample":${LayeredContent.json.encodeToString(unsupported)},""" +
+                    """"en:alternate":${LayeredContent.json.encodeToString(alternate)}}}}"""
+            )
+            val store = OfflineStore(root, layeredLocalApi = api)
+            store.updateLayeredInstallStatus(slug)
+            fun coverage(locale: String, preferred: String? = null) =
+                checkNotNull(store.layeredLibraryAvailability(slug, locale, preferred))
+
+            assertTrue(coverage("ar").availableOffline)
+            assertEquals(null, coverage("ru").translatedCount)
+            assertFalse(coverage("ru").availableOffline)
+            assertFalse(coverage("ru", pack.access.manifestSHA256).availableOffline)
+            assertFalse(coverage("en", "e".repeat(64)).availableOffline)
+            assertFalse(store.hasLayeredTranslation(slug, "fr"))
+            assertTrue(store.hasLayeredTranslation(slug, "en"))
+            assertEquals(2, coverage("en").translatedCount)
+            assertTrue(coverage("en", pack.access.manifestSHA256).availableOffline)
+
+            val reopened = OfflineStore(root, layeredLocalApi = api)
+            reopened.refreshContentCatalog()
+            assertEquals(2, reopened.layeredLibraryAvailability(slug, "en")?.translatedCount)
+            assertFalse(reopened.hasLayeredTranslation(slug, "ru"))
+            assertFalse(reopened.hasLayeredTranslation(slug, "fr"))
+            val pinned = reopened.layeredLibraryAvailability(
+                slug,
+                "en",
+                alternate.access.manifestSHA256
+            )
+            assertEquals(1, pinned?.translatedCount)
+            reopened.updateLayeredInstallStatus(slug)
+            assertFalse(reopened.hasLayeredTranslation(slug, "fr"))
+            assertTrue(reopened.curatedCollections().any { it.first == slug })
+
+            val newer = LayeredCatalogPage.Item(
+                slug,
+                base.collectionName,
+                base.edition.editionId,
+                "9".repeat(64),
+                42,
+                access.expiresAt
+            )
+            File(directory, "catalog").writeText(LayeredContent.json.encodeToString(listOf(newer)))
+            val offline = OfflineStore(root, layeredLocalApi = api)
+            offline.refreshContentCatalog()
+            val status = offline.layeredStatus(slug) as OfflineCollectionStatus.Active
+            assertTrue(status.updateAvailable)
+            val retained = checkNotNull(offline.layeredLibraryAvailability(slug, "en"))
+            assertEquals(3, retained.arabicCount)
+            assertEquals(2, retained.translatedCount)
+            assertTrue(retained.availableOffline)
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test

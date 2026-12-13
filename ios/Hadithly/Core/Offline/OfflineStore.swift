@@ -72,6 +72,8 @@ final class OfflineStore {
     private var retiringLayeredRuns: [String: LayeredRun] = [:]
     private var layeredMutations: Set<String?> = []
     private var layeredProgress: [String: OfflineCollectionStatus] = [:]
+    private var loadedRetainedCollections = false
+    private(set) var layeredCatalogOffline = false
     private var installedLayered: [String: LayeredSelection] = [:]
     private var translationSlots: [String: [LayeredInstallation.TranslationSlot]] = [:]
     private var layeredRollback = Set<String>()
@@ -165,6 +167,8 @@ final class OfflineStore {
         layeredCatalog = []
         layeredCursor = nil
         layeredCatalogRequest = nil
+        loadedRetainedCollections = false
+        layeredCatalogOffline = false
         installedLayered.removeAll()
         layeredRollback.removeAll()
         translationSlots.removeAll()
@@ -407,6 +411,11 @@ final class OfflineStore {
             collections += layeredCatalog.filter {
                 $0.offlineAccessUntil > Date.now.timeIntervalSince1970 * 1000
             }.map { ($0.collectionId, $0.collectionName) }
+            for slug in installedLayered.keys.sorted() {
+                if let active = readableInstall(slug) {
+                    collections.append((slug, active.arabic.manifest.collectionName))
+                }
+            }
         }
         if let developmentManifest, !isPublishedCollection(developmentManifest.collectionSlug) {
             collections.append((developmentManifest.collectionSlug, developmentManifest.developmentDisplayName))
@@ -444,6 +453,7 @@ final class OfflineStore {
                 if !additions.isEmpty || cursor == nil { break }
             }
             guard layeredCatalogRequest == request, layeredScopeIsCurrent else { return }
+            layeredCatalogOffline = false
             layeredCursor = cursor
             layeredCatalog = visible
             if let layeredCatalogURL, let data = try? JSONEncoder().encode(visible), data.count <= 256 * 1024 {
@@ -452,7 +462,9 @@ final class OfflineStore {
                 try data.write(to: layeredCatalogURL, options: [.atomic, .completeFileProtection])
             }
         } catch {
-            // Preserve cached discovery when the local control plane cannot be reached.
+            if layeredCatalogRequest == request, layeredScopeIsCurrent, isLayeredNetworkUnavailable(error) {
+                layeredCatalogOffline = true
+            }
         }
     }
 
@@ -554,15 +566,21 @@ final class OfflineStore {
         let installer = layeredInstallation
         let collections = await installer?.retainedCollections() ?? []
         if session == layeredSession, installer === layeredInstallation, layeredScopeIsCurrent {
-            retainedLayeredCollections = collections
+            loadedRetainedCollections = true
+            retainedLayeredCollections = collections.map { ($0.slug, $0.name) }
+            for item in collections where translationSlots[item.slug] == nil {
+                guard let base = item.active, layeredClient?.permits(base.arabic.access) == true else { continue }
+                installedLayered[item.slug] = base
+                translationSlots[item.slug] = item.slots
+            }
         }
     }
 
-    func updateLayeredInstallStatus(_ slug: String, locale: String) async {
+    func updateLayeredInstallStatus(_ slug: String) async {
         layeredAccountChanged()
         let session = layeredSession
         let installer = layeredInstallation
-        let active = try? await installer?.active(collection: slug, locale: locale)
+        let active = try? await installer?.active(collection: slug, locale: nil)
         let previous = await installer?.hasPrevious(collection: slug) == true
         let slots = (try? await installer?.translationSlots(collection: slug)) ?? []
         guard session == layeredSession, installer === layeredInstallation, layeredScopeIsCurrent else { return }
@@ -592,7 +610,7 @@ final class OfflineStore {
         return true
     }
 
-    func manageTranslation(_ slug: String, slot: LayeredInstallation.TranslationSlot, locale: String, rollback: Bool)
+    func manageTranslation(_ slug: String, slot: LayeredInstallation.TranslationSlot, rollback: Bool)
         async
     {
         layeredAccountChanged()
@@ -617,7 +635,7 @@ final class OfflineStore {
                     previousDigest: slot.previous?.access.manifestSHA256)
             }
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
-            await updateLayeredInstallStatus(slug, locale: locale)
+            await updateLayeredInstallStatus(slug)
         } catch {
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             lastError = "Could not update the selected edition."
@@ -633,14 +651,14 @@ final class OfflineStore {
             guard try await layeredInstallation.rollback(collection: slug, locale: locale, check: layeredClient.check)
             else { throw OfflineDownloadError.changedRevision }
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
-            await updateLayeredInstallStatus(slug, locale: locale)
+            await updateLayeredInstallStatus(slug)
         } catch {
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             lastError = "The previous edition is unavailable."
         }
     }
 
-    func removeLayered(_ slug: String, locale: String) async {
+    func removeLayered(_ slug: String) async {
         layeredAccountChanged()
         let subject = layeredSession?.subject
         guard let layeredInstallation, beginLayeredMutation(for: subject) else { return }
@@ -650,7 +668,7 @@ final class OfflineStore {
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             await refreshRetainedLayeredCollections()
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
-            await updateLayeredInstallStatus(slug, locale: locale)
+            await updateLayeredInstallStatus(slug)
         } catch {
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             lastError = "Could not remove the selected edition."
@@ -712,7 +730,7 @@ final class OfflineStore {
                     await self?.recordLayeredProgress(status, slug: slug, installation: layeredInstallation)
                 }
                 guard layeredInstallation === self.layeredInstallation, layeredScopeIsCurrent else { return }
-                await updateLayeredInstallStatus(slug, locale: locale ?? "ar")
+                await updateLayeredInstallStatus(slug)
             } catch is CancellationError {
                 return
             } catch {
@@ -762,10 +780,24 @@ final class OfflineStore {
 
     func pauseLayered(_ slug: String) { layeredRuns[slug]?.task.cancel() }
 
-    func hasLayeredTranslation(_ slug: String, locale: String) -> Bool {
-        guard layeredScopeIsCurrent, let pack = installedLayered[slug]?.translation, pack.manifest.locale == locale
-        else { return false }
-        return pack.access.allowsReading(at: Date())
+    func readableInstall(_ slug: String) -> LayeredSelection? {
+        let now = Date()
+        guard layeredScopeIsCurrent, let client = layeredClient, let installer = layeredInstallation,
+            let active = installedLayered[slug], client.permits(active.arabic.access),
+            active.arabic.access.allowsReading(at: now), !installer.isDenied(active.arabic.access.manifestSHA256)
+        else { return nil }
+        return active
+    }
+
+    func hasLayeredTranslation(_ slug: String, locale: String, preferred: PublishedLayerChoice? = nil) -> Bool {
+        guard let active = readableInstall(slug), let installer = layeredInstallation else { return false }
+        return installedTranslationSlots(slug).contains { slot in
+            guard slot.isCompatible, let pack = slot.current, slot.arabicDigest == active.arabic.access.manifestSHA256,
+                preferred?.accepts(pack) ?? slot.isDefault, pack.manifest.locale == locale,
+                pack.manifest.arabicContentSHA256 == active.arabicContentSHA256
+            else { return false }
+            return pack.access.allowsReading(at: Date()) && !installer.isDenied(pack.access.manifestSHA256)
+        }
     }
 
     func layeredStatus(_ slug: String) -> OfflineCollectionStatus {
@@ -789,6 +821,8 @@ final class OfflineStore {
     }
 
     func refreshContentCatalog() async {
+        layeredAccountChanged()
+        if !loadedRetainedCollections { await refreshRetainedLayeredCollections() }
         await refreshLayeredCatalog()
         await refreshLegacyCatalog()
     }

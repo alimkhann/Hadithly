@@ -851,7 +851,7 @@ struct OfflineCollectionRow: View {
         }
         .buttonStyle(.borderless)
         .task(id: layered ? locale : "") {
-            if layered { await store.updateLayeredInstallStatus(slug, locale: locale) }
+            if layered { await store.updateLayeredInstallStatus(slug) }
         }
         .onChange(of: fraction(status)) { _, next in withAnimation(.easeOut(duration: 0.25)) { displayedProgress = next } }
         .accessibilityElement(children: .contain)
@@ -944,12 +944,12 @@ struct OfflineCollectionRow: View {
                 Menu {
                     if slot.previous != nil {
                         Button("Roll back", systemImage: "arrow.uturn.backward.circle") {
-                            Task { await store.manageTranslation(slug, slot: slot, locale: locale, rollback: true) }
+                            Task { await store.manageTranslation(slug, slot: slot, rollback: true) }
                         }
                     }
                     if slot.current != nil || slot.previous != nil {
                         Button("Remove", systemImage: "trash", role: .destructive) {
-                            Task { await store.manageTranslation(slug, slot: slot, locale: locale, rollback: false) }
+                            Task { await store.manageTranslation(slug, slot: slot, rollback: false) }
                         }
                     }
                 } label: {
@@ -965,7 +965,7 @@ struct OfflineCollectionRow: View {
                 }
             }
             Button("Remove", systemImage: "trash", role: .destructive) {
-                Task { await store.removeLayered(slug, locale: locale) }
+                Task { await store.removeLayered(slug) }
             }
         default:
             VStack(alignment: .leading, spacing: 0) {

@@ -14,6 +14,28 @@ internal data class LibraryWorkCard(
     val title: String,
     val editions: List<LibraryEdition>
 ) {
+    fun readingEdition(
+        language: String,
+        preferred: String?,
+        recent: String?,
+        supportsStandard: Boolean = true,
+        offlineBase: String? = null,
+        downloaded: (String) -> Boolean
+    ): LibraryEdition {
+        editions.firstOrNull { it.slug == preferred }?.let { return it }
+        editions.firstOrNull { it.slug == recent }?.let { return it }
+        if (language != "ar") editions.firstOrNull { downloaded(it.slug) }?.let { return it }
+        editions.firstOrNull { it.slug == offlineBase }?.let { return it }
+        if (language == "en" && supportsStandard) {
+            editions.firstOrNull { it.source == LibraryEditionSource.STANDARD }?.let { return it }
+        }
+        val fallback = defaultEdition
+        if (!supportsStandard && fallback.source == LibraryEditionSource.STANDARD) {
+            editions.firstOrNull { it.source != LibraryEditionSource.STANDARD }?.let { return it }
+        }
+        return fallback
+    }
+
     val defaultEdition: LibraryEdition
         get() = editions.firstOrNull { it.source == LibraryEditionSource.FAWAZ } ?: editions.first()
 }
