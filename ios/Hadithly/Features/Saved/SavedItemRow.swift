@@ -233,10 +233,31 @@ private struct SavedHadithPreview: View {
         let text = translation?.translation ?? english
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             if preferences.arabicVisible, !arabic.isEmpty {
-                ReaderArabicText(text: arabic, size: preferences.arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified, wordSpacing: preferences.localTypography.arabicWordSpacing)
+                ReaderArabicText(
+                    text: arabic,
+                    size: preferences.arabicFontSize,
+                    font: preferences.arabicFont,
+                    color: palette.textPrimary,
+                    spacing: preferences.localTypography.arabicSpacing,
+                    margin: preferences.localTypography.arabicMargin,
+                    justified: preferences.localTypography.arabicJustified,
+                    wordSpacing: preferences.localTypography.arabicWordSpacing
+                )
             }
             if preferences.translationVisible, let text, !text.isEmpty {
-                ReaderStoredTranslationView(text: text, translation: translation, palette: palette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing, margin: preferences.localTypography.translationMargin, tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing, justified: preferences.localTypography.translationJustified)
+                ReaderStoredTranslationView(
+                    text: text,
+                    translation: translation,
+                    palette: palette,
+                    fontSize: preferences.translationFontSize,
+                    font: preferences.translationFont,
+                    bold: preferences.localTypography.translationBold,
+                    spacing: preferences.localTypography.translationSpacing,
+                    margin: preferences.localTypography.translationMargin,
+                    tracking: preferences.localTypography.translationTracking,
+                    wordSpacing: preferences.localTypography.translationWordSpacing,
+                    justified: preferences.localTypography.translationJustified
+                )
                     .environment(\.layoutDirection, LocaleFallback.isRTL(language) ? .rightToLeft : .leftToRight)
             }
             if (needsSource && sourceResult == nil) || (request != nil && translationResult == nil && text == nil) {
