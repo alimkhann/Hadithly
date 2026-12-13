@@ -914,7 +914,7 @@ private enum ShelfBinding {
             for thread in 0..<Int(size.width) {
                 let sheen = CGFloat((thread * 17) % 11) * 0.003
                 ink.withAlphaComponent(sheen).setFill()
-                canvas.fill(CGRect(x: CGFloat(thread), y: 0, width: 1, height: size.height))
+                canvas.fill(CGRect(x: CGFloat(thread), y: 0, width: 1, height: size.height), blendMode: .normal)
             }
             context.translateBy(x: size.width / 2, y: size.height / 2)
             context.rotate(by: .pi / 2)
