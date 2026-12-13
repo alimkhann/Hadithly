@@ -371,12 +371,13 @@ private struct ScenicHeader: ViewModifier {
                 .frame(width: frame.size.width, height: height)
                 .compositingGroup()
                 .mask {
+                    let visibility = library ? 0.56 : 0.64
                     LinearGradient(
                         stops: [
-                            .init(color: .black.opacity(0.44), location: 0),
-                            .init(color: .black.opacity(0.76), location: 0.25),
-                            .init(color: .black.opacity(library ? 0.56 : 0.84), location: 0.48),
-                            .init(color: .black.opacity(0.22), location: 0.79),
+                            .init(color: .black.opacity(visibility), location: 0),
+                            .init(color: .black.opacity(visibility), location: 0.44),
+                            .init(color: .black.opacity(visibility * 0.82), location: 0.64),
+                            .init(color: .black.opacity(visibility * 0.33), location: 0.83),
                             .init(color: .clear, location: 0.99),
                             .init(color: .clear, location: 1),
                         ], startPoint: .top, endPoint: .bottom)
