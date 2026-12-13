@@ -5,6 +5,7 @@ final class LanguageSwitchUITests: XCTestCase {
     func testHadithTranslationSwitchDoesNotMirrorEnglishInterface() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments += ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
         app.launch()
         app.buttons["today.settings"].tap()
         app.buttons["settings.row.hadithTranslation"].tap()

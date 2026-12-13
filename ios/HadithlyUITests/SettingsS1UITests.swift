@@ -17,6 +17,7 @@ final class SettingsS1UITests: XCTestCase {
 
         let todayProfile = app.buttons["today.settings"]
         XCTAssertTrue(todayProfile.waitForExistence(timeout: timeout))
+        XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
         todayProfile.tap()
 
         let settings = app.navigationBars["Settings"]
@@ -49,6 +50,7 @@ final class SettingsS1UITests: XCTestCase {
 
     func testSignedOutSettingsNavigatesEveryDestination() throws {
         let app = XCUIApplication()
+        app.launchArguments += ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
         app.launch()
 
         let tabs = app.buttons["today.settings"]
