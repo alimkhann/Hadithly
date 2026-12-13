@@ -812,16 +812,7 @@ internal class LayeredInstallation(
                 available.arabic.manifest.collectionName,
                 selection,
                 if (active != null && selection != null) {
-                    installedTranslations(active, includeBackups = true).filter {
-                        runCatching {
-                            selection.copy(translation = it.layer).validate(
-                                slug,
-                                it.layer.manifest.locale,
-                                appVersion,
-                                now()
-                            )
-                        }.isSuccess
-                    }
+                    installedTranslations(active, includeBackups = true)
                 } else {
                     emptyList()
                 }
@@ -982,6 +973,7 @@ internal class LayeredInstallation(
         active: Edition,
         includeBackups: Boolean
     ): List<InstalledTranslation> {
+        val base = readableSelection(active, null) ?: return emptyList()
         val readable = active.translations.filterValues {
             it.access.allowsReading(now()) && !isDenied(it.access.manifestSHA256)
         }
@@ -989,7 +981,16 @@ internal class LayeredInstallation(
             it.access.allowsReading(now()) && !isDenied(it.access.manifestSHA256)
         }
         val entries = if (includeBackups) backups + readable else readable
-        return entries.map { (slot, layer) ->
+        return entries.mapNotNull { (slot, layer) ->
+            val compatible = runCatching {
+                base.copy(translation = layer).validate(
+                    base.arabic.manifest.collectionId,
+                    layer.manifest.locale,
+                    appVersion,
+                    now()
+                )
+            }
+            if (compatible.isFailure) return@mapNotNull null
             InstalledTranslation(
                 this@LayeredInstallation,
                 layer,

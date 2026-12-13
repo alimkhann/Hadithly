@@ -163,7 +163,7 @@ class LayeredContentTest {
                     """"en:alternate":${LayeredContent.json.encodeToString(alternate)}}}}"""
             )
             val store = OfflineStore(root, layeredLocalApi = api)
-            store.updateLayeredInstallStatus(slug, "en")
+            store.updateLayeredInstallStatus(slug)
             fun coverage(locale: String, preferred: String? = null) =
                 checkNotNull(store.layeredLibraryAvailability(slug, locale, preferred))
 
@@ -172,7 +172,7 @@ class LayeredContentTest {
             assertFalse(coverage("ru").availableOffline)
             assertFalse(coverage("ru", pack.access.manifestSHA256).availableOffline)
             assertFalse(coverage("en", "e".repeat(64)).availableOffline)
-            store.updateLayeredInstallStatus(slug, "ru")
+            assertFalse(store.hasLayeredTranslation(slug, "fr"))
             assertTrue(store.hasLayeredTranslation(slug, "en"))
             assertEquals(2, coverage("en").translatedCount)
             assertTrue(coverage("en", pack.access.manifestSHA256).availableOffline)
@@ -182,7 +182,14 @@ class LayeredContentTest {
             assertEquals(2, reopened.layeredLibraryAvailability(slug, "en")?.translatedCount)
             assertFalse(reopened.hasLayeredTranslation(slug, "ru"))
             assertFalse(reopened.hasLayeredTranslation(slug, "fr"))
-            assertEquals(1, coverage("en", alternate.access.manifestSHA256).translatedCount)
+            val pinned = reopened.layeredLibraryAvailability(
+                slug,
+                "en",
+                alternate.access.manifestSHA256
+            )
+            assertEquals(1, pinned?.translatedCount)
+            reopened.updateLayeredInstallStatus(slug)
+            assertFalse(reopened.hasLayeredTranslation(slug, "fr"))
             assertTrue(reopened.curatedCollections().any { it.first == slug })
         } finally {
             root.deleteRecursively()

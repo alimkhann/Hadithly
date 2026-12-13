@@ -584,11 +584,11 @@ class OfflineStore(
         }
     }
 
-    suspend fun updateLayeredInstallStatus(slug: String, locale: String) {
+    suspend fun updateLayeredInstallStatus(slug: String) {
         layeredAccountChanged()
         val session = layeredSession
         val installation = layeredInstallation
-        val active = installation?.active(slug, locale)
+        val active = installation?.active(slug, null)
         val available = installation?.hasPrevious(slug) == true
         val options = if (installation != null && active != null) {
             installation.activeTranslations(
@@ -639,7 +639,6 @@ class OfflineStore(
 
     internal suspend fun rollbackLayered(
         slug: String,
-        locale: String,
         translation: LayeredInstallation.InstalledTranslation? = null
     ) {
         layeredAccountChanged()
@@ -656,7 +655,7 @@ class OfflineStore(
             )
             if (!restored) throw java.io.IOException("Previous layered edition is unavailable")
             if (installation === layeredInstallation && layeredScopeIsCurrent) {
-                updateLayeredInstallStatus(slug, locale)
+                updateLayeredInstallStatus(slug)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -669,7 +668,6 @@ class OfflineStore(
 
     internal suspend fun removeLayered(
         slug: String,
-        locale: String,
         translation: LayeredInstallation.InstalledTranslation? = null
     ) {
         layeredAccountChanged()
@@ -684,7 +682,7 @@ class OfflineStore(
             )
             if (installation === layeredInstallation && layeredScopeIsCurrent) {
                 refreshRetainedLayeredCollections()
-                updateLayeredInstallStatus(slug, locale)
+                updateLayeredInstallStatus(slug)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -763,7 +761,7 @@ class OfflineStore(
                     }
                 }
                 if (layeredInstallation === installation && layeredScopeIsCurrent) {
-                    updateLayeredInstallStatus(slug, locale ?: "ar")
+                    updateLayeredInstallStatus(slug)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

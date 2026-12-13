@@ -943,7 +943,7 @@ private fun OfflineCollectionRow(
     val layered = store.isLayeredCollection(slug)
     val status = if (layered) store.layeredStatus(slug) else store.status(slug, locale)
     LaunchedEffect(slug, locale, layered) {
-        if (layered) store.updateLayeredInstallStatus(slug, locale)
+        if (layered) store.updateLayeredInstallStatus(slug)
     }
     fun report(result: OfflineEnqueueResult) {
         if (result is OfflineEnqueueResult.Blocked) {
@@ -995,11 +995,11 @@ private fun OfflineCollectionRow(
                     )
                     if (translation.canRollback) {
                         TextButton(onClick = {
-                            scope.launch { store.rollbackLayered(slug, locale, translation) }
+                            scope.launch { store.rollbackLayered(slug, translation) }
                         }) { OfflineActionLabel(Icons.Filled.Restore, nativeText("Roll back")) }
                     }
                     TextButton(onClick = {
-                        scope.launch { store.removeLayered(slug, locale, translation) }
+                        scope.launch { store.removeLayered(slug, translation) }
                     }) {
                         OfflineActionLabel(
                             Icons.Filled.DeleteOutline,
@@ -1059,12 +1059,12 @@ private fun OfflineCollectionRow(
                         }
                         if (store.canRollbackLayered(slug)) {
                             TextButton(
-                                onClick = { scope.launch { store.rollbackLayered(slug, locale) } }
+                                onClick = { scope.launch { store.rollbackLayered(slug) } }
                             ) { OfflineActionLabel(Icons.Filled.Restore, nativeText("Roll back")) }
                         }
                         if (status is OfflineCollectionStatus.Active) {
                             TextButton(onClick = {
-                                scope.launch { store.removeLayered(slug, locale) }
+                                scope.launch { store.removeLayered(slug) }
                             }) {
                                 OfflineActionLabel(
                                     Icons.Filled.DeleteOutline,
