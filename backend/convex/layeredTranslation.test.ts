@@ -81,7 +81,7 @@ async function fixture(suffix = "", publicAccess = false) {
     const releaseId = await db.action(internal.layeredContentAdmin.stageLayer, { manifest, grantId, objects,
       ...(arabicReleaseId ? { arabicReleaseId, reviewReceipt } : {}) });
     await db.mutation(internal.layeredContentAdmin.activateLayer, { releaseId, expectedActiveManifestSHA256: previous });
-    return { releaseId, sha256 };
+    return { releaseId, sha256, grantId };
   };
   const release = await stage(base);
   const target: LayeredGenerationTarget = { schemaVersion: 3, collectionId: base.collectionId,
@@ -533,4 +533,23 @@ test("automatic requests stop at both the monthly budget and the owner's rolling
   expect(await f.jobs()).toEqual([]);
   expect(await f.reservations()).toEqual([]);
   expect(provider).not.toHaveBeenCalled();
+});
+
+
+test("the local reading key finds publishers but cannot grant processing or inherit private jobs", async () => {
+  enableLocalFixture();
+  vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "false");
+  const f = await fixture();
+  const pack = await f.stage(await buildTranslation(f.artifacts, f.base, "ru"), null, f.release.releaseId);
+  const localQaKey = "c".repeat(64);
+  vi.stubEnv("HADITHLY_LOCAL_QA_KEY_SHA256", await translationTextDigest(localQaKey));
+  vi.stubEnv("HADITHLY_LOCAL_QA_GRANTS", [f.release, pack].map(row => f.base.collectionId + ":" + row.grantId).join(","));
+  const target = { ...f.target, canonicalId: f.volumes.flatMap(volume => volume.passages)[4].canonicalId };
+  const resolve = api.layeredTranslation.resolveOpened;
+  expect(await f.db.action(resolve, { target })).toEqual({ state: "source_missing" });
+  expect(await f.db.action(resolve, { target, localQaKey })).toEqual({ state: "publisher", manifestSHA256: pack.sha256 });
+  await f.approve();
+  expect(await f.other.action(resolve, { target: f.target, expectedSubject: "other-reader", localQaKey }))
+    .toEqual({ state: "source_missing" });
+  expect(await f.jobs()).toEqual([]);
 });
