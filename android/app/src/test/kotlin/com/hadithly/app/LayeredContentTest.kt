@@ -6,6 +6,8 @@ import com.hadithly.app.core.offline.LayeredArtifact
 import com.hadithly.app.core.offline.LayeredContent
 import com.hadithly.app.core.offline.LayeredIndexEntry
 import com.hadithly.app.core.offline.LayeredManifest
+import com.hadithly.app.core.offline.LayeredPassage
+import com.hadithly.app.core.offline.LayeredPassageGrade
 import com.hadithly.app.core.offline.OfflineStore
 import java.io.File
 import java.nio.file.Files
@@ -18,6 +20,33 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LayeredContentTest {
+    @Test
+    fun readerKeepsLongPublisherAssessmentsWithoutNormalizingThem() {
+        val label = "نص ".repeat(60)
+        val source = "https://example.invalid/assessment"
+        val row = """
+            {"canonicalId":"sample","sourceRecordId":"1","text":"نص","bookId":"book",
+             "grades":[],"printedNumbers":[],"publisherDetails":{"title":"","explanation":"",
+             "gradeLabel":"$label","sourceUrl":"$source","attribution":"credit","categories":[]}}
+        """.trimIndent()
+        val passage = LayeredContent.json.decodeFromString<LayeredPassage>(row)
+        val expected = LayeredPassageGrade("unknown", label, "Publisher", source)
+        assertEquals(listOf(expected), passage.readerGrades("Publisher"))
+        assertTrue(passage.grades?.isEmpty() == true)
+        assertTrue(passage.readerGrades(" ").isEmpty())
+        assertTrue(passage.copy(grades = null).readerGrades("Publisher").isEmpty())
+        val existing = listOf(expected.copy(authority = "Named assessor"))
+        assertEquals(existing, passage.copy(grades = existing).readerGrades("Publisher"))
+        val invalidRows = listOf(
+            row.replace(source, "http://example.invalid"),
+            row.replace(label, " ")
+        )
+        for (invalid in invalidRows) {
+            val decoded = LayeredContent.json.decodeFromString<LayeredPassage>(invalid)
+            assertTrue(decoded.readerGrades("Publisher").isEmpty())
+        }
+    }
+
     @Test
     fun verifiedRangeSeparatesRepeatedAndUnnumberedPassages() {
         val repeated = """
