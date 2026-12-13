@@ -167,7 +167,10 @@ final class LayeredPrivateTranslationTests: XCTestCase {
         fixture.inspection = .init(state: .eligible, jobId: nil, retryAt: nil)
         model.inspect(automatic: true, isCurrent: { true }, resolve: { guest })
         await waitFor(model, .signInRequired)
-        XCTAssertEqual(fixture.calls, [.inspect(target), .inspect(target)])
+        fixture.inspection = .init(state: .temporaryFailure, jobId: nil, retryAt: nil)
+        model.inspect(isCurrent: { true }, resolve: { guest })
+        await waitFor(model, .failed(nil))
+        XCTAssertEqual(fixture.calls, [.inspect(target), .inspect(target), .inspect(target)])
     }
 
     func testClosedAndRenderedPublisherNeverCallAITransport() async {

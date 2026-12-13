@@ -146,7 +146,16 @@ class LayeredAiReaderTest {
         reader.resolveOpened(guest, allowGeneration = true)
         runCurrent()
         assertEquals(LayeredAiStage.Blocked("sign_in_required"), reader.state.value?.stage)
-        assertEquals(List(3) { "opened:ru:null" }, transport.calls)
+        transport.eligibility = LayeredGenerationEligibility("temporary_failure")
+        reader.open(guest)
+        runCurrent()
+        assertEquals(LayeredAiStage.Blocked("temporary_failure"), reader.state.value?.stage)
+        val refreshed = shared.copy(validUntil = 200.0)
+        transport.eligibility = LayeredGenerationEligibility("shared", translation = refreshed)
+        reader.open(guest)
+        runCurrent()
+        assertEquals(LayeredAiStage.Complete("Text", refreshed), reader.state.value?.stage)
+        assertEquals(List(5) { "opened:ru:null" }, transport.calls)
     }
 
     @Test

@@ -114,14 +114,16 @@ internal class LayeredAiReader(
                     set(reading, LayeredAiStage.Publisher)
                 }
                 reply?.state == "shared" -> displayShared(reading, reply.translation)
+                reply == null || reply.state in lookupFailures ->
+                    block(reading, reply?.state, reply?.retryAt)
                 reading.subject == null -> block(reading, "sign_in_required")
-                reply?.state == "job" || reply?.state == "private_cached" ->
+                reply.state == "job" || reply.state == "private_cached" ->
                     observe(reading, reply.jobId)
-                reply?.state == "eligible" && reading.target.locale in layeredAiLocales -> {
+                reply.state == "eligible" && reading.target.locale in layeredAiLocales -> {
                     set(reading, LayeredAiStage.Eligible)
                     if (allowGeneration) generate(verifiedPublisherGap = true)
                 }
-                else -> block(reading, reply?.state, reply?.retryAt)
+                else -> block(reading, reply.state, reply.retryAt)
             }
         }
     }
@@ -146,11 +148,11 @@ internal class LayeredAiReader(
     }
 
     fun open(reading: LayeredAiSelection) {
+        clear()
         if (reading.subject == null || reading.target.locale !in layeredAiLocales) {
             resolveOpened(reading, allowGeneration = false)
             return
         }
-        clear()
         selection = reading
         panel.value =
             LayeredAiPanel(reading.reference, reading.target.locale, LayeredAiStage.Checking)
@@ -363,6 +365,8 @@ internal class LayeredAiReader(
 
     private companion object {
         const val CANCEL_CONFIRMATION_MILLIS = 2_000L
+        val lookupFailures =
+            setOf("temporary_failure", "source_missing", "source_changed", "unavailable")
         val pendingPhases = setOf("queued", "verifying_source", "generating")
     }
 }

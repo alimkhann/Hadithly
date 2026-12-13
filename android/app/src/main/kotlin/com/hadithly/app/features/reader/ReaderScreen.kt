@@ -457,6 +457,7 @@ fun ReaderScreen(
                 aiPanel?.takeIf { canShowReaderSheets }?.let {
                     LayeredAiSheet(
                         panel = it,
+                        readingLocale = state.language,
                         onLocale = viewModel::checkLayeredAi,
                         onGenerate = viewModel::generateLayeredAi,
                         onCancel = viewModel::cancelLayeredAi,

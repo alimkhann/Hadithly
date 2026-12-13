@@ -254,9 +254,14 @@ final class LayeredPrivateTranslation {
                         try await readPublisher(digest)
                         guard accepts(ticket) else { return }
                     }
-                    if found.subject == nil && reply.state != .shared && reply.state != .publisher {
-                        state = .signInRequired
-                        return
+                    if found.subject == nil {
+                        switch reply.state {
+                        case .shared, .publisher, .temporaryFailure, .sourceMissing, .sourceChanged, .unavailable:
+                            break
+                        default:
+                            state = .signInRequired
+                            return
+                        }
                     }
                     if reply.state == .eligible && !Self.locales.contains(target.locale) {
                         state = .unavailable

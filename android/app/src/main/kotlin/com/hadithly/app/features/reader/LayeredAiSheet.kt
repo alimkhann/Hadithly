@@ -48,6 +48,7 @@ import java.util.Locale
 @Composable
 internal fun LayeredAiSheet(
     panel: LayeredAiPanel,
+    readingLocale: String = panel.locale,
     onLocale: (String) -> Unit,
     onGenerate: () -> Unit,
     onCancel: () -> Unit,
@@ -91,7 +92,9 @@ internal fun LayeredAiSheet(
                     expanded = choosingLocale,
                     onDismissRequest = { choosingLocale = false }
                 ) {
-                    val choices = (layeredAiLocales + panel.locale).distinct()
+                    val choices = (layeredAiLocales + readingLocale + panel.locale)
+                        .filter { it.isNotBlank() && it != "ar" }
+                        .distinct()
                     choices.sortedBy(::displayName).forEach { locale ->
                         DropdownMenuItem(
                             text = { Text(displayName(locale)) },
