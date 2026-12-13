@@ -412,6 +412,7 @@ test("opened missing rows admit one deterministic private job with an isolated c
   const challenge = async () => {
     const issued = await f.owner.mutation(api.generationIntegrity.beginV2Challenge, automatic);
     if (issued.kind !== "challenge" || !issued.challenge) throw new Error("Expected local challenge");
+    expect(issued.challenge).toMatchObject({ allowUnavailable: true, playProjectNumber: null });
     return { challengeId: issued.challenge.challengeId, proof: { kind: "unavailable" as const } };
   };
   const proofs = await Promise.all([challenge(), challenge()]);
@@ -433,6 +434,13 @@ test("opened missing rows admit one deterministic private job with an isolated c
   expect(await f.reservations()).toHaveLength(1);
   expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ used: 1, reserved: 0 });
   expect(await f.other.query(api.v2TranslationJobs.status, { jobId })).toBeNull();
+  vi.stubEnv("AI_LAYERED_AUTOMATIC_FIXTURE", "false");
+  expect(await resolve()).toEqual({ state: "unavailable" });
+  expect(await f.info()).toEqual({ state: "eligible" });
+  expect(await f.owner.mutation(api.generationIntegrity.beginV2Challenge, opened)).toMatchObject({
+    kind: "challenge", challenge: { allowUnavailable: false },
+  });
+  enableLocalFixture();
   await f.revoke(grant);
   expect(await resolve()).toEqual({ state: "processing_denied" });
   expect(await f.status(jobId)).toMatchObject({ phase: "superseded", result: null });

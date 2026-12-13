@@ -78,8 +78,12 @@ function activeAttempt(job: Doc<"aiGenerationJobs"> | null, attempt: number, now
   return !!job?.v2 && job.attempt === attempt && job.status === "pending" && job.expiresAt > now;
 }
 
+function canReuseResult(v2: Job["v2"]) {
+  return !("schemaVersion" in v2 && v2.automatic) || localAutomaticFixture();
+}
+
 async function currentGrant(ctx: QueryCtx, job: Job) {
-  if ("schemaVersion" in job.v2 && job.v2.automatic && !localAutomaticFixture()) return null;
+  if (!canReuseResult(job.v2)) return null;
   const target = targetOf(job.v2);
   const binding = await findProcessingGrant(ctx, target, "schemaVersion" in job.v2 ? job.v2.accountDigest : undefined);
   if (binding.state !== "ready" || binding.grant.grantId !== job.v2.grantId ||
@@ -132,11 +136,10 @@ async function inspectLayeredFor(ctx: QueryCtx, { target, automatic }: Infer<typ
   const { job } = await ownerJobForKey(ctx, context.generationKey, user._id);
   const now = Date.now();
   if (job?.v2 && "schemaVersion" in job.v2 && job.v2.accountDigest === accountDigest) {
-    if (job.v2.automatic && !localAutomaticFixture()) return { state: "unavailable" } as const;
-    if (job.status === "completed" && job.v2.result && job.v2.result.expiresAt > now) {
+    if (canReuseResult(job.v2) && job.status === "completed" && job.v2.result && job.v2.result.expiresAt > now) {
       return { state: "private_cached", jobId: job._id } as const;
     }
-    if (activeAttempt(job, job.attempt, now)) return { state: "job", jobId: job._id } as const;
+    if (canReuseResult(job.v2) && activeAttempt(job, job.attempt, now)) return { state: "job", jobId: job._id } as const;
     const blocked = retryBlock(job, now);
     if (blocked) return { state: job.v2.held ? "held" : "temporary_failure", ...blocked } as const;
   }
@@ -159,7 +162,7 @@ export async function reusableJob(ctx: QueryCtx, target: V2GenerationTarget, acc
   if (!user) return null;
   const { job } = await ownerJobForKey(ctx, flightKey, user._id);
   const now = Date.now();
-  return job?.v2 && "schemaVersion" in job.v2 && job.v2.accountDigest === accountDigest &&
+  return job?.v2 && canReuseResult(job.v2) && "schemaVersion" in job.v2 && job.v2.accountDigest === accountDigest &&
     (activeAttempt(job, job.attempt, now) || job.status === "completed" && (job.v2.result?.expiresAt ?? 0) > now)
     ? job._id : null;
 }
@@ -191,7 +194,7 @@ export const enqueue = internalMutation({
     if ("schemaVersion" in target && (!accountDigest || prior?.v2 && "schemaVersion" in prior.v2 && prior.v2.accountDigest !== accountDigest)) {
       return reject("AI_SOURCE_UNAVAILABLE");
     }
-    if (prior?.v2 && (activeAttempt(prior, prior.attempt, now) ||
+    if (prior?.v2 && canReuseResult(prior.v2) && (activeAttempt(prior, prior.attempt, now) ||
       (prior.status === "completed" && (prior.v2.result?.expiresAt ?? 0) > now))) {
       return { kind: "job", jobId: prior._id };
     }

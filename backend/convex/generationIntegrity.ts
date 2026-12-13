@@ -82,7 +82,11 @@ export const beginV2Challenge = mutation({
     }
     if (automatic && (!("schemaVersion" in target) || !localAutomaticFixture())) return { kind: "unavailable" as const };
     const key = await challengeKey(context.generationKey, automatic);
-    return { kind: "challenge" as const, challenge: await writeChallenge(ctx, user._id, target.locale, key, keyId) };
+    const challenge = await writeChallenge(ctx, user._id, target.locale, key, keyId);
+    return {
+      kind: "challenge" as const,
+      challenge: automatic ? { ...challenge, allowUnavailable: true, playProjectNumber: null } : challenge,
+    };
   },
 });
 
