@@ -29,20 +29,10 @@ struct PublishedReadingSettings: View {
         let languages = SupportedLanguages.ordered(available: Array(editions.keys) + ["ar", reader.language])
         List {
             Section {
-                Picker(
-                    "Language",
-                    selection: Binding(
-                        get: { reader.language },
-                        set: { code in
-                            reader.selectPublishedLanguage(code)
-                        })
-                ) {
-                    ForEach(languages) { language in
-                        Text(verbatim: language.name)
-                            .tag(language.code)
-                            .accessibilityIdentifier("reader.language.\(language.code)")
-                    }
-                }
+                ReaderLanguagePicker(
+                    languages: languages,
+                    selection: Binding(get: { reader.language }, set: reader.selectPublishedLanguage)
+                )
                 .accessibilityIdentifier("reader.translationLanguages")
                 if reader.language != "ar" {
                     let preferred = reader.publishedProfile.preferred[reader.language]

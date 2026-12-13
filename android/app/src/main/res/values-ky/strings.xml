@@ -124,7 +124,7 @@
     <string name="reader_opening_empty_page">Бул баракта хадистер жок</string>
     <string name="reader_search_online">Онлайн</string>
     <string name="unified_text_and_translations">Text and translations</string>
-    <string name="unified_reading_language">Reading language</string>
+    <string name="unified_reading_language">Окуу тили</string>
     <string name="unified_main_translation">Main translation</string>
     <string name="unified_published_source">Published source</string>
     <string name="unified_verified_translations">Available verified translations</string>
