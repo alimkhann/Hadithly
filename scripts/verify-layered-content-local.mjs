@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -453,10 +453,14 @@ async function verify() {
     .map(([tree, bytes]) => [tree, bytes - (before[tree] ?? 0)]).filter(([, bytes]) => bytes !== 0));
 
   async function seedCatalog(prefix, audience) {
+    const layers = [];
     for (let i = 0; i < 16; i++) {
       const manifest = { ...small.manifest, collectionId: `${prefix}-corpus-${String(i).padStart(2, "0")}` };
-      await activate(await stage({ ...small, manifest, sha256: digest(encodeLayeredJSON(manifest)) }, audience));
+      const layer = await stage({ ...small, manifest, sha256: digest(encodeLayeredJSON(manifest)) }, audience);
+      await activate(layer);
+      layers.push(layer);
     }
+    return layers;
   }
 
   if (values["serve-native"]) {
@@ -596,16 +600,37 @@ async function verify() {
   await activate(en);
   assert.equal((await selected(guest, "en")).translation.access.manifestSHA256, en.sha256);
 
-  step = "verify empty filtered page with continuation";
-  await seedCatalog("private", privateAudience);
+  step = "verify local QA across guest and signed-in clients";
+  const reviewed = await seedCatalog("private", privateAudience);
+  const localQaKey = randomBytes(32).toString("hex");
+  await convex("env", "set", "HADITHLY_LOCAL_QA_KEY_SHA256", digest(localQaKey));
+  await convex("env", "set", "HADITHLY_LOCAL_QA_GRANTS",
+    reviewed.map(layer => layer.manifest.collectionId + ":" + layer.grantId).join(","));
   const first = await query(guest, "listLayeredCatalog", { schemaVersion: 3 });
-  assert.deepEqual(first.items, []);
-  assert.equal(first.next, "private-corpus-15");
-  const second = await query(guest, "listLayeredCatalog", { schemaVersion: 3, after: first.next });
-  assert.deepEqual(second.items.map(item => item.collectionId), [args.collectionId]);
-  assert.equal(second.next, null);
+  assert.deepEqual(first.items.map(item => item.collectionId), [args.collectionId]);
+  assert.equal(first.next, null);
+  const qa = { schemaVersion: 3, localQaKey };
+  const example = reviewed[0];
+  const shard = example.manifest.shards[0].pack;
+  const qaURL = objectURL(example.sha256, example.sha256, shard.sha256);
+  assert.equal((await request(qaURL)).status, 404);
+  for (const [client, token] of [[guest], [alice, aliceToken], [bob, bobToken]]) {
+    const page = await query(client, "listLayeredCatalog", qa);
+    assert.deepEqual(page.items.map(item => item.manifestSHA256), reviewed.map(layer => layer.sha256));
+    assert.equal(page.next, "private-corpus-15");
+    const second = await query(client, "listLayeredCatalog", { ...qa, after: page.next });
+    assert.deepEqual(second.items.map(item => item.collectionId), [args.collectionId]);
+    assert.equal(second.next, null);
+    const view = await query(client, "getLayeredManifest", { ...qa, collectionId: example.manifest.collectionId });
+    assert.equal(view.arabic.access.manifestSHA256, example.sha256);
+    const response = await request(qaURL, { headers: {
+      ...(token ? headers(token) : {}), "X-Hadithly-Local-QA": localQaKey,
+    } });
+    assert.equal(response.status, 200);
+    assert.equal(digest(Buffer.from(await response.arrayBuffer())), shard.sha256);
+  }
   const firstPage = await internal("layeredFixture", "catalog");
-  const secondPage = await internal("layeredFixture", "catalog", { after: first.next });
+  const secondPage = await internal("layeredFixture", "catalog", { after: "private-corpus-15" });
 
   step = "verify private Samt remains ineligible";
   if (privateProjection) {
@@ -710,6 +735,11 @@ async function verify() {
     contentVersion: "cv1:synthetic", pageKey: "pg1:synthetic", volumeId: "1", displayPageIndex: 2,
     rawPageOffset: 5, normalizedOffset: 0.2, layoutSignature: "ls1:synthetic", updatedAt: Date.now(),
   } });
+  await alice.mutation(ref("library:upsertNote"), { hadithId, content: "Private fixture note" });
+  const note = client => client.query(ref("library:getNote"), { hadithId });
+  assert.equal((await note(alice)).content, "Private fixture note");
+  assert.equal(await note(bob), null);
+  await assert.rejects(() => note(guest));
   const saved = client => client.query(ref("library:listSavedSnapshot"), {});
   const progress = client => client.query(ref("library:listReadingProgressDetailed"), {});
   assert(json(await saved(alice)).includes(hadithId));
@@ -776,7 +806,7 @@ async function verify() {
     stagingExecution, readerExecution, apiMetrics, catalog: { firstPage, secondPage },
     verified: { exactLocale: true, compatibleRollback: true, staleRevisionDenied: true,
       accountIsolation: true, authorizationBeforeConditionalHit: true, withdrawal: true,
-      emptyFilteredContinuation: true, independentExpiry: true, dormantV2AndLegacyCompatibility: true,
+      localQaGuestAndTwoAccounts: true, noteIsolation: true, independentExpiry: true, dormantV2AndLegacyCompatibility: true,
       reviewedAliasAndCrosswalk: true, operatorStageAndRetryWithoutDuplicateUploads: true, privateSamtRightsDenied: Boolean(privateProjection) },
     hostedServicesChanged: false, billedUsageMeasured: false,
   };
