@@ -283,6 +283,10 @@ struct LayeredPassage: Decodable, Sendable {
     let chapterId: String?
     let grades: [Grade]?
     let publisherDetails: LayeredPublisherDetails?
+
+    func readerGrades(publisher: String) -> [Grade] {
+        grades ?? []
+    }
 }
 
 enum LayeredContent {

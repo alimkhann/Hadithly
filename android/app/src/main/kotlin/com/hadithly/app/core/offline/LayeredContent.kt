@@ -333,6 +333,8 @@ internal data class LayeredPassage(
 ) {
     @Serializable
     data class PrintedNumber(val scheme: String, val label: String)
+
+    fun readerGrades(publisher: String): List<LayeredPassageGrade> = grades.orEmpty()
 }
 
 @Serializable

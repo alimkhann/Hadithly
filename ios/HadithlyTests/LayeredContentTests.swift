@@ -341,6 +341,31 @@ final class LayeredContentTests: XCTestCase {
         XCTAssertEqual(try root.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
     }
 
+    func testReaderKeepsLongPublisherAssessmentsWithoutNormalizingThem() throws {
+        let label = String(repeating: "نص ", count: 60)
+        let source = "https://example.invalid/assessment"
+        let row = """
+            {"canonicalId":"sample","sourceRecordId":"1","text":"نص","bookId":"book",
+             "grades":[],"printedNumbers":[],"publisherDetails":{"title":"","explanation":"",
+             "gradeLabel":"\(label)","sourceUrl":"\(source)","attribution":"credit","categories":[]}}
+            """
+        func decode(_ json: String) throws -> LayeredPassage {
+            try JSONDecoder().decode(LayeredPassage.self, from: Data(json.utf8))
+        }
+        let passage = try decode(row)
+        let expected = LayeredPassage.Grade(grade: "unknown", label: label, authority: "Publisher", sourceUrl: source)
+        XCTAssertEqual(passage.readerGrades(publisher: "Publisher"), [expected])
+        XCTAssertEqual(passage.grades, [])
+        XCTAssertTrue(passage.readerGrades(publisher: " ").isEmpty)
+        for invalid in [
+            row.replacingOccurrences(of: source, with: "http://example.invalid"),
+            row.replacingOccurrences(of: label, with: " "),
+            row.replacingOccurrences(of: #""grades":[],"#, with: ""),
+        ] {
+            XCTAssertTrue(try decode(invalid).readerGrades(publisher: "Publisher").isEmpty)
+        }
+    }
+
     func testVerifiedRangeSeparatesRepeatedAndUnnumberedPassages() throws {
         let repeated = """
             {"canonicalId":"passage-a","sourceRecordId":"edition-a","text":"ص", "bookId":"book-1",
