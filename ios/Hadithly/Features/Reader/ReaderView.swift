@@ -2900,9 +2900,11 @@ struct HadithBlock: View {
             .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showingSource, onDismiss: { isSourceButtonFocused = true }) {
-            HadithSourceSheet(hadith: hadith, translation: activeTranslation)
-                .environment(\.readerPalette, palette)
-                .environment(\.readerTheme, preferences.theme)
+            HadithSourceSheet(
+                hadith: hadith, translation: activeTranslation, translationEdition: activeSourceEdition
+            )
+            .environment(\.readerPalette, palette)
+            .environment(\.readerTheme, preferences.theme)
         }
         .sheet(isPresented: $isEditingNote) {
             NoteEditorSheet(
@@ -3584,6 +3586,14 @@ struct HadithBlock: View {
         return translation
     }
 
+    private var activeSourceEdition: LayeredLocalePage.Coverage? {
+        guard case .available(let primary) = model.mainOutcomes[hadith.internalId],
+            activeTranslation?.translationId.utf8.elementsEqual(primary.text.translationId.utf8) == true
+        else { return nil }
+        let matching = model.publishedChoices.filter { $0.manifestSHA256 == primary.digest }
+        return matching.count == 1 ? matching.first : nil
+    }
+
     private var visibleSharedTranslation: CuratedTranslationState.Shared? {
         guard let editions = hadith.sourceEditions, preferences.translationVisible, language != "ar",
             editions[language]?.first?.text == nil,
@@ -3696,6 +3706,7 @@ struct HadithSourceSheet: View {
 
     let hadith: ReaderHadith
     var translation: ReaderTranslation? = nil
+    var translationEdition: LayeredLocalePage.Coverage? = nil
 
     var body: some View {
         NavigationStack {
@@ -3707,13 +3718,6 @@ struct HadithSourceSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("reader.sourceSheet.reference")
-                    if let edition = hadith.layeredArabicEdition {
-                        Text(verbatim: "\(edition.publisher) \(edition.editionId) · \(edition.revision)")
-                            .font(.headline).foregroundStyle(palette.textPrimary)
-                            .accessibilityIdentifier("reader.arabicEdition")
-                        layeredSourceCitation(edition.sourceUrl, purpose: .edition)
-                            .accessibilityIdentifier("reader.sourceSheet.editionURL")
-                    }
                     if let grades = hadith.layeredGrades, !grades.isEmpty {
                         ForEach(Array(grades.enumerated()), id: \.offset) { index, grade in
                             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
@@ -3722,7 +3726,7 @@ struct HadithSourceSheet: View {
                             }
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("reader.sourceSheet.grade.\(index)")
-                            if grade.sourceUrl != hadith.layeredArabicEdition?.sourceUrl {
+                            if hadith.layeredArabicEdition?.sourceUrl.utf8.elementsEqual(grade.sourceUrl.utf8) != true {
                                 layeredSourceCitation(
                                     grade.sourceUrl,
                                     purpose: .grade(authority: grade.authority, assessment: grade.label)
@@ -3758,13 +3762,46 @@ struct HadithSourceSheet: View {
                             .accessibilityIdentifier("reader.sourceSheet.url")
                     }
                     if let details = hadith.layeredPublisherDetails {
-                        publisherDetails(details)
+                        publisherCredit(details, omitGrade: repeatsPublisherGrade)
+                        if let citation = publisherCitation(
+                            details.sourceUrl, excluding: hadith.layeredArabicEdition?.sourceUrl,
+                            gradeSources: hadith.layeredGrades?.map(\.sourceUrl) ?? [])
+                        {
+                            layeredSourceCitation(citation, purpose: .legacy)
+                                .accessibilityIdentifier("reader.sourceSheet.publisherURL")
+                        }
                     }
+                    if let edition = hadith.layeredArabicEdition {
+                        Text(verbatim: edition.publisher)
+                            .font(.footnote).foregroundStyle(palette.textSecondary)
+                            .accessibilityLabel(
+                                Text(verbatim: "\(edition.publisher) \(edition.editionId) · \(edition.revision)")
+                            )
+                            .accessibilityIdentifier("reader.arabicEdition")
+                        if !isEditionArchive(edition.sourceUrl) { editionLink(edition) }
+                    }
+                    let credit = verifiedTranslationEdition
                     if let translation {
                         Divider().overlay(palette.divider).padding(.vertical, Theme.Spacing.sm)
                         Text("Translation sources").font(.headline).foregroundStyle(palette.textPrimary)
+                        if let details = translation.layeredPublisherDetails {
+                            publisherCredit(details)
+                            if let citation = publisherCitation(
+                                details.sourceUrl, excluding: translation.sourceReferenceUrl)
+                            {
+                                layeredSourceCitation(citation, purpose: .translation)
+                                    .accessibilityIdentifier("reader.sourceSheet.translationPublisherURL")
+                            }
+                        }
                         if translation.source == "fawaz_private" {
                             Text(verbatim: translation.sourceLabel).foregroundStyle(palette.textSecondary)
+                        } else if translation.source == "official", translation.layeredPublisherDetails != nil,
+                            translation.citations.isEmpty, let reference = translation.sourceReferenceUrl
+                        {
+                            Text(verbatim: credit?.publisher ?? translation.sourceLabel)
+                                .font(.footnote).foregroundStyle(palette.textSecondary)
+                            layeredSourceCitation(reference, purpose: .translation)
+                                .accessibilityIdentifier("reader.sourceSheet.translationURL")
                         } else {
                             TranslationSourceDetails(
                                 translation: translation, showsTranslation: false, showsReferenceHost: true)
@@ -3772,9 +3809,23 @@ struct HadithSourceSheet: View {
                         if let license = translation.layeredLicenseLabel, !license.isEmpty {
                             Text(verbatim: license).font(.footnote)
                         }
-                        if let details = translation.layeredPublisherDetails {
-                            publisherDetails(details)
-                        }
+                    }
+                    if let edition = hadith.layeredArabicEdition {
+                        arabicEdition(edition, translation: credit)
+                    }
+                    let original = AppLocalization.string("la2.source", locale: locale)
+                    let translated = AppLocalization.string("Translation source", locale: locale)
+                    if let details = hadith.layeredPublisherDetails {
+                        publisherReference(details, scope: original)
+                    }
+                    if let details = translation?.layeredPublisherDetails {
+                        publisherReference(details, scope: translated)
+                    }
+                    if let details = hadith.layeredPublisherDetails {
+                        publisherNotes(details, scope: original, tag: "reader.sourceSheet.arabicNotes")
+                    }
+                    if let details = translation?.layeredPublisherDetails {
+                        publisherNotes(details, scope: translated, tag: "reader.sourceSheet.translationNotes")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -3798,31 +3849,168 @@ struct HadithSourceSheet: View {
         .accessibilityIdentifier("reader.sourceSheet")
     }
 
+    private var repeatsPublisherGrade: Bool {
+        guard hadith.provider == "layered", !hadith.canonicalId.isEmpty,
+            let edition = hadith.layeredArabicEdition, let details = hadith.layeredPublisherDetails,
+            !edition.publisher.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            !details.gradeLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            let citation = details.sourceUrl, LayeredContent.isSourceURL(citation)
+        else { return false }
+        return hadith.layeredGrades?.contains { grade in
+            grade.label.utf8.elementsEqual(details.gradeLabel.utf8)
+                && grade.authority.utf8.elementsEqual(edition.publisher.utf8)
+                && grade.sourceUrl.utf8.elementsEqual(citation.utf8)
+        } == true
+    }
+
+    private func publisherCitation(_ source: String?, excluding reference: String?, gradeSources: [String] = [])
+        -> String?
+    {
+        guard let source, LayeredContent.isSourceURL(source),
+            reference?.utf8.elementsEqual(source.utf8) != true,
+            !gradeSources.contains(where: { $0.utf8.elementsEqual(source.utf8) })
+        else { return nil }
+        return source
+    }
+
+    private func commentary(_ details: LayeredPublisherDetails) -> [String] {
+        let metadata = [details.gradeLabel, details.attribution, details.reference].compactMap { $0 }
+        let count = metadata.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+        return Array(details.sourceLines.dropFirst(count))
+    }
+
+    private var verifiedTranslationEdition: LayeredLocalePage.Coverage? {
+        guard hadith.layeredArabicEdition != nil, let edition = translationEdition, let translation,
+            translation.source == "official", translation.citations.isEmpty,
+            let details = translation.layeredPublisherDetails, let citation = details.sourceUrl,
+            LayeredContent.isSourceURL(citation),
+            translation.sourceReferenceUrl?.utf8.elementsEqual(citation.utf8) == true,
+            !details.attribution.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            !edition.publisher.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        let label = "\(details.attribution) · \(edition.publisher)"
+        let full = "\(label) \(edition.editionId) · \(edition.revision)"
+        guard translation.layeredDisplayCredit?.utf8.elementsEqual(label.utf8) == true,
+            translation.sourceLabel.utf8.elementsEqual(full.utf8)
+        else { return nil }
+        return edition
+    }
+
+    private func isEditionArchive(_ source: String) -> Bool {
+        LayeredContent.isSourceURL(source) && URL(string: source)?.pathExtension.lowercased() == "zip"
+    }
+
+    @ViewBuilder
+    private func arabicEdition(_ edition: LayeredEdition, translation: LayeredLocalePage.Coverage?) -> some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Text("la2.source").font(.caption.bold())
+                Text(verbatim: "\(edition.editionId) · \(edition.revision)")
+                if isEditionArchive(edition.sourceUrl) { editionLink(edition) }
+                if let translation {
+                    Text("Translation source").font(.caption.bold())
+                    Text(verbatim: "\(translation.editionId) · \(translation.revision)")
+                }
+            }
+            .font(.footnote).foregroundStyle(palette.textSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Text("Shows source details")
+                .font(.subheadline).foregroundStyle(palette.interactive)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44, alignment: .leading)
+        }
+        .tint(palette.interactive)
+        .accessibilityIdentifier("reader.sourceSheet.editionDetails")
+    }
+
+    private func editionLink(_ edition: LayeredEdition) -> some View {
+        layeredSourceCitation(edition.sourceUrl, purpose: .edition)
+            .accessibilityIdentifier("reader.sourceSheet.editionURL")
+    }
+
     @ViewBuilder
     private func layeredSourceCitation(_ source: String, purpose: ReaderSourceWebsiteLink.Purpose) -> some View {
         if LayeredContent.isSourceURL(source), let url = URL(string: source) {
-            ReaderSourceWebsiteLink(url: url, purpose: purpose)
+            if url.pathExtension.lowercased() == "zip" {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Text(verbatim: url.lastPathComponent).font(.footnote).foregroundStyle(palette.textSecondary)
+                        .accessibilityHidden(true)
+                    ReaderSourceWebsiteLink(url: url, purpose: purpose)
+                        .accessibilityValue(Text(verbatim: url.lastPathComponent))
+                }
+            } else {
+                ReaderSourceWebsiteLink(url: url, purpose: purpose)
+            }
         } else {
             Text(verbatim: source).font(.footnote)
         }
     }
 
-    private func publisherDetails(_ details: LayeredPublisherDetails) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            if !details.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text(verbatim: details.title).font(.headline)
+    private func publisherCredit(_ details: LayeredPublisherDetails, omitGrade: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            if !omitGrade, !details.gradeLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(verbatim: details.gradeLabel)
             }
-            ForEach(Array(details.sourceLines.enumerated()), id: \.offset) { _, source in
-                Text(verbatim: source).font(.subheadline)
+            if !details.attribution.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(verbatim: details.attribution)
             }
         }
+        .font(.subheadline)
         .foregroundStyle(palette.textPrimary)
         .accessibilityIdentifier("reader.publisherDetails")
+    }
+
+    @ViewBuilder
+    private func publisherReference(_ details: LayeredPublisherDetails, scope: String) -> some View {
+        let lines = [details.title, details.reference].compactMap { $0 }.filter {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        if !lines.isEmpty {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                Text(verbatim: scope).font(.headline).accessibilityAddTraits(.isHeader)
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    Text(verbatim: line).font(.subheadline)
+                }
+            }
+            .foregroundStyle(palette.textPrimary)
+        }
+    }
+
+    @ViewBuilder
+    private func publisherNotes(_ details: LayeredPublisherDetails, scope: String, tag: String) -> some View {
+        let notes = commentary(details)
+        if !notes.isEmpty {
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    ForEach(Array(notes.enumerated()), id: \.offset) { _, line in
+                        Text(verbatim: line).font(.subheadline).foregroundStyle(palette.textPrimary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } label: {
+                Text(
+                    verbatim: AppLocalization.format(
+                        "%@: %@", locale: locale, AppLocalization.string("Read more", locale: locale), scope)
+                )
+                .font(.subheadline).foregroundStyle(palette.interactive)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44, alignment: .leading)
+            }
+            .tint(palette.interactive)
+            .accessibilityIdentifier(tag)
+        }
     }
 
     private var sourceURL: URL? {
         let raw = hadith.authenticity.sourceUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return nil }
+        if hadith.layeredGrades != nil {
+            guard LayeredContent.isSourceURL(raw),
+                hadith.layeredArabicEdition?.sourceUrl.utf8.elementsEqual(raw.utf8) != true,
+                hadith.layeredPublisherDetails?.sourceUrl?.utf8.elementsEqual(raw.utf8) != true
+            else { return nil }
+        }
         return URL(string: raw)
     }
 }

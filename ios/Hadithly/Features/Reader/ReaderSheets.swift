@@ -740,6 +740,7 @@ struct ReaderSettingsSheet: View {
     let onLanguage: (String) -> Void
     var publishedLocales: [String]?
     var reader: ReaderModel?
+    @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
     @Environment(\.readerPalette) private var palette
     @Environment(\.readerTheme) private var readerTheme
@@ -758,9 +759,26 @@ struct ReaderSettingsSheet: View {
         return []
     }()
 
+    private var readingLanguage: Binding<String> {
+        Binding(
+            get: { reader?.language ?? environment.preferences.preferences.translationLocale },
+            set: { code in
+                if let reader, reader.isLayeredReading {
+                    reader.selectPublishedLanguage(code)
+                } else {
+                    environment.preferences.setTranslationLocale(code)
+                    onLanguage(code)
+                }
+            })
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
-            ReaderQuickSettings(unifiedReading: reader?.isLayeredReading == true)
+            ReaderQuickSettings(
+                unifiedReading: reader?.isLayeredReading == true,
+                language: readingLanguage,
+                publishedLocales: publishedLocales
+            )
                 .appNavigationTitle("Settings")
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: ReaderPreferencePanel.self) { panel in
