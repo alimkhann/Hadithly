@@ -819,7 +819,6 @@ class OfflineStore(
         val installed = installedLayered[slug]?.takeIf {
             layeredClient?.permits(it.arabic.access) == true &&
                 it.arabic.access.allowsReading(time) &&
-                (catalog == null || catalog.manifestSHA256 == it.arabic.access.manifestSHA256) &&
                 layeredInstallation?.isDenied(it.arabic.access.manifestSHA256) == false
         }
         if (catalog == null && installed == null) return null
@@ -838,7 +837,7 @@ class OfflineStore(
         }
         return LayeredLibraryAvailability(
             locale = locale,
-            arabicCount = catalog?.passageCount ?: installed?.arabic?.manifest?.passageCount,
+            arabicCount = installed?.arabic?.manifest?.passageCount ?: catalog?.passageCount,
             translatedCount = translation?.manifest?.passageCount,
             availableOffline = if (locale == "ar") installed != null else translation != null
         )

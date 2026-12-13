@@ -3,11 +3,13 @@ package com.hadithly.app
 import com.hadithly.app.core.offline.AuthorizedLayer
 import com.hadithly.app.core.offline.LayeredAccess
 import com.hadithly.app.core.offline.LayeredArtifact
+import com.hadithly.app.core.offline.LayeredCatalogPage
 import com.hadithly.app.core.offline.LayeredContent
 import com.hadithly.app.core.offline.LayeredIndexEntry
 import com.hadithly.app.core.offline.LayeredManifest
 import com.hadithly.app.core.offline.LayeredPassage
 import com.hadithly.app.core.offline.LayeredPassageGrade
+import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineStore
 import java.io.File
 import java.nio.file.Files
@@ -220,6 +222,24 @@ class LayeredContentTest {
             reopened.updateLayeredInstallStatus(slug)
             assertFalse(reopened.hasLayeredTranslation(slug, "fr"))
             assertTrue(reopened.curatedCollections().any { it.first == slug })
+
+            val newer = LayeredCatalogPage.Item(
+                slug,
+                base.collectionName,
+                base.edition.editionId,
+                "9".repeat(64),
+                42,
+                access.expiresAt
+            )
+            File(directory, "catalog").writeText(LayeredContent.json.encodeToString(listOf(newer)))
+            val offline = OfflineStore(root, layeredLocalApi = api)
+            offline.refreshContentCatalog()
+            val status = offline.layeredStatus(slug) as OfflineCollectionStatus.Active
+            assertTrue(status.updateAvailable)
+            val retained = checkNotNull(offline.layeredLibraryAvailability(slug, "en"))
+            assertEquals(3, retained.arabicCount)
+            assertEquals(2, retained.translatedCount)
+            assertTrue(retained.availableOffline)
         } finally {
             root.deleteRecursively()
         }

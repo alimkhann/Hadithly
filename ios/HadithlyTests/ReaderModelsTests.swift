@@ -206,6 +206,11 @@ final class ReaderModelsTests: XCTestCase {
             language: "en", preferred: nil, recent: nil, supportsStandard: false
         ) { _ in false }
         XCTAssertEqual(overridden.slug, original.0)
+        let partial = try XCTUnwrap(LibraryEditionGroup.visible([legacy, samt]).first)
+        let fallback = partial.readingEdition(
+            language: "en", preferred: nil, recent: nil, supportsStandard: false
+        ) { _ in false }
+        XCTAssertEqual(fallback.slug, samt.0)
         XCTAssertEqual(opening("ru"), original.0)
         XCTAssertEqual(opening("ar"), original.0)
         XCTAssertEqual(opening("en", recent: original.0), original.0)

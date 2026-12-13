@@ -93,7 +93,13 @@ struct LibraryEditionGroup: Identifiable {
         {
             return standard
         }
-        return readingEdition
+        let fallback = readingEdition
+        if !supportsStandard, Self.sourceBySlug[fallback.slug] == "standard",
+            let layered = editions.first(where: { Self.sourceBySlug[$0.slug] != "standard" })
+        {
+            return layered
+        }
+        return fallback
     }
 
     static func referencePreference(_ work: String, subject: String?) -> String {

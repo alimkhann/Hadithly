@@ -125,6 +125,9 @@ class LibraryEditionsTest {
         assertEquals(samt.first, offline.slug)
         val overridden = card.readingEdition("en", null, null, supportsStandard = false) { false }
         assertEquals(original.first, overridden.slug)
+        val partial = libraryWorkCards(listOf(standard, samt)).single()
+        val fallback = partial.readingEdition("en", null, null, supportsStandard = false) { false }
+        assertEquals(samt.first, fallback.slug)
         assertEquals(original.first, opening("ru"))
         assertEquals(original.first, opening("ar"))
         assertEquals(original.first, opening("en", recent = original.first))

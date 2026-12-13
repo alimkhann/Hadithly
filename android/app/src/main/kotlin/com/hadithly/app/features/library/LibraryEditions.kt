@@ -29,7 +29,11 @@ internal data class LibraryWorkCard(
         if (language == "en" && supportsStandard) {
             editions.firstOrNull { it.source == LibraryEditionSource.STANDARD }?.let { return it }
         }
-        return defaultEdition
+        val fallback = defaultEdition
+        if (!supportsStandard && fallback.source == LibraryEditionSource.STANDARD) {
+            editions.firstOrNull { it.source != LibraryEditionSource.STANDARD }?.let { return it }
+        }
+        return fallback
     }
 
     val defaultEdition: LibraryEdition
