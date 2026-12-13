@@ -13,11 +13,35 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
+import quality
 from quality import GENERATED_FILES, GENERATED_WIRE_PATH
 
 spec = importlib.util.spec_from_file_location("local_ci", Path(__file__).with_name("local-ci.py"))
 runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
+
+
+class NativeGateTests(unittest.TestCase):
+    def test_blocking_style_findings_stop_before_native_builds(self):
+        args = argparse.Namespace(ios_simulator="fixture", ios_derived_data=None)
+        for path, lint, check, extra in (
+            ("ios/Example.swift", "swift_findings", quality.ios_checks, [args]),
+            ("android/Example.kt", "kotlin_findings", quality.android_checks, []),
+        ):
+            finding = quality.Finding(path, 4, "Indentation", "wrong indentation")
+            with (
+                self.subTest(path=path),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(quality, "ROOT", Path(directory)),
+                patch("sys.stdout"),
+                patch.object(quality, "output", return_value=f"Build version {quality.XCODE_BUILD}"),
+                patch.object(quality, lint, return_value=[finding]),
+                patch.object(quality, "checks", return_value=True) as builds,
+            ):
+                self.assertFalse(check([path], {path: [(4, 4)]}, *extra))
+                builds.assert_not_called()
+                self.assertTrue(check([path], {path: [(5, 5)]}, *extra))
+                builds.assert_called_once()
 
 
 class ScopeTests(unittest.TestCase):

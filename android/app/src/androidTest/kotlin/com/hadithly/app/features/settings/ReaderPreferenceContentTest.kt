@@ -41,6 +41,33 @@ import org.junit.Test
 class ReaderPreferenceContentTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test
+    fun readingLanguageUsesCurrentWorkWithoutScrolling() {
+        var language by mutableStateOf("en")
+        compose.setContent {
+            com.hadithly.app.core.theme.LocalizedPreview(ReaderTheme.DARK, "ar") {
+                com.hadithly.app.features.reader.SettingsSheet(
+                    preferences = ReaderPreferences(uiLocale = "ar", translationLocale = "tr"),
+                    language = language,
+                    publishedLocales = listOf("ar", "en", "ru"),
+                    onLanguage = { language = it },
+                    onArabicFontSize = {},
+                    onTheme = {},
+                    onArabicFont = {},
+                    onVisibility = { _, _ -> true },
+                    onTranslationFontSize = {}
+                )
+            }
+        }
+        val picker = compose.onNodeWithTag("reader.translationLanguages")
+        picker.assertIsDisplayed().assertTextContains("لغة القراءة")
+            .assertTextContains("English").performClick()
+        compose.onNodeWithTag("reader.language.tr").assertDoesNotExist()
+        compose.onNodeWithTag("reader.language.ru").performClick().assertDoesNotExist()
+        picker.assertIsDisplayed().assertTextContains("لغة القراءة").assertTextContains("Русский")
+        compose.onNodeWithTag("reader.settings.translation").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun readerBrightnessSliderChangesWindowOverride() {
         var windowValue = -1f
         val window = object : com.hadithly.app.core.theme.BrightnessWindow {

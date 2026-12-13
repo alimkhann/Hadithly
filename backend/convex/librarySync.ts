@@ -194,6 +194,11 @@ async function applyOperation(ctx: MutationCtx, userId: Id<"users">, operation: 
     return { outcome: superseded(decision) };
   }
   if (!present && same) {
+    if (!previous) {
+      await stamp(ctx, userId, key, { id: operation.id, at, command: { kind: "absent" } });
+    } else if (at > previous.at) {
+      await ctx.db.patch(previous._id, { at });
+    }
     await removeEmptySavedMembership(ctx, item);
     return { outcome: { kind: "preserved" } };
   }
