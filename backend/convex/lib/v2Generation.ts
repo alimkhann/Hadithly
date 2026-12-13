@@ -1,8 +1,20 @@
 import { v, type Infer } from "convex/values";
 import { GENERATION_MODEL, GENERATION_PROVIDER_SETTINGS, generationLanguage } from "./generationPolicy";
+import { isLocalContentBackend } from "./developmentContent";
 import { comparisonProvenance, translationTextDigest } from "./v2Translation";
 
 export const V2_GENERATION_ENABLED = () => process.env.AI_ENABLE_V2_GENERATION === "true";
+export const automaticRequest = { automatic: v.optional(v.literal(true)) };
+
+export function localAutomaticFixture() {
+  return isLocalContentBackend(process.env.CONVEX_CLOUD_URL) &&
+    process.env.AI_LAYERED_AUTOMATIC_FIXTURE === "true" && process.env.AI_ALLOW_UNATTESTED_DEV === "true";
+}
+
+export function challengeKey(key: string, automatic?: true) {
+  return automatic ? translationTextDigest(JSON.stringify(["local-fixture", key])) : key;
+}
+
 export function supportsV2GenerationLocale(locale: string) {
   try {
     return generationLanguage(locale) === locale;
@@ -54,7 +66,7 @@ const generationJobFields = {
 };
 export const v2GenerationJob = v.union(
   v.object({ ...legacyGenerationTarget.fields, ...generationJobFields }),
-  v.object({ ...layeredGenerationTarget.fields, ...generationJobFields, accountDigest: v.optional(v.string()) }),
+  v.object({ ...layeredGenerationTarget.fields, ...generationJobFields, ...automaticRequest, accountDigest: v.optional(v.string()) }),
 );
 
 export async function v2GenerationKey(originalKey: string, locale: string, grantId: string, comparisonSHA256?: string, layeredProfile?: LayeredGenerationTarget["profile"]) {

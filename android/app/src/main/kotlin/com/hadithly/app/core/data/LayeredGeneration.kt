@@ -29,7 +29,9 @@ internal data class LayeredGenerationTarget(
 internal data class LayeredGenerationEligibility(
     val state: String,
     val jobId: String? = null,
-    val retryAt: Double? = null
+    val retryAt: Double? = null,
+    val translation: CuratedTranslationState.Shared? = null,
+    val manifestSHA256: String? = null
 )
 
 @Serializable
@@ -60,6 +62,11 @@ internal data class LayeredGenerationStatus(
 }
 
 internal interface LayeredGenerationTransport {
+    suspend fun resolveOpened(
+        target: LayeredGenerationTarget,
+        subject: String?
+    ): LayeredGenerationEligibility
+
     suspend fun inspectPublisher(
         target: LayeredGenerationTarget,
         subject: String,

@@ -2,6 +2,7 @@ import type { UserIdentity } from "convex/server";
 import { v, type Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { describeArtifact } from "./layeredContent";
 import { isLocalContentBackend } from "./developmentContent";
 import { artifactReceipt, layerManifestValidator, type LayerManifest } from "./layeredContentContract";
 import { canonicalJson } from "./offlineDumps";
@@ -46,16 +47,40 @@ export function layeredContentEnabled() {
     (isLocalContentBackend(process.env.CONVEX_CLOUD_URL) || layeredHostedAccountOnly());
 }
 
+export type LayerReader = {
+  identity: UserIdentity | null;
+  localGrants?: ReadonlyMap<string, string>;
+};
+
+export async function layerReader(ctx: QueryCtx, localQaKey?: string): Promise<LayerReader> {
+  const identity = await ctx.auth.getUserIdentity();
+  const grants = process.env.HADITHLY_LOCAL_QA_GRANTS;
+  if (!localQaKey || !SHA256.test(localQaKey) || !grants ||
+    !isLocalContentBackend(process.env.CONVEX_CLOUD_URL) ||
+    process.env.HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY === "true") return { identity };
+  const digest = await describeArtifact(new TextEncoder().encode(localQaKey));
+  if (digest.sha256 !== process.env.HADITHLY_LOCAL_QA_KEY_SHA256) return { identity };
+  const localGrants = new Map<string, string>();
+  for (const item of grants.split(",")) {
+    const [collectionId, grantId, extra] = item.split(":");
+    if (!CORPUS_ID.test(collectionId) || !grantId || extra !== undefined) return { identity };
+    localGrants.set(grantId, collectionId);
+  }
+  return { identity, localGrants };
+}
+
 export async function layeredGrant(
   ctx: QueryCtx, release: Pick<Doc<"layeredContentReleases">, "manifest" | "manifestSHA256" | "grantId" | "withdrawnAt" | "expiredAt">,
-  now: number, reader?: { identity: UserIdentity | null },
+  now: number, reader?: LayerReader,
 ): Promise<Infer<typeof layeredGrantScope> | null> {
   if (release.withdrawnAt !== undefined || release.expiredAt !== undefined) return null;
   const grant = await ctx.db.get("contentReleaseGrants", release.grantId);
   if (!grant || grant.revokedAt !== undefined || !("kind" in grant.scope) ||
     grant.scope.manifestSHA256 !== release.manifestSHA256 || grant.scope.expiresAt <= now ||
     layeredHostedAccountOnly() && grant.scope.audience.kind !== "account") return null;
-  if (reader && grant.scope.audience.kind === "account" &&
+  const sharedLocal = reader?.localGrants?.get(release.grantId) === release.manifest.collectionId &&
+    !(release.manifest.kind === "pack" && release.manifest.translatedOutline !== undefined);
+  if (reader && grant.scope.audience.kind === "account" && !sharedLocal &&
     (!reader.identity?.subject || reader.identity.tokenIdentifier !== grant.scope.audience.tokenIdentifier)) return null;
   if (release.manifest.kind === "pack" && release.manifest.translatedOutline !== undefined &&
     (grant.scope.audience.kind !== "account" || !isLocalContentBackend(process.env.CONVEX_CLOUD_URL))) return null;
@@ -69,15 +94,16 @@ export async function layeredGrant(
 }
 
 export function publishedLayerGrant(
-  ctx: QueryCtx, release: Doc<"layeredContentReleases">, now: number, reader?: { identity: UserIdentity | null },
+  ctx: QueryCtx, release: Doc<"layeredContentReleases">, now: number, reader?: LayerReader,
 ) {
   return release.publishedAt === undefined ? null : layeredGrant(ctx, release, now, reader);
 }
 
 export async function readableLayer(ctx: QueryCtx, release: Doc<"layeredContentReleases"> | null,
-  identity: UserIdentity | null, now: number) {
+  reader: LayerReader, now: number) {
   if (!release) return null;
-  const scope = await publishedLayerGrant(ctx, release, now, { identity });
+  const scope = await publishedLayerGrant(ctx, release, now, reader);
+  const { identity } = reader;
   if (!scope) return null;
   return { release, access: {
     manifestSHA256: scope.manifestSHA256, expiresAt: scope.expiresAt,

@@ -388,7 +388,7 @@ struct LibraryView: View {
         }
         let preferences = environment.preferences.preferences
         let showsTranslation = profile?.translationVisible ?? preferences.translationVisible
-        let language = showsTranslation ? (profile?.language ?? preferences.translationLocale) : "ar"
+        let language = showsTranslation ? preferences.translationLocale : "ar"
         let preferred = UserDefaults.standard.string(
             forKey: LibraryEditionGroup.referencePreference(group.id, subject: owner))
         let routes = group.routeSlugs

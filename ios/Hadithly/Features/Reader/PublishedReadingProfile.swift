@@ -53,6 +53,10 @@ struct PublishedReadingProfile: Codable, Equatable {
     var allowFallback = false
     var comparison: PublishedLayerChoice?
 
+    func allowsResolution(for locale: String) -> Bool {
+        preferred[locale] == nil || allowFallback
+    }
+
     static func key(reference: String, subject: String?) -> String {
         "reader.unified.v1." + LayeredContent.digest(Data("\(subject ?? "-guest-")\u{0}\(reference)".utf8))
     }

@@ -104,7 +104,7 @@ fun LibraryScreen(
     }
     val languages = profiles.mapValues { (_, profile) ->
         if (profile.translationVisible ?: readerPreferences.translationVisible) {
-            profile.language ?: readerPreferences.translationLocale
+            readerPreferences.translationLocale
         } else {
             "ar"
         }

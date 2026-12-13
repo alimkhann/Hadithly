@@ -253,6 +253,29 @@ struct ReaderQuickSettings: View {
     }
 }
 
+struct AutomaticTranslationControl: View {
+    let store: PreferencesStore
+    let onboarding: Bool
+    let prefix: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Toggle(
+                "Automatic translation",
+                isOn: Binding(
+                    get: { store.preferences.automaticTranslationChoice ?? onboarding },
+                    set: { store.setAutomaticTranslation($0) }
+                )
+            )
+            .accessibilityIdentifier("\(prefix).automaticTranslation")
+            Text("Translate missing text automatically, within your allowance. Turn off to translate on request.")
+                .font(.footnote)
+            Text("AI translations are labeled and may contain errors. Source details appear when available.")
+                .font(.footnote)
+        }
+    }
+}
+
 struct ReaderPreferenceSections: View {
     let prefix: String
     var inQuickSettings = false
@@ -300,6 +323,11 @@ struct ReaderPreferenceSections: View {
                 link(.translation, value: "\(store.preferences.translationLocale.uppercased()) · \(localizedReaderTypeSize(store.preferences.translationFontSize, locale: locale))")
                 if prefix != "reader" {
                     link(.appearance, value: store.preferences.readerScenery(systemDark: palette.isDark).sceneName)
+                }
+            }
+            if prefix == "settings" {
+                Section {
+                    AutomaticTranslationControl(store: store, onboarding: false, prefix: prefix)
                 }
             }
             Section {

@@ -3,6 +3,24 @@ import UIKit
 @testable import Hadithly
 
 final class ReaderPreferencesTests: XCTestCase {
+    @MainActor
+    func testAutomaticTranslationChoiceIsLocalAndSurvivesRelaunch() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PreferencesStore(userDefaults: defaults)
+        XCTAssertNil(store.preferences.automaticTranslationChoice)
+        store.setAutomaticTranslation(false)
+        let relaunched = PreferencesStore(userDefaults: defaults)
+        XCTAssertEqual(relaunched.preferences.automaticTranslationChoice, false)
+        var server = ReaderPreferences()
+        server.updatedAt = store.preferences.updatedAt + 1
+        relaunched.adoptServer(server)
+        XCTAssertEqual(relaunched.preferences.automaticTranslationChoice, false)
+        let payload = try JSONEncoder().encode(relaunched.preferences)
+        XCTAssertNil(try JSONDecoder().decode(ReaderPreferences.self, from: payload).automaticTranslationChoice)
+    }
+
     func testTranslationFontsAreRegisteredAndUnknownIdentifiersFallBack() throws {
         XCTAssertNotNil(UIFont(name: "Literata-Regular", size: 16))
         XCTAssertNotNil(UIFont(name: "NotoSans-Regular", size: 16))

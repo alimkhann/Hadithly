@@ -487,7 +487,26 @@ struct LayeredContentClient: Sendable {
     private let siteOrigin: URL
     private let account: Account?
 
+    private static func localQaKey(for origin: URL) -> String? {
+        #if DEBUG
+        guard origin.scheme == "http", let host = origin.host, isPrivateIPv4(host),
+            origin.absoluteString == Bundle.main.object(forInfoDictionaryKey: "ConvexURL") as? String,
+            let key = Bundle.main.object(forInfoDictionaryKey: "LocalQaKey") as? String,
+            key.utf8.count == 64, key.allSatisfy({ $0.isHexDigit && !$0.isUppercase })
+        else { return nil }
+        return key
+        #else
+        return nil
+        #endif
+    }
+
     init?(localAPI: URL?) {
+        if let localAPI, Self.localQaKey(for: localAPI) != nil, let origins = Self.accountOrigins(for: localAPI) {
+            apiOrigin = origins.api
+            siteOrigin = origins.site
+            account = nil
+            return
+        }
         guard let localAPI, var origin = URLComponents(url: localAPI, resolvingAgainstBaseURL: false),
             origin.scheme == "http", let host = origin.host, ["127.0.0.1", "localhost"].contains(host),
             let port = origin.port, (1024..<65535).contains(port),
@@ -726,7 +745,8 @@ struct LayeredContentClient: Sendable {
         let url = parts.reduce(siteOrigin.appendingPathComponent("content/layered")) { result, part in
             result.appendingPathComponent(part)
         }
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+        request.setValue(Self.localQaKey(for: apiOrigin), forHTTPHeaderField: "X-Hadithly-Local-QA")
         let bytes = try await URLSessionOfflineTransport.fetchBounded(
             authorize(request), limit: receipt.byteSize, exactLength: true)
         try await requireCurrentAccount()
@@ -734,7 +754,11 @@ struct LayeredContentClient: Sendable {
         return bytes
     }
 
-    private var argumentsForVersion: [String: Any] { ["schemaVersion": 3] }
+    private var argumentsForVersion: [String: Any] {
+        var arguments: [String: Any] = ["schemaVersion": 3]
+        if let key = Self.localQaKey(for: apiOrigin) { arguments["localQaKey"] = key }
+        return arguments
+    }
 
     private struct Reply<Value: Decodable>: Decodable {
         let status: String

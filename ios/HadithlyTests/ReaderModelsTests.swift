@@ -120,6 +120,18 @@ final class ReaderModelsTests: XCTestCase {
         XCTAssertNil(window.nextIndex(contentHeight: 200, viewportHeight: 9_000))
     }
 
+    func testPinnedEditionRequiresFallbackPermissionOnlyForItsLanguage() {
+        var profile = PublishedReadingProfile()
+        profile.preferred["ru"] = PublishedLayerChoice(
+            .init(
+                manifestSHA256: "pinned", locale: "ru", editionId: "edition",
+                publisher: "Test publisher", revision: "1", passageCount: 1))
+        XCTAssertFalse(profile.allowsResolution(for: "ru"))
+        XCTAssertTrue(profile.allowsResolution(for: "en"))
+        profile.allowFallback = true
+        XCTAssertTrue(profile.allowsResolution(for: "ru"))
+    }
+
     func testUnifiedReadingFallbackPreservesLanguageAndBoundsReads() async throws {
         struct Vector: Decodable {
             let name: String, locale: String, primary: String, outcome: String

@@ -250,6 +250,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -545,7 +546,11 @@ fun ReaderScreen(
                             publishedLocales = viewModel.publishedTranslationLocales,
                             layeredTextSettings = if (viewModel.isLayeredReading) {
                                 LayeredTextSettings(
-                                    state.readingProfile,
+                                    state.readingProfile.copy(
+                                        preferredSource = state.readingProfile.preferredFor(
+                                            state.language
+                                        )
+                                    ),
                                     state.translationOptions,
                                     state.publishedPassages.values.firstNotNullOfOrNull { block ->
                                         if (block.selectedBySearch) {
@@ -1039,6 +1044,15 @@ private fun ReadingView(
     }
     var touching by remember { mutableStateOf(false) }
     var lastInteraction by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val canResolvePassage = windowFocused && !modalVisible && !readerOverlayVisible
+    androidx.lifecycle.compose.LifecycleResumeEffect(
+        viewModel,
+        canResolvePassage,
+        preferences.automaticTranslationChoice
+    ) {
+        viewModel.setOpenedTranslationVisible(canResolvePassage)
+        onPauseOrDispose { viewModel.setOpenedTranslationVisible(false) }
+    }
     val idleEligible = !focused && windowFocused && !accessibilityActive && !touching &&
         !modalVisible && !showSearch && !showReaderSaved && !showBookmarkPlacement
     LaunchedEffect(idleEligible, lastInteraction) {
@@ -2306,8 +2320,12 @@ private fun Modifier.confirmedTapGesture(onConfirmedTap: () -> Unit): Modifier =
         }
     }
 
-@Composable
 @OptIn(kotlinx.coroutines.FlowPreview::class)
+internal fun Flow<Triple<Int, Int, Int>?>.settledReaderAnchors(
+    onMotion: (Triple<Int, Int, Int>?) -> Unit
+) = distinctUntilChanged().onEach { onMotion(it) }.debounce(500).filterNotNull()
+
+@Composable
 private fun ReaderPage(
     viewModel: ReaderViewModel,
     state: ReaderViewModel.ReaderState,
@@ -2373,6 +2391,7 @@ private fun ReaderPage(
             hadiths.map { state.translationAllowances[it.internalId] }
         }
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val inlinePanel by viewModel.openedTranslationState.collectAsStateWithLifecycle()
     val publishedLayout = state.publishedPassages.values.map { block ->
         listOf(
             block.locale,
@@ -2589,17 +2608,21 @@ private fun ReaderPage(
         snapshotFlow {
             val info = listState.layoutInfo
             info.visibleItemsInfo.firstOrNull { item ->
-                readerHadithIndex(item.index, hadiths.size) != null && item.offset + item.size > 0
+                readerHadithIndex(item.index, hadiths.size) != null &&
+                    item.offset + item.size > 0 && item.offset < info.viewportEndOffset
             }?.let {
                 Triple(it.index, it.offset, it.size)
             }
         }
-            .filterNotNull()
-            .distinctUntilChanged()
-            .onEach { (index, offset, size) ->
+            .settledReaderAnchors { anchor ->
+                if (anchor == null) {
+                    viewModel.clearOpenedTranslation()
+                    return@settledReaderAnchors
+                }
+                val (index, offset, size) = anchor
                 viewModel.captureStableScroll(
                     hadiths,
-                    readerHadithIndex(index, hadiths.size) ?: return@onEach,
+                    readerHadithIndex(index, hadiths.size) ?: return@settledReaderAnchors,
                     (-offset).coerceAtLeast(0).toDouble(),
                     (-offset).coerceAtLeast(0).toDouble() / size.coerceAtLeast(1),
                     persist = false,
@@ -2613,7 +2636,6 @@ private fun ReaderPage(
                     )
                 )
             }
-            .debounce(500)
             .collect { (index, offset, size) ->
                 readerHadithIndex(index, hadiths.size)?.let { hadithIndex ->
                     viewModel.observeVisibleEntry(
@@ -2789,6 +2811,10 @@ private fun ReaderPage(
                             hadith = hadith,
                             translationState = state.translations[hadith.internalId],
                             publishedPassage = state.publishedPassages[hadith.internalId],
+                            openedTranslation = inlinePanel?.takeIf {
+                                isActivePage && it.passageId == hadith.internalId &&
+                                    it.locale == state.language
+                            }?.stage as? LayeredAiStage.Complete,
                             onOpenLayeredAi = if (hadith.provider == "layered") {
                                 { viewModel.openLayeredAi(hadith) }
                             } else {
@@ -3664,6 +3690,7 @@ internal fun HadithBlock(
     onReportShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
     onSuggestShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
     publishedPassage: LayeredPublishedPassage? = null,
+    openedTranslation: LayeredAiStage.Complete? = null,
     searchSelection: ReaderViewModel.LayeredSearchSelection? = null,
     onOpenLayeredAi: (() -> Unit)? = null
 ) {
@@ -3907,6 +3934,7 @@ internal fun HadithBlock(
                     hadith = hadith,
                     translationState = translationState,
                     publishedPassage = publishedPassage,
+                    openedTranslation = openedTranslation,
                     curatedTranslation = curatedTranslation,
                     curatedGeneration = curatedGeneration,
                     startingCuratedGeneration = startingCuratedGeneration,
@@ -4641,7 +4669,8 @@ internal fun TranslationSection(
     curatedGeneration: CuratedGenerationStatus? = null,
     startingCuratedGeneration: Boolean = false,
     onCancelCuratedGeneration: () -> Unit = {},
-    publishedPassage: LayeredPublishedPassage? = null
+    publishedPassage: LayeredPublishedPassage? = null,
+    openedTranslation: LayeredAiStage.Complete? = null
 ) {
     val colors = LocalHadithlyColors.current
     if (hadith.provider == "layered") {
@@ -4683,6 +4712,22 @@ internal fun TranslationSection(
                                 color = colors.textSecondary
                             )
                         }
+                    } else if (!comparison && openedTranslation != null) {
+                        TranslationText(
+                            openedTranslation.text, fontSize = fontSize, font = font, bold = bold,
+                            spacing = spacing, margin = margin, tracking = tracking,
+                            wordSpacing = wordSpacing, justified = justified
+                        )
+                        Text(
+                            when (openedTranslation.shared?.kind) {
+                                "community" -> nativeText("Community")
+                                "gemini_ai" -> nativeText("AI translation")
+                                else -> stringResource(R.string.reader_ai_private)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textSecondary,
+                            modifier = Modifier.testTag("reader.openedTranslationSource")
+                        )
                     } else {
                         Text(
                             nativeText(publishedAvailabilityLabel(block)),

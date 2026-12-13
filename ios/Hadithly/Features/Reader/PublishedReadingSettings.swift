@@ -26,7 +26,8 @@ struct PublishedReadingSettings: View {
 
     var body: some View {
         let editions = Dictionary(grouping: choices, by: \.locale)
-        let languages = SupportedLanguages.ordered(available: Array(editions.keys) + ["ar", reader.language])
+        let languages = SupportedLanguages.ordered(
+            available: Array(editions.keys) + LayeredPrivateTranslation.locales + ["ar", reader.language])
         List {
             Section {
                 ReaderLanguagePicker(
