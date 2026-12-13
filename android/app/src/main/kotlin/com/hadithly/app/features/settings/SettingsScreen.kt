@@ -668,14 +668,14 @@ private fun LanguageList(selection: String, prefix: String, onSelect: (String) -
 
 @Composable
 internal fun AutomaticTranslationControl(
-    choice: Boolean?,
+    choice: Boolean,
     prefix: String,
     onChange: (Boolean) -> Unit
 ) {
     PreferenceSection(null) {
         PreferenceSwitch(
             "Automatic translation",
-            choice ?: true,
+            choice,
             "$prefix.automaticTranslation",
             onChange
         )
@@ -713,7 +713,7 @@ private fun ReadingTypeDestination() {
         onVisibility = { arabic, translation -> store.setVisibility(arabic = arabic, translation = translation) },
     ) {
         AutomaticTranslationControl(
-            preferences.automaticTranslationChoice,
+            preferences.automaticTranslationChoice == true,
             "settings",
             store::setAutomaticTranslation
         )

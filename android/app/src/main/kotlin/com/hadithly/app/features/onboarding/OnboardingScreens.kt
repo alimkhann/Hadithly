@@ -338,7 +338,7 @@ fun OnboardingFlow(
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         AutomaticTranslationControl(
-                                            preferences.automaticTranslationChoice,
+                                            preferences.automaticTranslationChoice ?: true,
                                             "onboarding",
                                             app.preferences::setAutomaticTranslation
                                         )

@@ -255,6 +255,7 @@ struct ReaderQuickSettings: View {
 
 struct AutomaticTranslationControl: View {
     let store: PreferencesStore
+    let onboarding: Bool
     let prefix: String
 
     var body: some View {
@@ -262,7 +263,7 @@ struct AutomaticTranslationControl: View {
             Toggle(
                 "Automatic translation",
                 isOn: Binding(
-                    get: { store.preferences.automaticTranslationChoice ?? true },
+                    get: { store.preferences.automaticTranslationChoice ?? onboarding },
                     set: { store.setAutomaticTranslation($0) }
                 )
             )
@@ -326,7 +327,7 @@ struct ReaderPreferenceSections: View {
             }
             if prefix == "settings" {
                 Section {
-                    AutomaticTranslationControl(store: store, prefix: prefix)
+                    AutomaticTranslationControl(store: store, onboarding: false, prefix: prefix)
                 }
             }
             Section {

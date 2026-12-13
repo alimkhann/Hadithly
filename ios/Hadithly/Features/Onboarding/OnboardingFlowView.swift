@@ -167,7 +167,7 @@ struct OnboardingFlowView: View {
             OnboardingPage {
                 Text("la2.account_title").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 Text("la2.account_body").font(.body)
-                AutomaticTranslationControl(store: environment.preferences, prefix: "onboarding")
+                AutomaticTranslationControl(store: environment.preferences, onboarding: true, prefix: "onboarding")
                 Spacer(minLength: Theme.Spacing.lg)
                 AccountShelfArt(expanded: showingSignIn)
                     .frame(maxWidth: .infinity)
