@@ -2037,8 +2037,14 @@ struct ReaderPageView: View {
     /// The selected volume backing this page, for the volume-start header.
     private var selectedVolume: OutlineVolume? { context.volume }
 
+    private var collectionTitle: String? {
+        fawazWrapperTitle(context.payload.items.first, volumes: model.volumes)
+    }
+
     private var volumeCornerText: String? {
-        let title = localizedVolumeCornerTitle(context.volume.displayTitle, preferences: preferences, locale: locale)
+        let title =
+            collectionTitle
+            ?? localizedVolumeCornerTitle(context.volume.displayTitle, preferences: preferences, locale: locale)
         if let range = context.range {
             return range.first == range.last ? "\(title): \(range.first)" : "\(title): \(range.first)–\(range.last)"
         }
@@ -2060,7 +2066,8 @@ struct ReaderPageView: View {
                     palette: palette,
                     arabicVisible: preferences.arabicVisible,
                     translationVisible: preferences.translationVisible,
-                    volumeNumber: context.volumeNumber,
+                    collectionTitle: collectionTitle,
+                    volumeNumber: collectionTitle == nil ? context.volumeNumber : nil,
                     sourceBookID: model.isLocalPreview ? volume.volumeId : nil,
                     typeScale: preferences.headingTypeScale
                 )
@@ -2487,6 +2494,7 @@ struct ReaderVolumeHeaderView: View {
     let palette: ReaderPalette
     var arabicVisible: Bool = true
     var translationVisible: Bool = true
+    var collectionTitle: String? = nil
     /// 1-based position in outline order for the quiet eyebrow. Nil hides it.
     var volumeNumber: Int? = nil
     var sourceBookID: String?
@@ -2500,7 +2508,8 @@ struct ReaderVolumeHeaderView: View {
     }
 
     private var title: String {
-        localizedVolumeTitle(
+        if let collectionTitle { return collectionTitle }
+        return localizedVolumeTitle(
             ReaderVolumeHeaderTitle.actualTitle(
                 volume: volume,
                 arabicVisible: arabicVisible,
