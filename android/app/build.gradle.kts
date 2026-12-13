@@ -1,3 +1,4 @@
+import com.android.build.api.variant.BuildConfigField
 import groovy.json.JsonSlurper
 import java.net.URI
 import java.util.Properties
@@ -28,19 +29,10 @@ fun productionSecret(key: String): String =
 
 val developmentConvexUrl = providers.exec {
     commandLine("python3", rootProject.file("../scripts/local_convex.py"), "android")
-}.standardOutput.asText.get().trim()
+}.standardOutput.asText.map { it.trim() }
 
 val useLocalProfile = System.getenv("CONVEX_URL").isNullOrEmpty()
-val isolatedConvexUrl = if (useLocalProfile) "http://127.0.0.1:3210" else developmentConvexUrl
-
-val localProfile = File(System.getenv("HOME"), ".config/hadithly/local-convex.json")
-val localQaKey = if (useLocalProfile && localProfile.exists()) {
-    val profile = JsonSlurper().parse(localProfile) as Map<*, *>
-    require(profile["url"] == developmentConvexUrl)
-    (profile["localQaKey"] as String).also { require(it.matches(Regex("[0-9a-f]{64}"))) }
-} else {
-    ""
-}
+val isolatedConvexUrl = "http://127.0.0.1:3210"
 
 abstract class DevelopmentNetwork : DefaultTask() {
     @get:Input abstract val endpoint: Property<String>
@@ -90,7 +82,7 @@ android {
         versionName = "0.1.0"
 
         buildConfigField("String", "LOCAL_QA_KEY", "\"\"")
-        buildConfigField("String", "CONVEX_URL", "\"$developmentConvexUrl\"")
+        buildConfigField("String", "CONVEX_URL", "\"$isolatedConvexUrl\"")
         buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"${secret("clerk.publishableKey")}\"")
         buildConfigField("String", "REVENUECAT_API_KEY", "\"${secret("revenuecat.apiKey")}\"")
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"${secret("privacy.url")}\"")
@@ -114,13 +106,8 @@ android {
     }
 
     buildTypes {
-        getByName("debug") {
-            buildConfigField("String", "LOCAL_QA_KEY", "\"$localQaKey\"")
-        }
         create("automation") {
             initWith(getByName("debug"))
-            buildConfigField("String", "CONVEX_URL", "\"$isolatedConvexUrl\"")
-            buildConfigField("String", "LOCAL_QA_KEY", "\"\"")
             matchingFallbacks += listOf("debug")
             buildConfigField("boolean", "AUTOMATION", "true")
         }
@@ -163,7 +150,29 @@ android {
     }
 }
 
-androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+androidComponents.onVariants { variant ->
+    val debug = variant.buildType == "debug"
+    if (variant.buildType == "release" || (!debug && useLocalProfile)) return@onVariants
+
+    val localProfile = File(System.getenv("HOME"), ".config/hadithly/local-convex.json")
+    requireNotNull(variant.buildConfigFields).putAll(
+        developmentConvexUrl.map { url ->
+            val key = if (useLocalProfile && localProfile.exists()) {
+                val profile = JsonSlurper().parse(localProfile) as Map<*, *>
+                require(profile["url"] == url)
+                (profile["localQaKey"] as String).also {
+                    require(it.matches(Regex("[0-9a-f]{64}")))
+                }
+            } else {
+                ""
+            }
+            mapOf(
+                "CONVEX_URL" to BuildConfigField("String", "\"$url\"", null),
+                "LOCAL_QA_KEY" to BuildConfigField("String", "\"$key\"", null)
+            )
+        }
+    )
+    if (!debug) return@onVariants
     val network = tasks.register<DevelopmentNetwork>("generateDebugNetwork") {
         endpoint.set(developmentConvexUrl)
     }
