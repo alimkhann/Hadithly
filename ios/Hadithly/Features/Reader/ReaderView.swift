@@ -234,10 +234,13 @@ environment.readerExperience.pageTransition == .fastFade
         let _ = ReaderRenderProbe.recordRoot()
 #endif
         Group {
-            if let model {
-                readerContent(model)
+            if let model, model.phase == .reading {
+                readingView(model)
+                    .task(id: model.selectedVolumeId) {
+                        if let volume = model.selectedVolumeId { await model.loadLayeredVolumeTitle(volume) }
+                    }
             } else {
-                openingView()
+                openingView(recovery: openingRecovery)
             }
         }
         .background(palette.background.ignoresSafeArea())
@@ -450,59 +453,61 @@ environment.readerExperience.pageTransition == .fastFade
         .readerBrightnessScope()
     }
 
-    @ViewBuilder
-    private func readerContent(_ model: ReaderModel) -> some View {
-        switch model.phase {
-        case .loadingOutline:
-            openingView()
-        case .failed(let failure):
-            openingView(recovery: (failure, model.retryOpening))
-        case .reading:
-            readingView(model)
-                .task(id: model.selectedVolumeId) {
-                    if let volume = model.selectedVolumeId { await model.loadLayeredVolumeTitle(volume) }
-                }
+    private var openingRecovery: (failure: ReaderModel.OpeningFailure, retry: () -> Void)? {
+        guard let model, case .failed(let failure) = model.phase else { return nil }
+        return (failure, model.retryOpening)
+    }
+
+    private func openingView(recovery: (failure: ReaderModel.OpeningFailure, retry: () -> Void)?) -> some View {
+        GeometryReader { viewport in
+            ScrollView {
+                openingContent(viewport: viewport.size, recovery: recovery)
+                    .padding(Theme.Spacing.xl)
+                    .frame(maxWidth: .infinity, minHeight: viewport.size.height)
+            }
         }
     }
 
-    private func openingView(recovery: (failure: ReaderModel.OpeningFailure, retry: () -> Void)? = nil) -> some View {
-        ScrollView {
-            VStack(spacing: Theme.Spacing.lg) {
-                if let index = ReaderModels.collections.firstIndex(where: { $0.slug == collectionSlug }) {
-                    CollectionCover(position: index + 1)
-                        .frame(width: 62, height: 94)
-                }
-                Text(verbatim: collectionName)
-                    .font(.title2.weight(.semibold))
+    private func openingContent(
+        viewport: CGSize, recovery: (failure: ReaderModel.OpeningFailure, retry: () -> Void)?
+    ) -> some View {
+        let work = LibraryEditionGroup.workID(for: collectionSlug)
+        let position = ReaderModels.collections.firstIndex { $0.slug == work }.map { $0 + 1 } ?? 0
+        let isLoading = recovery == nil
+        return VStack(spacing: Theme.Spacing.lg) {
+            OpeningBook(
+                position: position,
+                width: OpeningBook.width(in: viewport, sideInset: Theme.Spacing.xl, isLoading: isLoading),
+                facesRight: layoutDirection == .leftToRight, isLoading: isLoading
+            )
+            .id(isLoading)
+            Text(verbatim: collectionName)
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(palette.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("reader.opening.collection")
+            if let recovery {
+                Text(openingErrorTitle(recovery.failure))
+                    .font(.headline)
                     .foregroundStyle(palette.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("reader.opening.collection")
-                if let recovery {
-                    Text(openingErrorTitle(recovery.failure))
-                        .font(.headline)
-                        .foregroundStyle(palette.textPrimary)
-                        .accessibilityIdentifier("reader.opening.error")
-                    if recovery.failure == .connection {
-                        Text("Check your connection and try again.")
-                            .font(.footnote)
-                            .foregroundStyle(palette.textSecondary)
-                    }
-                } else {
-                    Text("Loading…")
-                        .font(.subheadline)
+                    .accessibilityIdentifier("reader.opening.error")
+                if recovery.failure == .connection {
+                    Text("Check your connection and try again.")
+                        .font(.footnote)
                         .foregroundStyle(palette.textSecondary)
-                        .accessibilityIdentifier("reader.loading")
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Theme.Spacing.sm) { openingActions(retry: recovery?.retry) }
-                    VStack(spacing: Theme.Spacing.sm) { openingActions(retry: recovery?.retry) }
-                }
+            } else {
+                Text("Loading…")
+                    .font(.subheadline)
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityIdentifier("reader.loading")
             }
-            .multilineTextAlignment(.center)
-            .padding(Theme.Spacing.xl)
-            .frame(maxWidth: .infinity)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.sm) { openingActions(retry: recovery?.retry) }
+                VStack(spacing: Theme.Spacing.sm) { openingActions(retry: recovery?.retry) }
+            }
         }
-        .defaultScrollAnchor(.center)
+        .multilineTextAlignment(.center)
     }
 
     private func openingErrorTitle(_ failure: ReaderModel.OpeningFailure) -> LocalizedStringKey {

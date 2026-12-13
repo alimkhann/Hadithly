@@ -19,6 +19,10 @@ struct CollectionCover: View {
         #endif
     }
 
+    static func bindingColor(for position: Int) -> Color {
+        CollectionCoverPalette.paper(for: position)
+    }
+
     private var image: UIImage? {
         guard showsArtwork, let resource = CollectionCoverPalette.resource(for: position) else { return nil }
         return UIImage(named: resource)
