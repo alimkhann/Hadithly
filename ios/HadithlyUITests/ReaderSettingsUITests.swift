@@ -554,6 +554,9 @@ final class ReaderSettingsUITests: XCTestCase {
         let toggle = app.switches["settings.appearance.separateReader"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertEqual(toggle.value as? String, "0")
+        let dimming = app.sliders["settings.readerAppearance.dim"]
+        XCTAssertTrue(dimming.waitForExistence(timeout: 3))
+        XCTAssertGreaterThan(toggle.frame.minY, dimming.frame.maxY)
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertEqual(toggle.value as? String, "1")
         let dunes = app.buttons["settings.readerTheme.paper"]
@@ -571,9 +574,26 @@ final class ReaderSettingsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["settings.theme.original"].isSelected)
         target.buttons["Reader"].tap()
         XCTAssertTrue(dunes.isSelected)
+        XCTAssertEqual(dunes.frame.midX, app.frame.midX, accuracy: 3)
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertEqual(toggle.value as? String, "0")
         XCTAssertTrue(app.buttons["settings.readerTheme.original"].isSelected)
+    }
+
+    func testAppearanceReopensCenteredOnSelectedAppScene() {
+        let app = launch(context: "global", theme: "dark", isolated: true)
+        let appearance = app.buttons["settings.row.appearance"]
+        appearance.tap()
+        let dunes = app.buttons["settings.theme.paper"]
+        XCTAssertTrue(dunes.waitForExistence(timeout: 5))
+        dunes.tap()
+        XCTAssertTrue(dunes.isSelected)
+        app.navigationBars["Appearance"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+        appearance.tap()
+        XCTAssertTrue(dunes.waitForExistence(timeout: 5))
+        XCTAssertTrue(dunes.isSelected)
+        XCTAssertEqual(dunes.frame.midX, app.frame.midX, accuracy: 3)
     }
 
     func testSelectingPaperChangesRenderedSheetBackground() {

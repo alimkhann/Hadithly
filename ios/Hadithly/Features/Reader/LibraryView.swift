@@ -197,34 +197,30 @@ struct LibraryView: View {
                 .padding(.horizontal, -Theme.Spacing.lg)
                 .readerEntrySource(.libraryCollection(book.primary.slug), in: readerEntry.namespace)
 
-                HStack(spacing: Theme.Spacing.sm) {
-                    shelfStep(forward: false)
-                    Button {
-                        openGroup(book)
-                    } label: {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                            Text(book.title)
-                                .font(.headline)
-                                .multilineTextAlignment(.leading)
-                                .foregroundStyle(Theme.textPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            collectionCaption(book)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Theme.Spacing.lg)
-                        .background { DashboardGlass() }
-                        .contentShape(Theme.Shape.panel)
+                Button {
+                    openGroup(book)
+                } label: {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        Text(book.title)
+                            .font(.headline)
+                            .multilineTextAlignment(.leading)
+                            .foregroundStyle(Theme.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        collectionCaption(book)
                     }
-                    .buttonStyle(QuietPressStyle())
-                    .modifier(
-                        EditionActions(available: book.editions.count > 1) {
-                            editionPicker = EditionPicker(id: book.id)
-                        }
-                    )
-                    .modifier(CatalogPagination(group: book, cursor: nextLayeredPage(index, groups.count)))
-                    .accessibilityIdentifier("library.collection.\(book.primary.slug)")
-                    shelfStep(forward: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Theme.Spacing.lg)
+                    .background { DashboardGlass() }
+                    .contentShape(Theme.Shape.panel)
                 }
+                .buttonStyle(QuietPressStyle())
+                .modifier(
+                    EditionActions(available: book.editions.count > 1) {
+                        editionPicker = EditionPicker(id: book.id)
+                    }
+                )
+                .modifier(CatalogPagination(group: book, cursor: nextLayeredPage(index, groups.count)))
+                .accessibilityIdentifier("library.collection.\(book.primary.slug)")
                 .frame(maxWidth: 540)
                 .frame(maxWidth: .infinity)
             }
@@ -242,20 +238,6 @@ struct LibraryView: View {
                 }
             }
         }
-    }
-
-    private func shelfStep(forward: Bool) -> some View {
-        Button {
-            shelfFocus += forward ? 1 : -1
-        } label: {
-            Image(systemName: forward ? "chevron.forward" : "chevron.backward")
-                .font(Theme.Typography.actionSymbol)
-                .frame(width: 44, height: 44)
-                .readerControlSurface(in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(forward ? Text("Next collection") : Text("Previous collection"))
-        .accessibilityIdentifier(forward ? "library.shelf.next" : "library.shelf.previous")
     }
 
     private func layoutToggle(allowsShelf: Bool) -> some View {
@@ -611,6 +593,9 @@ private struct LibraryShelfStage: View {
     @Binding var focus: Int
     let open: () -> Void
 
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.layoutDirection) private var direction
@@ -627,17 +612,36 @@ private struct LibraryShelfStage: View {
             let size = viewport.size
             let step = max(80, min(size.width * 0.36, size.height * 0.46))
             ZStack {
-                Ellipse().fill(.black.opacity(0.35))
-                    .frame(width: size.width * 1.2, height: size.height * 0.052)
-                    .blur(radius: 10)
-                    .offset(y: size.height * 0.35)
-                Ellipse().fill(.black.opacity(0.44))
-                    .frame(width: size.height * 0.55, height: size.height * 0.06)
-                    .blur(radius: 12)
-                    .offset(y: size.height * 0.38)
+                if !reduceTransparency {
+                    EllipticalGradient(
+                        colors: [palette.textSecondary.opacity(palette.isDark ? 0.22 : 0.09), .clear],
+                        startRadiusFraction: 0, endRadiusFraction: 0.5
+                    )
+                    .frame(width: size.height * 1.4, height: size.height * 0.46)
+                    .offset(y: size.height * 0.26)
+                    Ellipse().fill(.black.opacity(palette.isDark ? 0.58 : 0.22))
+                        .frame(width: size.width, height: size.height * 0.045)
+                        .blur(radius: size.height * 0.026)
+                        .offset(y: size.height * 0.345)
+                    Ellipse().fill(.black.opacity(palette.isDark ? 0.82 : 0.36))
+                        .frame(width: size.height * 0.52, height: size.height * 0.032)
+                        .blur(radius: size.height * 0.013)
+                        .offset(y: size.height * 0.37)
+                }
                 if #available(iOS 18.0, *), !staticView {
                     LibraryShelfScene(books: books, rotor: rotor, focus: focus, direction: sign, failed: $failed)
                         .id(books)
+                        .mask {
+                            let side = reduceTransparency || contrast == .increased ? 1.0 : 0.58
+                            let radius = min(0.5, size.height * 0.28 / max(1, size.width))
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .black.opacity(side), location: 0),
+                                    .init(color: .black, location: 0.5 - radius),
+                                    .init(color: .black, location: 0.5 + radius),
+                                    .init(color: .black.opacity(side), location: 1),
+                                ], startPoint: .leading, endPoint: .trailing)
+                        }
                         .allowsHitTesting(false)
                 } else {
                     CollectionCover(position: books[index].position)
@@ -687,6 +691,8 @@ private struct LibraryShelfStage: View {
         .accessibilityValue(Text("\(index + 1) of \(books.count)"))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { open() }
+        .accessibilityAction(named: Text("Previous collection")) { focus -= 1 }
+        .accessibilityAction(named: Text("Next collection")) { focus += 1 }
         .accessibilityAdjustableAction { change in
             switch change {
             case .increment: focus += 1

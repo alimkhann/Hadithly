@@ -413,16 +413,22 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [touched], timeout: 5), .completed)
         capture("review-shelf-scrolled", app)
 
-        let next = app.buttons["library.shelf.next"]
-        let previous = app.buttons["library.shelf.previous"]
-        XCTAssertTrue(next.isHittable && previous.isHittable)
+        XCTAssertFalse(app.buttons["library.shelf.next"].exists)
+        XCTAssertFalse(app.buttons["library.shelf.previous"].exists)
+        let center = shelf.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let step = max(80, min(shelf.frame.width * 0.36, shelf.frame.height * 0.46))
+        func move(_ direction: CGFloat) {
+            let origin = center.withOffset(CGVector(dx: direction * step / 2, dy: 0))
+            let target = center.withOffset(CGVector(dx: -direction * step / 2, dy: 0))
+            origin.press(forDuration: 0.08, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
         let first = "1 of 7"
         let last = "7 of 7"
-        for _ in 0..<7 where shelf.value as? String != last { next.tap() }
+        for _ in 0..<7 where shelf.value as? String != last { move(1) }
         XCTAssertEqual(shelf.value as? String, last)
-        next.tap()
+        move(1)
         XCTAssertEqual(shelf.value as? String, first)
-        previous.tap()
+        move(-1)
         XCTAssertEqual(shelf.value as? String, last)
         capture("review-shelf-loop", app)
 
