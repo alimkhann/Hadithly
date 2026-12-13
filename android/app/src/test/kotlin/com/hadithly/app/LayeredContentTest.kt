@@ -157,6 +157,12 @@ class LayeredContentTest {
             assertTrue(store.hasLayeredTranslation(slug, "en"))
             assertEquals(2, coverage("en").translatedCount)
             assertTrue(coverage("en", pack.access.manifestSHA256).availableOffline)
+
+            val reopened = OfflineStore(root, layeredLocalApi = api)
+            reopened.refreshContentCatalog()
+            assertEquals(2, reopened.layeredLibraryAvailability(slug, "en")?.translatedCount)
+            assertFalse(reopened.hasLayeredTranslation(slug, "ru"))
+            assertTrue(reopened.curatedCollections().any { it.first == slug })
         } finally {
             root.deleteRecursively()
         }
