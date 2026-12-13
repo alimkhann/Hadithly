@@ -1,5 +1,5 @@
 import { v, type Infer } from "convex/values";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { action, internalAction, internalMutation, internalQuery, type ActionCtx, type QueryCtx } from "./_generated/server";
 import { findPointer } from "./contentReleases";
@@ -12,7 +12,8 @@ import { CORPUS_ID, layeredContentEnabled, publishedLayerGrant, registeredLayerO
 import { readLayeredR2 } from "./lib/layeredR2";
 import { layeredGenerationTarget, supportsV2GenerationLocale, type LayeredGenerationTarget } from "./lib/v2Generation";
 import { exactTranslationLocale, translationTextDigest } from "./lib/v2Translation";
-import { sourceFor } from "./v2Translations";
+import type { LayeredInspection } from "./v2TranslationJobs";
+import { outcomeFor, sourceFor } from "./v2Translations";
 
 const artifactArgs = { target: layeredGenerationTarget, accountDigest: v.string() };
 const publisherSelection = { expectedTranslationManifestSHA256: v.optional(v.string()) };
@@ -33,7 +34,7 @@ async function authorizedLayer(ctx: QueryCtx, release: Doc<"layeredContentReleas
 
 async function sourceBinding(ctx: QueryCtx, target: LayeredGenerationTarget, accountDigest: string,
   expectedTranslationManifestSHA256?: string) {
-  if (!SHA256.test(accountDigest) || !layeredContentEnabled() || !SHA256.test(target.arabicManifestSHA256) ||
+  if ((accountDigest !== "public" && !SHA256.test(accountDigest)) || !layeredContentEnabled() || !SHA256.test(target.arabicManifestSHA256) ||
     !CORPUS_ID.test(target.canonicalId) || !CORPUS_ID.test(target.collectionId) ||
     !target.editionId || target.editionId.length > 256 || !exactTranslationLocale(target.locale) || target.locale === "ar") {
     return { state: "source_missing" } as const;
@@ -52,7 +53,7 @@ async function sourceBinding(ctx: QueryCtx, target: LayeredGenerationTarget, acc
   const locale = await findLayeredLocale(ctx, target.collectionId, release.arabicContentSHA256, target.locale);
   const explicit = expectedTranslationManifestSHA256 && SHA256.test(expectedTranslationManifestSHA256)
     ? await findLayer(ctx, expectedTranslationManifestSHA256) : null;
-  const ids = [locale?.releaseId, locale?.translatedOutlineReleaseId, ...(locale?.readingAlternativeIds ?? []).slice(0, 2), explicit?._id];
+  const ids = [locale?.translatedOutlineReleaseId, locale?.releaseId, ...(locale?.readingAlternativeIds ?? []).slice(0, 2), explicit?._id];
   const publishers = [];
   for (const id of new Set(ids)) {
     if (!id) continue;
@@ -64,7 +65,6 @@ async function sourceBinding(ctx: QueryCtx, target: LayeredGenerationTarget, acc
     const shards = pack.manifest.shards.filter(item => item.arabicIndexSHA256 === shard.index.sha256);
     if (shards.length) publishers.push({ digest: pack.manifestSHA256, shards });
   }
-  publishers.sort((left, right) => left.digest.localeCompare(right.digest));
   return { state: "bound", release, delivery, location, shard, publishers } as const;
 }
 
@@ -114,7 +114,7 @@ function record(value: unknown): Record<string, unknown> | null {
 
 async function verifiedSource(ctx: ActionCtx, target: LayeredGenerationTarget, accountDigest: string,
   expectedTranslationManifestSHA256?: string): Promise<{
-  arabicText: string; publisher: boolean; publisherDigests: string[];
+  arabicText: string; publisher: string | null; publisherDigests: string[];
 }> {
   const receipts = await ctx.runQuery(internal.layeredTranslation.sourceArtifacts, { target, accountDigest, expectedTranslationManifestSHA256 });
   if (!receipts) throw new Error("AI_SOURCE_UNAVAILABLE");
@@ -140,7 +140,7 @@ async function verifiedSource(ctx: ActionCtx, target: LayeredGenerationTarget, a
     if (typeof id !== "string" || positions.has(id)) throw new Error("AI_SOURCE_ARTIFACT_UNAVAILABLE");
     positions.set(id, position);
   }
-  let publisher = false;
+  let publisher: string | null = null;
   for (const layer of receipts.publishers) {
     if (expectedTranslationManifestSHA256 && layer.digest !== expectedTranslationManifestSHA256) continue;
     let low = 0;
@@ -159,7 +159,7 @@ async function verifiedSource(ctx: ActionCtx, target: LayeredGenerationTarget, a
       if (receipts.row < start) high = middle;
       else if (receipts.row > end) low = middle + 1;
       else {
-        publisher = rows.some(row => record(row)?.canonicalId === target.canonicalId);
+        if (rows.some(row => record(row)?.canonicalId === target.canonicalId)) publisher = layer.digest;
         break;
       }
     }
@@ -195,7 +195,7 @@ export const approveProcessing = internalAction({
     const source = await verifiedSource(ctx, target, accountDigest);
     if (source.publisher) throw new Error("AI_PUBLISHER_AVAILABLE");
     return await ctx.runMutation(internal.layeredTranslation.recordApproval, {
-      target, accountDigest, ownerId, termsReceipt, expiresAt, expectedGrantId, expectedRevokedAt, publisherDigests: source.publisherDigests,
+      target, accountDigest, ownerId, termsReceipt, expiresAt, expectedGrantId, expectedRevokedAt, publisherDigests: source.publisherDigests.sort(),
       originalRevision: await translationTextDigest(source.arabicText),
     });
   },
@@ -206,7 +206,7 @@ export const recordApproval = internalMutation({
   returns: v.id("v2TranslationProcessingGrants"),
   handler: async (ctx, { target, accountDigest, ownerId, termsReceipt, expiresAt, expectedGrantId, expectedRevokedAt, publisherDigests, originalRevision }) => {
     const binding = await sourceBinding(ctx, target, accountDigest);
-    if (binding.state !== "bound" || !sameDigests(publisherDigests, binding.publishers.map(row => row.digest)) ||
+    if (binding.state !== "bound" || !sameDigests(publisherDigests, binding.publishers.map(row => row.digest).sort()) ||
       !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() || expiresAt > binding.delivery.expiresAt ||
       !SHA256.test(termsReceipt) || !SHA256.test(originalRevision) || !supportsV2GenerationLocale(target.locale)) {
       throw new Error("AI_PROCESSING_DENIED");
@@ -253,9 +253,14 @@ export async function layeredProcessingContext(ctx: QueryCtx, target: LayeredGen
   const binding = await sourceBinding(ctx, target, accountDigest);
   if (binding.state !== "bound") return binding;
   const source = await sourceFor(ctx, binding.release._id, target.canonicalId);
+  if (source) {
+    const outcome = await outcomeFor(ctx, { offlineAccessUntil: binding.delivery.expiresAt }, source, target.locale, Date.now());
+    if (outcome.state === "shared") return { state: "cached" } as const;
+    if (outcome.state !== "missing") return { state: "processing_denied" } as const;
+  }
   const grant = source && await latestLayeredGrant(ctx, source._id, accountDigest, target.locale);
   if (!source || !grant?.layeredOwnerId || !await ctx.db.get("users", grant.layeredOwnerId) || grant.revokedAt !== undefined || grant.expiresAt <= Date.now() ||
-    !grant.publisherDigests || !sameDigests(grant.publisherDigests, binding.publishers.map(row => row.digest))) {
+    !grant.publisherDigests || !sameDigests(grant.publisherDigests, binding.publishers.map(row => row.digest).sort())) {
     return { state: "processing_denied" } as const;
   }
   return { state: "ready", grant: {
@@ -280,6 +285,48 @@ export const readForProcessing = internalAction({
     if (source.publisher || after.state !== "ready" || after.grant.grantId !== grantId ||
       after.grant.originalRevision !== await translationTextDigest(source.arabicText)) throw new Error("AI_SOURCE_CHANGED");
     return { arabicText: source.arabicText };
+  },
+});
+
+export const openedSource = internalQuery({
+  args: { ...artifactArgs, publisherDigests: v.array(v.string()), originalRevision: v.string(), publisher: v.union(v.string(), v.null()) },
+  handler: async (ctx, { target, accountDigest, publisherDigests, originalRevision, publisher }) => {
+    const binding = await sourceBinding(ctx, target, accountDigest);
+    if (binding.state !== "bound" || !sameDigests(publisherDigests, binding.publishers.map(row => row.digest))) {
+      return { state: "source_changed" } as const;
+    }
+    if (publisher && publisherDigests.includes(publisher)) return { state: "publisher", manifestSHA256: publisher } as const;
+    const source = await sourceFor(ctx, binding.release._id, target.canonicalId);
+    if (!source) return { state: "missing" } as const;
+    if (source.originalRevision !== originalRevision) return { state: "source_changed" } as const;
+    const outcome = await outcomeFor(ctx, { offlineAccessUntil: binding.delivery.expiresAt }, source, target.locale, Date.now());
+    return outcome.state === "publisher" ? { state: "source_changed" } as const : outcome;
+  },
+});
+
+type OpenedResolution = Extract<Awaited<ReturnType<typeof outcomeFor>>, { state: "shared" }> |
+  { state: "source_changed" | "source_missing" | "sign_in_required" | "temporary_failure" } |
+  { state: "publisher"; manifestSHA256: string } |
+  LayeredInspection;
+
+export const resolveOpened = action({
+  args: { target: layeredGenerationTarget, expectedSubject: v.optional(v.string()) },
+  handler: async (ctx, { target, expectedSubject }): Promise<OpenedResolution> => {
+    const identity = await optionalIdentity(ctx);
+    if (identity?.clerkId !== expectedSubject) return { state: "sign_in_required" };
+    const accountDigest = identity ? await translationTextDigest(identity.tokenIdentifier) : "public";
+    try {
+      const source = await verifiedSource(ctx, target, accountDigest);
+      const current = await ctx.runQuery(internal.layeredTranslation.openedSource, {
+        target, accountDigest, publisherDigests: source.publisherDigests, publisher: source.publisher,
+        originalRevision: await translationTextDigest(source.arabicText),
+      });
+      if (current.state !== "missing") return current;
+      if (!identity) return { state: "sign_in_required" };
+      return await ctx.runQuery(api.v2TranslationJobs.inspectLayered, { target, automatic: true });
+    } catch (error) {
+      return { state: error instanceof Error && error.message === "AI_SOURCE_UNAVAILABLE" ? "source_missing" : "temporary_failure" };
+    }
   },
 });
 
