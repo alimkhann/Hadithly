@@ -432,7 +432,7 @@ final class ReaderModel {
                     row, locale: locale, choice: nil, expectedDigest: digest, role: .fallback)
                 guard let self, !Task.isCancelled, self.layeredSession === session,
                     self.translationGeneration == generation, self.readingBindingGeneration == account,
-                    self.currentLibrarySession() == binding, self.settledPassage == row,
+                    currentLibrarySession() == binding, self.settledPassage == row,
                     self.language == locale, self.readingChannels.translation,
                     self.currentPageHadiths.contains(row), block.digest == digest,
                     block.expiresAt > Date.now.timeIntervalSince1970 * 1000
@@ -444,7 +444,7 @@ final class ReaderModel {
             isCurrent: { [weak self] in
                 guard let self else { return false }
                 return self.layeredSession === session && self.translationGeneration == generation
-                    && self.readingBindingGeneration == account && self.currentLibrarySession() == binding
+                    && self.readingBindingGeneration == account && currentLibrarySession() == binding
                     && self.openedTranslationVisible && self.settledPassage == row
                     && self.currentPageHadiths.contains(row)
                     && self.language == locale && self.readingChannels.translation
