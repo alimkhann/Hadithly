@@ -105,13 +105,16 @@ describe("persisted daily selection", () => {
     ).rejects.toThrow("not eligible for Daily Hadith");
   });
 
-  test("serves an eligible daily hadith without authentication", async () => {
+  test.each([
+    ["3", "Sahih al-Bukhari · 3"],
+    ["3/3/1", "Sahih al-Bukhari"],
+  ] as const)("serves an eligible daily hadith %s without authentication", async (number, readingReference) => {
     const t = convexTest(schema, modules);
     await t.run(async (ctx) =>
       await ctx.db.insert("hadiths", {
         provider: "sunnah_now",
-        canonicalId: "sunnah_now:bukhari:3",
-        providerHadithId: "3",
+        canonicalId: `sunnah_now:bukhari:${number}`,
+        providerHadithId: number,
         collectionSlug: "bukhari",
         arabicText: "text",
         referenceDisplay: "Sahih al-Bukhari · Hadith 3",
@@ -135,7 +138,8 @@ describe("persisted daily selection", () => {
         translationLocale: "en",
       }),
     ).resolves.toMatchObject({
-      canonicalId: "sunnah_now:bukhari:3",
+      readingReference,
+      canonicalId: `sunnah_now:bukhari:${number}`,
       authenticity: {
         kind: "collection_scope",
         claimScope: "collection",
@@ -246,7 +250,7 @@ describe("persisted daily selection", () => {
     const hadithId = await t.run(async (ctx) => await ctx.db.insert("hadiths", {
       provider: "sunnah_now", canonicalId: "sunnah_now:bukhari:81", providerHadithId: "81",
       collectionSlug: "bukhari", collectionName: "Sahih al-Bukhari", arabicText: "نص",
-      englishText: "Provider English", referenceDisplay: "Sahih al-Bukhari · Hadith 81",
+      englishText: "Provider English", referenceDisplay: "Sahih al-Bukhari · 81 / 81 / 1",
       authenticity: {
         kind: "collection_scope", normalizedGrade: "sahih", claimScope: "collection",
         sourceLabel: "Documented Sahih collection", sourceName: "Sunnah.now",
@@ -269,8 +273,14 @@ describe("persisted daily selection", () => {
     await expect(t.action(api.actions.daily.getDailyWidgetPayload, {
       timezone: "Asia/Almaty", translationLocale: "ur",
     })).resolves.toMatchObject({
-      collectionSlug: "bukhari", providerHadithId: "81", text: "N1 محفوظ متن",
+      collectionSlug: "bukhari", providerHadithId: "81", reference: "Sahih al-Bukhari · 81", text: "N1 محفوظ متن",
       locale: "ur", isAI: true, sourceScope: "Sahih collection scope · Sunnah.now",
+    });
+    await expect(t.action(api.actions.daily.getDailyHadith, {
+      timezone: "Asia/Almaty", translationLocale: "ur",
+    })).resolves.toMatchObject({
+      canonicalId: "sunnah_now:bukhari:81", referenceDisplay: "Sahih al-Bukhari · 81 / 81 / 1",
+      readingReference: "Sahih al-Bukhari · 81",
     });
     await expect(t.action(api.actions.daily.getDailyWidgetPayload, {
       timezone: "Asia/Almaty", translationLocale: "ur-PK",

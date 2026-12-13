@@ -447,7 +447,7 @@ internal fun DailyCard(
                             )
                         )
                         Text(
-                            hadith.referenceDisplay,
+                            hadith.readingReference ?: hadith.collectionName,
                             style = ChromeType.caption,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.textPrimary,

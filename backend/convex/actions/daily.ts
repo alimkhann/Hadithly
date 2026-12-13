@@ -50,6 +50,7 @@ type DailyHadith = {
   englishText: string | null;
   translation: DailyTranslation | null;
   referenceDisplay: string;
+  readingReference: string;
   authenticity: AuthenticityClaim;
 };
 
@@ -233,6 +234,13 @@ async function resolveDailyTranslation(
   };
 }
 
+function dailyReadingReference(hadith: CachedHadith): string {
+  const { provider, collectionSlug, providerHadithId, canonicalId, collectionName } = hadith;
+  if (provider !== "sunnah_now" || !/^[0-9]+[a-zA-Z]?$/.test(providerHadithId) ||
+      canonicalId !== `${provider}:${collectionSlug}:${providerHadithId}`) return collectionName;
+  return `${collectionName} · ${providerHadithId}`;
+}
+
 function toDailyHadith(
   hadith: CachedHadith,
   translation: DailyTranslation | null,
@@ -249,6 +257,7 @@ function toDailyHadith(
     englishText: hadith.englishText ?? null,
     translation,
     referenceDisplay: hadith.referenceDisplay,
+    readingReference: dailyReadingReference(hadith),
     authenticity: hadith.authenticity,
   };
 }
@@ -325,7 +334,7 @@ export const getDailyWidgetPayload = action({
     return {
       collectionSlug: picked.collectionSlug,
       providerHadithId: picked.providerHadithId,
-      reference: picked.referenceDisplay,
+      reference: dailyReadingReference(picked),
       text: translation.text,
       arabicText: picked.arabicText,
       locale: args.translationLocale,
@@ -545,7 +554,7 @@ export async function runDuePushes(
         }
         const payload = buildNotificationPayload({
           collectionName: picked.collectionName,
-          referenceDisplay: picked.referenceDisplay,
+          referenceDisplay: dailyReadingReference(picked),
           translation,
           hadithId: picked._id as string,
           collectionSlug: picked.collectionSlug,
