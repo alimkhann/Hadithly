@@ -772,9 +772,17 @@ final class ReaderR5UITests: XCTestCase {
             )
         }
         func revealControls() {
-            if !app.buttons["reader.close"].isHittable {
-                element("reader.page", in: app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
+            let menu = app.buttons["reader.menu"]
+            if !menu.isHittable {
+                // The compact hadith header opens Details; tap the page gutter outside the turn zone.
+                let page = element("reader.page", in: app)
+                page.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.10)).tap()
             }
+            let hittable = NSPredicate { _, _ in menu.isHittable }
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: hittable, object: menu)], timeout: 3),
+                .completed, "A page gutter tap must reveal the reader controls"
+            )
         }
         let viewport = app.staticTexts["paging.continueViewport"]
         XCTAssertTrue(viewport.waitForExistence(timeout: 10))
