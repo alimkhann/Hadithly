@@ -27,6 +27,35 @@ enum SavedContentFilter: String, CaseIterable, Identifiable {
     } }
 }
 
+enum SavedOrder {
+    case recent, collection
+
+    struct Row: Identifiable {
+        let item: SavedItemEntry
+        let heading: String?
+        var id: String { item.id }
+    }
+
+    func rows(_ recent: [SavedItemEntry], locale: Locale) -> [Row] {
+        guard self == .collection else { return recent.map { Row(item: $0, heading: nil) } }
+        let editions = recent.compactMap { item in
+            item.hadith.map { (slug: $0.collectionSlug, name: $0.collectionName) }
+        }
+        let groups = LibraryEditionGroup.visible(editions).sorted { left, right in
+            let comparison = left.title.compare(right.title, options: [.caseInsensitive, .numeric], locale: locale)
+            return comparison == .orderedSame ? left.id < right.id : comparison == .orderedAscending
+        }
+        let byWork = Dictionary(grouping: recent) { item in
+            item.hadith.map { LibraryEditionGroup.workID(for: $0.collectionSlug) }
+        }
+        return groups.flatMap { group in
+            (byWork[group.id] ?? []).enumerated().map { index, item in
+                Row(item: item, heading: index == 0 ? group.title : nil)
+            }
+        }
+    }
+}
+
 struct SavedFilterBar: View {
     @Binding var selection: SavedContentFilter
     var identifier = "saved.filter"

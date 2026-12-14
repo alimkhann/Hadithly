@@ -16,7 +16,7 @@ final class OfflineStorageUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        let settingsTab = app.tabBars.buttons["Settings"]
+        let settingsTab = app.buttons["today.settings"]
         XCTAssertTrue(settingsTab.waitForExistence(timeout: timeout))
         settingsTab.tap()
 

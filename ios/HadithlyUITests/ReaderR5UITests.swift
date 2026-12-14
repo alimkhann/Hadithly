@@ -192,11 +192,12 @@ final class ReaderR5UITests: XCTestCase {
         let close = app.buttons["reader.opening.close"]
         let identity = app.staticTexts["reader.opening.collection"]
 
-        for _ in 0..<2 {
+        for attempt in 0..<2 {
             source.tap()
             XCTAssertTrue(identity.waitForExistence(timeout: 4))
             XCTAssertEqual(identity.label, "Bukhari")
             XCTAssertTrue(app.staticTexts["reader.loading"].exists)
+            if attempt == 0 { attachScreenshot(app, named: "opening-stalled-book") }
             close.tap()
             XCTAssertTrue(source.waitForExistence(timeout: 4))
         }
@@ -385,20 +386,20 @@ final class ReaderR5UITests: XCTestCase {
             if !menu.isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
             menu.tap()
             app.buttons["reader.menu.settings"].tap()
-            let appearance = app.buttons["reader.appearance"]
+            let appearance = app.buttons["reader.quickTheme.\(name)"]
             XCTAssertTrue(appearance.waitForExistence(timeout: 5))
             appearance.tap()
-            app.buttons[name].tap()
+            XCTAssertTrue(appearance.isSelected)
             app.buttons["reader.settings.close"].tap()
         }
         edgeLocation(app, "2:1")
-        chooseAppearance("Dark")
+        chooseAppearance("original")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         edgeLocation(app, "3:0")
-        chooseAppearance("Light")
+        chooseAppearance("serene")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).tap()
         edgeLocation(app, "2:1")
-        chooseAppearance("Match Device")
+        chooseAppearance("quiet")
     }
 
     func testSelectedCurlRequestsUnpreparedPage() {

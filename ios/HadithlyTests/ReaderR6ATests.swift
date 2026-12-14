@@ -118,9 +118,9 @@ final class ReaderR6ATests: XCTestCase {
                         preset: preset, appearance: appearance, projectedTheme: preset.legacyTheme
                     )
                     let palette = ReaderPalette.resolved(preferences, systemDark: systemDark)
-                    let dark = appearance == .dark || (appearance == .device && systemDark)
+                    XCTAssertTrue(palette.isDark)
                     for grade in grades {
-                        let expected = Color(hex: ReaderGradeDot.hex(for: grade, dark: dark))
+                        let expected = Color(hex: ReaderGradeDot.hex(for: grade, dark: true))
                         XCTAssertEqual(ReaderGradeDot.color(for: grade, palette: palette), expected)
                     }
                 }

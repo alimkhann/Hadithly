@@ -391,10 +391,11 @@ struct AppearanceView: View {
         reader ? preferences.readerScenery(systemDark: systemDark) : preferences.appScenery(systemDark: systemDark)
     }
     private var selection: Binding<ReaderPreset> {
-        Binding(get: { selected }, set: { apply($0, dark: display.isDark) })
-    }
-    private var mode: Binding<Bool> {
-        Binding(get: { display.isDark }, set: { apply(selected, dark: $0) })
+        Binding(
+            get: { selected },
+            set: { scene in
+                if reader { store.setReaderScene(scene, dark: true) } else { store.setAppScene(scene, dark: true) }
+            })
     }
 
     var body: some View {
@@ -410,6 +411,24 @@ struct AppearanceView: View {
                     .accessibilityLabel("App appearance")
                     .accessibilityIdentifier("settings.appearance.target")
                 }
+                ScenicThemePicker(
+                    selection: selection, identifierPrefix: reader ? "settings.readerTheme" : "settings.theme"
+                )
+                .id(reader)
+
+                VStack(spacing: Theme.Spacing.lg) {
+                    SceneImageControls(
+                        reader: reader,
+                        onChange: {
+                            if reader && !preferences.usesSeparateReaderTheme {
+                                store.setReaderScene(selected, dark: true)
+                            }
+                        })
+                }
+                .padding(Theme.Spacing.lg)
+                .background { DashboardGlass() }
+                .padding(.horizontal, Theme.Spacing.xl)
+
                 if reader {
                     Toggle(
                         "Use a separate reader appearance",
@@ -417,7 +436,7 @@ struct AppearanceView: View {
                             get: { preferences.usesSeparateReaderTheme },
                             set: { enabled in
                                 if enabled {
-                                    store.setReaderScene(selected, dark: display.isDark)
+                                    store.setReaderScene(selected, dark: true)
                                 } else {
                                     store.useAppSceneForReader()
                                 }
@@ -429,31 +448,6 @@ struct AppearanceView: View {
                     .background { DashboardGlass() }
                     .padding(.horizontal, Theme.Spacing.xl)
                 }
-
-                ScenicThemePicker(
-                    selection: selection, identifierPrefix: reader ? "settings.readerTheme" : "settings.theme"
-                )
-                .id(reader)
-
-                VStack(spacing: Theme.Spacing.lg) {
-                    Picker("Appearance", selection: mode) {
-                        Text("Light").tag(false)
-                        Text("Dark").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("settings.appearance.mode")
-
-                    SceneImageControls(
-                        reader: reader,
-                        onChange: {
-                            if reader && !preferences.usesSeparateReaderTheme {
-                                store.setReaderScene(selected, dark: display.isDark)
-                            }
-                        })
-                }
-                .padding(Theme.Spacing.lg)
-                .background { DashboardGlass() }
-                .padding(.horizontal, Theme.Spacing.xl)
 
                 if !reader && !AppMode.isPrivatePreview { ScenicIconPicker() }
             }
@@ -472,10 +466,6 @@ struct AppearanceView: View {
         .appNavigationTitle(readerOnly ? "Reader appearance" : "Appearance")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-    }
-
-    private func apply(_ scene: ReaderPreset, dark: Bool) {
-        if reader { store.setReaderScene(scene, dark: dark) } else { store.setAppScene(scene, dark: dark) }
     }
 }
 
@@ -1168,7 +1158,7 @@ struct NotificationsView: View {
             .padding(Theme.Spacing.xl)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .background { WadiRumBackdrop() }
+        .background { DashboardBackdrop() }
         .foregroundStyle(palette.textPrimary)
         .appNavigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
