@@ -927,9 +927,10 @@ private enum ShelfLights {
         if let key = rig.children.first {
             let current = key.components[SpotLightComponent.self]
             if current?.color != colors.key || current?.intensity != keyIntensity {
-                key.components.set(SpotLightComponent(
-                    color: colors.key, intensity: keyIntensity, innerAngleInDegrees: 10,
-                    outerAngleInDegrees: 37, attenuationRadius: 8))
+                key.components.set(
+                    SpotLightComponent(
+                        color: colors.key, intensity: keyIntensity, innerAngleInDegrees: 10,
+                        outerAngleInDegrees: 37, attenuationRadius: 8))
             }
         }
         if let fill = rig.children.dropFirst().first {
