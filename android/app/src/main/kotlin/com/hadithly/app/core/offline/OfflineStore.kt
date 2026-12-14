@@ -14,6 +14,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -23,6 +26,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -103,6 +107,7 @@ class OfflineStore(
         private set
     internal var layeredCatalogOffline = false
         private set
+    private var catalogLoaded = false
     private var layeredCatalogRequest: Any? = null
     private var loadedRetainedCollections = false
     private val installedLayered = mutableMapOf<String, LayeredSelection>()
@@ -119,6 +124,7 @@ class OfflineStore(
         val session = currentLayeredSession()
         if (layeredSession == session) return
         layeredSession = session
+        catalogLoaded = false
         layeredCatalog = emptyList()
         layeredCatalogOffline = false
         layeredCursor = null
@@ -461,7 +467,7 @@ class OfflineStore(
     internal val permitsLocalLayeredDiscovery: Boolean
         get() = layeredHostedApi == null && layeredClient != null
 
-    private suspend fun loadLayeredCatalog(after: String?) {
+    private suspend fun loadLayeredCatalog(after: String?, pageLimit: Int = 8) {
         layeredAccountChanged()
         val client = layeredClient ?: return
         if (layeredCatalogRequest != null) return
@@ -471,7 +477,7 @@ class OfflineStore(
             var cursor = after
             val visible = if (after == null) mutableListOf() else layeredCatalog.toMutableList()
             val seen = visible.mapTo(mutableSetOf()) { it.collectionId }
-            for (pageNumber in 0 until 8) {
+            for (pageNumber in 0 until pageLimit) {
                 val page = client.catalog(cursor)
                 val additions = page.items.filter { seen.add(it.collectionId) }
                 visible.addAll(additions)
@@ -483,6 +489,7 @@ class OfflineStore(
             }
             if (layeredCatalogRequest !== request || !layeredScopeIsCurrent) return
             layeredCatalogOffline = false
+            catalogLoaded = true
             layeredCursor = cursor
             layeredCatalog = visible
             val file = layeredCatalogFile ?: return
@@ -503,7 +510,7 @@ class OfflineStore(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            if (layeredCatalogRequest === request && layeredScopeIsCurrent &&
+            if (after == null && layeredCatalogRequest === request && layeredScopeIsCurrent &&
                 isLayeredNetworkUnavailable(error)
             ) {
                 layeredCatalogOffline = true
@@ -841,6 +848,94 @@ class OfflineStore(
             translatedCount = translation?.manifest?.passageCount,
             availableOffline = if (locale == "ar") installed != null else translation != null
         )
+    }
+
+    internal suspend fun prepareLocalReadingCatalog() {
+        layeredAccountChanged()
+        if (!permitsLocalLayeredDiscovery || !layeredScopeIsCurrent) return
+        val client = layeredClient
+        if (!loadedRetainedCollections) refreshRetainedLayeredCollections()
+        if (layeredCatalogOffline) return
+        withTimeoutOrNull(900) {
+            while (layeredCatalogRequest != null) delay(50)
+        }
+        if (client !== layeredClient || !layeredScopeIsCurrent || layeredCatalogOffline ||
+            layeredCatalogRequest != null
+        ) {
+            return
+        }
+        withTimeoutOrNull(1500) {
+            if (!catalogLoaded) loadLayeredCatalog(null, pageLimit = 1)
+            if (client === layeredClient && layeredScopeIsCurrent && !layeredCatalogOffline) {
+                layeredCursor?.let { loadLayeredCatalog(it, pageLimit = 1) }
+            }
+        }
+    }
+
+    internal suspend fun localReadingCoverage(
+        slugs: List<String>,
+        locale: String
+    ): Map<String, LayeredLibraryAvailability> {
+        val client = layeredClient ?: return emptyMap()
+        if (!permitsLocalLayeredDiscovery || !layeredScopeIsCurrent || locale == "ar") {
+            return emptyMap()
+        }
+        val candidates = slugs.distinct().take(5)
+        val remote = coroutineScope {
+            candidates.mapNotNull { slug ->
+                val catalog = layeredCatalog.firstOrNull { it.collectionId == slug }
+                    ?: return@mapNotNull null
+                if (layeredCatalogOffline ||
+                    catalog.offlineAccessUntil <= System.currentTimeMillis() ||
+                    hasLayeredTranslation(slug, locale) ||
+                    layeredInstallation?.isDenied(catalog.manifestSHA256) != false
+                ) {
+                    return@mapNotNull null
+                }
+                async(Dispatchers.IO) {
+                    try {
+                        withTimeoutOrNull(1500) {
+                            val selection = client.selection(slug, locale)
+                                ?: return@withTimeoutOrNull null
+                            selection.validate(slug, locale, appVersion, System.currentTimeMillis())
+                            slug to (catalog to selection)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }.awaitAll().filterNotNull().toMap()
+        }
+        if (client !== layeredClient || !layeredScopeIsCurrent) return emptyMap()
+        val now = System.currentTimeMillis()
+        return candidates.mapNotNull { slug ->
+            val local = layeredLibraryAvailability(slug, locale)
+            if (local?.availableOffline == true) return@mapNotNull slug to local
+            val (base, selection) = remote[slug] ?: return@mapNotNull null
+            val arabic = selection.arabic
+            val pack = selection.translation ?: return@mapNotNull null
+            val installed = installedLayered[slug]?.arabic?.access
+            if (layeredCatalogOffline || base !in layeredCatalog ||
+                base.offlineAccessUntil <= now ||
+                arabic.access.manifestSHA256 != base.manifestSHA256 ||
+                arabic.manifest.passageCount != base.passageCount ||
+                !client.permits(arabic.access) || !arabic.access.allowsReading(now) ||
+                installed != null && installed.manifestSHA256 != base.manifestSHA256 ||
+                layeredInstallation?.isDenied(base.manifestSHA256) != false ||
+                layeredInstallation?.isDenied(pack.access.manifestSHA256) != false ||
+                !client.permits(pack.access) || !pack.access.allowsReading(now)
+            ) {
+                return@mapNotNull null
+            }
+            slug to LayeredLibraryAvailability(
+                locale,
+                base.passageCount,
+                pack.manifest.passageCount,
+                false
+            )
+        }.toMap()
     }
 
     fun layeredStatus(slug: String): OfflineCollectionStatus {

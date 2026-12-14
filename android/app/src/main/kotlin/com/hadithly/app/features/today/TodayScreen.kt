@@ -130,7 +130,11 @@ internal fun todayGreeting(name: String?): String {
 }
 
 @Composable
-fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? = null) {
+fun TodayScreen(
+    onOpenTarget: (ReaderOpenTarget) -> Unit,
+    previewState: String? = null,
+    onOpenShelf: (ReaderOpenTarget) -> Unit = onOpenTarget
+) {
     val app = rememberApp()
     val homeColors = LocalHadithlyColors.current
     val preferences by app.preferences.preferences.collectAsStateWithLifecycle()
@@ -315,7 +319,7 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
                 homeColors,
                 Modifier.padding(horizontal = Spacing.lg)
             )
-            TodayCollectionShelf(progress, summaries, progressLoading, onOpenTarget)
+            TodayCollectionShelf(progress, summaries, progressLoading, onOpenShelf)
         }
         Spacer(Modifier.height(24.dp))
     }

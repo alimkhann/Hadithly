@@ -1,5 +1,6 @@
 package com.hadithly.app
 
+import com.hadithly.app.core.offline.OfflineStore.LayeredLibraryAvailability
 import com.hadithly.app.features.library.LibraryEditionSource
 import com.hadithly.app.features.library.libraryWorkCards
 import java.io.File
@@ -13,6 +14,39 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LibraryEditionsTest {
+    @Test
+    fun freshTapUsesTheBestVerifiedFractionAndIgnoresUnrelatedEditions() {
+        val stock = "bukhari"
+        val russian = "fawaz-ara-bukhari"
+        val later = "samt-bukhari"
+        fun count(translated: Int, total: Int) =
+            LayeredLibraryAvailability("ru", total, translated, false)
+        val coverage = mapOf(
+            stock to count(8, 42),
+            russian to count(9, 38),
+            later to count(18, 30),
+            "unrelated" to count(1, 1)
+        )
+        for (slugs in listOf(listOf(stock, russian, later), listOf(later, stock, russian))) {
+            val work = libraryWorkCards(slugs.map { it to it }).single()
+            assertTrue(work.mayHaveUnloadedEditions)
+            val recent = work.editions.single { it.slug == stock }
+            assertEquals(later, work.freshEdition(recent, coverage::get).slug)
+            assertEquals(recent, work.freshEdition(recent) { count(8, 42) })
+            assertEquals(recent, work.freshEdition(recent) { null })
+            for (invalid in listOf(count(9, 8), count(0, 0), count(-1, 30), count(1, 131073))) {
+                val invalidCoverage = mapOf(later to invalid)
+                assertEquals(recent, work.freshEdition(recent, invalidCoverage::get))
+            }
+            val close = mapOf(stock to count(131070, 131071), later to count(131071, 131072))
+            assertEquals(later, work.freshEdition(recent, close::get).slug)
+            assertEquals(
+                russian,
+                work.freshEdition(recent) { if (it == russian) count(7477, 7565) else null }.slug
+            )
+        }
+    }
+
     @Test
     fun verifiedNativeGroupsMatchSharedWorkCatalog() {
         val fixture = generateSequence(File(".").canonicalFile) { it.parentFile }

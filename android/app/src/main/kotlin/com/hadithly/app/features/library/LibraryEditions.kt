@@ -1,5 +1,7 @@
 package com.hadithly.app.features.library
 
+import com.hadithly.app.core.offline.OfflineStore.LayeredLibraryAvailability
+
 internal enum class LibraryEditionSource { STANDARD, SAMT, MHASHIM, FAWAZ, FAWAZ_ALTERNATE }
 
 internal data class LibraryEdition(
@@ -34,6 +36,32 @@ internal data class LibraryWorkCard(
             editions.firstOrNull { it.source != LibraryEditionSource.STANDARD }?.let { return it }
         }
         return fallback
+    }
+
+    val mayHaveUnloadedEditions: Boolean
+        get() = workByEdition[editions.first().slug]?.editions?.keys?.any { slug ->
+            editions.none { it.slug == slug }
+        } == true
+
+    fun freshEdition(
+        fallback: LibraryEdition,
+        counts: (String) -> LayeredLibraryAvailability?
+    ): LibraryEdition {
+        var best = fallback
+        var translated = 0L
+        var total = 1L
+        for (edition in listOf(fallback) + editions.filterNot { it == fallback }) {
+            val coverage = counts(edition.slug) ?: continue
+            val size = coverage.arabicCount ?: continue
+            val available = coverage.translatedCount ?: continue
+            if (size !in 1..131_072 || available !in 1..size) continue
+            if (available * total > translated * size) {
+                best = edition
+                translated = available.toLong()
+                total = size.toLong()
+            }
+        }
+        return best
     }
 
     val defaultEdition: LibraryEdition

@@ -24,12 +24,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.features.library.LibraryScreen
+import com.hadithly.app.features.library.freshCollection
+import com.hadithly.app.features.reader.ReaderEntryOrigin
 import com.hadithly.app.features.reader.ReaderEntry
 import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.readerEntryBackdrop
@@ -38,6 +41,8 @@ import com.hadithly.app.features.saved.SavedFilter
 import com.hadithly.app.features.saved.SavedScreen
 import com.hadithly.app.features.today.TodayScreen
 import com.hadithly.app.features.widgets.continueWidgetTarget
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 internal fun shouldRequestOnboardingNotifications(pending: Boolean, todayVisible: Boolean, routePending: Boolean): Boolean =
     pending && todayVisible && !routePending
@@ -137,6 +142,27 @@ fun MainTabs(
         } else app.session.acceptOnboardingNotificationGrant()
     }
 
+    val scope = rememberCoroutineScope()
+    var opening by remember { mutableStateOf<Job?>(null) }
+    DisposableEffect(tab, readerTarget?.instanceKey, signInVisible, resumed) {
+        onDispose { opening?.cancel() }
+    }
+
+    fun openCollection(slug: String, name: String, origin: ReaderEntryOrigin?) {
+        opening?.cancel()
+        val sourceTab = tab
+        opening = scope.launch {
+            val edition = app.freshCollection(slug, name) ?: return@launch
+            if (tab != sourceTab || !resumed || readerTarget != null || signInVisible) return@launch
+            readerTarget = ReaderOpenTarget.collection(
+                edition.slug,
+                edition.name,
+                app.library.progress.value,
+                origin
+            )
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         RootTabScaffold(
             selected = tab,
@@ -147,18 +173,16 @@ fun MainTabs(
             }
         ) {
             when (tab) {
-                0 -> TodayScreen(onOpenTarget = { readerTarget = it })
+                0 -> TodayScreen(
+                    onOpenTarget = { readerTarget = it },
+                    onOpenShelf = { openCollection(it.slug, it.name, it.entryOrigin) }
+                )
                 1 -> LibraryScreen(
                     showsGrid = libraryShowsGrid,
-                    onShowsGridChange = { libraryShowsGrid = it }
-                ) { slug, name, origin ->
-                    readerTarget = ReaderOpenTarget.collection(
-                        slug,
-                        name,
-                        app.library.progress.value,
-                        origin
-                    )
-                }
+                    onShowsGridChange = { libraryShowsGrid = it },
+                    onChoosingEdition = { opening?.cancel() },
+                    onOpenCollection = ::openCollection
+                )
                 2 -> SavedScreen(
                     filter = savedFilter,
                     onFilterSelect = { savedFilter = it },
