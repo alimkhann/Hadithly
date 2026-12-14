@@ -275,6 +275,22 @@ struct LayeredPassage: Decodable, Sendable {
         let sourceUrl: String
     }
 
+    static let primaryNumberSchemes: Set<String> = [
+        "fawaz", "sunnah-now", "hadeethenc", "mhashim6", "openiti-edition-number",
+        "rowad-kk-forty", "nauan-riyadh-2015", "mukhtasar-print", "tajrid-print",
+    ]
+
+    var primaryPrintedNumber: String? {
+        var primary: PrintedNumber?
+        for number in printedNumbers where Self.primaryNumberSchemes.contains(number.scheme) {
+            if let primary, primary.scheme != number.scheme || !primary.label.utf8.elementsEqual(number.label.utf8) {
+                return nil
+            }
+            primary = number
+        }
+        return primary?.label
+    }
+
     let canonicalId: String
     let sourceRecordId: String
     let text: String

@@ -801,6 +801,20 @@ final class OfflineStore {
         return active
     }
 
+    func hasOnlineReadingTranslation(_ slug: String, locale: String) async -> Bool {
+        guard let client = layeredClient, layeredScopeIsCurrent, !layeredCatalogOffline,
+            let digest = readingCatalogDigest(slug)
+        else { return false }
+        let session = layeredSession
+        guard let selection = try? await client.selection(collection: slug, locale: locale),
+            !Task.isCancelled, layeredScopeIsCurrent, layeredSession == session,
+            readingCatalogDigest(slug) == digest, selection.arabic.access.manifestSHA256 == digest,
+            let pack = selection.translation, client.permits(selection.arabic.access), client.permits(pack.access),
+            pack.manifest.passageCount > 0
+        else { return false }
+        return (try? selection.validate(collection: slug, locale: locale, appVersion: appVersion, now: Date())) != nil
+    }
+
     func hasLayeredTranslation(_ slug: String, locale: String, preferred: PublishedLayerChoice? = nil) -> Bool {
         guard let active = readableInstall(slug), let installer = layeredInstallation else { return false }
         return installedTranslationSlots(slug).contains { slot in
@@ -837,6 +851,23 @@ final class OfflineStore {
         if !loadedRetainedCollections { await refreshRetainedLayeredCollections() }
         await refreshLayeredCatalog()
         await refreshLegacyCatalog()
+    }
+
+    /// Let a cold local collection tap use the active catalog before choosing an edition.
+    func prepareLocalReadingCatalog() async {
+        guard permitsLocalLayeredDiscovery, layeredScopeIsCurrent, !layeredCatalogOffline else { return }
+        let session = layeredSession
+        for _ in 0..<6 where layeredCatalogRequest != nil {
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+        }
+        guard !Task.isCancelled, layeredScopeIsCurrent, layeredSession == session,
+            layeredCatalogRequest == nil, !layeredCatalogOffline
+        else { return }
+        if layeredCatalog.isEmpty {
+            await loadLayeredCatalog(after: nil)
+        } else if let cursor = layeredCursor {
+            await loadLayeredCatalog(after: cursor)
+        }
     }
 
     private func refreshLayeredCatalog() async {

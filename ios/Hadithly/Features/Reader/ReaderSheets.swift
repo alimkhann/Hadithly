@@ -117,7 +117,8 @@ struct ReaderJumpSheet: View {
                 locale: locale,
                 rowColor: palette.textPrimary,
                 pageEnabled: !pending && !failed,
-                sourceBookLabels: model.isLocalPreview ? model.volumes.map(model.sourceBookLabel) : nil,
+                sourceBookLabels: model.usesSourceBookLabels ? model.volumes.map(model.sourceBookLabel) : nil,
+                sourceDivisionKey: model.sourceDivisionKey,
                 onVolume: { chooseVolume($0) },
                 onPage: pageWheelChanged
             )
@@ -218,6 +219,7 @@ private struct ReaderJumpWheels: UIViewRepresentable {
     let rowColor: Color
     let pageEnabled: Bool
     let sourceBookLabels: [String]?
+    var sourceDivisionKey: String = "Book"
     let onVolume: (String) -> Void
     let onPage: (Int) -> Void
 
@@ -267,7 +269,7 @@ private struct ReaderJumpWheels: UIViewRepresentable {
         func pickerView(_ pickerView: UIPickerView, rowHeightForComponent component: Int) -> CGFloat { 40 }
 
         func pickerView(_ pickerView: UIPickerView, accessibilityLabelForComponent component: Int) -> String? {
-            let title = component == 0 ? (parent.sourceBookLabels != nil ? "Book" : "volume") : "page"
+            let title = component == 0 ? (parent.sourceBookLabels != nil ? parent.sourceDivisionKey : "volume") : "page"
             return AppLocalization.string(title, locale: parent.locale)
         }
 
@@ -496,8 +498,12 @@ struct CollectionOutlineSheet: View {
                             }
                         } header: {
                             if !booksOnly {
-                                Text(LocalizedStringKey(model.isLocalPreview ? "Books" : "Volumes"))
-                                    .foregroundStyle(palette.textPrimary)
+                                Text(
+                                    LocalizedStringKey(
+                                        model.usesSourceBookLabels
+                                            ? (model.sourceDivisionKey == "Section" ? "Sections" : "Books") : "Volumes")
+                                )
+                                .foregroundStyle(palette.textPrimary)
                             }
                         }
                     }
@@ -655,7 +661,7 @@ struct CollectionOutlineSheet: View {
 
     private func chapterRow(volume: OutlineVolume, chapter: OutlineChapter) -> some View {
         let display = ReaderChapterLine.displayTitle(title: chapter.title, arabicTitle: chapter.arabicTitle,
-            arabicVisible: arabicVisible, translationVisible: translationVisible)
+            arabicVisible: true, translationVisible: model.language != "ar")
         return Button {
             model.selectChapter(volumeId: volume.volumeId, chapter: chapter); dismiss()
         } label: {
@@ -664,7 +670,7 @@ struct CollectionOutlineSheet: View {
                     Text(display).fontWeight(chapter.isBookHeading ? .semibold : .regular).foregroundStyle(
                         palette.textPrimary)
                     if let subtitle = ReaderChapterLine.arabicSubtitle(
-                        title: display, arabicTitle: chapter.arabicTitle, arabicVisible: arabicVisible)
+                        title: display, arabicTitle: chapter.arabicTitle, arabicVisible: true)
                     {
                         Text(subtitle)
                             .font(.subheadline)
@@ -700,8 +706,11 @@ struct CollectionOutlineSheet: View {
     }
 
     private func volumeLabel(_ volume: OutlineVolume, isSelected: Bool, showsChevron: Bool = false) -> some View {
-        let sourceName = ReaderVolumeHeaderTitle.actualTitle(volume: volume,
-            arabicVisible: arabicVisible, translationVisible: translationVisible)
+        let sourceName =
+            model.sourceDivisionKey == "Section"
+            ? volume.displayTitle
+            : ReaderVolumeHeaderTitle.actualTitle(
+                volume: volume, arabicVisible: arabicVisible, translationVisible: translationVisible)
         let name = localizedVolumeTitle(sourceName, preferences: prefs, locale: locale)
         let number = ReaderVolumeTitle.volumeNumber(in: volume.title) ?? Int(volume.volumeId)
         let hasArabicTitle =
@@ -710,7 +719,14 @@ struct CollectionOutlineSheet: View {
                 (0x0600...0x06ff).contains($0.value)
             }
         let title: String
-        if let number, number > 0, ReaderVolumeTitle.volumeNumber(in: sourceName) == nil {
+        if model.usesSourceBookLabels, let book = Int(model.sourceBookLabel(volume)) {
+            let division = AppLocalization.string(model.sourceDivisionKey, locale: locale)
+            let label = "\(division) \(book.formatted(.number.locale(locale)))"
+            let isNumberOnly = sourceName == volume.volumeId || Int(sourceName) != nil
+            title = isNumberOnly ? label : "\(label): \(name)"
+        } else if let number, number > 0, ReaderVolumeTitle.volumeNumber(in: sourceName) == nil,
+            sourceName != String(number)
+        {
             title = "\(number.formatted(.number.locale(locale))). \(name)"
         } else { title = name }
         return HStack {
@@ -1521,7 +1537,8 @@ struct ReaderBookmarkPlacementDialog: View {
                     Button("Start of page") { finish { onChoose(target) } }
                 }
                 Button { finish { onChoose(positioned) } } label: {
-                    Text(verbatim: AppLocalization.format("Current hadith %1$@", locale: locale, positioned.referenceDisplay))
+                    let title = ReaderSourceLabel.headerText(for: positioned)
+                    Text(verbatim: AppLocalization.format("Current hadith %1$@", locale: locale, title))
                 }
                 Button("Cancel", role: .cancel) { finish(onCancel) }
             }

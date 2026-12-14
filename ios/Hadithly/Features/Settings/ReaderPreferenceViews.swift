@@ -221,20 +221,54 @@ struct ReaderQuickSettings: View {
     }
 }
 
-struct AutomaticTranslationControl: View {
+struct ReadingTextPicker: View {
     let store: PreferencesStore
-    let onboarding: Bool
     let prefix: String
+    @Environment(\.locale) private var locale
 
     var body: some View {
+        LabeledContent("Show on page") {
+            Picker(
+                "Show on page",
+                selection: Binding(
+                    get: { store.preferences.readingTextMode },
+                    set: { store.setReadingTextMode($0) }
+                )
+            ) {
+                Text("Arabic").tag(ReadingTextMode.arabic)
+                Text("Translation").tag(ReadingTextMode.translation)
+                Text(
+                    verbatim: AppLocalization.string("Arabic", locale: locale) + " + "
+                        + AppLocalization.string("Translation", locale: locale)
+                ).tag(ReadingTextMode.both)
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+        }
+        .frame(minHeight: 44)
+        .accessibilityIdentifier("\(prefix).readingText")
+    }
+}
+
+struct AutomaticTranslationControl: View {
+    let store: PreferencesStore
+    let prefix: String
+    var draft: Binding<Bool>? = nil
+
+    var body: some View {
+        let audience = store.translationAudience()
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Toggle(
                 "Automatic translation",
-                isOn: Binding(
-                    get: { store.preferences.automaticTranslationChoice ?? onboarding },
-                    set: { store.setAutomaticTranslation($0) }
-                )
+                isOn: draft
+                    ?? Binding(
+                        get: { store.readerSnapshot.automaticTranslationChoice == true },
+                        set: { value in
+                            if let audience { store.setAutomaticTranslation(value, for: audience) }
+                        }
+                    )
             )
+            .disabled(audience == nil)
             .accessibilityIdentifier("\(prefix).automaticTranslation")
             Text("Translate missing text automatically, within your allowance. Turn off to translate on request.")
                 .font(.footnote)
@@ -273,6 +307,9 @@ struct ReaderPreferenceSections: View {
                         .padding(Theme.Spacing.lg)
                 }
                 .background(.thinMaterial, in: Theme.Shape.control)
+                AutomaticTranslationControl(store: store, prefix: prefix)
+                    .padding(Theme.Spacing.lg)
+                    .background(.thinMaterial, in: Theme.Shape.control)
                 if !unifiedReading {
                     Text("Show on page").font(.subheadline).foregroundStyle(palette.textSecondary).padding(
                         .top, Theme.Spacing.sm)
@@ -295,7 +332,7 @@ struct ReaderPreferenceSections: View {
             }
             if prefix == "settings" {
                 Section {
-                    AutomaticTranslationControl(store: store, onboarding: false, prefix: prefix)
+                    AutomaticTranslationControl(store: store, prefix: prefix)
                 }
             }
             Section {

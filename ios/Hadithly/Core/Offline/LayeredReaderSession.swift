@@ -19,6 +19,7 @@ actor LayeredReaderSession {
         let complete: Bool
     }
 
+    nonisolated let usesNumericSections: Bool
     private let selection: LayeredSelection
     private let installation: LayeredInstallation
     private let client: LayeredContentClient
@@ -46,6 +47,16 @@ actor LayeredReaderSession {
         appVersion: String, source: Source = .remote
     ) {
         self.selection = selection
+        let manifest = selection.arabic.manifest
+        let edition = manifest.edition
+        // HAD-41: these pinned archives use unnamed numeric divisions, not verified print volumes.
+        let sectionCollections: Set<String> = [
+            "abu-dawood", "bukhari", "ibn-majah", "mishkat-al-masabih", "muslim", "sunan-nasai", "tirmidhi",
+        ]
+        usesNumericSections =
+            edition.publisher == "Sunnah.now" && edition.revision == "v0.1.1"
+            && edition.editionId == "sunnah-now-\(manifest.collectionId)-ar"
+            && sectionCollections.contains(manifest.collectionId)
         self.installation = installation
         self.client = client
         self.appVersion = appVersion
@@ -505,6 +516,11 @@ actor LayeredReaderSession {
         try await requireArabicAccess()
         let chapters: [OutlineChapter] = headings.compactMap { heading in
             guard heading.kind != .volume else { return nil }
+            if usesNumericSections, heading.kind == .book, volume.hasPrefix("volume-"),
+                heading.id == "book-\(volume.dropFirst("volume-".count))"
+            {
+                return nil  // The importer repeats the collection name as a structural wrapper.
+            }
             let canonicalId = first[heading.id]?.canonicalId
             if let canonicalId, let location = first[heading.id] { headingLandings[canonicalId] = location }
             return OutlineChapter(
@@ -876,6 +892,7 @@ actor LayeredReaderSession {
                 sourceReferenceUrl: passage.publisherDetails?.sourceUrl ?? edition.sourceUrl, cached: true,
                 layeredPublisherDetails: passage.publisherDetails,
                 layeredSourceReference: passage.printedNumbers.map(\.label).joined(separator: " / "),
+                layeredPrimaryNumber: passage.primaryPrintedNumber,
                 layeredDisplayCredit: [attribution, edition.publisher].compactMap { $0 }.filter { !$0.isEmpty }.joined(
                     separator: " · "),
                 layeredLicenseLabel: layer.manifest.license.terms.licenseName
@@ -960,6 +977,7 @@ actor LayeredReaderSession {
             canonicalId: passage.canonicalId, providerHadithId: passage.canonicalId, collectionSlug: base.collectionId,
             volumeId: volume, chapterId: passage.chapterId, arabicText: passage.text, englishText: nil, narrator: nil,
             referenceDisplay: labels.isEmpty ? base.collectionName : "\(base.collectionName) · \(labels)",
+            layeredPrimaryNumber: passage.primaryPrintedNumber,
             collectionName: base.collectionName, chapterName: chapter, authenticity: authenticity,
             layeredArabicIndexSHA256: indexDigest, layeredArabicEdition: edition,
             layeredSourceRecordID: passage.sourceRecordId,

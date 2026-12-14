@@ -33,7 +33,10 @@ final class ReaderModelsTests: XCTestCase {
         }
         let original = reader("samt-bukhari")
         original.selectPublishedLanguage("ru")
-        original.setPublishedVisibility(arabic: false, translation: true)
+        globalPreferences.arabicVisible = false
+        globalPreferences.translationVisible = true
+        XCTAssertFalse(original.readingChannels.arabic)
+        XCTAssertTrue(original.readingChannels.translation)
         original.preferPublished(choice("a"))
         original.comparePublished(choice("b"))
         original.allowPublishedFallback(true)
@@ -54,7 +57,14 @@ final class ReaderModelsTests: XCTestCase {
         XCTAssertEqual(siblingReader.language, "ru")
         let sibling = siblingReader.publishedProfile
         XCTAssertNil(sibling.language)
-        XCTAssertEqual(sibling.arabicVisible, false)
+        XCTAssertFalse(siblingReader.readingChannels.arabic)
+        XCTAssertTrue(siblingReader.readingChannels.translation)
+        siblingReader.setLanguage("ar")
+        XCTAssertTrue(siblingReader.readingChannels.arabic)
+        XCTAssertFalse(siblingReader.readingChannels.translation)
+        siblingReader.setLanguage("ru")
+        XCTAssertFalse(siblingReader.readingChannels.arabic)
+        XCTAssertTrue(siblingReader.readingChannels.translation)
         XCTAssertTrue(sibling.preferred.isEmpty)
         XCTAssertNil(sibling.comparison)
         XCTAssertFalse(sibling.allowFallback)
@@ -62,11 +72,15 @@ final class ReaderModelsTests: XCTestCase {
         let data = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
         var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         legacy["language"] = "en"
+        legacy["arabicVisible"] = true
+        legacy["translationVisible"] = false
         let knownSourceData = try JSONSerialization.data(withJSONObject: legacy)
         UserDefaults.standard.set(knownSourceData, forKey: key)
         let knownSource = reader("samt-bukhari")
         XCTAssertEqual(knownSource.language, "ru")
         XCTAssertEqual(knownSource.publishedProfile, saved)
+        XCTAssertFalse(knownSource.readingChannels.arabic)
+        XCTAssertTrue(knownSource.readingChannels.translation)
         XCTAssertEqual(UserDefaults.standard.data(forKey: key), knownSourceData)
         legacy.removeValue(forKey: "sourceReferenceEdition")
         let legacyData = try JSONSerialization.data(withJSONObject: legacy)
@@ -76,8 +90,8 @@ final class ReaderModelsTests: XCTestCase {
             XCTAssertEqual(reopened.language, "ru")
             let profile = reopened.publishedProfile
             XCTAssertNil(profile.language)
-            XCTAssertEqual(profile.arabicVisible, false)
-            XCTAssertEqual(profile.translationVisible, true)
+            XCTAssertFalse(reopened.readingChannels.arabic)
+            XCTAssertTrue(reopened.readingChannels.translation)
             XCTAssertTrue(profile.preferred.isEmpty)
             XCTAssertNil(profile.comparison)
             XCTAssertFalse(profile.allowFallback)
@@ -118,6 +132,15 @@ final class ReaderModelsTests: XCTestCase {
         XCTAssertFalse(bilingual.canContinue(language: "en", main: gap, comparison: denied))
         XCTAssertTrue(bilingual.canContinue(language: "en", main: gap, comparison: nil))
         XCTAssertFalse(translation.canContinue(language: "en", main: gap, comparison: nil))
+        XCTAssertTrue(
+            translation.canContinue(
+                language: "ru", main: .unavailable(.unavailable), comparison: nil, arabicFallbackAvailable: true))
+        XCTAssertFalse(
+            translation.canContinue(
+                language: "ru", main: .unavailable(.unavailable), comparison: nil))
+        XCTAssertFalse(
+            translation.canContinue(
+                language: "ru", main: denied, comparison: nil, arabicFallbackAvailable: true))
     }
 
     func testMeasuredWindowRetainsExactPassageIdentityAndStopsAtEditionBoundaries() throws {
@@ -144,10 +167,19 @@ final class ReaderModelsTests: XCTestCase {
         }
 
         var window = try XCTUnwrap(ReaderPassageWindow(passage(17)))
-        XCTAssertNil(window.nextIndex(contentHeight: 0, viewportHeight: 800))
-        XCTAssertNil(window.nextIndex(contentHeight: 800, viewportHeight: 800))
-        XCTAssertNil(window.nextIndex(contentHeight: 1_500, viewportHeight: 800))
-        XCTAssertEqual(window.nextIndex(contentHeight: 340, viewportHeight: 800), 17)
+        func measured(_ origin: Double, _ total: Double, viewport: Double = 800, revision: String = "body")
+            -> ReaderPassageWindow.Layout
+        {
+            .init(
+                originRowHeight: origin, contentHeight: total, viewportHeight: viewport, width: 320,
+                revision: revision)
+        }
+        for invalid in [0.0, -1, .nan, .infinity, 800, 1_500] {
+            XCTAssertNil(window.nextIndex(in: measured(invalid, 1_600)))
+        }
+        XCTAssertNil(window.nextIndex(in: measured(400, 399)))
+        XCTAssertEqual(window.nextIndex(in: measured(400, 820)), 17)
+        XCTAssertEqual(window.nextIndex(in: measured(340, 340)), 17)
         XCTAssertFalse(window.accepts(passage(18, version: "b")))
         XCTAssertFalse(window.accepts(passage(18, volume: "other")))
         XCTAssertFalse(window.accepts(passage(19)))
@@ -159,24 +191,49 @@ final class ReaderModelsTests: XCTestCase {
                 access: access, generation: generation, account: account, revision: 1, epoch: 1,
                 index: index, origin: origin, channels: .init(arabic: true, translation: true))
         }
+        let layout = measured(340, 340)
+        let initial = try XCTUnwrap(window.probe(passage(18), for: request(), layout: layout))
+        let initialSize = initial.measured(width: 320, height: 290)
         for stale in [request(account: 3), request(generation: 2), request(origin: "42")] {
-            XCTAssertFalse(window.append(passage(18), for: request(), current: stale))
+            XCTAssertFalse(window.append(initial, measured: initialSize, current: stale, layout: layout))
         }
         var review = ReaderPassageWindow.AccessReview()
         let before = try XCTUnwrap(review.receipt)
-        let delayed = request(access: before)
+        XCTAssertEqual(initial.demand, request(access: before))
         let first = review.begin()
         let replacement = review.begin()
         review.finish(first)
         XCTAssertNil(review.receipt)
-        XCTAssertFalse(window.append(passage(18), for: delayed, current: nil))
+        XCTAssertFalse(window.append(initial, measured: initialSize, current: nil, layout: layout))
         review.finish(replacement)
         let after = request(access: try XCTUnwrap(review.receipt))
-        XCTAssertFalse(window.append(passage(18), for: delayed, current: after))
+        XCTAssertFalse(window.append(initial, measured: initialSize, current: after, layout: layout))
         XCTAssertEqual(window.rows.map(\.internalId), ["canonical-17"])
         XCTAssertEqual(window.activeIndex(leading: window.rows.first), 16)
         XCTAssertNil(window.compactPageID(leading: window.rows.first))
-        XCTAssertTrue(window.append(passage(18), for: after, current: after))
+        let probe = try XCTUnwrap(window.probe(passage(18), for: after, layout: layout))
+        let size = probe.measured(width: 320, height: 290)
+        XCTAssertFalse(window.append(probe, measured: nil, current: after, layout: layout))
+        XCTAssertFalse(window.append(probe, measured: initialSize, current: after, layout: layout))
+        XCTAssertFalse(window.append(probe, measured: size, current: after, layout: nil))
+        let changed = measured(340, 340, revision: "large")
+        XCTAssertFalse(window.append(probe, measured: size, current: after, layout: changed))
+        XCTAssertFalse(window.append(probe, measured: size, current: after, layout: measured(330, 340)))
+        for height in [0.0, -1, .nan, .infinity, 800, 1_500] {
+            let longOrInvalid = probe.measured(width: 320, height: height)
+            XCTAssertFalse(window.append(probe, measured: longOrInvalid, current: after, layout: layout))
+        }
+        let wrongWidth = probe.measured(width: 321, height: 290)
+        XCTAssertFalse(window.append(probe, measured: wrongWidth, current: after, layout: layout))
+        XCTAssertFalse(window.needsReflow(for: changed.revision))
+        XCTAssertTrue(window.append(probe, measured: size, current: after, layout: layout))
+        XCTAssertFalse(window.needsReflow(for: layout.revision))
+        XCTAssertTrue(window.needsReflow(for: changed.revision))
+        XCTAssertNil(window.nextIndex(in: changed))
+        let rebased = try XCTUnwrap(ReaderPassageWindow(passage(18)))
+        XCTAssertFalse(rebased.needsReflow(for: changed.revision))
+        XCTAssertEqual(rebased.nextIndex(in: changed), 18)
+        XCTAssertFalse(window.append(probe, measured: size, current: after, layout: layout))
         let progress = ReaderScrollProgress()
         progress.fraction = 0.35
         let firstID = try XCTUnwrap(window.compactPageID(leading: window.rows.first))
@@ -190,8 +247,12 @@ final class ReaderModelsTests: XCTestCase {
         XCTAssertEqual(progress.pageFraction(for: nextID), 0.5)
         XCTAssertEqual(progress.pageFraction(for: nil), 0.35)
         XCTAssertEqual(progress.fraction, 0.35)
-        XCTAssertEqual(window.nextIndex(contentHeight: 630, viewportHeight: 800), 18)
-        XCTAssertNil(window.nextIndex(contentHeight: 630, viewportHeight: 520))
+        XCTAssertEqual(window.nextIndex(in: measured(340, 630, viewport: 800)), 18)
+        XCTAssertEqual(window.nextIndex(in: measured(340, 630, viewport: 520)), 18)
+        XCTAssertEqual(window.nextIndex(in: measured(340, 1_559, viewport: 520)), 18)
+        XCTAssertNil(window.nextIndex(in: measured(340, 1_560, viewport: 520)))
+        XCTAssertNil(window.nextIndex(in: measured(340, 630, viewport: .infinity)))
+        XCTAssertNil(window.nextIndex(in: measured(340, .nan, viewport: 800)))
         XCTAssertEqual(window.rows.map(\.internalId), ["canonical-17", "canonical-18"])
         let active = try XCTUnwrap(window.page(for: window.rows[1]))
         XCTAssertEqual(active.pageKey, "key-18")
@@ -200,19 +261,52 @@ final class ReaderModelsTests: XCTestCase {
         let settled = window.activeIndex(leading: window.rows[1])
         XCTAssertEqual(settled, 17)
         let turns = ReaderPagePills.state(
-            pageIndex: settled, hasPreviousPage: true, hasNextPage: true, atLoadedPage: true,
+            pageIndex: window.firstIndex, lastPageIndex: window.lastIndex,
+            hasPreviousPage: true, hasNextPage: true, atLoadedPage: true,
             volumes: [], selectedVolumeId: "v")
-        XCTAssertEqual(turns.previous?.target, .page(16))
+        XCTAssertEqual(turns.previous?.target, .page(15))
         XCTAssertEqual(turns.next?.target, .page(18))
         XCTAssertEqual(window.activeIndex(leading: try XCTUnwrap(passage(28).items.first)), 16)
         XCTAssertNil(window.page(for: try XCTUnwrap(passage(19).items.first)))
-        XCTAssertNil(ReaderPassageWindow(passage(30))?.nextIndex(contentHeight: 300, viewportHeight: 800))
+        XCTAssertNil(ReaderPassageWindow(passage(30))?.nextIndex(in: measured(300, 300)))
+        var history = ReaderPassageWindow.TurnHistory()
+        let scope = ReaderPassageWindow.TurnHistory.Scope(
+            account: 1, revision: 1, layout: "body", profile: .init())
+        let other = ReaderPassageWindow.TurnHistory.Scope(
+            account: 2, revision: 1, layout: "body", profile: .init())
+        let next = try XCTUnwrap(ReaderPassageWindow(passage(19)))
+        XCTAssertNil(history.previous(from: next, in: scope))
+        history.commit(from: window, to: passage(19), in: scope)
+        XCTAssertEqual(history.previous(from: next, in: scope)?.index, 16)
+        XCTAssertEqual(window.activeIndex(leading: window.rows.last), 17)
+        XCTAssertNil(history.previous(from: next, in: other))
+        let changedEdition = try XCTUnwrap(ReaderPassageWindow(passage(19, version: "b")))
+        XCTAssertNil(history.previous(from: changedEdition, in: scope))
+        history.commit(from: next, to: passage(17), in: scope)
+        XCTAssertNil(history.previous(from: next, in: scope))
+        history.commit(from: window, to: passage(19), in: scope)
+        history.commit(from: next, to: passage(29), in: scope)
+        XCTAssertNil(history.previous(from: next, in: scope))
+        let cold = try XCTUnwrap(ReaderPassageWindow(passage(18)))
+        history.commit(from: next, to: passage(18), in: scope)
+        XCTAssertNil(history.continuationIndex(from: cold, in: scope, layout: layout))
+        XCTAssertEqual(history.following(from: cold, in: scope)?.index, 18)
+        XCTAssertNil(history.following(from: cold, in: other))
+        let older = try XCTUnwrap(ReaderPassageWindow(passage(17)))
+        history.commit(from: cold, to: passage(17), in: scope)
+        XCTAssertNil(history.continuationIndex(from: older, in: scope, layout: layout))
+        history.commit(from: older, to: passage(18), in: scope)
+        XCTAssertNil(history.continuationIndex(from: cold, in: scope, layout: layout))
+        history.commit(from: cold, to: passage(19), in: scope)
+        XCTAssertEqual(history.continuationIndex(from: next, in: scope, layout: layout), 19)
         for index in 19...29 {
             let demand = request(index: index - 1)
-            _ = window.append(passage(index), for: demand, current: demand)
+            guard let candidate = window.probe(passage(index), for: demand, layout: layout) else { break }
+            let measurement = candidate.measured(width: 320, height: 300)
+            XCTAssertTrue(window.append(candidate, measured: measurement, current: demand, layout: layout))
         }
         XCTAssertLessThan(window.rows.count, 13)
-        XCTAssertNil(window.nextIndex(contentHeight: 200, viewportHeight: 9_000))
+        XCTAssertNil(window.nextIndex(in: measured(150, 1_200, viewport: 800)))
     }
 
     func testPinnedEditionRequiresFallbackPermissionOnlyForItsLanguage() {

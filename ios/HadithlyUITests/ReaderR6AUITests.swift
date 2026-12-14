@@ -268,8 +268,10 @@ final class ReaderR6AUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "reader.gradeDot").firstMatch.exists)
         // The R5 ellipsis is gone with no visual replacement.
         XCTAssertFalse(app.buttons["reader.moreActions"].exists)
-        // The header opens the source sheet (Hadith 57 carries a URL).
-        app.buttons.matching(identifier: "reader.hadithLabel").firstMatch.tap()
+        let header = app.buttons.matching(identifier: "reader.hadithLabel").firstMatch
+        XCTAssertTrue(header.label.hasPrefix("Bukhari · 57,"))
+        XCTAssertGreaterThanOrEqual(header.frame.height, 44)
+        header.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         XCTAssertTrue(element("reader.sourceSheet", in: app).waitForExistence(timeout: timeout))
         app.buttons["Done"].tap()
         // Two bottom pills replace the old centered cluster, and the corner
@@ -308,11 +310,14 @@ final class ReaderR6AUITests: XCTestCase {
         let narrator = element("reader.narrator", in: app)
         XCTAssertTrue(narrator.waitForExistence(timeout: timeout))
         XCTAssertTrue(narrator.label.contains("Umar"))
-        // Hadith 58 has no narrator: exactly one narrator line on the page.
+        let arabicNarrator = element("reader.narrator.arabic", in: app)
+        XCTAssertTrue(arabicNarrator.waitForExistence(timeout: timeout))
+        XCTAssertTrue(arabicNarrator.label.contains("عمر"))
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "reader.narrator").count, 1)
         // Mixed mode keeps the leading-edge line below the Arabic block.
         let arabic = app.descendants(matching: .any).matching(identifier: "reader.arabic").firstMatch
         XCTAssertTrue(arabic.waitForExistence(timeout: timeout))
+        XCTAssertLessThanOrEqual(arabicNarrator.frame.maxY, arabic.frame.minY + 2)
         XCTAssertGreaterThanOrEqual(narrator.frame.minY, arabic.frame.maxY - 2)
     }
 
@@ -321,7 +326,7 @@ final class ReaderR6AUITests: XCTestCase {
         XCTAssertTrue(element("r6a.page", in: app).waitForExistence(timeout: timeout))
         // Arabic-only mode shows the provider Arabic narrator line, never
         // the English narrator: it hides when narratorAr is absent.
-        let narrator = element("reader.narrator", in: app)
+        let narrator = element("reader.narrator.arabic", in: app)
         XCTAssertTrue(narrator.waitForExistence(timeout: timeout), "narrator shows in Arabic-only mode")
         XCTAssertTrue(narrator.label.contains("عمر"))
         XCTAssertFalse(narrator.label.contains("Umar"))
@@ -334,7 +339,7 @@ final class ReaderR6AUITests: XCTestCase {
     func testNarratorShowsInTranslationOnlyMode() {
         let app = launchFixture(environment: ["R6A_ARABIC_VISIBLE": "false"])
         XCTAssertTrue(element("r6a.page", in: app).waitForExistence(timeout: timeout))
-        let narrator = element("reader.narrator", in: app)
+        let narrator = element("reader.narrator.arabic", in: app)
         XCTAssertTrue(narrator.waitForExistence(timeout: timeout), "narrator shows in translation-only mode")
         XCTAssertTrue(narrator.label.contains("Umar"))
         XCTAssertFalse(element("reader.arabic", in: app).exists)
@@ -347,6 +352,7 @@ final class ReaderR6AUITests: XCTestCase {
         app.buttons.matching(identifier: "reader.hadithLabel").firstMatch.tap()
         XCTAssertTrue(element("reader.sourceSheet", in: app).waitForExistence(timeout: timeout))
         XCTAssertTrue(app.staticTexts["Sunnah.now"].exists)
+        XCTAssertEqual(app.staticTexts["reader.sourceSheet.reference"].label, "Bukhari · 57")
         XCTAssertTrue(
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Sahih collection scope'")).firstMatch.exists
         )

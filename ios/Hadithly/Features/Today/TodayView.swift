@@ -181,6 +181,7 @@ struct TodayView: View {
     @State private var isOffline = false
     @State private var noteTarget: DailyHadith?
     @State private var showingDailySource = false
+    @State private var readingRouteTask: Task<Void, Never>?
 
 #if DEBUG
     private var previewState: String?
@@ -252,6 +253,7 @@ struct TodayView: View {
 #endif
             writeContinueWidget()
         }
+        .onDisappear { readingRouteTask?.cancel() }
         .refreshable { await loadDailyHadith() }
         .sheet(item: $noteTarget) { hadith in
             TodayNoteEditor(
@@ -294,7 +296,10 @@ struct TodayView: View {
     }
 
     @ViewBuilder private var profileButton: some View {
-        let button = Button(action: openSettings) {
+        let button = Button {
+            readingRouteTask?.cancel()
+            openSettings()
+        } label: {
             Group {
                 if let imageURL = clerk?.user?.imageUrl, let url = URL(string: imageURL) {
                     AsyncImage(url: url) { phase in
@@ -342,6 +347,7 @@ struct TodayView: View {
         ContinueReadingRail(
             entries: continueEntries, showsTitle: true, readerEntry: readerEntry.namespace, cardWidth: cardWidth
         ) { entry, hadith in
+            readingRouteTask?.cancel()
             readerEntry.open(.resume(entry, hadith: hadith, entrySource: .continueReading(entry.collectionSlug)))
         }
     }
@@ -358,10 +364,16 @@ struct TodayView: View {
                     onOpen: { openDaily(hadith) },
                     onBookmark: { library.toggleBookmark(hadith.ref) },
                     onFavorite: { library.toggleFavorite(hadith.ref) },
-                    onNote: { noteTarget = hadith },
+                    onNote: {
+                        readingRouteTask?.cancel()
+                        noteTarget = hadith
+                    },
                     onCopy: { copy(hadith) },
                     onSuggest: { openDaily(hadith, entrySource: nil) },
-                    onSource: { showingDailySource = true }
+                    onSource: {
+                        readingRouteTask?.cancel()
+                        showingDailySource = true
+                    }
                 )
                 .readerEntrySource(.daily, in: readerEntry.namespace)
                 .accessibilityIdentifier("today.dailyCard")
@@ -391,6 +403,26 @@ struct TodayView: View {
         #endif
     }
 
+    private func openShelfCollection(_ collection: (slug: String, name: String)) {
+        readingRouteTask?.cancel()
+        readingRouteTask = Task {
+            @MainActor func group() -> LibraryEditionGroup? {
+                #if FAWAZ_PREVIEW
+                let groups = LibraryEditionGroup.visible(shelfCollections, groupEditions: false)
+                #else
+                let groups = LibraryEditionGroup.visible(shelfCollections + environment.offline.curatedCollections)
+                #endif
+                return groups.first { $0.routeSlugs.contains(collection.slug) }
+            }
+            let edition = await LibraryFreshOpen.resolve(group: group, environment: environment, library: library)
+            guard !Task.isCancelled, let edition else { return }
+            readerEntry.open(
+                .collection(
+                    slug: edition.slug, name: edition.name, progress: library.progress(for: edition.slug),
+                    origin: .todayCollection(collection.slug)))
+        }
+    }
+
     private func libraryShelf(tileWidth: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             sectionTitle("Library")
@@ -398,12 +430,7 @@ struct TodayView: View {
                 HStack(spacing: Theme.Spacing.md) {
                     ForEach(Array(shelfCollections.enumerated()), id: \.element.slug) { index, collection in
                         Button {
-                            readerEntry.open(
-                                .collection(
-                                    slug: collection.slug,
-                                    name: collection.name,
-                                    progress: library.progress(for: collection.slug),
-                                    origin: .todayCollection(collection.slug)))
+                            openShelfCollection(collection)
                         } label: {
                             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                                 Group {
@@ -470,6 +497,7 @@ struct TodayView: View {
             .background { DashboardGlass() }
     }
     private func openDaily(_ hadith: DailyHadith, entrySource: ReaderEntrySource? = .daily) {
+        readingRouteTask?.cancel()
         readerEntry.open(
             ReaderOpenTarget(
                 slug: hadith.collectionSlug, name: hadith.collectionName, volumeId: hadith.volumeId,

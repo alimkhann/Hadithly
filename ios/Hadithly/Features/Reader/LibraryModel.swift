@@ -174,3 +174,66 @@ struct LibraryEditionGroup: Identifiable {
         index == groupCount - 1 && index >= 0 ? cursor : nil
     }
 }
+
+
+/// Resolves an ordinary collection tap, never a Continue, Saved, Search or explicit edition route.
+@MainActor
+enum LibraryFreshOpen {
+    static func resolve(
+        group currentGroup: @MainActor () -> LibraryEditionGroup?,
+        environment: AppEnvironment,
+        library: UserLibraryModel
+    ) async -> LibraryEditionGroup.Edition? {
+        guard !Task.isCancelled, let originalGroup = currentGroup() else { return nil }
+        let session = currentLibrarySession()
+        let store = environment.offline
+        let referenceKey = LibraryEditionGroup.referencePreference(originalGroup.id, subject: session?.subject)
+        let readingKey = PublishedReadingProfile.key(reference: originalGroup.id, subject: session?.subject)
+        func readingLanguage() -> String {
+            let preferences = environment.preferences.preferences
+            return preferences.translationVisible ? preferences.translationLocale : "ar"
+        }
+        let language = readingLanguage()
+        let reference = UserDefaults.standard.string(forKey: referenceKey)
+        func preference(for edition: LibraryEditionGroup.Edition) -> PublishedLayerChoice? {
+            PublishedReadingProfile.restored(key: readingKey, referenceEdition: edition.slug).preferred[language]
+        }
+        func fallback(in group: LibraryEditionGroup) -> LibraryEditionGroup.Edition {
+            let recent = library.progress.filter {
+                $0.hadith != nil && $0.position != nil && group.routeSlugs.contains($0.collectionSlug)
+            }.max { $0.updatedAt < $1.updatedAt }
+            return group.readingEdition(
+                language: language, preferred: reference, recent: recent?.collectionSlug,
+                supportsStandard: store.isLayeredCollection(group.id) || language != "ar",
+                offlineBase: store.layeredCatalogOffline
+                    ? group.routeSlugs.first { store.readableInstall($0) != nil } : nil
+            ) { slug in
+                store.hasLayeredTranslation(slug, locale: language)
+            }
+        }
+        let initial = fallback(in: originalGroup)
+        let layer = preference(for: initial)
+        guard language != "ar", reference == nil, layer == nil else { return initial }
+
+        func remainsCurrent() -> Bool {
+            !Task.isCancelled && currentLibrarySession() == session && readingLanguage() == language
+                && UserDefaults.standard.string(forKey: referenceKey) == reference
+                && preference(for: initial) == layer
+        }
+        if originalGroup.editions.count == 1, !store.hasLayeredTranslation(initial.slug, locale: language) {
+            await store.prepareLocalReadingCatalog()
+        }
+        guard remainsCurrent(), let group = currentGroup(), group.id == originalGroup.id else { return nil }
+        let preferredStart = fallback(in: group)
+        if preference(for: preferredStart) != nil { return preferredStart }
+        for candidate in [preferredStart] + group.editions.filter({ $0 != preferredStart }) {
+            guard remainsCurrent() else { return nil }
+            let installed = store.hasLayeredTranslation(candidate.slug, locale: language)
+            let covered = installed ? true : await store.hasOnlineReadingTranslation(candidate.slug, locale: language)
+            guard remainsCurrent(), let live = currentGroup(), live.id == group.id else { return nil }
+            if covered, live.editions.contains(candidate) { return candidate }
+        }
+        guard remainsCurrent(), let live = currentGroup(), live.id == group.id else { return nil }
+        return fallback(in: live)
+    }
+}
