@@ -2119,6 +2119,13 @@ struct ReaderPageView: View {
         fawazWrapperTitle(context.payload.items.first, volumes: model.volumes)
     }
 
+    private var openingCollectionTitle: String? {
+        if model.sourceDivisionKey == "Section", context.volumeNumber == 1 {
+            return model.collectionName
+        }
+        return collectionTitle
+    }
+
     private var volumeCornerText: String? {
         let title =
             collectionTitle
@@ -2146,8 +2153,8 @@ struct ReaderPageView: View {
                     palette: palette,
                     arabicVisible: preferences.arabicVisible,
                     translationVisible: preferences.translationVisible,
-                    collectionTitle: collectionTitle,
-                    volumeNumber: collectionTitle == nil ? context.volumeNumber : nil,
+                    collectionTitle: openingCollectionTitle,
+                    volumeNumber: openingCollectionTitle == nil ? context.volumeNumber : nil,
                     sourceBookID: model.usesSourceBookLabels ? model.sourceBookLabel(volume) : nil,
                     sourceDivisionKey: model.sourceDivisionKey,
                     typeScale: preferences.headingTypeScale
