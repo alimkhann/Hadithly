@@ -8,22 +8,7 @@ struct PublishedReadingSettings: View {
     @State private var landing: ReviewedReferenceLanding?
     @State private var lookingUp = false
 
-    private func language(_ code: String) -> String {
-        SupportedLanguages.language(for: code).name
-    }
-
-    private func label(_ row: LayeredLocalePage.Coverage) -> String {
-        "\(row.publisher) · \(row.editionId) · \(row.revision)"
-    }
-
     private var choices: [LayeredLocalePage.Coverage] { reader.publishedChoices }
-    private var primaryChoices: [LayeredLocalePage.Coverage] { choices.filter { $0.locale == reader.language } }
-
-    private var defaultChoice: LayeredLocalePage.Coverage? {
-        primaryChoices.first { $0.isDefault == true }
-            ?? (primaryChoices.count == 1 && primaryChoices.first?.isDefault == nil ? primaryChoices.first : nil)
-    }
-
     var body: some View {
         let editions = Dictionary(grouping: choices, by: \.locale)
         let languages = SupportedLanguages.ordered(
@@ -35,60 +20,31 @@ struct PublishedReadingSettings: View {
                     selection: Binding(get: { reader.language }, set: reader.selectPublishedLanguage)
                 )
                 .accessibilityIdentifier("reader.translationLanguages")
-                if reader.language != "ar" {
+                ReadingTextPicker(store: environment.preferences, prefix: "reader")
+                AutomaticTranslationControl(store: environment.preferences, prefix: "reader")
+            } header: {
+                Text("Reading")
+            }
+            .listRowBackground(ReaderSheetRow())
+            if reader.language != "ar" {
+                DisclosureGroup("Advanced") {
                     PublishedSourceMenu(reader: reader)
                     Toggle(
                         "Allow another edition for missing passages",
                         isOn: Binding(
                             get: { reader.publishedProfile.allowFallback }, set: reader.allowPublishedFallback))
-                }
-            } header: {
-                Text("Preferred translation")
-            } footer: {
-                Text(
-                    "A fallback is used only for a verified gap, in the same language. A connection or access error never changes your source."
-                )
-            }
-            .listRowBackground(ReaderSheetRow())
-            Section("Compare") {
-                Menu {
-                    Button("Off") { reader.comparePublished(nil) }
-                    ForEach(languages.flatMap { editions[$0.code] ?? [] }) { row in
-                        if row.locale != reader.language
-                            || (reader.publishedProfile.preferred[reader.language]
-                                .map { $0 != PublishedLayerChoice(row) } ?? (row.id != defaultChoice?.id))
-                        {
-                            Button("\(language(row.locale)) · \(label(row))") { reader.comparePublished(.init(row)) }
-                                .accessibilityIdentifier("reader.comparison.\(row.locale).\(row.editionId)")
-                        }
+                    Text(
+                        "A fallback is used only for a verified gap, in the same language. A connection or access error never changes your source."
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    if reader.publishedProfile.comparison != nil {
+                        Button("Stop comparison") { reader.comparePublished(nil) }
                     }
-                } label: {
-                    LabeledContent(
-                        "Second translation",
-                        value: reader.publishedProfile.comparison
-                            .map { "\(language($0.locale)) · \($0.editionId)" } ?? "Off")
                 }
-                .accessibilityIdentifier("reader.comparison")
-                let arabic = reader.publishedProfile.arabicVisible ?? environment.preferences.preferences.arabicVisible
-                let translation =
-                    reader.publishedProfile.translationVisible ?? environment.preferences.preferences.translationVisible
-                Toggle(
-                    "Show Arabic",
-                    isOn: Binding(
-                        get: { reader.language == "ar" || arabic },
-                        set: { value in
-                            reader.setPublishedVisibility(arabic: value, translation: translation)
-                        })
-                ).disabled(reader.language == "ar")
-                Toggle(
-                    "Show translation",
-                    isOn: Binding(
-                        get: { translation },
-                        set: { value in
-                            reader.setPublishedVisibility(arabic: arabic, translation: value)
-                        }))
+                .accessibilityIdentifier("reader.advancedTranslation")
+                .listRowBackground(ReaderSheetRow())
             }
-            .listRowBackground(ReaderSheetRow())
             Section {
                 DownloadReadingLayer(
                     reader: reader, locale: reader.language, choice: reader.publishedProfile.preferred[reader.language],
@@ -269,19 +225,7 @@ struct ReaderTranslationChoices: View {
     }
 
     private func select(_ code: String) {
-        if reader.isLayeredReading {
-            reader.selectPublishedLanguage(code)
-            let preferences = environment.preferences.preferences
-            if code != "ar", !(reader.publishedProfile.translationVisible ?? preferences.translationVisible) {
-                reader.setPublishedVisibility(
-                    arabic: reader.publishedProfile.arabicVisible ?? preferences.arabicVisible, translation: true)
-            }
-        } else {
-            environment.preferences.setTranslationLocale(code)
-            reader.setLanguage(code)
-            _ = environment.preferences.setVisibility(
-                arabic: code == "ar" ? true : nil, translation: code == "ar" ? nil : true)
-        }
+        reader.selectPublishedLanguage(code)
         query = ""
         if !reader.isLayeredReading || reader.publishedChoices.filter({ $0.locale == code }).count <= 1 {
             dismiss()

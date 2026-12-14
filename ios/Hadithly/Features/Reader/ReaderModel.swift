@@ -30,6 +30,108 @@ enum ReaderScrollProfile {
 }
 
 struct ReaderPassageWindow {
+    struct TurnHistory {
+        struct Scope: Equatable {
+            let account: Int
+            let revision: Int
+            let layout: String
+            let profile: PublishedReadingProfile
+        }
+
+        struct Start: Equatable {
+            let index: Int
+            let pageKey: String
+            let anchor: String
+            let digest: String
+            let volume: String
+            let collection: String
+            let edition: String
+            let revision: String
+            let snapshot: String
+            let version: String
+            let count: Int
+
+            init?(_ page: ReaderPageResult) {
+                guard page.paginationVersion == 3, page.page > 0, page.page <= page.totalPages,
+                    let key = page.pageKey, let content = page.contentVersion,
+                    page.items.count == 1, let row = page.items.first, row.provider == "layered",
+                    let book = row.volumeId, let source = row.layeredArabicEdition,
+                    let hash = row.layeredArabicIndexSHA256
+                else { return nil }
+                index = page.page - 1
+                pageKey = key
+                anchor = row.internalId
+                digest = hash
+                volume = book
+                collection = row.collectionSlug
+                edition = source.editionId
+                revision = source.revision
+                snapshot = source.snapshotSHA256
+                version = content
+                count = page.totalPages
+            }
+        }
+
+        private var scope: Scope?
+        private var starts: [Start] = []
+        private var cursor = 0
+        private static let capacity = 16
+
+        private func matches(_ window: ReaderPassageWindow, _ current: Scope) -> Bool {
+            scope == current && starts.indices.contains(cursor) && starts[cursor] == Start(window.pages[0])
+        }
+
+        func previous(from window: ReaderPassageWindow, in current: Scope) -> Start? {
+            guard cursor > 0, matches(window, current) else { return nil }
+            return starts[cursor - 1]
+        }
+
+        func following(from window: ReaderPassageWindow, in current: Scope) -> Start? {
+            guard starts.indices.contains(cursor + 1), matches(window, current) else { return nil }
+            return starts[cursor + 1]
+        }
+
+        func continuationIndex(
+            from window: ReaderPassageWindow, in current: Scope, layout: Layout
+        ) -> Int? {
+            guard let index = window.nextIndex(in: layout) else { return nil }
+            if let boundary = following(from: window, in: current), index >= boundary.index { return nil }
+            return index
+        }
+
+        mutating func commit(
+            from window: ReaderPassageWindow, to page: ReaderPageResult, in current: Scope
+        ) {
+            guard let origin = Start(window.pages[0]), let destination = Start(page) else {
+                self = Self()
+                return
+            }
+            if !matches(window, current) {
+                scope = current
+                starts = [origin]
+                cursor = 0
+            }
+            if previous(from: window, in: current) == destination {
+                cursor -= 1
+            } else if cursor == 0, ReaderPassageWindow(page)?.acceptsNextIdentity(window.pages[0]) == true {
+                starts.insert(destination, at: 0)
+                if starts.count > Self.capacity { starts.removeLast() }
+            } else if window.acceptsNextIdentity(page) {
+                if following(from: window, in: current) != destination {
+                    starts.removeSubrange((cursor + 1)...)
+                    starts.append(destination)
+                }
+                if starts.count > Self.capacity {
+                    starts.removeFirst()
+                } else {
+                    cursor += 1
+                }
+            } else {
+                self = Self()
+            }
+        }
+    }
+
     struct AccessReview {
         private var revision = 0
         private var checking = false
@@ -55,7 +157,8 @@ struct ReaderPassageWindow {
         }
 
         func canContinue(
-            language: String, main: PublishedReadingOutcome?, comparison: PublishedReadingOutcome?
+            language: String, main: PublishedReadingOutcome?, comparison: PublishedReadingOutcome?,
+            arabicFallbackAvailable: Bool = false
         ) -> Bool {
             guard translation else { return arabic }
             let now = Date.now.timeIntervalSince1970 * 1000
@@ -66,7 +169,12 @@ struct ReaderPassageWindow {
                 default: false
                 }
             }
-            return (language == "ar" || eligible(main, allowsGap: arabic))
+            let mainReady: Bool
+            switch main {
+            case .unavailable(.unavailable): mainReady = arabicFallbackAvailable
+            default: mainReady = eligible(main, allowsGap: arabic || arabicFallbackAvailable)
+            }
+            return (language == "ar" || mainReady)
                 && (comparison == nil || eligible(comparison, allowsGap: true))
         }
     }
@@ -82,8 +190,45 @@ struct ReaderPassageWindow {
         let channels: Channels
     }
 
+    struct Layout: Equatable {
+        let originRowHeight: Double
+        let contentHeight: Double
+        let viewportHeight: Double
+        let width: Double
+        let revision: String
+    }
+
+    struct Probe: Identifiable {
+        let id = UUID()
+        let demand: Demand
+        let layout: Layout
+        fileprivate let page: ReaderPageResult
+
+        func measured(width: Double, height: Double) -> Measurement {
+            Measurement(probeID: id, width: width, height: height)
+        }
+    }
+
+    struct Measurement {
+        fileprivate let probeID: UUID
+        fileprivate let width: Double
+        fileprivate let height: Double
+    }
+
+    private static let targetScrollViewports = 2.0
     private static let maximumResidentPages = 8
     private var pages: [ReaderPageResult]
+    private var admittedRevision: String?
+
+    func needsReflow(for revision: String) -> Bool {
+        guard let admittedRevision else { return false }
+        return admittedRevision != revision
+    }
+
+    struct Reflow: Equatable {
+        let revision: String
+        let identity: Demand
+    }
 
     init?(_ first: ReaderPageResult) {
         guard first.items.count == 1, let row = first.items.first, row.provider == "layered",
@@ -116,8 +261,16 @@ struct ReaderPassageWindow {
         pages.count > 1 ? activePage(leading: row).items.first?.internalId : nil
     }
 
-    func nextIndex(contentHeight: Double, viewportHeight: Double) -> Int? {
-        guard contentHeight > 0, contentHeight < viewportHeight, viewportHeight.isFinite,
+    var firstIndex: Int { pages[0].page - 1 }
+    var lastIndex: Int { pages[pages.count - 1].page - 1 }
+
+    func nextIndex(in layout: Layout) -> Int? {
+        guard !needsReflow(for: layout.revision), layout.width.isFinite, layout.width > 0,
+            layout.viewportHeight.isFinite, layout.viewportHeight > 0,
+            layout.originRowHeight.isFinite, layout.originRowHeight > 0,
+            layout.originRowHeight < layout.viewportHeight,
+            layout.contentHeight.isFinite, layout.contentHeight >= layout.originRowHeight,
+            layout.contentHeight - layout.viewportHeight < Self.targetScrollViewports * layout.viewportHeight,
             pages.count < Self.maximumResidentPages, let last = pages.last, last.hasMore,
             last.page < last.totalPages
         else { return nil }
@@ -125,7 +278,11 @@ struct ReaderPassageWindow {
     }
 
     func accepts(_ page: ReaderPageResult) -> Bool {
-        guard pages.count < Self.maximumResidentPages, let last = pages.last, last.hasMore,
+        pages.count < Self.maximumResidentPages && acceptsNextIdentity(page)
+    }
+
+    private func acceptsNextIdentity(_ page: ReaderPageResult) -> Bool {
+        guard let last = pages.last, last.hasMore,
             page.page == last.page + 1, page.totalPages == last.totalPages, page.page <= page.totalPages,
             page.contentVersion == last.contentVersion, page.paginationVersion == last.paginationVersion,
             let key = page.pageKey, page.items.count == 1, let row = page.items.first,
@@ -137,9 +294,20 @@ struct ReaderPassageWindow {
         return !pages.contains { $0.pageKey == key || $0.items.first?.internalId == row.internalId }
     }
 
-    mutating func append(_ page: ReaderPageResult, for requested: Demand, current: Demand?) -> Bool {
-        guard current == requested, page.page == requested.index + 1, accepts(page) else { return false }
-        pages.append(page)
+    func probe(_ page: ReaderPageResult, for demand: Demand, layout: Layout) -> Probe? {
+        guard nextIndex(in: layout) == demand.index, accepts(page) else { return nil }
+        return Probe(demand: demand, layout: layout, page: page)
+    }
+
+    mutating func append(_ probe: Probe, measured: Measurement?, current: Demand?, layout: Layout?) -> Bool {
+        guard current == probe.demand, let layout, layout == probe.layout,
+            let measured, measured.probeID == probe.id, measured.width == layout.width,
+            measured.height.isFinite, measured.height > 0, measured.height < layout.viewportHeight,
+            nextIndex(in: layout) == probe.demand.index,
+            accepts(probe.page)
+        else { return false }
+        admittedRevision = layout.revision
+        pages.append(probe.page)
         return true
     }
 }
@@ -198,13 +366,24 @@ final class ReaderModel {
     private let localContent: LocalReaderContent?
     var isLocalPreview: Bool { localContent != nil }
 
+    var usesSourceBookLabels: Bool { isLocalPreview || layeredSession?.usesNumericSections == true }
+
+    var sourceDivisionKey: String { layeredSession?.usesNumericSections == true ? "Section" : "Book" }
+
     var currentSourceBookLabel: String? {
-        guard isLocalPreview, let volume = volumes.first(where: { $0.volumeId == selectedVolumeId }) else { return nil }
+        guard usesSourceBookLabels, let volume = volumes.first(where: { $0.volumeId == selectedVolumeId }) else {
+            return nil
+        }
         return sourceBookLabel(volume)
     }
 
     func sourceBookLabel(_ volume: OutlineVolume) -> String {
-        volume.title == "Introduction" ? volume.title : volume.volumeId
+        if layeredSession?.usesNumericSections == true, volume.volumeId.hasPrefix("volume-"),
+            let number = Int(volume.volumeId.dropFirst("volume-".count)), number > 0
+        {
+            return String(number)
+        }
+        return volume.title == "Introduction" ? volume.title : volume.volumeId
     }
     private(set) var localTranslationSources: [String: String] = [:]
 #if DEBUG
@@ -260,6 +439,8 @@ final class ReaderModel {
         if readingBindingInitialized { hasReboundReadingAccount = true }
         readingBinding = binding
         readingBindingGeneration += 1
+        if case .page = pendingTurn?.target { cancelPendingTurn() }
+        turnHistory = .init()
         translationGeneration += 1
         translationTask?.cancel()
         publicationDeadlineTask?.cancel()
@@ -289,16 +470,20 @@ final class ReaderModel {
         if reload { scheduleTranslationsForCurrentPage() }
     }
 
+    var publishedComparisonChoices: [LayeredLocalePage.Coverage] {
+        let primary = publishedChoices.filter { $0.locale == language }
+        let defaultChoice =
+            primary.first { $0.isDefault == true }
+            ?? (primary.count == 1 && primary.first?.isDefault == nil ? primary.first : nil)
+        let preferred = publishedProfile.preferred[language] ?? defaultChoice.map(PublishedLayerChoice.init)
+        return publishedChoices.filter { row in
+            row.locale != "ar" && (row.locale != language || preferred != PublishedLayerChoice(row))
+        }
+    }
+
     func selectPublishedLanguage(_ code: String) {
         setReadingLanguage(code)
         setLanguage(code)
-    }
-
-    func setPublishedVisibility(arabic: Bool, translation: Bool) {
-        guard arabic || translation else { return }
-        publishedProfile.arabicVisible = arabic
-        publishedProfile.translationVisible = translation
-        savePublishedProfile()
     }
 
     func showsSearchTranslation(_ canonical: String) -> Bool { matchedSearchSource?.canonical == canonical }
@@ -625,9 +810,9 @@ final class ReaderModel {
     }
     private func emitMeasurement(_ facts: [AnalyticsMetric]) { for fact in facts { analytics?.record(fact) } }
     private func readable(_ hadith: ReaderHadith) -> Bool {
-        let preferences = currentPreferences()
-        if preferences.arabicVisible, !hadith.arabicText.isEmpty { return true }
-        guard preferences.translationVisible else { return false }
+        let channels = readingChannels
+        if channels.arabic, !hadith.arabicText.isEmpty { return true }
+        guard channels.translation else { return false }
         if case .loaded(let translation) = translations[hadith.internalId], !translation.translation.isEmpty {
             return true
         }
@@ -879,12 +1064,14 @@ final class ReaderModel {
         if case let .page(volume, index) = target, volume == selectedVolumeId,
            pages.indices.contains(index), !pages[index].isPlaceholder {
             if index == pageIndex, activePageIndex != pageIndex {
+                turnHistory = .init()
                 saveCurrentProgress()
                 lastStableAnchor = nil
                 recentPositions.removeAll { $0.volumeId == volume && $0.pageIndex == index }
                 requestHeaderLanding(for: index)
                 return
             }
+            guard commitWindowTurn(target, page: pages[index]) else { return }
             pageIndex = index
             return
         }
@@ -894,6 +1081,8 @@ final class ReaderModel {
     }
 
     private func resolveTurn(_ target: TurnTarget, id: UUID) async {
+        let back = previousGroup
+        let scope = turnScope
         do {
             let volume: String
             let index: Int
@@ -948,6 +1137,16 @@ final class ReaderModel {
                 guard result.page == index + 1, !result.items.isEmpty else { throw OfflineFetchTimeout.timedOut }
             }
             guard pendingTurn?.id == id, !Task.isCancelled else { return }
+            if case .page(_, let requested) = target, let back, requested == back.index,
+                scope != turnScope || back != previousGroup
+            {
+                cancelPendingTurn()
+                return
+            }
+            guard commitWindowTurn(target, page: result) else {
+                cancelPendingTurn()
+                return
+            }
             saveCurrentProgress()
             // An older foreground prefetch must not publish over this committed turn.
             pageGeneration += 1
@@ -1099,9 +1298,17 @@ final class ReaderModel {
     func renderedNeighbor(_ turn: ReaderPageTurn) -> RenderedPageContext? {
         _ = preparedPageRevision
         guard let volume = selectedVolumeId else { return nil }
-        let index = activePageIndex + (turn == .next ? 1 : -1)
+        let index = turn == .next ? nextTurnIndex : previousTurnIndex
         if (turn == .next ? hasNextPage : hasPreviousPage) {
             guard index != pageIndex, pages.indices.contains(index), !pages[index].isPlaceholder else { return nil }
+            if let window = activeWindow {
+                let expected = turn == .previous ? previousGroup : turnHistory.following(from: window, in: turnScope)
+                if let expected, expected.index == index,
+                    ReaderPassageWindow.TurnHistory.Start(pages[index]) != expected
+                {
+                    return nil
+                }
+            }
             return renderedPage(volumeId: volume, index: index, payload: pages[index])
         }
         guard let neighbor = turn == .next ? nextVolume : previousVolume else { return nil }
@@ -1122,9 +1329,15 @@ final class ReaderModel {
     func commitRenderedPage(_ context: RenderedPageContext) -> Bool {
         guard context.generation == pageGeneration, context.storeGeneration == pageStore.contextVersion else { return false }
         if context.volume.volumeId == selectedVolumeId {
-            guard pages.indices.contains(context.index),
-                  renderedPage(volumeId: context.volume.volumeId, index: context.index, payload: pages[context.index])?.id == context.id else { return false }
+            guard activeWindow == nil || context.index == previousTurnIndex || context.index == nextTurnIndex,
+                pages.indices.contains(context.index), pages[context.index].items == context.payload.items,
+                renderedPage(volumeId: context.volume.volumeId, index: context.index, payload: pages[context.index])?.id
+                    == context.id
+            else { return false }
             requestTurn(.page(context.volume.volumeId, context.index))
+            guard pendingTurn == nil, isCommitted(context), pages[pageIndex].items == context.payload.items else {
+                return false
+            }
             verticalLanding = context.landing
             retainedRenderedContext = context.rebased(generation: pageGeneration, storeGeneration: pageStore.contextVersion)
             return true
@@ -1172,6 +1385,7 @@ final class ReaderModel {
     }
 
     func clearRecentPositions(restartLoading: Bool = false) {
+        turnHistory = .init()
         retainedRenderedContext = nil
         cancelPendingTurn()
         let resumeLoad = restartLoading && isLoadingPage ? pageLoadOperation : nil
@@ -1301,11 +1515,11 @@ final class ReaderModel {
         scheduleTranslationsForCurrentPage()
     }
 
-    private var readingChannels: ReaderPassageWindow.Channels {
+    var readingChannels: ReaderPassageWindow.Channels {
         let defaults = currentPreferences()
         return .init(
-            arabic: language == "ar" || (publishedProfile.arabicVisible ?? defaults.arabicVisible),
-            translation: publishedProfile.translationVisible ?? defaults.translationVisible)
+            arabic: language == "ar" || defaults.arabicVisible,
+            translation: language != "ar" && defaults.translationVisible)
     }
 
     private var activeWindow: ReaderPassageWindow? {
@@ -1326,19 +1540,49 @@ final class ReaderModel {
         return current.items.contains(row) ? current : nil
     }
 
+    func needsReflow(in context: RenderedPageContext, revision: String) -> Bool {
+        isCommitted(context) && activeWindow?.needsReflow(for: revision) == true
+    }
+
+    func reflowRequest(in context: RenderedPageContext, revision: String) -> ReaderPassageWindow.Reflow? {
+        guard needsReflow(in: context, revision: revision), phase == .reading, pendingTurn == nil,
+            translationsSettled, layeredSession != nil, currentLibrarySession() == readingBinding,
+            let identity = demandIdentity(index: activePageIndex)
+        else { return nil }
+        return .init(revision: revision, identity: identity)
+    }
+
+    func reflow(_ request: ReaderPassageWindow.Reflow, in context: RenderedPageContext) {
+        guard !Task.isCancelled, request == reflowRequest(in: context, revision: request.revision),
+            let session = layeredSession, let window = activeWindow
+        else { return }
+        let anchor = lastStableAnchor.flatMap { window.page(for: $0) == nil ? nil : $0 }
+        let atHeader = recentPosition(for: request.identity.index)?.request.landing == .header
+        turnHistory = .init()
+        retainedRenderedContext = nil
+        navigationRevision += 1
+        schedulePublishedReading(pages[pageIndex].items, session: session)
+        if anchor != nil, !atHeader {
+            reanchorAfterLayoutChange()
+        } else {
+            requestHeaderLanding(for: pageIndex)
+        }
+    }
+
     func continuationDemand(
-        in context: RenderedPageContext, contentHeight: Double, viewportHeight: Double,
+        in context: RenderedPageContext, layout: ReaderPassageWindow.Layout,
         channels: ReaderPassageWindow.Channels
     ) -> ReaderPassageWindow.Demand? {
-        guard translationsSettled, verticalLanding == nil, isCommitted(context), channels == readingChannels,
+        guard translationsSettled, verticalLanding == nil, pendingTurn == nil, isCommitted(context),
+            channels == readingChannels,
             let window = activeWindow,
-            let index = window.nextIndex(contentHeight: contentHeight, viewportHeight: viewportHeight)
+            let index = turnHistory.continuationIndex(from: window, in: turnScope, layout: layout)
         else { return nil }
         for row in window.rows {
             guard
                 channels.canContinue(
                     language: language, main: mainOutcomes[row.internalId],
-                    comparison: comparisonOutcomes[row.internalId])
+                    comparison: comparisonOutcomes[row.internalId], arabicFallbackAvailable: !row.arabicText.isEmpty)
             else { return nil }
         }
         return demandIdentity(index: index)
@@ -1354,22 +1598,42 @@ final class ReaderModel {
             index: index, origin: origin, channels: readingChannels)
     }
 
-    func extendReading(_ demand: ReaderPassageWindow.Demand) async {
+    func extendReading(
+        _ demand: ReaderPassageWindow.Demand, in context: RenderedPageContext, layout: ReaderPassageWindow.Layout,
+        currentLayout: @MainActor () -> ReaderPassageWindow.Layout?,
+        measure:
+            @MainActor (
+                ReaderPassageWindow.Probe, ReaderHadith, PublishedReadingOutcome?, Bool
+            ) async -> ReaderPassageWindow.Measurement?
+    ) async {
         guard let session = layeredSession, let volume = selectedVolumeId else { return }
         func current() -> ReaderPassageWindow.Demand? {
-            guard !Task.isCancelled, layeredSession === session, currentLibrarySession() == readingBinding
+            guard !Task.isCancelled, layeredSession === session, currentLibrarySession() == readingBinding,
+                currentLayout() == layout
             else { return nil }
-            return demandIdentity(index: demand.index)
+            return continuationDemand(in: context, layout: layout, channels: demand.channels)
         }
         guard current() == demand, let page = try? await fetchReaderPage(demand.index, volumeId: volume),
             current() == demand, activeWindow?.accepts(page) == true, let row = page.items.first,
             let resolved = await readPublication(for: row, session: session, generation: demand.generation)
         else { return }
         guard
-            demand.channels.canContinue(language: language, main: resolved.main, comparison: resolved.comparison)
+            demand.channels.canContinue(
+                language: language, main: resolved.main, comparison: resolved.comparison,
+                arabicFallbackAvailable: !row.arabicText.isEmpty)
         else { return }
+        guard current() == demand,
+            let probe = activeWindow?.probe(page, for: demand, layout: layout)
+        else { return }
+        let measured = await measure(probe, row, resolved.main, resolved.fallback)
+        guard
+            demand.channels.canContinue(
+                language: language, main: resolved.main, comparison: resolved.comparison,
+                arabicFallbackAvailable: !row.arabicText.isEmpty)
+        else { return }
+        let live = currentLayout()
         let identity = current()
-        guard passageWindow?.append(page, for: demand, current: identity) == true else { return }
+        guard passageWindow?.append(probe, measured: measured, current: identity, layout: live) == true else { return }
         applyPublication(resolved, to: row)
     }
 
@@ -1388,11 +1652,44 @@ final class ReaderModel {
         return volumes.first { $0.volumeId == selectedVolumeId }?.displayTitle
     }
 
-    var hasPreviousPage: Bool { activePageIndex > 0 }
+    private var turnHistory = ReaderPassageWindow.TurnHistory()
+
+    private var turnScope: ReaderPassageWindow.TurnHistory.Scope {
+        .init(
+            account: readingBindingGeneration, revision: layeredSearchRevision,
+            layout: currentPreferences().layoutProjection, profile: publishedProfile)
+    }
+
+    private var previousGroup: ReaderPassageWindow.TurnHistory.Start? {
+        activeWindow.flatMap { turnHistory.previous(from: $0, in: turnScope) }
+    }
+
+    private func commitWindowTurn(_ target: TurnTarget, page: ReaderPageResult) -> Bool {
+        guard case .page(let volume, let index) = target, volume == selectedVolumeId,
+            let window = activeWindow
+        else {
+            turnHistory = .init()
+            return true
+        }
+        guard currentLibrarySession() == readingBinding else { return false }
+        let expected = index < window.firstIndex ? previousGroup : turnHistory.following(from: window, in: turnScope)
+        if let expected, expected.index == index,
+            ReaderPassageWindow.TurnHistory.Start(page) != expected
+        {
+            return false
+        }
+        turnHistory.commit(from: window, to: page, in: turnScope)
+        return true
+    }
+
+    var previousTurnIndex: Int { previousGroup?.index ?? ((activeWindow?.firstIndex ?? pageIndex) - 1) }
+    var nextTurnIndex: Int { (activeWindow?.lastIndex ?? pageIndex) + 1 }
+
+    var hasPreviousPage: Bool { previousTurnIndex >= 0 }
 
     var hasNextPage: Bool {
         guard pages.indices.contains(pageIndex) else { return false }
-        if activeWindow != nil { return activePageIndex + 1 < pages[pageIndex].totalPages }
+        if activeWindow != nil { return nextTurnIndex < pages[pageIndex].totalPages }
         if pageIndex < pages.count - 1 { return true }
         return pages[pageIndex].hasMore
     }
@@ -1840,7 +2137,7 @@ final class ReaderModel {
         // is still fetching.
         let atLoadedPage = pages.indices.contains(pageIndex) && !pages[pageIndex].isPlaceholder
         return ReaderPagePills.state(
-            pageIndex: activePageIndex,
+            pageIndex: previousTurnIndex + 1, lastPageIndex: nextTurnIndex - 1,
             hasPreviousPage: hasPreviousPage,
             hasNextPage: hasNextPage,
             atLoadedPage: atLoadedPage,
@@ -1857,9 +2154,9 @@ final class ReaderModel {
         case .page(let index):
             // Same step semantics as the swipe path: forward onto (or
             // toward) the next page, back onto the previous page.
-            if index == activePageIndex + 1, hasNextPage {
+            if index == nextTurnIndex, hasNextPage {
                 if let volume = selectedVolumeId { requestTurn(.page(volume, index)) }
-            } else if index == activePageIndex - 1, hasPreviousPage {
+            } else if index == previousTurnIndex, hasPreviousPage {
                 if let volume = selectedVolumeId { requestTurn(.page(volume, index)) }
             }
         case .volumeFirst(let volumeId):
@@ -2259,6 +2556,7 @@ final class ReaderModel {
     // MARK: - Adjacent-volume prefetch (R6 round 3)
 
     private func resetReading(preservingPendingTurn: Bool = false) {
+        turnHistory = .init()
         matchedSearchSource = nil
         arabicSearchPassage = nil
         clearPublishedBlocks()
@@ -2610,7 +2908,7 @@ final class ReaderModel {
             do {
                 (actual, result.fallback) = try await session.readPrimary(
                     row, locale: locale, preference: preference, pinned: pinned,
-                    allowFallback: profile.allowFallback, choices: publishedChoices)
+                    allowFallback: profile.allowsResolution(for: locale), choices: publishedChoices)
                 result.main = actual.map(PublishedReadingOutcome.available) ?? .unavailable(.unavailable)
             } catch { result.main = .unavailable(.init(error)) }
             guard current() else { return nil }

@@ -87,11 +87,13 @@ enum ReaderSourceLabel {
             "\(shortName(collectionSlug: hadith.collectionSlug, collectionName: hadith.collectionName)) – \(hadith.providerHadithId)"
     }
 
-    /// The per-hadith header label (`Bukhari – 57`). The header row pairs this with the grade dot
-    /// before it and the saved-state mini markers after it; the whole
-    /// header is the single tap target for the source sheet.
     static func headerText(for hadith: ReaderHadith) -> String {
-        text(for: hadith)
+        if hadith.provider == "layered" { return hadith.readingReference }
+        let name = shortName(collectionSlug: hadith.collectionSlug, collectionName: hadith.collectionName)
+        guard hadith.provider == "sunnah_now" || hadith.provider == "fawaz_private",
+            !hadith.providerHadithId.isEmpty
+        else { return name }
+        return "\(name) · \(hadith.providerHadithId)"
     }
 }
 
@@ -109,22 +111,6 @@ enum ReaderNarratorLine {
               !narrator.isEmpty
         else { return false }
         return true
-    }
-}
-
-/// Where the narrator sits. Mixed and translation-only modes keep the
-/// leading-edge line below the Arabic block (beside the translation).
-/// Arabic-only mode puts the narrator between the hadith header label and
-/// the Arabic block, aligned to the Arabic direction.
-enum ReaderNarratorPlacement: Equatable {
-    case aboveArabic
-    case belowArabic
-
-    static func placement(arabicVisible: Bool, translationVisible: Bool) -> ReaderNarratorPlacement {
-        if arabicVisible, !translationVisible {
-            return .aboveArabic
-        }
-        return .belowArabic
     }
 }
 
@@ -271,6 +257,7 @@ enum ReaderPagePills {
 
     static func state(
         pageIndex: Int,
+        lastPageIndex: Int? = nil,
         hasPreviousPage: Bool,
         hasNextPage: Bool,
         atLoadedPage: Bool,
@@ -299,9 +286,10 @@ enum ReaderPagePills {
         }
         let next: Pill?
         if hasNextPage {
+            let target = (lastPageIndex ?? pageIndex) + 1
             next = Pill(
-                label: "Page \(pageIndex + 2)",
-                target: .page(pageIndex + 1),
+                label: "Page \(target + 1)",
+                target: .page(target),
                 turn: .next,
                 crossesVolume: false
             )

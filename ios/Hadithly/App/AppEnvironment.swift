@@ -213,6 +213,14 @@ final class AppEnvironment {
             : UserLibraryModel(
                 convex: convex, guestData: self.guestData, sync: self.librarySync, currentSession: currentLibrarySession
             )
+        store.translationAudience = { [weak sync = self.librarySync] in
+            guard !AppMode.isPrivatePreview, Clerk.shared.isLoaded, let sync else { return nil }
+            guard Clerk.shared.session != nil else { return sync.owner == nil ? .guest : nil }
+            guard let session = currentLibrarySession(), sync.owner?.subject == session.subject,
+                let context = try? sync.captureWriteContext(), (try? sync.capability(for: context)) != nil
+            else { return nil }
+            return .account(session)
+        }
         let privateLibrary = self.library
         self.librarySync.onOwnerChange = { [weak privateLibrary] _ in privateLibrary?.refresh() }
         self.librarySync.onPartitionChange = { [weak privateLibrary] owner in privateLibrary?.partitionChanged(owner) }
@@ -512,6 +520,7 @@ final class AppEnvironment {
             }, erase: { authorization in
                 try await client.mutation("users:deleteCurrentUser", with: ["authorization": authorization])
             }, cleanup: { subject in
+                self.preferences.clearAutomaticTranslation(subject: subject)
                 EvidenceLocalDrafts.clear(for: subject)
                 UserDefaults.standard.removeObject(forKey: "q1.appAttest.\(subject)")
             }, deleteIdentity: { expected in

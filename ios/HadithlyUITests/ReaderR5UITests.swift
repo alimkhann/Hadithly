@@ -771,10 +771,28 @@ final class ReaderR5UITests: XCTestCase {
                 .completed, "Expected \(landscape ? "landscape" : "portrait") after \(step)", line: line
             )
         }
-        func revealControls() {
-            if !app.buttons["reader.close"].isHittable {
-                element("reader.page", in: app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
+        func revealControls() throws {
+            let menu = app.buttons["reader.menu"]
+            if !menu.isHittable {
+                // Avoid both the interactive hadith headers and the native curl edge recognizers.
+                let page = element("reader.page", in: app)
+                let frame = page.frame.intersection(app.frame)
+                let buttons = page.buttons.allElementsBoundByIndex.map(\.frame)
+                let neutralTap = try XCTUnwrap(
+                    stride(from: 0.25 as CGFloat, through: 0.75, by: 0.05)
+                        .map { CGPoint(x: frame.midX, y: frame.minY + $0 * frame.height) }
+                        .first { point in !buttons.contains { $0.insetBy(dx: -4, dy: -4).contains(point) } },
+                    "Expected a readable part of the page outside any button"
+                )
+                app.coordinate(withNormalizedOffset: .zero).withOffset(
+                    CGVector(dx: neutralTap.x - app.frame.minX, dy: neutralTap.y - app.frame.minY)
+                ).tap()
             }
+            let hittable = NSPredicate { _, _ in menu.isHittable }
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: hittable, object: menu)], timeout: 3),
+                .completed, "A page gutter tap must reveal the reader controls"
+            )
         }
         let viewport = app.staticTexts["paging.continueViewport"]
         XCTAssertTrue(viewport.waitForExistence(timeout: 10))
@@ -797,7 +815,7 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(corner.waitForNonExistence(timeout: 5))
 
         device.orientation = .landscapeLeft
-        revealControls()
+        try revealControls()
         app.buttons["reader.menu"].tap()
         let menuLock = app.buttons["reader.menu.orientation"]
         XCTAssertTrue(menuLock.waitForExistence(timeout: 3))
@@ -813,15 +831,17 @@ final class ReaderR5UITests: XCTestCase {
         device.orientation = .landscapeLeft
         expectLandscape(true, after: "rotating to landscape before closing")
         if lockBeforeClosing {
-            revealControls()
-            if !menuLock.exists { app.buttons["reader.menu"].tap() }
+            let menu = app.buttons["reader.menu"]
+            XCTAssertTrue(menu.waitForNonExistence(timeout: 10), "Previous reader controls must have cleared")
+            try revealControls()
+            menu.tap()
             XCTAssertTrue(menuLock.waitForExistence(timeout: 3))
             if !menuLock.isHittable { app.descendants(matching: .any)["reader.menuStack"].firstMatch.swipeUp() }
             XCTAssertEqual(menuLock.label, "Lock orientation")
             menuLock.tap()
             XCTAssertEqual(menuLock.label, "Unlock orientation")
         }
-        revealControls()
+        try revealControls()
         let menu = app.buttons["reader.menu"]
         if menu.isHittable, menu.label == "Close reader menu" { menu.tap() }
         let close = app.buttons["reader.close"]

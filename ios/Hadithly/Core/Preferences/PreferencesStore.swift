@@ -1,6 +1,26 @@
 import Foundation
 import Observation
 
+enum AutomaticTranslationAudience: Equatable {
+    case guest
+    case account(LibrarySyncSession)
+
+    var key: String {
+        switch self {
+        case .guest: "guest"
+        case .account(let session): Self.accountKey(session.subject)
+        }
+    }
+
+    static func accountKey(_ subject: String) -> String { "account." + subject }
+}
+
+struct TranslationDisclosure {
+    let id = UUID()
+    let audience: AutomaticTranslationAudience
+    var enabled: Bool
+}
+
 /// Persists the F2 reader preference contract and performs the one-time
 /// migration from the legacy single-language settings. The stored payload is
 /// a versioned JSON blob under "reader.preferences.v1"; the legacy keys
@@ -9,7 +29,10 @@ import Observation
 @MainActor
 @Observable
 final class PreferencesStore {
-    private static let automaticKey = "reader.automaticTranslation.v1"
+    private static let automaticKey = "reader.automaticTranslation.v2"
+    @ObservationIgnored var translationAudience: () -> AutomaticTranslationAudience? = { nil }
+    @ObservationIgnored private var acceptedTranslationDisclosures: Set<UUID> = []
+    private var automaticChoices: [String: Bool]
     static let storeKey = "reader.preferences.v1"
     static let localTypographyKey = "reader.typography.local.v1"
     static let arabicMarginKey = "reader.arabicMargin.local.v1"
@@ -47,7 +70,7 @@ final class PreferencesStore {
             legacyArabicFontSize: legacySize
         )
         self.preferences = result.preferences
-        self.preferences.automaticTranslationChoice = userDefaults.object(forKey: Self.automaticKey) as? Bool
+        self.automaticChoices = userDefaults.dictionary(forKey: Self.automaticKey) as? [String: Bool] ?? [:]
         self.preferences.appScene = userDefaults.string(forKey: Self.appSceneKey).flatMap(ReaderPreset.init(rawValue:))
         if let data = userDefaults.data(forKey: Self.localTypographyKey),
            let typography = try? JSONDecoder().decode(ReaderLocalTypography.self, from: data) {
@@ -110,24 +133,45 @@ final class PreferencesStore {
         SupportedLanguages.preferredCode(preferred) ?? "en"
     }
 
-    /// Onboarding "Choose your language": writes both locales at once.
-    func applyOnboardingLanguage(_ code: String) {
-        guard let canonical = LocaleFallback.canonicalizeLocaleTag(code) else { return }
-        update { preferences in
-            preferences.uiLocale = canonical
-            preferences.translationLocale = canonical
-        }
-        userDefaults.set(canonical, forKey: Self.legacyLanguageKey)
-    }
-
     func setUILocale(_ code: String) {
         guard let canonical = LocaleFallback.canonicalizeLocaleTag(code) else { return }
         update { $0.uiLocale = canonical }
     }
 
-    func setAutomaticTranslation(_ enabled: Bool) {
-        userDefaults.set(enabled, forKey: Self.automaticKey)
-        preferences.automaticTranslationChoice = enabled
+    var readerSnapshot: ReaderPreferences {
+        var snapshot = preferences
+        snapshot.automaticTranslationChoice = translationAudience().flatMap { automaticChoices[$0.key] }
+        return snapshot
+    }
+
+    func translationDisclosure() -> TranslationDisclosure? {
+        guard let audience = translationAudience() else { return nil }
+        return TranslationDisclosure(audience: audience, enabled: automaticChoices[audience.key] ?? true)
+    }
+
+    func acceptTranslationDisclosure(_ draft: TranslationDisclosure, for audience: AutomaticTranslationAudience) {
+        guard translationAudience() == audience, !acceptedTranslationDisclosures.contains(draft.id) else { return }
+        if draft.audience != audience {
+            guard draft.audience == .guest, case .account = audience,
+                automaticChoices[draft.audience.key] == nil,
+                !draft.enabled || automaticChoices[audience.key] == nil
+            else { return }
+        }
+        acceptedTranslationDisclosures.insert(draft.id)
+        setAutomaticTranslation(draft.enabled, for: audience)
+    }
+
+    func setAutomaticTranslation(_ enabled: Bool, for audience: AutomaticTranslationAudience) {
+        guard translationAudience() == audience, automaticChoices[audience.key] != enabled else { return }
+        automaticChoices[audience.key] = enabled
+        userDefaults.set(automaticChoices, forKey: Self.automaticKey)
+    }
+
+    func clearAutomaticTranslation(subject: String) {
+        guard automaticChoices.removeValue(forKey: AutomaticTranslationAudience.accountKey(subject)) != nil else {
+            return
+        }
+        userDefaults.set(automaticChoices, forKey: Self.automaticKey)
     }
 
     func setTranslationLocale(_ code: String) {
@@ -277,6 +321,10 @@ final class PreferencesStore {
         }
     }
 
+    func setReadingTextMode(_ mode: ReadingTextMode) {
+        setVisibility(arabic: mode != .translation, translation: mode != .arabic)
+    }
+
     /// Rejects the all-hidden state: the caller receives false instead of a
     /// preference update when both layers would be hidden.
     @discardableResult
@@ -299,7 +347,7 @@ final class PreferencesStore {
         if preserveTranslationFont || preferences.translationFont.isDeviceOnly {
             incoming.translationFont = preferences.translationFont
         }
-        incoming.automaticTranslationChoice = preferences.automaticTranslationChoice
+        incoming.automaticTranslationChoice = nil
         incoming.localTypography = preferences.localTypography
         incoming.appScene = preferences.appScene
         incoming.localAppearance = incoming.theme == preferences.localAppearance?.projectedTheme

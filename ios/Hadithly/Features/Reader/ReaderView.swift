@@ -99,11 +99,10 @@ environment.readerExperience.pageTransition == .fastFade
         if let fixturePreferences { return fixturePreferences }
 #endif
         var values = environment.preferences.preferences
-        if let model, model.isLayeredReading {
+        if let model {
             values.translationLocale = model.language
-            values.arabicVisible =
-                model.language == "ar" || (model.publishedProfile.arabicVisible ?? values.arabicVisible)
-            values.translationVisible = model.publishedProfile.translationVisible ?? values.translationVisible
+            values.arabicVisible = model.readingChannels.arabic
+            values.translationVisible = model.readingChannels.translation
         }
         return values
     }
@@ -294,7 +293,7 @@ environment.readerExperience.pageTransition == .fastFade
                     openHadithNumber: openHadithNumber,
                     openPosition: openPosition,
                     targetSource: targetSource,
-                    currentPreferences: { environment.preferences.preferences },
+                    currentPreferences: { environment.preferences.readerSnapshot },
                     setReadingLanguage: environment.preferences.setTranslationLocale,
                     widthClass: horizontalSizeClass == .regular ? .regular : .compact,
                     pageStore: collectionSlug == DevelopmentContent.slug
@@ -600,6 +599,7 @@ environment.readerExperience.pageTransition == .fastFade
                     volumeNumber: ReaderProgressBars.volumePosition(selectedVolumeId: model.selectedVolumeId, volumes: model.volumes),
                     volumeCount: model.volumes.count, volumeFill: 0, palette: palette,
                     sourceBookLabel: model.currentSourceBookLabel,
+                    sourceDivisionKey: model.sourceDivisionKey,
                     isPartialEdition: model.isReadingPartialEdition
                 )
                 .frame(width: viewport.size.width)
@@ -799,6 +799,9 @@ environment.readerExperience.pageTransition == .fastFade
         // A layout-affecting preference change (font, size, visibility,
         // translation locale) invalidates the raw offset; the semantic
         // anchor restores the exact position against the new signature.
+            .onChange(of: environment.preferences.preferences.translationLocale) { _, code in
+                model.setLanguage(code)
+            }
         .onChange(of: environment.preferences.preferences.layoutProjection) { _, _ in
             if showSettings { settingsLayoutChanged = true }
             else { model.reanchorAfterLayoutChange() }
@@ -1198,7 +1201,7 @@ environment.readerExperience.pageTransition == .fastFade
         }
         if turn == .next {
             if model.hasNextPage {
-                if let volume = model.selectedVolumeId { model.requestTurn(.page(volume, model.activePageIndex + 1)) }
+                if let volume = model.selectedVolumeId { model.requestTurn(.page(volume, model.nextTurnIndex)) }
             } else if let next = model.nextVolume {
                 // An outward swipe past the last page advances to the next
                 // volume's first page — the same jump path as the pills.
@@ -1206,7 +1209,7 @@ environment.readerExperience.pageTransition == .fastFade
             }
         } else {
             if model.hasPreviousPage {
-                if let volume = model.selectedVolumeId { model.requestTurn(.page(volume, model.activePageIndex - 1)) }
+                if let volume = model.selectedVolumeId { model.requestTurn(.page(volume, model.previousTurnIndex)) }
             } else if let previous = model.previousVolume {
                 // Before the first page goes to the previous volume's last
                 // page — the same jump path as the pills.
@@ -1234,6 +1237,7 @@ environment.readerExperience.pageTransition == .fastFade
                 volumeCount: model.volumes.count,
                 palette: palette,
                 sourceBookLabel: model.currentSourceBookLabel,
+                sourceDivisionKey: model.sourceDivisionKey,
                 isPartialEdition: model.isReadingPartialEdition,
                 onOpen: model.pages.indices.contains(model.pageIndex) && !model.pages[model.pageIndex].isPlaceholder ? { showPageJump = true } : nil
             )
@@ -1245,7 +1249,7 @@ environment.readerExperience.pageTransition == .fastFade
             if showReaderMenu {
                 ReaderMenuStack(
                     bookmarked: positionedHadith(model).map { model.isBookmarked($0) } ?? false,
-                    positionedReference: positionedHadith(model)?.referenceDisplay ?? "",
+                    positionedReference: positionedHadith(model).map(ReaderSourceLabel.headerText(for:)) ?? "",
                     palette: palette,
                     orientation: orientation,
                     showsPersonalActions: !model.isLocalPreview,
@@ -1362,6 +1366,7 @@ private struct ReaderProgressPillsObserver: View {
     let volumeCount: Int
     let palette: ReaderPalette
     var sourceBookLabel: String?
+    var sourceDivisionKey: String = "Book"
     let isPartialEdition: Bool
     let onOpen: (() -> Void)?
     var body: some View {
@@ -1371,7 +1376,8 @@ private struct ReaderProgressPillsObserver: View {
             volumeNumber: volumeNumber, volumeCount: volumeCount,
             volumeFill: ReaderProgressBars.volumePillFillFraction(
                 pageIndex: pageIndex, totalPages: totalPages, intraPageFraction: pageFraction),
-            palette: palette, sourceBookLabel: sourceBookLabel, isPartialEdition: isPartialEdition, onOpen: onOpen)
+            palette: palette, sourceBookLabel: sourceBookLabel, sourceDivisionKey: sourceDivisionKey,
+            isPartialEdition: isPartialEdition, onOpen: onOpen)
     }
 }
 
@@ -1708,6 +1714,7 @@ private struct ReaderUnfocusedProgressPills: View {
     let volumeFill: Double?
     let palette: ReaderPalette
     var sourceBookLabel: String?
+    var sourceDivisionKey: String = "Book"
     var isPartialEdition = false
     var onOpen: (() -> Void)? = nil
 
@@ -1737,7 +1744,7 @@ private struct ReaderUnfocusedProgressPills: View {
                      label: AppLocalization.format("Page %1$@", locale: locale, pageNumber.formatted(.number.locale(locale))), identifier: "reader.jump.openPage")
         if let sourceBookLabel {
             let introduction = sourceBookLabel == "Introduction"
-            let suffix = AppLocalization.string(introduction ? "Introduction" : "Book", locale: locale)
+            let suffix = AppLocalization.string(introduction ? "Introduction" : sourceDivisionKey, locale: locale)
             progressPill(
                 number: introduction ? "" : sourceBookLabel,
                 suffix: suffix,
@@ -2013,6 +2020,42 @@ private struct ReaderStripPage: Identifiable {
     let turn: ReaderPageTurn?
 }
 
+extension ReaderViewportLayout {
+    fileprivate var admissionRevision: String { "\(projection)|\(width)|\(height)" }
+}
+
+private struct ReaderOriginSize: PreferenceKey {
+    static let defaultValue = CGSize.zero
+
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
+        let size = nextValue()
+        if size != .zero { value = size }
+    }
+}
+
+struct ReaderSizingPublication {
+    let main: PublishedReadingOutcome?
+    let fallback: Bool
+
+    @MainActor var translation: ReaderModel.TranslationState? {
+        guard case .available(let block) = main else { return nil }
+        return .loaded(block.text)
+    }
+}
+
+private struct ReaderSizingRequest: Equatable {
+    let demand: ReaderPassageWindow.Demand
+    let layout: ReaderPassageWindow.Layout
+    let viewport: ReaderViewportLayout
+}
+
+private struct ReaderSizingRow {
+    let probe: ReaderPassageWindow.Probe
+    let hadith: ReaderHadith
+    let publication: ReaderSizingPublication
+    let result: AsyncStream<ReaderPassageWindow.Measurement>.Continuation
+}
+
 struct ReaderPageView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
@@ -2058,6 +2101,8 @@ struct ReaderPageView: View {
     @State private var liveAnchorFrames = ReaderLiveAnchorFrames()
     @State private var inspectedEntry = false
     @State private var chapterOpenings: Set<Int> = []
+    @State private var liveSizingRequest: ReaderSizingRequest?
+    @State private var sizingRow: ReaderSizingRow?
 
     private func chapterAnchor(_ hadith: ReaderHadith) -> some View {
         GeometryReader { geometry in
@@ -2074,10 +2119,19 @@ struct ReaderPageView: View {
         fawazWrapperTitle(context.payload.items.first, volumes: model.volumes)
     }
 
+    private var openingCollectionTitle: String? {
+        if model.sourceDivisionKey == "Section", context.volumeNumber == 1 {
+            return model.collectionName
+        }
+        return collectionTitle
+    }
+
     private var volumeCornerText: String? {
         let title =
             collectionTitle
-            ?? localizedVolumeCornerTitle(context.volume.displayTitle, preferences: preferences, locale: locale)
+            ?? (model.usesSourceBookLabels
+                ? "\(AppLocalization.string(model.sourceDivisionKey, locale: locale)) \(model.sourceBookLabel(context.volume))"
+                : localizedVolumeCornerTitle(context.volume.displayTitle, preferences: preferences, locale: locale))
         if let range = context.range {
             return range.first == range.last ? "\(title): \(range.first)" : "\(title): \(range.first)–\(range.last)"
         }
@@ -2099,9 +2153,10 @@ struct ReaderPageView: View {
                     palette: palette,
                     arabicVisible: preferences.arabicVisible,
                     translationVisible: preferences.translationVisible,
-                    collectionTitle: collectionTitle,
-                    volumeNumber: collectionTitle == nil ? context.volumeNumber : nil,
-                    sourceBookID: model.isLocalPreview ? volume.volumeId : nil,
+                    collectionTitle: openingCollectionTitle,
+                    volumeNumber: openingCollectionTitle == nil ? context.volumeNumber : nil,
+                    sourceBookID: model.usesSourceBookLabels ? model.sourceBookLabel(volume) : nil,
+                    sourceDivisionKey: model.sourceDivisionKey,
                     typeScale: preferences.headingTypeScale
                 )
             } else {
@@ -2130,6 +2185,9 @@ struct ReaderPageView: View {
         .id(hadith.internalId)
         .background(GeometryReader { geometry in
             let frame = geometry.frame(in: .named("reader.content"))
+                if isActive, model.isLayeredReading, context.payload.items.first == hadith {
+                    Color.clear.preference(key: ReaderOriginSize.self, value: geometry.size)
+                }
             Color.clear.preference(
                 key: ReaderAnchorFramesKey.self,
                 value: [
@@ -2142,19 +2200,81 @@ struct ReaderPageView: View {
         })
     }
 
+    private func measureRow(_ candidate: ReaderSizingRow) -> some View {
+        HadithBlock(
+            model: model, hadith: candidate.hadith, translationState: candidate.publication.translation,
+            language: model.language, arabicFontSize: arabicFontSize, preferences: preferences, palette: palette,
+            onRetry: {}, onShowPaywall: {}, isActivePage: true, sizingPublication: candidate.publication
+        )
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGSize.self) {
+            $0.size
+        } action: { size in
+            candidate.result.yield(candidate.probe.measured(width: size.width, height: size.height))
+            candidate.result.finish()
+        }
+        .frame(width: candidate.probe.layout.width)
+        .hidden()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .id(candidate.probe.id)
+    }
+
+    private func sizeContinuation(_ request: ReaderSizingRequest) async {
+        guard !Task.isCancelled, liveSizingRequest == request else { return }
+        await model.extendReading(
+            request.demand, in: context, layout: request.layout,
+            currentLayout: {
+                guard self.isActive, !self.viewportIsResizing(), self.liveSizingRequest == request else { return nil }
+                return request.layout
+            },
+            measure: { probe, row, main, fallback in
+                let (sizes, result) = AsyncStream<ReaderPassageWindow.Measurement>.makeStream()
+                self.sizingRow = ReaderSizingRow(
+                    probe: probe, hadith: row, publication: .init(main: main, fallback: fallback), result: result)
+                defer {
+                    result.finish()
+                    if self.sizingRow?.probe.id == probe.id { self.sizingRow = nil }
+                }
+                for await size in sizes { return size }
+                return nil
+            }
+        )
+    }
+
     @ViewBuilder
-    private func continuationMonitor(viewportHeight: CGFloat) -> some View {
+    private func continuationMonitor(origin: CGSize, viewport: ReaderViewportLayout) -> some View {
         if isActive, model.isLayeredReading, !viewportIsResizing() {
             GeometryReader { content in
+                let layout = ReaderPassageWindow.Layout(
+                    originRowHeight: origin.height, contentHeight: content.size.height,
+                    viewportHeight: viewport.height - topContentInset, width: origin.width,
+                    revision: viewport.admissionRevision)
+                let reflow = model.reflowRequest(in: context, revision: layout.revision)
                 let demand = model.continuationDemand(
-                    in: context, contentHeight: content.size.height, viewportHeight: viewportHeight,
+                    in: context, layout: layout,
                     channels: .init(arabic: preferences.arabicVisible, translation: preferences.translationVisible))
-                Color.clear.task(id: demand) {
-                    guard let demand else { return }
-                    await Task.yield()
-                    guard !Task.isCancelled, isActive, !viewportIsResizing() else { return }
-                    await model.extendReading(demand)
-                }
+                let request = demand.map { ReaderSizingRequest(demand: $0, layout: layout, viewport: viewport) }
+                Color.clear
+                    .overlay {
+                        if let candidate = sizingRow, let request, request == liveSizingRequest,
+                            candidate.probe.demand == request.demand, candidate.probe.layout == request.layout
+                        {
+                            measureRow(candidate)
+                        }
+                    }
+                    .onChange(of: request, initial: true) { _, next in liveSizingRequest = next }
+                    .task(id: liveSizingRequest) {
+                        guard let request = liveSizingRequest else { return }
+                        await sizeContinuation(request)
+                    }
+                    .task(id: reflow) {
+                        guard let reflow, viewport.width > 0, layout.viewportHeight > 0 else { return }
+                        do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+                        guard !Task.isCancelled, isActive, !viewportIsResizing() else { return }
+                        model.reflow(reflow, in: context)
+                    }
+                    .onDisappear { liveSizingRequest = nil }
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -2284,9 +2404,8 @@ struct ReaderPageView: View {
                         DispatchQueue.main.async { if isActive { model.acknowledgeVerticalLanding(landing) } }
                         return
                     }
-                    if isActive {
-                        model.observeVisibleContent(hadiths: hadiths, frames: readingFrames, viewport: readingHeight)
-                    }
+                    guard !model.needsReflow(in: context, revision: layout.admissionRevision) else { return }
+                    model.observeVisibleContent(hadiths: hadiths, frames: readingFrames, viewport: readingHeight)
                     let indexed = hadiths.enumerated().compactMap { index, hadith in
                         readingFrames[hadith.internalId].map { (index, $0) }
                     }
@@ -2348,15 +2467,15 @@ struct ReaderPageView: View {
                                                     in: model.volumes,
                                                     volumeId: context.volume.volumeId
                                                 ),
-                                                arabicVisible: preferences.arabicVisible,
-                                                translationVisible: preferences.translationVisible
+                                                arabicVisible: true,
+                                                translationVisible: model.language != "ar"
                                             ),
                                             arabicTitle: ReaderChapterLine.arabicTitle(
                                                 forChapterId: hadith.chapterId,
                                                 in: model.volumes,
                                                 volumeId: context.volume.volumeId
                                             ),
-                                            arabicVisible: preferences.arabicVisible,
+                                            arabicVisible: true,
                                             palette: palette,
                                             typeScale: preferences.headingTypeScale,
                                             arabicTypeScale: preferences.arabicTypeScale
@@ -2389,8 +2508,8 @@ struct ReaderPageView: View {
                         .padding(.horizontal, Theme.Spacing.lg + horizontalSafeInset)
                         .padding(.top, 20)
                         .padding(.bottom, 80)
-                        .background {
-                            continuationMonitor(viewportHeight: viewport.size.height - topContentInset)
+                        .backgroundPreferenceValue(ReaderOriginSize.self) { origin in
+                            continuationMonitor(origin: origin, viewport: layout)
                         }
                         .coordinateSpace(name: "reader.content")
                         .background(ReaderScrollLocator {
@@ -2527,6 +2646,7 @@ struct ReaderVolumeHeaderView: View {
     /// 1-based position in outline order for the quiet eyebrow. Nil hides it.
     var volumeNumber: Int? = nil
     var sourceBookID: String?
+    var sourceDivisionKey: String = "Book"
     var typeScale = 1.0
 
     private var prefs: ReaderPreferences {
@@ -2538,6 +2658,9 @@ struct ReaderVolumeHeaderView: View {
 
     private var title: String {
         if let collectionTitle { return collectionTitle }
+        if sourceDivisionKey == "Section", let sourceBookID {
+            return "\(AppLocalization.string(sourceDivisionKey, locale: locale)) \(sourceBookID)"
+        }
         return localizedVolumeTitle(
             ReaderVolumeHeaderTitle.actualTitle(
                 volume: volume,
@@ -2550,7 +2673,7 @@ struct ReaderVolumeHeaderView: View {
 
     private var eyebrow: String? {
         if let sourceBookID {
-            let sourceBook = "\(AppLocalization.string("Book", locale: locale)) \(sourceBookID)"
+            let sourceBook = "\(AppLocalization.string(sourceDivisionKey, locale: locale)) \(sourceBookID)"
             return title == sourceBook ? nil : sourceBook
         }
         return volumeNumber.map { AppLocalization.format("Volume %lld", locale: locale, $0) }
@@ -2826,6 +2949,7 @@ struct HadithBlock: View {
     let onRetry: () -> Void
     let onShowPaywall: () -> Void
     var isActivePage = true
+    var sizingPublication: ReaderSizingPublication? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceFeedbackMotion
     @ScaledMetric(relativeTo: .caption) private var narratorSize = 12.0
@@ -2837,6 +2961,8 @@ struct HadithBlock: View {
     @State private var correctionSelection: (target: CuratedCorrectionTarget, content: String)?
     @State private var reportedTranslation: TranslationReportSelection?
     @State private var showingSource = false
+    @State private var showingComparison = false
+    @State private var choosingComparison = false
     @AccessibilityFocusState(for: .voiceOver) private var isSourceButtonFocused: Bool
     @State private var showingPrivateTranslation = false
     @Environment(AppEnvironment.self) private var environment
@@ -2845,91 +2971,76 @@ struct HadithBlock: View {
     @Environment(\.presentSavedUndo) private var presentSavedUndo
     @State private var undoNotice: SavedUndoNotice?
 
-    /// Round-2 narrator placement for these preferences: above the Arabic
-    /// block in Arabic-only mode, beside the translation otherwise.
-    private var narratorPlacement: ReaderNarratorPlacement {
-        ReaderNarratorPlacement.placement(
-            arabicVisible: preferences.arabicVisible,
-            translationVisible: preferences.translationVisible
-        )
-    }
-
-    /// The narrator line in every visibility mode. Arabic-only mode shows
-    /// the provider Arabic narrator (`narratorAr`), RTL-aligned between the
-    /// header and the Arabic block, and hides when it is absent. Mixed and
-    /// translation-only modes keep the English narrator line beside the
-    /// translation.
     @ViewBuilder
-    private func narratorView(arabicAligned: Bool) -> some View {
+    private func narratorView(arabic: Bool) -> some View {
         if let line = ReaderNarratorLine.text(
-            narrator: hadith.narrator,
+            narrator: language == "en" ? hadith.narrator : nil,
             narratorAr: hadith.narratorAr,
-            arabicVisible: preferences.arabicVisible,
-            translationVisible: preferences.translationVisible
+            arabicVisible: arabic,
+            translationVisible: !arabic
         ) {
-            Text(line)
-                .font(.system(size: narratorSize * (arabicAligned ? preferences.arabicTypeScale : preferences.translationTypeScale)))
+            let scale = arabic ? preferences.arabicTypeScale : preferences.translationTypeScale
+            Text(verbatim: line)
+                .font(.system(size: narratorSize * scale))
                 .foregroundStyle(palette.textSecondary)
-                .multilineTextAlignment(arabicAligned ? .trailing : .leading)
-                .frame(
-                    maxWidth: .infinity,
-                    alignment: arabicAligned ? .trailing : .leading
-                )
-                .environment(
-                    \.layoutDirection,
-                    arabicAligned || LocaleFallback.isRTL(preferences.translationLocale)
-                        ? .rightToLeft : .leftToRight
-                )
-                .accessibilityIdentifier("reader.narrator")
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .environment(\.layoutDirection, arabic || LocaleFallback.isRTL(language) ? .rightToLeft : .leftToRight)
+                .accessibilityIdentifier(arabic ? "reader.narrator.arabic" : "reader.narrator")
         }
     }
 
+    @ViewBuilder
     var body: some View {
-        // Slice A (R6) with the round-2 narrator correction: a quiet block.
-        // One header per hadith at the top — the grade dot, the bracketed
-        // `[Collection – n]` label, and the saved-state mini markers —
-        // tappable for the source sheet. The narrator shows in every mode:
-        // in Arabic-only mode it sits between the header and the Arabic
-        // block, aligned to the Arabic direction; otherwise it keeps its
-        // leading-edge line beside the translation. There is no bottom
-        // label, no bare-number marker, no overflow button, and no
-        // dividers.
+        if sizingPublication != nil {
+            rowContents
+        } else {
+            interactiveRow
+        }
+    }
+
+    private var showsArabicFallback: Bool {
+        guard hadith.provider == "layered", preferences.translationVisible, !hadith.arabicText.isEmpty,
+            case .unavailable(let reason) = displayedMain
+        else { return false }
+        if case .result = model.openedTranslation(for: hadith) { return false }
+        return reason == .missingText || reason == .unavailable
+    }
+
+    private var rowContents: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             headerRow
-
-            if narratorPlacement == .aboveArabic {
-                narratorView(arabicAligned: true)
-            }
 
             if preferences.arabicVisible, model.isLocalPreview, hadith.arabicText.isEmpty {
                 Text("No Arabic text in this Fawaz edition.")
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("fawaz.arabic.missing")
-            } else if preferences.arabicVisible || model.arabicSearchPassage == hadith.canonicalId {
+            } else if language == "ar" || preferences.arabicVisible || showsArabicFallback
+                || model.arabicSearchPassage == hadith.canonicalId
+            {
+                narratorView(arabic: true)
                 ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified, wordSpacing: preferences.localTypography.arabicWordSpacing)
             }
 
-            if narratorPlacement == .belowArabic {
-                narratorView(arabicAligned: false)
-            }
-
-            if preferences.translationVisible || model.showsSearchTranslation(hadith.canonicalId) {
+            if language != "ar", preferences.translationVisible || model.showsSearchTranslation(hadith.canonicalId) {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    narratorView(arabic: false)
                     translationSection
-
                 }
-                .environment(
-                    \.layoutDirection,
-                    LocaleFallback.isRTL(preferences.translationLocale) ? .rightToLeft : .leftToRight
-                )
+                .environment(\.layoutDirection, LocaleFallback.isRTL(language) ? .rightToLeft : .leftToRight)
             }
         }
+    }
+
+    private var interactiveRow: some View {
+        rowContents
         // R5 context menu unchanged: the only sighted path to actions is
         // long-press. VoiceOver custom actions on the header are the
         // screen-reader equivalent (see headerRow).
         .contextMenu {
             if !model.isLocalPreview {
-                Text(hadith.referenceDisplay)
+                    Text(verbatim: ReaderSourceLabel.headerText(for: hadith))
                 hadithMenuContents
             }
         }
@@ -2952,7 +3063,8 @@ struct HadithBlock: View {
         .preference(
             key: ReaderHadithModalKey.self,
             value: showingSource || isEditingNote || isSharing || pendingSavedRemoval != nil
-                || isSubmittingTranslation || reportedTranslation != nil || showingPrivateTranslation
+                    || isSubmittingTranslation || reportedTranslation != nil || showingPrivateTranslation
+                    || choosingComparison
         )
         .sheet(isPresented: $showingPrivateTranslation, onDismiss: model.privateTranslation.close) {
             PrivateTranslationSheet(
@@ -2960,6 +3072,9 @@ struct HadithBlock: View {
             )
             .presentationDetents([.medium, .large])
         }
+            .onChange(of: model.publishedProfile.comparison) { _, choice in
+                if choice == nil { showingComparison = false }
+            }
         .sheet(isPresented: $showingSource, onDismiss: { isSourceButtonFocused = true }) {
             HadithSourceSheet(
                 hadith: hadith, translation: activeTranslation, translationEdition: activeSourceEdition
@@ -2992,34 +3107,24 @@ struct HadithBlock: View {
         }
         .sheet(item: $reportedTranslation) { report in
             TranslationReportSheet(
-                referenceDisplay: hadith.referenceDisplay,
+                    referenceDisplay: ReaderSourceLabel.headerText(for: hadith),
                 sendReport: report.submit
             )
             .presentationDetents([.medium])
         }
     }
 
-    /// One header per hadith at the top: the grade dot, the bracketed
-    /// `[Collection – n]` label, and the saved-state mini markers (amber
-    /// bookmark when bookmarked, pink heart when favorited, green note when
-    /// a note exists). Tapping opens the source sheet; copy/share payloads
-    /// keep the full source line unchanged (`ReaderShare`). The markers are
-    /// non-interactive indicators — actions remain the long-press context
-    /// menu, the VoiceOver custom actions below, and the bottom menu.
-    ///
-    /// The seven R5 actions live here as VoiceOver custom actions: the
-    /// screen-reader equivalent of the long-press menu. Share presents the
-    /// system share sheet programmatically with the same canonical URL the
-    /// menu's ShareLink carries.
     private var headerRow: some View {
         let claim = hadith.authenticity
         let kind = ReaderGradeKind(normalizedGrade: claim.claimScope == "hadith" ? claim.normalizedGrade : nil)
         let gradeLabel: String
         if let grades = hadith.layeredGrades {
             switch grades.count {
-            case 0: gradeLabel = AppLocalization.string("No assessment supplied", locale: locale)
+            case 0:
+                gradeLabel = String(localized: "No assessment supplied", table: "ReaderContents", locale: locale)
             case 1: gradeLabel = [grades[0].authority, grades[0].label].filter { !$0.isEmpty }.joined(separator: ": ")
-            default: gradeLabel = AppLocalization.string("Multiple assessments", locale: locale)
+            default:
+                gradeLabel = String(localized: "Multiple assessments", table: "ReaderContents", locale: locale)
             }
         } else {
             gradeLabel =
@@ -3039,34 +3144,20 @@ struct HadithBlock: View {
                     Circle()
                         .fill(ReaderGradeDot.color(for: kind, palette: palette))
                         .frame(width: 8, height: 8)
-                    let reference = Text(verbatim: ReaderSourceLabel.headerText(for: hadith))
+                    Text(verbatim: ReaderSourceLabel.headerText(for: hadith))
                         .font(Theme.Typography.captionLabel)
                         .foregroundStyle(palette.textPrimary)
-                    if hadith.layeredGrades != nil {
-                        let assessment = Text(verbatim: gradeLabel)
-                            .font(.caption2)
-                            .foregroundStyle(palette.textSecondary)
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: Theme.Spacing.sm) {
-                                reference
-                                assessment
-                            }
-                            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                                reference
-                                assessment
-                            }
-                        }
                         .multilineTextAlignment(.leading)
-                    } else {
-                        reference
-                    }
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("reader.hadithLabel")
             .accessibilityFocused($isSourceButtonFocused)
             .accessibilityLabel(
-                "\(ReaderSourceLabel.text(for: hadith)), \(gradeLabel)"
+                "\(ReaderSourceLabel.headerText(for: hadith)), \(gradeLabel)"
             )
             .accessibilityHint("Shows source details")
             .accessibilityActions {
@@ -3080,10 +3171,28 @@ struct HadithBlock: View {
                     Button(LocalizedStringKey(hasNote ? "Edit note" : "Add note")) { isEditingNote = true }
                     Button("Copy", action: copyHadith)
                     Button("Share", action: shareHadith)
+                    if canOpenComparison, !showingComparison {
+                        Button(action: openComparison) {
+                            Text("Compare translation", tableName: "ReaderContents")
+                        }
+                    }
                     if offersPrivateTranslation {
                         Button("Private AI options", action: showPrivateTranslation)
                     }
                     if canSuggestTranslation { Button("Suggest a translation", action: suggestTranslation) }
+                }
+            }
+            .confirmationDialog(
+                LocalizedStringKey("Compare translation"), isPresented: $choosingComparison, titleVisibility: .visible
+            ) {
+                ForEach(model.publishedComparisonChoices) { choice in
+                    Button {
+                        model.comparePublished(.init(choice))
+                        showingComparison = true
+                    } label: {
+                        Text(verbatim: "\(SupportedLanguages.language(for: choice.locale).name) · \(choice.publisher)")
+                    }
+                    .accessibilityIdentifier("reader.comparison.\(choice.locale).\(choice.editionId)")
                 }
             }
             .modifier(
@@ -3117,6 +3226,24 @@ struct HadithBlock: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
+    }
+
+    private var canOpenComparison: Bool {
+        hadith.provider == "layered" && preferences.translationVisible
+            && (model.publishedProfile.comparison != nil || !model.publishedComparisonChoices.isEmpty)
+    }
+
+    private func openComparison() {
+        if model.publishedProfile.comparison == nil {
+            choosingComparison = true
+        } else {
+            showingComparison = true
+        }
+    }
+
+    private var canCompare: Bool {
+        hadith.provider == "layered" && preferences.translationVisible
+            && model.comparisonOutcomes[hadith.internalId] != nil
     }
 
     private var offersPrivateTranslation: Bool {
@@ -3207,6 +3334,17 @@ struct HadithBlock: View {
 
         Divider()
 
+        if canOpenComparison, !showingComparison {
+            Button(action: openComparison) {
+                Label {
+                    Text("Compare translation", tableName: "ReaderContents")
+                } icon: {
+                    Image(systemName: "text.bubble")
+                }
+            }
+            .accessibilityIdentifier("reader.compareTranslation")
+        }
+
         if offersPrivateTranslation {
             Button(action: showPrivateTranslation) {
                 Label("Private AI options", systemImage: "sparkles")
@@ -3235,8 +3373,10 @@ struct HadithBlock: View {
         guard !model.isLocalPreview else { return }
         UIPasteboard.general.string = ReaderShare.copyText(
             for: hadith,
-            arabicVisible: preferences.arabicVisible || model.arabicSearchPassage == hadith.canonicalId,
-            translationVisible: preferences.translationVisible || model.showsSearchTranslation(hadith.canonicalId),
+            arabicVisible: language == "ar" || preferences.arabicVisible || showsArabicFallback
+                || model.arabicSearchPassage == hadith.canonicalId,
+            translationVisible: language != "ar"
+                && (preferences.translationVisible || model.showsSearchTranslation(hadith.canonicalId)),
             translationText: hadith.provider == "layered" ? activeTranslation?.translation : displayedTranslation,
             translationIsAI: activeTranslation?.source == "gemini_ai",
             locale: locale,
@@ -3311,13 +3451,7 @@ struct HadithBlock: View {
             if let translation = activeTranslation {
                 translationText(translation.translation, storedTranslation: translation)
                     .accessibilityIdentifier("reader.publishedText")
-                Text(verbatim: translation.layeredDisplayCredit ?? translation.sourceLabel)
-                    .accessibilityLabel(Text(verbatim: translation.layeredCreditLine))
-                    .accessibilityValue(Text(verbatim: translation.sourceLabel))
-                    .font(.caption)
-                    .foregroundStyle(palette.textSecondary)
-                    .accessibilityIdentifier("reader.publisherEdition")
-                if model.fallbackPassages.contains(hadith.internalId) {
+                if sizingPublication?.fallback ?? model.fallbackPassages.contains(hadith.internalId) {
                     Text("Fallback edition for this passage").font(.caption)
                 }
             } else if language != "ar" {
@@ -3333,14 +3467,19 @@ struct HadithBlock: View {
                     .font(.caption)
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("reader.openedTranslationSource")
-                } else if case .unavailable(let reason) = model.mainOutcomes[hadith.internalId] {
-                    Text(LocalizedStringKey(reason.label)).foregroundStyle(palette.textSecondary)
+                } else if case .unavailable(let reason) = displayedMain {
+                    Text(
+                        LocalizedStringKey(
+                            reason == .missingText || reason == .unavailable
+                                ? "No translation yet" : reason.label)
+                    )
+                    .foregroundStyle(palette.textSecondary)
                 } else {
                     ProgressView().accessibilityLabel("Loading translation")
                 }
             }
-            if preferences.translationVisible, let comparison = model.comparisonOutcomes[hadith.internalId] {
-                DisclosureGroup("Compare translation") {
+            if showingComparison, canCompare, let comparison = model.comparisonOutcomes[hadith.internalId] {
+                DisclosureGroup(isExpanded: $showingComparison) {
                     switch comparison {
                     case .available(let block):
                         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -3349,9 +3488,10 @@ struct HadithBlock: View {
                             Text(
                                 verbatim: [
                                     block.locale.uppercased(),
-                                    block.text.layeredDisplayCredit ?? block.text.sourceLabel, block.sourceReference,
+                                    block.text.layeredDisplayCredit ?? block.text.sourceLabel,
+                                    block.text.layeredPrimaryNumber,
                                 ]
-                                .filter { !$0.isEmpty }.joined(separator: " · ")
+                                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
                             ).font(.caption)
                                 .accessibilityIdentifier("reader.comparisonPublisher")
                         }.environment(
@@ -3359,14 +3499,10 @@ struct HadithBlock: View {
                     case .unavailable(let reason):
                         Text(LocalizedStringKey(reason.label)).foregroundStyle(palette.textSecondary)
                     }
+                } label: {
+                    Text("Compare translation", tableName: "ReaderContents")
+                        .frame(minHeight: 44)
                 }
-            }
-            if offersPrivateTranslation, language != "ar", activeTranslation == nil,
-                case .unavailable = model.mainOutcomes[hadith.internalId]
-            {
-                Button("Private AI options", action: showPrivateTranslation)
-                    .font(.caption)
-                    .accessibilityIdentifier("reader.privateAI.options")
             }
         } else if let editions = hadith.sourceEditions {
             if let edition = editions[language]?.first, let translation = edition.text {
@@ -3665,6 +3801,11 @@ struct HadithBlock: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var displayedMain: PublishedReadingOutcome? {
+        if let sizingPublication { return sizingPublication.main }
+        return model.mainOutcomes[hadith.internalId]
+    }
+
     private var activeTranslation: ReaderTranslation? {
         guard case .loaded(let translation) = translationState else { return nil }
         return translation
@@ -3796,37 +3937,29 @@ struct HadithSourceSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    Text(verbatim: ReaderSourceLabel.text(for: hadith))
+                    Text(verbatim: ReaderSourceLabel.headerText(for: hadith))
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(palette.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("reader.sourceSheet.reference")
-                    if let grades = hadith.layeredGrades, !grades.isEmpty {
-                        ForEach(Array(grades.enumerated()), id: \.offset) { index, grade in
-                            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                                Text(verbatim: grade.authority).font(.headline).foregroundStyle(palette.textPrimary)
-                                Text(verbatim: grade.label).font(.subheadline).foregroundStyle(palette.textSecondary)
-                            }
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("reader.sourceSheet.grade.\(index)")
-                            if hadith.layeredArabicEdition?.sourceUrl.utf8.elementsEqual(grade.sourceUrl.utf8) != true {
-                                layeredSourceCitation(
-                                    grade.sourceUrl,
-                                    purpose: .grade(authority: grade.authority, assessment: grade.label)
-                                )
-                                .accessibilityIdentifier("reader.sourceSheet.gradeURL.\(index)")
-                            }
+                    Text("Grade", tableName: "ReaderContents")
+                        .font(.headline).accessibilityAddTraits(.isHeader)
+                    if let grades = hadith.layeredGrades, grades.count > 1 {
+                        DisclosureGroup {
+                            assessments(grades)
+                        } label: {
+                            Text("Multiple assessments", tableName: "ReaderContents")
+                                .frame(minHeight: 44)
                         }
+                        .tint(palette.interactive)
+                    } else if let grades = hadith.layeredGrades, !grades.isEmpty {
+                        assessments(grades)
                     } else if hadith.layeredGrades != nil {
-                        Text("No assessment supplied")
+                        Text("No assessment supplied", tableName: "ReaderContents")
                             .foregroundStyle(palette.textSecondary)
                             .accessibilityIdentifier("reader.sourceSheet.noAssessment")
                     } else {
-                        Text(hadith.authenticity.sourceName)
-                            .font(.headline)
-                            .foregroundStyle(palette.textPrimary)
-                            .accessibilityIdentifier("reader.sourceSheet.name")
                         Text(
                             AppLocalization.authenticity(
                                 scope: hadith.authenticity.claimScope, grade: hadith.authenticity.normalizedGrade,
@@ -3835,6 +3968,13 @@ struct HadithSourceSheet: View {
                         .font(.subheadline)
                         .foregroundStyle(palette.textSecondary)
                         .accessibilityIdentifier("reader.sourceSheet.scope")
+                    }
+                    sectionTitle("la2.source")
+                    if hadith.layeredArabicEdition == nil {
+                        Text(verbatim: hadith.authenticity.sourceName)
+                            .font(.subheadline)
+                            .foregroundStyle(palette.textPrimary)
+                            .accessibilityIdentifier("reader.sourceSheet.name")
                     }
                     if hadith.provider == "fawaz_private" {
                         Text(verbatim: hadith.referenceDisplay).font(.subheadline)
@@ -3858,18 +3998,14 @@ struct HadithSourceSheet: View {
                     if let edition = hadith.layeredArabicEdition {
                         Text(verbatim: edition.publisher)
                             .font(.footnote).foregroundStyle(palette.textSecondary)
-                            .accessibilityLabel(
-                                Text(verbatim: "\(edition.publisher) \(edition.editionId) · \(edition.revision)")
-                            )
                             .accessibilityIdentifier("reader.arabicEdition")
-                        if !isEditionArchive(edition.sourceUrl) { editionLink(edition) }
+                        layeredSourceCitation(edition.sourceUrl, purpose: .edition)
+                            .accessibilityIdentifier("reader.sourceSheet.editionURL")
                     }
-                    let credit = verifiedTranslationEdition
                     if let translation {
-                        Divider().overlay(palette.divider).padding(.vertical, Theme.Spacing.sm)
-                        Text("Translation sources").font(.headline).foregroundStyle(palette.textPrimary)
+                        sectionTitle("Translation")
                         if let details = translation.layeredPublisherDetails {
-                            publisherCredit(details)
+                            publisherCredit(details, omitAttribution: translation.layeredDisplayCredit != nil)
                             if let citation = publisherCitation(
                                 details.sourceUrl, excluding: translation.sourceReferenceUrl)
                             {
@@ -3877,16 +4013,14 @@ struct HadithSourceSheet: View {
                                     .accessibilityIdentifier("reader.sourceSheet.translationPublisherURL")
                             }
                         }
-                        if let reference = translation.layeredSourceReference, !reference.isEmpty {
-                            Text(verbatim: reference).font(.subheadline).foregroundStyle(palette.textSecondary)
-                        }
                         if translation.source == "fawaz_private" {
                             Text(verbatim: translation.sourceLabel).foregroundStyle(palette.textSecondary)
-                        } else if translation.source == "official", translation.layeredPublisherDetails != nil,
+                        } else if translation.source == "official", let credit = translation.layeredDisplayCredit,
                             translation.citations.isEmpty, let reference = translation.sourceReferenceUrl
                         {
-                            Text(verbatim: credit?.publisher ?? translation.sourceLabel)
-                                .font(.footnote).foregroundStyle(palette.textSecondary)
+                            Text(verbatim: credit)
+                                .font(.subheadline).foregroundStyle(palette.textPrimary)
+                                .accessibilityIdentifier(translationCreditID)
                             layeredSourceCitation(reference, purpose: .translation)
                                 .accessibilityIdentifier("reader.sourceSheet.translationURL")
                         } else {
@@ -3897,8 +4031,27 @@ struct HadithSourceSheet: View {
                             Text(verbatim: license).font(.footnote)
                         }
                     }
-                    if let edition = hadith.layeredArabicEdition {
-                        arabicEdition(edition, translation: credit)
+                    let originalReference = ReaderSourceLabel.text(for: hadith)
+                    let translatedReference = translation?.layeredSourceReference ?? ""
+                    if hadith.provider == "layered",
+                        originalReference != ReaderSourceLabel.headerText(for: hadith) || !translatedReference.isEmpty
+                    {
+                        DisclosureGroup {
+                            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                                Text(verbatim: originalReference)
+                                if !translatedReference.isEmpty {
+                                    Text("Translation source").font(.caption.bold())
+                                    Text(verbatim: translatedReference)
+                                }
+                            }
+                            .font(.footnote)
+                            .foregroundStyle(palette.textSecondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        } label: {
+                            Text("Shows source details").frame(minHeight: 44)
+                        }
+                        .tint(palette.interactive)
+                        .accessibilityIdentifier("reader.sourceSheet.editionDetails")
                     }
                     let original = AppLocalization.string("la2.source", locale: locale)
                     let translated = AppLocalization.string("Translation source", locale: locale)
@@ -3966,80 +4119,53 @@ struct HadithSourceSheet: View {
         return Array(details.sourceLines.dropFirst(count))
     }
 
-    private var verifiedTranslationEdition: LayeredLocalePage.Coverage? {
-        guard hadith.layeredArabicEdition != nil, let edition = translationEdition, let translation,
-            translation.source == "official", translation.citations.isEmpty,
-            let details = translation.layeredPublisherDetails, let citation = details.sourceUrl,
-            LayeredContent.isSourceURL(citation),
-            translation.sourceReferenceUrl?.utf8.elementsEqual(citation.utf8) == true,
-            !details.attribution.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            !edition.publisher.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return nil }
-        let label = "\(details.attribution) · \(edition.publisher)"
-        let full = "\(label) \(edition.editionId) · \(edition.revision)"
-        guard translation.layeredDisplayCredit?.utf8.elementsEqual(label.utf8) == true,
-            translation.sourceLabel.utf8.elementsEqual(full.utf8)
-        else { return nil }
-        return edition
+    private var translationCreditID: String {
+        guard let edition = translationEdition else { return "reader.publisherEdition" }
+        return "reader.publisherEdition.\(edition.editionId).\(edition.revision)"
     }
 
-    private func isEditionArchive(_ source: String) -> Bool {
-        LayeredContent.isSourceURL(source) && URL(string: source)?.pathExtension.lowercased() == "zip"
+    private func sectionTitle(_ title: LocalizedStringKey) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Divider().overlay(palette.divider)
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+        }
+        .foregroundStyle(palette.textPrimary)
     }
 
     @ViewBuilder
-    private func arabicEdition(_ edition: LayeredEdition, translation: LayeredLocalePage.Coverage?) -> some View {
-        DisclosureGroup {
+    private func assessments(_ grades: [LayeredPassage.Grade]) -> some View {
+        ForEach(Array(grades.enumerated()), id: \.offset) { index, grade in
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text("la2.source").font(.caption.bold())
-                Text(verbatim: "\(edition.editionId) · \(edition.revision)")
-                if isEditionArchive(edition.sourceUrl) { editionLink(edition) }
-                if let translation {
-                    Text("Translation source").font(.caption.bold())
-                    Text(verbatim: "\(translation.editionId) · \(translation.revision)")
-                }
+                Text(verbatim: grade.authority).font(.headline).foregroundStyle(palette.textPrimary)
+                Text(verbatim: grade.label).font(.subheadline).foregroundStyle(palette.textSecondary)
             }
-            .font(.footnote).foregroundStyle(palette.textSecondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } label: {
-            Text("Shows source details")
-                .font(.subheadline).foregroundStyle(palette.interactive)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(minHeight: 44, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("reader.sourceSheet.grade.\(index)")
+            if hadith.layeredArabicEdition?.sourceUrl.utf8.elementsEqual(grade.sourceUrl.utf8) != true {
+                layeredSourceCitation(
+                    grade.sourceUrl,
+                    purpose: .grade(authority: grade.authority, assessment: grade.label)
+                )
+                .accessibilityIdentifier("reader.sourceSheet.gradeURL.\(index)")
+            }
         }
-        .tint(palette.interactive)
-        .accessibilityIdentifier("reader.sourceSheet.editionDetails")
-    }
-
-    private func editionLink(_ edition: LayeredEdition) -> some View {
-        layeredSourceCitation(edition.sourceUrl, purpose: .edition)
-            .accessibilityIdentifier("reader.sourceSheet.editionURL")
     }
 
     @ViewBuilder
     private func layeredSourceCitation(_ source: String, purpose: ReaderSourceWebsiteLink.Purpose) -> some View {
         if LayeredContent.isSourceURL(source), let url = URL(string: source) {
-            if url.pathExtension.lowercased() == "zip" {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text(verbatim: url.lastPathComponent).font(.footnote).foregroundStyle(palette.textSecondary)
-                        .accessibilityHidden(true)
-                    ReaderSourceWebsiteLink(url: url, purpose: purpose)
-                        .accessibilityValue(Text(verbatim: url.lastPathComponent))
-                }
-            } else {
-                ReaderSourceWebsiteLink(url: url, purpose: purpose)
-            }
-        } else {
-            Text(verbatim: source).font(.footnote)
+            ReaderSourceWebsiteLink(url: url, purpose: purpose)
         }
     }
 
-    private func publisherCredit(_ details: LayeredPublisherDetails, omitGrade: Bool = false) -> some View {
+    private func publisherCredit(
+        _ details: LayeredPublisherDetails, omitGrade: Bool = false, omitAttribution: Bool = false
+    ) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             if !omitGrade, !details.gradeLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text(verbatim: details.gradeLabel)
             }
-            if !details.attribution.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if !omitAttribution, !details.attribution.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text(verbatim: details.attribution)
             }
         }
