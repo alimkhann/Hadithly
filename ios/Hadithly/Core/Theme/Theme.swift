@@ -29,8 +29,18 @@ enum Theme {
     }
 
     enum ShelfLighting {
-        static let sun = UIColor(red: 1, green: 0.88, blue: 0.78, alpha: 1)
-        static let sky = UIColor(red: 0.74, green: 0.82, blue: 1, alpha: 1)
+        static func colors(for scene: ReaderPreset) -> (key: UIColor, fill: UIColor) {
+            let colors: (String, String)
+            switch scene {
+            case .original: colors = ("FFB078", "A0A3D2")
+            case .paper: colors = ("FFD09A", "D0AF86")
+            case .quiet: colors = ("EEE0A1", "91AF9A")
+            case .classic: colors = ("FFAD96", "BA92AB")
+            case .bold: colors = ("FFC17F", "AD9BB5")
+            case .serene: colors = ("B9E0FA", "7FA9BD")
+            }
+            return (UIColor(Color(hex: colors.0)), UIColor(Color(hex: colors.1)))
+        }
     }
 
     enum Shape {

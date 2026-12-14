@@ -46,36 +46,3 @@ struct EntryObject: View {
             }
     }
 }
-
-struct OpeningBook: View {
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var frame = 0
-
-    var body: some View {
-        GeometryReader { geometry in
-            let size = geometry.size
-            let index = reduced ? 35 : frame
-            Image("EntryAccount")
-                .resizable()
-                .frame(width: size.width * 6, height: size.height * 6)
-                .offset(x: -CGFloat(index % 6) * size.width, y: -CGFloat(index / 6) * size.height)
-                .frame(width: size.width, height: size.height, alignment: .topLeading)
-                .clipped()
-                .environment(\.layoutDirection, .leftToRight)
-        }
-        .aspectRatio(1.6, contentMode: .fit)
-        .accessibilityHidden(true)
-        .allowsHitTesting(false)
-        .task(id: reduced) {
-            guard !reduced else { return }
-            let start = ContinuousClock.now
-            for index in 0..<36 {
-                do {
-                    try await Task.sleep(
-                        until: start.advanced(by: .milliseconds(index * 1000 / 24)), clock: .continuous)
-                } catch { return }
-                frame = index
-            }
-        }
-    }
-}
