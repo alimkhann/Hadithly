@@ -56,23 +56,27 @@ async function sourceBinding(ctx: QueryCtx, target: LayeredGenerationTarget, acc
   const locale = await findLayeredLocale(ctx, target.collectionId, release.arabicContentSHA256, target.locale);
   const explicit = expectedTranslationManifestSHA256 && SHA256.test(expectedTranslationManifestSHA256)
     ? await findLayer(ctx, expectedTranslationManifestSHA256) : null;
+  if (expectedTranslationManifestSHA256 !== undefined && !explicit) return { state: "source_missing" } as const;
   const ids = [locale?.releaseId, locale?.translatedOutlineReleaseId, ...(locale?.readingAlternativeIds ?? []).slice(0, 2), explicit?._id];
-  let primaryDigest: string | null = null;
+  let selectedDigest: string | null = null;
   const publishers = [];
   for (const id of new Set(ids)) {
     if (!id) continue;
-    const pack = await ctx.db.get("layeredContentReleases", id);
+    const pack = explicit?._id === id ? explicit : await ctx.db.get("layeredContentReleases", id);
     if (!pack || !isTranslation(pack, release) || pack.manifest.kind !== "pack" || pack.manifest.locale !== target.locale) continue;
     const grant = await deliveryGrant(pack);
     if (!grant || pack.manifest.translatedOutline &&
       (delivery.audience.kind !== "account" || grant.audience.kind !== "account")) continue;
-    if (id === locale?.releaseId && !pack.manifest.translatedOutline) primaryDigest = pack.manifestSHA256;
+    if (explicit ? id === explicit._id : id === locale?.releaseId && !pack.manifest.translatedOutline) {
+      selectedDigest = pack.manifestSHA256;
+    }
     const shards = pack.manifest.shards.filter(item => item.arabicIndexSHA256 === shard.index.sha256);
     if (shards.length) publishers.push({ digest: pack.manifestSHA256, shards });
   }
+  if (explicit && !selectedDigest) return { state: "source_missing" } as const;
   return {
-    state: "bound", release, delivery, location, shard, publishers, primaryDigest,
-    primaryUnavailable: !!locale?.releaseId && !primaryDigest,
+    state: "bound", release, delivery, location, shard, publishers, selectedDigest,
+    primaryUnavailable: !!locale?.releaseId && !selectedDigest,
   } as const;
 }
 
@@ -96,17 +100,6 @@ export const sourceArtifacts = internalQuery({
   handler: async (ctx, { target, accountDigest, expectedTranslationManifestSHA256, localQaKey }) => {
     const binding = await sourceBinding(ctx, target, accountDigest, expectedTranslationManifestSHA256, localQaKey);
     if (binding.state !== "bound") return null;
-    if (expectedTranslationManifestSHA256 &&
-      !binding.publishers.some(row => row.digest === expectedTranslationManifestSHA256)) {
-      const selected = await findLayer(ctx, expectedTranslationManifestSHA256);
-      const now = Date.now();
-      const grant = await authorizedLayer(ctx, selected, accountDigest, now);
-      if (!selected || !grant || !isTranslation(selected, binding.release) ||
-        selected.manifest.locale !== target.locale ||
-        selected.manifest.kind === "pack" && selected.manifest.translatedOutline && binding.delivery.audience.kind !== "account") {
-        return null;
-      }
-    }
     return {
       index: await registeredArtifact(ctx, binding.shard.index), pack: await registeredArtifact(ctx, binding.shard.pack),
       row: binding.location.row,
@@ -298,20 +291,22 @@ export const readForProcessing = internalAction({
 });
 
 export const openedSource = internalQuery({
-  args: { ...artifactArgs, localQaKey: v.optional(v.string()), publisherDigests: v.array(v.string()), originalRevision: v.string(), publisher: v.union(v.string(), v.null()) },
-  handler: async (ctx, { target, accountDigest, publisherDigests, originalRevision, publisher, localQaKey }) => {
-    const binding = await sourceBinding(ctx, target, accountDigest, undefined, localQaKey);
+  args: { ...artifactArgs, ...publisherSelection, localQaKey: v.optional(v.string()), publisherDigests: v.array(v.string()), originalRevision: v.string(), publisher: v.union(v.string(), v.null()) },
+  handler: async (ctx, { target, accountDigest, publisherDigests, originalRevision, publisher, localQaKey,
+    expectedTranslationManifestSHA256 }) => {
+    const binding = await sourceBinding(ctx, target, accountDigest, expectedTranslationManifestSHA256, localQaKey);
     if (binding.state !== "bound" || !sameDigests(publisherDigests, binding.publishers.map(row => row.digest))) {
       return { state: "source_changed" } as const;
     }
-    if (binding.primaryUnavailable || publisher && publisher !== binding.primaryDigest) {
-      return { state: "source_missing" } as const;
+    if (binding.primaryUnavailable) return { state: "source_missing" } as const;
+    if (publisher && publisher === binding.selectedDigest && publisherDigests.includes(publisher)) {
+      return { state: "publisher", manifestSHA256: publisher } as const;
     }
-    if (publisher && publisherDigests.includes(publisher)) return { state: "publisher", manifestSHA256: publisher } as const;
     const source = await sourceFor(ctx, binding.release._id, target.canonicalId);
-    if (!source) return { state: "missing" } as const;
+    if (!source) return publisher ? { state: "source_missing" } as const : { state: "missing" } as const;
     if (source.originalRevision !== originalRevision) return { state: "source_changed" } as const;
     const outcome = await outcomeFor(ctx, { offlineAccessUntil: binding.delivery.expiresAt }, source, target.locale, Date.now());
+    if (publisher && outcome.state === "missing") return { state: "source_missing" } as const;
     return outcome.state === "publisher" ? { state: "source_changed" } as const : outcome;
   },
 });
@@ -322,20 +317,24 @@ type OpenedResolution = Extract<Awaited<ReturnType<typeof outcomeFor>>, { state:
   LayeredInspection;
 
 export const resolveOpened = action({
-  args: { target: layeredGenerationTarget, expectedSubject: v.optional(v.string()), localQaKey: v.optional(v.string()) },
-  handler: async (ctx, { target, expectedSubject, localQaKey }): Promise<OpenedResolution> => {
+  args: {
+    target: layeredGenerationTarget, expectedSubject: v.optional(v.string()), localQaKey: v.optional(v.string()),
+    manual: v.optional(v.literal(true)), ...publisherSelection,
+  },
+  handler: async (ctx, { target, expectedSubject, localQaKey, manual, expectedTranslationManifestSHA256 }): Promise<OpenedResolution> => {
+    if (!manual && expectedTranslationManifestSHA256 !== undefined) return { state: "source_missing" };
     const identity = await optionalIdentity(ctx);
     if (identity?.clerkId !== expectedSubject) return { state: "sign_in_required" };
     const accountDigest = identity ? await translationTextDigest(identity.tokenIdentifier) : "public";
     try {
-      const source = await verifiedSource(ctx, target, accountDigest, undefined, localQaKey);
+      const source = await verifiedSource(ctx, target, accountDigest, expectedTranslationManifestSHA256, localQaKey);
       const current = await ctx.runQuery(internal.layeredTranslation.openedSource, {
-        target, accountDigest, localQaKey, publisherDigests: source.publisherDigests, publisher: source.publisher,
+        target, accountDigest, localQaKey, expectedTranslationManifestSHA256, publisherDigests: source.publisherDigests, publisher: source.publisher,
         originalRevision: await translationTextDigest(source.arabicText),
       });
       if (current.state !== "missing") return current;
       if (!identity) return { state: "sign_in_required" };
-      return await ctx.runQuery(api.v2TranslationJobs.inspectLayered, { target, automatic: true });
+      return await ctx.runQuery(api.v2TranslationJobs.inspectLayered, manual ? { target } : { target, automatic: true });
     } catch (error) {
       return { state: error instanceof Error && error.message === "AI_SOURCE_UNAVAILABLE" ? "source_missing" : "temporary_failure" };
     }

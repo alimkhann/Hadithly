@@ -85,6 +85,7 @@ internal class LayeredAiReader(
     fun resolveOpened(
         reading: LayeredAiSelection,
         allowGeneration: Boolean,
+        selectedDigest: String? = null,
         readPublisher: suspend (String) -> Unit = {}
     ) {
         if (selection?.target == reading.target && selection?.subject == reading.subject &&
@@ -101,7 +102,7 @@ internal class LayeredAiReader(
         set(reading, LayeredAiStage.Checking)
         run(reading) {
             val reply = withTimeoutOrNull(15_000) {
-                transport.resolveOpened(reading.target, reading.subject)
+                transport.resolveOpened(reading.target, reading.subject, selectedDigest)
             }
             requireCurrent(reading)
             when {
@@ -109,6 +110,7 @@ internal class LayeredAiReader(
                 reply?.state == "publisher" -> {
                     val digest = requireNotNull(reply.manifestSHA256)
                     require(digest.matches(Regex("[a-f0-9]{64}")))
+                    require(selectedDigest == null || selectedDigest == digest)
                     readPublisher(digest)
                     requireCurrent(reading)
                     set(reading, LayeredAiStage.Publisher)
@@ -149,25 +151,7 @@ internal class LayeredAiReader(
 
     fun open(reading: LayeredAiSelection) {
         clear()
-        if (reading.subject == null || reading.target.locale !in layeredAiLocales) {
-            resolveOpened(reading, allowGeneration = false)
-            return
-        }
-        selection = reading
-        panel.value =
-            LayeredAiPanel(reading.reference, reading.target.locale, LayeredAiStage.Checking)
-        run(reading) {
-            if (!publisherAllowsAi(reading)) return@run
-            val eligibility =
-                withTimeoutOrNull(15_000) { transport.inspect(reading.target, reading.subject) }
-            requireCurrent(reading)
-            when (eligibility?.state) {
-                "shared" -> displayShared(reading, eligibility.translation)
-                "eligible" -> set(reading, LayeredAiStage.Eligible)
-                "job", "private_cached" -> observe(reading, eligibility.jobId)
-                else -> block(reading, eligibility?.state, eligibility?.retryAt)
-            }
-        }
+        resolveOpened(reading, allowGeneration = false, selectedDigest = reading.translationDigest)
     }
 
     fun generate() = generate(verifiedPublisherGap = false)

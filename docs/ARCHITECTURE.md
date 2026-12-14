@@ -103,8 +103,9 @@ Opted-in discovery can list up to two explicitly registered alternatives per
 Arabic content revision and locale, with each grant rechecked. Their registry
 slot does not replace the default or make a denied primary silently fall back.
 After a verified gap, both the opened passage and explicit options use the
-same approved shared revision and deadline. Guest and read-only language
-checks use the opened-passage lookup. A signed-in processing challenge
+same approved shared revision and deadline. Both clients use the opened-passage
+lookup for all languages. Explicit options carry the selected publisher digest
+through the same authorization and post-read checks. A signed-in processing challenge
 receives only a cache hit when approved text already exists.
 
 Installed search serializes index builders separately from installation access

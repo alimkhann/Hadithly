@@ -60,7 +60,7 @@ async function fixture(suffix = "", publicAccess = false) {
     const body = Uint8Array.from(await artifacts.read(receipt));
     return { ...receipt, storageId: await db.run(ctx => ctx.storage.store(new Blob([body]))) };
   };
-  const stage = async (manifest: LayerManifest, previous: string | null = null, arabicReleaseId?: Id<"layeredContentReleases">) => {
+  const stage = async (manifest: LayerManifest, previous: string | null = null, arabicReleaseId?: Id<"layeredContentReleases">, every = 5) => {
     const { sha256 } = await layerManifestReceipt(manifest);
     const grantId = await db.mutation(internal.layeredContentAdmin.issueLayerGrant, {
       licenseId: await db.run(ctx => ctx.db.insert("licenseRecords", {
@@ -71,7 +71,7 @@ async function fixture(suffix = "", publicAccess = false) {
     });
     const objects = await Promise.all(layerObjects(manifest).map(upload));
     const reviewReceipt = manifest.kind !== "pack" ? undefined : await upload(await artifacts.store(
-      volumes.flatMap(volume => volume.passages).filter((_, index) => (index + 1) % 5 === 0).map(row => ({
+      volumes.flatMap(volume => volume.passages).filter((_, index) => (index + 1) % every === 0).map(row => ({
         address: { kind: "edition", collectionId: base.collectionId, editionId: manifest.edition.editionId,
           snapshotSHA256: manifest.edition.snapshotSHA256, sourceRecordId: `${manifest.locale}:${row.sourceRecordId}` },
         collectionId: base.collectionId, canonicalId: row.canonicalId,
@@ -626,6 +626,33 @@ test("options recheck the exact selected publisher and keep local QA access read
   }
   await f.db.mutation(internal.layeredContentAdmin.revokeLayerGrant, { grantId: pack.grantId });
   expect(await f.db.action(inspect, args)).toEqual({ state: "source_missing" });
+  expect(await f.jobs()).toEqual([]);
+  expect(await f.reservations()).toEqual([]);
+  expect(provider).not.toHaveBeenCalled();
+});
+
+test("an unselected alternative cannot mask an approved result for a gap in the default edition", async () => {
+  enableLocalFixture();
+  const f = await fixture("", true);
+  await f.approve();
+  const grantId = await seedApprovedTranslation(f);
+  const complete = await buildTranslation(f.artifacts, f.base, "ru", "4.2", 1);
+  const second = await f.stage({ ...complete, edition: { ...complete.edition, editionId: "complete" } },
+    null, f.release.releaseId, 1);
+  const primary = await f.stage(await buildTranslation(f.artifacts, f.base, "ru"), second.sha256, f.release.releaseId);
+  await f.db.mutation(internal.layeredContentAdmin.setReadingAlternatives, {
+    primaryManifestSHA256: primary.sha256, releaseIds: [second.releaseId],
+  });
+  const resolve = api.layeredTranslation.resolveOpened;
+  const options = (digest: string) => f.db.action(resolve, {
+    target: f.target, manual: true, expectedTranslationManifestSHA256: digest,
+  });
+  const approved = await options(primary.sha256);
+  expect(approved).toMatchObject({ state: "shared", translation: { kind: "community" } });
+  expect(await f.db.action(resolve, { target: f.target })).toEqual(approved);
+  expect(await options(second.sha256)).toEqual({ state: "publisher", manifestSHA256: second.sha256 });
+  await f.db.mutation(internal.v2Translations.revokeSharing, { grantId });
+  expect(await f.owner.action(resolve, { target: f.target, expectedSubject: subject })).toEqual({ state: "source_missing" });
   expect(await f.jobs()).toEqual([]);
   expect(await f.reservations()).toEqual([]);
   expect(provider).not.toHaveBeenCalled();

@@ -103,7 +103,7 @@ class LayeredAiReaderTest {
         reader.generate()
         advanceTimeBy(100)
         assertEquals(LayeredAiStage.Blocked("superseded"), reader.state.value?.stage)
-        assertEquals(listOf("publisher:ru:account-A:$translation", "inspect:ru"), transport.calls)
+        assertEquals(listOf("opened:ru:account-A:$translation"), transport.calls)
     }
 
     @Test
@@ -166,13 +166,14 @@ class LayeredAiReaderTest {
         assertEquals(LayeredAiStage.Publisher, reader.state.value?.stage)
         assertTrue(transport.calls.isEmpty())
 
-        transport.publisher = "publisher"
+        transport.eligibility =
+            LayeredGenerationEligibility("publisher", manifestSHA256 = translation)
         reader.open(selection())
         runCurrent()
         reader.generate()
         runCurrent()
         assertEquals(LayeredAiStage.Publisher, reader.state.value?.stage)
-        assertEquals(listOf("publisher:ru:account-A:$translation"), transport.calls)
+        assertEquals(listOf("opened:ru:account-A:$translation"), transport.calls)
     }
 
     @Test
@@ -182,15 +183,14 @@ class LayeredAiReaderTest {
         reader.open(selection())
         runCurrent()
         assertEquals(LayeredAiStage.Eligible, reader.state.value?.stage)
-        assertEquals(listOf("publisher:ru:account-A:$translation", "inspect:ru"), transport.calls)
+        assertEquals(listOf("opened:ru:account-A:$translation"), transport.calls)
 
         reader.generate()
         reader.generate()
         runCurrent()
         assertEquals(
             listOf(
-                "publisher:ru:account-A:$translation",
-                "inspect:ru",
+                "opened:ru:account-A:$translation",
                 "publisher:ru:account-A:$translation",
                 "begin:ru:account-A",
                 "proof:challenge",
@@ -399,9 +399,10 @@ class LayeredAiReaderTest {
 
         override suspend fun resolveOpened(
             target: LayeredGenerationTarget,
-            subject: String?
+            subject: String?,
+            translationDigest: String?
         ): LayeredGenerationEligibility {
-            calls += "opened:${target.locale}:$subject"
+            calls += "opened:${target.locale}:$subject" + (translationDigest?.let { ":$it" } ?: "")
             return eligibility
         }
 
@@ -412,14 +413,6 @@ class LayeredAiReaderTest {
         ): String {
             calls += "publisher:${target.locale}:$subject:$translationDigest"
             return publisher
-        }
-
-        override suspend fun inspect(
-            target: LayeredGenerationTarget,
-            subject: String
-        ): LayeredGenerationEligibility {
-            calls += "inspect:${target.locale}"
-            return eligibility
         }
 
         override suspend fun begin(

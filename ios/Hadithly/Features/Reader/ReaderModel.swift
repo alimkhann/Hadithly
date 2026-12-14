@@ -481,7 +481,10 @@ final class ReaderModel {
         let readingGeneration = readingBindingGeneration
         let key = hadith.internalId
         let publisherDigest = matchedSearchSource.flatMap { $0.canonical == hadith.canonicalId ? $0.digest : nil }
-        let selectedDigest = (locale == language ? publisherDigest : nil) ?? publishedProfile.preferred[locale]?.digest
+        let comparison = publishedProfile.comparison
+        let selectedDigest =
+            (locale == language ? publisherDigest : nil) ?? publishedProfile.preferred[locale]?.digest
+            ?? (locale != language && comparison?.locale == locale ? comparison?.digest : nil)
         privateTranslation.inspect(
             isCurrent: { [weak self] in
                 guard let self else { return false }
