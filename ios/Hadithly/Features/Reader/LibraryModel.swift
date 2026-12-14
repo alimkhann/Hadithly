@@ -180,7 +180,7 @@ struct LibraryEditionGroup: Identifiable {
 @MainActor
 enum LibraryFreshOpen {
     static func resolve(
-        group currentGroup: () -> LibraryEditionGroup?,
+        group currentGroup: @MainActor () -> LibraryEditionGroup?,
         environment: AppEnvironment,
         library: UserLibraryModel
     ) async -> LibraryEditionGroup.Edition? {

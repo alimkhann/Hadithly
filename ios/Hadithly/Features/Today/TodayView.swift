@@ -406,7 +406,7 @@ struct TodayView: View {
     private func openShelfCollection(_ collection: (slug: String, name: String)) {
         readingRouteTask?.cancel()
         readingRouteTask = Task {
-            func group() -> LibraryEditionGroup? {
+            @MainActor func group() -> LibraryEditionGroup? {
                 #if FAWAZ_PREVIEW
                 let groups = LibraryEditionGroup.visible(shelfCollections, groupEditions: false)
                 #else
