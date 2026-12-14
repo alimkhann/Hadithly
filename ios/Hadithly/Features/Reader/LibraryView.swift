@@ -355,7 +355,7 @@ struct LibraryView: View {
 
     private func readingSelection(_ group: LibraryEditionGroup) -> (
         edition: LibraryEditionGroup.Edition, language: String,
-        preference: PublishedLayerChoice?, hasRecentPosition: Bool
+        preference: PublishedLayerChoice?
     ) {
         let owner = currentLibrarySession()?.subject
         let key = PublishedReadingProfile.key(reference: group.id, subject: owner)
@@ -378,47 +378,18 @@ struct LibraryView: View {
             return store.hasLayeredTranslation(slug, locale: language, preferred: scoped.preferred[language])
         }
         let scoped = PublishedReadingProfile.restored(key: key, referenceEdition: edition.slug)
-        return (edition, language, scoped.preferred[language], recent != nil)
+        return (edition, language, scoped.preferred[language])
     }
 
     private func openGroup(_ group: LibraryEditionGroup) {
         readingRouteTask?.cancel()
-        guard let current = collections.first(where: { $0.id == group.id }) else { return }
-        let (fallback, language, preference, hasRecentPosition) = readingSelection(current)
-        let scope = currentLibrarySession()
-        let store = environment.offline
-        let referenceKey = LibraryEditionGroup.referencePreference(current.id, subject: scope?.subject)
-        let reference = UserDefaults.standard.string(forKey: referenceKey)
-        guard language != "ar", !store.layeredCatalogOffline, reference == nil, preference == nil, !hasRecentPosition,
-            !store.hasLayeredTranslation(fallback.slug, locale: language)
-        else {
-            openCollection(fallback, from: current.primary.slug)
-            return
-        }
-
-        let candidates = [fallback] + current.editions.filter { $0 != fallback }
         readingRouteTask = Task {
-            var selected = fallback
-            for candidate in candidates {
-                guard !Task.isCancelled, currentLibrarySession() == scope else { return }
-                let installed = store.hasLayeredTranslation(candidate.slug, locale: language)
-                let covered =
-                    installed ? true : await store.hasOnlineReadingTranslation(candidate.slug, locale: language)
-                if covered {
-                    selected = candidate
-                    break
-                }
-            }
-            guard !Task.isCancelled, currentLibrarySession() == scope,
-                UserDefaults.standard.string(forKey: referenceKey) == reference,
-                let updated = collections.first(where: { $0.id == current.id }),
-                updated.editions.contains(selected)
-            else { return }
-            let latest = readingSelection(updated)
-            guard latest.language == language, latest.preference == preference, latest.edition == fallback else {
+            let edition = await LibraryFreshOpen.resolve(
+                group: { collections.first { $0.id == group.id } }, environment: environment, library: library)
+            guard !Task.isCancelled, let edition, let live = collections.first(where: { $0.id == group.id }) else {
                 return
             }
-            openCollection(latest.hasRecentPosition ? fallback : selected, from: updated.primary.slug)
+            openCollection(edition, from: live.primary.slug)
         }
     }
 
@@ -482,7 +453,7 @@ struct LibraryView: View {
             Text("\(count) editions").font(.caption2).foregroundStyle(Theme.textSecondary)
         }
         #else
-        let (edition, language, preference, _) = readingSelection(group)
+        let (edition, language, preference) = readingSelection(group)
         progressSlot(summary(for: edition.slug))
         if environment.offline.isLayeredCollection(edition.slug) {
             PublishedCoverageCaption(
