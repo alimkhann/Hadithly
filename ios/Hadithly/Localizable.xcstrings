@@ -3,6 +3,48 @@
   "strings": {
     "Section": {
       "localizations": {
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Бөлүм"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Bo‘lim"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Sección"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Seção"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Sehemu"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "अनुभाग"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "বিভাগ"
+          }
+        },
         "en": {
           "stringUnit": {
             "state": "translated",
@@ -85,6 +127,48 @@
     },
     "Sections": {
       "localizations": {
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Бөлүмдөр"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Bo‘limlar"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Secciones"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Seções"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Sehemu"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "अनुभाग"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "বিভাগসমূহ"
+          }
+        },
         "en": {
           "stringUnit": {
             "state": "translated",
