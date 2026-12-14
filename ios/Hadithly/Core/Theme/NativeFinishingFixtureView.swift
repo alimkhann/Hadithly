@@ -236,12 +236,23 @@ private struct FinishingSavedPreview: View {
             let url = FileManager.default.temporaryDirectory.appending(path: "saved-preview-\(UUID()).store")
             let seed = GuestDataStore(storeURL: url)
             let savedCount = ProcessInfo.processInfo.environment["FINISH_SAVED_SCROLL"] == "1" ? 12 : 1
+            let multipleCollections = ProcessInfo.processInfo.environment["FINISH_SAVED_COLLECTIONS"] == "1"
+            let now = Date.now
             for number in 7..<(7 + savedCount) {
                 seed.addBookmark(
                     draft: .init(
-                        hadithId: "sunnah_now:bukhari:\(number)", createdAt: .now,
+                        hadithId: "sunnah_now:bukhari:\(number)",
+                        createdAt: multipleCollections ? now.addingTimeInterval(-3600) : .now,
                         collectionName: "Sahih al-Bukhari", referenceDisplay: "Sahih al-Bukhari \(number)",
                         volumeId: "1", hadithNumber: "\(number)"
+                    ))
+            }
+            if multipleCollections {
+                seed.addBookmark(
+                    draft: .init(
+                        hadithId: "sunnah_now:muslim:55", createdAt: now,
+                        collectionName: "Sahih Muslim", referenceDisplay: "Sahih Muslim 55",
+                        volumeId: "1", hadithNumber: "55"
                     ))
             }
             let preferences = environment.preferences

@@ -11,6 +11,8 @@ struct SavedView: View {
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(AppEnvironment.self) private var environment
     @State private var filter: Filter = .all
+    @State private var order: SavedOrder = .recent
+    @Environment(\.locale) private var locale
     @State private var folderId: String?
     @State private var newFolderName = ""
     @State private var showNewFolder = false
@@ -51,7 +53,7 @@ struct SavedView: View {
     }
 
     var body: some View {
-        let visible = items
+        let visible = order.rows(items, locale: locale)
         GeometryReader { viewport in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
@@ -62,8 +64,20 @@ struct SavedView: View {
                         emptyContent
                             .frame(minHeight: max(0, viewport.size.height * (library.folders.isEmpty ? 0.74 : 0.50)))
                     }
-                    ForEach(visible) { item in
-                        savedRow(item)
+                    ForEach(visible) { row in
+                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                            if let heading = row.heading {
+                                Text(verbatim: heading)
+                                    .font(.headline)
+                                    .foregroundStyle(palette.textPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.top, Theme.Spacing.sm)
+                                    .accessibilityAddTraits(.isHeader)
+                                    .accessibilityIdentifier("saved.collectionHeading")
+                            }
+                            savedRow(row.item)
+                        }
                     }
                 }
                 .padding(.horizontal, Theme.Spacing.lg)
@@ -81,6 +95,7 @@ struct SavedView: View {
         .appTabTitle("Saved")
         .background { DashboardBackdrop() }
         .onChange(of: library.actionScope) { _, _ in
+            order = .recent
             pendingRemoval = nil; pendingRemovalScope = nil; undoNotice = nil
             showNewFolder = false; newFolderName = ""; newFolderScope = nil; folderId = nil
         }
@@ -124,10 +139,22 @@ struct SavedView: View {
             ReaderGlassGroup {
                 HStack(spacing: Theme.Spacing.sm) {
                     Menu {
-                        Picker("Saved filter", selection: $filter) {
-                            ForEach(Filter.allCases) { option in
-                                Label(LocalizedStringKey(option.title), systemImage: option.symbol).tag(option)
+                        Section("Show") {
+                            Picker("Show", selection: $filter) {
+                                ForEach(Filter.allCases) { option in
+                                    Label(LocalizedStringKey(option.title), systemImage: option.symbol).tag(option)
+                                }
                             }
+                            .pickerStyle(.inline)
+                            .labelsHidden()
+                        }
+                        Section("Order") {
+                            Picker("Order", selection: $order) {
+                                Label("Recent", systemImage: "clock").tag(SavedOrder.recent)
+                                Label("By collection", systemImage: "books.vertical").tag(SavedOrder.collection)
+                            }
+                            .pickerStyle(.inline)
+                            .labelsHidden()
                         }
                     } label: {
                         Image(systemName: filter == .all ? "line.3.horizontal.decrease" : filter.symbol)
@@ -138,7 +165,10 @@ struct SavedView: View {
                             .contentShape(Circle())
                     }
                     .accessibilityLabel("Saved filter")
-                    .accessibilityValue(Text(LocalizedStringKey(filter.title)))
+                    .accessibilityValue(
+                        Text(LocalizedStringKey(filter.title)) + Text(verbatim: ", ")
+                            + (order == .recent ? Text("Recent") : Text("By collection"))
+                    )
                     .accessibilityIdentifier("saved.filter")
                     if !AppMode.isPrivatePreview {
                         Button {
