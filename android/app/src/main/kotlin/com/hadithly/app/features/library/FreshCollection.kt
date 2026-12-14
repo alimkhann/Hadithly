@@ -39,28 +39,34 @@ internal suspend fun HadithlyApplication.freshCollection(
         if (!current()) return null
         return card()?.editions?.firstOrNull { it.slug == pinned } ?: original
     }
-    if (!visible || language == "ar" || profile.preferredFor(language) != null) return original
     if (initial.editions.size == 1 && !initial.mayHaveUnloadedEditions) return original
-    if (initial.mayHaveUnloadedEditions) offline.prepareLocalReadingCatalog()
-    currentCoroutineContext().ensureActive()
-    if (!current()) return null
-    val group = card() ?: return null
+    if (!visible || language == "ar") {
+        if (!offline.layeredCatalogOffline) return original
+        return initial.offlineFallback(original) {
+            offline.layeredLibraryAvailability(it, "ar")?.availableOffline == true
+        }
+    }
+    if (profile.preferredFor(language) != null) return original
     fun fallback(card: LibraryWorkCard): LibraryEdition {
         val choice = libraryFallback(card, profile, language, settings, library.progress.value) {
             offline.hasLayeredTranslation(it, language)
         }
         if (!offline.layeredCatalogOffline) return choice
-        return (listOf(choice) + card.editions).firstOrNull {
-            offline.layeredLibraryAvailability(it.slug, "ar")?.availableOffline == true
-        } ?: choice
+        return card.offlineFallback(choice) {
+            offline.layeredLibraryAvailability(it, "ar")?.availableOffline == true
+        }
     }
-    val preferred = fallback(group)
+    val preferred = fallback(initial)
     val installed = offline.layeredLibraryAvailability(preferred.slug, language)
     if (installed?.availableOffline == true && installed.translatedCount != null &&
         installed.translatedCount == installed.arabicCount
     ) {
         return preferred
     }
+    if (initial.mayHaveUnloadedEditions) offline.prepareLocalReadingCatalog()
+    currentCoroutineContext().ensureActive()
+    if (!current()) return null
+    val group = card() ?: return null
     val coverage = offline.localReadingCoverage(group.editions.map { it.slug }, language)
     currentCoroutineContext().ensureActive()
     if (!current()) return null

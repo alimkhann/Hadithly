@@ -43,6 +43,9 @@ internal data class LibraryWorkCard(
             editions.none { it.slug == slug }
         } == true
 
+    fun offlineFallback(choice: LibraryEdition, installed: (String) -> Boolean): LibraryEdition =
+        if (installed(choice.slug)) choice else editions.firstOrNull { installed(it.slug) } ?: choice
+
     fun freshEdition(
         fallback: LibraryEdition,
         counts: (String) -> LayeredLibraryAvailability?

@@ -31,6 +31,9 @@ class LibraryEditionsTest {
             val work = libraryWorkCards(slugs.map { it to it }).single()
             assertTrue(work.mayHaveUnloadedEditions)
             val recent = work.editions.single { it.slug == stock }
+            assertEquals(russian, work.offlineFallback(recent) { it == russian }.slug)
+            assertEquals(recent, work.offlineFallback(recent) { true })
+            assertEquals(recent, work.offlineFallback(recent) { false })
             assertEquals(later, work.freshEdition(recent, coverage::get).slug)
             assertEquals(recent, work.freshEdition(recent) { count(8, 42) })
             assertEquals(recent, work.freshEdition(recent) { null })
