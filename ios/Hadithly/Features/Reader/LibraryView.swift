@@ -354,7 +354,8 @@ struct LibraryView: View {
     }
 
     private func readingSelection(_ group: LibraryEditionGroup) -> (
-        edition: LibraryEditionGroup.Edition, language: String, preference: PublishedLayerChoice?, hasRecentPosition: Bool
+        edition: LibraryEditionGroup.Edition, language: String,
+        preference: PublishedLayerChoice?, hasRecentPosition: Bool
     ) {
         let owner = currentLibrarySession()?.subject
         let key = PublishedReadingProfile.key(reference: group.id, subject: owner)
@@ -414,7 +415,9 @@ struct LibraryView: View {
                 updated.editions.contains(selected)
             else { return }
             let latest = readingSelection(updated)
-            guard latest.language == language, latest.preference == preference, latest.edition == fallback else { return }
+            guard latest.language == language, latest.preference == preference, latest.edition == fallback else {
+                return
+            }
             openCollection(latest.hasRecentPosition ? fallback : selected, from: updated.primary.slug)
         }
     }

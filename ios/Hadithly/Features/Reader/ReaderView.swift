@@ -1237,7 +1237,7 @@ environment.readerExperience.pageTransition == .fastFade
                 volumeCount: model.volumes.count,
                 palette: palette,
                 sourceBookLabel: model.currentSourceBookLabel,
-                    sourceDivisionKey: model.sourceDivisionKey,
+                sourceDivisionKey: model.sourceDivisionKey,
                 isPartialEdition: model.isReadingPartialEdition,
                 onOpen: model.pages.indices.contains(model.pageIndex) && !model.pages[model.pageIndex].isPlaceholder ? { showPageJump = true } : nil
             )
@@ -1376,7 +1376,8 @@ private struct ReaderProgressPillsObserver: View {
             volumeNumber: volumeNumber, volumeCount: volumeCount,
             volumeFill: ReaderProgressBars.volumePillFillFraction(
                 pageIndex: pageIndex, totalPages: totalPages, intraPageFraction: pageFraction),
-            palette: palette, sourceBookLabel: sourceBookLabel, sourceDivisionKey: sourceDivisionKey, isPartialEdition: isPartialEdition, onOpen: onOpen)
+            palette: palette, sourceBookLabel: sourceBookLabel, sourceDivisionKey: sourceDivisionKey,
+            isPartialEdition: isPartialEdition, onOpen: onOpen)
     }
 }
 

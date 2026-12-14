@@ -498,8 +498,12 @@ struct CollectionOutlineSheet: View {
                             }
                         } header: {
                             if !booksOnly {
-                                Text(LocalizedStringKey(model.usesSourceBookLabels ? (model.sourceDivisionKey == "Section" ? "Sections" : "Books") : "Volumes"))
-                                    .foregroundStyle(palette.textPrimary)
+                                Text(
+                                    LocalizedStringKey(
+                                        model.usesSourceBookLabels
+                                            ? (model.sourceDivisionKey == "Section" ? "Sections" : "Books") : "Volumes")
+                                )
+                                .foregroundStyle(palette.textPrimary)
                             }
                         }
                     }
@@ -713,7 +717,8 @@ struct CollectionOutlineSheet: View {
             }
         let title: String
         if model.usesSourceBookLabels, let book = Int(model.sourceBookLabel(volume)) {
-            let label = "\(AppLocalization.string(model.sourceDivisionKey, locale: locale)) \(book.formatted(.number.locale(locale)))"
+            let division = AppLocalization.string(model.sourceDivisionKey, locale: locale)
+            let label = "\(division) \(book.formatted(.number.locale(locale)))"
             let isNumberOnly = sourceName == volume.volumeId || Int(sourceName) != nil
             title = isNumberOnly ? label : "\(label): \(name)"
         } else if let number, number > 0, ReaderVolumeTitle.volumeNumber(in: sourceName) == nil,
