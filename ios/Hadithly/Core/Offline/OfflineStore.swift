@@ -444,7 +444,7 @@ final class OfflineStore {
 
     var permitsLocalLayeredDiscovery: Bool { layeredHostedAPI == nil && layeredClient != nil }
 
-    private func loadLayeredCatalog(after: String?) async {
+    private func loadLayeredCatalog(after: String?, singlePage: Bool = false) async {
         layeredAccountChanged()
         guard let layeredClient, layeredCatalogRequest == nil else { return }
         let request = UUID()
@@ -454,8 +454,9 @@ final class OfflineStore {
         var visible = after == nil ? [] : layeredCatalog
         var seen = Set(visible.map(\.collectionId))
         do {
-            for _ in 0..<8 {
-                let page = try await layeredClient.catalog(after: cursor)
+            for _ in 0..<(singlePage ? 1 : 8) {
+                let page = try await layeredClient.catalog(
+                    after: cursor, timeout: singlePage ? 1.5 : nil)
                 try Task.checkCancellation()
                 let additions = page.items.filter { seen.insert($0.collectionId).inserted }
                 visible += additions
@@ -474,7 +475,7 @@ final class OfflineStore {
                 try data.write(to: layeredCatalogURL, options: [.atomic, .completeFileProtection])
             }
         } catch {
-            if layeredCatalogRequest == request, layeredScopeIsCurrent, isLayeredNetworkUnavailable(error) {
+            if !singlePage, layeredCatalogRequest == request, layeredScopeIsCurrent, isLayeredNetworkUnavailable(error) {
                 layeredCatalogOffline = true
             }
         }
@@ -803,7 +804,7 @@ final class OfflineStore {
 
     struct FreshOpenCoverage: Sendable {
         let coverage: TranslationCoverage
-        let arabicManifestDigest: String
+        let arabicAccess: LayeredAccess
         let translationAccess: LayeredAccess
         let installed: Bool
     }
@@ -815,7 +816,8 @@ final class OfflineStore {
             readableInstall(slug).map({ $0.arabic.access.manifestSHA256 == digest }) != false
         else { return nil }
         let session = layeredSession
-        guard let selection = try? await client.selection(collection: slug, locale: locale),
+        guard let selection = try? await client.selection(
+            collection: slug, locale: locale, timeout: permitsLocalLayeredDiscovery ? 1.5 : nil),
             !Task.isCancelled, layeredScopeIsCurrent, layeredSession == session,
             selection.arabic.access.manifestSHA256 == digest,
             let pack = selection.translation, client.permits(selection.arabic.access),
@@ -824,32 +826,35 @@ final class OfflineStore {
             (try? selection.validate(collection: slug, locale: locale, appVersion: appVersion, now: Date())) != nil
         else { return nil }
         let result = FreshOpenCoverage(
-            coverage: coverage, arabicManifestDigest: digest, translationAccess: pack.access, installed: false)
+            coverage: coverage, arabicAccess: selection.arabic.access, translationAccess: pack.access, installed: false)
         return isCurrentFreshOpenCoverage(result, slug: slug, locale: locale) ? result : nil
     }
 
     func isCurrentFreshOpenCoverage(_ reading: FreshOpenCoverage, slug: String, locale: String) -> Bool {
         if reading.installed {
             guard let current = installedFreshOpenCoverage(slug, locale: locale) else { return false }
-            return current.arabicManifestDigest == reading.arabicManifestDigest
+            return current.arabicAccess.manifestSHA256 == reading.arabicAccess.manifestSHA256
                 && current.translationAccess.manifestSHA256 == reading.translationAccess.manifestSHA256
                 && current.coverage == reading.coverage
         }
         guard let client = layeredClient, layeredScopeIsCurrent, !layeredCatalogOffline,
-            readingCatalogDigest(slug) == reading.arabicManifestDigest,
-            readableInstall(slug).map({ $0.arabic.access.manifestSHA256 == reading.arabicManifestDigest }) != false
+            readingCatalogDigest(slug) == reading.arabicAccess.manifestSHA256,
+            readableInstall(slug).map({ $0.arabic.access.manifestSHA256 == reading.arabicAccess.manifestSHA256 }) != false
         else { return false }
-        return client.permits(reading.translationAccess) && reading.translationAccess.allowsReading(at: Date())
-            && layeredInstallation?.isDenied(reading.translationAccess.manifestSHA256) != true
+        let now = Date()
+        return [reading.arabicAccess, reading.translationAccess].allSatisfy {
+            client.permits($0) && $0.allowsReading(at: now)
+                && layeredInstallation?.isDenied($0.manifestSHA256) != true
+        }
     }
 
-    private func installedFreshOpenCoverage(_ slug: String, locale: String) -> FreshOpenCoverage? {
+    func installedFreshOpenCoverage(_ slug: String, locale: String) -> FreshOpenCoverage? {
         guard let base = readableInstall(slug), let pack = installedReadingTranslation(slug, base: base, locale: locale),
             let coverage = TranslationCoverage(
                 translated: pack.manifest.passageCount, total: base.arabic.manifest.passageCount)
         else { return nil }
         return .init(
-            coverage: coverage, arabicManifestDigest: base.arabic.access.manifestSHA256,
+            coverage: coverage, arabicAccess: base.arabic.access,
             translationAccess: pack.access, installed: true)
     }
 
@@ -912,9 +917,9 @@ final class OfflineStore {
             layeredCatalogRequest == nil, !layeredCatalogOffline
         else { return }
         if layeredCatalog.isEmpty {
-            await loadLayeredCatalog(after: nil)
+            await loadLayeredCatalog(after: nil, singlePage: true)
         } else if let cursor = layeredCursor {
-            await loadLayeredCatalog(after: cursor)
+            await loadLayeredCatalog(after: cursor, singlePage: true)
         }
     }
 

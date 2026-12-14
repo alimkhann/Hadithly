@@ -223,17 +223,32 @@ enum LibraryFreshOpen {
                 && UserDefaults.standard.string(forKey: referenceKey) == reference
                 && preference(for: initial) == layer
         }
-        guard !store.layeredCatalogOffline else { return initial }
+        if store.installedFreshOpenCoverage(initial.slug, locale: language)?.coverage.isComplete == true {
+            return initial
+        }
         if originalGroup.mayHaveUnloadedEditions {
             await store.prepareLocalReadingCatalog()
         }
         guard remainsCurrent(), let group = currentGroup(), group.id == originalGroup.id else { return nil }
         let preferredStart = fallback(in: group)
-        if preference(for: preferredStart) != nil || store.layeredCatalogOffline { return preferredStart }
+        if preference(for: preferredStart) != nil { return preferredStart }
 
-        let candidates = Array(([preferredStart] + group.editions.filter { $0 != preferredStart }).prefix(5))
-        let evidence = await withTaskGroup(of: (String, OfflineStore.FreshOpenCoverage?).self) { tasks in
+        let candidates = [preferredStart] + group.editions.filter { $0 != preferredStart }
+        if !store.permitsLocalLayeredDiscovery {
             for candidate in candidates {
+                guard remainsCurrent() else { return nil }
+                let reading = await store.freshOpenCoverage(candidate.slug, locale: language)
+                guard remainsCurrent(), let live = currentGroup(), live.id == group.id else { return nil }
+                if let reading, live.editions.contains(candidate),
+                    store.isCurrentFreshOpenCoverage(reading, slug: candidate.slug, locale: language)
+                {
+                    return candidate
+                }
+            }
+            return currentGroup().flatMap { $0.id == group.id ? fallback(in: $0) : nil }
+        }
+        let evidence = await withTaskGroup(of: (String, OfflineStore.FreshOpenCoverage?).self) { tasks in
+            for candidate in candidates.prefix(5) {
                 tasks.addTask { @MainActor in
                     let coverage = await store.freshOpenCoverage(candidate.slug, locale: language)
                     return (candidate.slug, coverage)
@@ -273,6 +288,8 @@ struct TranslationCoverage: Equatable, Sendable {
         self.translated = translated
         self.total = total
     }
+
+    var isComplete: Bool { translated == total }
 
     func exceeds(_ other: Self) -> Bool {
         translated * other.total > other.translated * total
