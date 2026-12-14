@@ -876,6 +876,7 @@ actor LayeredReaderSession {
                 sourceReferenceUrl: passage.publisherDetails?.sourceUrl ?? edition.sourceUrl, cached: true,
                 layeredPublisherDetails: passage.publisherDetails,
                 layeredSourceReference: passage.printedNumbers.map(\.label).joined(separator: " / "),
+                layeredPrimaryNumber: passage.primaryPrintedNumber,
                 layeredDisplayCredit: [attribution, edition.publisher].compactMap { $0 }.filter { !$0.isEmpty }.joined(
                     separator: " · "),
                 layeredLicenseLabel: layer.manifest.license.terms.licenseName
@@ -960,6 +961,7 @@ actor LayeredReaderSession {
             canonicalId: passage.canonicalId, providerHadithId: passage.canonicalId, collectionSlug: base.collectionId,
             volumeId: volume, chapterId: passage.chapterId, arabicText: passage.text, englishText: nil, narrator: nil,
             referenceDisplay: labels.isEmpty ? base.collectionName : "\(base.collectionName) · \(labels)",
+            layeredPrimaryNumber: passage.primaryPrintedNumber,
             collectionName: base.collectionName, chapterName: chapter, authenticity: authenticity,
             layeredArabicIndexSHA256: indexDigest, layeredArabicEdition: edition,
             layeredSourceRecordID: passage.sourceRecordId,

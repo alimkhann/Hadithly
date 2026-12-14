@@ -353,12 +353,8 @@ struct LibraryView: View {
     ) {
         let owner = currentLibrarySession()?.subject
         let key = PublishedReadingProfile.key(reference: group.id, subject: owner)
-        let profile = UserDefaults.standard.data(forKey: key).flatMap {
-            try? JSONDecoder().decode(PublishedReadingProfile.self, from: $0)
-        }
         let preferences = environment.preferences.preferences
-        let showsTranslation = profile?.translationVisible ?? preferences.translationVisible
-        let language = showsTranslation ? preferences.translationLocale : "ar"
+        let language = preferences.translationVisible ? preferences.translationLocale : "ar"
         let preferred = UserDefaults.standard.string(
             forKey: LibraryEditionGroup.referencePreference(group.id, subject: owner))
         let routes = group.routeSlugs
@@ -366,10 +362,7 @@ struct LibraryView: View {
             $0.hadith != nil && $0.position != nil && routes.contains($0.collectionSlug)
         }.max { $0.updatedAt < $1.updatedAt }
         let store = environment.offline
-        let standardMatches =
-            store.isLayeredCollection(group.id)
-            || (language == preferences.translationLocale && preferences.translationVisible
-                && (profile?.arabicVisible ?? preferences.arabicVisible) == preferences.arabicVisible)
+        let standardMatches = store.isLayeredCollection(group.id) || preferences.translationVisible
         let offlineBase = store.layeredCatalogOffline ? routes.first { store.readableInstall($0) != nil } : nil
         let edition = group.readingEdition(
             language: language, preferred: preferred, recent: recent?.collectionSlug,

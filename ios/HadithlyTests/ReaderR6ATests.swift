@@ -190,13 +190,36 @@ final class ReaderR6ATests: XCTestCase {
     }
 
     func testHeaderTextIsCompactLabelWithoutBrackets() {
-        XCTAssertEqual(ReaderSourceLabel.headerText(for: hadith()), "Bukhari – 57")
+        XCTAssertEqual(ReaderSourceLabel.headerText(for: hadith()), "Bukhari · 57")
         XCTAssertEqual(
             ReaderSourceLabel.headerText(for: hadith(providerHadithId: "4.5", collectionSlug: "muslim", collectionName: "Sahih Muslim")),
-            "Muslim – 4.5"
+            "Muslim · 4.5"
         )
         XCTAssertFalse(ReaderSourceLabel.headerText(for: hadith()).contains("Chapter"))
         XCTAssertFalse(ReaderSourceLabel.headerText(for: hadith()).contains("Hadith"))
+    }
+
+    func testLayeredHeaderUsesOnlyVerifiedNumbersAndPreservesTheFullCitation() throws {
+        let legacy = """
+            {
+              "_id":"row","canonicalId":"canonical","provider":"layered","providerHadithId":"internal",
+              "collectionSlug":"bukhari","collectionName":"Bukhari","arabicText":"نص",
+              "layeredPrimaryNumber":"999","referenceDisplay":"Bukhari · 8 / 8 / 1",
+              "authenticity":{"kind":"","claimScope":"","sourceLabel":"","sourceName":"",
+                "sourceUrl":"","verificationMethod":""}
+            }
+            """
+        let decoded = try JSONDecoder().decode(ReaderHadith.self, from: Data(legacy.utf8))
+        XCTAssertEqual(ReaderSourceLabel.headerText(for: decoded), "Bukhari")
+        XCTAssertEqual(ReaderSourceLabel.text(for: decoded), "Bukhari · 8 / 8 / 1")
+        let mapped = ReaderHadith(
+            _id: decoded.id, provider: decoded.provider, canonicalId: decoded.canonicalId,
+            providerHadithId: decoded.providerHadithId, collectionSlug: decoded.collectionSlug,
+            volumeId: nil, chapterId: nil, arabicText: decoded.arabicText, englishText: nil, narrator: nil,
+            referenceDisplay: decoded.referenceDisplay, layeredPrimaryNumber: "8",
+            collectionName: decoded.collectionName, chapterName: nil, authenticity: decoded.authenticity)
+        XCTAssertEqual(ReaderSourceLabel.headerText(for: mapped), "Bukhari · 8")
+        XCTAssertEqual(ReaderSourceLabel.text(for: mapped), decoded.referenceDisplay)
     }
 
     // MARK: - Narrator visibility (round 2: every mode)
@@ -228,24 +251,6 @@ final class ReaderR6ATests: XCTestCase {
         XCTAssertFalse(ReaderNarratorLine.shouldShow(
             narrator: "Narrated by Umar", arabicVisible: false, translationVisible: false
         ))
-    }
-
-    // MARK: - Narrator placement
-
-    func testNarratorPlacementAboveArabicOnlyInArabicOnlyMode() {
-        XCTAssertEqual(
-            ReaderNarratorPlacement.placement(arabicVisible: true, translationVisible: false),
-            .aboveArabic
-        )
-        XCTAssertEqual(
-            ReaderNarratorPlacement.placement(arabicVisible: true, translationVisible: true),
-            .belowArabic,
-            "mixed mode keeps the leading-edge line"
-        )
-        XCTAssertEqual(
-            ReaderNarratorPlacement.placement(arabicVisible: false, translationVisible: true),
-            .belowArabic
-        )
     }
 
     // MARK: - Saved-state mini markers

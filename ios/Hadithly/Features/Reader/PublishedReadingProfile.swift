@@ -47,8 +47,6 @@ enum PublishedReadingPolicy {
 
 struct PublishedReadingProfile: Codable, Equatable {
     var language: String?
-    var arabicVisible: Bool?
-    var translationVisible: Bool?
     var preferred: [String: PublishedLayerChoice] = [:]
     var allowFallback = false
     var comparison: PublishedLayerChoice?

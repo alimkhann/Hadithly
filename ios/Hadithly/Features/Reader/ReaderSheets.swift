@@ -1521,7 +1521,8 @@ struct ReaderBookmarkPlacementDialog: View {
                     Button("Start of page") { finish { onChoose(target) } }
                 }
                 Button { finish { onChoose(positioned) } } label: {
-                    Text(verbatim: AppLocalization.format("Current hadith %1$@", locale: locale, positioned.referenceDisplay))
+                    let title = ReaderSourceLabel.headerText(for: positioned)
+                    Text(verbatim: AppLocalization.format("Current hadith %1$@", locale: locale, title))
                 }
                 Button("Cancel", role: .cancel) { finish(onCancel) }
             }

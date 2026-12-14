@@ -585,6 +585,26 @@ extension LayeredContentTests {
         XCTAssertNil(unknown)
     }
 
+    func testReaderUsesOnlyAnUnambiguousEditionNumber() {
+        func number(_ values: (String, String)...) -> String? {
+            let numbers = values.map { LayeredPassage.PrintedNumber(scheme: $0.0, label: $0.1) }
+            return LayeredPassage(
+                canonicalId: "sample", sourceRecordId: "source", text: "نص", printedNumbers: numbers,
+                bookId: nil, chapterId: nil, grades: nil, publisherDetails: nil
+            ).primaryPrintedNumber
+        }
+        XCTAssertEqual(number(("fawaz", "1"), ("fawaz-arabic", "1"), ("fawaz-book-1", "1")), "1")
+        XCTAssertEqual(number(("fawaz-book-2", "1"), ("fawaz", "8"), ("fawaz-arabic", "8")), "8")
+        XCTAssertEqual(number(("fawaz", "8"), ("fawaz", "8")), "8")
+        XCTAssertNil(number(("fawaz", "8"), ("sunnah-now", "8")))
+        XCTAssertEqual(number(("sunnah-now", "0")), "0")
+        XCTAssertEqual(number(("hadeethenc", "1751")), "1751")
+        XCTAssertEqual(number(("turath-index", "2"), ("mukhtasar-print", "005.1")), "005.1")
+        XCTAssertNil(number(("tajrid-print", "1"), ("tajrid-print", "2")))
+        XCTAssertNil(number(("fawaz-book-2", "1")))
+        XCTAssertNil(number())
+    }
+
     func testReadsInstallsAndReopensTheIsolatedSyntheticCorpus() async throws {
         let url = try fixtureURL()
         let client = try XCTUnwrap(LayeredContentClient(localAPI: url))

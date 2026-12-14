@@ -274,7 +274,16 @@ struct ReaderLocalTypography: Codable, Equatable {
     }
 }
 
+enum ReadingTextMode {
+    case arabic, translation, both
+}
+
 struct ReaderPreferences: Codable, Equatable {
+    var readingTextMode: ReadingTextMode {
+        if !translationVisible { return .arabic }
+        return arabicVisible ? .both : .translation
+    }
+
     static let schemaVersion = 2
     static let minArabicFontSize: Double = 18
     static let maxArabicFontSize: Double = 40

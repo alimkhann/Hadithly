@@ -1,4 +1,3 @@
-import ClerkKit
 import SwiftUI
 import UserNotifications
 
@@ -38,6 +37,7 @@ struct OnboardingFlowView: View {
     @State private var movingBack = false
     @State private var previewScene: ReaderPreset?
     @State private var completedCreation: Bool?
+    @State private var translationDraft: TranslationDisclosure?
     @State private var showingSignIn = false
     @State private var reading = FirstReadingPhase.loading
     @State private var retry = 0
@@ -51,7 +51,7 @@ struct OnboardingFlowView: View {
     private var scene: ReaderPreset { previewScene ?? preferences.appScenery(systemDark: systemScheme == .dark) }
     private var currentPalette: ReaderPalette { .resolved(scene, dark: true) }
     private var translationLocale: String {
-        replayLanguage?.wrappedValue ?? preferences.translationLocale
+        replayLanguage?.wrappedValue ?? (preferences.translationVisible ? preferences.translationLocale : "ar")
     }
 
     private var readingLocale: String? {
@@ -139,14 +139,16 @@ struct OnboardingFlowView: View {
                 selection: replayLanguage
                     ?? Binding(
                         get: { preferences.uiLocale },
-                        set: { environment.preferences.applyOnboardingLanguage($0) }
-                    )
+                        set: { environment.preferences.setUILocale($0) }
+                    ),
+                title: "App language"
             )
             .padding(.top, Theme.Spacing.lg - Theme.Spacing.md)
         case .appearance:
             OnboardingAppearance(selection: Binding(get: { scene }, set: { previewScene = $0 }))
         case .demonstration:
             FirstReadingContent(
+                store: replayLanguage == nil ? environment.preferences : nil,
                 phase: reading.forLocale(translationLocale),
                 onRetry: { retry += 1 },
                 onChooseLanguage: { move(to: .language) },
@@ -170,7 +172,18 @@ struct OnboardingFlowView: View {
             OnboardingPage {
                 Text("la2.account_title").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 Text("la2.account_body").font(.body)
-                AutomaticTranslationControl(store: environment.preferences, onboarding: true, prefix: "onboarding")
+                if replayLanguage == nil, !showingSignIn, let choice = environment.preferences.translationDisclosure() {
+                    AutomaticTranslationControl(
+                        store: environment.preferences, prefix: "onboarding",
+                        draft: Binding(
+                            get: { translationDraft?.enabled ?? choice.enabled },
+                            set: { translationDraft?.enabled = $0 }
+                        )
+                    )
+                    .onAppear {
+                        if translationDraft == nil { translationDraft = choice }
+                    }
+                }
                 Spacer(minLength: Theme.Spacing.lg)
                 AccountShelfArt(expanded: showingSignIn)
                     .frame(maxWidth: .infinity)
@@ -192,8 +205,9 @@ struct OnboardingFlowView: View {
                 if showingSignIn {
                     SignInView(
                         onAuthenticated: {
+                            let captured = currentLibrarySession()
                             await environment.completeSignIn()
-                            guard Clerk.shared.session != nil else {
+                            guard let captured, currentLibrarySession() == captured else {
                                 environment.analytics.record(.onboardingStepAuthFailed)
                                 return
                             }
@@ -201,7 +215,8 @@ struct OnboardingFlowView: View {
                                 completedCreation == true
                                     ? .onboardingCompletedAccountNew
                                     : completedCreation == false
-                                        ? .onboardingCompletedAccountExisting : .onboardingCompletedAccountUnknown)
+                                        ? .onboardingCompletedAccountExisting : .onboardingCompletedAccountUnknown,
+                                audience: .account(captured))
                         }, onDismiss: cancelSignIn, onCreationResult: { completedCreation = $0 },
                         onAuthenticationFailure: {
                             environment.analytics.record(.onboardingStepAuthFailed)
@@ -216,7 +231,7 @@ struct OnboardingFlowView: View {
                             showingSignIn = true
                         }
                         .accessibilityIdentifier("onboarding.signIn")
-                        secondary("la2.guest") { finish(.onboardingCompletedGuest) }
+                        secondary("la2.guest") { finish(.onboardingCompletedGuest, audience: .guest) }
                             .accessibilityIdentifier("onboarding.guest")
                     }
                     .transition(.opacity)
@@ -274,9 +289,9 @@ struct OnboardingFlowView: View {
         if step != .welcome { environment.analytics.startOnboarding() }
     }
 
-    private func finish(_ metric: AnalyticsMetric) {
-        if preferences.automaticTranslationChoice == nil {
-            environment.preferences.setAutomaticTranslation(true)
+    private func finish(_ metric: AnalyticsMetric, audience: AutomaticTranslationAudience) {
+        if let translationDraft {
+            environment.preferences.acceptTranslationDisclosure(translationDraft, for: audience)
         }
         environment.analytics.completeOnboarding(metric)
         storedStep = 0
@@ -945,6 +960,7 @@ struct OnboardingTranslationView: View {
 
 struct FirstReadingContent: View {
     @Environment(\.locale) private var locale
+    var store: PreferencesStore? = nil
     let phase: FirstReadingPhase
     let onRetry: () -> Void
     let onChooseLanguage: () -> Void
@@ -956,6 +972,29 @@ struct FirstReadingContent: View {
     var body: some View {
         CenteredOnboardingPage(title: "First reading", identifier: "onboarding.firstReading") {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                if let store {
+                    LabeledContent("Reading language") {
+                        Picker(
+                            "Reading language",
+                            selection: Binding(
+                                get: { store.preferences.translationLocale },
+                                set: { store.setTranslationLocale($0) }
+                            )
+                        ) {
+                            ForEach(SupportedLanguages.ordered()) { language in
+                                Text(verbatim: language.name).tag(language.code)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .accessibilityIdentifier("onboarding.readingLanguage")
+                        .labelsHidden()
+                    }
+                    .frame(minHeight: 44)
+                    if store.preferences.translationLocale != "ar" {
+                        ReadingTextPicker(store: store, prefix: "onboarding")
+                    }
+                    Divider()
+                }
                 switch phase {
                 case .loading:
                     ContentSkeleton(kind: .daily, label: "Loading…")
@@ -967,8 +1006,10 @@ struct FirstReadingContent: View {
                 case .result(.unavailable):
                     Text("No reading in this language is available yet.").font(.headline)
                         .accessibilityIdentifier("onboarding.readingUnavailable")
-                    Button("Choose another language", action: onChooseLanguage).frame(minHeight: 44)
-                        .accessibilityIdentifier("onboarding.chooseReadingLanguage")
+                    if store == nil {
+                        Button("Choose another language", action: onChooseLanguage).frame(minHeight: 44)
+                            .accessibilityIdentifier("onboarding.chooseReadingLanguage")
+                    }
                 case .result(.ready(let ready)):
                     reading(ready.reading)
                         .onAppear(perform: onRendered)
@@ -995,11 +1036,13 @@ struct FirstReadingContent: View {
             .accessibilityAddTraits(.isHeader)
             .accessibilityLabel("\(item.referenceDisplay), \(kind.accessibilityName)")
             .accessibilityIdentifier("onboarding.reference")
-            HadithReadingText(
-                arabicText: item.arabicText, translation: nil, translationLanguage: "ar",
-                textColor: palette.textPrimary
-            )
-            if item.text.kind == .translation {
+            if item.text.kind == .original || store?.preferences.arabicVisible != false {
+                HadithReadingText(
+                    arabicText: item.arabicText, translation: nil, translationLanguage: "ar",
+                    textColor: palette.textPrimary
+                )
+            }
+            if item.text.kind == .translation, store?.preferences.translationVisible != false {
                 FirstReadingTranslation(item: item)
             }
             if !item.text.credits.isEmpty {
