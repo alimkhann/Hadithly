@@ -1,4 +1,3 @@
-import RealityKit
 import SwiftUI
 
 struct WideWelcomeView<Actions: View>: View {
@@ -190,33 +189,6 @@ private struct WelcomeDemo: ViewModifier {
         } else {
             content
         }
-    }
-}
-
-@available(iOS 18.0, *)
-@MainActor
-enum WelcomeBookModels {
-    private static let cache = NSCache<NSURL, Entity>()
-
-    static func entity(at url: URL) async throws -> Entity {
-        if let entity = cache.object(forKey: url as NSURL) { return entity.clone(recursive: true) }
-        let entity = try await Entity(contentsOf: url)
-        makeJacketColorsIndependentOfLighting(in: entity)
-        cache.setObject(entity, forKey: url as NSURL)
-        return entity.clone(recursive: true)
-    }
-
-    private static func makeJacketColorsIndependentOfLighting(in entity: Entity) {
-        if var model = entity.components[ModelComponent.self] {
-            model.materials = model.materials.map { material -> any RealityKit.Material in
-                guard let source = material as? PhysicallyBasedMaterial else { return material }
-                var print = UnlitMaterial()
-                print.color = .init(tint: source.baseColor.tint, texture: source.baseColor.texture)
-                return print
-            }
-            entity.components.set(model)
-        }
-        for child in entity.children { makeJacketColorsIndependentOfLighting(in: child) }
     }
 }
 

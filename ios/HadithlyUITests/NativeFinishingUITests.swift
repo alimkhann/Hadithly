@@ -432,10 +432,17 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertEqual(shelf.value as? String, last)
         capture("review-shelf-loop", app)
 
+        for _ in 0..<7 where shelf.value as? String != initial { move(1) }
+        XCTAssertEqual(shelf.value as? String, initial)
+        capture("review-cover-matched-shelf", app)
         let toggle = app.buttons["library.layoutToggle"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         toggle.tap()
         XCTAssertFalse(shelf.waitForExistence(timeout: 2))
+        let cover = app.buttons["library.collection.abu-dawood"]
+        for _ in 0..<3 where !cover.isHittable { app.swipeUp() }
+        XCTAssertTrue(cover.isHittable)
+        capture("review-cover-matched-grid", app)
     }
 
     func testRedEarthContentsAndArabicStyle() {

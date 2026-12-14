@@ -192,11 +192,12 @@ final class ReaderR5UITests: XCTestCase {
         let close = app.buttons["reader.opening.close"]
         let identity = app.staticTexts["reader.opening.collection"]
 
-        for _ in 0..<2 {
+        for attempt in 0..<2 {
             source.tap()
             XCTAssertTrue(identity.waitForExistence(timeout: 4))
             XCTAssertEqual(identity.label, "Bukhari")
             XCTAssertTrue(app.staticTexts["reader.loading"].exists)
+            if attempt == 0 { attachScreenshot(app, named: "opening-stalled-book") }
             close.tap()
             XCTAssertTrue(source.waitForExistence(timeout: 4))
         }

@@ -466,43 +466,51 @@ environment.readerExperience.pageTransition == .fastFade
     }
 
     private func openingView(recovery: (failure: ReaderModel.OpeningFailure, retry: () -> Void)? = nil) -> some View {
-        ScrollView {
-            VStack(spacing: Theme.Spacing.lg) {
-                if let index = ReaderModels.collections.firstIndex(where: { $0.slug == collectionSlug }) {
-                    CollectionCover(position: index + 1)
-                        .frame(width: 62, height: 94)
-                }
-                Text(verbatim: collectionName)
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(palette.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("reader.opening.collection")
-                if let recovery {
-                    Text(openingErrorTitle(recovery.failure))
-                        .font(.headline)
-                        .foregroundStyle(palette.textPrimary)
-                        .accessibilityIdentifier("reader.opening.error")
-                    if recovery.failure == .connection {
-                        Text("Check your connection and try again.")
-                            .font(.footnote)
-                            .foregroundStyle(palette.textSecondary)
-                    }
-                } else {
-                    Text("Loading…")
-                        .font(.subheadline)
-                        .foregroundStyle(palette.textSecondary)
-                        .accessibilityIdentifier("reader.loading")
-                }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Theme.Spacing.sm) { openingActions(retry: recovery?.retry) }
-                    VStack(spacing: Theme.Spacing.sm) { openingActions(retry: recovery?.retry) }
-                }
+        GeometryReader { viewport in
+            ScrollView {
+                openingContent(viewport: viewport.size, recovery: recovery)
+                    .padding(Theme.Spacing.xl)
+                    .frame(maxWidth: .infinity, minHeight: viewport.size.height)
             }
-            .multilineTextAlignment(.center)
-            .padding(Theme.Spacing.xl)
-            .frame(maxWidth: .infinity)
         }
-        .defaultScrollAnchor(.center)
+    }
+
+    private func openingContent(
+        viewport: CGSize, recovery: (failure: ReaderModel.OpeningFailure, retry: () -> Void)?
+    ) -> some View {
+        let work = LibraryEditionGroup.workID(for: collectionSlug)
+        let position = ReaderModels.collections.firstIndex { $0.slug == work }.map { $0 + 1 } ?? 0
+        let coverWidth = max(0, min(164, viewport.width - 2 * Theme.Spacing.xl, viewport.height * 0.20))
+        return VStack(spacing: Theme.Spacing.lg) {
+            CollectionCover(position: position)
+                .frame(width: coverWidth)
+            Text(verbatim: collectionName)
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(palette.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("reader.opening.collection")
+            if let recovery {
+                Text(openingErrorTitle(recovery.failure))
+                    .font(.headline)
+                    .foregroundStyle(palette.textPrimary)
+                    .accessibilityIdentifier("reader.opening.error")
+                if recovery.failure == .connection {
+                    Text("Check your connection and try again.")
+                        .font(.footnote)
+                        .foregroundStyle(palette.textSecondary)
+                }
+            } else {
+                Text("Loading…")
+                    .font(.subheadline)
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityIdentifier("reader.loading")
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.sm) { openingActions(retry: recovery?.retry) }
+                VStack(spacing: Theme.Spacing.sm) { openingActions(retry: recovery?.retry) }
+            }
+        }
+        .multilineTextAlignment(.center)
     }
 
     private func openingErrorTitle(_ failure: ReaderModel.OpeningFailure) -> LocalizedStringKey {
