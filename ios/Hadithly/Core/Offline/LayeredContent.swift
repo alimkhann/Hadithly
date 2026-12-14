@@ -616,7 +616,8 @@ struct LayeredContentClient: Sendable {
     func catalog(after: String?, timeout: TimeInterval? = nil) async throws -> LayeredCatalogPage {
         var arguments = argumentsForVersion
         if let after { arguments["after"] = after }
-        let page: LayeredCatalogPage = try await query("listLayeredCatalog", arguments: arguments, limit: 32 * 1024, timeout: timeout)
+        let page: LayeredCatalogPage = try await query(
+            "listLayeredCatalog", arguments: arguments, limit: 32 * 1024, timeout: timeout)
         guard page.items.allSatisfy({ permits(subject: $0.protectedAccountSubject) }) else {
             throw LayeredInstallation.Failure.denied
         }

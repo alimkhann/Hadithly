@@ -475,7 +475,8 @@ final class OfflineStore {
                 try data.write(to: layeredCatalogURL, options: [.atomic, .completeFileProtection])
             }
         } catch {
-            if !singlePage, layeredCatalogRequest == request, layeredScopeIsCurrent, isLayeredNetworkUnavailable(error) {
+            if !singlePage, layeredCatalogRequest == request, layeredScopeIsCurrent, isLayeredNetworkUnavailable(error)
+            {
                 layeredCatalogOffline = true
             }
         }
@@ -816,8 +817,9 @@ final class OfflineStore {
             readableInstall(slug).map({ $0.arabic.access.manifestSHA256 == digest }) != false
         else { return nil }
         let session = layeredSession
-        guard let selection = try? await client.selection(
-            collection: slug, locale: locale, timeout: permitsLocalLayeredDiscovery ? 1.5 : nil),
+        guard
+            let selection = try? await client.selection(
+                collection: slug, locale: locale, timeout: permitsLocalLayeredDiscovery ? 1.5 : nil),
             !Task.isCancelled, layeredScopeIsCurrent, layeredSession == session,
             selection.arabic.access.manifestSHA256 == digest,
             let pack = selection.translation, client.permits(selection.arabic.access),
@@ -839,7 +841,8 @@ final class OfflineStore {
         }
         guard let client = layeredClient, layeredScopeIsCurrent, !layeredCatalogOffline,
             readingCatalogDigest(slug) == reading.arabicAccess.manifestSHA256,
-            readableInstall(slug).map({ $0.arabic.access.manifestSHA256 == reading.arabicAccess.manifestSHA256 }) != false
+            readableInstall(slug).map({ $0.arabic.access.manifestSHA256 == reading.arabicAccess.manifestSHA256 })
+                != false
         else { return false }
         let now = Date()
         return [reading.arabicAccess, reading.translationAccess].allSatisfy {
@@ -849,7 +852,8 @@ final class OfflineStore {
     }
 
     func installedFreshOpenCoverage(_ slug: String, locale: String) -> FreshOpenCoverage? {
-        guard let base = readableInstall(slug), let pack = installedReadingTranslation(slug, base: base, locale: locale),
+        guard let base = readableInstall(slug),
+            let pack = installedReadingTranslation(slug, base: base, locale: locale),
             let coverage = TranslationCoverage(
                 translated: pack.manifest.passageCount, total: base.arabic.manifest.passageCount)
         else { return nil }
