@@ -413,23 +413,36 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [touched], timeout: 5), .completed)
         capture("review-shelf-scrolled", app)
 
-        let next = app.buttons["library.shelf.next"]
-        let previous = app.buttons["library.shelf.previous"]
-        XCTAssertTrue(next.isHittable && previous.isHittable)
+        XCTAssertFalse(app.buttons["library.shelf.next"].exists)
+        XCTAssertFalse(app.buttons["library.shelf.previous"].exists)
+        let center = shelf.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let step = max(80, min(shelf.frame.width * 0.36, shelf.frame.height * 0.46))
+        func move(_ direction: CGFloat) {
+            let origin = center.withOffset(CGVector(dx: direction * step / 2, dy: 0))
+            let target = center.withOffset(CGVector(dx: -direction * step / 2, dy: 0))
+            origin.press(forDuration: 0.08, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
         let first = "1 of 7"
         let last = "7 of 7"
-        for _ in 0..<7 where shelf.value as? String != last { next.tap() }
+        for _ in 0..<7 where shelf.value as? String != last { move(1) }
         XCTAssertEqual(shelf.value as? String, last)
-        next.tap()
+        move(1)
         XCTAssertEqual(shelf.value as? String, first)
-        previous.tap()
+        move(-1)
         XCTAssertEqual(shelf.value as? String, last)
         capture("review-shelf-loop", app)
 
-        let toggle = app.buttons["library.shelfToggle"]
+        for _ in 0..<7 where shelf.value as? String != initial { move(1) }
+        XCTAssertEqual(shelf.value as? String, initial)
+        capture("review-cover-matched-shelf", app)
+        let toggle = app.buttons["library.layoutToggle"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         toggle.tap()
         XCTAssertFalse(shelf.waitForExistence(timeout: 2))
+        let cover = app.buttons["library.collection.abu-dawood"]
+        for _ in 0..<3 where !cover.isHittable { app.swipeUp() }
+        XCTAssertTrue(cover.isHittable)
+        capture("review-cover-matched-grid", app)
     }
 
     func testRedEarthContentsAndArabicStyle() {
@@ -499,23 +512,26 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertTrue(element("finishing.complete", app).waitForExistence(timeout: 5))
     }
 
-    func testSettingsSignInUsesNativeNavigationAndCancelRestoresTheTab() {
+    func testAvatarOpensSettingsAndSignInCancelRestoresSettings() {
         let app = launch("settings-auth", theme: "light")
-        let settings = app.tabBars.buttons["Settings"]
+        let settings = app.buttons["today.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
         app.buttons["settings.signin"].tap()
         assertSocialChoices(in: app)
         capture("settings-inline-sign-in", app)
         app.buttons["signin.close"].tap()
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        XCTAssertTrue(settings.isSelected)
+        XCTAssertTrue(app.buttons["settings.signin"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["settings.signin"].isHittable)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Today"].isSelected)
     }
 
     func testLegacyAccountRecoveryCanCloseWithoutSubmitting() {
         let app = launch("settings-auth", theme: "light")
-        let settings = app.tabBars.buttons["Settings"]
+        let settings = app.buttons["today.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
         let help = app.buttons["settings.row.helpAndSupport"]
@@ -739,11 +755,11 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertNotEqual(captures[0], captures[1])
     }
 
-    func testSavedPreviewUsesReaderPresetWithoutChangingSavedChrome() {
+    func testSavedPreviewKeepsCardPaletteWithSeparateDarkReader() {
         let app = XCUIApplication()
         app.launchArguments = ["-NativeFinishingFixture"]
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview",
-            "FINISH_THEME": "light", "FINISH_LOCALE": "en", "FINISH_SAVED_MODE": "arabic",
+            "FINISH_THEME": "paper", "FINISH_LOCALE": "en", "FINISH_SAVED_MODE": "arabic",
             "FINISH_SAVED_PRESET": "paper-dark"]
         app.launch()
         let preview = app.buttons["saved.preview.sunnah_now:bukhari:7"]
@@ -754,8 +770,8 @@ final class NativeFinishingUITests: XCTestCase {
         let canvas = pixel(app, at: CGPoint(x: 4, y: app.frame.midY))
         let inset = pixel(app, at: CGPoint(x: arabic.frame.midX, y: arabic.frame.minY - 5))
         XCTAssertGreaterThan(canvas[0], 200)
-        XCTAssertLessThan(inset[0], 80)
-        capture("saved-reader-paper-dark", app)
+        XCTAssertGreaterThan(inset[0], 160)
+        capture("saved-paper-card-dark-reader", app)
     }
 
     func testSavedFiltersAdaptToLargeText() {

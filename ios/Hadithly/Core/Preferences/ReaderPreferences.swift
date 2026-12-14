@@ -143,7 +143,7 @@ enum ReaderPreset: String, Codable, CaseIterable {
         case .dark: .original
         case .light: .serene
         case .paper: .paper
-        case .system: systemDark ? .original : .serene
+        case .system: .original
         }
     }
 

@@ -27,8 +27,8 @@ def between(source, start, stop):
 
 def make_swift():
     launch = between(SPLASH.read_text(), "private struct LaunchArtwork", "\nextension ReaderPreset {")
-    launch = re.sub(r'\bImage\((?="|scene\s*==)', 'assetImage(', launch)
-    if launch.count("assetImage(") != 4:
+    launch = re.sub(r'\bImage\(', 'assetImage(', launch)
+    if launch.count("assetImage(") != 3:
         raise ValueError("The production splash image calls changed. Update the asset bridge before rendering.")
     presets = between(PREFS.read_text(), "    var sceneName: String {", "    func sceneTheme(")
     colors = between(PALETTE.read_text(), "struct ReaderPalette:", "    static func resolvedApp(") + "\n}"
@@ -37,9 +37,9 @@ def make_swift():
 
 
 def assets_in_use():
-    scene_assets = between(PREFS.read_text(), "    var sceneAsset: String {", "    func sceneTheme(")
+    scene_assets = between(SPLASH.read_text(), "    private var artwork: String {", "    private var breeze:")
     names = re.findall(r'"([^"]+)"', scene_assets)
-    for name in names + ["RedEarthLaunch", "ScenicDrift", "HadithlyWordmark"]:
+    for name in names + ["ScenicDrift", "HadithlyWordmark"]:
         dataset = ASSETS / f"{name}.imageset"
         contents = dataset / "Contents.json"
         yield contents

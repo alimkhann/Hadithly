@@ -15,8 +15,11 @@ final class PreferencesMigrationTests: XCTestCase {
                 let restored = PreferencesStore(userDefaults: defaults).preferences
                 XCTAssertEqual(restored.appScenery(systemDark: !dark), preset)
                 XCTAssertEqual(restored.readerScenery(systemDark: !dark), preset)
-                XCTAssertEqual(ReaderPalette.resolvedApp(restored, systemDark: !dark), .resolved(preset, dark: dark))
-                XCTAssertEqual(ReaderPalette.resolved(restored, systemDark: !dark), .resolved(preset, dark: dark))
+                let expectedDark = dark || preset != .paper
+                XCTAssertEqual(
+                    ReaderPalette.resolvedApp(restored, systemDark: !dark), .resolved(preset, dark: expectedDark))
+                XCTAssertEqual(
+                    ReaderPalette.resolved(restored, systemDark: !dark), .resolved(preset, dark: expectedDark))
                 XCTAssertEqual(restored.arabicFont, .scheherazadeNew)
                 XCTAssertEqual(restored.translationFont, .literata)
                 let encoded = try JSONEncoder().encode(restored)
@@ -61,7 +64,9 @@ final class PreferencesMigrationTests: XCTestCase {
         synced.appTheme = .light
         store.adoptServer(synced)
         XCTAssertEqual(store.preferences.appScene, .quiet)
-        XCTAssertFalse(ReaderPalette.resolvedApp(store.preferences, systemDark: true).isDark)
+        XCTAssertEqual(store.preferences.appTheme, .light)
+        XCTAssertTrue(ReaderPalette.resolvedApp(store.preferences, systemDark: true).isDark)
+        XCTAssertTrue(ReaderPalette.resolved(store.preferences, systemDark: false).isDark)
     }
 
     @MainActor

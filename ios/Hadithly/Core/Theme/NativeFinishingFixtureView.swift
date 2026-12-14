@@ -284,7 +284,7 @@ private struct FinishingSavedTabs: View {
         }
     }
 }
-private struct FinishingPaywallOptions: View {
+struct FinishingPaywallOptions: View {
     let showTotal: Bool
     @State private var annual = true
     @Environment(\.readerPalette) private var palette

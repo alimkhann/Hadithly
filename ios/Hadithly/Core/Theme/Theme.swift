@@ -28,6 +28,21 @@ enum Theme {
         static let xxl: CGFloat = 32
     }
 
+    enum ShelfLighting {
+        static func colors(for scene: ReaderPreset) -> (key: UIColor, fill: UIColor) {
+            let colors: (String, String)
+            switch scene {
+            case .original: colors = ("FFB078", "A0A3D2")
+            case .paper: colors = ("FFD09A", "D0AF86")
+            case .quiet: colors = ("EEE0A1", "91AF9A")
+            case .classic: colors = ("FFAD96", "BA92AB")
+            case .bold: colors = ("FFC17F", "AD9BB5")
+            case .serene: colors = ("B9E0FA", "7FA9BD")
+            }
+            return (UIColor(Color(hex: colors.0)), UIColor(Color(hex: colors.1)))
+        }
+    }
+
     enum Shape {
         static let control = RoundedRectangle(cornerRadius: 14, style: .continuous)
         static let panel = RoundedRectangle(cornerRadius: 20, style: .continuous)

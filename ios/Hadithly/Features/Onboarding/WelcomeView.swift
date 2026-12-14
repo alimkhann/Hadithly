@@ -1,5 +1,3 @@
-import OSLog
-import RealityKit
 import SwiftUI
 
 struct WideWelcomeView<Actions: View>: View {
@@ -102,15 +100,59 @@ struct WelcomeView: View {
     }
 }
 
+struct WelcomeStrip {
+    static let volumes = [6, 5, 2, 1, 3, 4, 7]
+    static let count = volumes.count * 127
+    static let middle = count / 2
+
+    private(set) var touched = false
+
+    mutating func takeControl() { touched = true }
+
+    func nextDemoSlot(after current: Int?) -> Int? {
+        guard !touched, let current, current + 1 < Self.count else { return nil }
+        return current + 1
+    }
+
+    static func scale(offset: CGFloat, stride: CGFloat, reduced: Bool) -> CGFloat {
+        guard !reduced, stride > 0 else { return 1 }
+        let distance = min(abs(offset) / stride, 1)
+        return 1 - 0.12 * distance * distance * (3 - 2 * distance)
+    }
+}
+
 private struct WelcomeShelf: View {
     @Binding var position: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
     var body: some View {
         GeometryReader { viewport in
-            if #available(iOS 18.0, *) {
-                LoopingWelcomeShelf(viewport: viewport.size, centered: $position)
-            } else {
-                LegacyWelcomeShelf(viewport: viewport.size)
+            let width = min(viewport.size.width * 0.43, viewport.size.height * 0.65)
+            let middle = viewport.size.width / 2
+            let stride = width + Theme.Spacing.md
+            let reduced = reduceMotion || voiceOver
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: Theme.Spacing.md) {
+                    ForEach(0..<WelcomeStrip.count, id: \.self) { index in
+                        WadiShelfBook(position: WelcomeStrip.volumes[index % WelcomeStrip.volumes.count])
+                            .frame(width: width, height: viewport.size.height)
+                            .visualEffect { cover, frame in
+                                let offset = frame.frame(in: .scrollView(axis: .horizontal)).midX - middle
+                                return cover.scaleEffect(
+                                    WelcomeStrip.scale(offset: offset, stride: stride, reduced: reduced))
+                            }
+                            .id(index)
+                    }
+                }
+                .scrollTargetLayout()
             }
+            .defaultScrollAnchor(.center)
+            .scrollPosition(id: $position, anchor: .center)
+            .contentMargins(.horizontal, (viewport.size.width - width) / 2, for: .scrollContent)
+            .scrollIndicators(.hidden)
+            .modifier(WelcomeDemo(position: $position, reduced: reduced))
+            .modifier(WelcomeShelfEdges(height: viewport.size.height))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Hadith collection covers")
@@ -118,191 +160,35 @@ private struct WelcomeShelf: View {
     }
 }
 
-@available(iOS 18.0, *)
-private struct LoopingWelcomeShelf: View {
-    private let volumes = [6, 5, 2, 1, 3, 4, 7]
-    private let replicas = 9
-    private let clock = ContinuousClock()
-    let viewport: CGSize
+private struct WelcomeDemo: ViewModifier {
+    @Binding var position: Int?
+    let reduced: Bool
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    @Binding var centered: Int?
-    @State private var isTouchScrolling = false
-    @State private var scrollInFlight = false
-    @State private var resumeAfter = ContinuousClock.now
+    @State private var strip = WelcomeStrip()
 
-    private var canAdvance: Bool { scenePhase == .active && !reduceMotion && !voiceOver }
+    private var canAdvance: Bool { !strip.touched && !reduced && scenePhase == .active }
 
-    var body: some View {
-        let width = min(viewport.width * 0.43, viewport.height * 0.65)
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: Theme.Spacing.md) {
-                ForEach(0..<(volumes.count * replicas), id: \.self) { index in
-                    let position = volumes[index % volumes.count]
-                    Group {
-                        if centered == index && !reduceMotion && !voiceOver {
-                            WelcomeFrontBook(position: position)
-                                .transition(.identity)
-                        } else {
-                            WadiShelfBook(position: position)
-                                .transition(.identity)
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .onScrollPhaseChange { _, phase in
+                    if phase == .tracking || phase == .interacting || phase == .decelerating {
+                        strip.takeControl()
+                    }
+                }
+                .task(id: canAdvance) {
+                    guard canAdvance else { return }
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .seconds(3.2)) } catch { return }
+                        guard canAdvance, !Task.isCancelled, let next = strip.nextDemoSlot(after: position) else {
+                            return
                         }
-                    }
-                    .transaction { $0.animation = nil }
-                    .frame(width: width, height: viewport.height)
-                    .id(index)
-                }
-            }
-            .scrollTargetLayout()
-        }
-        .defaultScrollAnchor(.center, for: .initialOffset)
-        .scrollPosition(id: $centered, anchor: .center)
-        .contentMargins(.horizontal, (viewport.width - width) / 2, for: .scrollContent)
-        .modifier(WelcomeShelfSnap())
-        .scrollIndicators(.hidden)
-        .onScrollPhaseChange { _, phase in
-            scrollInFlight = phase != .idle
-            if phase == .interacting || phase == .tracking || phase == .decelerating {
-                isTouchScrolling = true
-                resumeAfter = clock.now.advanced(by: .seconds(3.5))
-            } else if phase == .idle {
-                if isTouchScrolling { resumeAfter = clock.now.advanced(by: .seconds(3.5)) }
-                isTouchScrolling = false
-                recenterIfNeeded()
-            }
-        }
-        .task(id: canAdvance) {
-            guard canAdvance else { return }
-            do { try await clock.sleep(for: .milliseconds(300)) } catch { return }
-            if centered == nil {
-                centered = (replicas / 2) * volumes.count + volumes.count / 2
-            }
-            resumeAfter = clock.now.advanced(by: .seconds(2.6))
-            while !Task.isCancelled {
-                do { try await clock.sleep(for: .milliseconds(220)) } catch { return }
-                guard !isTouchScrolling, !scrollInFlight, clock.now >= resumeAfter else { continue }
-                guard let centered else {
-                    self.centered = (replicas / 2) * volumes.count + volumes.count / 2
-                    continue
-                }
-                recenterIfNeeded()
-                withAnimation(.easeInOut(duration: 1.0)) { self.centered = (self.centered ?? centered) + 1 }
-                resumeAfter = clock.now.advanced(by: .seconds(3.2))
-            }
-        }
-        .modifier(WelcomeShelfEdges(height: viewport.height))
-    }
-
-    private func recenterIfNeeded() {
-        guard let centered else { return }
-        let cycle = centered / volumes.count
-        guard cycle < 2 || cycle >= replicas - 2 else { return }
-        let matching = (replicas / 2) * volumes.count + centered % volumes.count
-        withTransaction(Transaction(animation: nil)) { self.centered = matching }
-    }
-}
-
-private struct WelcomeShelfSnap: ViewModifier {
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.scrollTargetBehavior(.viewAligned(limitBehavior: .always, anchor: .center))
-        } else {
-            content.scrollTargetBehavior(.viewAligned(limitBehavior: .always))
-        }
-    }
-}
-
-@available(iOS 18.0, *)
-private struct WelcomeFrontBook: View {
-    let position: Int
-    @State private var loadFailed = false
-
-    private static let names = ["bukhari", "muslim", "sunan_nasai", "abu_dawood", "tirmidhi", "ibn_majah", "mishkat"]
-
-    private var url: URL? {
-        guard Self.names.indices.contains(position - 1) else { return nil }
-        return Bundle.main.url(
-            forResource: "front_" + Self.names[position - 1],
-            withExtension: "usdz", subdirectory: "WadiBooks")
-    }
-
-    var body: some View {
-        if let url, !loadFailed {
-            RealityView { content in
-                content.camera = .virtual
-                do {
-                    let book = try await WelcomeBookModels.entity(at: url)
-                    book.scale *= 0.78
-                    book.position -= book.visualBounds(relativeTo: nil).center
-                    content.add(book)
-                    #if DEBUG
-                    Logger(subsystem: "com.hadithly.app", category: "WelcomeShelf")
-                        .notice("Loaded front-up book model: \(url.lastPathComponent, privacy: .public)")
-                    #endif
-                } catch {
-                    if !Task.isCancelled { loadFailed = true }
-                }
-            } placeholder: {
-                WadiShelfBook(position: position)
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        } else {
-            WadiShelfBook(position: position)
-        }
-    }
-}
-
-@available(iOS 18.0, *)
-@MainActor
-enum WelcomeBookModels {
-    private static let cache = NSCache<NSURL, Entity>()
-
-    static func entity(at url: URL) async throws -> Entity {
-        if let entity = cache.object(forKey: url as NSURL) { return entity.clone(recursive: true) }
-        let entity = try await Entity(contentsOf: url)
-        makeJacketColorsIndependentOfLighting(in: entity)
-        cache.setObject(entity, forKey: url as NSURL)
-        return entity.clone(recursive: true)
-    }
-
-    private static func makeJacketColorsIndependentOfLighting(in entity: Entity) {
-        if var model = entity.components[ModelComponent.self] {
-            model.materials = model.materials.map { material -> any RealityKit.Material in
-                guard let source = material as? PhysicallyBasedMaterial else { return material }
-                var print = UnlitMaterial()
-                print.color = .init(tint: source.baseColor.tint, texture: source.baseColor.texture)
-                return print
-            }
-            entity.components.set(model)
-        }
-        for child in entity.children { makeJacketColorsIndependentOfLighting(in: child) }
-    }
-}
-
-private struct LegacyWelcomeShelf: View {
-    let viewport: CGSize
-
-    var body: some View {
-        let width = min(viewport.width * 0.43, viewport.height * 0.65)
-        ScrollViewReader { shelf in
-            ScrollView(.horizontal) {
-                HStack(spacing: Theme.Spacing.md) {
-                    ForEach([6, 5, 2, 1, 3, 4, 7], id: \.self) { position in
-                        WadiShelfBook(position: position)
-                            .frame(width: width, height: viewport.height)
-                            .id(position)
+                        withAnimation(.easeInOut(duration: 1)) { position = next }
                     }
                 }
-                .scrollTargetLayout()
-            }
-            .contentMargins(.horizontal, (viewport.width - width) / 2, for: .scrollContent)
-            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
-            .scrollIndicators(.hidden)
-            .onAppear { shelf.scrollTo(1, anchor: .center) }
+        } else {
+            content
         }
-        .modifier(WelcomeShelfEdges(height: viewport.height))
     }
 }
 

@@ -19,20 +19,24 @@ enum OnboardingStep: Int, CaseIterable {
 
 struct OnboardingFlowView: View {
     var firstReadingSource: ((String) -> AsyncThrowingStream<FirstReadingResult, Error>)? = nil
+    #if DEBUG
+    var replayLanguage: Binding<String>? = nil
+    #else
+    private var replayLanguage: Binding<String>? { nil }
+    #endif
     let onComplete: () -> Void
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var welcomePosition: Int? = 31
+    @State private var welcomePosition: Int? = WelcomeStrip.middle
     @Environment(\.colorScheme) private var systemScheme
     @AppStorage("onboarding.la2.step") private var storedStep = 0
     @AppStorage("onboarding.la2.visited") private var visited = 0
     @AppStorage("notifications.onboardingPromptPending") private var notificationPromptPending = false
     @State private var movingBack = false
     @State private var previewScene: ReaderPreset?
-    @State private var previewDark: Bool?
     @State private var completedCreation: Bool?
     @State private var showingSignIn = false
     @State private var reading = FirstReadingPhase.loading
@@ -45,12 +49,13 @@ struct OnboardingFlowView: View {
     private var step: OnboardingStep { OnboardingStep(rawValue: storedStep) ?? .welcome }
     private var preferences: ReaderPreferences { environment.preferences.preferences }
     private var scene: ReaderPreset { previewScene ?? preferences.appScenery(systemDark: systemScheme == .dark) }
-    private var dark: Bool {
-        previewDark ?? ReaderPalette.resolved(preferences.appTheme, systemDark: systemScheme == .dark).isDark
+    private var currentPalette: ReaderPalette { .resolved(scene, dark: true) }
+    private var translationLocale: String {
+        replayLanguage?.wrappedValue ?? preferences.translationLocale
     }
-    private var currentPalette: ReaderPalette { .resolved(scene, dark: dark) }
+
     private var readingLocale: String? {
-        step == .appearance || step == .demonstration ? preferences.translationLocale : nil
+        step == .appearance || step == .demonstration ? translationLocale : nil
     }
 
     var body: some View {
@@ -82,18 +87,17 @@ struct OnboardingFlowView: View {
             .animation(reducedMotion ? nil : .snappy(duration: 0.36), value: showingSignIn)
             .background {
                 ZStack {
-                    WadiRumBackdrop(theme: scene.sceneTheme(dark: dark), scene: scene)
+                    WadiRumBackdrop(theme: .dark, scene: scene)
                         .id(scene)
                         .transition(reducedMotion ? .opacity : .scenicWave)
                 }
                 .ignoresSafeArea()
                 .animation(reducedMotion ? nil : .easeOut(duration: 0.58), value: scene)
-                .animation(reducedMotion ? nil : .easeInOut(duration: 0.22), value: dark)
             }
             .foregroundStyle(currentPalette.textPrimary)
             .environment(\.readerPalette, currentPalette)
-            .environment(\.readerTheme, scene.sceneTheme(dark: dark))
-            .environment(\.colorScheme, dark ? .dark : .light)
+            .environment(\.readerTheme, .dark)
+            .environment(\.colorScheme, .dark)
             .modifier(
                 FirstReadingSubscription(
                     locale: readingLocale, retry: retry, source: firstReadingSource,
@@ -132,30 +136,29 @@ struct OnboardingFlowView: View {
         case .welcome: WelcomeView(position: $welcomePosition)
         case .language:
             LanguagePickerView(
-                selection: Binding(
-                    get: { preferences.uiLocale },
-                    set: { environment.preferences.applyOnboardingLanguage($0) }
-                )
+                selection: replayLanguage
+                    ?? Binding(
+                        get: { preferences.uiLocale },
+                        set: { environment.preferences.applyOnboardingLanguage($0) }
+                    )
             )
             .padding(.top, Theme.Spacing.lg - Theme.Spacing.md)
         case .appearance:
-            OnboardingAppearance(
-                selection: Binding(get: { scene }, set: { previewScene = $0 }),
-                dark: Binding(get: { dark }, set: { previewDark = $0 })
-            )
+            OnboardingAppearance(selection: Binding(get: { scene }, set: { previewScene = $0 }))
         case .demonstration:
             FirstReadingContent(
-                phase: reading.forLocale(preferences.translationLocale),
+                phase: reading.forLocale(translationLocale),
                 onRetry: { retry += 1 },
                 onChooseLanguage: { move(to: .language) },
-                onOpen: { reading in
-                    openReading = ReaderOpenTarget(
-                        slug: reading.collectionSlug, name: reading.collectionName, volumeId: reading.volumeId,
-                        hadithNumber: reading.providerHadithId, source: .canonicalLink, entrySource: .onboarding
-                    )
-                },
+                onOpen: replayLanguage == nil
+                    ? { reading in
+                        openReading = ReaderOpenTarget(
+                            slug: reading.collectionSlug, name: reading.collectionName, volumeId: reading.volumeId,
+                            hadithNumber: reading.providerHadithId, source: .canonicalLink, entrySource: .onboarding
+                        )
+                    } : nil,
                 onRendered: {
-                    if !recordedReading {
+                    if replayLanguage == nil && !recordedReading {
                         recordedReading = true
                         environment.analytics.record(.onboardingStepDemoUsed)
                     }
@@ -179,6 +182,12 @@ struct OnboardingFlowView: View {
     @ViewBuilder private var footer: some View {
         Group {
             switch step {
+            #if DEBUG
+            case .account where replayLanguage != nil:
+                OnboardingPrimaryButton("End preview", action: onComplete)
+            case .reminder where replayLanguage != nil:
+                OnboardingPrimaryButton("la2.continue") { move(to: .account) }
+            #endif
             case .account:
                 if showingSignIn {
                     SignInView(
@@ -217,8 +226,10 @@ struct OnboardingFlowView: View {
             default:
                 let title: LocalizedStringKey = step == .welcome ? "la2.get_started" : "la2.continue"
                 OnboardingPrimaryButton(title) {
-                    if step == .welcome { environment.analytics.startOnboarding() }
-                    if step == .appearance { environment.preferences.setAppScene(scene, dark: dark) }
+                    if replayLanguage == nil && step == .welcome { environment.analytics.startOnboarding() }
+                    if replayLanguage == nil && step == .appearance {
+                        environment.preferences.setAppScene(scene, dark: true)
+                    }
                     move(to: step.next)
                 }
                 .accessibilityIdentifier(step == .welcome ? "onboarding.getStarted" : "onboarding.continue")
@@ -244,12 +255,12 @@ struct OnboardingFlowView: View {
 
     private func move(to destination: OnboardingStep) {
         movingBack = destination.index < step.index
-        previewScene = nil
-        previewDark = nil
+        if replayLanguage == nil { previewScene = nil }
         storedStep = destination.rawValue
     }
 
     private func recordStep() {
+        guard replayLanguage == nil else { return }
         let bit = 1 << step.rawValue
         guard visited & bit == 0 else { return }
         visited |= bit
@@ -466,7 +477,6 @@ struct AccountShelfArt: View {
 
 private struct OnboardingAppearance: View {
     @Binding var selection: ReaderPreset
-    @Binding var dark: Bool
 
     var body: some View {
         OnboardingPage {
@@ -474,12 +484,6 @@ private struct OnboardingAppearance: View {
             Spacer(minLength: Theme.Spacing.lg)
             ScenicThemePicker(selection: $selection)
                 .padding(.horizontal, -Theme.Spacing.xl)
-            Picker("Appearance", selection: $dark) {
-                Label("Light", systemImage: "sun.max").tag(false)
-                Label("Dark", systemImage: "moon").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("onboarding.appearance.mode")
             Spacer(minLength: Theme.Spacing.lg)
         }
     }
@@ -532,9 +536,7 @@ struct ScenicThemePicker: View {
             .scrollIndicators(.hidden)
             .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
             .scrollPosition(id: $centered, anchor: .center)
-            .onChange(of: centered) { _, next in
-                if let next, next != selection { selection = next }
-            }
+            .modifier(ScenicSelection(selection: $selection, centered: $centered))
             .onChange(of: selection) { _, next in
                 if next != centered { centered = next }
             }
@@ -563,6 +565,36 @@ struct ScenicThemePicker: View {
                 .frame(width: width, height: labelHeight)
         }
         .contentShape(Rectangle())
+    }
+}
+
+private struct ScenicSelection: ViewModifier {
+    @Binding var selection: ReaderPreset
+    @Binding var centered: ReaderPreset?
+    @State private var userScrolling = false
+
+    func body(content: Content) -> some View {
+        let scenes = ReaderPreset.allCases
+        let index = scenes.firstIndex(of: selection) ?? 0
+        let anchor = UnitPoint(x: CGFloat(index) / CGFloat(max(1, scenes.count - 1)), y: 0.5)
+        if #available(iOS 18.0, *) {
+            content
+                .defaultScrollAnchor(anchor, for: .initialOffset)
+                .onScrollPhaseChange { _, phase in
+                    if phase == .interacting {
+                        userScrolling = true
+                    } else if phase == .idle, userScrolling {
+                        userScrolling = false
+                        if let centered, centered != selection { selection = centered }
+                    }
+                }
+        } else {
+            content
+                .defaultScrollAnchor(anchor)
+                .onChange(of: centered) { _, next in
+                    if let next, next != selection { selection = next }
+                }
+        }
     }
 }
 

@@ -3,6 +3,7 @@ import SwiftUI
 struct LanguagePickerView: View {
     @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale
+    @Environment(\.layoutDirection) private var direction
     @FocusState private var searchFocused: Bool
     @State private var query = ""
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -188,7 +189,7 @@ struct LanguagePickerView: View {
                             let units = abs(y - height / 2) / max(rowHeight, 1)
                             let horizon = min(1, units / 4.5)
                             let scale = 1 - min(0.31, units * 0.075)
-                            return row.scaleEffect(scale)
+                            return row.scaleEffect(scale, anchor: .leading)
                                 .opacity(1 - 0.43 * horizon)
                                 .blur(radius: max(0, horizon - 0.58) * 7)
                         }
@@ -263,9 +264,14 @@ struct LanguagePickerView: View {
                     .multilineTextAlignment(.leading)
                     .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.76)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+            .environment(\.layoutDirection, direction)
+            .frame(
+                maxWidth: .infinity, minHeight: rowHeight,
+                alignment: direction == .rightToLeft ? .trailing : .leading
+            )
+            .environment(\.layoutDirection, .leftToRight)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: direction)
             .padding(.horizontal, Theme.Spacing.lg)
             .foregroundStyle(selected ? palette.onInteractive : palette.textPrimary)
             .background {

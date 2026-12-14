@@ -161,9 +161,11 @@ struct TodayView: View {
             .padding(.bottom, Theme.Spacing.lg)
         }
         .contentMargins(.top, portrait ? Theme.Spacing.xl : TabHeading.topInset, for: .scrollContent)
+        .scenicHeader()
     }
 
     let readerEntry: ReaderEntryPresentation
+    let openSettings: () -> Void
     @Environment(\.locale) private var locale
     @Environment(AppEnvironment.self) private var environment
     @Environment(Clerk.self) private var clerk: Clerk?
@@ -184,8 +186,9 @@ struct TodayView: View {
 #if DEBUG
     private var previewState: String?
     @State private var previewRequests = 0
-    init(readerEntry: ReaderEntryPresentation, previewState: String? = nil) {
+    init(readerEntry: ReaderEntryPresentation, openSettings: @escaping () -> Void = {}, previewState: String? = nil) {
         self.readerEntry = readerEntry
+        self.openSettings = openSettings
         self.previewState = previewState
     }
 #endif
@@ -217,7 +220,6 @@ struct TodayView: View {
         .environment(\.presentSavedUndo) { notice in
             withAnimation(reducedMotion ? nil : .easeOut(duration: InterfaceMotion.step)) { undoNotice = notice }
         }
-        .background { DashboardBackdrop() }
         .appTabTitle("Today")
         .task(id: "\(preferences.translationLocale)|\(preferences.arabicVisible)|\(preferences.translationVisible)") {
             if AppMode.isPrivatePreview {
@@ -271,7 +273,10 @@ struct TodayView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            TabHeading("Today")
+            HStack(spacing: Theme.Spacing.md) {
+                TabHeading("Today")
+                profileButton
+            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Theme.Spacing.sm) {
                     greeting
@@ -287,6 +292,43 @@ struct TodayView: View {
             .foregroundStyle(Theme.textPrimary.opacity(0.92))
         }
         .shadow(color: Theme.background.opacity(0.40), radius: 4, y: 1)
+    }
+
+    @ViewBuilder private var profileButton: some View {
+        let button = Button(action: openSettings) {
+            Group {
+                if let imageURL = clerk?.user?.imageUrl, let url = URL(string: imageURL) {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        } else {
+                            profilePlaceholder
+                        }
+                    }
+                } else {
+                    profilePlaceholder
+                }
+            }
+            .frame(width: 36, height: 36)
+            .clipShape(Circle())
+            .padding(Theme.Spacing.xs)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Settings"))
+        .accessibilityIdentifier("today.settings")
+
+        if #available(iOS 26.0, *) {
+            button.glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            button.background(.regularMaterial, in: Circle())
+        }
+    }
+
+    private var profilePlaceholder: some View {
+        Image(systemName: "person.fill")
+            .font(.title3)
+            .foregroundStyle(readerPalette.textPrimary)
     }
 
     private var date: some View {
