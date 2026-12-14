@@ -81,6 +81,7 @@ import kotlinx.coroutines.withContext
 fun LibraryScreen(
     showsGrid: Boolean,
     onShowsGridChange: (Boolean) -> Unit,
+    onChoosingEdition: () -> Unit = {},
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
     val app = rememberApp()
@@ -141,31 +142,30 @@ fun LibraryScreen(
         preferredEditions = works.associate { work ->
             val profile = profiles.getValue(work.tag)
             val language = languages.getValue(work.tag)
-            val recent = progress.asSequence().filter { entry ->
-                entry.hadith != null && entry.position != null &&
-                    work.editions.any { it.slug == entry.collectionSlug }
-            }.maxByOrNull { it.updatedAt }
-            val arabic = profile.arabicVisible ?: readerPreferences.arabicVisible
-            val matchesGlobal = language == readerPreferences.translationLocale &&
-                readerPreferences.translationVisible && arabic == readerPreferences.arabicVisible
-            val standardMatches = matchesGlobal || app.offline.isLayeredCollection(work.tag)
-            val offlineBase = if (app.offline.layeredCatalogOffline) {
-                work.editions.firstOrNull {
-                    app.offline.layeredLibraryAvailability(it.slug, "ar")?.availableOffline == true
-                }?.slug
-            } else {
-                null
-            }
-            val edition = work.readingEdition(
+            val edition = app.libraryFallback(
+                work,
+                profile,
                 language,
-                profile.referenceEdition,
-                recent?.collectionSlug,
-                standardMatches,
-                offlineBase
-            ) { availability[it]?.availableOffline == true }
+                readerPreferences,
+                progress
+            ) {
+                availability[it]?.availableOffline == true
+            }
             work.tag to edition.slug
         },
-        availability = availability,
+        availability = availability.mapValues { (slug, status) ->
+            val work = works.first { group -> group.editions.any { it.slug == slug } }
+            val profile = profiles.getValue(work.tag)
+            if (app.offline.permitsLocalLayeredDiscovery && status.locale != "ar" &&
+                profile.referenceEdition == null && profile.preferredFor(status.locale) == null &&
+                (work.editions.size > 1 || work.mayHaveUnloadedEditions) &&
+                !(status.availableOffline && status.translatedCount == status.arabicCount)
+            ) {
+                LayeredLibraryAvailability(status.locale, null, null, false)
+            } else {
+                status
+            }
+        },
         onRememberEdition = { work, slug ->
             val profile = app.preferences.readingProfile(work, subject)
             app.preferences.setReadingProfile(work, subject, profile.copy(referenceEdition = slug))
@@ -174,6 +174,7 @@ fun LibraryScreen(
         onPublishedContinuation = app.offline::loadMorePublishedCollections,
         layeredCursor = app.offline.layeredCursor,
         onLayeredContinuation = app.offline::loadMoreLayeredCollections,
+        onChoosingEdition = onChoosingEdition,
         onOpenCollection = onOpenCollection
     )
 }
@@ -197,11 +198,16 @@ internal fun LibraryContent(
     onPublishedContinuation: suspend (String) -> Unit = {},
     layeredCursor: String? = null,
     onLayeredContinuation: suspend (String) -> Unit = {},
+    onChoosingEdition: () -> Unit = {},
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
     val collections =
         remember(curatedCollections) { libraryWorkCards(Collections.all + curatedCollections) }
     var chooser by remember { mutableStateOf<String?>(null) }
+    fun chooseEdition(key: String) {
+        onChoosingEdition()
+        chooser = key
+    }
     val selectedWork = collections.firstOrNull { it.key == chooser && it.editions.size > 1 }
     LaunchedEffect(chooser, selectedWork) {
         if (chooser != null && selectedWork == null) chooser = null
@@ -244,7 +250,7 @@ internal fun LibraryContent(
                     collections,
                     Modifier.fillMaxWidth().weight(1f),
                     open = { openCard(it, null) },
-                    editions = { chooser = it.key },
+                    editions = { chooseEdition(it.key) },
                     catalogContinuation = {
                         LibraryCatalogContinuation(
                             publishedCursor,
@@ -321,7 +327,7 @@ internal fun LibraryContent(
                                 onChooseEdition = if (collection.editions.size >
                                     1
                                 ) {
-                                    ({ chooser = collection.key })
+                                    ({ chooseEdition(collection.key) })
                                 } else {
                                     null
                                 },
@@ -365,7 +371,7 @@ internal fun LibraryContent(
                         onChooseEdition = if (collection.editions.size >
                             1
                         ) {
-                            ({ chooser = collection.key })
+                            ({ chooseEdition(collection.key) })
                         } else {
                             null
                         },
