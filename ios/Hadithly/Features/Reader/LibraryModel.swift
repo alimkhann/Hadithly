@@ -53,7 +53,7 @@ final class LibraryModel {
 }
 
 struct LibraryEditionGroup: Identifiable {
-    struct Edition: Identifiable, Equatable {
+    struct Edition: Identifiable, Equatable, Sendable {
         let slug: String
         let name: String
         var id: String { slug }
@@ -108,6 +108,9 @@ struct LibraryEditionGroup: Identifiable {
 
     var title: String { Self.titles[id] ?? primary.name }
     var routeSlugs: [String] { editions.map(\.slug) }
+    var mayHaveUnloadedEditions: Bool {
+        Self.works.first { $0.workId == id }?.editions.contains { !routeSlugs.contains($0.slug) } == true
+    }
 
     private struct Work: Decodable {
         struct Member: Decodable {
@@ -220,20 +223,75 @@ enum LibraryFreshOpen {
                 && UserDefaults.standard.string(forKey: referenceKey) == reference
                 && preference(for: initial) == layer
         }
-        if originalGroup.editions.count == 1, !store.hasLayeredTranslation(initial.slug, locale: language) {
+        if store.installedFreshOpenCoverage(initial.slug, locale: language)?.coverage.isComplete == true {
+            return initial
+        }
+        if originalGroup.mayHaveUnloadedEditions {
             await store.prepareLocalReadingCatalog()
         }
         guard remainsCurrent(), let group = currentGroup(), group.id == originalGroup.id else { return nil }
         let preferredStart = fallback(in: group)
         if preference(for: preferredStart) != nil { return preferredStart }
-        for candidate in [preferredStart] + group.editions.filter({ $0 != preferredStart }) {
-            guard remainsCurrent() else { return nil }
-            let installed = store.hasLayeredTranslation(candidate.slug, locale: language)
-            let covered = installed ? true : await store.hasOnlineReadingTranslation(candidate.slug, locale: language)
-            guard remainsCurrent(), let live = currentGroup(), live.id == group.id else { return nil }
-            if covered, live.editions.contains(candidate) { return candidate }
+
+        let candidates = [preferredStart] + group.editions.filter { $0 != preferredStart }
+        if !store.permitsLocalLayeredDiscovery {
+            for candidate in candidates {
+                guard remainsCurrent() else { return nil }
+                let reading = await store.freshOpenCoverage(candidate.slug, locale: language)
+                guard remainsCurrent(), let live = currentGroup(), live.id == group.id else { return nil }
+                if let reading, live.editions.contains(candidate),
+                    store.isCurrentFreshOpenCoverage(reading, slug: candidate.slug, locale: language)
+                {
+                    return candidate
+                }
+            }
+            return currentGroup().flatMap { $0.id == group.id ? fallback(in: $0) : nil }
+        }
+        let evidence = await withTaskGroup(of: (String, OfflineStore.FreshOpenCoverage?).self) { tasks in
+            for candidate in candidates.prefix(5) {
+                tasks.addTask { @MainActor in
+                    let coverage = await store.freshOpenCoverage(candidate.slug, locale: language)
+                    return (candidate.slug, coverage)
+                }
+            }
+            var known: [String: OfflineStore.FreshOpenCoverage] = [:]
+            for await (slug, coverage) in tasks { known[slug] = coverage }
+            return known
         }
         guard remainsCurrent(), let live = currentGroup(), live.id == group.id else { return nil }
-        return fallback(in: live)
+        if preference(for: preferredStart) != nil, live.editions.contains(preferredStart) { return preferredStart }
+        return bestCoveredEdition(in: candidates.filter { live.editions.contains($0) }) { slug in
+            guard let reading = evidence[slug], store.isCurrentFreshOpenCoverage(reading, slug: slug, locale: language)
+            else { return nil }
+            return reading.coverage
+        } ?? fallback(in: live)
+    }
+
+    static func bestCoveredEdition(
+        in editions: [LibraryEditionGroup.Edition], coverage: (String) -> TranslationCoverage?
+    ) -> LibraryEditionGroup.Edition? {
+        var best: (edition: LibraryEditionGroup.Edition, coverage: TranslationCoverage)?
+        for edition in editions {
+            guard let candidate = coverage(edition.slug) else { continue }
+            if best.map({ candidate.exceeds($0.coverage) }) != false { best = (edition, candidate) }
+        }
+        return best?.edition
+    }
+}
+
+struct TranslationCoverage: Equatable, Sendable {
+    let translated: Int
+    let total: Int
+
+    init?(translated: Int, total: Int) {
+        guard (1...131_072).contains(total), (1...total).contains(translated) else { return nil }
+        self.translated = translated
+        self.total = total
+    }
+
+    var isComplete: Bool { translated == total }
+
+    func exceeds(_ other: Self) -> Bool {
+        translated * other.total > other.translated * total
     }
 }
