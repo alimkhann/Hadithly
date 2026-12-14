@@ -354,7 +354,7 @@ struct LibraryView: View {
     }
 
     private func readingSelection(_ group: LibraryEditionGroup) -> (
-        edition: LibraryEditionGroup.Edition, language: String, preference: PublishedLayerChoice?
+        edition: LibraryEditionGroup.Edition, language: String, preference: PublishedLayerChoice?, hasRecentPosition: Bool
     ) {
         let owner = currentLibrarySession()?.subject
         let key = PublishedReadingProfile.key(reference: group.id, subject: owner)
@@ -377,18 +377,18 @@ struct LibraryView: View {
             return store.hasLayeredTranslation(slug, locale: language, preferred: scoped.preferred[language])
         }
         let scoped = PublishedReadingProfile.restored(key: key, referenceEdition: edition.slug)
-        return (edition, language, scoped.preferred[language])
+        return (edition, language, scoped.preferred[language], recent != nil)
     }
 
     private func openGroup(_ group: LibraryEditionGroup) {
         readingRouteTask?.cancel()
         guard let current = collections.first(where: { $0.id == group.id }) else { return }
-        let (fallback, language, preference) = readingSelection(current)
+        let (fallback, language, preference, hasRecentPosition) = readingSelection(current)
         let scope = currentLibrarySession()
         let store = environment.offline
         let referenceKey = LibraryEditionGroup.referencePreference(current.id, subject: scope?.subject)
         let reference = UserDefaults.standard.string(forKey: referenceKey)
-        guard language != "ar", !store.layeredCatalogOffline, reference == nil, preference == nil,
+        guard language != "ar", !store.layeredCatalogOffline, reference == nil, preference == nil, !hasRecentPosition,
             !store.hasLayeredTranslation(fallback.slug, locale: language)
         else {
             openCollection(fallback, from: current.primary.slug)
@@ -415,7 +415,7 @@ struct LibraryView: View {
             else { return }
             let latest = readingSelection(updated)
             guard latest.language == language, latest.preference == preference, latest.edition == fallback else { return }
-            openCollection(selected, from: updated.primary.slug)
+            openCollection(latest.hasRecentPosition ? fallback : selected, from: updated.primary.slug)
         }
     }
 
@@ -479,7 +479,7 @@ struct LibraryView: View {
             Text("\(count) editions").font(.caption2).foregroundStyle(Theme.textSecondary)
         }
         #else
-        let (edition, language, preference) = readingSelection(group)
+        let (edition, language, preference, _) = readingSelection(group)
         progressSlot(summary(for: edition.slug))
         if environment.offline.isLayeredCollection(edition.slug) {
             PublishedCoverageCaption(
