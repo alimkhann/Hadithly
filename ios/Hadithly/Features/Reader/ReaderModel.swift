@@ -366,9 +366,9 @@ final class ReaderModel {
     private let localContent: LocalReaderContent?
     var isLocalPreview: Bool { localContent != nil }
 
-    var usesSourceBookLabels: Bool { isLocalPreview || layeredSession?.usesBukhariBookStructure == true }
+    var usesSourceBookLabels: Bool { isLocalPreview || layeredSession?.usesNumericSections == true }
 
-    var sourceDivisionKey: String { layeredSession?.usesBukhariBookStructure == true ? "Section" : "Book" }
+    var sourceDivisionKey: String { layeredSession?.usesNumericSections == true ? "Section" : "Book" }
 
     var currentSourceBookLabel: String? {
         guard usesSourceBookLabels, let volume = volumes.first(where: { $0.volumeId == selectedVolumeId }) else {
@@ -378,8 +378,8 @@ final class ReaderModel {
     }
 
     func sourceBookLabel(_ volume: OutlineVolume) -> String {
-        if layeredSession?.usesBukhariBookStructure == true, volume.volumeId.hasPrefix("volume-"),
-            let number = Int(volume.volumeId.dropFirst("volume-".count)), (1...97).contains(number)
+        if layeredSession?.usesNumericSections == true, volume.volumeId.hasPrefix("volume-"),
+            let number = Int(volume.volumeId.dropFirst("volume-".count)), number > 0
         {
             return String(number)
         }

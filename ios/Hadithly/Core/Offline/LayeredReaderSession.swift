@@ -19,7 +19,7 @@ actor LayeredReaderSession {
         let complete: Bool
     }
 
-    nonisolated let usesBukhariBookStructure: Bool
+    nonisolated let usesNumericSections: Bool
     private let selection: LayeredSelection
     private let installation: LayeredInstallation
     private let client: LayeredContentClient
@@ -47,8 +47,16 @@ actor LayeredReaderSession {
         appVersion: String, source: Source = .remote
     ) {
         self.selection = selection
-        let edition = selection.arabic.manifest.edition
-        usesBukhariBookStructure = edition.editionId == "sunnah-now-bukhari-ar" && edition.revision == "v0.1.1"
+        let manifest = selection.arabic.manifest
+        let edition = manifest.edition
+        // HAD-41: these pinned archives use unnamed numeric divisions, not verified print volumes.
+        let sectionCollections: Set<String> = [
+            "abu-dawood", "bukhari", "ibn-majah", "mishkat-al-masabih", "muslim", "sunan-nasai", "tirmidhi",
+        ]
+        usesNumericSections =
+            edition.publisher == "Sunnah.now" && edition.revision == "v0.1.1"
+            && edition.editionId == "sunnah-now-\(manifest.collectionId)-ar"
+            && sectionCollections.contains(manifest.collectionId)
         self.installation = installation
         self.client = client
         self.appVersion = appVersion
@@ -508,7 +516,7 @@ actor LayeredReaderSession {
         try await requireArabicAccess()
         let chapters: [OutlineChapter] = headings.compactMap { heading in
             guard heading.kind != .volume else { return nil }
-            if usesBukhariBookStructure, heading.kind == .book, volume.hasPrefix("volume-"),
+            if usesNumericSections, heading.kind == .book, volume.hasPrefix("volume-"),
                 heading.id == "book-\(volume.dropFirst("volume-".count))"
             {
                 return nil  // The importer repeats the collection name as a structural wrapper.
