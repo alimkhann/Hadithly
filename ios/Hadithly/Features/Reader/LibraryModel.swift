@@ -184,11 +184,11 @@ enum LibraryFreshOpen {
         environment: AppEnvironment,
         library: UserLibraryModel
     ) async -> LibraryEditionGroup.Edition? {
-        guard !Task.isCancelled, let group = currentGroup() else { return nil }
+        guard !Task.isCancelled, let originalGroup = currentGroup() else { return nil }
         let session = currentLibrarySession()
         let store = environment.offline
-        let referenceKey = LibraryEditionGroup.referencePreference(group.id, subject: session?.subject)
-        let readingKey = PublishedReadingProfile.key(reference: group.id, subject: session?.subject)
+        let referenceKey = LibraryEditionGroup.referencePreference(originalGroup.id, subject: session?.subject)
+        let readingKey = PublishedReadingProfile.key(reference: originalGroup.id, subject: session?.subject)
         func readingLanguage() -> String {
             let preferences = environment.preferences.preferences
             return preferences.translationVisible ? preferences.translationLocale : "ar"
@@ -211,7 +211,7 @@ enum LibraryFreshOpen {
                 store.hasLayeredTranslation(slug, locale: language)
             }
         }
-        let initial = fallback(in: group)
+        let initial = fallback(in: originalGroup)
         let layer = preference(for: initial)
         guard language != "ar", reference == nil, layer == nil else { return initial }
 
@@ -220,7 +220,13 @@ enum LibraryFreshOpen {
                 && UserDefaults.standard.string(forKey: referenceKey) == reference
                 && preference(for: initial) == layer
         }
-        for candidate in [initial] + group.editions.filter({ $0 != initial }) {
+        if originalGroup.editions.count == 1, !store.hasLayeredTranslation(initial.slug, locale: language) {
+            await store.prepareLocalReadingCatalog()
+        }
+        guard remainsCurrent(), let group = currentGroup(), group.id == originalGroup.id else { return nil }
+        let preferredStart = fallback(in: group)
+        if preference(for: preferredStart) != nil { return preferredStart }
+        for candidate in [preferredStart] + group.editions.filter({ $0 != preferredStart }) {
             guard remainsCurrent() else { return nil }
             let installed = store.hasLayeredTranslation(candidate.slug, locale: language)
             let covered = installed ? true : await store.hasOnlineReadingTranslation(candidate.slug, locale: language)

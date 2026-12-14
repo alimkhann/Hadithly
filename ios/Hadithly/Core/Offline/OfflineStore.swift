@@ -853,6 +853,23 @@ final class OfflineStore {
         await refreshLegacyCatalog()
     }
 
+    /// Let a cold local collection tap use the active catalog before choosing an edition.
+    func prepareLocalReadingCatalog() async {
+        guard permitsLocalLayeredDiscovery, layeredScopeIsCurrent, !layeredCatalogOffline else { return }
+        let session = layeredSession
+        for _ in 0..<6 where layeredCatalogRequest != nil {
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+        }
+        guard !Task.isCancelled, layeredScopeIsCurrent, layeredSession == session,
+            layeredCatalogRequest == nil, !layeredCatalogOffline
+        else { return }
+        if layeredCatalog.isEmpty {
+            await loadLayeredCatalog(after: nil)
+        } else if let cursor = layeredCursor {
+            await loadLayeredCatalog(after: cursor)
+        }
+    }
+
     private func refreshLayeredCatalog() async {
         await loadLayeredCatalog(after: layeredCatalog.isEmpty ? layeredCursor : nil)
     }

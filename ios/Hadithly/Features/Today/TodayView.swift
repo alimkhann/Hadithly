@@ -296,7 +296,10 @@ struct TodayView: View {
     }
 
     @ViewBuilder private var profileButton: some View {
-        let button = Button(action: openSettings) {
+        let button = Button {
+            readingRouteTask?.cancel()
+            openSettings()
+        } label: {
             Group {
                 if let imageURL = clerk?.user?.imageUrl, let url = URL(string: imageURL) {
                     AsyncImage(url: url) { phase in
@@ -361,10 +364,16 @@ struct TodayView: View {
                     onOpen: { openDaily(hadith) },
                     onBookmark: { library.toggleBookmark(hadith.ref) },
                     onFavorite: { library.toggleFavorite(hadith.ref) },
-                    onNote: { noteTarget = hadith },
+                    onNote: {
+                        readingRouteTask?.cancel()
+                        noteTarget = hadith
+                    },
                     onCopy: { copy(hadith) },
                     onSuggest: { openDaily(hadith, entrySource: nil) },
-                    onSource: { showingDailySource = true }
+                    onSource: {
+                        readingRouteTask?.cancel()
+                        showingDailySource = true
+                    }
                 )
                 .readerEntrySource(.daily, in: readerEntry.namespace)
                 .accessibilityIdentifier("today.dailyCard")
