@@ -28,6 +28,11 @@ enum Theme {
         static let xxl: CGFloat = 32
     }
 
+    enum ShelfLighting {
+        static let sun = UIColor(red: 1, green: 0.88, blue: 0.78, alpha: 1)
+        static let sky = UIColor(red: 0.74, green: 0.82, blue: 1, alpha: 1)
+    }
+
     enum Shape {
         static let control = RoundedRectangle(cornerRadius: 14, style: .continuous)
         static let panel = RoundedRectangle(cornerRadius: 20, style: .continuous)

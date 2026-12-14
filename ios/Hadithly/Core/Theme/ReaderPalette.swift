@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// Resolved reader color palette (R4). The reader honors the F2 `ReaderTheme`
-/// preference: System follows the OS appearance, Light, Paper, and Dark are
-/// explicit. Accent, bookmark, favorite, and destructive stay shared tokens.
 struct ReaderPalette: Equatable {
     let isDark: Bool
     let background: Color
@@ -91,73 +88,42 @@ struct ReaderPalette: Equatable {
     }
 
     static func resolvedApp(_ preferences: ReaderPreferences, systemDark: Bool) -> ReaderPalette {
-        let base = resolved(preferences.appTheme, systemDark: systemDark)
-        guard let scene = preferences.appScene else { return base }
-        return resolved(scene, dark: base.isDark)
+        let scene = preferences.appScenery(systemDark: systemDark)
+        return resolved(scene, dark: preferences.appTheme != .paper || scene != .paper)
     }
 
     static func resolved(_ preferences: ReaderPreferences, systemDark: Bool) -> ReaderPalette {
-        guard let local = preferences.localAppearance else {
-            return preferences.usesSeparateReaderTheme
-                ? resolved(preferences.theme, systemDark: systemDark)
-                : resolvedApp(preferences, systemDark: systemDark)
-        }
-        return resolved(local.preset, dark: isDark(local.appearance, systemDark: systemDark))
-    }
-
-    static func isDark(_ appearance: ReaderAppearance, systemDark: Bool) -> Bool {
-        switch appearance {
-        case .light: false
-        case .dark: true
-        case .device: systemDark
-        }
+        let scene = preferences.readerScenery(systemDark: systemDark)
+        let dark = preferredColorScheme(for: preferences, systemDark: systemDark) == .dark
+        return resolved(scene, dark: dark)
     }
 
     static func preferredColorScheme(for preferences: ReaderPreferences, systemDark: Bool? = nil) -> ColorScheme? {
         preferredColorScheme(for: preferences.theme, localAppearance: preferences.localAppearance, systemDark: systemDark)
     }
 
-    static func preferredColorScheme(for theme: ReaderTheme, localAppearance: ReaderLocalAppearance?, systemDark: Bool? = nil) -> ColorScheme? {
+    static func preferredColorScheme(
+        for theme: ReaderTheme, localAppearance: ReaderLocalAppearance?, systemDark: Bool? = nil
+    ) -> ColorScheme? {
         guard let local = localAppearance else { return preferredColorScheme(for: theme) }
-        return switch local.appearance {
-        case .light: .light
-        case .dark: .dark
-        case .device: systemDark.map { $0 ? .dark : .light }
-        }
+        let explicitPaper = theme == .paper && local.preset == .paper && local.appearance == .light
+        return explicitPaper ? .light : .dark
     }
 
     static func isDark(_ preferences: ReaderPreferences, systemScheme: ColorScheme) -> Bool {
-        guard let local = preferences.localAppearance else { return isDark(preferences.theme, systemScheme: systemScheme) }
-        return isDark(local.appearance, systemDark: systemScheme == .dark)
+        preferredColorScheme(for: preferences) == .dark
     }
 
-    /// Resolves the stored preference against the current OS appearance.
     static func resolved(_ theme: ReaderTheme, systemDark: Bool) -> ReaderPalette {
-        switch theme {
-        case .system: systemDark ? .dark : .light
-        case .light: .light
-        case .paper: .paper
-        case .dark: .dark
-        }
+        theme == .paper ? .paper : .dark
     }
 
-    /// The color scheme the reader should force for system chrome (status
-    /// bar, sheets): System and Dark render dark chrome, Light and Paper
-    /// render light chrome.
     static func preferredColorScheme(for theme: ReaderTheme) -> ColorScheme? {
-        switch theme {
-        case .system: nil
-        case .light, .paper: .light
-        case .dark: .dark
-        }
+        theme == .paper ? .light : .dark
     }
 
     static func isDark(_ theme: ReaderTheme, systemScheme: ColorScheme) -> Bool {
-        switch theme {
-        case .system: systemScheme == .dark
-        case .dark: true
-        case .light, .paper: false
-        }
+        theme != .paper
     }
 }
 

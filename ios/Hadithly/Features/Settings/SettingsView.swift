@@ -16,18 +16,21 @@ struct SettingsView: View {
     @Environment(\.readerPalette) private var palette
 
     @State private var plan = SettingsPlan()
+    #if DEBUG
+    @AppStorage(DebugPlan.key) private var debugPlan = DebugPlan.account
+    #endif
+
+    private func planName(for subscriptionTier: String?) -> String {
+        #if DEBUG
+        if debugPlan != .account { return "Preview: \(debugPlan.title)" }
+        #endif
+        return AppLocalization.string(SettingsSubscription.displayName(tier: subscriptionTier), locale: locale)
+    }
 
     var body: some View {
         let session = currentLibrarySession()
         let subscriptionTier = plan.visible(in: session)?.subscriptionTier
         List {
-            Section {
-                TabHeading("Settings")
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-            }
-            .listSectionSpacing(TabHeading.contentGap)
             Group {
             if clerk.session != nil {
                 Section {
@@ -94,12 +97,9 @@ struct SettingsView: View {
                 }
 
                 Section {
-                SettingsLinkRow(destination: .offlineStorage)
-                SettingsLinkRow(destination: .notifications)
-                SettingsLinkRow(
-                    destination: .subscription,
-                    value: AppLocalization.string(SettingsSubscription.displayName(tier: subscriptionTier), locale: locale)
-                )
+                    SettingsLinkRow(destination: .offlineStorage)
+                    SettingsLinkRow(destination: .notifications)
+                    SettingsLinkRow(destination: .subscription, value: planName(for: subscriptionTier))
                 } header: {
                     sectionHeading("Library")
                 }
@@ -112,6 +112,19 @@ struct SettingsView: View {
                     sectionHeading("Support")
                 }
 
+                #if DEBUG
+                Section {
+                    NavigationLink {
+                        DebugSettingsView()
+                    } label: {
+                        Label("Debug", systemImage: "ladybug")
+                            .foregroundStyle(palette.textPrimary)
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("settings.row.debug")
+                }
+                #endif
+
             }
             .scenicSettingsRows()
 
@@ -120,8 +133,6 @@ struct SettingsView: View {
         // Keep the navigation owner stable while replacing that native list.
         .id(LocaleFallback.isRTL(locale.identifier))
         .listStyle(.insetGrouped)
-        // The inset-grouped title row adds four points before its content.
-        .contentMargins(.top, TabHeading.topInset - Theme.Spacing.xs, for: .scrollContent)
         .scenicSettingsList()
         .navigationDestination(for: SettingsDestination.self) { destination in
             switch destination {
@@ -132,13 +143,24 @@ struct SettingsView: View {
             case .readingAndType: ReadingTypeView()
             case .offlineStorage: OfflineStorageView()
             case .notifications: NotificationsView(showSignIn: $showSignIn)
-            case .subscription: SubscriptionView()
+            case .subscription:
+                #if DEBUG
+                if debugPlan == .account {
+                    SubscriptionView()
+                } else {
+                    DebugSettingsView()
+                }
+                #else
+                SubscriptionView()
+                #endif
             case .privacyAndData: PrivacyDataView(showSignIn: $showSignIn)
             case .helpAndSupport: HelpSupportView()
             case .aboutAndLegal: AboutLegalView()
             }
         }
-        .appTabTitle("Settings")
+        .appNavigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar(.visible, for: .navigationBar)
         .task { library.refresh() }
         .modifier(ObserveSettingsPlan(plan: $plan, session: session))
     }
@@ -222,13 +244,6 @@ struct FawazPreviewSettingsView: View {
 
     var body: some View {
         List {
-            Section {
-                TabHeading("Settings")
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-            }
-            .listSectionSpacing(TabHeading.contentGap)
             Section("Reading") {
                 SettingsLinkRow(destination: .appearance)
                 SettingsLinkRow(
@@ -243,7 +258,6 @@ struct FawazPreviewSettingsView: View {
                 .listRowBackground(palette.surface)
         }
         .listStyle(.insetGrouped)
-        .contentMargins(.top, TabHeading.topInset - Theme.Spacing.xs, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .background(palette.background)
         .toolbarBackground(palette.background, for: .navigationBar)
@@ -257,7 +271,9 @@ struct FawazPreviewSettingsView: View {
             default: EmptyView()
             }
         }
-        .appTabTitle("Settings")
+        .appNavigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar(.visible, for: .navigationBar)
     }
 
     private func languageName(for code: String) -> String {

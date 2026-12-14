@@ -426,7 +426,7 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertEqual(shelf.value as? String, last)
         capture("review-shelf-loop", app)
 
-        let toggle = app.buttons["library.shelfToggle"]
+        let toggle = app.buttons["library.layoutToggle"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         toggle.tap()
         XCTAssertFalse(shelf.waitForExistence(timeout: 2))
@@ -499,23 +499,26 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertTrue(element("finishing.complete", app).waitForExistence(timeout: 5))
     }
 
-    func testSettingsSignInUsesNativeNavigationAndCancelRestoresTheTab() {
+    func testAvatarOpensSettingsAndSignInCancelRestoresSettings() {
         let app = launch("settings-auth", theme: "light")
-        let settings = app.tabBars.buttons["Settings"]
+        let settings = app.buttons["today.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
         app.buttons["settings.signin"].tap()
         assertSocialChoices(in: app)
         capture("settings-inline-sign-in", app)
         app.buttons["signin.close"].tap()
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        XCTAssertTrue(settings.isSelected)
+        XCTAssertTrue(app.buttons["settings.signin"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["settings.signin"].isHittable)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Today"].isSelected)
     }
 
     func testLegacyAccountRecoveryCanCloseWithoutSubmitting() {
         let app = launch("settings-auth", theme: "light")
-        let settings = app.tabBars.buttons["Settings"]
+        let settings = app.buttons["today.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
         let help = app.buttons["settings.row.helpAndSupport"]
@@ -739,11 +742,11 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertNotEqual(captures[0], captures[1])
     }
 
-    func testSavedPreviewUsesReaderPresetWithoutChangingSavedChrome() {
+    func testSavedPreviewKeepsCardPaletteWithSeparateDarkReader() {
         let app = XCUIApplication()
         app.launchArguments = ["-NativeFinishingFixture"]
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview",
-            "FINISH_THEME": "light", "FINISH_LOCALE": "en", "FINISH_SAVED_MODE": "arabic",
+            "FINISH_THEME": "paper", "FINISH_LOCALE": "en", "FINISH_SAVED_MODE": "arabic",
             "FINISH_SAVED_PRESET": "paper-dark"]
         app.launch()
         let preview = app.buttons["saved.preview.sunnah_now:bukhari:7"]
@@ -754,8 +757,8 @@ final class NativeFinishingUITests: XCTestCase {
         let canvas = pixel(app, at: CGPoint(x: 4, y: app.frame.midY))
         let inset = pixel(app, at: CGPoint(x: arabic.frame.midX, y: arabic.frame.minY - 5))
         XCTAssertGreaterThan(canvas[0], 200)
-        XCTAssertLessThan(inset[0], 80)
-        capture("saved-reader-paper-dark", app)
+        XCTAssertGreaterThan(inset[0], 160)
+        capture("saved-paper-card-dark-reader", app)
     }
 
     func testSavedFiltersAdaptToLargeText() {

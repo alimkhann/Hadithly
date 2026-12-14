@@ -11,6 +11,21 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(ContinueReadingRail.coverPosition(for: "samt-muwatta-malik"), 0)
     }
 
+    func testLandscapeFadesToCanvasAndDoesNotMoveWithReducedMotion() {
+        let start = ScenicScroll(offset: 0, height: 400, reduceMotion: false)
+        XCTAssertEqual(start.translation, 0)
+        XCTAssertEqual(start.opacity, 1)
+        let midpoint = ScenicScroll(offset: 200, height: 400, reduceMotion: false)
+        XCTAssertEqual(midpoint.translation, -96, accuracy: 0.001)
+        XCTAssertEqual(midpoint.opacity, 0.5, accuracy: 0.001)
+        XCTAssertEqual(ScenicScroll(offset: 500, height: 400, reduceMotion: false).opacity, 0)
+        XCTAssertGreaterThan(ScenicScroll(offset: -40, height: 400, reduceMotion: false).scale, 1)
+        XCTAssertEqual(ScenicScroll(offset: -40, height: 400, reduceMotion: true).scale, 1)
+        let reduced = ScenicScroll(offset: 400, height: 400, reduceMotion: true)
+        XCTAssertEqual(reduced.translation, 0)
+        XCTAssertEqual(reduced.opacity, 0)
+    }
+
     func testOnboardingNotificationPromptOnlyOnUncoveredToday() {
         XCTAssertTrue(OnboardingNotificationPrompt.shouldRequest(pending: true, todayVisible: true, routePending: false))
         XCTAssertFalse(OnboardingNotificationPrompt.shouldRequest(pending: false, todayVisible: true, routePending: false))

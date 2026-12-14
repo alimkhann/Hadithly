@@ -149,7 +149,7 @@ final class DevelopmentContentUITests: XCTestCase {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD64_HOSTED_SEARCH_URL"] != nil)
         let app = launch(seedEnglish: true)
         defer { app.terminate() }
-        app.tabBars.buttons["Settings"].tap()
+        app.buttons["today.settings"].tap()
         let storage = app.buttons["settings.row.offlineStorage"]
         reveal(storage, in: app)
         storage.tap()
@@ -191,7 +191,7 @@ final class DevelopmentContentUITests: XCTestCase {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD64_REAL_BUKHARI"] == "1")
         let app = launch(seedEnglish: true)
         defer { app.terminate() }
-        app.tabBars.buttons["Settings"].tap()
+        app.buttons["today.settings"].tap()
         let storage = app.buttons["settings.row.offlineStorage"]
         reveal(storage, in: app)
         storage.tap()
@@ -294,7 +294,7 @@ final class DevelopmentContentUITests: XCTestCase {
 
         let settings = launch()
         defer { settings.terminate() }
-        settings.tabBars.buttons["Settings"].tap()
+        settings.buttons["today.settings"].tap()
         let storage = settings.buttons["settings.row.offlineStorage"]
         reveal(storage, in: settings)
         storage.tap()
@@ -330,7 +330,7 @@ final class DevelopmentContentUITests: XCTestCase {
 
         let settings = launch()
         defer { settings.terminate() }
-        settings.tabBars.buttons["Settings"].tap()
+        settings.buttons["today.settings"].tap()
         let storage = settings.buttons["settings.row.offlineStorage"]
         reveal(storage, in: settings)
         storage.tap()
@@ -409,7 +409,7 @@ final class DevelopmentContentUITests: XCTestCase {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD67_OFFLINE_OVERLAY"] == "1")
         let slug = "synthetic-catalog-fixture"
         let app = launch(seedEnglish: true)
-        app.tabBars.buttons["Settings"].tap()
+        app.buttons["today.settings"].tap()
         let storage = app.buttons["settings.row.offlineStorage"]
         reveal(storage, in: app)
         storage.tap()
@@ -574,7 +574,7 @@ final class DevelopmentContentUITests: XCTestCase {
 
     private func downloadCollection(_ slug: String, profile: Bool = false) {
         let app = launch()
-        app.tabBars.buttons["Settings"].tap()
+        app.buttons["today.settings"].tap()
         let storage = app.buttons["settings.row.offlineStorage"]
         reveal(storage, in: app)
         storage.tap()

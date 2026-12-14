@@ -5,13 +5,13 @@ import XCTest
 /// R4: reader themes, Arabic type ladder, source-provided chapter
 /// boundaries, layout projections, and the layout-change re-anchor.
 final class ReaderR4Tests: XCTestCase {
-    func testReaderDeviceAppearanceUsesDeviceSchemeEvenWithExplicitAppTheme() {
+    func testLegacyDeviceAppearanceKeepsDarkSceneRegardlessOfDevice() {
         var preferences = ReaderPreferences()
         preferences.appTheme = .light
         preferences.localAppearance = ReaderLocalAppearance(preset: .paper, appearance: .device, projectedTheme: .light)
         XCTAssertEqual(ReaderPalette.resolved(preferences, systemDark: true), ReaderPalette.resolved(.paper, dark: true))
         XCTAssertEqual(ReaderPalette.preferredColorScheme(for: preferences, systemDark: true), .dark)
-        XCTAssertEqual(ReaderPalette.preferredColorScheme(for: preferences, systemDark: false), .light)
+        XCTAssertEqual(ReaderPalette.preferredColorScheme(for: preferences, systemDark: false), .dark)
     }
     func testLocalTypographyChangesLayoutProjection() {
         var preferences = ReaderPreferences()
@@ -40,9 +40,9 @@ final class ReaderR4Tests: XCTestCase {
     func testResolvedPalettesPerTheme() {
         XCTAssertEqual(ReaderPalette.resolved(.dark, systemDark: false), .dark)
         XCTAssertEqual(ReaderPalette.resolved(.dark, systemDark: true), .dark)
-        XCTAssertEqual(ReaderPalette.resolved(.light, systemDark: true), .light)
+        XCTAssertEqual(ReaderPalette.resolved(.light, systemDark: true), .dark)
         XCTAssertEqual(ReaderPalette.resolved(.paper, systemDark: false), .paper)
-        XCTAssertEqual(ReaderPalette.resolved(.system, systemDark: false), .light)
+        XCTAssertEqual(ReaderPalette.resolved(.system, systemDark: false), .dark)
         XCTAssertEqual(ReaderPalette.resolved(.system, systemDark: true), .dark)
     }
 
@@ -75,29 +75,27 @@ final class ReaderR4Tests: XCTestCase {
     }
 
     func testPreferredColorSchemeMapping() {
-        XCTAssertNil(ReaderPalette.preferredColorScheme(for: .system))
-        XCTAssertEqual(ReaderPalette.preferredColorScheme(for: .light), .light)
+        XCTAssertEqual(ReaderPalette.preferredColorScheme(for: .system), .dark)
+        XCTAssertEqual(ReaderPalette.preferredColorScheme(for: .light), .dark)
         XCTAssertEqual(ReaderPalette.preferredColorScheme(for: .paper), .light)
         XCTAssertEqual(ReaderPalette.preferredColorScheme(for: .dark), .dark)
     }
 
-    /// P5: all app roots resolve the same preference contract as reader
-    /// sheets. System is the only preference that follows the OS.
     func testAppPaletteResolutionMatrix() {
         for locale in ["en", "ar", "ur"] {
             XCTAssertFalse(locale.isEmpty)
-            XCTAssertEqual(ReaderPalette.resolved(.system, systemDark: false), .light)
+            XCTAssertEqual(ReaderPalette.resolved(.system, systemDark: false), .dark)
             XCTAssertEqual(ReaderPalette.resolved(.system, systemDark: true), .dark)
-            XCTAssertEqual(ReaderPalette.resolved(.light, systemDark: true), .light)
+            XCTAssertEqual(ReaderPalette.resolved(.light, systemDark: true), .dark)
             XCTAssertEqual(ReaderPalette.resolved(.paper, systemDark: true), .paper)
             XCTAssertEqual(ReaderPalette.resolved(.dark, systemDark: false), .dark)
         }
     }
 
     func testPaletteSchemeAndInteractivePairsStayAligned() {
-        XCTAssertNil(ReaderPalette.preferredColorScheme(for: .system))
+        XCTAssertEqual(ReaderPalette.preferredColorScheme(for: .system), .dark)
         XCTAssertEqual(ReaderPalette.preferredColorScheme(for: .dark), .dark)
-        XCTAssertEqual(ReaderPalette.preferredColorScheme(for: .light), .light)
+        XCTAssertEqual(ReaderPalette.preferredColorScheme(for: .light), .dark)
         XCTAssertEqual(ReaderPalette.preferredColorScheme(for: .paper), .light)
         for palette in [ReaderPalette.dark, .light, .paper] {
             XCTAssertNotEqual(palette.interactive, palette.background)
