@@ -264,6 +264,35 @@ final class ReaderModelsTests: XCTestCase {
         }
     }
 
+    func testSavedOrderGroupsOnlyKnownAliasesWithinTheSelectedFolderAndFacet() {
+        func saved(_ slug: String, _ time: Double, folder: String = "a", favorite: Bool = true) -> SavedItemEntry {
+            let date = Date(timeIntervalSince1970: time)
+            let id = "\(slug):\(time)"
+            let ref = HadithRef(
+                hadithId: id, collectionSlug: slug, collectionName: "كتاب طويل جداً", volumeId: nil,
+                hadithNumber: "8", arabicText: "", englishText: nil, referenceDisplay: "8 / 8 / 1")
+            return SavedItemEntry(
+                hadithId: id, createdAt: date, updatedAt: date, bookmarkCreatedAt: nil,
+                favoriteCreatedAt: favorite ? date : nil, noteContent: nil, folderId: folder, hadith: ref)
+        }
+        let items = [
+            saved("samt-bukhari", 2), saved("unmapped-b", 4), saved("bukhari", 5),
+            saved("unmapped-a", 3), saved("muslim", 7, folder: "b"), saved("muslim", 8, favorite: false),
+        ]
+        let locale = Locale(identifier: "ar")
+        let recent = SavedContentFilter.favorites.entries(in: items, folderId: "a")
+        let original = SavedOrder.recent.rows(recent, locale: locale)
+        XCTAssertEqual(original.map(\.item), [items[2], items[1], items[3], items[0]])
+        XCTAssertTrue(original.compactMap(\.heading).isEmpty)
+        let rows = SavedOrder.collection.rows(recent, locale: locale)
+        XCTAssertEqual(rows.compactMap(\.heading).count, 3)
+        let known = rows.filter { $0.heading != "كتاب طويل جداً" }
+        XCTAssertEqual(known.map(\.item), [items[2], items[0]])
+        XCTAssertEqual(known.compactMap(\.heading), ["Sahih al-Bukhari"])
+        XCTAssertEqual(rows.filter { $0.heading == "كتاب طويل جداً" }.map(\.item), [items[3], items[1]])
+        XCTAssertTrue(SavedOrder.collection.rows([], locale: locale).isEmpty)
+    }
+
     func testLibraryGroupsVerifiedWorksWithoutChangingEditionRoutes() throws {
         let groups = LibraryEditionGroup.visible([
             ("bukhari", "Sahih al-Bukhari"),
