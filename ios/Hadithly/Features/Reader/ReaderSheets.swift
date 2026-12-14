@@ -661,7 +661,7 @@ struct CollectionOutlineSheet: View {
 
     private func chapterRow(volume: OutlineVolume, chapter: OutlineChapter) -> some View {
         let display = ReaderChapterLine.displayTitle(title: chapter.title, arabicTitle: chapter.arabicTitle,
-            arabicVisible: arabicVisible, translationVisible: translationVisible)
+            arabicVisible: true, translationVisible: model.language != "ar")
         return Button {
             model.selectChapter(volumeId: volume.volumeId, chapter: chapter); dismiss()
         } label: {
@@ -670,7 +670,7 @@ struct CollectionOutlineSheet: View {
                     Text(display).fontWeight(chapter.isBookHeading ? .semibold : .regular).foregroundStyle(
                         palette.textPrimary)
                     if let subtitle = ReaderChapterLine.arabicSubtitle(
-                        title: display, arabicTitle: chapter.arabicTitle, arabicVisible: arabicVisible)
+                        title: display, arabicTitle: chapter.arabicTitle, arabicVisible: true)
                     {
                         Text(subtitle)
                             .font(.subheadline)

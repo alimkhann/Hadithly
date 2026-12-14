@@ -2467,15 +2467,15 @@ struct ReaderPageView: View {
                                                     in: model.volumes,
                                                     volumeId: context.volume.volumeId
                                                 ),
-                                                arabicVisible: preferences.arabicVisible,
-                                                translationVisible: preferences.translationVisible
+                                                arabicVisible: true,
+                                                translationVisible: model.language != "ar"
                                             ),
                                             arabicTitle: ReaderChapterLine.arabicTitle(
                                                 forChapterId: hadith.chapterId,
                                                 in: model.volumes,
                                                 volumeId: context.volume.volumeId
                                             ),
-                                            arabicVisible: preferences.arabicVisible,
+                                            arabicVisible: true,
                                             palette: palette,
                                             typeScale: preferences.headingTypeScale,
                                             arabicTypeScale: preferences.arabicTypeScale
