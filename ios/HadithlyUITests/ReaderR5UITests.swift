@@ -831,8 +831,10 @@ final class ReaderR5UITests: XCTestCase {
         device.orientation = .landscapeLeft
         expectLandscape(true, after: "rotating to landscape before closing")
         if lockBeforeClosing {
+            let menu = app.buttons["reader.menu"]
+            XCTAssertTrue(menu.waitForNonExistence(timeout: 10), "Previous reader controls must have cleared")
             try revealControls()
-            if !menuLock.exists { app.buttons["reader.menu"].tap() }
+            menu.tap()
             XCTAssertTrue(menuLock.waitForExistence(timeout: 3))
             if !menuLock.isHittable { app.descendants(matching: .any)["reader.menuStack"].firstMatch.swipeUp() }
             XCTAssertEqual(menuLock.label, "Lock orientation")
