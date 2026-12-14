@@ -508,6 +508,11 @@ actor LayeredReaderSession {
         try await requireArabicAccess()
         let chapters: [OutlineChapter] = headings.compactMap { heading in
             guard heading.kind != .volume else { return nil }
+            if usesBukhariBookStructure, heading.kind == .book, volume.hasPrefix("volume-"),
+                heading.id == "book-\(volume.dropFirst("volume-".count))"
+            {
+                return nil  // The importer repeats the collection name as a structural wrapper.
+            }
             let canonicalId = first[heading.id]?.canonicalId
             if let canonicalId, let location = first[heading.id] { headingLandings[canonicalId] = location }
             return OutlineChapter(

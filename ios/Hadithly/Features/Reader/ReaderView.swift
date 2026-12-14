@@ -2651,6 +2651,9 @@ struct ReaderVolumeHeaderView: View {
 
     private var title: String {
         if let collectionTitle { return collectionTitle }
+        if sourceDivisionKey == "Section", let sourceBookID {
+            return "\(AppLocalization.string(sourceDivisionKey, locale: locale)) \(sourceBookID)"
+        }
         return localizedVolumeTitle(
             ReaderVolumeHeaderTitle.actualTitle(
                 volume: volume,
