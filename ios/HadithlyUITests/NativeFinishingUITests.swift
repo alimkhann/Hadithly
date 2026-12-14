@@ -758,9 +758,11 @@ final class NativeFinishingUITests: XCTestCase {
     func testSavedPreviewKeepsCardPaletteWithSeparateDarkReader() {
         let app = XCUIApplication()
         app.launchArguments = ["-NativeFinishingFixture"]
-        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview",
+        app.launchEnvironment = [
+            "HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview",
             "FINISH_THEME": "paper", "FINISH_LOCALE": "en", "FINISH_SAVED_MODE": "arabic",
-            "FINISH_SAVED_PRESET": "paper-dark"]
+            "FINISH_SAVED_PRESET": "paper-dark",
+        ]
         app.launch()
         let preview = app.buttons["saved.preview.sunnah_now:bukhari:7"]
         XCTAssertTrue(preview.waitForExistence(timeout: 10))
