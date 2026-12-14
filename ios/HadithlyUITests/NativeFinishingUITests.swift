@@ -783,6 +783,7 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertTrue(muslim.exists)
         XCTAssertTrue(filter.isHittable)
         XCTAssertEqual(headings.count, 0)
+        XCTAssertLessThan(muslim.frame.minY, bukhari.frame.minY)
         capture("saved-recent-order", app)
 
         filter.tap()
@@ -796,6 +797,7 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertTrue(secondHeading.exists)
         XCTAssertTrue(muslim.exists)
         for _ in 0..<3 where !filter.isHittable { app.swipeDown() }
+        XCTAssertLessThan(bukhari.frame.minY, muslim.frame.minY)
         capture("saved-collection-order", app)
 
         filter.tap()
@@ -805,6 +807,7 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertTrue(bukhari.waitForExistence(timeout: 5))
         XCTAssertTrue(muslim.exists)
         XCTAssertEqual(headings.count, 0)
+        XCTAssertLessThan(muslim.frame.minY, bukhari.frame.minY)
     }
 
     func testSavedFiltersAdaptToLargeText() {
