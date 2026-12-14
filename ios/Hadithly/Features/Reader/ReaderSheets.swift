@@ -117,7 +117,8 @@ struct ReaderJumpSheet: View {
                 locale: locale,
                 rowColor: palette.textPrimary,
                 pageEnabled: !pending && !failed,
-                sourceBookLabels: model.isLocalPreview ? model.volumes.map(model.sourceBookLabel) : nil,
+                sourceBookLabels: model.usesSourceBookLabels ? model.volumes.map(model.sourceBookLabel) : nil,
+                sourceDivisionKey: model.sourceDivisionKey,
                 onVolume: { chooseVolume($0) },
                 onPage: pageWheelChanged
             )
@@ -218,6 +219,7 @@ private struct ReaderJumpWheels: UIViewRepresentable {
     let rowColor: Color
     let pageEnabled: Bool
     let sourceBookLabels: [String]?
+    var sourceDivisionKey: String = "Book"
     let onVolume: (String) -> Void
     let onPage: (Int) -> Void
 
@@ -267,7 +269,7 @@ private struct ReaderJumpWheels: UIViewRepresentable {
         func pickerView(_ pickerView: UIPickerView, rowHeightForComponent component: Int) -> CGFloat { 40 }
 
         func pickerView(_ pickerView: UIPickerView, accessibilityLabelForComponent component: Int) -> String? {
-            let title = component == 0 ? (parent.sourceBookLabels != nil ? "Book" : "volume") : "page"
+            let title = component == 0 ? (parent.sourceBookLabels != nil ? parent.sourceDivisionKey : "volume") : "page"
             return AppLocalization.string(title, locale: parent.locale)
         }
 
@@ -496,7 +498,7 @@ struct CollectionOutlineSheet: View {
                             }
                         } header: {
                             if !booksOnly {
-                                Text(LocalizedStringKey(model.isLocalPreview ? "Books" : "Volumes"))
+                                Text(LocalizedStringKey(model.usesSourceBookLabels ? (model.sourceDivisionKey == "Section" ? "Sections" : "Books") : "Volumes"))
                                     .foregroundStyle(palette.textPrimary)
                             }
                         }
@@ -710,7 +712,13 @@ struct CollectionOutlineSheet: View {
                 (0x0600...0x06ff).contains($0.value)
             }
         let title: String
-        if let number, number > 0, ReaderVolumeTitle.volumeNumber(in: sourceName) == nil {
+        if model.usesSourceBookLabels, let book = Int(model.sourceBookLabel(volume)) {
+            let label = "\(AppLocalization.string(model.sourceDivisionKey, locale: locale)) \(book.formatted(.number.locale(locale)))"
+            let isNumberOnly = sourceName == volume.volumeId || Int(sourceName) != nil
+            title = isNumberOnly ? label : "\(label): \(name)"
+        } else if let number, number > 0, ReaderVolumeTitle.volumeNumber(in: sourceName) == nil,
+            sourceName != String(number)
+        {
             title = "\(number.formatted(.number.locale(locale))). \(name)"
         } else { title = name }
         return HStack {

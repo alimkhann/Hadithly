@@ -599,6 +599,7 @@ environment.readerExperience.pageTransition == .fastFade
                     volumeNumber: ReaderProgressBars.volumePosition(selectedVolumeId: model.selectedVolumeId, volumes: model.volumes),
                     volumeCount: model.volumes.count, volumeFill: 0, palette: palette,
                     sourceBookLabel: model.currentSourceBookLabel,
+                    sourceDivisionKey: model.sourceDivisionKey,
                     isPartialEdition: model.isReadingPartialEdition
                 )
                 .frame(width: viewport.size.width)
@@ -1236,6 +1237,7 @@ environment.readerExperience.pageTransition == .fastFade
                 volumeCount: model.volumes.count,
                 palette: palette,
                 sourceBookLabel: model.currentSourceBookLabel,
+                    sourceDivisionKey: model.sourceDivisionKey,
                 isPartialEdition: model.isReadingPartialEdition,
                 onOpen: model.pages.indices.contains(model.pageIndex) && !model.pages[model.pageIndex].isPlaceholder ? { showPageJump = true } : nil
             )
@@ -1364,6 +1366,7 @@ private struct ReaderProgressPillsObserver: View {
     let volumeCount: Int
     let palette: ReaderPalette
     var sourceBookLabel: String?
+    var sourceDivisionKey: String = "Book"
     let isPartialEdition: Bool
     let onOpen: (() -> Void)?
     var body: some View {
@@ -1373,7 +1376,7 @@ private struct ReaderProgressPillsObserver: View {
             volumeNumber: volumeNumber, volumeCount: volumeCount,
             volumeFill: ReaderProgressBars.volumePillFillFraction(
                 pageIndex: pageIndex, totalPages: totalPages, intraPageFraction: pageFraction),
-            palette: palette, sourceBookLabel: sourceBookLabel, isPartialEdition: isPartialEdition, onOpen: onOpen)
+            palette: palette, sourceBookLabel: sourceBookLabel, sourceDivisionKey: sourceDivisionKey, isPartialEdition: isPartialEdition, onOpen: onOpen)
     }
 }
 
@@ -1710,6 +1713,7 @@ private struct ReaderUnfocusedProgressPills: View {
     let volumeFill: Double?
     let palette: ReaderPalette
     var sourceBookLabel: String?
+    var sourceDivisionKey: String = "Book"
     var isPartialEdition = false
     var onOpen: (() -> Void)? = nil
 
@@ -1739,7 +1743,7 @@ private struct ReaderUnfocusedProgressPills: View {
                      label: AppLocalization.format("Page %1$@", locale: locale, pageNumber.formatted(.number.locale(locale))), identifier: "reader.jump.openPage")
         if let sourceBookLabel {
             let introduction = sourceBookLabel == "Introduction"
-            let suffix = AppLocalization.string(introduction ? "Introduction" : "Book", locale: locale)
+            let suffix = AppLocalization.string(introduction ? "Introduction" : sourceDivisionKey, locale: locale)
             progressPill(
                 number: introduction ? "" : sourceBookLabel,
                 suffix: suffix,
@@ -2117,7 +2121,9 @@ struct ReaderPageView: View {
     private var volumeCornerText: String? {
         let title =
             collectionTitle
-            ?? localizedVolumeCornerTitle(context.volume.displayTitle, preferences: preferences, locale: locale)
+            ?? (model.usesSourceBookLabels
+                ? "\(AppLocalization.string(model.sourceDivisionKey, locale: locale)) \(model.sourceBookLabel(context.volume))"
+                : localizedVolumeCornerTitle(context.volume.displayTitle, preferences: preferences, locale: locale))
         if let range = context.range {
             return range.first == range.last ? "\(title): \(range.first)" : "\(title): \(range.first)–\(range.last)"
         }
@@ -2141,7 +2147,8 @@ struct ReaderPageView: View {
                     translationVisible: preferences.translationVisible,
                     collectionTitle: collectionTitle,
                     volumeNumber: collectionTitle == nil ? context.volumeNumber : nil,
-                    sourceBookID: model.isLocalPreview ? volume.volumeId : nil,
+                    sourceBookID: model.usesSourceBookLabels ? model.sourceBookLabel(volume) : nil,
+                    sourceDivisionKey: model.sourceDivisionKey,
                     typeScale: preferences.headingTypeScale
                 )
             } else {
@@ -2631,6 +2638,7 @@ struct ReaderVolumeHeaderView: View {
     /// 1-based position in outline order for the quiet eyebrow. Nil hides it.
     var volumeNumber: Int? = nil
     var sourceBookID: String?
+    var sourceDivisionKey: String = "Book"
     var typeScale = 1.0
 
     private var prefs: ReaderPreferences {
@@ -2654,7 +2662,7 @@ struct ReaderVolumeHeaderView: View {
 
     private var eyebrow: String? {
         if let sourceBookID {
-            let sourceBook = "\(AppLocalization.string("Book", locale: locale)) \(sourceBookID)"
+            let sourceBook = "\(AppLocalization.string(sourceDivisionKey, locale: locale)) \(sourceBookID)"
             return title == sourceBook ? nil : sourceBook
         }
         return volumeNumber.map { AppLocalization.format("Volume %lld", locale: locale, $0) }
@@ -2981,6 +2989,14 @@ struct HadithBlock: View {
         }
     }
 
+    private var showsArabicFallback: Bool {
+        guard hadith.provider == "layered", preferences.translationVisible, !hadith.arabicText.isEmpty,
+            case .unavailable(let reason) = displayedMain
+        else { return false }
+        if case .result = model.openedTranslation(for: hadith) { return false }
+        return reason == .missingText || reason == .unavailable
+    }
+
     private var rowContents: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             headerRow
@@ -2989,12 +3005,14 @@ struct HadithBlock: View {
                 Text("No Arabic text in this Fawaz edition.")
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("fawaz.arabic.missing")
-            } else if preferences.arabicVisible || model.arabicSearchPassage == hadith.canonicalId {
+            } else if language == "ar" || preferences.arabicVisible || showsArabicFallback
+                || model.arabicSearchPassage == hadith.canonicalId
+            {
                 narratorView(arabic: true)
                 ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified, wordSpacing: preferences.localTypography.arabicWordSpacing)
             }
 
-            if preferences.translationVisible || model.showsSearchTranslation(hadith.canonicalId) {
+            if language != "ar", preferences.translationVisible || model.showsSearchTranslation(hadith.canonicalId) {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     narratorView(arabic: false)
                     translationSection
@@ -3344,8 +3362,10 @@ struct HadithBlock: View {
         guard !model.isLocalPreview else { return }
         UIPasteboard.general.string = ReaderShare.copyText(
             for: hadith,
-            arabicVisible: preferences.arabicVisible || model.arabicSearchPassage == hadith.canonicalId,
-            translationVisible: preferences.translationVisible || model.showsSearchTranslation(hadith.canonicalId),
+            arabicVisible: language == "ar" || preferences.arabicVisible || showsArabicFallback
+                || model.arabicSearchPassage == hadith.canonicalId,
+            translationVisible: language != "ar"
+                && (preferences.translationVisible || model.showsSearchTranslation(hadith.canonicalId)),
             translationText: hadith.provider == "layered" ? activeTranslation?.translation : displayedTranslation,
             translationIsAI: activeTranslation?.source == "gemini_ai",
             locale: locale,
@@ -3437,7 +3457,12 @@ struct HadithBlock: View {
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("reader.openedTranslationSource")
                 } else if case .unavailable(let reason) = displayedMain {
-                    Text(LocalizedStringKey(reason.label)).foregroundStyle(palette.textSecondary)
+                    Text(
+                        LocalizedStringKey(
+                            reason == .missingText || reason == .unavailable
+                                ? "No translation yet" : reason.label)
+                    )
+                    .foregroundStyle(palette.textSecondary)
                 } else {
                     ProgressView().accessibilityLabel("Loading translation")
                 }
@@ -3467,13 +3492,6 @@ struct HadithBlock: View {
                     Text("Compare translation", tableName: "ReaderContents")
                         .frame(minHeight: 44)
                 }
-            }
-            if offersPrivateTranslation, language != "ar", activeTranslation == nil,
-                case .unavailable = displayedMain
-            {
-                Button("Private AI options", action: showPrivateTranslation)
-                    .font(.caption)
-                    .accessibilityIdentifier("reader.privateAI.options")
             }
         } else if let editions = hadith.sourceEditions {
             if let edition = editions[language]?.first, let translation = edition.text {

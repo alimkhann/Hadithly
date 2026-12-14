@@ -22,6 +22,7 @@ struct LibraryView: View {
     @State private var wideGrid = false
     @State private var editionPicker: EditionPicker?
     @State private var queuedEditionSlug: String?
+    @State private var readingRouteTask: Task<Void, Never>?
 
 #if DEBUG
     private var isPreview = false
@@ -137,6 +138,10 @@ struct LibraryView: View {
         }
         .sheet(item: $editionPicker, onDismiss: openQueuedEdition) { picker in
             editionSheet(for: picker.id)
+        }
+        .onDisappear { readingRouteTask?.cancel() }
+        .onChange(of: editionPicker?.id) { _, presented in
+            if presented != nil { readingRouteTask?.cancel() }
         }
         .onChange(of: groups.map(\.id)) { _, visibleWorks in
             if let picker = editionPicker, !visibleWorks.contains(picker.id) { editionPicker = nil }
@@ -376,8 +381,42 @@ struct LibraryView: View {
     }
 
     private func openGroup(_ group: LibraryEditionGroup) {
+        readingRouteTask?.cancel()
         guard let current = collections.first(where: { $0.id == group.id }) else { return }
-        openCollection(readingSelection(current).edition, from: current.primary.slug)
+        let (fallback, language, preference) = readingSelection(current)
+        let scope = currentLibrarySession()
+        let store = environment.offline
+        let referenceKey = LibraryEditionGroup.referencePreference(current.id, subject: scope?.subject)
+        let reference = UserDefaults.standard.string(forKey: referenceKey)
+        guard language != "ar", !store.layeredCatalogOffline, reference == nil, preference == nil,
+            !store.hasLayeredTranslation(fallback.slug, locale: language)
+        else {
+            openCollection(fallback, from: current.primary.slug)
+            return
+        }
+
+        let candidates = [fallback] + current.editions.filter { $0 != fallback }
+        readingRouteTask = Task {
+            var selected = fallback
+            for candidate in candidates {
+                guard !Task.isCancelled, currentLibrarySession() == scope else { return }
+                let installed = store.hasLayeredTranslation(candidate.slug, locale: language)
+                let covered =
+                    installed ? true : await store.hasOnlineReadingTranslation(candidate.slug, locale: language)
+                if covered {
+                    selected = candidate
+                    break
+                }
+            }
+            guard !Task.isCancelled, currentLibrarySession() == scope,
+                UserDefaults.standard.string(forKey: referenceKey) == reference,
+                let updated = collections.first(where: { $0.id == current.id }),
+                updated.editions.contains(selected)
+            else { return }
+            let latest = readingSelection(updated)
+            guard latest.language == language, latest.preference == preference, latest.edition == fallback else { return }
+            openCollection(selected, from: updated.primary.slug)
+        }
     }
 
     private func openCollection(_ edition: LibraryEditionGroup.Edition, from coverSlug: String) {
@@ -391,6 +430,7 @@ struct LibraryView: View {
     private func openQueuedEdition() {
         guard let slug = queuedEditionSlug else { return }
         queuedEditionSlug = nil
+        readingRouteTask?.cancel()
         guard let selection = LibraryEditionGroup.selection(of: slug, in: collections) else { return }
         openCollection(selection.edition, from: selection.coverSlug)
     }

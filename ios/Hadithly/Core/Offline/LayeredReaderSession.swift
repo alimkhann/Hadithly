@@ -19,6 +19,7 @@ actor LayeredReaderSession {
         let complete: Bool
     }
 
+    nonisolated let usesBukhariBookStructure: Bool
     private let selection: LayeredSelection
     private let installation: LayeredInstallation
     private let client: LayeredContentClient
@@ -46,6 +47,8 @@ actor LayeredReaderSession {
         appVersion: String, source: Source = .remote
     ) {
         self.selection = selection
+        let edition = selection.arabic.manifest.edition
+        usesBukhariBookStructure = edition.editionId == "sunnah-now-bukhari-ar" && edition.revision == "v0.1.1"
         self.installation = installation
         self.client = client
         self.appVersion = appVersion

@@ -132,6 +132,15 @@ final class ReaderModelsTests: XCTestCase {
         XCTAssertFalse(bilingual.canContinue(language: "en", main: gap, comparison: denied))
         XCTAssertTrue(bilingual.canContinue(language: "en", main: gap, comparison: nil))
         XCTAssertFalse(translation.canContinue(language: "en", main: gap, comparison: nil))
+        XCTAssertTrue(
+            translation.canContinue(
+                language: "ru", main: .unavailable(.unavailable), comparison: nil, arabicFallbackAvailable: true))
+        XCTAssertFalse(
+            translation.canContinue(
+                language: "ru", main: .unavailable(.unavailable), comparison: nil))
+        XCTAssertFalse(
+            translation.canContinue(
+                language: "ru", main: denied, comparison: nil, arabicFallbackAvailable: true))
     }
 
     func testMeasuredWindowRetainsExactPassageIdentityAndStopsAtEditionBoundaries() throws {

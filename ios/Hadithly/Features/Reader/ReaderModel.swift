@@ -157,7 +157,8 @@ struct ReaderPassageWindow {
         }
 
         func canContinue(
-            language: String, main: PublishedReadingOutcome?, comparison: PublishedReadingOutcome?
+            language: String, main: PublishedReadingOutcome?, comparison: PublishedReadingOutcome?,
+            arabicFallbackAvailable: Bool = false
         ) -> Bool {
             guard translation else { return arabic }
             let now = Date.now.timeIntervalSince1970 * 1000
@@ -168,7 +169,12 @@ struct ReaderPassageWindow {
                 default: false
                 }
             }
-            return (language == "ar" || eligible(main, allowsGap: arabic))
+            let mainReady: Bool
+            switch main {
+            case .unavailable(.unavailable): mainReady = arabicFallbackAvailable
+            default: mainReady = eligible(main, allowsGap: arabic || arabicFallbackAvailable)
+            }
+            return (language == "ar" || mainReady)
                 && (comparison == nil || eligible(comparison, allowsGap: true))
         }
     }
@@ -360,13 +366,24 @@ final class ReaderModel {
     private let localContent: LocalReaderContent?
     var isLocalPreview: Bool { localContent != nil }
 
+    var usesSourceBookLabels: Bool { isLocalPreview || layeredSession?.usesBukhariBookStructure == true }
+
+    var sourceDivisionKey: String { layeredSession?.usesBukhariBookStructure == true ? "Section" : "Book" }
+
     var currentSourceBookLabel: String? {
-        guard isLocalPreview, let volume = volumes.first(where: { $0.volumeId == selectedVolumeId }) else { return nil }
+        guard usesSourceBookLabels, let volume = volumes.first(where: { $0.volumeId == selectedVolumeId }) else {
+            return nil
+        }
         return sourceBookLabel(volume)
     }
 
     func sourceBookLabel(_ volume: OutlineVolume) -> String {
-        volume.title == "Introduction" ? volume.title : volume.volumeId
+        if layeredSession?.usesBukhariBookStructure == true, volume.volumeId.hasPrefix("volume-"),
+            let number = Int(volume.volumeId.dropFirst("volume-".count)), (1...97).contains(number)
+        {
+            return String(number)
+        }
+        return volume.title == "Introduction" ? volume.title : volume.volumeId
     }
     private(set) var localTranslationSources: [String: String] = [:]
 #if DEBUG
@@ -1560,7 +1577,7 @@ final class ReaderModel {
             guard
                 channels.canContinue(
                     language: language, main: mainOutcomes[row.internalId],
-                    comparison: comparisonOutcomes[row.internalId])
+                    comparison: comparisonOutcomes[row.internalId], arabicFallbackAvailable: !row.arabicText.isEmpty)
             else { return nil }
         }
         return demandIdentity(index: index)
@@ -1596,13 +1613,18 @@ final class ReaderModel {
             let resolved = await readPublication(for: row, session: session, generation: demand.generation)
         else { return }
         guard
-            demand.channels.canContinue(language: language, main: resolved.main, comparison: resolved.comparison)
+            demand.channels.canContinue(
+                language: language, main: resolved.main, comparison: resolved.comparison,
+                arabicFallbackAvailable: !row.arabicText.isEmpty)
         else { return }
         guard current() == demand,
             let probe = activeWindow?.probe(page, for: demand, layout: layout)
         else { return }
         let measured = await measure(probe, row, resolved.main, resolved.fallback)
-        guard demand.channels.canContinue(language: language, main: resolved.main, comparison: resolved.comparison)
+        guard
+            demand.channels.canContinue(
+                language: language, main: resolved.main, comparison: resolved.comparison,
+                arabicFallbackAvailable: !row.arabicText.isEmpty)
         else { return }
         let live = currentLayout()
         let identity = current()
@@ -2881,7 +2903,7 @@ final class ReaderModel {
             do {
                 (actual, result.fallback) = try await session.readPrimary(
                     row, locale: locale, preference: preference, pinned: pinned,
-                    allowFallback: profile.allowFallback, choices: publishedChoices)
+                    allowFallback: profile.allowsResolution(for: locale), choices: publishedChoices)
                 result.main = actual.map(PublishedReadingOutcome.available) ?? .unavailable(.unavailable)
             } catch { result.main = .unavailable(.init(error)) }
             guard current() else { return nil }
