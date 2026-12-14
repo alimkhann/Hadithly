@@ -197,34 +197,30 @@ struct LibraryView: View {
                 .padding(.horizontal, -Theme.Spacing.lg)
                 .readerEntrySource(.libraryCollection(book.primary.slug), in: readerEntry.namespace)
 
-                HStack(spacing: Theme.Spacing.sm) {
-                    shelfStep(forward: false)
-                    Button {
-                        openGroup(book)
-                    } label: {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                            Text(book.title)
-                                .font(.headline)
-                                .multilineTextAlignment(.leading)
-                                .foregroundStyle(Theme.textPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            collectionCaption(book)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Theme.Spacing.lg)
-                        .background { DashboardGlass() }
-                        .contentShape(Theme.Shape.panel)
+                Button {
+                    openGroup(book)
+                } label: {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        Text(book.title)
+                            .font(.headline)
+                            .multilineTextAlignment(.leading)
+                            .foregroundStyle(Theme.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        collectionCaption(book)
                     }
-                    .buttonStyle(QuietPressStyle())
-                    .modifier(
-                        EditionActions(available: book.editions.count > 1) {
-                            editionPicker = EditionPicker(id: book.id)
-                        }
-                    )
-                    .modifier(CatalogPagination(group: book, cursor: nextLayeredPage(index, groups.count)))
-                    .accessibilityIdentifier("library.collection.\(book.primary.slug)")
-                    shelfStep(forward: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Theme.Spacing.lg)
+                    .background { DashboardGlass() }
+                    .contentShape(Theme.Shape.panel)
                 }
+                .buttonStyle(QuietPressStyle())
+                .modifier(
+                    EditionActions(available: book.editions.count > 1) {
+                        editionPicker = EditionPicker(id: book.id)
+                    }
+                )
+                .modifier(CatalogPagination(group: book, cursor: nextLayeredPage(index, groups.count)))
+                .accessibilityIdentifier("library.collection.\(book.primary.slug)")
                 .frame(maxWidth: 540)
                 .frame(maxWidth: .infinity)
             }
@@ -242,20 +238,6 @@ struct LibraryView: View {
                 }
             }
         }
-    }
-
-    private func shelfStep(forward: Bool) -> some View {
-        Button {
-            shelfFocus += forward ? 1 : -1
-        } label: {
-            Image(systemName: forward ? "chevron.forward" : "chevron.backward")
-                .font(Theme.Typography.actionSymbol)
-                .frame(width: 44, height: 44)
-                .readerControlSurface(in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(forward ? Text("Next collection") : Text("Previous collection"))
-        .accessibilityIdentifier(forward ? "library.shelf.next" : "library.shelf.previous")
     }
 
     private func layoutToggle(allowsShelf: Bool) -> some View {
@@ -611,6 +593,9 @@ private struct LibraryShelfStage: View {
     @Binding var focus: Int
     let open: () -> Void
 
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.layoutDirection) private var direction
@@ -627,17 +612,36 @@ private struct LibraryShelfStage: View {
             let size = viewport.size
             let step = max(80, min(size.width * 0.36, size.height * 0.46))
             ZStack {
-                Ellipse().fill(.black.opacity(0.35))
-                    .frame(width: size.width * 1.2, height: size.height * 0.052)
-                    .blur(radius: 10)
-                    .offset(y: size.height * 0.35)
-                Ellipse().fill(.black.opacity(0.44))
-                    .frame(width: size.height * 0.55, height: size.height * 0.06)
-                    .blur(radius: 12)
-                    .offset(y: size.height * 0.38)
+                if !reduceTransparency {
+                    EllipticalGradient(
+                        colors: [palette.textSecondary.opacity(palette.isDark ? 0.22 : 0.09), .clear],
+                        startRadiusFraction: 0, endRadiusFraction: 0.5
+                    )
+                    .frame(width: size.height * 1.4, height: size.height * 0.46)
+                    .offset(y: size.height * 0.26)
+                    Ellipse().fill(.black.opacity(palette.isDark ? 0.58 : 0.22))
+                        .frame(width: size.width, height: size.height * 0.045)
+                        .blur(radius: size.height * 0.026)
+                        .offset(y: size.height * 0.345)
+                    Ellipse().fill(.black.opacity(palette.isDark ? 0.82 : 0.36))
+                        .frame(width: size.height * 0.52, height: size.height * 0.032)
+                        .blur(radius: size.height * 0.013)
+                        .offset(y: size.height * 0.37)
+                }
                 if #available(iOS 18.0, *), !staticView {
-                    LibraryShelfScene(books: books, rotor: rotor, focus: focus, direction: sign, failed: $failed)
+                    LibraryShelfScene(books: books, rotor: rotor, focus: $focus, direction: sign, failed: $failed)
                         .id(books)
+                        .mask {
+                            let side = reduceTransparency || contrast == .increased ? 1.0 : 0.58
+                            let radius = min(0.5, size.height * 0.28 / max(1, size.width))
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .black.opacity(side), location: 0),
+                                    .init(color: .black, location: 0.5 - radius),
+                                    .init(color: .black, location: 0.5 + radius),
+                                    .init(color: .black.opacity(side), location: 1),
+                                ], startPoint: .leading, endPoint: .trailing)
+                        }
                         .allowsHitTesting(false)
                 } else {
                     CollectionCover(position: books[index].position)
@@ -677,9 +681,10 @@ private struct LibraryShelfStage: View {
             if !active && rotor.dragStart != nil { rotor.settle(on: focus) }
         }
         .onChange(of: focus) { _, new in
-            if !staticView { rotor.settle(on: new) }
+            if !staticView && rotor.dragStart == nil { rotor.settle(on: new) }
         }
         .onChange(of: sign) { _, new in rotor.setDirection(new) }
+        .onChange(of: staticView) { _, active in if active { rotor.stop() } }
         .onDisappear { rotor.stop() }
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("library.shelf")
@@ -687,6 +692,8 @@ private struct LibraryShelfStage: View {
         .accessibilityValue(Text("\(index + 1) of \(books.count)"))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { open() }
+        .accessibilityAction(named: Text("Previous collection")) { focus -= 1 }
+        .accessibilityAction(named: Text("Next collection")) { focus += 1 }
         .accessibilityAdjustableAction { change in
             switch change {
             case .increment: focus += 1
@@ -707,6 +714,7 @@ private final class ShelfRotor {
     private var direction: CGFloat = 1
     private var current: CGFloat = 0
     private(set) var dragStart: CGFloat?
+    private var pendingDrag: CGFloat?
     private var animation: CADisplayLink?
     private var start = CGFloat.zero
     private var destination = CGFloat.zero
@@ -730,18 +738,21 @@ private final class ShelfRotor {
     }
 
     func move(by offset: CGFloat) {
+        guard !volumes.isEmpty else { return }
         if dragStart == nil {
             stop()
             dragStart = current
+            startDisplayLink()
         }
-        place((dragStart ?? current) + offset)
+        pendingDrag = (dragStart ?? current) + offset
+        animation?.isPaused = false
     }
 
     func settle(on turn: Int) {
         guard !volumes.isEmpty else { return }
-        if destination == CGFloat(turn), animation != nil { return }
+        if dragStart == nil, destination == CGFloat(turn), animation != nil { return }
+        start = pendingDrag ?? current
         stop()
-        start = current
         destination = CGFloat(turn)
         let travel = abs(destination - start)
         guard travel > 0.002 else {
@@ -750,6 +761,10 @@ private final class ShelfRotor {
         }
         began = CACurrentMediaTime()
         duration = min(0.74, 0.24 + travel * 0.18)
+        startDisplayLink()
+    }
+
+    private func startDisplayLink() {
         let link = CADisplayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
         animation = link
@@ -758,10 +773,21 @@ private final class ShelfRotor {
     func stop() {
         animation?.invalidate()
         animation = nil
+        pendingDrag = nil
         dragStart = nil
     }
 
     @objc private func tick(_ link: CADisplayLink) {
+        guard link === animation else { return }
+        if dragStart != nil {
+            if let pendingDrag {
+                place(pendingDrag)
+                self.pendingDrag = nil
+            } else {
+                link.isPaused = true
+            }
+            return
+        }
         let t = min(1, max(0, (link.targetTimestamp - began) / duration))
         let value = 1 - pow(1 - t, 3)
         place(start + (destination - start) * value)
@@ -797,11 +823,12 @@ private final class ShelfRotor {
             let bearing = atan(screenX / Self.distance)
             let yaw = simd_quatf(angle: Float(pose.yaw - bearing), axis: [0, 1, 0])
             let roll = simd_quatf(angle: Float(pose.lift * 0.027), axis: [0, 0, 1])
-            book.orientation = roll * yaw
-            book.position = [
-                Float(screenX * (Self.distance - pose.depth) / Self.distance),
-                Float(0.025 + 0.095 * pose.lift), Float(pose.depth),
-            ]
+            book.transform = Transform(
+                rotation: roll * yaw,
+                translation: [
+                    Float(screenX * (Self.distance - pose.depth) / Self.distance),
+                    Float(0.025 + 0.095 * pose.lift), Float(pose.depth),
+                ])
             centers.append((pose.turn, screenX / Self.fieldHeight))
         }
     }
@@ -811,7 +838,7 @@ private final class ShelfRotor {
 private struct LibraryShelfScene: View {
     let books: [ShelfBook]
     let rotor: ShelfRotor
-    let focus: Int
+    @Binding var focus: Int
     let direction: CGFloat
     @Binding var failed: Bool
 

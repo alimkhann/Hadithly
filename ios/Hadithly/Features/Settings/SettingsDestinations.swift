@@ -411,6 +411,24 @@ struct AppearanceView: View {
                     .accessibilityLabel("App appearance")
                     .accessibilityIdentifier("settings.appearance.target")
                 }
+                ScenicThemePicker(
+                    selection: selection, identifierPrefix: reader ? "settings.readerTheme" : "settings.theme"
+                )
+                .id(reader)
+
+                VStack(spacing: Theme.Spacing.lg) {
+                    SceneImageControls(
+                        reader: reader,
+                        onChange: {
+                            if reader && !preferences.usesSeparateReaderTheme {
+                                store.setReaderScene(selected, dark: true)
+                            }
+                        })
+                }
+                .padding(Theme.Spacing.lg)
+                .background { DashboardGlass() }
+                .padding(.horizontal, Theme.Spacing.xl)
+
                 if reader {
                     Toggle(
                         "Use a separate reader appearance",
@@ -430,24 +448,6 @@ struct AppearanceView: View {
                     .background { DashboardGlass() }
                     .padding(.horizontal, Theme.Spacing.xl)
                 }
-
-                ScenicThemePicker(
-                    selection: selection, identifierPrefix: reader ? "settings.readerTheme" : "settings.theme"
-                )
-                .id(reader)
-
-                VStack(spacing: Theme.Spacing.lg) {
-                    SceneImageControls(
-                        reader: reader,
-                        onChange: {
-                            if reader && !preferences.usesSeparateReaderTheme {
-                                store.setReaderScene(selected, dark: true)
-                            }
-                        })
-                }
-                .padding(Theme.Spacing.lg)
-                .background { DashboardGlass() }
-                .padding(.horizontal, Theme.Spacing.xl)
 
                 if !reader && !AppMode.isPrivatePreview { ScenicIconPicker() }
             }
@@ -546,7 +546,7 @@ struct AppLanguageView: View {
             ),
             title: nil, identifierPrefix: "settings.uiLanguage"
         )
-        .background { DashboardBackdrop() }
+        .background { WadiRumBackdrop() }
         .appNavigationTitle("App language")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -564,7 +564,7 @@ struct TranslationLanguageView: View {
             ),
             available: availableLocales, title: nil, identifierPrefix: "settings.language"
         )
-        .background { DashboardBackdrop() }
+        .background { WadiRumBackdrop() }
         .appNavigationTitle("Hadith translation")
         .navigationBarTitleDisplayMode(.inline)
     }

@@ -30,7 +30,7 @@ struct OnboardingFlowView: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var welcomePosition: Int? = 31
+    @State private var welcomePosition: Int? = WelcomeStrip.middle
     @Environment(\.colorScheme) private var systemScheme
     @AppStorage("onboarding.la2.step") private var storedStep = 0
     @AppStorage("onboarding.la2.visited") private var visited = 0
@@ -536,9 +536,7 @@ struct ScenicThemePicker: View {
             .scrollIndicators(.hidden)
             .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
             .scrollPosition(id: $centered, anchor: .center)
-            .onChange(of: centered) { _, next in
-                if let next, next != selection { selection = next }
-            }
+            .modifier(ScenicSelection(selection: $selection, centered: $centered))
             .onChange(of: selection) { _, next in
                 if next != centered { centered = next }
             }
@@ -567,6 +565,36 @@ struct ScenicThemePicker: View {
                 .frame(width: width, height: labelHeight)
         }
         .contentShape(Rectangle())
+    }
+}
+
+private struct ScenicSelection: ViewModifier {
+    @Binding var selection: ReaderPreset
+    @Binding var centered: ReaderPreset?
+    @State private var userScrolling = false
+
+    func body(content: Content) -> some View {
+        let scenes = ReaderPreset.allCases
+        let index = scenes.firstIndex(of: selection) ?? 0
+        let anchor = UnitPoint(x: CGFloat(index) / CGFloat(max(1, scenes.count - 1)), y: 0.5)
+        if #available(iOS 18.0, *) {
+            content
+                .defaultScrollAnchor(anchor, for: .initialOffset)
+                .onScrollPhaseChange { _, phase in
+                    if phase == .interacting {
+                        userScrolling = true
+                    } else if phase == .idle, userScrolling {
+                        userScrolling = false
+                        if let centered, centered != selection { selection = centered }
+                    }
+                }
+        } else {
+            content
+                .defaultScrollAnchor(anchor)
+                .onChange(of: centered) { _, next in
+                    if let next, next != selection { selection = next }
+                }
+        }
     }
 }
 
