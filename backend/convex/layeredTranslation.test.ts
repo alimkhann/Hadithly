@@ -468,16 +468,10 @@ test("automatic requests cannot dispatch live when disabled or hosted, even with
   expect(await f.reservations()).toMatchObject([{ settled: true }]);
 });
 
-test("public readers can use the approved exact head until withdrawal and never see owner jobs", async () => {
-  enableLocalFixture();
-  const f = await fixture("", true);
+async function seedApprovedTranslation(f: Awaited<ReturnType<typeof fixture>>) {
   const { target } = f;
-  const guest = () => f.db.action(api.layeredTranslation.resolveOpened, { target });
-  const owner = () => f.owner.action(api.layeredTranslation.resolveOpened, { target, expectedSubject: subject });
-  await f.approve();
-  expect(await guest()).toEqual({ state: "sign_in_required" });
   const content = "Approved reader translation";
-  const grantId = await f.db.run(async ctx => {
+  return f.db.run(async ctx => {
     const source = await ctx.db.query("v2TranslationSources").unique();
     if (!source) throw new Error("Expected registered source");
     const scope = { originalKey: source.originalKey, locale: target.locale, kind: "community" as const };
@@ -489,6 +483,18 @@ test("public readers can use the approved exact head until withdrawal and never 
     await ctx.db.insert("v2TranslationHeads", { originalKey: scope.originalKey, locale: target.locale, revisionId });
     return grantId;
   });
+}
+
+test("public readers can use the approved exact head until withdrawal and never see owner jobs", async () => {
+  enableLocalFixture();
+  const f = await fixture("", true);
+  const { target } = f;
+  const guest = () => f.db.action(api.layeredTranslation.resolveOpened, { target });
+  const owner = () => f.owner.action(api.layeredTranslation.resolveOpened, { target, expectedSubject: subject });
+  await f.approve();
+  expect(await guest()).toEqual({ state: "sign_in_required" });
+  const content = "Approved reader translation";
+  const grantId = await seedApprovedTranslation(f);
   const shared = await guest();
   expect(shared).toMatchObject({ state: "shared", translation: { content, kind: "community", locale: target.locale,
     originalRevision: await translationTextDigest(f.original.text), validUntil: fixtureTime + 60_000 } });
@@ -575,7 +581,12 @@ test("an opened passage never silently switches to an alternative when the defau
   const target = { ...f.target, canonicalId: f.volumes[0].passages[4].canonicalId };
   const resolve = () => f.db.action(api.layeredTranslation.resolveOpened, { target });
   expect(await resolve()).toEqual({ state: "publisher", manifestSHA256: primary.sha256 });
+  const pinned = { target, manual: true as const, expectedTranslationManifestSHA256: second.sha256 };
+  expect(await f.db.action(api.layeredTranslation.resolveOpened, pinned))
+    .toEqual({ state: "publisher", manifestSHA256: second.sha256 });
   await f.db.mutation(internal.layeredContentAdmin.revokeLayerGrant, { grantId: primary.grantId });
+  expect(await f.db.action(api.layeredTranslation.resolveOpened, pinned))
+    .toEqual({ state: "publisher", manifestSHA256: second.sha256 });
   expect(await resolve()).toEqual({ state: "source_missing" });
   expect(await f.owner.action(api.layeredTranslation.inspectPublisher, { target: f.target, expectedSubject: subject }))
     .toBe("source_missing");
@@ -588,6 +599,33 @@ test("an opened passage never silently switches to an alternative when the defau
     expectedTranslationManifestSHA256: second.sha256,
   })).toMatchObject({ status: "ready" });
   await expect(f.approve(target)).rejects.toThrow("AI_PUBLISHER_AVAILABLE");
+  expect(await f.jobs()).toEqual([]);
+  expect(await f.reservations()).toEqual([]);
+  expect(provider).not.toHaveBeenCalled();
+});
+
+test("options recheck the exact selected publisher and keep local QA access read-only", async () => {
+  enableLocalFixture();
+  vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "false");
+  const f = await fixture();
+  const pack = await f.stage(await buildTranslation(f.artifacts, f.base, "ru"), null, f.release.releaseId);
+  const localQaKey = "c".repeat(64);
+  vi.stubEnv("HADITHLY_LOCAL_QA_KEY_SHA256", await translationTextDigest(localQaKey));
+  vi.stubEnv("HADITHLY_LOCAL_QA_GRANTS", [f.release, pack].map(row => f.base.collectionId + ":" + row.grantId).join(","));
+  await f.approve();
+  await seedApprovedTranslation(f);
+  const args = { target: f.target, localQaKey, manual: true as const, expectedTranslationManifestSHA256: pack.sha256 };
+  const inspect = api.layeredTranslation.resolveOpened;
+  const guest = await f.db.action(inspect, args);
+  expect(guest).toMatchObject({ state: "shared", translation: { content: "Approved reader translation" } });
+  expect(await f.other.action(inspect, { ...args, expectedSubject: "other-reader" })).toEqual(guest);
+  expect(await f.other.action(inspect, { ...args, expectedSubject: subject })).toEqual({ state: "sign_in_required" });
+  for (const wrong of ["", "z".repeat(64), f.release.sha256, "0".repeat(64)]) {
+    expect(await f.db.action(inspect, { ...args, expectedTranslationManifestSHA256: wrong }))
+      .toEqual({ state: "source_missing" });
+  }
+  await f.db.mutation(internal.layeredContentAdmin.revokeLayerGrant, { grantId: pack.grantId });
+  expect(await f.db.action(inspect, args)).toEqual({ state: "source_missing" });
   expect(await f.jobs()).toEqual([]);
   expect(await f.reservations()).toEqual([]);
   expect(provider).not.toHaveBeenCalled();
