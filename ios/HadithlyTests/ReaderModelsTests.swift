@@ -5,6 +5,33 @@ import XCTest
 
 final class ReaderModelsTests: XCTestCase {
     @MainActor
+    func testFreshLibraryCoverageUsesFractionAndKeepsUnknownSeparate() throws {
+        let first = LibraryEditionGroup.Edition(slug: "first", name: "First")
+        let later = LibraryEditionGroup.Edition(slug: "later", name: "Later")
+        let unverified = LibraryEditionGroup.Edition(slug: "unverified", name: "Unverified")
+        let firstCoverage = try XCTUnwrap(TranslationCoverage(translated: 600, total: 3_000))
+        let laterCoverage = try XCTUnwrap(TranslationCoverage(translated: 500, total: 750))
+        let coverage = [first.slug: firstCoverage, later.slug: laterCoverage]
+        for editions in [[first, unverified, later], [later, unverified, first]] {
+            XCTAssertEqual(LibraryFreshOpen.bestCoveredEdition(in: editions) { coverage[$0] }, later)
+        }
+        XCTAssertNil(LibraryFreshOpen.bestCoveredEdition(in: [unverified]) { coverage[$0] })
+        XCTAssertNil(TranslationCoverage(translated: 9, total: 8))
+        XCTAssertEqual(LibraryFreshOpen.bestCoveredEdition(in: [first, later]) { _ in firstCoverage }, first)
+    }
+
+    func testFreshLibraryDiscoversLaterEditionsEvenWhenTwoAreVisible() throws {
+        let rows = ["bukhari", "samt-bukhari", "mhashim6-bukhari", "fawaz-ara-bukhari", "fawaz-ara-bukhari1"]
+            .map { (slug: $0, name: $0) }
+        let firstPage = try XCTUnwrap(LibraryEditionGroup.visible(Array(rows.prefix(2))).first)
+        let groupWithRemainingPage = try XCTUnwrap(LibraryEditionGroup.visible(rows).first)
+        XCTAssertTrue(firstPage.mayHaveUnloadedEditions)
+        XCTAssertFalse(groupWithRemainingPage.mayHaveUnloadedEditions)
+        XCTAssertEqual(firstPage.id, groupWithRemainingPage.id)
+        XCTAssertEqual(groupWithRemainingPage.editions.count, 5)
+    }
+
+    @MainActor
     func testColdPublishedProfileKeepsAccountAndReferenceBoundChoices() throws {
         let first = LibrarySyncSession(id: "one", subject: UUID().uuidString)
         let second = LibrarySyncSession(id: "two", subject: UUID().uuidString)
