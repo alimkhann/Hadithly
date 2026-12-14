@@ -64,7 +64,8 @@ internal data class LayeredGenerationStatus(
 internal interface LayeredGenerationTransport {
     suspend fun resolveOpened(
         target: LayeredGenerationTarget,
-        subject: String?
+        subject: String?,
+        translationDigest: String?
     ): LayeredGenerationEligibility
 
     suspend fun inspectPublisher(
@@ -73,10 +74,6 @@ internal interface LayeredGenerationTransport {
         translationDigest: String?
     ): String
 
-    suspend fun inspect(
-        target: LayeredGenerationTarget,
-        subject: String
-    ): LayeredGenerationEligibility?
     suspend fun begin(target: LayeredGenerationTarget, subject: String): LayeredGenerationChallenge
     suspend fun proof(challenge: GenerationChallenge): Map<String, String>
     suspend fun start(

@@ -5,4 +5,5 @@
     <string name="reader_ai_publisher">Жарыяланган котормо бар. Аны «Текст жана котормолор» бөлүмүнөн окуй аласыз.</string>
     <string name="reader_ai_private_note">Котормо сиз үчүн гана түзүлгөн. Ал жарыяланган эмес жана ката болушу мүмкүн.</string>
     <string name="reader_ai_denied">Бул үзүндүнү тандалган тилге ЖИ менен которууга уруксат жок.</string>
+    <string name="reader_community_source">Коомчулук</string>
 </resources>

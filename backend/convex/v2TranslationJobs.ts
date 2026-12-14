@@ -47,7 +47,10 @@ async function findProcessingGrant(ctx: QueryCtx, target: V2GenerationTarget, ac
   { state: "ready"; grant: ProcessingGrant }
   | { state: "source_missing" | "source_changed" | "processing_denied" | "cached" | "unavailable" }
 > {
-  if ("schemaVersion" in target) return layeredProcessingContext(ctx, target, accountDigest ?? "");
+  if ("schemaVersion" in target) {
+    const context = await layeredProcessingContext(ctx, target, accountDigest ?? "");
+    return context.state === "shared" ? { state: "cached" } : context;
+  }
   const lookup = await generationLookup(ctx, target);
   if (lookup.state === "publisher" || lookup.state === "shared") return { state: "cached" };
   const grant = lookup.state === "missing" && await processingContextFor(ctx, target);
@@ -117,10 +120,12 @@ export async function generationRequestContext(ctx: QueryCtx, target: V2Generati
   if (!("schemaVersion" in target) && grant.expiresAt <= Date.now() + LEASE_MS) {
     return { state: "unavailable" as const };
   }
-  return { state: "ready" as const, grant, generationKey: await v2GenerationKey(
-    grant.originalKey, target.locale, grant.grantId, grant.comparison?.textSHA256,
-    "schemaVersion" in target ? target.profile : undefined,
-  ) };
+  return { state: "ready" as const, grant, generationKey: await requestKey(target, grant) };
+}
+
+function requestKey(target: V2GenerationTarget, grant: ProcessingGrant) {
+  return v2GenerationKey(grant.originalKey, target.locale, grant.grantId, grant.comparison?.textSHA256,
+    "schemaVersion" in target ? target.profile : undefined);
 }
 
 const inspectionArgs = v.object({ ...automaticRequest, target: layeredGenerationTarget });
@@ -129,11 +134,15 @@ async function inspectLayeredFor(ctx: QueryCtx, { target, automatic }: Infer<typ
   const identity = await optionalIdentity(ctx);
   if (!identity) return { state: "sign_in_required" } as const;
   const accountDigest = await translationTextDigest(identity.tokenIdentifier);
-  const context = await generationRequestContext(ctx, target, accountDigest);
+  const enabled = V2_GENERATION_ENABLED() && supportsV2GenerationLocale(target.locale);
+  if (!enabled && automatic) return { state: "unavailable" } as const;
+  const context = await layeredProcessingContext(ctx, target, accountDigest);
+  if (context.state === "shared") return context;
+  if (!enabled) return { state: "unavailable" } as const;
   if (context.state !== "ready") return { state: context.state } as const;
   const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", identity.clerkId)).unique();
   if (!user) return { state: "sign_in_required" } as const;
-  const { job } = await ownerJobForKey(ctx, context.generationKey, user._id);
+  const { job } = await ownerJobForKey(ctx, await requestKey(target, context.grant), user._id);
   const now = Date.now();
   if (job?.v2 && "schemaVersion" in job.v2 && job.v2.accountDigest === accountDigest) {
     if (canReuseResult(job.v2) && job.status === "completed" && job.v2.result && job.v2.result.expiresAt > now) {

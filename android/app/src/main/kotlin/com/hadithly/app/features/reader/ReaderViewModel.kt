@@ -2147,7 +2147,7 @@ class ReaderViewModel(
             block.primary == LayeredReadingTranslation.NoEligibleSource
         if (!visible || !missing || block.selectedBySearch || block.locale != current.language ||
             !current.readingProfile.allowsResolution(block.locale) ||
-            block.locale !in layeredAiLocales || row.arabicText.isBlank()
+            block.locale.isBlank() || block.locale == "ar" || row.arabicText.isBlank()
         ) {
             openedTranslation.clear()
             return
@@ -2166,16 +2166,18 @@ class ReaderViewModel(
         if (!isLiveLayeredSession() || session.deadline <= System.currentTimeMillis()) return
         val preferredLanguage =
             current.publishedPassages[passage.internalId]?.locale ?: current.language
-        val targetLanguage = (locale ?: preferredLanguage).takeIf { it in layeredAiLocales } ?: "en"
+        val targetLanguage = (locale ?: preferredLanguage).takeUnless {
+            it.isBlank() || it == "ar"
+        } ?: "en"
         val account = currentLibrarySession()
         val choice = app.preferences.preferences.value.automaticTranslationChoice
         if (!automatic) layeredAiPassage = passage
-        if ((!automatic && account == null) || !hasDefaultNetwork()) {
+        if (!hasDefaultNetwork()) {
             if (automatic) return
             layeredAi.showUnavailable(
                 passage.referenceDisplay,
                 targetLanguage,
-                if (account == null) "sign_in_required" else "offline"
+                "offline"
             )
             return
         }

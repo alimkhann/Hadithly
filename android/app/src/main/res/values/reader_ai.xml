@@ -5,4 +5,5 @@
     <string name="reader_ai_publisher">A published translation is available. Read it in Text and translations.</string>
     <string name="reader_ai_private_note">Generated for you only. It isn’t a published translation and may contain errors.</string>
     <string name="reader_ai_denied">AI translation isn’t permitted for this passage and language.</string>
+    <string name="reader_community_source">Community</string>
 </resources>

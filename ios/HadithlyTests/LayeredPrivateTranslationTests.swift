@@ -5,7 +5,6 @@ import XCTest
 @MainActor
 final class LayeredPrivateTranslationTests: XCTestCase {
     private enum Call: Equatable {
-        case publisher(LayeredGenerationTarget, String, String?)
         case inspect(LayeredGenerationTarget)
         case generate(LayeredGenerationTarget, String)
         case status(String)
@@ -15,7 +14,8 @@ final class LayeredPrivateTranslationTests: XCTestCase {
     @MainActor
     private final class Fixture {
         var calls: [Call] = []
-        var publisher: LayeredPublisherState = .missing
+        var selected: String?
+        var subject: String?
         var inspection = LayeredGenerationInspection(state: .eligible, jobId: nil, retryAt: nil)
         var onInspect: (() async -> Void)?
         var onCancel: () async throws -> Bool = { true }
@@ -23,15 +23,6 @@ final class LayeredPrivateTranslationTests: XCTestCase {
 
         func transport() -> LayeredTranslationTransport {
             .init(
-                publisher: { target, subject, digest in
-                    self.calls.append(.publisher(target, subject, digest))
-                    return self.publisher
-                },
-                inspect: { target in
-                    self.calls.append(.inspect(target))
-                    await self.onInspect?()
-                    return self.inspection
-                },
                 generate: { target, subject, current in
                     guard current() else { throw CancellationError() }
                     self.calls.append(.generate(target, subject))
@@ -45,10 +36,13 @@ final class LayeredPrivateTranslationTests: XCTestCase {
                     self.calls.append(.cancel(job))
                     return try await self.onCancel()
                 },
-                resolveOpened: { target, _ in
+                resolveOpened: { target, subject, digest in
                     self.calls.append(.inspect(target))
+                    self.selected = digest
+                    self.subject = subject
+                    let reply = self.inspection
                     await self.onInspect?()
-                    return self.inspection
+                    return reply
                 })
         }
     }
@@ -108,6 +102,49 @@ final class LayeredPrivateTranslationTests: XCTestCase {
         XCTAssertEqual(fixture.calls, [.inspect(target)])
     }
 
+    func testOptionsReuseOnlyCurrentSharedTextAfterAnExactPublisherGap() async {
+        let fixture = Fixture()
+        let model = LayeredPrivateTranslation(transport: fixture.transport(), now: { 1 })
+        defer { model.close() }
+        let shared = CuratedTranslationState.Shared(
+            revisionId: "rev", originalRevision: digest, locale: "ru", kind: "community",
+            content: "Text", validUntil: 90_000)
+        fixture.inspection = .init(state: .shared, jobId: nil, retryAt: nil, translation: shared)
+        model.open()
+        model.inspect(isCurrent: { true }, resolve: { self.selection() })
+        await waitFor(model, .result(.init(content: "Text", expiresAt: 90_000, shared: shared)))
+        model.generate()
+        XCTAssertEqual(fixture.calls, [.inspect(target)])
+        fixture.inspection.translation = .init(
+            revisionId: "rev", originalRevision: publisherDigest, locale: "ru", kind: "community",
+            content: "Other passage", validUntil: 90_000)
+        model.inspect(isCurrent: { true }, resolve: { self.selection() })
+        await waitFor(model, .unavailable)
+    }
+
+    func testReadOnlyLanguageCanUseSharedTextWithoutStartingGeneration() async {
+        let fixture = Fixture()
+        let model = LayeredPrivateTranslation(transport: fixture.transport(), now: { 1 })
+        defer { model.close() }
+        let tamil = LayeredGenerationTarget(
+            collectionId: target.collectionId, editionId: target.editionId,
+            arabicManifestSHA256: target.arabicManifestSHA256, canonicalId: target.canonicalId, locale: "ta")
+        let reading = LayeredPrivateTranslation.Selection(
+            source: .init(target: tamil, originalRevision: digest, accessExpiresAt: 100_000),
+            subject: "account-A", publisherIsRendered: false, selectedPublisherDigest: nil)
+        let shared = CuratedTranslationState.Shared(
+            revisionId: "rev", originalRevision: digest, locale: "ta", kind: "community",
+            content: "Text", validUntil: 90_000)
+        fixture.inspection = .init(state: .shared, jobId: nil, retryAt: nil, translation: shared)
+        model.open()
+        model.inspect(isCurrent: { true }, resolve: { reading })
+        await waitFor(model, .result(.init(content: "Text", expiresAt: 90_000, shared: shared)))
+        fixture.inspection = .init(state: .eligible, jobId: nil, retryAt: nil)
+        model.inspect(automatic: true, isCurrent: { true }, resolve: { reading })
+        await waitFor(model, .unavailable)
+        XCTAssertEqual(fixture.calls, [.inspect(tamil), .inspect(tamil)])
+    }
+
     func testOpenedGuestReceivesOnlyVerifiedSharedContent() async {
         let fixture = Fixture()
         let model = LayeredPrivateTranslation(transport: fixture.transport(), now: { 1 })
@@ -124,7 +161,10 @@ final class LayeredPrivateTranslationTests: XCTestCase {
         fixture.inspection = .init(state: .eligible, jobId: nil, retryAt: nil)
         model.inspect(automatic: true, isCurrent: { true }, resolve: { guest })
         await waitFor(model, .signInRequired)
-        XCTAssertEqual(fixture.calls, [.inspect(target), .inspect(target)])
+        fixture.inspection = .init(state: .temporaryFailure, jobId: nil, retryAt: nil)
+        model.inspect(isCurrent: { true }, resolve: { guest })
+        await waitFor(model, .failed(nil))
+        XCTAssertEqual(fixture.calls, [.inspect(target), .inspect(target), .inspect(target)])
     }
 
     func testClosedAndRenderedPublisherNeverCallAITransport() async {
@@ -144,14 +184,16 @@ final class LayeredPrivateTranslationTests: XCTestCase {
 
     func testPublisherPriorityStopsEligibilityAndGeneration() async {
         let fixture = Fixture()
-        fixture.publisher = .publisher
+        fixture.inspection = .init(state: .publisher, jobId: nil, retryAt: nil, manifestSHA256: publisherDigest)
         let model = LayeredPrivateTranslation(transport: fixture.transport(), now: { 1 })
         defer { model.close() }
         model.open()
         model.inspect(isCurrent: { true }, resolve: { self.selection() })
         await waitFor(model, .publisher)
         model.generate()
-        XCTAssertEqual(fixture.calls, [.publisher(target, "account-A", publisherDigest)])
+        XCTAssertEqual(fixture.calls, [.inspect(target)])
+        XCTAssertEqual(fixture.selected, publisherDigest)
+        XCTAssertEqual(fixture.subject, "account-A")
     }
 
     func testExplicitGenerationAndCancellationBindExactTargetAndSubject() async {
@@ -166,7 +208,7 @@ final class LayeredPrivateTranslationTests: XCTestCase {
         model.open()
         model.inspect(isCurrent: { true }, resolve: { self.selection() })
         await waitFor(model, .eligible)
-        XCTAssertEqual(fixture.calls, [.publisher(target, "account-A", publisherDigest), .inspect(target)])
+        XCTAssertEqual(fixture.calls, [.inspect(target)])
         model.generate()
         await waitFor(model, .checkingJob)
         model.cancel()
@@ -196,7 +238,7 @@ final class LayeredPrivateTranslationTests: XCTestCase {
                 result: .init(content: "Mismatched private output", expiresAt: 90_000), retryAt: nil))
         await waitFor(model, .unavailable)
         XCTAssertEqual(
-            fixture.calls, [.publisher(target, "account-A", publisherDigest), .inspect(target), .status("job")])
+            fixture.calls, [.inspect(target), .status("job")])
     }
 
     func testAcceptedResultExpiresAndHidesAfterSessionChanges() async {
@@ -310,15 +352,11 @@ final class LayeredPrivateTranslationTests: XCTestCase {
         model.close()
         model.open()
         release.finish()
-        fixture.publisher = .publisher
+        fixture.onInspect = nil
+        fixture.inspection = .init(state: .publisher, jobId: nil, retryAt: nil, manifestSHA256: publisherDigest)
         model.inspect(isCurrent: { true }, resolve: { self.selection() })
         await waitFor(model, .publisher)
         model.generate()
-        XCTAssertEqual(
-            fixture.calls,
-            [
-                .publisher(target, "account-A", publisherDigest), .inspect(target),
-                .publisher(target, "account-A", publisherDigest),
-            ])
+        XCTAssertEqual(fixture.calls, [.inspect(target), .inspect(target)])
     }
 }

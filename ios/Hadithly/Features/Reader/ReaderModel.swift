@@ -592,13 +592,13 @@ final class ReaderModel {
         guard openedTranslationVisible, let row = settledPassage, let session = layeredSession, translationsSettled,
             currentPageHadiths.contains(row), readingChannels.translation,
             !showsSearchTranslation(row.canonicalId), offersPrivateTranslation(for: row),
-            let locale = defaultPrivateTranslationLocale(),
-            publishedProfile.allowsResolution(for: locale),
-            !renderedPublisher(for: row.internalId, locale: locale),
+            !language.isEmpty, language != "ar", publishedProfile.allowsResolution(for: language),
+            !renderedPublisher(for: row.internalId, locale: language),
             case .unavailable(let reason)? = mainOutcomes[row.internalId],
             reason == .missingText || reason == .unavailable,
             currentLibrarySession() == readingBinding
         else { return }
+        let locale = language
         let choice = currentPreferences().automaticTranslationChoice
         if inlineTranslation.displayedState != .closed && openedChoice == choice { return }
         openedChoice = choice
@@ -646,17 +646,19 @@ final class ReaderModel {
     }
 
     func defaultPrivateTranslationLocale() -> String? {
-        LayeredPrivateTranslation.locales.contains(language) ? language : nil
+        language == "ar" || language.isEmpty ? nil : language
     }
 
     func inspectPrivateTranslation(for hadith: ReaderHadith, locale: String) {
-        guard offersPrivateTranslation(for: hadith), LayeredPrivateTranslation.locales.contains(locale),
+        guard offersPrivateTranslation(for: hadith),
+            LayeredPrivateTranslation.locales.contains(locale) || locale == defaultPrivateTranslationLocale(),
             currentPageHadiths.contains(hadith), let session = layeredSession
         else {
             privateTranslation.close()
             return
         }
-        guard let binding = readingBinding, currentLibrarySession() == binding else {
+        let binding = readingBinding
+        guard currentLibrarySession() == binding else {
             privateTranslation.requiresSignIn()
             return
         }
@@ -664,7 +666,10 @@ final class ReaderModel {
         let readingGeneration = readingBindingGeneration
         let key = hadith.internalId
         let publisherDigest = matchedSearchSource.flatMap { $0.canonical == hadith.canonicalId ? $0.digest : nil }
-        let selectedDigest = (locale == language ? publisherDigest : nil) ?? publishedProfile.preferred[locale]?.digest
+        let comparison = publishedProfile.comparison
+        let selectedDigest =
+            (locale == language ? publisherDigest : nil) ?? publishedProfile.preferred[locale]?.digest
+            ?? (locale != language && comparison?.locale == locale ? comparison?.digest : nil)
         privateTranslation.inspect(
             isCurrent: { [weak self] in
                 guard let self else { return false }
@@ -675,7 +680,7 @@ final class ReaderModel {
             resolve: { [weak self] in
                 let source = try await session.privateTranslationSource(for: hadith, locale: locale)
                 return .init(
-                    source: source, subject: binding.subject,
+                    source: source, subject: binding?.subject,
                     publisherIsRendered: self?.renderedPublisher(for: key, locale: locale) == true,
                     selectedPublisherDigest: selectedDigest)
             })
