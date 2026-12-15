@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -9,6 +9,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { bytesReceipt, digest, importVerifiedFixtureZip } from "./fixtures/fixture-zip.mjs";
 
 const exec = promisify(execFile);
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -26,9 +27,7 @@ const childEnvironment = {
     .filter(name => process.env[name]).map(name => [name, process.env[name]])),
   CONVEX_AGENT_MODE: "anonymous", CONVEX_DISABLE_METRICS: "1", DISABLE_BEACON: "1",
 };
-const digest = value => createHash("sha256").update(value).digest("hex");
 const encode = value => Buffer.from(JSON.stringify(value));
-const bytesReceipt = bytes => ({ sha256: digest(bytes), byteSize: bytes.length });
 const abort = new AbortController();
 for (const signal of ["SIGTERM", "SIGINT"]) process.once(signal, () => abort.abort());
 const scratch = await mkdtemp(join(tmpdir(), "had49-v2-entitlement-"));
@@ -411,10 +410,12 @@ try {
     const account = await rpc("query", "users:getCurrentUser", {}, free);
     assert.equal(account?.clerkId, subjects[0]);
   };
+  let snapshotReceipt;
   if (recovery) {
     stage = "isolated paid snapshot";
     await requireFixture();
     await cli(["export", "--path", backup]);
+    snapshotReceipt = bytesReceipt(await readFile(backup));
   }
   const expiry = event("EXPIRATION");
   const replayExpiryAndDeletion = async () => {
@@ -458,14 +459,14 @@ try {
     stage = "isolated account restore";
     await requireFixture();
     const start = Date.now();
-    await cli(["import", "--replace-all", "--yes", backup]);
+    await importVerifiedFixtureZip(backup, snapshotReceipt, path => cli(["import", "--replace-all", "--yes", path]));
     assert.equal((await status(deviceB)).subscriptionTier, "pro");
     assert.equal((await allowance(pro)).used, 100);
     assert.deepEqual(await getRows("accountDeletionMarkers"), []);
     stage = "post-snapshot expiry and erasure replay";
     await replayExpiryAndDeletion();
     restoreReceipt = { restoredStalePro: true, expiryReconciled: true, erasureReplayed: true,
-      erasedPrivateResults: 2, retainedOtherUserCharges: 5, restoreAndReplayMs: Date.now() - start, productionRestoreTested: false };
+      erasedPrivateResults: 2, retainedOtherUserCharges: 5, restoreAndReplayMs: Date.now() - start, snapshot: snapshotReceipt, productionRestoreTested: false };
   }
   console.log(JSON.stringify({ commit: head, restoreReceipt, subscriberCalls, expiryWithoutWebhook: true, crossSessionRestore: true, deletionReplay: true,
     webhookPhases: ["paid", "replay", "cancelled", "grace", "expired", "renewed", "delayed expiry", "refunded", "restored", "expired"], deployment: "disposable loopback", signedFixtureIdentities: 2,
