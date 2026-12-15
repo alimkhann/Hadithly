@@ -43,6 +43,23 @@ class GuestLayeredContinueTest {
     )
 
     @Test
+    fun alternateTranslationRetainsBothThePreferenceAndTheDisplayedEdition() {
+        val preferred = "c".repeat(64)
+        val pin = checkNotNull(position.translation).copy(
+            preferredDigest = preferred,
+            filledFromAlternative = true
+        )
+        val store = GuestLayeredContinueStore(files.newFolder(), "backend")
+        assertTrue(store.record(position.copy(translation = pin, normalizedOffset = 0.448)))
+        val saved = checkNotNull(store.read())
+        assertEquals(0.448, saved.normalizedOffset, 0.0)
+        assertEquals(pin, saved.translation)
+        assertTrue(saved.acceptsDisplay("ru", true, true, preferred, false, true))
+        assertFalse(saved.acceptsDisplay("ru", true, true, preferred, false, false))
+        assertFalse(saved.acceptsDisplay("ru", true, true, pin.manifestSHA256, false, true))
+    }
+
+    @Test
     fun restartsAtExactOffsetWithoutTouchingLegacyOrAnotherBackend() {
         val root = files.newFolder()
         val legacy = root.resolve("guest_store.json").apply { writeText("existing guest data") }
@@ -258,7 +275,6 @@ class GuestLayeredContinueTest {
         runCurrent()
         assertNull(store.read())
 
-        // The next viewport is measured before debounce. Back submits its reserved order.
         val latestMeasured = checkNotNull(access.beginCapture(epoch))
         val back = position.copy(normalizedOffset = 0.61, updatedAt = 456)
         access.saveAfterValidation(latestMeasured) { back }

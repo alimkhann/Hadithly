@@ -10,7 +10,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Only the initialized signed-out application may read, publish, or open this record. */
 internal class GuestContinueAccess(
     private val store: GuestLayeredContinueStore,
     private val scope: CoroutineScope,
@@ -18,7 +17,7 @@ internal class GuestContinueAccess(
     private val io: CoroutineDispatcher = Dispatchers.IO
 ) {
     data class Entry(val position: GuestLayeredContinue, val epoch: Long)
-    data class Capture(val epoch: Long, val order: Long)
+    data class Capture(val epoch: Long, val order: Long, val measuredAt: Long)
 
     private val state = MutableStateFlow<Entry?>(null)
     val entry = state.asStateFlow()
@@ -56,7 +55,7 @@ internal class GuestContinueAccess(
 
     fun beginCapture(expectedEpoch: Long): Capture? = synchronized(fence) {
         if (!permits(expectedEpoch)) return null
-        Capture(epoch, ++captureOrder)
+        Capture(epoch, ++captureOrder, System.currentTimeMillis())
     }
 
     fun save(capture: Capture, position: GuestLayeredContinue) =

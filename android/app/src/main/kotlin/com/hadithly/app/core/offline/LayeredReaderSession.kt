@@ -139,6 +139,8 @@ internal class LayeredReaderSession(
                     }
                     cursor = page.next
                 }
+            } catch (_: IllegalArgumentException) {
+                return TranslationChoices(emptyList(), emptyList())
             } catch (_: IOException) {
                 if (runCatching(::requireArabicAccess).isFailure) {
                     return TranslationChoices(emptyList(), emptyList())
@@ -619,9 +621,11 @@ internal class LayeredReaderSession(
         locale: String,
         showsArabic: Boolean,
         primary: LayeredReadingTranslation?,
-        normalizedOffset: Double
+        normalizedOffset: Double,
+        measuredAt: Long,
+        preferredDigest: String?,
+        filledFromAlternative: Boolean
     ): GuestLayeredContinue? = translationMutex.withLock {
-        val now = System.currentTimeMillis()
         if (source == Source.OFFLINE_RECEIPT ||
             selection.arabic.access.protectedAccountSubject != null ||
             row.layeredLegacyAnchor != null || runCatching(::requireArabicAccess).isFailure
@@ -648,13 +652,15 @@ internal class LayeredReaderSession(
                 option.editionId,
                 option.revision,
                 option.manifestDigest,
-                missingText = primary is LayeredReadingTranslation.MissingText
+                missingText = primary is LayeredReadingTranslation.MissingText,
+                preferredDigest = preferredDigest,
+                filledFromAlternative = filledFromAlternative
             )
         }
         GuestLayeredContinue(
             referenceCollectionId, referenceEdition.editionId, referenceDigest,
             row.canonicalId, row.volumeId ?: return@withLock null,
-            row.layeredArabicIndexSHA256 ?: return@withLock null, normalizedOffset, now,
+            row.layeredArabicIndexSHA256 ?: return@withLock null, normalizedOffset, measuredAt,
             selection.arabicContentSHA256, locale, showsArabic, pin
         ).takeIf { it.matchesPassage(row) }
     }

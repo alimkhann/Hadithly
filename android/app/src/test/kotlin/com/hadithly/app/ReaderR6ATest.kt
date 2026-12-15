@@ -203,6 +203,13 @@ class ReaderR6ATest {
         assertNull(ReaderChapterBoundaries.arabicTitleFor(chapters, "Same"))
         assertNull(ReaderChapterBoundaries.arabicTitleFor(chapters, "Unknown"))
         assertNull(ReaderChapterBoundaries.arabicTitleFor(emptyList(), "Revelation"))
+        val repeated = listOf(
+            chapters.first().copy(chapterId = "a"),
+            chapters.first().copy(chapterId = "b", arabicTitle = "باب الوحي")
+        )
+        assertNull(ReaderChapterBoundaries.arabicTitleFor(repeated, "Revelation"))
+        val second = ReaderChapterBoundaries.arabicTitleFor(repeated, "Revelation", "b")
+        assertEquals("باب الوحي", second)
     }
 
     // Plural resources

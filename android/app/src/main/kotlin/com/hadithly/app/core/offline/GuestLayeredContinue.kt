@@ -8,7 +8,6 @@ import java.nio.file.StandardCopyOption
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** Local-only position for a verified Arabic layer; never a sync or a legacy route. */
 @Serializable
 data class GuestLayeredContinue(
     val collectionId: String,
@@ -40,10 +39,12 @@ data class GuestLayeredContinue(
         arabic: Boolean,
         translated: Boolean,
         preferredDigest: String?,
-        compares: Boolean
+        compares: Boolean,
+        allowsFallback: Boolean = false
     ): Boolean = language == readingLanguage && arabic == showsArabic && !compares &&
         translated == (translation != null) &&
-        (!translated || preferredDigest == null || preferredDigest == translation?.manifestSHA256)
+        (!translated || preferredDigest == translation?.preferredDigest) &&
+        (translation?.filledFromAlternative != true || allowsFallback)
 
     @Serializable
     data class GuestPublishedTranslation(
@@ -51,12 +52,19 @@ data class GuestLayeredContinue(
         val editionId: String,
         val revision: String,
         val manifestSHA256: String,
-        val missingText: Boolean
+        val missingText: Boolean,
+        val preferredDigest: String? = null,
+        val filledFromAlternative: Boolean = false
     ) {
         init {
             require(locale.isNotBlank() && locale != "ar" && locale.length <= 64)
             require(LayeredContent.isId(editionId) && LayeredContent.label(revision, 160))
             require(LayeredContent.isDigest(manifestSHA256))
+            require(preferredDigest == null || LayeredContent.isDigest(preferredDigest))
+            require(!filledFromAlternative || (!missingText && preferredDigest != manifestSHA256))
+            if (!filledFromAlternative && preferredDigest != null) {
+                require(preferredDigest == manifestSHA256)
+            }
         }
 
         internal fun matches(result: LayeredReadingTranslation): Boolean {
@@ -79,7 +87,6 @@ data class GuestLayeredContinue(
         manifestSHA256 == access.manifestSHA256 && access.protectedAccountSubject == null &&
         access.allowsReading(now)
 
-    /** Validate the exact result of canonical lookup, not a guessed provider number. */
     internal fun matchesLocation(location: LayeredPassageLocation): Boolean =
         canonicalId == location.canonicalId && volumeId == location.volumeId &&
             indexSHA256 == location.indexSHA256
@@ -91,12 +98,6 @@ data class GuestLayeredContinue(
             passage.layeredArabicIndexSHA256 == indexSHA256
 }
 
-/**
- * One bounded device-only resume point per backend namespace. The app must pass
- * its no-backup directory and serialize access through one guest-only instance.
- * Kept separate from GuestSnapshot, which is transferred on account sign-in.
- * Stores identifiers and a relative offset only, never content or source grants.
- */
 internal class GuestLayeredContinueStore(noBackupDirectory: File, backendNamespace: String) {
     private val namespaceDigest = LayeredContent.digest(backendNamespace.encodeToByteArray())
     private val record = File(noBackupDirectory, "guest-layered-continue-v1-$namespaceDigest.json")

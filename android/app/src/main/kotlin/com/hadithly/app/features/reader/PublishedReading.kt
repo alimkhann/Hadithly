@@ -52,14 +52,14 @@ internal suspend fun resolvePublishedReading(
     locale: String,
     preferred: String?,
     fillsMissing: Boolean,
-    options: List<LayeredTranslationOption>,
+    options: suspend () -> List<LayeredTranslationOption>,
     read: suspend (locale: String, expectedDigest: String?) -> LayeredReadingTranslation
 ): PublishedReadingResolution {
     val selected = read(locale, preferred)
     if (!fillsMissing || selected !is LayeredReadingTranslation.MissingText) {
         return PublishedReadingResolution(selected)
     }
-    val alternatives = options
+    val alternatives = options()
         .filter { it.locale == locale && it.manifestDigest != selected.option.manifestDigest }
         .distinctBy { it.manifestDigest }
         .sortedBy { it.manifestDigest }

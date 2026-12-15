@@ -695,7 +695,7 @@ class ReaderViewModel(
             if (!valid()) return
             val expanded = current.appending(page) ?: return
             expanded to
-                publishedBlock(session, expanded.rows.last(), state, state.translationOptions)
+                publishedBlock(session, expanded.rows.last(), state)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -1609,7 +1609,8 @@ class ReaderViewModel(
             translated =
             language != "ar" && (profile.translationVisible ?: prefs.translationVisible),
             preferredDigest = profile.preferredFor(language)?.manifestDigest,
-            compares = profile.comparison != null
+            compares = profile.comparison != null,
+            allowsFallback = profile.allowsResolution(language)
         )
     }
 
@@ -2746,14 +2747,20 @@ class ReaderViewModel(
                 exactGuestReceipt = true
             ).also { check(pin.matches(it)) { "Guest resume translation unavailable" } }
         }
-        return LayeredPublishedPassage(guest.readingLanguage, published, null, null, false, false)
+        return LayeredPublishedPassage(
+            guest.readingLanguage,
+            published,
+            null,
+            null,
+            selectedBySearch = false,
+            filledFromAlternative = guest.translation?.filledFromAlternative == true
+        )
     }
 
     private suspend fun publishedBlock(
         layered: LayeredReaderSession,
         passage: ReaderHadith,
-        current: ReaderState,
-        options: List<LayeredTranslationOption>
+        current: ReaderState
     ): LayeredPublishedPassage {
         val language = current.language
         val profile = current.readingProfile
@@ -2781,8 +2788,11 @@ class ReaderViewModel(
             resolvePublishedReading(
                 locale = primaryLocale,
                 preferred = primaryDigest,
-                fillsMissing = profile.fillsMissing && hit == null,
-                options = options
+                fillsMissing = hit == null && profile.allowsResolution(primaryLocale),
+                options = {
+                    if (!loadedTranslationChoices) loadLayeredLocales()
+                    _state.value.translationOptions
+                }
             ) { locale, digest ->
                 layered.readingTranslation(passage, locale, digest, networkAvailable)
             }
@@ -2817,7 +2827,6 @@ class ReaderViewModel(
         publicationDeadlineJob?.cancel()
         val current = _state.value
         val generation = ++translationGeneration
-        val profile = current.readingProfile
         val guestKey = openGuestPosition?.canonicalId.takeIf { guestResumeBlock != null }
         val guestPreview = guestKey?.let { key ->
             current.publishedPassages[key]?.let { mapOf(key to it) }
@@ -2826,11 +2835,9 @@ class ReaderViewModel(
         _state.update { it.copy(translations = preview.loadedTexts(), publishedPassages = preview) }
         schedulePublishedExpiry(generation, preview)
         translationJob = viewModelScope.launch {
-            if (profile.fillsMissing && !loadedTranslationChoices) loadLayeredLocales()
-            val options = _state.value.translationOptions
             val blocks = linkedMapOf<String, LayeredPublishedPassage>()
             for (passage in hadiths) {
-                blocks[passage.internalId] = publishedBlock(layered, passage, current, options)
+                blocks[passage.internalId] = publishedBlock(layered, passage, current)
             }
             if (generation != translationGeneration || layeredSession !== layered ||
                 !isLiveLayeredSession()
@@ -3569,13 +3576,7 @@ class ReaderViewModel(
                 offset
             )
         val previous = measuredGuestCapture
-        if (previous != null && previous.order.epoch == epoch &&
-            previous.visible.copy(offset = offset) == visible &&
-            kotlin.math.abs(previous.visible.offset - offset) < 0.02
-        ) {
-            return
-        }
-        // Order is assigned to the measured viewport, never to a receipt that may finish late.
+        if (previous?.order?.epoch == epoch && previous.visible == visible) return
         val order = app.guestContinue.beginCapture(epoch) ?: return
         measuredGuestCapture = MeasuredGuestCapture(visible, order)
     }
@@ -3607,15 +3608,16 @@ class ReaderViewModel(
             return
         }
         pending.submitted = true
-        // Back clears the ViewModel immediately. The captured receipt still has to finish on
-        // the app scope; the store will fence it against all later viewports and auth epochs.
         app.guestContinue.saveAfterValidation(pending.order) {
             session.guestContinuePosition(
                 row,
                 language,
                 showsArabic,
                 block.primary.takeIf { translated },
-                offset
+                offset,
+                pending.order.measuredAt,
+                state.readingProfile.preferredFor(language)?.manifestDigest,
+                block.filledFromAlternative
             )
         }
     }
