@@ -26,18 +26,19 @@ KEYS = {
 def client_values(path, platform):
     values = {}
     allowed = (*KEYS[platform], PROTECTED_CORPUS, *BINDINGS)
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip() or line.lstrip().startswith(("//",) if platform == IOS else ("#", "!")):
+    whitespace = " \t\f" if platform == ANDROID else " \t"
+    for line in path.read_text(encoding="utf-8").split("\n"):
+        if not line.strip(whitespace) or line.lstrip(whitespace).startswith(("//",) if platform == IOS else ("#", "!")):
             continue
         name, separator, value = line.partition("=")
-        name = name.strip()
+        name = name.strip(whitespace)
         if not separator or not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or line.endswith("\\"):
             raise ValueError("Unsupported setting syntax")
         if name not in allowed:
             continue
         if name in values:
             raise ValueError("Duplicate setting")
-        value = value.strip() if platform == IOS else value.lstrip(" \t\f")
+        value = value.strip(whitespace) if platform == IOS else value.lstrip(whitespace)
         if platform == IOS:
             value = value.partition("//")[0].strip().replace("$()", "")
         values[name] = value

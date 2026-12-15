@@ -92,6 +92,8 @@ HADITHLY_PROTECTED_CORPUS_ENABLED = NO
 
     def test_unusable_or_cross_environment_values_are_redacted(self):
         for name, old, new in [
+            (ANDROID, "revenuecat.apiKey", "# confidential\frevenuecat.apiKey"),
+            (ANDROID, "revenuecat.apiKey", "revenuecat.apiKey\u00a0"),
             (ANDROID, "goog_fixturesOnly", ""),
             (ANDROID, "goog_fixturesOnly", "goog_fixturesOnly "),
             (IOS, "pk_live_", "pk_test_"),
