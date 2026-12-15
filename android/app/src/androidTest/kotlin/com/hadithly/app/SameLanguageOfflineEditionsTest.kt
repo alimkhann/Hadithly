@@ -82,6 +82,10 @@ class SameLanguageOfflineEditionsTest {
                 networkAvailable = false,
                 preferredDigest = b2
             ).single()
+            assertEquals("713", exactHit.referenceDisplay)
+            val localAlias = reader.search("108", "ar", networkAvailable = false).single()
+            assertEquals("713", localAlias.referenceDisplay)
+            assertEquals(exactHit.canonicalId, localAlias.canonicalId)
             val anchor = checkNotNull(reader.searchLocation(exactHit, "en"))
             val place = reader.page(anchor.volumeId, 0, anchor).items.single()
             assertEquals(Fixture.PASSAGE, place.canonicalId)
@@ -201,7 +205,10 @@ class SameLanguageOfflineEditionsTest {
                 PASSAGE,
                 "$id-$revision",
                 text,
-                listOf(LayeredPassage.PrintedNumber("fixture", "1")),
+                listOf(
+                    LayeredPassage.PrintedNumber("fawaz-book-10", "108"),
+                    LayeredPassage.PrintedNumber("fawaz", "713")
+                ),
                 bookId = if (base) "book-1" else null,
                 grades = if (base) emptyList() else null
             )
