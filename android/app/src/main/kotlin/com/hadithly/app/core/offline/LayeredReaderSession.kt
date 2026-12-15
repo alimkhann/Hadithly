@@ -1226,7 +1226,8 @@ internal class LayeredReaderSession(
             layeredArabicEdition = edition,
             layeredLegacyAnchor = target?.legacyAnchor,
             layeredPublisherDetails = passage.publisherDetails,
-            layeredGrades = passage.readerGrades(edition.publisher)
+            layeredGrades = passage.readerGrades(edition.publisher),
+            layeredPrimaryNumber = passage.primaryPrintedNumber
         )
     }
 }

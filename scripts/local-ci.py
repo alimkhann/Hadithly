@@ -67,6 +67,49 @@ def git(*args):
     return run("git", *args, capture=True).strip()
 
 
+OWNER_COMMIT_EMAIL = "74613123+alimkhann@users.noreply.github.com"
+ALLOWED_COMMITTERS = {OWNER_COMMIT_EMAIL, "noreply@github.com"}
+COAUTHOR_LINE = re.compile(r"^\s*co-authored-by\s*:", re.IGNORECASE | re.MULTILINE)
+
+
+IDENTITY_FORMAT = "--format=%H%x00%ae%x00%ce%x00%B"
+OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+def check_squash_message(message, source="Squash message"):
+    if COAUTHOR_LINE.search(message):
+        raise ValueError(f"{source}: omit Co-authored-by from Hadithly commit messages.")
+
+
+def check_identity_records(raw, *, expected_count=None):
+    fields = raw.split("\0")
+    if fields.pop() or len(fields) % 4:
+        raise ValueError("Malformed Git identity metadata.")
+    if expected_count is not None and len(fields) != 4 * expected_count:
+        raise ValueError("Expected exactly one merged commit.")
+    for sha, author, committer, message in zip(*[iter(fields)] * 4, strict=True):
+        check_squash_message(message, sha)
+        if author != OWNER_COMMIT_EMAIL or committer not in ALLOWED_COMMITTERS:
+            raise ValueError(f"{sha}: use the repository-approved commit identity.")
+
+
+def check_commit_identity(base, head):
+    raw = run("git", "--no-replace-objects", "log", "-z", IDENTITY_FORMAT,
+              f"{base}..{head}", "--", capture=True)
+    check_identity_records(raw)
+
+
+def verify_squash_identity(sha, reviewed_tree):
+    if not OBJECT_ID.fullmatch(sha) or not OBJECT_ID.fullmatch(reviewed_tree):
+        raise ValueError("Pass the full fetched squash SHA and previously recorded reviewed tree ID.")
+    raw = run("git", "--no-replace-objects", "show", "-s", "-z", IDENTITY_FORMAT,
+              f"{sha}^{{commit}}", "--", capture=True)
+    check_identity_records(raw, expected_count=1)
+    actual_tree = run("git", "--no-replace-objects", "rev-parse", f"{sha}^{{tree}}", capture=True).strip()
+    if actual_tree != reviewed_tree:
+        raise ValueError(f"{sha}: merged tree does not match the reviewed tree.")
+
+
 def clean_head():
     if git("status", "--porcelain"):
         raise ValueError("Use a clean, committed issue worktree.")
@@ -356,6 +399,7 @@ def verify(args):
         print(f"Scope {scope} for {head} against {base}.", flush=True)
         publish(head, "pending", f"Local verification running for {scope} scope.")
         try:
+            check_commit_identity(base, head)
             run("git", "diff", "--check", base, head)
             check_document_links(base, head)
             check_backend_lock(base, head)
@@ -383,13 +427,29 @@ def verify(args):
 def main():
     sys.dont_write_bytecode = True
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pr", type=int, required=True, help="GitHub pull request number")
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--pr", type=int, help="GitHub pull request number")
+    action.add_argument("--check-squash-message", type=Path, metavar="FILE")
+    action.add_argument("--verify-squash", nargs=2, metavar=("COMMIT_SHA", "REVIEWED_TREE"))
     parser.add_argument("--ios-simulator", help="iPhone 18 Pro simulator UDID for iOS checks")
     parser.add_argument("--full", action="store_true", help="Run the full quality suite")
     parser.add_argument("--ios-derived-data", type=Path, help="Optional local Xcode build cache")
     args = parser.parse_args()
     try:
-        verify(args)
+        if args.check_squash_message is not None:
+            message = args.check_squash_message.read_text(encoding="utf-8")
+            check_squash_message(message)
+            title, _, after_title = message.partition("\n")
+            if not title.strip():
+                raise ValueError("Squash message must include a non-blank title.")
+            if after_title.partition("\n")[0].strip():
+                raise ValueError("Squash message must have a blank line between the title and body.")
+            print("Explicit squash message passed.")
+        elif args.verify_squash is not None:
+            verify_squash_identity(*args.verify_squash)
+            print("Fetched squash identity, message and reviewed tree passed.")
+        else:
+            verify(args)
     except (OSError, subprocess.CalledProcessError, ValueError, KeyboardInterrupt) as error:
         parser.exit(1, f"Hadithly local quality could not complete. {error}\n")
 
