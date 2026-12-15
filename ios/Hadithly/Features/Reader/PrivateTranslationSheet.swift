@@ -10,6 +10,15 @@ struct PrivateTranslationSheet: View {
 
     private var translation: LayeredPrivateTranslation { model.privateTranslation }
 
+    private var sharedTitle: LocalizedStringKey? {
+        guard case .result(let result) = translation.displayedState, let shared = result.shared else { return nil }
+        return shared.kind == "community" ? "Community" : "AI translation"
+    }
+
+    private var choices: [ReadingLanguage] {
+        SupportedLanguages.ordered(available: LayeredPrivateTranslation.locales + [initialLocale].compactMap { $0 })
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -21,19 +30,21 @@ struct PrivateTranslationSheet: View {
                         )
                     ) {
                         Text("Choose a language").tag("")
-                        ForEach(SupportedLanguages.ordered(available: LayeredPrivateTranslation.locales)) { language in
+                        ForEach(choices) { language in
                             Text(verbatim: language.name).tag(language.code)
                         }
                     }
                     .accessibilityIdentifier("reader.privateAI.language")
                     stateContent
                 } footer: {
-                    Text("AI text is private, may be inaccurate, and is not a published translation or a grade.")
+                    if sharedTitle == nil {
+                        Text("AI text is private, may be inaccurate, and is not a published translation or a grade.")
+                    }
                 }
                 .listRowBackground(ReaderSheetRow())
             }
             .scrollContentBackground(.hidden)
-            .navigationTitle("Private AI translation")
+            .navigationTitle(sharedTitle ?? "Private AI translation")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

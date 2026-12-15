@@ -283,11 +283,18 @@ class ConvexRepository internal constructor(
         return object : LayeredGenerationTransport {
             override suspend fun resolveOpened(
                 target: LayeredGenerationTarget,
-                subject: String?
+                subject: String?,
+                translationDigest: String?
             ): LayeredGenerationEligibility = withContext(Dispatchers.IO) {
                 if (subject != null) requireLayeredGenerationSubject(subject)
                 val args = mutableMapOf<String, Any>("target" to target.arguments())
                 if (subject != null) args["expectedSubject"] = subject
+                if (!automatic) {
+                    args["manual"] = true
+                    if (translationDigest != null) {
+                        args["expectedTranslationManifestSHA256"] = translationDigest
+                    }
+                }
                 if (BuildConfig.DEBUG && !BuildConfig.AUTOMATION &&
                     BuildConfig.LOCAL_QA_KEY.isNotEmpty()
                 ) {
@@ -314,19 +321,6 @@ class ConvexRepository internal constructor(
                         arguments + ("expectedTranslationManifestSHA256" to translationDigest)
                     }
                 )
-            }
-
-            override suspend fun inspect(
-                target: LayeredGenerationTarget,
-                subject: String
-            ): LayeredGenerationEligibility? {
-                requireLayeredGenerationSubject(subject)
-                val eligibility = subscribe<LayeredGenerationEligibility>(
-                    "v2TranslationJobs:inspectLayered",
-                    mapOf("target" to target.arguments())
-                ).flowOn(Dispatchers.IO).firstOrNull()
-                requireLayeredGenerationSubject(subject)
-                return eligibility
             }
 
             override suspend fun begin(

@@ -52,15 +52,6 @@ struct LayeredGenerationUpdate: Decodable {
     let retryAt: Double?
 }
 
-enum LayeredPublisherState: String, Decodable {
-    case publisher
-    case missing = "publisher_missing"
-    case sourceMissing = "source_missing"
-    case sourceChanged = "source_changed"
-    case signInRequired = "sign_in_required"
-    case temporaryFailure = "temporary_failure"
-}
-
 struct LayeredGenerationInspection: Decodable {
     enum State: String, Decodable {
         case publisher, shared, eligible, job, unavailable, held
@@ -82,29 +73,14 @@ struct LayeredGenerationInspection: Decodable {
 
 @MainActor
 struct LayeredTranslationTransport {
-    var publisher: (LayeredGenerationTarget, String, String?) async throws -> LayeredPublisherState
-    var inspect: (LayeredGenerationTarget) async throws -> LayeredGenerationInspection
     var generate: (LayeredGenerationTarget, String, @MainActor () -> Bool) async throws -> String
     var status: (String) -> AsyncThrowingStream<LayeredGenerationUpdate?, Error>
     var cancel: (String) async throws -> Bool
 
-    var resolveOpened: (LayeredGenerationTarget, String?) async throws -> LayeredGenerationInspection
+    var resolveOpened: (LayeredGenerationTarget, String?, String?) async throws -> LayeredGenerationInspection
 
     static func convex(_ client: ConvexClientWithAuth<String>, automatic: Bool = false) -> Self {
         .init(
-            publisher: { target, subject, selectedDigest in
-                var args: [String: ConvexEncodable?] = ["target": target.arguments, "expectedSubject": subject]
-                if let selectedDigest { args["expectedTranslationManifestSHA256"] = selectedDigest }
-                return try await client.action("layeredTranslation:inspectPublisher", with: args)
-            },
-            inspect: { target in
-                let inspection = try await client.subscribe(
-                    to: "v2TranslationJobs:inspectLayered", with: ["target": target.arguments],
-                    yielding: LayeredGenerationInspection.self
-                ).values.first(where: { _ in true })
-                guard let inspection else { throw LayeredPrivateTranslationFailure.unavailable }
-                return inspection
-            },
             generate: { target, subject, isCurrent in
                 try await GenerationRequest.startLayered(
                     target: target, expectedSubject: subject, isCurrent: isCurrent, convex: client,
@@ -129,9 +105,13 @@ struct LayeredTranslationTransport {
             cancel: { jobId in
                 try await client.mutation("v2TranslationJobs:cancel", with: ["jobId": jobId])
             },
-            resolveOpened: { target, subject in
+            resolveOpened: { target, subject, selected in
                 var args: [String: ConvexEncodable?] = ["target": target.arguments]
                 if let subject { args["expectedSubject"] = subject }
+                if !automatic {
+                    args["manual"] = true
+                    if let selected { args["expectedTranslationManifestSHA256"] = selected }
+                }
                 #if DEBUG
                 if !AppMode.isPrivatePreview, !AutomationContext.allows("-IsolatedReaderFixture"),
                     let key = Bundle.main.object(forInfoDictionaryKey: "LocalQaKey") as? String
@@ -244,40 +224,31 @@ final class LayeredPrivateTranslation {
                     state = .publisher
                     return
                 }
-                if let automatic {
-                    let reply = try await transport.resolveOpened(target, found.subject)
+                let selected = automatic == nil ? found.selectedPublisherDigest : nil
+                let reply = try await transport.resolveOpened(target, found.subject, selected)
+                guard accepts(ticket) else { return }
+                if reply.state == .publisher {
+                    guard let digest = reply.manifestSHA256, digest.count == 64,
+                        digest.allSatisfy({ $0.isHexDigit }), selected == nil || selected == digest
+                    else { throw LayeredPrivateTranslationFailure.unavailable }
+                    try await readPublisher(digest)
                     guard accepts(ticket) else { return }
-                    if reply.state == .publisher {
-                        guard let digest = reply.manifestSHA256, digest.count == 64,
-                            digest.allSatisfy({ $0.isHexDigit })
-                        else { throw LayeredPrivateTranslationFailure.unavailable }
-                        try await readPublisher(digest)
-                        guard accepts(ticket) else { return }
-                    }
-                    if found.subject == nil && reply.state != .shared && reply.state != .publisher {
+                }
+                if found.subject == nil {
+                    switch reply.state {
+                    case .shared, .publisher, .temporaryFailure, .sourceMissing, .sourceChanged, .unavailable:
+                        break
+                    default:
                         state = .signInRequired
                         return
                     }
-                    await apply(reply, ticket: ticket)
-                    if automatic && accepts(ticket) && state == .eligible { generate() }
+                }
+                if reply.state == .eligible && !Self.locales.contains(target.locale) {
+                    state = .unavailable
                     return
                 }
-                guard let subject = found.subject else {
-                    state = .signInRequired
-                    return
-                }
-                let publisher = try await transport.publisher(target, subject, found.selectedPublisherDigest)
-                guard accepts(ticket) else { return }
-                switch publisher {
-                case .publisher: state = .publisher
-                case .signInRequired: state = .signInRequired
-                case .sourceMissing, .sourceChanged: state = .unavailable
-                case .temporaryFailure: state = .failed(nil)
-                case .missing:
-                    let eligibility = try await transport.inspect(target)
-                    guard accepts(ticket) else { return }
-                    await apply(eligibility, ticket: ticket)
-                }
+                await apply(reply, ticket: ticket)
+                if automatic == true && accepts(ticket) && state == .eligible { generate() }
             } catch {
                 if accepts(ticket) { state = .failed(nil) }
             }

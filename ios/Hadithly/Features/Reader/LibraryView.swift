@@ -22,6 +22,7 @@ struct LibraryView: View {
     @State private var wideGrid = false
     @State private var editionPicker: EditionPicker?
     @State private var queuedEditionSlug: String?
+    @State private var readingRouteTask: Task<Void, Never>?
 
 #if DEBUG
     private var isPreview = false
@@ -137,6 +138,10 @@ struct LibraryView: View {
         }
         .sheet(item: $editionPicker, onDismiss: openQueuedEdition) { picker in
             editionSheet(for: picker.id)
+        }
+        .onDisappear { readingRouteTask?.cancel() }
+        .onChange(of: editionPicker?.id) { _, presented in
+            if presented != nil { readingRouteTask?.cancel() }
         }
         .onChange(of: groups.map(\.id)) { _, visibleWorks in
             if let picker = editionPicker, !visibleWorks.contains(picker.id) { editionPicker = nil }
@@ -349,16 +354,13 @@ struct LibraryView: View {
     }
 
     private func readingSelection(_ group: LibraryEditionGroup) -> (
-        edition: LibraryEditionGroup.Edition, language: String, preference: PublishedLayerChoice?
+        edition: LibraryEditionGroup.Edition, language: String,
+        preference: PublishedLayerChoice?
     ) {
         let owner = currentLibrarySession()?.subject
         let key = PublishedReadingProfile.key(reference: group.id, subject: owner)
-        let profile = UserDefaults.standard.data(forKey: key).flatMap {
-            try? JSONDecoder().decode(PublishedReadingProfile.self, from: $0)
-        }
         let preferences = environment.preferences.preferences
-        let showsTranslation = profile?.translationVisible ?? preferences.translationVisible
-        let language = showsTranslation ? preferences.translationLocale : "ar"
+        let language = preferences.translationVisible ? preferences.translationLocale : "ar"
         let preferred = UserDefaults.standard.string(
             forKey: LibraryEditionGroup.referencePreference(group.id, subject: owner))
         let routes = group.routeSlugs
@@ -366,10 +368,7 @@ struct LibraryView: View {
             $0.hadith != nil && $0.position != nil && routes.contains($0.collectionSlug)
         }.max { $0.updatedAt < $1.updatedAt }
         let store = environment.offline
-        let standardMatches =
-            store.isLayeredCollection(group.id)
-            || (language == preferences.translationLocale && preferences.translationVisible
-                && (profile?.arabicVisible ?? preferences.arabicVisible) == preferences.arabicVisible)
+        let standardMatches = store.isLayeredCollection(group.id) || preferences.translationVisible
         let offlineBase = store.layeredCatalogOffline ? routes.first { store.readableInstall($0) != nil } : nil
         let edition = group.readingEdition(
             language: language, preferred: preferred, recent: recent?.collectionSlug,
@@ -383,8 +382,15 @@ struct LibraryView: View {
     }
 
     private func openGroup(_ group: LibraryEditionGroup) {
-        guard let current = collections.first(where: { $0.id == group.id }) else { return }
-        openCollection(readingSelection(current).edition, from: current.primary.slug)
+        readingRouteTask?.cancel()
+        readingRouteTask = Task {
+            let edition = await LibraryFreshOpen.resolve(
+                group: { collections.first { $0.id == group.id } }, environment: environment, library: library)
+            guard !Task.isCancelled, let edition, let live = collections.first(where: { $0.id == group.id }) else {
+                return
+            }
+            openCollection(edition, from: live.primary.slug)
+        }
     }
 
     private func openCollection(_ edition: LibraryEditionGroup.Edition, from coverSlug: String) {
@@ -398,6 +404,7 @@ struct LibraryView: View {
     private func openQueuedEdition() {
         guard let slug = queuedEditionSlug else { return }
         queuedEditionSlug = nil
+        readingRouteTask?.cancel()
         guard let selection = LibraryEditionGroup.selection(of: slug, in: collections) else { return }
         openCollection(selection.edition, from: selection.coverSlug)
     }

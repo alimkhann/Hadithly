@@ -43,6 +43,7 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
     /// before this field existed keep decoding; missing stays hidden.
     let narratorAr: String?
     let referenceDisplay: String
+    private(set) var layeredPrimaryNumber: String? = nil
     let collectionName: String
     let chapterName: String?
     let authenticity: ReaderAuthenticity
@@ -55,6 +56,18 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
     let layeredGrades: [LayeredPassage.Grade]?
 
     var id: String { _id }
+
+    private enum CodingKeys: String, CodingKey {
+        case _id, provider, canonicalId, providerHadithId, collectionSlug, volumeId, chapterId, arabicText, englishText
+        case narrator, narratorAr, referenceDisplay, collectionName, chapterName, authenticity, sourceEditions
+        case layeredArabicIndexSHA256, layeredArabicEdition, layeredSourceRecordID, layeredLegacyAnchor
+        case layeredPublisherDetails, layeredGrades
+    }
+
+    var readingReference: String {
+        guard provider == "layered" else { return referenceDisplay }
+        return layeredPrimaryNumber.map { "\(collectionName) · \($0)" } ?? collectionName
+    }
 
     /// Internal id used by actions/ai:translateHadith.
     var internalId: String {
@@ -77,6 +90,7 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
         narrator: String?,
         narratorAr: String? = nil,
         referenceDisplay: String,
+        layeredPrimaryNumber: String? = nil,
         collectionName: String,
         chapterName: String?,
         authenticity: ReaderAuthenticity,
@@ -100,6 +114,7 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
         self.narrator = narrator
         self.narratorAr = narratorAr
         self.referenceDisplay = referenceDisplay
+        self.layeredPrimaryNumber = layeredPrimaryNumber
         self.collectionName = collectionName
         self.chapterName = chapterName
         self.authenticity = authenticity
@@ -266,8 +281,15 @@ struct ReaderTranslation: Decodable {
     let cached: Bool
     var layeredPublisherDetails: LayeredPublisherDetails? = nil
     var layeredSourceReference: String? = nil
+    var layeredPrimaryNumber: String? = nil
     var layeredDisplayCredit: String? = nil
     var layeredLicenseLabel: String? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case translationId, translation, confidence, riskFlags, glossaryNotes, source, sourceLabel, aiModel
+        case groundingUsed, citations, sourceReferenceUrl, cached, layeredPublisherDetails, layeredSourceReference
+        case layeredDisplayCredit, layeredLicenseLabel
+    }
 
     var layeredCreditLine: String {
         [layeredDisplayCredit ?? sourceLabel, layeredSourceReference].compactMap { $0 }.filter { !$0.isEmpty }

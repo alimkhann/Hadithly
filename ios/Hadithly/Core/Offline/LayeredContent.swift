@@ -275,6 +275,22 @@ struct LayeredPassage: Decodable, Sendable {
         let sourceUrl: String
     }
 
+    static let primaryNumberSchemes: Set<String> = [
+        "fawaz", "sunnah-now", "hadeethenc", "mhashim6", "openiti-edition-number",
+        "rowad-kk-forty", "nauan-riyadh-2015", "mukhtasar-print", "tajrid-print",
+    ]
+
+    var primaryPrintedNumber: String? {
+        var primary: PrintedNumber?
+        for number in printedNumbers where Self.primaryNumberSchemes.contains(number.scheme) {
+            if let primary, primary.scheme != number.scheme || !primary.label.utf8.elementsEqual(number.label.utf8) {
+                return nil
+            }
+            primary = number
+        }
+        return primary?.label
+    }
+
     let canonicalId: String
     let sourceRecordId: String
     let text: String
@@ -597,25 +613,26 @@ struct LayeredContentClient: Sendable {
         return authorized
     }
 
-    func catalog(after: String?) async throws -> LayeredCatalogPage {
+    func catalog(after: String?, timeout: TimeInterval? = nil) async throws -> LayeredCatalogPage {
         var arguments = argumentsForVersion
         if let after { arguments["after"] = after }
-        let page: LayeredCatalogPage = try await query("listLayeredCatalog", arguments: arguments, limit: 32 * 1024)
+        let page: LayeredCatalogPage = try await query(
+            "listLayeredCatalog", arguments: arguments, limit: 32 * 1024, timeout: timeout)
         guard page.items.allSatisfy({ permits(subject: $0.protectedAccountSubject) }) else {
             throw LayeredInstallation.Failure.denied
         }
         return page
     }
 
-    func selection(collection: String, locale: String?, expectedArabicDigest: String? = nil) async throws
-        -> LayeredSelection?
-    {
+    func selection(
+        collection: String, locale: String?, expectedArabicDigest: String? = nil, timeout: TimeInterval? = nil
+    ) async throws -> LayeredSelection? {
         var arguments = argumentsForVersion
         arguments["collectionId"] = collection
         if let locale { arguments["locale"] = locale }
         if let expectedArabicDigest { arguments["expectedArabicContentSHA256"] = expectedArabicDigest }
         let selection: LayeredSelection? = try await query(
-            "getLayeredManifest", arguments: arguments, limit: 272 * 1024)
+            "getLayeredManifest", arguments: arguments, limit: 272 * 1024, timeout: timeout)
         if let selection {
             guard permits(selection.arabic.access), selection.translation.map({ permits($0.access) }) != false else {
                 throw LayeredInstallation.Failure.denied
@@ -778,10 +795,12 @@ struct LayeredContentClient: Sendable {
     }
 
     private func query<Value: Decodable>(
-        _ name: String, arguments: [String: Any], limit: Int, capturesFailure: Bool = false
+        _ name: String, arguments: [String: Any], limit: Int, capturesFailure: Bool = false,
+        timeout: TimeInterval? = nil
     ) async throws -> Value {
         var request = URLRequest(
             url: apiOrigin.appendingPathComponent("api/query"), cachePolicy: .reloadIgnoringLocalCacheData)
+        if let timeout { request.timeoutInterval = timeout }
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [

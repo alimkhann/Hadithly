@@ -205,6 +205,7 @@ class ReaderViewModel(
                         }.toSet(),
                         onTranslationDenial = { digest ->
                             if (layeredSession === session) {
+                                turns.discardTranslations()
                                 _state.update { clearUnavailableDigest(it, digest) }
                             }
                         }
@@ -213,6 +214,7 @@ class ReaderViewModel(
                             if (denial == LayeredReaderSession.Denial.ARABIC) {
                                 closeCuratedReading()
                             } else {
+                                turns.discardTranslations()
                                 _layeredSearchRevision.update { it + 1 }
                             }
                         }
@@ -351,6 +353,7 @@ class ReaderViewModel(
         val updated = transform(current.readingProfile)
         if (updated == current.readingProfile && searchSelection == null) return
         if (!persistReadingProfile(updated)) return
+        turns.clear()
         searchSelection = null
         cancelTranslationRun()
         _layeredSearchRevision.update { it + 1 }
@@ -379,6 +382,7 @@ class ReaderViewModel(
         if (!nextArabic && !nextTranslation) return false
         val next = current.copy(arabicVisible = nextArabic, translationVisible = nextTranslation)
         if (!persistReadingProfile(next)) return false
+        turns.clear()
         _state.update { it.copy(readingProfile = next) }
         return true
     }
@@ -538,8 +542,142 @@ class ReaderViewModel(
         val originIndex: Int,
         val originPage: ReaderPageResult,
         val epoch: Long,
+        val window: ReaderPassageWindow? = null
     )
     private var preparedEpoch = 0L
+    private var window: ReaderPassageWindow? = null
+    private val turns = ReaderPassageWindow.Turns()
+    private var windowLayout: ReaderPassageWindow.Layout? = null
+
+    private fun activeWindow(): ReaderPassageWindow? {
+        val state = _state.value
+        return window?.takeIf {
+            state.pages.getOrNull(state.pageIndex) == it.origin &&
+                it.rows.first().volumeId == state.selectedVolumeId
+        }
+    }
+
+    private fun resetWindow() {
+        window = null
+        windowLayout = null
+        turns.clear()
+    }
+
+    internal fun reflowWindow(layout: ReaderPassageWindow.Layout) {
+        val current = activeWindow() ?: return
+        if (layout == windowLayout || layout.width <= 0 || layout.viewport <= 0) return
+        turns.clear()
+        windowLayout = layout
+        if (current.rows.size == 1) return
+        val active = lastStableAnchor?.let { current.pageFor(it) } ?: current.origin
+        val index = active.pageNumber - 1
+        val state = _state.value
+        val pages = state.pages.toMutableList()
+        while (pages.size <= index) pages.add(emptyPage())
+        pages[index] = active
+        window = ReaderPassageWindow.startingAt(active)
+        preparedEpoch++
+        _state.update {
+            it.copy(
+                pages = pages,
+                pageIndex = index,
+                preparedCacheRevision =
+                it.preparedCacheRevision + 1
+            )
+        }
+        if (active != current.origin || lastStableNormalizedOffset > 0) {
+            reanchorAfterLayoutChange()
+        } else {
+            requestHeaderLanding(index)
+        }
+        schedulePublishedTranslations(layeredSession ?: return, active.items)
+        trimPageSlots()
+    }
+
+    private fun LayeredReaderSession.permits(block: LayeredPublishedPassage): Boolean {
+        fun eligible(value: LayeredReadingTranslation?) = when (value) {
+            is LayeredReadingTranslation.Available -> stillAllows(
+                value.option.manifestDigest,
+                value.expiresAt
+            )
+            is LayeredReadingTranslation.MissingText,
+            LayeredReadingTranslation.NoEligibleSource,
+            null -> true
+            else -> false
+        }
+        return eligible(block.primary) && eligible(block.comparison)
+    }
+
+    internal fun previewPassages(group: ReaderPassageWindow): Map<String, LayeredPublishedPassage> {
+        val session = layeredSession ?: return emptyMap()
+        if (!isLiveLayeredSession() ||
+            session.deadline <= System.currentTimeMillis()
+        ) {
+            return emptyMap()
+        }
+        return turns.preview(group).filterValues { session.permits(it) }
+    }
+
+    internal suspend fun extendWindow(
+        current: ReaderPassageWindow,
+        layout: ReaderPassageWindow.Layout,
+        measure: suspend (ReaderHadith, LayeredPublishedPassage) -> Int
+    ) {
+        val session = layeredSession ?: return
+        val generation = translationGeneration
+        val epoch = preparedEpoch
+        val revision = _layeredSearchRevision.value
+        val state = _state.value
+        val index = current.nextIndex ?: return
+        val volume = state.selectedVolumeId ?: return
+        val authorization = curatedAccessJob
+        authorization?.join()
+        fun valid(): Boolean {
+            val live = _state.value
+            return session === layeredSession && isLiveLayeredSession() &&
+                session.deadline > System.currentTimeMillis() &&
+                authorization === curatedAccessJob &&
+                revision == _layeredSearchRevision.value && epoch == preparedEpoch &&
+                generation == translationGeneration && current === activeWindow() &&
+                layout == windowLayout && live.readingProfile == state.readingProfile &&
+                live.verticalLanding == null && live.pendingTurn == null && turns.allows(current) &&
+                current.rows.all { row ->
+                    live.publishedPassages[row.internalId]?.let { session.permits(it) } ==
+                        true
+                }
+        }
+        if (!valid()) return
+        val (expanded, block) = try {
+            val page = fetchPage(volume, index)
+            if (!valid()) return
+            val expanded = current.appending(page) ?: return
+            expanded to
+                publishedBlock(session, expanded.rows.last(), state, state.translationOptions)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return
+        }
+        val row = expanded.rows.last()
+        if (!valid() || !session.permits(block)) return
+        val height = measure(row, block)
+        currentCoroutineContext().ensureActive()
+        if (!layout.accepts(height) || !valid() || !session.permits(block)) return
+        val translation = (block.primary as? LayeredReadingTranslation.Available)?.text
+        window = expanded
+        _state.update {
+            it.copy(
+                publishedPassages = it.publishedPassages + (row.internalId to block),
+                translations = if (translation == null) {
+                    it.translations
+                } else {
+                    it.translations + (row.internalId to TranslationUiState.Loaded(translation))
+                }
+            )
+        }
+        schedulePublishedExpiry(generation, _state.value.publishedPassages)
+        cacheAdjacentVolumes()
+    }
 
     internal fun preparedCurrent(): PreparedPage? {
         val state = _state.value
@@ -547,7 +685,36 @@ class ReaderViewModel(
         val page = state.pages.getOrNull(state.pageIndex)?.takeUnless { it.isPlaceholder } ?: return null
         val landing = state.verticalLanding ?: recentPosition(state.pageIndex)?.request ?: ReaderVerticalLandingRequest(
             0, ReaderVerticalLandingPage(volume, state.pageIndex), ReaderVerticalLanding.Header)
-        return PreparedPage(volume, state.pageIndex, page, landing, volume, state.pageIndex, page, preparedEpoch)
+        return PreparedPage(
+            volume,
+            state.pageIndex,
+            page,
+            landing,
+            volume,
+            state.pageIndex,
+            page,
+            preparedEpoch,
+            activeWindow()
+        )
+    }
+
+    private fun returnLanding(
+        group: ReaderPassageWindow?,
+        volume: String,
+        index: Int,
+        page: ReaderPageResult
+    ): ReaderVerticalLandingRequest? {
+        if (group ==
+            null
+        ) {
+            return recentPositions.lastOrNull { it.matches(page, volume, index) }?.request
+        }
+        val recent = recentPositions.lastOrNull { saved ->
+            val row = group.rows.getOrNull(saved.pageIndex - index) ?: return@lastOrNull false
+            val canonical = group.pageFor(row) ?: return@lastOrNull false
+            saved.matches(canonical, volume, saved.pageIndex)
+        } ?: return null
+        return recent.request.copy(page = ReaderVerticalLandingPage(volume, index))
     }
 
     internal fun preparedNeighbor(turn: ReaderPageTurn): PreparedPage? {
@@ -572,10 +739,28 @@ class ReaderViewModel(
             }
         }
         if (index < 0 || page.isPlaceholder) return null
-        val recent = recentPositions.lastOrNull { it.matches(page, volume, index) }
-        val landing = recent?.request ?: ReaderVerticalLandingRequest(
-            0, ReaderVerticalLandingPage(volume, index), ReaderVerticalLanding.Header)
-        return PreparedPage(volume, index, page, landing, originVolume, state.pageIndex, originPage, preparedEpoch)
+        val group = if (volume == originVolume) turns.returningTo(page) else null
+        val landing = returnLanding(
+            group,
+            volume,
+            index,
+            page
+        ) ?: ReaderVerticalLandingRequest(
+            0,
+            ReaderVerticalLandingPage(volume, index),
+            ReaderVerticalLanding.Header
+        )
+        return PreparedPage(
+            volume,
+            index,
+            page,
+            landing,
+            originVolume,
+            state.pageIndex,
+            originPage,
+            preparedEpoch,
+            group
+        )
     }
 
     internal fun isPreparedOriginCurrent(origin: PreparedPage?): Boolean {
@@ -589,6 +774,12 @@ class ReaderViewModel(
         if (page.epoch != preparedEpoch || state.selectedVolumeId != page.originVolume ||
             state.pageIndex != page.originIndex || state.pages.getOrNull(state.pageIndex) != page.originPage ||
             !isRecentLandingValid(page.landing) || !pageStore.isCompatible(page.page, collectionSlug)) return false
+        val active = activeWindow()
+        if (active != null && page.volume == page.originVolume &&
+            page.index != turns.previous(page.originIndex) && page.index != active.lastIndex + 1
+        ) {
+            return false
+        }
         if (!page.page.isLegacyPage()) {
             val resident = if (state.selectedVolumeId == page.volume) state.pages.getOrNull(page.index)?.takeUnless { it.isPlaceholder } else null
             val cached = pageStore.peek(collectionSlug, page.volume, page.index)
@@ -809,6 +1000,15 @@ class ReaderViewModel(
     private fun commitTurn(result: ResolvedTurn, preparedLanding: ReaderVerticalLandingRequest? = null) {
         val old = _state.value
         val sameVolume = old.selectedVolumeId == result.volume
+        activeWindow()?.let {
+            if (sameVolume && result.page.contentVersion == it.origin.contentVersion &&
+                old.pendingTurn?.target !is TurnTarget.Jump
+            ) {
+                turns.record(it, result.index, old.publishedPassages)
+            } else {
+                turns.clear()
+            }
+        }
         val offline = result.page.isLegacyPage()
         val pages = if (sameVolume) old.pages.map { page ->
             if (page.isPlaceholder || page.isLegacyPage() == offline) page else emptyPage()
@@ -817,11 +1017,17 @@ class ReaderViewModel(
         pages[result.index] = result.page
         val limit = maxOf(result.index + 1, result.page.totalPagesInt)
         while (pages.size > limit) pages.removeAt(pages.lastIndex)
-        val recent = recentPositions.lastOrNull { it.matches(result.page, result.volume, result.index) }
-        val landing = preparedLanding ?: recent?.request ?: ReaderVerticalLandingRequest(
-            ++nextVerticalLandingToken, ReaderVerticalLandingPage(result.volume, result.index), ReaderVerticalLanding.Header)
+        val group = turns.returningTo(result.page)
+        val landing =
+            preparedLanding ?: returnLanding(group, result.volume, result.index, result.page)
+                ?: ReaderVerticalLandingRequest(
+                    ++nextVerticalLandingToken,
+                    ReaderVerticalLandingPage(result.volume, result.index),
+                    ReaderVerticalLanding.Header
+                )
         saveCurrentProgress()
         cancelPageLoad()
+        window = group
         if (!sameVolume) {
             cancelTranslationRun()
             landingHadithNumber = null
@@ -914,6 +1120,7 @@ class ReaderViewModel(
         outlineJob?.cancel()
         cancelPendingTurn()
         saveCurrentProgress()
+        resetWindow()
         clearRecentPositions()
         translationJob?.cancel()
         publicationJob?.cancel()
@@ -933,6 +1140,7 @@ class ReaderViewModel(
         cancelPageLoad()
         _state.update { it.copy(isLoadingPage = false, preparedCacheRevision = it.preparedCacheRevision + 1) }
         recentPositions.clear()
+        turns.clear()
         val pending = _state.value.verticalLanding
         if (pending != null && pending.token < 0) requestHeaderLanding(pending.page.pageIndex)
         pageLoadOperation = null
@@ -947,7 +1155,10 @@ class ReaderViewModel(
     }
 
     fun isRecentLandingValid(request: ReaderVerticalLandingRequest): Boolean =
-        request.token >= 0 || recentPositions.any { it.request == request }
+        request.token >= 0 || recentPositions.any {
+            it.request == request ||
+                it.request.token == request.token && turns.accepts(request, it.request)
+        }
 
     fun updateRecentPositionAccount(accountId: String?) {
         if (recentAccountInitialized && recentAccountId != accountId) clearRecentPositions(restartLoading = true)
@@ -981,11 +1192,32 @@ class ReaderViewModel(
                 updatedAt = System.currentTimeMillis().toDouble()
             )
         }
-        recentPositions.removeAll { it.volumeId == volume && it.pageIndex == state.pageIndex }
-        recentPositions.add(RecentPagePosition(volume, state.pageIndex, page.pageKey, page.contentVersion,
-            page.paginationVersion, page.items.map { it.internalId }, position,
-            ReaderVerticalLandingRequest(recentPositionToken, ReaderVerticalLandingPage(volume, state.pageIndex),
-                if (atHeader) ReaderVerticalLanding.Header else ReaderVerticalLanding.Semantic(anchor.providerHadithId, offset), viewport)))
+        val index = if (activeWindow() != null) page.pageNumber - 1 else state.pageIndex
+        recentPositions.removeAll { it.volumeId == volume && it.pageIndex == index }
+        recentPositions.add(
+            RecentPagePosition(
+                volume,
+                index,
+                page.pageKey,
+                page.contentVersion,
+                page.paginationVersion,
+                page.items.map { it.internalId },
+                position,
+                ReaderVerticalLandingRequest(
+                    recentPositionToken,
+                    ReaderVerticalLandingPage(volume, index),
+                    if (atHeader) {
+                        ReaderVerticalLanding.Header
+                    } else {
+                        ReaderVerticalLanding.Semantic(
+                            anchor.providerHadithId,
+                            offset
+                        )
+                    },
+                    viewport
+                )
+            )
+        )
         if (recentPositions.size > 32) recentPositions.removeAt(0)
     }
     private var readingWidthClass = ReadingWidthClass.COMPACT
@@ -1028,6 +1260,7 @@ class ReaderViewModel(
     fun totalPages(): Int? = _state.value.pages.lastOrNull()?.totalPagesInt?.takeIf { it > 0 }
 
     fun currentPageHadiths(): List<ReaderHadith> {
+        activeWindow()?.let { return it.rows }
         val pages = _state.value.pages
         val index = _state.value.pageIndex
         return if (index in pages.indices) pages[index].items else emptyList()
@@ -1127,13 +1360,26 @@ class ReaderViewModel(
     internal fun pagePills(): ReaderPagePills.State {
         val state = _state.value
         val loaded = state.pages.getOrNull(state.pageIndex)?.isPlaceholder == false
-        return ReaderPagePills.state(
-            pageIndex = state.pageIndex,
+        val active = activeWindow()
+        val pills = ReaderPagePills.state(
+            pageIndex = active?.lastIndex ?: state.pageIndex,
             hasPreviousPage = hasPreviousPage(),
-            hasNextPage = hasNextPage(),
+            hasNextPage = if (active == null) {
+                hasNextPage()
+            } else {
+                active.lastIndex + 1 < active.origin.totalPagesInt
+            },
             atLoadedPage = loaded,
             volumes = state.volumes,
             selectedVolumeId = state.selectedVolumeId,
+        )
+        if (active == null || state.pageIndex == 0) return pills
+        val previous = turns.previous(state.pageIndex)
+        return pills.copy(
+            previous = pills.previous?.copy(
+                label = "Page ${previous + 1}",
+                target = ReaderPagePills.Target.Page(previous)
+            )
         )
     }
 
@@ -1230,6 +1476,7 @@ class ReaderViewModel(
         if (layeredSession != null || openingLayeredBinding != null) {
             _layeredSearchRevision.update { it + 1 }
         }
+        resetWindow()
         layeredPages?.clear()
         layeredPages = null
         layeredSession = null
@@ -1407,6 +1654,7 @@ class ReaderViewModel(
 
     private fun loadOutline() {
         outlineJob = viewModelScope.launch {
+            resetWindow()
             layeredPages?.clear()
             layeredPages = null
             layeredSession = null
@@ -1588,6 +1836,7 @@ class ReaderViewModel(
             return
         }
         saveCurrentProgress()
+        resetWindow()
         cancelPageLoad()
         _state.update {
             it.copy(
@@ -1726,6 +1975,7 @@ class ReaderViewModel(
     }
 
     private fun selectVolumeFallback(volumeId: String) {
+        resetWindow()
         preparedEpoch++
         cancelPendingTurn()
         cancelPageLoad()
@@ -1758,6 +2008,7 @@ class ReaderViewModel(
         ) {
             pendingPublicReference = PageLoadOperation.Page(0, volumeId, hadithNumber)
         }
+        resetWindow()
         landingHadithNumber = hadithNumber
         restoredPosition = null
         cancelTranslationRun()
@@ -1785,6 +2036,7 @@ class ReaderViewModel(
         searchSelection = null
         if (layeredSession != null) {
             if (!persistReadingProfile(profile)) return
+            turns.clear()
             _layeredSearchRevision.update { it + 1 }
         }
         app.preferences.setTranslationLocale(code)
@@ -1911,6 +2163,10 @@ class ReaderViewModel(
         val s = _state.value
         if (index == s.pageIndex) { cancelPendingTurn(); return }
         val volume = s.selectedVolumeId ?: return
+        if (activeWindow() != null) {
+            requestTurn(TurnTarget.Page(volume, index))
+            return
+        }
         if (s.pages.getOrNull(index)?.isPlaceholder != false) {
             requestTurn(TurnTarget.Page(volume, index))
             return
@@ -1971,11 +2227,16 @@ class ReaderViewModel(
         val targets = if (session != null) {
             val page = state.pages.getOrNull(state.pageIndex)
                 ?.takeUnless { it.isPlaceholder } ?: return
+            val active = activeWindow()
+            val last = active?.lastIndex ?: state.pageIndex
             buildList {
+                if (active != null && active.rows.size > 1 && last + 1 < page.totalPagesInt) {
+                    state.selectedVolumeId?.let { add(it to last + 1) }
+                }
                 if (page.pageNumber <= 2) {
                     previousVolume()?.let { add(it.volumeId to (it.hadithCount.toInt() - 1)) }
                 }
-                if (page.totalPagesInt - page.pageNumber <= 2) {
+                if (page.totalPagesInt - last - 1 <= 2) {
                     nextVolume()?.let { add(it.volumeId to 0) }
                 }
             }
@@ -1998,7 +2259,9 @@ class ReaderViewModel(
                         return@launch
                     }
                     _state.update { it.copy(preparedCacheRevision = it.preparedCacheRevision + 1) }
-                    loadLayeredVolumeTitle(volume, cachedOnly = true)
+                    if (volume != state.selectedVolumeId) {
+                        loadLayeredVolumeTitle(volume, cachedOnly = true)
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -2147,7 +2410,7 @@ class ReaderViewModel(
             block.primary == LayeredReadingTranslation.NoEligibleSource
         if (!visible || !missing || block.selectedBySearch || block.locale != current.language ||
             !current.readingProfile.allowsResolution(block.locale) ||
-            block.locale !in layeredAiLocales || row.arabicText.isBlank()
+            block.locale.isBlank() || block.locale == "ar" || row.arabicText.isBlank()
         ) {
             openedTranslation.clear()
             return
@@ -2166,16 +2429,18 @@ class ReaderViewModel(
         if (!isLiveLayeredSession() || session.deadline <= System.currentTimeMillis()) return
         val preferredLanguage =
             current.publishedPassages[passage.internalId]?.locale ?: current.language
-        val targetLanguage = (locale ?: preferredLanguage).takeIf { it in layeredAiLocales } ?: "en"
+        val targetLanguage = (locale ?: preferredLanguage).takeUnless {
+            it.isBlank() || it == "ar"
+        } ?: "en"
         val account = currentLibrarySession()
         val choice = app.preferences.preferences.value.automaticTranslationChoice
         if (!automatic) layeredAiPassage = passage
-        if ((!automatic && account == null) || !hasDefaultNetwork()) {
+        if (!hasDefaultNetwork()) {
             if (automatic) return
             layeredAi.showUnavailable(
                 passage.referenceDisplay,
                 targetLanguage,
-                if (account == null) "sign_in_required" else "offline"
+                "offline"
             )
             return
         }
@@ -2290,6 +2555,53 @@ class ReaderViewModel(
         }
     }
 
+    private suspend fun publishedBlock(
+        layered: LayeredReaderSession,
+        passage: ReaderHadith,
+        current: ReaderState,
+        options: List<LayeredTranslationOption>
+    ): LayeredPublishedPassage {
+        val language = current.language
+        val profile = current.readingProfile
+        val match = current.searchSelection
+        val networkAvailable = hasDefaultNetwork()
+        val hit = match?.takeIf { it.canonicalId == passage.canonicalId }
+        val preferred = profile.preferredFor(language)
+        val matchedTranslation = hit?.takeUnless { it.locale == "ar" }
+        val primaryLocale = matchedTranslation?.locale ?: language
+        val primaryDigest = matchedTranslation?.digest ?: preferred?.manifestDigest
+        val primary = if (primaryLocale == "ar") {
+            null
+        } else {
+            resolvePublishedReading(
+                locale = primaryLocale,
+                preferred = primaryDigest,
+                fillsMissing = profile.fillsMissing && hit == null,
+                options = options
+            ) { locale, digest ->
+                layered.readingTranslation(passage, locale, digest, networkAvailable)
+            }
+        }
+        val comparison = profile.comparison?.takeIf {
+            it.locale != "ar" && it.manifestDigest != primary?.option?.manifestDigest
+        }?.let {
+            layered.readingTranslation(
+                passage,
+                it.locale,
+                it.manifestDigest,
+                networkAvailable
+            )
+        }
+        return LayeredPublishedPassage(
+            primaryLocale,
+            primary?.result,
+            profile.comparison?.locale,
+            comparison,
+            selectedBySearch = matchedTranslation != null,
+            filledFromAlternative = primary?.filledFromAlternative == true
+        )
+    }
+
     private fun schedulePublishedTranslations(
         layered: LayeredReaderSession,
         hadiths: List<ReaderHadith>
@@ -2300,51 +2612,16 @@ class ReaderViewModel(
         publicationDeadlineJob?.cancel()
         val current = _state.value
         val generation = ++translationGeneration
-        val language = current.language
         val profile = current.readingProfile
-        val match = searchSelection
-        val networkAvailable = hasDefaultNetwork()
-        _state.update { it.copy(translations = emptyMap(), publishedPassages = emptyMap()) }
+        val preview = activeWindow()?.let { previewPassages(it) }.orEmpty()
+        _state.update { it.copy(translations = preview.loadedTexts(), publishedPassages = preview) }
+        schedulePublishedExpiry(generation, preview)
         translationJob = viewModelScope.launch {
             if (profile.fillsMissing && !loadedTranslationChoices) loadLayeredLocales()
             val options = _state.value.translationOptions
             val blocks = linkedMapOf<String, LayeredPublishedPassage>()
-            for (passage in hadiths.take(4)) {
-                val hit = match?.takeIf { it.canonicalId == passage.canonicalId }
-                val preferred = profile.preferredFor(language)
-                val matchedTranslation = hit?.takeUnless { it.locale == "ar" }
-                val primaryLocale = matchedTranslation?.locale ?: language
-                val primaryDigest = matchedTranslation?.digest ?: preferred?.manifestDigest
-                val primary = if (primaryLocale == "ar") {
-                    null
-                } else {
-                    resolvePublishedReading(
-                        locale = primaryLocale,
-                        preferred = primaryDigest,
-                        fillsMissing = profile.fillsMissing && hit == null,
-                        options = options
-                    ) { locale, digest ->
-                        layered.readingTranslation(passage, locale, digest, networkAvailable)
-                    }
-                }
-                val comparison = profile.comparison?.takeIf {
-                    it.locale != "ar" && it.manifestDigest != primary?.option?.manifestDigest
-                }?.let {
-                    layered.readingTranslation(
-                        passage,
-                        it.locale,
-                        it.manifestDigest,
-                        networkAvailable
-                    )
-                }
-                blocks[passage.internalId] = LayeredPublishedPassage(
-                    primaryLocale,
-                    primary?.result,
-                    profile.comparison?.locale,
-                    comparison,
-                    selectedBySearch = matchedTranslation != null,
-                    filledFromAlternative = primary?.filledFromAlternative == true
-                )
+            for (passage in hadiths) {
+                blocks[passage.internalId] = publishedBlock(layered, passage, current, options)
             }
             if (generation != translationGeneration || layeredSession !== layered ||
                 !isLiveLayeredSession()
@@ -2368,11 +2645,7 @@ class ReaderViewModel(
             _state.update {
                 it.copy(
                     publishedPassages = ready,
-                    translations = ready.mapNotNull { (id, block) ->
-                        (block.primary as? LayeredReadingTranslation.Available)?.let {
-                            id to TranslationUiState.Loaded(it.text)
-                        }
-                    }.toMap()
+                    translations = ready.loadedTexts()
                 )
             }
             resolveSettledPassage()
@@ -2384,7 +2657,10 @@ class ReaderViewModel(
         generation: Int,
         blocks: Map<String, LayeredPublishedPassage>
     ) {
-        val deadlines = blocks.values.flatMap { listOf(it.primary, it.comparison) }
+        publicationDeadlineJob?.cancel()
+        val deadlines = (blocks.values + turns.previewBlocks()).flatMap {
+            listOf(it.primary, it.comparison)
+        }
             .filterIsInstance<LayeredReadingTranslation.Available>().map {
                 it.expiresAt
             }.distinct().sorted()
@@ -2401,6 +2677,7 @@ class ReaderViewModel(
                         )
                     }
                     state.copy(
+                        preparedCacheRevision = state.preparedCacheRevision + 1,
                         publishedPassages = expired,
                         translations = state.translations.filterKeys {
                             expired[it]?.primary is LayeredReadingTranslation.Available
@@ -2443,9 +2720,12 @@ class ReaderViewModel(
 
     /** Page opening/paging reads one batch of existing exact-locale defaults. */
     private fun scheduleTranslationsForCurrentPage() {
+        val state = _state.value
+        val layered = layeredSession
+        val page = state.pages.getOrNull(state.pageIndex) ?: return
+        if (layered != null && activeWindow() == null) window = ReaderPassageWindow.startingAt(page)
         val hadiths = currentPageHadiths()
         if (hadiths.isEmpty()) return
-        val layered = layeredSession
         if (layered != null) {
             schedulePublishedTranslations(layered, hadiths)
             return
@@ -2931,6 +3211,15 @@ class ReaderViewModel(
         if (s.pageIndex !in s.pages.indices) return
         val page = s.pages[s.pageIndex]
         val first = page.items.firstOrNull() ?: return
+        val destination = s.verticalLanding?.landing as? ReaderVerticalLanding.Semantic
+        val group = activeWindow()
+        if (destination != null && group != null && group.rows.size > 1) {
+            val row =
+                group.rows.singleOrNull { it.providerHadithId == destination.providerHadithId }
+                    ?: return
+            saveProgress(row, group.pageFor(row) ?: return, 0.0, destination.normalizedOffset)
+            return
+        }
         val effectivePosition = recentPosition(s.pageIndex)?.position ?: restoredPosition
         val restoredHadith = effectivePosition?.let { position ->
             page.items.firstOrNull {
@@ -2945,11 +3234,12 @@ class ReaderViewModel(
             page.items.firstOrNull { it.providerHadithId == number }
         }
         val stableHadith = lastStableAnchor?.let { stable ->
-            page.items.firstOrNull { it.internalId == stable.internalId }
+            currentPageHadiths().firstOrNull { it.internalId == stable.internalId }
         }
+        val anchor = stableHadith ?: restoredHadith ?: landingHadith ?: first
         saveProgress(
-            anchor = stableHadith ?: restoredHadith ?: landingHadith ?: first,
-            page = page,
+            anchor = anchor,
+            page = activeWindow()?.pageFor(anchor) ?: page,
             rawPageOffset = when {
                 stableHadith != null -> lastStableRawPageOffset
                 restoredHadith != null -> effectivePosition?.rawPageOffset ?: 0.0
@@ -2976,7 +3266,8 @@ class ReaderViewModel(
         if (_state.value.verticalLanding != null) return
         val page = _state.value.pages.getOrNull(_state.value.pageIndex) ?: return
         val anchor = hadiths.getOrNull(leadingIndex) ?: return
-        if (page.items.getOrNull(leadingIndex)?.internalId != anchor.internalId) return
+        if (hadiths != currentPageHadiths()) return
+        val canonical = activeWindow()?.pageFor(anchor) ?: page
         val clamped = normalizedOffset.coerceIn(0.0, 1.0)
         if (layeredSession != null) {
             if (settledPassage != anchor) clearOpenedTranslation()
@@ -2988,14 +3279,22 @@ class ReaderViewModel(
         lastStableAnchor = anchor
         lastStableRawPageOffset = rawPageOffset.coerceAtLeast(0.0)
         lastStableNormalizedOffset = clamped
-        rememberPosition(anchor, page, clamped, atHeader, viewport)
+        rememberPosition(
+            anchor,
+            canonical,
+            clamped,
+            atHeader,
+            viewport.takeIf {
+                canonical == page
+            }
+        )
         if (!persist) return
         if (lastCapturedAnchor == anchor.internalId &&
             lastCapturedNormalizedOffset?.let { kotlin.math.abs(it - clamped) < 0.02 } == true
         ) return
         lastCapturedAnchor = anchor.internalId
         lastCapturedNormalizedOffset = clamped
-        saveProgress(anchor, page, rawPageOffset.coerceAtLeast(0.0), clamped)
+        saveProgress(anchor, canonical, rawPageOffset.coerceAtLeast(0.0), clamped)
     }
 
     /**
@@ -3006,8 +3305,8 @@ class ReaderViewModel(
     fun reanchorAfterLayoutChange() {
         val s = _state.value
         if (s.phase != Phase.Reading) return
-        val page = s.pages.getOrNull(s.pageIndex) ?: return
         val anchor = lastStableAnchor ?: return
+        val page = activeWindow()?.pageFor(anchor) ?: s.pages.getOrNull(s.pageIndex) ?: return
         if (page.items.none { it._id == anchor._id }) return
         restoredPosition = anchor.legacyPositionAnchor()?.let { routeAnchor ->
             ReadingPosition(
@@ -3103,6 +3402,12 @@ class ReaderViewModel(
         super.onCleared()
     }
 }
+
+internal fun Map<String, LayeredPublishedPassage>.loadedTexts() = mapNotNull { (id, block) ->
+    (block.primary as? LayeredReadingTranslation.Available)?.let {
+        id to TranslationUiState.Loaded(it.text)
+    }
+}.toMap()
 
 private fun ReaderHadith.legacyPositionAnchor(): ReadingPositionAnchor? =
     layeredLegacyAnchor ?: if (provider == "layered") {

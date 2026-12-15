@@ -457,6 +457,7 @@ fun ReaderScreen(
                 aiPanel?.takeIf { canShowReaderSheets }?.let {
                     LayeredAiSheet(
                         panel = it,
+                        readingLocale = state.language,
                         onLocale = viewModel::checkLayeredAi,
                         onGenerate = viewModel::generateLayeredAi,
                         onCancel = viewModel::cancelLayeredAi,
@@ -1007,7 +1008,7 @@ private fun ReadingView(
     LaunchedEffect(
         preferences.layoutProjection,
         state.readingProfile,
-        state.publishedPassages,
+        state.publishedPassages[currentPage?.page?.items?.firstOrNull()?.internalId],
         headerConfiguration.orientation
     ) {
         viewModel.reanchorAfterLayoutChange()
@@ -1243,7 +1244,8 @@ private fun ReadingView(
             Box(Modifier.fillMaxSize().background(colors.background).clearAndSetSemantics {}) {
                 key(previewPage.volume, previewPage.index, previewPage.page) {
                     ReaderPage(
-                        viewModel = viewModel, state = previewState, hadiths = previewPage.page.items,
+                        viewModel = viewModel, state = previewState,
+                        hadiths = previewPage.window?.rows ?: previewPage.page.items,
                         arabicFontSize = arabicFontSize, preferences = preferences, pagingPolicy = pagingPolicy,
                         pageIndex = previewPage.index, isActivePage = false, pillState = frozenPills,
                         verticalLanding = null, topContentPadding = progressHeaderHeight, isSentinel = false,
@@ -1284,11 +1286,17 @@ private fun ReadingView(
                     while (size <= context.index) add(ReaderPageResult())
                     this[context.index] = context.page
                 }
+                val preview = context.window?.takeUnless {
+                    state.selectedVolumeId == context.volume && state.pageIndex == context.index
+                }?.let { viewModel.previewPassages(it) }
                 val pageState = state.copy(
+                    publishedPassages = preview ?: state.publishedPassages,
                     selectedVolumeId = context.volume,
                     pageIndex = context.index,
                     pages = pages,
-                    translations = if (state.selectedVolumeId ==
+                    translations = if (preview != null) {
+                        preview.loadedTexts()
+                    } else if (state.selectedVolumeId ==
                         context.volume
                     ) {
                         state.translations
@@ -1309,13 +1317,19 @@ private fun ReadingView(
                 ReaderPage(
                     viewModel = viewModel,
                     state = pageState,
-                    hadiths = context.page.items,
+                    hadiths = context.window?.rows ?: context.page.items,
+                    window = context.window,
+                    mayExtend = active && slot == 1 && windowFocused && !touching &&
+                        !modalVisible && !readerOverlayVisible && frozenSlots == null &&
+                        fadingPage == null && !pagerState.isScrollInProgress &&
+                        pagerState.currentPage == 1 && pagerState.settledPage == 1 &&
+                        pagerState.currentPageOffsetFraction == 0f,
                     arabicFontSize = arabicFontSize,
                     preferences = preferences,
                     pagingPolicy = pagingPolicy,
                     pageIndex = context.index,
                     isActivePage = active,
-                    pillState = pagePillState,
+                    pillState = if (active) viewModel.pagePills() else pagePillState,
                     verticalLanding = if (active) state.verticalLanding else context.landing,
                     topContentPadding = progressHeaderHeight,
                     isSentinel = false,
@@ -1486,7 +1500,11 @@ private fun ReadingView(
         }
 
         ReaderProgressHUD(
-            pageScroll, state.pageIndex, totalPages, unfocusedVolumeNumber, volumeFraction,
+            pageScroll,
+            pageScroll.value.first.takeIf {
+                it in state.pageIndex..(currentPage?.window?.lastIndex ?: state.pageIndex)
+            } ?: state.pageIndex,
+            totalPages, unfocusedVolumeNumber, volumeFraction,
             state.chromeVisible, reduceMotion, onHeaderHeight = {
                 progressHeaderHeight =
                     maxOf(progressHeaderHeight, it + 8.dp)
@@ -2325,6 +2343,10 @@ internal fun Flow<Triple<Int, Int, Int>?>.settledReaderAnchors(
     onMotion: (Triple<Int, Int, Int>?) -> Unit
 ) = distinctUntilChanged().onEach { onMotion(it) }.debounce(500).filterNotNull()
 
+private class PassageProbe(val row: ReaderHadith, val publication: LayeredPublishedPassage) {
+    val height = kotlinx.coroutines.CompletableDeferred<Int>()
+}
+
 @Composable
 private fun ReaderPage(
     viewModel: ReaderViewModel,
@@ -2352,7 +2374,9 @@ private fun ReaderPage(
     onShowPaywall: () -> Unit,
     listStateOverride: LazyListState? = null,
     onActiveListState: (LazyListState) -> Unit = {},
-    isVisualCopy: Boolean = false
+    isVisualCopy: Boolean = false,
+    window: ReaderPassageWindow? = null,
+    mayExtend: Boolean = false
 ) {
     val colors = LocalHadithlyColors.current
     val resContext = androidx.compose.ui.platform.LocalResources.current
@@ -2401,9 +2425,9 @@ private fun ReaderPage(
             block.selectedBySearch
         )
     }
-    val layoutProjection =
-        preferences.layoutProjection +
-            "|${preferences.uiLocale}|${configuration.locales}|${state.language}|${density.density}|${density.fontScale}|$topContentPadding|$publishedLayout"
+    val revision = preferences.layoutProjection +
+        "|${preferences.uiLocale}|${configuration.locales}|${state.language}|${density.density}|${density.fontScale}|$topContentPadding"
+    val layoutProjection = "$revision|$publishedLayout"
     fun viewportLayout() = ReaderViewportLayout(
         layoutProjection,
         listState.layoutInfo.viewportSize.width,
@@ -2496,6 +2520,12 @@ private fun ReaderPage(
             return@LaunchedEffect
         }
         if (hadiths.isEmpty()) return@LaunchedEffect
+        if (isActivePage && window != null && hadiths.size > 1 &&
+            request.landing is ReaderVerticalLanding.Semantic &&
+            hadiths.any { it.internalId !in state.publishedPassages }
+        ) {
+            return@LaunchedEffect
+        }
         val layout = viewportLayout()
         if (appliedLandingToken == request.token && appliedLandingLayout == layout) {
             if (isActivePage) viewModel.acknowledgeVerticalLanding(request)
@@ -2576,22 +2606,36 @@ private fun ReaderPage(
         }
     }
 
-    // Intra-page scroll fraction for the dynamic page bars: leading item
-    // plus its consumed offset over the page's item count.
-    LaunchedEffect(listState, hadiths, isActivePage) {
+    LaunchedEffect(listState, hadiths, isActivePage, window) {
+        if (!isActivePage) return@LaunchedEffect
         snapshotFlow {
             val info = listState.layoutInfo
-            val total = info.totalItemsCount.coerceAtLeast(1)
             val first = info.visibleItemsInfo.firstOrNull()
-            if (first == null) {
-                0f
+            if (window != null && hadiths.size > 1) {
+                val leading = info.visibleItemsInfo.firstOrNull {
+                    it.index in 1..hadiths.size && it.offset + it.size > 0
+                }
+                when {
+                    leading != null ->
+                        pageIndex + leading.index - 1 to
+                            (
+                                -leading.offset.toFloat() / leading.size.coerceAtLeast(
+                                    1
+                                )
+                                ).coerceIn(0f, 1f)
+                    first?.index == 0 -> pageIndex to 0f
+                    else -> window.lastIndex to 1f
+                }
             } else {
-                val consumed = (-first.offset).coerceAtLeast(0).toFloat() /
-                    first.size.coerceAtLeast(1)
-                ((first.index + consumed) / total).coerceIn(0f, 1f)
+                val consumed = first?.let {
+                    (-it.offset).coerceAtLeast(0).toFloat() / it.size.coerceAtLeast(1)
+                } ?: 0f
+                pageIndex to
+                    (((first?.index ?: 0) + consumed) / info.totalItemsCount.coerceAtLeast(1))
+                        .coerceIn(0f, 1f)
             }
-        }.distinctUntilChanged { a, b -> abs(a - b) < 0.005f }
-            .collect { if (isActivePage) onPageScrollFraction(pageIndex, it) }
+        }.distinctUntilChanged { a, b -> a.first == b.first && abs(a.second - b.second) < 0.005f }
+            .collect { (index, fraction) -> onPageScrollFraction(index, fraction) }
     }
 
     LaunchedEffect(
@@ -2599,12 +2643,13 @@ private fun ReaderPage(
         hadiths,
         isActivePage,
         initialLanding,
+        state.verticalLanding,
         layoutProjection,
         selectedLayoutVolume,
         layoutTranslations,
         layoutAllowances
     ) {
-        if (!isActivePage || hadiths.isEmpty() || initialLanding != null) return@LaunchedEffect
+        if (!isActivePage || hadiths.isEmpty() || landing != null) return@LaunchedEffect
         snapshotFlow {
             val info = listState.layoutInfo
             info.visibleItemsInfo.firstOrNull { item ->
@@ -2662,6 +2707,188 @@ private fun ReaderPage(
                     )
                 )
             }
+    }
+
+    @Composable
+    fun Passage(
+        hadith: ReaderHadith,
+        opensChapter: Boolean,
+        publication: LayeredPublishedPassage?
+    ) {
+        Column {
+            if (opensChapter) {
+                val chapterName = hadith.chapterName.orEmpty()
+                val arabicTitleFor = ReaderChapterBoundaries.arabicTitleFor(
+                    volumeChapters,
+                    chapterName
+                )
+                ReaderChapterHeader(
+                    title = chapterTitleForDisplay(
+                        chapterName,
+                        arabicTitleFor,
+                        arabicOnly
+                    ),
+                    typeScale = preferences.headingTypeScale,
+                    arabicTypeScale = preferences.arabicTypeScale,
+                    arabicTitle = if (arabicOnly) {
+                        null
+                    } else {
+                        visibleArabicChapterTitle(
+                            arabicVisible = preferences.arabicVisible,
+                            title = chapterName,
+                            arabicTitle = arabicTitleFor
+                        )
+                    }
+                )
+            }
+            HadithBlock(
+                hadith = hadith,
+                translationState = state.translations[hadith.internalId],
+                publishedPassage = publication,
+                openedTranslation = inlinePanel?.takeIf {
+                    isActivePage && it.passageId == hadith.internalId &&
+                        it.locale == state.language
+                }?.stage as? LayeredAiStage.Complete,
+                onOpenLayeredAi = if (hadith.provider == "layered") {
+                    { viewModel.openLayeredAi(hadith) }
+                } else {
+                    null
+                },
+                searchSelection = state.searchSelection?.takeIf {
+                    it.canonicalId == hadith.canonicalId
+                },
+                curatedTranslation = state.curatedTranslations[hadith.internalId],
+                curatedGeneration = state.curatedGeneration[hadith.internalId],
+                startingCuratedGeneration = hadith.internalId in state.startingCuratedGeneration,
+                onCancelCuratedGeneration = {
+                    viewModel.cancelCuratedGeneration(hadith)
+                },
+                allowance = state.translationAllowances[hadith.internalId],
+                language = state.language,
+                arabicFontSize = arabicFontSize,
+                preferences = preferences,
+                deps = remember(viewModel, hadith) {
+                    object : HadithBlockDeps {
+                        override val isBookmarked: Boolean
+                            get() = viewModel.isBookmarked(hadith)
+                        override val isFavorite: Boolean
+                            get() = viewModel.isFavorite(hadith)
+                        override val hasNote: Boolean
+                            get() = viewModel.noteContent(hadith) != null
+                        override fun onToggleBookmark() = viewModel.toggleBookmark(hadith)
+                        override fun onToggleFavorite() = viewModel.toggleFavorite(hadith)
+                    }
+                },
+                onTap = onTap,
+                onRetry = { viewModel.retryTranslation(hadith) },
+                onShowSource = { sourceHadith = hadith },
+                onEditNote = { noteTarget = hadith },
+                onSuggest = { translation ->
+                    val initial = if (state.language == "en") {
+                        hadith.englishText.orEmpty()
+                    } else {
+                        translation?.translation.orEmpty()
+                    }
+                    submissionTarget = ReaderEvidenceSelection(
+                        hadith,
+                        initial,
+                        translation
+                    )
+                },
+                onSuggestShared = { translation ->
+                    viewModel.correctionTarget(hadith, translation)?.let { target ->
+                        submissionTarget = ReaderEvidenceSelection(
+                            hadith,
+                            translation.content,
+                            correction = target
+                        )
+                    }
+                },
+                onReport = { translation ->
+                    val submit: suspend (String) -> Unit = { reason ->
+                        viewModel.reportTranslation(translation, reason)
+                    }
+                    reportTarget = hadith.referenceDisplay to submit
+                },
+                onReportShared = { translation ->
+                    viewModel.sharedTranslationReport(
+                        hadith,
+                        translation
+                    )?.let { submit ->
+                        reportTarget = hadith.referenceDisplay to submit
+                    }
+                },
+                onShowPaywall = onShowPaywall,
+                library = viewModel.library,
+                modifier = Modifier.padding(vertical = Spacing.xl)
+            )
+        }
+    }
+
+    if (window != null && isActivePage && viewportSize.width > 0 && viewportSize.height > 0) {
+        val layout = ReaderPassageWindow.Layout(
+            viewportSize.width,
+            viewportSize.height,
+            "$revision|${state.readingProfile}"
+        )
+        var probe by remember(window, layout) { mutableStateOf<PassageProbe?>(null) }
+        var contentHeight by remember(window.origin, layout) { mutableStateOf(0) }
+        val ready = mayExtend && landing == null && !state.isLoadingPage &&
+            state.pendingTurn == null && sourceHadith == null && noteTarget == null &&
+            submissionTarget == null && reportTarget == null
+        LaunchedEffect(layout, window, ready, state.publishedPassages, state.readingProfile) {
+            if (!ready) return@LaunchedEffect
+            viewModel.reflowWindow(layout)
+            if (window.nextIndex == null) return@LaunchedEffect
+            withFrameNanos { }
+            fun atRest() = !listState.isScrollInProgress && listState.firstVisibleItemIndex <= 1
+            if (!atRest()) return@LaunchedEffect
+            val info = listState.layoutInfo
+            val first = info.visibleItemsInfo.firstOrNull { it.key == hadiths.first()._id }
+                ?: return@LaunchedEffect
+            if (hadiths.size == 1) {
+                contentHeight =
+                    first.offset.coerceAtLeast(0) + first.size + info.beforeContentPadding
+            }
+            if (!layout.hasRoom(first.size, contentHeight)) return@LaunchedEffect
+            var measured = 0
+            try {
+                viewModel.extendWindow(window, layout) { row, publication ->
+                    val next = PassageProbe(row, publication)
+                    probe = next
+                    val size = next.height.await()
+                    withFrameNanos { }
+                    measured = size.takeIf { atRest() } ?: 0
+                    measured
+                }
+                if (viewModel.currentPageHadiths().size == hadiths.size + 1) {
+                    contentHeight += measured
+                }
+            } finally {
+                probe = null
+            }
+        }
+        probe?.let { next ->
+            androidx.compose.ui.layout.Layout(
+                modifier = Modifier.clearAndSetSemantics { }.padding(horizontal = 22.dp),
+                content = {
+                    Passage(
+                        next.row,
+                        hadiths.size in ReaderChapterBoundaries.openingIndices(hadiths + next.row),
+                        next.publication
+                    )
+                }
+            ) { children, constraints ->
+                val measured = children.single().measure(
+                    constraints.copy(
+                        minHeight = 0,
+                        maxHeight = androidx.compose.ui.unit.Constraints.Infinity
+                    )
+                )
+                next.height.complete(measured.height)
+                layout(constraints.minWidth, constraints.minHeight) {}
+            }
+        }
     }
 
     Box(
@@ -2778,123 +3005,11 @@ private fun ReaderPage(
                     }
                 }
                 itemsIndexed(hadiths, key = { _, hadith -> hadith._id }) { index, hadith ->
-                    Column {
-                        if (chapterOpenings.contains(index)) {
-                            val chapterName = hadith.chapterName.orEmpty()
-                            // Item 2: Arabic-only reading uses the provider's
-                            // arabicTitle as the chapter line when present;
-                            // mixed/translation-only behavior is unchanged.
-                            val arabicTitleFor = ReaderChapterBoundaries.arabicTitleFor(
-                                volumeChapters,
-                                chapterName
-                            )
-                            ReaderChapterHeader(
-                                title = chapterTitleForDisplay(
-                                    chapterName,
-                                    arabicTitleFor,
-                                    arabicOnly
-                                ),
-                                typeScale = preferences.headingTypeScale,
-                                arabicTypeScale = preferences.arabicTypeScale,
-                                arabicTitle = if (arabicOnly) {
-                                    null
-                                } else {
-                                    visibleArabicChapterTitle(
-                                        arabicVisible = preferences.arabicVisible,
-                                        title = chapterName,
-                                        arabicTitle = arabicTitleFor
-                                    )
-                                }
-                            )
-                        }
-                        HadithBlock(
-                            hadith = hadith,
-                            translationState = state.translations[hadith.internalId],
-                            publishedPassage = state.publishedPassages[hadith.internalId],
-                            openedTranslation = inlinePanel?.takeIf {
-                                isActivePage && it.passageId == hadith.internalId &&
-                                    it.locale == state.language
-                            }?.stage as? LayeredAiStage.Complete,
-                            onOpenLayeredAi = if (hadith.provider == "layered") {
-                                { viewModel.openLayeredAi(hadith) }
-                            } else {
-                                null
-                            },
-                            searchSelection = state.searchSelection?.takeIf {
-                                it.canonicalId == hadith.canonicalId
-                            },
-                            curatedTranslation = state.curatedTranslations[hadith.internalId],
-                            curatedGeneration = state.curatedGeneration[hadith.internalId],
-                            startingCuratedGeneration =
-                            hadith.internalId in state.startingCuratedGeneration,
-                            onCancelCuratedGeneration = {
-                                viewModel.cancelCuratedGeneration(hadith)
-                            },
-                            allowance = state.translationAllowances[hadith.internalId],
-                            language = state.language,
-                            arabicFontSize = arabicFontSize,
-                            preferences = preferences,
-                            deps = remember(viewModel, hadith) {
-                                object : HadithBlockDeps {
-                                    override val isBookmarked: Boolean
-                                        get() = viewModel.isBookmarked(hadith)
-                                    override val isFavorite: Boolean
-                                        get() = viewModel.isFavorite(hadith)
-                                    override val hasNote: Boolean
-                                        get() = viewModel.noteContent(hadith) != null
-                                    override fun onToggleBookmark() =
-                                        viewModel.toggleBookmark(hadith)
-                                    override fun onToggleFavorite() =
-                                        viewModel.toggleFavorite(hadith)
-                                }
-                            },
-                            onTap = onTap,
-                            onRetry = { viewModel.retryTranslation(hadith) },
-                            onShowSource = { sourceHadith = hadith },
-                            onEditNote = { noteTarget = hadith },
-                            onSuggest = { translation ->
-                                val initial = if (state.language == "en") {
-                                    hadith.englishText.orEmpty()
-                                } else {
-                                    translation?.translation.orEmpty()
-                                }
-                                submissionTarget = ReaderEvidenceSelection(
-                                    hadith,
-                                    initial,
-                                    translation
-                                )
-                            },
-                            onSuggestShared = { translation ->
-                                viewModel.correctionTarget(hadith, translation)?.let { target ->
-                                    submissionTarget = ReaderEvidenceSelection(
-                                        hadith,
-                                        translation.content,
-                                        correction = target
-                                    )
-                                }
-                            },
-                            onReport = { translation ->
-                                val submit: suspend (String) -> Unit = { reason ->
-                                    viewModel.reportTranslation(translation, reason)
-                                }
-                                reportTarget = hadith.referenceDisplay to submit
-                            },
-                            onReportShared = { translation ->
-                                viewModel.sharedTranslationReport(
-                                    hadith,
-                                    translation
-                                )?.let { submit ->
-                                    reportTarget = hadith.referenceDisplay to submit
-                                }
-                            },
-                            onShowPaywall = onShowPaywall,
-                            library = viewModel.library,
-                            // R6A fix: whitespace separates hadiths — no dividers.
-                            // Calm rhythm: modest inter-hadith padding with
-                            // generous space kept above chapter lines.
-                            modifier = Modifier.padding(vertical = Spacing.xl)
-                        )
-                    }
+                    Passage(
+                        hadith,
+                        index in chapterOpenings,
+                        state.publishedPassages[hadith.internalId]
+                    )
                 }
                 item(key = "reader-end-navigation") {
                     ReaderVolumePills(

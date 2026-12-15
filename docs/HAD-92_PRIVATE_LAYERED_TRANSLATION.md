@@ -22,7 +22,10 @@ The action returns a publisher manifest digest, an existing approved shared
 revision and its validity deadline, or an owner-only job reference. A missing
 result can require sign-in, be ineligible, wait for allowance or qualify for a
 request. Recheck publisher membership, current grant and exact revision before
-use. Shared publication remains disabled. Tests seed a preexisting approved
+use. A revoked default is an access failure. Only the published Reader
+may substitute an eligible alternative under the chosen fallback policy.
+Guest options and reading languages outside the generation list use the
+same read-only lookup, without substituting English or requesting a job. Shared publication remains disabled. Tests seed a preexisting approved
 head and exercise withdrawal.
 
 Automatic challenges and starts carry `automatic: true`. Only isolated
@@ -52,8 +55,8 @@ Build the following target from the Arabic side of the selected schema 3 Reader 
 
 The server resolves the passage in the selected release's locator and checks the registered artifact hashes. It does not accept text in the target. Display and download access never imply AI-processing permission. The current private processing grant must cover the authenticated account, exact Arabic revision and passage, target locale, and model.
 
-1. Preserve Dot's published Reader and reading alternatives. An already rendered publisher translation stays the primary published result. If the exact publisher state is unknown, `layeredTranslation:inspectPublisher` reads the matching authorized translation indexes on demand. It accepts `target`, `expectedSubject`, and optionally the exact selected `expectedTranslationManifestSHA256` from the published Reader contract. It reports publisher availability, absent text, stale or missing source, account change, or temporary failure.
-2. `v2TranslationJobs:inspectLayered` accepts `target` and reads eligibility, quota, or the owner-only pending or cached job. It performs no writes. `source_missing` also covers an inaccessible release. A held or temporarily failed attempt may have a retry time.
+1. Keep an already rendered publisher translation. Otherwise the Reader and its options sheet call `layeredTranslation:resolveOpened`. For an explicit options lookup send `manual: true` and, if selected, `expectedTranslationManifestSHA256`. The server checks that exact edition and its grant before and after reading the indexes. A wrong or inaccessible digest stops lookup. An ordinary passive lookup may return the default publisher only. The published Reader owns any verified fallback to another edition.
+2. The action returns an eligible shared translation with its original revision, attribution and expiry before checking generation eligibility. It uses `v2TranslationJobs:inspectLayered` for private state without forwarding the local delivery key. Approved shared text remains readable with generation disabled. Private job status and generation retain their separate controls. Inspection performs no writes. An inaccessible release returns `source_missing`. A held or temporarily failed attempt may have a retry time.
 3. After an explicit Generate action, pass `target` and the captured Clerk `expectedSubject` to `generationIntegrity:beginV2Challenge`. Supply the challenge and the existing device proof to `actions/v2TranslationGeneration:start`, with the same target and subject. If the challenge endpoint returns `existing`, observe that job directly. The server rechecks authorization and atomically admits or reuses the exact private job. New reservations go through the same Free or Pro allowance and monthly provider budget as schema 2. An already authorized owner-only pending job or cached result remains reusable without a new provider request.
 4. Observe the owner-only `v2TranslationJobs:status` using the returned ID. The response repeats the target and the exact original text digest. Ignore a response after the account, source, passage, or locale changes. A completed result is private AI text. Keep it separate from publisher translations and attributed grades. Use `v2TranslationJobs:cancel` for a pending job. No shared publication or offline publisher pack is created.
 

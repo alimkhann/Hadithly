@@ -85,6 +85,7 @@ internal class LayeredAiReader(
     fun resolveOpened(
         reading: LayeredAiSelection,
         allowGeneration: Boolean,
+        selectedDigest: String? = null,
         readPublisher: suspend (String) -> Unit = {}
     ) {
         if (selection?.target == reading.target && selection?.subject == reading.subject &&
@@ -101,7 +102,7 @@ internal class LayeredAiReader(
         set(reading, LayeredAiStage.Checking)
         run(reading) {
             val reply = withTimeoutOrNull(15_000) {
-                transport.resolveOpened(reading.target, reading.subject)
+                transport.resolveOpened(reading.target, reading.subject, selectedDigest)
             }
             requireCurrent(reading)
             when {
@@ -109,19 +110,22 @@ internal class LayeredAiReader(
                 reply?.state == "publisher" -> {
                     val digest = requireNotNull(reply.manifestSHA256)
                     require(digest.matches(Regex("[a-f0-9]{64}")))
+                    require(selectedDigest == null || selectedDigest == digest)
                     readPublisher(digest)
                     requireCurrent(reading)
                     set(reading, LayeredAiStage.Publisher)
                 }
                 reply?.state == "shared" -> displayShared(reading, reply.translation)
+                reply == null || reply.state in lookupFailures ->
+                    block(reading, reply?.state, reply?.retryAt)
                 reading.subject == null -> block(reading, "sign_in_required")
-                reply?.state == "job" || reply?.state == "private_cached" ->
+                reply.state == "job" || reply.state == "private_cached" ->
                     observe(reading, reply.jobId)
-                reply?.state == "eligible" -> {
+                reply.state == "eligible" && reading.target.locale in layeredAiLocales -> {
                     set(reading, LayeredAiStage.Eligible)
                     if (allowGeneration) generate(verifiedPublisherGap = true)
                 }
-                else -> block(reading, reply?.state, reply?.retryAt)
+                else -> block(reading, reply.state, reply.retryAt)
             }
         }
     }
@@ -146,22 +150,8 @@ internal class LayeredAiReader(
     }
 
     fun open(reading: LayeredAiSelection) {
-        requireNotNull(reading.subject)
         clear()
-        selection = reading
-        panel.value =
-            LayeredAiPanel(reading.reference, reading.target.locale, LayeredAiStage.Checking)
-        run(reading) {
-            if (!publisherAllowsAi(reading)) return@run
-            val eligibility =
-                withTimeoutOrNull(15_000) { transport.inspect(reading.target, reading.subject) }
-            requireCurrent(reading)
-            when (eligibility?.state) {
-                "eligible" -> set(reading, LayeredAiStage.Eligible)
-                "job", "private_cached" -> observe(reading, eligibility.jobId)
-                else -> block(reading, eligibility?.state, eligibility?.retryAt)
-            }
-        }
+        resolveOpened(reading, allowGeneration = false, selectedDigest = reading.translationDigest)
     }
 
     fun generate() = generate(verifiedPublisherGap = false)
@@ -359,6 +349,8 @@ internal class LayeredAiReader(
 
     private companion object {
         const val CANCEL_CONFIRMATION_MILLIS = 2_000L
+        val lookupFailures =
+            setOf("temporary_failure", "source_missing", "source_changed", "unavailable")
         val pendingPhases = setOf("queued", "verifying_source", "generating")
     }
 }

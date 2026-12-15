@@ -92,12 +92,50 @@ class LayeredAiReaderTest {
     }
 
     @Test
+    fun explicitOptionsReuseTheExactSharedResultWithoutStartingAJob() = runTest {
+        val reader = LayeredAiReader(backgroundScope, transport) { testScheduler.currentTime }
+        val shared =
+            CuratedTranslationState.Shared("rev", original, "ru", "community", "Text", 99.0)
+        transport.eligibility = LayeredGenerationEligibility("shared", translation = shared)
+        reader.open(selection())
+        runCurrent()
+        assertEquals(LayeredAiStage.Complete("Text", shared), reader.state.value?.stage)
+        reader.generate()
+        advanceTimeBy(100)
+        assertEquals(LayeredAiStage.Blocked("superseded"), reader.state.value?.stage)
+        assertEquals(listOf("opened:ru:account-A:$translation"), transport.calls)
+    }
+
+    @Test
+    fun readingOnlyLanguagesReuseSharedTextWithoutRequestingGeneration() = runTest {
+        val reader = LayeredAiReader(backgroundScope, transport) { testScheduler.currentTime }
+        val tamil = target.copy(locale = "ta")
+        val reading =
+            LayeredAiSelection(tamil, "account-A", original, "22", null, { false }, { true })
+        val shared =
+            CuratedTranslationState.Shared("rev", original, "ta", "community", "Text", 99.0)
+        transport.eligibility = LayeredGenerationEligibility("shared", translation = shared)
+        reader.resolveOpened(reading, allowGeneration = true)
+        runCurrent()
+        assertEquals(LayeredAiStage.Complete("Text", shared), reader.state.value?.stage)
+        reader.clear()
+        transport.eligibility = LayeredGenerationEligibility("eligible")
+        reader.resolveOpened(reading, allowGeneration = true)
+        runCurrent()
+        assertEquals(listOf("opened:ta:account-A", "opened:ta:account-A"), transport.calls)
+    }
+
+    @Test
     fun guestReadsOnlyExactSharedResultWithoutGeneration() = runTest {
         val reader = LayeredAiReader(backgroundScope, transport) { testScheduler.currentTime }
         val guest = LayeredAiSelection(target, null, original, "22", null, { false }, { true })
         val shared =
             CuratedTranslationState.Shared("rev", original, "ru", "community", "Text", 99.0)
         transport.eligibility = LayeredGenerationEligibility("shared", translation = shared)
+        reader.open(guest)
+        runCurrent()
+        assertEquals(LayeredAiStage.Complete("Text", shared), reader.state.value?.stage)
+        reader.clear()
         reader.resolveOpened(guest, allowGeneration = true)
         runCurrent()
         assertEquals(LayeredAiStage.Complete("Text", shared), reader.state.value?.stage)
@@ -108,7 +146,16 @@ class LayeredAiReaderTest {
         reader.resolveOpened(guest, allowGeneration = true)
         runCurrent()
         assertEquals(LayeredAiStage.Blocked("sign_in_required"), reader.state.value?.stage)
-        assertEquals(listOf("opened:ru:null", "opened:ru:null"), transport.calls)
+        transport.eligibility = LayeredGenerationEligibility("temporary_failure")
+        reader.open(guest)
+        runCurrent()
+        assertEquals(LayeredAiStage.Blocked("temporary_failure"), reader.state.value?.stage)
+        val refreshed = shared.copy(validUntil = 200.0)
+        transport.eligibility = LayeredGenerationEligibility("shared", translation = refreshed)
+        reader.open(guest)
+        runCurrent()
+        assertEquals(LayeredAiStage.Complete("Text", refreshed), reader.state.value?.stage)
+        assertEquals(List(5) { "opened:ru:null" }, transport.calls)
     }
 
     @Test
@@ -119,13 +166,14 @@ class LayeredAiReaderTest {
         assertEquals(LayeredAiStage.Publisher, reader.state.value?.stage)
         assertTrue(transport.calls.isEmpty())
 
-        transport.publisher = "publisher"
+        transport.eligibility =
+            LayeredGenerationEligibility("publisher", manifestSHA256 = translation)
         reader.open(selection())
         runCurrent()
         reader.generate()
         runCurrent()
         assertEquals(LayeredAiStage.Publisher, reader.state.value?.stage)
-        assertEquals(listOf("publisher:ru:account-A:$translation"), transport.calls)
+        assertEquals(listOf("opened:ru:account-A:$translation"), transport.calls)
     }
 
     @Test
@@ -135,15 +183,14 @@ class LayeredAiReaderTest {
         reader.open(selection())
         runCurrent()
         assertEquals(LayeredAiStage.Eligible, reader.state.value?.stage)
-        assertEquals(listOf("publisher:ru:account-A:$translation", "inspect:ru"), transport.calls)
+        assertEquals(listOf("opened:ru:account-A:$translation"), transport.calls)
 
         reader.generate()
         reader.generate()
         runCurrent()
         assertEquals(
             listOf(
-                "publisher:ru:account-A:$translation",
-                "inspect:ru",
+                "opened:ru:account-A:$translation",
                 "publisher:ru:account-A:$translation",
                 "begin:ru:account-A",
                 "proof:challenge",
@@ -352,9 +399,10 @@ class LayeredAiReaderTest {
 
         override suspend fun resolveOpened(
             target: LayeredGenerationTarget,
-            subject: String?
+            subject: String?,
+            translationDigest: String?
         ): LayeredGenerationEligibility {
-            calls += "opened:${target.locale}:$subject"
+            calls += "opened:${target.locale}:$subject" + (translationDigest?.let { ":$it" } ?: "")
             return eligibility
         }
 
@@ -365,14 +413,6 @@ class LayeredAiReaderTest {
         ): String {
             calls += "publisher:${target.locale}:$subject:$translationDigest"
             return publisher
-        }
-
-        override suspend fun inspect(
-            target: LayeredGenerationTarget,
-            subject: String
-        ): LayeredGenerationEligibility {
-            calls += "inspect:${target.locale}"
-            return eligibility
         }
 
         override suspend fun begin(

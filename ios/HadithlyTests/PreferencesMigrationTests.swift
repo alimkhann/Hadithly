@@ -317,13 +317,27 @@ final class PreferencesMigrationTests: XCTestCase {
     }
 
     @MainActor
-    func testOnboardingWritesBothLocales() {
+    func testReadingChoicesAreIndependentOfInterfaceLanguageAfterRelaunch() {
         let defaults = makeDefaults()
         let store = PreferencesStore(userDefaults: defaults)
-        store.applyOnboardingLanguage("ar")
-        XCTAssertEqual(store.preferences.uiLocale, "ar")
-        XCTAssertEqual(store.preferences.translationLocale, "ar")
-        XCTAssertEqual(defaults.string(forKey: PreferencesStore.legacyLanguageKey), "ar")
+        store.setUILocale("en")
+        store.setTranslationLocale("ru")
+        for mode in [ReadingTextMode.arabic, .translation, .both] {
+            store.setReadingTextMode(mode)
+            let restored = PreferencesStore(userDefaults: defaults).preferences
+            XCTAssertEqual(restored.uiLocale, "en")
+            XCTAssertEqual(restored.translationLocale, "ru")
+            XCTAssertEqual(restored.readingTextMode, mode)
+            XCTAssertEqual(restored.arabicVisible, mode != .translation)
+            XCTAssertEqual(restored.translationVisible, mode != .arabic)
+            XCTAssertNil(restored.automaticTranslationChoice)
+        }
+        store.setUILocale("ar")
+        let relaunched = PreferencesStore(userDefaults: defaults).preferences
+        XCTAssertEqual(relaunched.uiLocale, "ar")
+        XCTAssertEqual(relaunched.translationLocale, "ru")
+        XCTAssertEqual(relaunched.readingTextMode, .both)
+        XCTAssertEqual(defaults.string(forKey: PreferencesStore.legacyLanguageKey), "ru")
     }
 
     @MainActor

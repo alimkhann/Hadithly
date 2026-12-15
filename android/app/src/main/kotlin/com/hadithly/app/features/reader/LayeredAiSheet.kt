@@ -48,6 +48,7 @@ import java.util.Locale
 @Composable
 internal fun LayeredAiSheet(
     panel: LayeredAiPanel,
+    readingLocale: String = panel.locale,
     onLocale: (String) -> Unit,
     onGenerate: () -> Unit,
     onCancel: () -> Unit,
@@ -91,7 +92,10 @@ internal fun LayeredAiSheet(
                     expanded = choosingLocale,
                     onDismissRequest = { choosingLocale = false }
                 ) {
-                    layeredAiLocales.sortedBy(::displayName).forEach { locale ->
+                    val choices = (layeredAiLocales + readingLocale + panel.locale)
+                        .filter { it.isNotBlank() && it != "ar" }
+                        .distinct()
+                    choices.sortedBy(::displayName).forEach { locale ->
                         DropdownMenuItem(
                             text = { Text(displayName(locale)) },
                             onClick = {
@@ -137,7 +141,11 @@ internal fun LayeredAiSheet(
                     }
                     is LayeredAiStage.Complete -> {
                         Text(
-                            stringResource(R.string.reader_ai_private),
+                            when (stage.shared?.kind) {
+                                "community" -> nativeText("Community")
+                                "gemini_ai" -> nativeText("AI translation")
+                                else -> stringResource(R.string.reader_ai_private)
+                            },
                             style = MaterialTheme.typography.titleSmall
                         )
                         CompositionLocalProvider(
@@ -149,11 +157,13 @@ internal fun LayeredAiSheet(
                         ) {
                             Text(stage.text, modifier = Modifier.testTag("reader.ai.privateResult"))
                         }
-                        Text(
-                            stringResource(R.string.reader_ai_private_note),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary
-                        )
+                        if (stage.shared == null) {
+                            Text(
+                                stringResource(R.string.reader_ai_private_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary
+                            )
+                        }
                     }
                 }
             }

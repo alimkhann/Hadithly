@@ -5,4 +5,5 @@
     <string name="reader_ai_publisher">Terjemahan terbitan tersedia. Baca di bagian Teks dan terjemahan.</string>
     <string name="reader_ai_private_note">Dibuat hanya untuk Anda. Ini bukan terjemahan terbitan dan mungkin mengandung kesalahan.</string>
     <string name="reader_ai_denied">Terjemahan AI tidak diizinkan untuk kutipan dan bahasa ini.</string>
+    <string name="reader_community_source">Komunitas</string>
 </resources>
