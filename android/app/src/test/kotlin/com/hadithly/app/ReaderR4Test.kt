@@ -207,6 +207,13 @@ class ReaderR4Test {
     }
 
     @Test
+    fun repeatedChapterTitlesKeepTheirDistinctBoundaries() {
+        val first = hadith("a", "Belief").copy(chapterId = "one")
+        val second = hadith("b", "Belief").copy(chapterId = "two")
+        assertEquals(setOf(0, 1), ReaderChapterBoundaries.openingIndices(listOf(first, second)))
+    }
+
+    @Test
     fun `chapter openings handle an unnamed page start`() {
         val hadiths = listOf(hadith("a", null), hadith("b", "Belief"))
         assertEquals(setOf(1), ReaderChapterBoundaries.openingIndices(hadiths))

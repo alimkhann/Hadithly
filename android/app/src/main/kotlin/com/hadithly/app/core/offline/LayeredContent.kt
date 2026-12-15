@@ -320,6 +320,21 @@ data class LayeredPublisherDetails(
     }
 }
 
+private val primaryNumberSchemes = setOf(
+    "fawaz", "sunnah-now", "hadeethenc", "mhashim6", "openiti-edition-number",
+    "rowad-kk-forty", "nauan-riyadh-2015", "mukhtasar-print", "tajrid-print"
+)
+
+internal fun Iterable<LayeredPassage.PrintedNumber>.primaryPrintedNumber(): String? {
+    var primary: LayeredPassage.PrintedNumber? = null
+    for (number in this) {
+        if (number.scheme !in primaryNumberSchemes) continue
+        if (primary != null && primary != number) return null
+        primary = number
+    }
+    return primary?.label
+}
+
 @Serializable
 internal data class LayeredPassage(
     val canonicalId: String,
@@ -333,6 +348,9 @@ internal data class LayeredPassage(
 ) {
     @Serializable
     data class PrintedNumber(val scheme: String, val label: String)
+
+    val primaryPrintedNumber: String?
+        get() = printedNumbers.primaryPrintedNumber()
 
     fun readerGrades(publisher: String): List<LayeredPassageGrade> {
         if (grades == null || grades.isNotEmpty()) return grades.orEmpty()

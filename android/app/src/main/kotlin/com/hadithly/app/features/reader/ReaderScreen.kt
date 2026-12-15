@@ -169,6 +169,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
@@ -271,11 +272,14 @@ fun ReaderScreen(
     instanceKey: Long,
     onClose: () -> Unit,
     onOpenSaved: () -> Unit = {},
-    onOpenReferenceEdition: ((String, String) -> Unit)? = null
+    onOpenReferenceEdition: ((String, String) -> Unit)? = null,
+    openGuestPosition: com.hadithly.app.core.offline.GuestLayeredContinue? = null,
+    openGuestEpoch: Long? = null
 ) {
     val app = com.hadithly.app.features.main.rememberApp()
-    val localExcerpt = com.hadithly.app.core.theme.LocalWadiFixtures.current &&
-        collectionSlug == "bukhari" && (openHadithNumber == null || openHadithNumber == "1")
+    val localExcerpt =
+        openGuestPosition == null && com.hadithly.app.core.theme.LocalWadiFixtures.current &&
+            collectionSlug == "bukhari" && (openHadithNumber == null || openHadithNumber == "1")
     val viewModel: ReaderViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
         key = "reader-$instanceKey",
     ) {
@@ -289,7 +293,9 @@ fun ReaderScreen(
                 openHadithNumber = openHadithNumber,
                 openPosition = openPosition,
                 targetSource = targetSource,
-                pageStore = app.readerPages.also { it.beginReading() }
+                pageStore = app.readerPages.also { it.beginReading() },
+                openGuestPosition = openGuestPosition,
+                openGuestEpoch = openGuestEpoch
             )
         }
     }
@@ -299,6 +305,7 @@ fun ReaderScreen(
         viewModel.refreshLayeredAuthorization()
     }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
+        viewModel.flushMeasuredGuestCapture()
         viewModel.closeLayeredAi()
     }
     val clerkSession by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
@@ -320,9 +327,9 @@ fun ReaderScreen(
     DisposableEffect(viewModel) {
         viewModel.beginMeasurement()
         onDispose {
+            viewModel.saveCurrentProgress(flushGuest = true)
             viewModel.closeLayeredAi()
             viewModel.endMeasurement()
-            viewModel.saveCurrentProgress()
         }
     }
     val readingWidthClass = ReadingWidthClass.fromWidthDp(
@@ -489,6 +496,11 @@ fun ReaderScreen(
                             selectedVolumeId = state.selectedVolumeId,
                             collectionName = collectionName,
                             arabicVisible = preferences.arabicVisible,
+                            readingLocale = if (preferences.translationVisible) {
+                                preferences.translationLocale
+                            } else {
+                                "ar"
+                            },
                             onSelect = {
                                 viewModel.selectVolume(it)
                                 showContents = false
@@ -1542,7 +1554,7 @@ private fun ReadingView(
                     ReaderMenuStack(
                         modifier = Modifier.weight(1f, fill = false),
                         orientation = orientation,
-                        positionedReference = positioned?.referenceDisplay,
+                        positionedReference = positioned?.readingReference,
                         isPositionedBookmarked = positioned?.let(viewModel::isBookmarked) == true,
                         onContents = {
                             viewModel.cancelPendingTurn()
@@ -2379,7 +2391,6 @@ private fun ReaderPage(
     mayExtend: Boolean = false
 ) {
     val colors = LocalHadithlyColors.current
-    val resContext = androidx.compose.ui.platform.LocalResources.current
     var sourceHadith by remember { mutableStateOf<ReaderHadith?>(null) }
     var noteTarget by remember { mutableStateOf<ReaderHadith?>(null) }
     var submissionTarget by remember { mutableStateOf<ReaderEvidenceSelection?>(null) }
@@ -2403,6 +2414,7 @@ private fun ReaderPage(
     SideEffect { if (isActivePage) onActiveListState(listState) }
     var appliedLandingToken by remember { mutableStateOf<Int?>(null) }
     var appliedLandingLayout by remember { mutableStateOf<ReaderViewportLayout?>(null) }
+    var resumePadding by remember(listState, hadiths.firstOrNull()?._id) { mutableStateOf(0) }
     val density = LocalDensity.current
     val viewportSize by remember { derivedStateOf { listState.layoutInfo.viewportSize } }
     val selectedLayoutVolume = remember(state.volumes, state.selectedVolumeId) {
@@ -2422,7 +2434,8 @@ private fun ReaderPage(
             block.primary?.javaClass?.simpleName,
             block.comparisonLocale,
             block.comparison?.javaClass?.simpleName,
-            block.selectedBySearch
+            block.selectedBySearch,
+            block.filledFromAlternative
         )
     }
     val revision = preferences.layoutProjection +
@@ -2443,24 +2456,14 @@ private fun ReaderPage(
     }
     val volumeChapters = remember(selectedVolume) { selectedVolume?.chapters.orEmpty() }
     val arabicOnly = preferences.arabicVisible && !preferences.translationVisible
+    val readingResources = volumeResources(if (arabicOnly) "ar" else preferences.translationLocale)
+    val arabicResources = volumeResources("ar")
     val localizedVolumeName: (Int) -> String = { number ->
-        resContext.getString(R.string.reader_volume_title, number)
-    }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val translationResources = remember(context, configuration, preferences.translationLocale) {
-        val translationConfiguration = android.content.res.Configuration(configuration).apply {
-            setLocale(
-                java.util.Locale.forLanguageTag(preferences.translationLocale.replace('_', '-'))
-            )
-        }
-        context.createConfigurationContext(translationConfiguration).resources
+        readingResources.getString(R.string.reader_volume_title, number)
     }
     val collectionTitle = fawazWrapperTitle(hadiths.firstOrNull(), state.volumes)
-    val cornerTitle: String? = collectionTitle ?: selectedVolume?.title?.let { title ->
-        volumeCornerTitle(title) { number ->
-            val resources = if (preferences.translationVisible) translationResources else resContext
-            resources.getString(R.string.reader_volume_title, number)
-        }
+    val cornerTitle = collectionTitle ?: selectedVolume?.title?.let {
+        volumeCornerTitle(it, localizedVolumeName)
     }
     val latchedRanges = remember { mutableMapOf<String, Pair<Int, Int>>() }
     val freshRange = remember(state.volumes, state.selectedVolumeId, state.pages) {
@@ -2484,17 +2487,14 @@ private fun ReaderPage(
     // (firstChapterTitle, else first chapter, else outline title). The
     // localized `Volume N` survives only as a small quiet eyebrow above it;
     // corner label and volume-edge pills keep `Volume N` untouched.
-    val volumeStartTitle = collectionTitle ?: selectedVolume?.let { volume ->
-        val header = volumeHeaderTitle(volume)
-        if (header == volume.displayTitle) {
-            volumeTitleForDisplay(header, arabicOnly, localizedVolumeName)
-        } else {
-            header
-        }
+    val volumeHeading = selectedVolume?.takeIf { collectionTitle == null }?.let {
+        volumeHeading(it, readingResources, arabicResources, preferences.arabicVisible)
     }
+    val volumeStartTitle = collectionTitle ?: volumeHeading?.title
     val volumeStartEyebrow = selectedVolume
         ?.let(::volumeHeaderNumber)
         ?.let(localizedVolumeName)
+        ?.takeUnless { it == volumeStartTitle }
 
     LaunchedEffect(listState, isActivePage) {
         if (!isActivePage) return@LaunchedEffect
@@ -2520,6 +2520,14 @@ private fun ReaderPage(
             return@LaunchedEffect
         }
         if (hadiths.isEmpty()) return@LaunchedEffect
+        if (request.waitForGuestDisplay &&
+            (
+                !isActivePage || viewportSize.width <= 0 || viewportSize.height <= 0 ||
+                    !viewModel.guestLandingReady(request, state)
+                )
+        ) {
+            return@LaunchedEffect
+        }
         if (isActivePage && window != null && hadiths.size > 1 &&
             request.landing is ReaderVerticalLanding.Semantic &&
             hadiths.any { it.internalId !in state.publishedPassages }
@@ -2549,15 +2557,37 @@ private fun ReaderPage(
                     listState.scrollToItem(itemIndex)
                     if (destination.normalizedOffset > 0.0) {
                         withFrameNanos { }
-                        if (!viewModel.isRecentLandingValid(request)) return@LaunchedEffect
+                        if (!viewModel.isRecentLandingValid(request) ||
+                            !viewModel.guestLandingReady(request, state)
+                        ) {
+                            return@LaunchedEffect
+                        }
                         val size = listState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.index == itemIndex }
                             ?.size
                             ?: return@LaunchedEffect
-                        listState.scrollToItem(
-                            itemIndex,
-                            (size * destination.normalizedOffset).roundToInt()
-                        )
+                        val requested = (size * destination.normalizedOffset).roundToInt()
+                        val pixels = if (request.waitForGuestDisplay) {
+                            requested.coerceAtMost((size - 1).coerceAtLeast(0))
+                        } else {
+                            requested
+                        }
+                        listState.scrollToItem(itemIndex, pixels)
+                        if (request.waitForGuestDisplay) {
+                            val actual = listState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.index == itemIndex } ?: return@LaunchedEffect
+                            val shortfall = actual.offset + pixels
+                            if (shortfall > 0) {
+                                val expected = listState.layoutInfo.afterContentPadding + shortfall
+                                resumePadding += shortfall
+                                snapshotFlow { listState.layoutInfo.afterContentPadding }
+                                    .first { it >= expected }
+                                if (!viewModel.guestLandingReady(request, state)) {
+                                    return@LaunchedEffect
+                                }
+                                listState.scrollToItem(itemIndex, pixels)
+                            }
+                        }
                     }
                 }
             }
@@ -2720,7 +2750,8 @@ private fun ReaderPage(
                 val chapterName = hadith.chapterName.orEmpty()
                 val arabicTitleFor = ReaderChapterBoundaries.arabicTitleFor(
                     volumeChapters,
-                    chapterName
+                    chapterName,
+                    hadith.chapterId
                 )
                 ReaderChapterHeader(
                     title = chapterTitleForDisplay(
@@ -2863,6 +2894,7 @@ private fun ReaderPage(
                 }
                 if (viewModel.currentPageHadiths().size == hadiths.size + 1) {
                     contentHeight += measured
+                    resumePadding = (resumePadding - measured).coerceAtLeast(0)
                 }
             } finally {
                 probe = null
@@ -2963,7 +2995,7 @@ private fun ReaderPage(
                     start = 22.dp,
                     end = 22.dp,
                     top = topContentPadding,
-                    bottom = 80.dp
+                    bottom = with(density) { (80.dp.roundToPx() + resumePadding).toDp() }
                 )
             ) {
                 // Round 8, no top jerk (mirrors iOS headerSlot): the first
@@ -2982,6 +3014,7 @@ private fun ReaderPage(
                             VolumeStartHeader(
                                 title = volumeTitle,
                                 eyebrow = volumeStartEyebrow,
+                                arabicTitle = volumeHeading?.arabicTitle,
                                 hadithCount = volume.hadithCount.toInt(),
                                 typeScale = preferences.headingTypeScale
                             )
@@ -3016,7 +3049,7 @@ private fun ReaderPage(
                         policy = pagingPolicy,
                         state = pillState,
                         onFollow = onFollowPill,
-                        arabicOnly = preferences.arabicVisible && !preferences.translationVisible
+                        volumeResources = readingResources
                     )
                 }
             }
@@ -3161,7 +3194,7 @@ internal fun ReaderVolumePills(
     policy: ReaderPagingPolicy,
     state: ReaderPagePills.State,
     onFollow: (ReaderPagePills.Pill) -> Unit,
-    arabicOnly: Boolean = false,
+    volumeResources: android.content.res.Resources = LocalResources.current
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides if (policy.pageDirection == PageDirection.RTL) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         Row(
@@ -3172,8 +3205,12 @@ internal fun ReaderVolumePills(
                 .padding(top = Spacing.md)
                 .testTag("reader.pagePills"),
         ) {
-            state.previous?.let { PagePill(it, policy, onFollow, Modifier.weight(1f), arabicOnly) } ?: Spacer(Modifier.weight(1f))
-            state.next?.let { PagePill(it, policy, onFollow, Modifier.weight(1f), arabicOnly) } ?: Spacer(Modifier.weight(1f))
+            state.previous?.let {
+                PagePill(it, policy, onFollow, Modifier.weight(1f), volumeResources)
+            } ?: Spacer(Modifier.weight(1f))
+            state.next?.let {
+                PagePill(it, policy, onFollow, Modifier.weight(1f), volumeResources)
+            } ?: Spacer(Modifier.weight(1f))
         }
     }
 }
@@ -3184,14 +3221,14 @@ private fun PagePill(
     policy: ReaderPagingPolicy,
     onFollow: (ReaderPagePills.Pill) -> Unit,
     modifier: Modifier,
-    arabicOnly: Boolean,
+    resources: android.content.res.Resources
 ) {
     val colors = LocalHadithlyColors.current
     val numbers = java.text.NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
-    val resources = androidx.compose.ui.platform.LocalResources.current
     val label = when (val target = pill.target) {
         is ReaderPagePills.Target.Page -> nativeText("Page %1$@", numbers.format(target.index + 1))
-        is ReaderPagePills.Target.VolumeFirst, is ReaderPagePills.Target.VolumeLast -> volumeTitleForDisplay(pill.label, arabicOnly) { resources.getString(R.string.reader_volume_title, it) }
+        is ReaderPagePills.Target.VolumeFirst, is ReaderPagePills.Target.VolumeLast ->
+            volumeCornerTitle(pill.label) { resources.getString(R.string.reader_volume_title, it) }
     }
     val accessibleLabel = nativeText(if (pill.turn == ReaderPageTurn.PREVIOUS) "Previous page, %1$@" else "Next page, %1$@", label)
     val pointsLeft = when (policy.pageDirection) {
@@ -3592,7 +3629,8 @@ internal fun VolumeStartHeader(
     title: String,
     eyebrow: String? = null,
     hadithCount: Int,
-    typeScale: Float = 1f
+    typeScale: Float = 1f,
+    arabicTitle: String? = null
 ) {
     val colors = LocalHadithlyColors.current
     val invisible = Color.Transparent
@@ -3619,6 +3657,14 @@ internal fun VolumeStartHeader(
             color = colors.textPrimary,
             textAlign = TextAlign.Center
         )
+        if (arabicTitle != null) {
+            Text(
+                text = arabicTitle,
+                fontSize = (13 * typeScale).sp,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center
+            )
+        }
         Text(
             text = if (hadithCount > 0) {
                 pluralStringResource(R.plurals.reader_hadith_count, hadithCount, hadithCount)
@@ -4008,7 +4054,7 @@ internal fun HadithBlock(
         )
 
         HadithContextMenu(
-            referenceDisplay = hadith.referenceDisplay,
+            referenceDisplay = hadith.readingReference,
             actions = menuActions,
             expanded = menuExpanded,
             onDismiss = { menuExpanded = false },
@@ -4159,7 +4205,7 @@ internal fun HadithHeader(
     val colors = LocalHadithlyColors.current
     val claim = hadith.authenticity
     val heading = if (hadith.provider == "layered") {
-        hadith.referenceDisplay
+        hadith.readingReference
     } else {
         hadithHeaderText(hadith.collectionSlug, hadith.collectionName, hadith.providerHadithId)
     }
@@ -4203,23 +4249,13 @@ internal fun HadithHeader(
                     .background(gradeDotColor(grade, colors.background), CircleShape)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Column {
-                Text(
-                    text = heading,
-                    style = ChromeType.caption,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary,
-                    modifier = Modifier.testTag("reader.exactPassage.${hadith.canonicalId}")
-                )
-                if (layeredGradeLabel != null) {
-                    Text(
-                        layeredGradeLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.textSecondary,
-                        modifier = Modifier.testTag("reader.scholarlyAssessment")
-                    )
-                }
-            }
+            Text(
+                text = heading,
+                style = ChromeType.caption,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+                modifier = Modifier.testTag("reader.exactPassage.${hadith.canonicalId}")
+            )
         }
         for (marker in savedMiniMarkers(isBookmarked, isFavorite, hasNote)) {
             Spacer(modifier = Modifier.width(7.dp))
@@ -4413,7 +4449,9 @@ internal fun HadithSourceSheet(
             }
         }
         hadith.layeredPublisherDetails?.let { PublisherReference(it, original) }
-        translation?.layeredPublisherDetails?.let { PublisherReference(it, translated) }
+        translation?.let {
+            PublisherReference(it.layeredPublisherDetails, translated, it.layeredOriginalReference)
+        }
         hadith.layeredPublisherDetails?.let {
             PublisherNotes(it, original, "reader.sourceSheet.arabicNotes")
         }
@@ -4529,10 +4567,12 @@ private fun PublisherCredit(
 
 @Composable
 private fun PublisherReference(
-    details: com.hadithly.app.core.offline.LayeredPublisherDetails,
-    scope: String
+    details: com.hadithly.app.core.offline.LayeredPublisherDetails?,
+    scope: String,
+    printedReference: String? = null
 ) {
-    val lines = listOfNotNull(details.title, details.reference).filter(String::isNotBlank)
+    val lines = listOfNotNull(details?.title, details?.reference, printedReference)
+        .filter(String::isNotBlank).distinct()
     if (lines.isEmpty()) return
     val colors = LocalHadithlyColors.current
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -4801,31 +4841,30 @@ internal fun TranslationSection(
                         TranslationText(
                             value.text.translation, fontSize = fontSize, font = font, bold = bold,
                             spacing = spacing, margin = margin, tracking = tracking,
-                            wordSpacing = wordSpacing, justified = justified
-                        )
-                        Text(
-                            value.text.sourceLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textSecondary,
+                            wordSpacing = wordSpacing, justified = justified,
                             modifier = Modifier.testTag(
-                                if (comparison) {
-                                    "reader.comparisonPublisher"
-                                } else {
-                                    "reader.publisherEdition"
-                                }
+                                if (comparison) "reader.comparisonText" else "reader.publishedText"
                             )
                         )
-                        (
-                            value.text.layeredPublisherDetails?.reference?.takeIf(
-                                String::isNotBlank
-                            )
-                                ?: value.text.layeredOriginalReference
-                            )?.let {
+                        if (comparison) {
                             Text(
-                                it,
+                                value.text.sourceLabel,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = colors.textSecondary
+                                color = colors.textSecondary,
+                                modifier = Modifier.testTag("reader.comparisonPublisher")
                             )
+                            val reference =
+                                value.text.layeredPublisherDetails?.reference?.takeIf(
+                                    String::isNotBlank
+                                )
+                                    ?: value.text.layeredOriginalReference
+                            reference?.let {
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textSecondary
+                                )
+                            }
                         }
                     } else if (!comparison && openedTranslation != null) {
                         TranslationText(
@@ -5315,7 +5354,8 @@ internal fun TranslationText(
     margin: Int = 0,
     tracking: Int = 0,
     wordSpacing: Int = 0,
-    justified: Boolean = false
+    justified: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     val colors = LocalHadithlyColors.current
     val inherited = androidx.compose.material3.LocalTextStyle.current.letterSpacing
@@ -5335,7 +5375,7 @@ internal fun TranslationText(
         val ink = if (inkReveal) rememberTranslationInk(text) else null
         Text(
             text = spacedText,
-            modifier = ink?.modifier ?: Modifier,
+            modifier = modifier.then(ink?.modifier ?: Modifier),
             fontSize = fontSize.sp,
             fontFamily = com.hadithly.app.core.theme.TranslationTypefaces.forFont(font),
             fontWeight = if (bold) FontWeight.Bold else null,
@@ -5498,6 +5538,37 @@ private fun presentsFawazBooks(source: ReaderHadith?, volumes: List<OutlineVolum
 }
 
 @Composable
+private fun volumeResources(locale: String): android.content.res.Resources {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    return remember(context, configuration, locale) {
+        val localized = android.content.res.Configuration(configuration).apply {
+            setLocale(java.util.Locale.forLanguageTag(locale.replace('_', '-')))
+        }
+        context.createConfigurationContext(localized).resources
+    }
+}
+
+private data class VolumeHeading(val title: String, val arabicTitle: String?)
+
+private fun volumeHeading(
+    volume: OutlineVolume,
+    reading: android.content.res.Resources,
+    arabic: android.content.res.Resources,
+    arabicVisible: Boolean
+): VolumeHeading {
+    val name = volumeHeaderTitle(volume)
+    val number = ReaderViewModel.volumeTitleNumber(name)
+    val title = number?.let { reading.getString(R.string.reader_volume_title, it) } ?: name
+    val original = if (number != null) {
+        arabic.getString(R.string.reader_volume_title, number)
+    } else {
+        volume.chapters.firstOrNull()?.takeIf { it.title.trim() == name }?.arabicTitle
+    }
+    return VolumeHeading(title, visibleArabicChapterTitle(arabicVisible, title, original))
+}
+
+@Composable
 internal fun ContentsSheet(
     volumes: List<com.hadithly.app.core.data.OutlineVolume>,
     selectedVolumeId: String?,
@@ -5510,8 +5581,11 @@ internal fun ContentsSheet(
     loadVolumeContents: (suspend (String) -> Unit)? = null,
     loadVolumeTitle: (suspend (String) -> Unit)? = null,
     onJumpToLayeredReference: (suspend (String) -> Boolean)? = null,
-    source: ReaderHadith? = null
+    source: ReaderHadith? = null,
+    readingLocale: String = LocalConfiguration.current.locales[0].toLanguageTag()
 ) {
+    val reading = volumeResources(readingLocale)
+    val arabicResources = volumeResources("ar")
     val colors = LocalHadithlyColors.current
     val booksOnly = presentsFawazBooks(source, volumes)
     val rowDirection = if (booksOnly) LocalLayoutDirection.current else LayoutDirection.Ltr
@@ -5651,13 +5725,13 @@ internal fun ContentsSheet(
                         val titleWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                         val titleColor = if (selected) colors.interactive else colors.textPrimary
                         val background = if (selected) colors.interactiveSoft else Color.Transparent
-                        val name = volumeHeaderTitle(volume)
+                        val heading = volumeHeading(volume, reading, arabicResources, arabicVisible)
+                        val name = heading.title
                         val number = volumeHeaderNumber(volume)?.takeIf { it > 0 }
+                        val generic = ReaderViewModel.volumeTitleNumber(volumeHeaderTitle(volume))
                         val title = if (booksOnly) {
                             stringResource(R.string.reader_contents_books)
-                        } else if (ReaderViewModel.volumeTitleNumber(name) != null ||
-                            number == null
-                        ) {
+                        } else if (generic != null || number == null) {
                             name
                         } else {
                             "${numbers.format(number)}. $name"
@@ -5672,6 +5746,15 @@ internal fun ContentsSheet(
                                     maxLines = if (booksOnly) Int.MAX_VALUE else 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                            },
+                            supportingContent = heading.arabicTitle?.takeUnless { booksOnly }?.let {
+                                {
+                                    Text(
+                                        it,
+                                        style = ChromeType.caption,
+                                        color = colors.textSecondary
+                                    )
+                                }
                             },
                             trailingContent = {
                                 Row(
@@ -5791,7 +5874,7 @@ internal fun ContentsSheet(
                                 {
                                     Text(
                                         title,
-                                        style = LocalTextStyle.current.merge(contentsLabelStyle),
+                                        style = ChromeType.caption.merge(contentsLabelStyle),
                                         color = colors.textSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis

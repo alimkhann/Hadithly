@@ -63,13 +63,31 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
    head. Confirm the required status records the checks that ran and why
    other suites were skipped. Resolve review threads before merging.
 3. Check for stacked PRs and preserve required source and evidence refs.
-   Squash-merge routine PRs using the reviewed head SHA. Strict status checks
-   require a current base. If another PR lands first, update the branch and
-   repeat review and checks. Use per-PR auto-merge only for a reviewed head
-   and disable it before changing that head.
-4. Fetch the merged result. Compare its tree with the tested head and record
-   the merge SHA, PR, checks and open acceptance in Linear. Run the
-   [cleanup procedure](#clean-up-a-merged-branch).
+   Squash-merge routine PRs using the reviewed head SHA. Record its reviewed
+   tree with `git rev-parse "<reviewed-head>^{tree}"`. Validate the exact
+   explicit title and body together, saved as a plain UTF-8 file (title,
+   blank line, body):
+
+   ```sh
+   python3 scripts/local-ci.py --check-squash-message /path/to/squash-message.txt
+   ```
+
+   Submit that same title and body; do not use the generated squash description
+   or auto-merge for this workflow. Use only the project owner's GitHub no-reply
+   author email. The topic check does not validate the message GitHub ultimately
+   stores. Strict status checks still require a current base; if another PR
+   lands first, update the branch and repeat review and checks.
+4. Fetch the merged result and validate it against the previously recorded tree:
+
+   ```sh
+   python3 scripts/local-ci.py --verify-squash <fetched-squash-sha> <reviewed-tree-id>
+   ```
+
+   This checks raw author, permitted committer, full message, and tree. It does
+   not replace signature verification or GitHub approvals. On failure, stop
+   before branch cleanup or reporting success and notify the maintainer.
+   On success, record the merge SHA, PR, checks and open acceptance in Linear,
+   then run the [cleanup procedure](#clean-up-a-merged-branch).
 
 ### Clean up a merged branch
 

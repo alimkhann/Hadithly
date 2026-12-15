@@ -50,6 +50,30 @@ class PublishedReadingPolicyTest {
     }
 
     @Test
+    fun automaticSelectionChecksAlternativesOnlyForAnExactOmission() = runBlocking {
+        val first = LayeredTranslationOption("ru", "a", "Publisher", "A", "1")
+        val alternate = first.copy(manifestDigest = "b", editionId = "B")
+        var lookups = 0
+        suspend fun resolve(state: String) = resolvePublishedReading(
+            "ru",
+            null,
+            UnifiedReadingProfile().allowsResolution("ru"),
+            {
+                lookups++
+                listOf(first, alternate)
+            }
+        ) { _, digest ->
+            if (digest == null) first.outcome(state) else alternate.outcome("ready")
+        }
+        assertEquals(first, resolve("ready").option)
+        assertEquals(0, lookups)
+        val recovered = resolve("missingText")
+        assertEquals(alternate, recovered.option)
+        assertTrue(recovered.filledFromAlternative)
+        assertEquals(1, lookups)
+    }
+
+    @Test
     fun usesSharedStrictAndFallbackContract() = runBlocking {
         val fixture = generateSequence(File(".").canonicalFile) { it.parentFile }
             .map { it.resolve("testdata/unified-reading-selection.json") }
@@ -77,7 +101,7 @@ class PublishedReadingPolicyTest {
                     vector.locale,
                     vector.primary,
                     vector.allowFallback,
-                    options
+                    { options }
                 ) {
                         locale,
                         digest
