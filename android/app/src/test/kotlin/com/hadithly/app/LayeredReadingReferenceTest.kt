@@ -72,8 +72,7 @@ class LayeredReadingReferenceTest {
             translation = "Translation",
             source = "official",
             sourceLabel = "Publisher",
-            layeredOriginalReference = "8 / 8 / 1",
-            layeredPrimaryNumber = "8"
+            layeredOriginalReference = "8 / 8 / 1"
         )
         val hadithJson = Json.encodeToString(hadith)
         val translationJson = Json.encodeToString(translation)

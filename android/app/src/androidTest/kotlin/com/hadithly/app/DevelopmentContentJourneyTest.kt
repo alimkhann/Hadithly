@@ -66,7 +66,6 @@ import java.net.URL
 class DevelopmentContentJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    // Stable fixture IDs from the curated identity register / published importer.
     private val h1751 = "7fffad46-0f3b-4b48-a5df-a2dfe734cf9b"
     private val h4303 = "98b6b607-66fb-4548-b2d5-905fa0d4e6dc"
     private val h3061 = "b31425e3-e5df-5e55-8bbd-8d54db8cd597"
@@ -284,16 +283,17 @@ class DevelopmentContentJourneyTest {
         }
         openLibraryCollection(app, collection)
         waitFor("reader.arabic")
+        val opening = "$collection-1"
         val vowelMark = Regex("[\\u064B-\\u0652]")
         compose.waitUntil(15_000) {
-            compose.onAllNodesWithTag("reader.arabic", useUnmergedTree = true)
+            compose.onAllNodes(passageItem(opening, "reader.arabic"), useUnmergedTree = true)
                 .fetchSemanticsNodes().any { node ->
                     node.config.getOrNull(SemanticsProperties.Text)
                         .orEmpty().any { vowelMark.containsMatchIn(it.text) }
                 }
         }
         val openingNumber =
-            hasTestTag("reader.hadithLabel") and hasContentDescription("· 1,", substring = true)
+            passageHeader(opening) and hasContentDescription("· 1,", substring = true)
         compose.onNode(openingNumber, useUnmergedTree = true).performClick()
         waitFor("reader.arabicEdition")
         val publisher =
@@ -324,8 +324,8 @@ class DevelopmentContentJourneyTest {
         compose.onNodeWithTag("tabs.library").performClick()
         openLibraryCollection(app, "bukhari")
         waitFor("reader.arabic")
-        val landing =
-            hasTestTag("reader.hadithLabel") and hasContentDescription("6857", substring = true)
+        val landing = passageHeader("sunnah-now-bukhari-6857") and
+            hasContentDescription("6857", substring = true)
         compose.onNode(landing, useUnmergedTree = true).assertDoesNotExist()
         openReaderMenu()
         compose.onNodeWithTag("reader.menu.search").performClick()
@@ -389,7 +389,7 @@ class DevelopmentContentJourneyTest {
         compose.onNodeWithTag("tabs.library").performClick()
         openLibraryCollection(app, "bukhari")
         waitFor("reader.arabic")
-        jumpTo("6857")
+        jumpTo("6857", "sunnah-now-bukhari-6857")
         val opening = "reader.exactPassage.sunnah-now-bukhari-6857"
         waitFor(opening)
         openReaderMenu()
@@ -399,17 +399,17 @@ class DevelopmentContentJourneyTest {
         val hit = "reader.search.result.sunnah-now-bukhari-1"
         waitFor(hit)
         compose.onNodeWithTag(hit).performScrollTo().performClick()
-        waitFor("reader.exactPassage.sunnah-now-bukhari-1")
-        waitFor("reader.matchedTranslation")
-        assertEdition("sunnah-now-bukhari-1", publisher)
+        val first = "sunnah-now-bukhari-1"
+        waitFor("reader.exactPassage.$first")
+        val matched = passageItem(first, "reader.matchedTranslation")
+        val translated = passageItem(first, "reader.publishedText") and
+            hasText("intentions", substring = true, ignoreCase = true)
         compose.waitUntil(20_000) {
-            compose.onAllNodesWithText(
-                "intentions",
-                substring = true,
-                ignoreCase = true,
-                useUnmergedTree = true
-            ).fetchSemanticsNodes().isNotEmpty()
+            listOf(matched, translated).all {
+                compose.onAllNodes(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
         }
+        assertEdition(first, publisher)
         compose.onNodeWithTag("reader.search.sheet").assertDoesNotExist()
     }
 
@@ -439,9 +439,8 @@ class DevelopmentContentJourneyTest {
             compose.onAllNodesWithTag(result).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag(result).performClick()
-        val landing =
-            hasTestTag("reader.hadithLabel") and
-                hasContentDescription("6857", substring = true)
+        val landing = passageHeader("sunnah-now-bukhari-6857") and
+            hasContentDescription("6857", substring = true)
         compose.waitUntil(20_000) {
             compose.onAllNodes(landing, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }

@@ -463,7 +463,6 @@ class ReaderR6AQuietTest {
             translation = "Primary translated text",
             source = "official",
             sourceLabel = "Primary publisher",
-            layeredPrimaryNumber = "711",
             layeredOriginalReference = "711 / 12"
         )
         val secondary = primary.copy(

@@ -847,8 +847,7 @@ internal class LayeredReaderSession(
                             cached = true,
                             layeredPublisherDetails = passage.publisherDetails,
                             layeredOriginalReference = passage.printedNumbers
-                                .joinToString(" / ") { it.label }.takeIf(String::isNotBlank),
-                            layeredPrimaryNumber = passage.primaryPrintedNumber
+                                .joinToString(" / ") { it.label }.takeIf(String::isNotBlank)
                         ),
                         option = option,
                         expiresAt = layer.access.expiresAt

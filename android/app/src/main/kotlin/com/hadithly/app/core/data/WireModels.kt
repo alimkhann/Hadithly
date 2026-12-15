@@ -173,8 +173,7 @@ data class ReaderTranslation(
     val sourceReferenceUrl: String? = null,
     val cached: Boolean = false,
     val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null,
-    val layeredOriginalReference: String? = null,
-    @Transient val layeredPrimaryNumber: String? = null
+    val layeredOriginalReference: String? = null
 )
 
 @Serializable

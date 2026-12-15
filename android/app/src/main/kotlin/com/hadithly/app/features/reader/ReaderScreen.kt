@@ -4807,7 +4807,6 @@ internal fun TranslationSection(
                                 color = colors.textSecondary,
                                 modifier = Modifier.testTag("reader.comparisonPublisher")
                             )
-                            // Sources shows the primary edition only.
                             val reference =
                                 value.text.layeredPublisherDetails?.reference?.takeIf(
                                     String::isNotBlank
