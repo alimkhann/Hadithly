@@ -9,6 +9,7 @@ import com.hadithly.app.core.offline.LayeredContentClient
 import com.hadithly.app.core.offline.LayeredInstallation
 import com.hadithly.app.core.offline.LayeredInstalledAccess
 import com.hadithly.app.core.offline.LayeredReaderSession
+import com.hadithly.app.core.offline.LayeredSearchIndex
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -28,6 +29,40 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class LayeredSearchAcceptanceTest {
+    @Test fun searchUsesVerifiedPublisherNumbersEvenWhenMatchingBookLocalAliases() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File.createTempFile("portable", ".sqlite", context.cacheDir)
+        try {
+            SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                db.execSQL("CREATE TABLE passages (ordinal INTEGER PRIMARY KEY, canonicalId TEXT)")
+                db.execSQL("CREATE TABLE aliases (scheme TEXT, label TEXT, ordinal INTEGER)")
+                db.execSQL("CREATE VIRTUAL TABLE lexical USING fts4(tokens, characters)")
+                db.execSQL("INSERT INTO passages VALUES (1, 'first'), (2, 'second'), (3, 'third')")
+                db.execSQL(
+                    "INSERT INTO aliases VALUES ('fawaz-book-10', '108', 1), " +
+                        "('fawaz', '713', 1), ('fawaz-arabic', '713', 1), " +
+                        "('fawaz', '108', 2), ('fawaz', '109', 2), ('fawaz-book-1', '108', 3)"
+                )
+                db.execSQL("INSERT INTO lexical(docid, tokens) VALUES (1, 'example')")
+                db.version = 3
+            }
+            LayeredSearchIndex(file).use { index ->
+                assertFalse(index.matches("old"))
+                val first = listOf("first" to "713")
+                assertEquals(first, index.portableMatches("713", "ru", 25))
+                assertEquals(first, index.portableMatches("fawaz-book-10:108", "ru", 25))
+                assertEquals(first, index.portableMatches("example", "ru", 25))
+                assertEquals(first, index.portableMatches("108", "ru", 1))
+                assertEquals(
+                    first + listOf("second" to "", "third" to ""),
+                    index.portableMatches("108", "ru", 25, referencesOnly = true)
+                )
+            }
+        } finally {
+            SQLiteDatabase.deleteDatabase(file)
+        }
+    }
+
     @Test fun pinnedSamtColdIndexLeavesReaderAndAccessResponsive(): Unit = runBlocking {
         assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18762")
         val slug = "samt-ibnabishaybah"
@@ -475,7 +510,7 @@ class LayeredSearchAcceptanceTest {
             val printed = reader.search("6857", "ar", referencesOnly = true)
             assertEquals(hit.canonicalId, printed.single().canonicalId)
             SQLiteDatabase.openDatabase(arabicIndex.path, null, SQLiteDatabase.OPEN_READONLY)
-                .use { assertEquals(3, it.version) }
+                .use { assertEquals(4, it.version) }
             val translationIndex =
                 File(searchDirectory, "${translation.access.manifestSHA256}.sqlite")
             translationIndex.writeText("Corrupt derived search database")
