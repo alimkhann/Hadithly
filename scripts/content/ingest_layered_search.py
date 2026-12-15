@@ -4,18 +4,17 @@ import argparse
 import re
 import sqlite3
 import unicodedata
+from contextlib import closing
 from hashlib import file_digest
 from pathlib import Path
 
-from ingest import digest, encode
+from ingest import encode
 from ingest_layered import (
-    INDEX_BYTES,
     MANIFEST_BYTES,
-    PACK_BYTES,
-    RECORD_BYTES,
     private_output,
     read_object,
     require,
+    verified_shards,
 )
 
 SCHEMA_VERSION = 1
@@ -52,27 +51,10 @@ def exact_query(original, locale):
     return ("tokens", '"' + " ".join(tokens) + '"') if tokens else None
 
 
-def read_receipt(directory, receipt, limit):
-    hash_value = receipt["sha256"]
-    return read_object(directory / f"{hash_value}.json", hash_value, limit, receipt["byteSize"])
-
-
-def insert_shard(db, directory, shard, locale, offset):
-    pack = read_receipt(directory, shard["pack"], PACK_BYTES)
-    index = read_receipt(directory, shard["index"], INDEX_BYTES)
-    require(len(pack) == len(index) == shard["count"], "Inconsistent passage shard")
+def insert_shard(db, shard, pack, locale, offset):
     passages = []
-    position = 1
-    for row, (passage, indexed) in enumerate(zip(pack, index, strict=True)):
+    for row, passage in enumerate(pack):
         canonical_id = passage["canonicalId"]
-        record = encode(passage)
-        require(
-            indexed["canonicalId"] == canonical_id and indexed["offset"] == position
-            and len(record) == indexed["byteSize"] and len(record) <= RECORD_BYTES
-            and indexed["sha256"] == digest(record),
-            "Passage differs from its indexed byte range",
-        )
-        position += len(record) + 1
         ordinal = offset + row + 1
         passages.append((ordinal, canonical_id, shard["volumeId"], shard["index"]["sha256"], row))
         text = passage["text"]
@@ -88,7 +70,6 @@ def insert_shard(db, directory, shard, locale, offset):
             "INSERT INTO aliases(scheme, label, ordinal) VALUES (?, ?, ?)",
             ((scheme, label, ordinal) for scheme, label in sorted(aliases)),
         )
-    require(position == shard["pack"]["byteSize"], "Passage pack framing is invalid")
     db.executemany("INSERT INTO passages VALUES (?, ?, ?, ?, ?)", passages)
     return len(passages)
 
@@ -110,7 +91,7 @@ def build(manifest_path, output):
     }
     with private_output(output) as directory:
         path = directory / "search.sqlite"
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.executescript("""
                 PRAGMA page_size=4096;
                 PRAGMA user_version=1;
@@ -130,8 +111,8 @@ def build(manifest_path, output):
             """)
             db.executemany("INSERT INTO metadata VALUES (?, ?)", ((key, str(value)) for key, value in metadata.items()))
             count = 0
-            for shard in manifest["shards"]:
-                count += insert_shard(db, manifest_path.parent, shard, manifest["locale"], count)
+            for shard, pack in verified_shards(manifest_path.parent, manifest):
+                count += insert_shard(db, shard, manifest["locale"], count)
             require(count == manifest["passageCount"], "Published and indexed passage counts differ")
             db.execute("INSERT INTO lexical(lexical) VALUES ('optimize')")
         with path.open("rb") as stream:

@@ -92,6 +92,8 @@ def pass_rows(rows, seen, *, arabic):
         permitted.add("chapterId")
     for row in rows:
         require(required <= row.keys() <= permitted, "Unexpected or missing passage fields")
+        require(isinstance(row["text"], str) and row["text"].strip() and "\x00" not in row["text"],
+                "Invalid passage text")
         canonical_id, source_id = row["canonicalId"], row["sourceRecordId"]
         require(isinstance(canonical_id, str) and STABLE_ID.fullmatch(canonical_id),
                 "Invalid canonical passage ID")
@@ -239,6 +241,48 @@ def read_object(path, expected_sha, max_size, expected_size=None):
     return value
 
 
+def read_receipt(directory, receipt, limit):
+    hash_value = receipt["sha256"]
+    return read_object(directory / f"{hash_value}.json", hash_value, limit, receipt["byteSize"])
+
+
+def verified_passages(directory, shard, seen, *, arabic):
+    pack = read_receipt(directory, shard["pack"], PACK_BYTES)
+    index = read_receipt(directory, shard["index"], INDEX_BYTES)
+    require(type(shard["count"]) is int and len(pack) == len(index) == shard["count"]
+            and 0 < len(pack) <= ROWS_PER_SHARD, "Inconsistent passage shard")
+    rows = pass_rows(pack, seen, arabic=arabic)
+    position = 1
+    for passage, indexed in zip(rows, index, strict=True):
+        canonical_id = passage["canonicalId"]
+        record = encode(passage)
+        require(
+            indexed["canonicalId"] == canonical_id and type(indexed["offset"]) is int and indexed["offset"] == position
+            and len(record) == indexed["byteSize"] and len(record) <= RECORD_BYTES
+            and indexed["sha256"] == digest(record),
+            "Passage differs from its indexed byte range",
+        )
+        position += len(record) + 1
+    require(position == shard["pack"]["byteSize"], "Passage pack framing is invalid")
+    return pack
+
+
+def verified_shards(directory, manifest):
+    arabic = manifest["kind"] == "base"
+    require(0 < len(manifest["shards"]) <= SHARDS_PER_LAYER, "Invalid number of passage shards")
+    seen = set(), set()
+    count = 0
+    for shard in manifest["shards"]:
+        if arabic:
+            require(type(shard["firstPosition"]) is int and shard["firstPosition"] == count + 1,
+                    "Invalid Arabic shard position")
+        rows = verified_passages(directory, shard, seen, arabic=arabic)
+        count += len(rows)
+        yield shard, rows
+    require(type(manifest["passageCount"]) is int and count == manifest["passageCount"],
+            "Published and verified passage counts differ")
+
+
 def exact_translation_locale(locale):
     if not isinstance(locale, str) or len(locale) > 35:
         return False
@@ -260,32 +304,19 @@ def exact_translation_locale(locale):
 def build_translation(source, arabic_manifest_path, output):
     arabic = read_object(arabic_manifest_path, arabic_manifest_path.stem, MANIFEST_BYTES)
     require(arabic["format"] == FORMAT and arabic["schemaVersion"] == SCHEMA_VERSION and arabic["kind"] == "base"
-            and arabic["locale"] == "ar" and 0 < len(arabic["shards"]) <= SHARDS_PER_LAYER,
+            and arabic["locale"] == "ar",
             "Expected a schema 3 Arabic manifest")
     arabic_digest = arabic_content_digest(arabic)
     require(source["arabicContentSHA256"] == arabic_digest, "Translation expects a different Arabic content digest")
     require(exact_translation_locale(source["locale"]), "Expected an exact canonical translation locale")
     manifest = manifest_fields(source, arabic["collectionId"], arabic["collectionName"], arabic["minAppVersion"])
     pending = {row["canonicalId"]: row for row in pass_rows(source["passages"], (set(), set()), arabic=False)}
-    seen, shards = set(), []
+    shards = []
     with private_output(output) as directory:
-        for dependency in arabic["shards"]:
-            receipt = dependency["index"]
-            index_hash = receipt["sha256"]
-            require(SHA256.fullmatch(index_hash), "Invalid Arabic index digest")
-            index = read_object(arabic_manifest_path.parent / f"{index_hash}.json", index_hash,
-                                INDEX_BYTES, receipt["byteSize"])
-            require(len(index) == dependency["count"] and 0 < len(index) <= ROWS_PER_SHARD,
-                    "Invalid Arabic index row count")
-            matched = []
-            for entry in index:
-                canonical_id = entry["canonicalId"]
-                require(canonical_id not in seen, "Duplicate Arabic index identity")
-                seen.add(canonical_id)
-                if canonical_id in pending:
-                    matched.append(pending.pop(canonical_id))
+        for dependency, rows in verified_shards(arabic_manifest_path.parent, arabic):
+            matched = [pending.pop(row["canonicalId"]) for row in rows if row["canonicalId"] in pending]
             for shard in passage_shards(dependency["volumeId"], matched, directory):
-                shards.append({**shard, "arabicIndexSHA256": index_hash})
+                shards.append({**shard, "arabicIndexSHA256": dependency["index"]["sha256"]})
                 require(len(shards) <= SHARDS_PER_LAYER, "Invalid number of passage shards")
 
         require(not pending, "Translation references a passage outside the Arabic edition")

@@ -162,7 +162,10 @@ collections.
 The [Fawaz ingestion adapter](../scripts/content/ingest_fawaz.py) uses the same
 pinned source inventory as the preview. The adapter writes shared schema 3
 artifacts outside Git. Translation inputs bind explicit matches to the exact
-Arabic and translation snapshots.
+Arabic and translation snapshots. Translation alignment and search indexing
+share the [schema 3 shard reader](../scripts/content/ingest_layered.py).
+It checks passage identities, nonempty text and indexed byte ranges against
+the immutable packs before either command publishes its output.
 
 ## Where to start
 

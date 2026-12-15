@@ -3,8 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ingest import digest
-from ingest_layered import arabic_content_digest, build_arabic, build_translation
+from ingest import digest, encode
+from ingest_layered import arabic_content_digest, build_arabic, build_translation, write_object
+from ingest_layered_search import build as build_search
 
 
 def edition(locale):
@@ -88,6 +89,47 @@ def translation(source, arabic):
 
 
 class LayeredIngestionTests(unittest.TestCase):
+    def test_blank_text_cannot_count_as_coverage(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            source = projection()
+            arabic = build(source, root / "ar")
+            english = translation(source, arabic)
+            english["passages"][0]["text"] = " \u00a0\n"
+            with self.assertRaisesRegex(ValueError, "passage text"):
+                build_translation(english, manifest_path(root / "ar", arabic), root / "en")
+            source["volumes"][0]["passages"][0]["text"] = None
+            with self.assertRaisesRegex(ValueError, "passage text"):
+                build(source, root / "blank")
+
+    def test_translation_requires_the_actual_arabic_pack(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            source = projection()
+            arabic = build(source, root / "ar")
+            pack = root / "ar" / (arabic["shards"][-1]["pack"]["sha256"] + ".json")
+            pack.write_bytes(pack.read_bytes().replace(b"passage-3", b"passage-9"))
+            with self.assertRaisesRegex(ValueError, "immutable receipt"):
+                build_translation(translation(source, arabic), manifest_path(root / "ar", arabic), root / "en")
+            self.assertFalse((root / "en").exists())
+
+    def test_translation_and_search_reject_resealed_index_with_wrong_range(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            source = projection()
+            arabic = build(source, root / "ar")
+            shard = arabic["shards"][0]
+            index = json.loads(read(root / "ar", shard["index"]))
+            index[0]["offset"] += 1
+            shard["index"] = write_object(root / "ar", encode(index))
+            write_object(root / "ar", encode(arabic))
+            path = manifest_path(root / "ar", arabic)
+            with self.assertRaisesRegex(ValueError, "indexed byte range"):
+                build_translation(translation(source, arabic), path, root / "en")
+            with self.assertRaisesRegex(ValueError, "indexed byte range"):
+                build_search(path, root / "search")
+            self.assertFalse((root / "search").exists())
+
     def test_builds_deterministic_multi_volume_objects_with_utf8_byte_ranges(self):
         source = projection((3639, 3638))
         with tempfile.TemporaryDirectory() as scratch:
