@@ -296,6 +296,58 @@ class NativeQualityTests(unittest.TestCase):
                 self.assertEqual(self.groups(), expected)
 
 
+class CommitIdentityTests(unittest.TestCase):
+    def test_only_approved_raw_identities_and_no_coauthors(self):
+        owner = runner.OWNER_COMMIT_EMAIL
+        for author, committer, body, allowed in (
+            (owner, owner, "Clean body", True),
+            (owner, "noreply@github.com", "Clean squash", True),
+            ("dot@users.noreply.github.com", owner, "Clean body", False),
+            (owner, "user@example.test", "Clean body", False),
+            (owner, owner, "Clean body\n\n Co-AUTHORED-BY : agent <user@example.test>\r\n", False),
+        ):
+            with self.subTest(author=author, committer=committer, body=body):
+                record = "\0".join(("earlier", owner, owner, "Clean", "candidate", author, committer, body, ""))
+                with patch.object(runner, "run", return_value=record) as run:
+                    if allowed:
+                        runner.check_commit_identity("base", "head")
+                    else:
+                        with self.assertRaisesRegex(ValueError, "candidate"):
+                            runner.check_commit_identity("base", "head")
+                    self.assertIn("base..head", run.call_args.args)
+                    self.assertNotIn("--first-parent", run.call_args.args)
+
+    def test_rejects_malformed_output(self):
+        with patch.object(runner, "run", return_value="truncated"):
+            with self.assertRaisesRegex(ValueError, "Malformed"):
+                runner.check_commit_identity("base", "head")
+
+    def test_clean_topic_does_not_validate_later_squash_message(self):
+        owner = runner.OWNER_COMMIT_EMAIL
+        sha, tree = "a" * 40, "b" * 40
+
+        def record(message, committer="noreply@github.com"):
+            return "\0".join((sha, owner, committer, message, ""))
+
+        with patch.object(runner, "run", return_value=record("Clean topic")):
+            runner.check_commit_identity("base", "head")
+        runner.check_squash_message("Explicit title\n\nReviewed body")
+        unapproved = "Explicit title\n\nReviewed body\nCo-authored-by: Dot <dot@users.noreply.github.com>"
+        with self.assertRaisesRegex(ValueError, "omit Co-authored-by"):
+            runner.check_squash_message(unapproved)
+        with patch.object(runner, "run", return_value=record(unapproved)):
+            with self.assertRaisesRegex(ValueError, "omit Co-authored-by"):
+                runner.verify_squash_identity(sha, tree)
+        with patch.object(runner, "run", side_effect=[record("Clean final"), tree]):
+            runner.verify_squash_identity(sha, tree)
+        with patch.object(runner, "run", side_effect=[record("Clean final"), "c" * 40]):
+            with self.assertRaisesRegex(ValueError, "merged tree"):
+                runner.verify_squash_identity(sha, tree)
+        with patch.object(runner, "run", return_value=record("Clean final", "other@example.test")):
+            with self.assertRaisesRegex(ValueError, "repository-approved"):
+                runner.verify_squash_identity(sha, tree)
+
+
 class StatusTests(unittest.TestCase):
     def setUp(self):
         home = self.enterContext(tempfile.TemporaryDirectory())
@@ -308,9 +360,11 @@ class StatusTests(unittest.TestCase):
         self.workflow = Mock()
         self.corpus_audit = Mock()
         self.scope = Mock(return_value="docs")
+        self.identity = Mock()
         for name, mock in (
             ("read_candidate", self.read), ("run", self.commands), ("publish", self.status),
             ("run_quality", self.quality), ("check_scope", self.scope),
+            ("check_commit_identity", self.identity),
             ("check_document_links", Mock()), ("check_backend_lock", Mock()),
             ("run_workflow_checks", self.workflow),
             ("run_corpus_audit_checks", self.corpus_audit),
@@ -344,6 +398,14 @@ class StatusTests(unittest.TestCase):
         self.corpus_audit.assert_called_once_with()
         self.quality.assert_not_called()
         self.assertEqual(self.status.call_args.args, ("head", "success", runner.CHECKS["corpus-audit"]))
+
+    def test_docs_with_bad_commit_identity_fails_before_checks(self):
+        self.identity.side_effect = ValueError("Bad identity")
+        with self.assertRaisesRegex(ValueError, "Bad identity"):
+            runner.verify(self.args)
+        self.identity.assert_called_once_with("base", "head")
+        self.commands.assert_not_called()
+        self.assertEqual(self.status.call_args.args[:2], ("head", "failure"))
 
     def test_moved_base_fails(self):
         self.read.side_effect = [("head", "base"), ("head", "new-base")]
