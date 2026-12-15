@@ -107,6 +107,13 @@ Never paste raw provider responses, URLs, account IDs or evidence into an alert.
 
 ## Symbol verification
 
+Before archiving a release candidate, run
+`python3 scripts/create-diagnostics-release.py --check` in a clean checkout
+with all four source trees. A mismatch means the candidate cannot reuse the
+stored fingerprint. Run the same command without `--check` to generate the
+five release files, review them together and rerun the check before building.
+Keep historical event reports tied to their original release.
+
 Build with neutral Swift debug/file prefix maps and debugging-option
 serialization disabled. Upload the actual archive's dSYMs with
 `scripts/upload-diagnostics-symbols.py`, an owner-approved token in the
