@@ -3,6 +3,8 @@ package com.hadithly.app
 import com.hadithly.app.core.data.AuthenticityClaim
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderTranslation
+import com.hadithly.app.core.offline.LayeredContent
+import com.hadithly.app.core.offline.LayeredIndexEntry
 import com.hadithly.app.core.offline.LayeredPassage
 import com.hadithly.app.core.offline.LayeredPassage.PrintedNumber
 import kotlinx.serialization.json.Json
@@ -12,6 +14,20 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LayeredReadingReferenceTest {
+    @Test
+    fun packedArabicReaderDecodesPublisherNumberThroughProductionSerializer() {
+        val json = """
+            {"canonicalId":"bukhari-8","sourceRecordId":"record-8","text":"النص",
+             "bookId":"book-1","grades":[],"printedNumbers":[{"scheme":"fawaz-arabic","label":"8"},
+             {"scheme":"fawaz","label":"8"},{"scheme":"fawaz-book-2","label":"1"}]}
+        """.trimIndent()
+        val bytes = json.encodeToByteArray()
+        val entry = LayeredIndexEntry("bukhari-8", 1, bytes.size, LayeredContent.digest(bytes))
+        val decoded = LayeredContent.passage("[$json]".encodeToByteArray(), entry, endOfPack = true, arabic = true)
+        assertEquals("8", decoded.primaryPrintedNumber)
+        assertEquals(listOf("8", "8", "1"), decoded.printedNumbers.map { it.label })
+    }
+
     @Test
     fun readingReferenceUsesOnePublisherNumberWithoutChangingFullCitationOrIdentity() {
         val number = passage(
