@@ -297,6 +297,59 @@ class NativeQualityTests(unittest.TestCase):
 
 
 class CommitIdentityTests(unittest.TestCase):
+    def test_real_git_checks_raw_author_and_committer_even_with_mailmap(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(runner, "ROOT", root))
+        git_env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+        git_env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        self.enterContext(patch.dict(os.environ, git_env, clear=True))
+        runner.git("init", "--quiet", "--template=")
+
+        owner = "74613123+alimkhann@users.noreply.github.com"
+        github = "noreply@github.com"
+        alias = "74613123+alimkhann-review@users.noreply.github.com"
+        mailmap = {alias: owner, owner: alias, github: alias}
+        (root / ".mailmap").write_text(
+            "".join(f"<{mapped}> <{raw}>\n" for raw, mapped in mailmap.items()), encoding="utf-8",
+        )
+        runner.git("add", ".mailmap")
+
+        def commit(author, committer):
+            runner.run("git", "commit", "--quiet", "--allow-empty", "-m", "Fixture commit", env={
+                **git_env,
+                "GIT_AUTHOR_NAME": "Fixture author",
+                "GIT_AUTHOR_EMAIL": author,
+                "GIT_COMMITTER_NAME": "Fixture committer",
+                "GIT_COMMITTER_EMAIL": committer,
+            })
+            return runner.git("rev-parse", "HEAD")
+
+        base = commit(owner, owner)
+        tree = runner.git("rev-parse", f"{base}^{{tree}}")
+        for author, committer, allowed in (
+            (owner, owner, True),
+            (owner, github, True),
+            (alias, github, False),
+            (owner, alias, False),
+        ):
+            head = commit(author, committer)
+            with self.subTest(author=author, committer=committer):
+                self.assertEqual(
+                    runner.git("show", "-s", "--format=%aE%n%cE", head).splitlines(),
+                    [mailmap[author], mailmap[committer]],
+                )
+                for check, args in (
+                    (runner.check_commit_identity, (base, head)),
+                    (runner.verify_squash_identity, (head, tree)),
+                ):
+                    with self.subTest(check=check.__name__):
+                        if allowed:
+                            check(*args)
+                        else:
+                            with self.assertRaisesRegex(ValueError, f"{head}: use the repository-approved"):
+                                check(*args)
+            base = head
+
     def test_only_approved_raw_identities_and_no_coauthors(self):
         owner = runner.OWNER_COMMIT_EMAIL
         for author, committer, body, allowed in (
@@ -346,6 +399,34 @@ class CommitIdentityTests(unittest.TestCase):
         with patch.object(runner, "run", return_value=record("Clean final", "other@example.test")):
             with self.assertRaisesRegex(ValueError, "repository-approved"):
                 runner.verify_squash_identity(sha, tree)
+
+
+class SquashMessagePreflightTests(unittest.TestCase):
+    def test_requires_a_title_and_a_blank_line_before_any_body(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        message_file = Path(directory) / "squash-message.txt"
+        script = Path(__file__).with_name("local-ci.py").resolve()
+        for message, error in (
+            (" \t\n\n", "include a non-blank title"),
+            ("\n\nReviewed body\n", "include a non-blank title"),
+            ("Guard commit attribution (#170)\nReviewed body\n", "blank line between the title and body"),
+            ("Guard commit attribution (#170)", None),
+            ("Guard commit attribution (#170)\n", None),
+            ("Reviewed title\n\nReviewed body\n", None),
+            ("Reviewed title\r\n \t\r\n\r\nReviewed body\r\n", None),
+            ("Reviewed title\n\nCo-authored-by: Test <test@example.test>\n", "omit Co-authored-by"),
+        ):
+            with self.subTest(message=message):
+                message_file.write_bytes(message.encode("utf-8"))
+                result = subprocess.run(
+                    [sys.executable, "-B", script, "--check-squash-message", message_file],
+                    capture_output=True, text=True, check=False,
+                )
+                if error is None:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn(error, result.stderr)
 
 
 class StatusTests(unittest.TestCase):

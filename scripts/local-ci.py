@@ -437,7 +437,13 @@ def main():
     args = parser.parse_args()
     try:
         if args.check_squash_message is not None:
-            check_squash_message(args.check_squash_message.read_text(encoding="utf-8"))
+            message = args.check_squash_message.read_text(encoding="utf-8")
+            check_squash_message(message)
+            title, _, after_title = message.partition("\n")
+            if not title.strip():
+                raise ValueError("Squash message must include a non-blank title.")
+            if after_title.partition("\n")[0].strip():
+                raise ValueError("Squash message must have a blank line between the title and body.")
             print("Explicit squash message passed.")
         elif args.verify_squash is not None:
             verify_squash_identity(*args.verify_squash)
