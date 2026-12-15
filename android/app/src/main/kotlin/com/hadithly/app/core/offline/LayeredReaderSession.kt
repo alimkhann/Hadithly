@@ -619,12 +619,15 @@ internal class LayeredReaderSession(
         locale: String,
         showsArabic: Boolean,
         primary: LayeredReadingTranslation?,
-        normalizedOffset: Double,
+        normalizedOffset: Double
     ): GuestLayeredContinue? = translationMutex.withLock {
         val now = System.currentTimeMillis()
-        if (source == Source.OFFLINE_RECEIPT || selection.arabic.access.protectedAccountSubject != null ||
+        if (source == Source.OFFLINE_RECEIPT ||
+            selection.arabic.access.protectedAccountSubject != null ||
             row.layeredLegacyAnchor != null || runCatching(::requireArabicAccess).isFailure
-        ) return@withLock null
+        ) {
+            return@withLock null
+        }
         val pin = if (primary == null) {
             if (!showsArabic) return@withLock null
             null
@@ -635,40 +638,50 @@ internal class LayeredReaderSession(
                 else -> return@withLock null
             }
             val layer = translationLayers[option.manifestDigest] ?: return@withLock null
-            if (option.locale != locale || layer.access.protectedAccountSubject != null || !allows(layer)) {
+            if (option.locale != locale || layer.access.protectedAccountSubject != null ||
+                !allows(layer)
+            ) {
                 return@withLock null
             }
             GuestLayeredContinue.GuestPublishedTranslation(
-                option.locale, option.editionId, option.revision, option.manifestDigest,
-                missingText = primary is LayeredReadingTranslation.MissingText,
+                option.locale,
+                option.editionId,
+                option.revision,
+                option.manifestDigest,
+                missingText = primary is LayeredReadingTranslation.MissingText
             )
         }
         GuestLayeredContinue(
             referenceCollectionId, referenceEdition.editionId, referenceDigest,
             row.canonicalId, row.volumeId ?: return@withLock null,
             row.layeredArabicIndexSHA256 ?: return@withLock null, normalizedOffset, now,
-            selection.arabicContentSHA256, locale, showsArabic, pin,
+            selection.arabicContentSHA256, locale, showsArabic, pin
         ).takeIf { it.matchesPassage(row) }
     }
 
     suspend fun guestContinueLocation(target: GuestLayeredContinue): LayeredPassageLocation? {
         requireArabicAccess()
-        if (source != Source.REMOTE || selection.arabicContentSHA256 != target.arabicContentSHA256 ||
+        if (source != Source.REMOTE ||
+            selection.arabicContentSHA256 != target.arabicContentSHA256 ||
             !target.matchesBase(
-                referenceCollectionId, referenceEdition.editionId, selection.arabic.access,
-                System.currentTimeMillis(),
+                referenceCollectionId,
+                referenceEdition.editionId,
+                selection.arabic.access,
+                System.currentTimeMillis()
             )
-        ) return null
+        ) {
+            return null
+        }
         return location(
             mapOf("canonicalId" to target.canonicalId),
-            allowInstalledFallback = false,
+            allowInstalledFallback = false
         )?.takeIf(target::matchesLocation)
     }
 
     suspend fun location(
         target: Map<String, String>,
         volumeHint: String? = null,
-        allowInstalledFallback: Boolean = true,
+        allowInstalledFallback: Boolean = true
     ): LayeredPassageLocation? {
         requireArabicAccess()
         val local = mutex.withLock { target["canonicalId"]?.let(headingLandings::get) }
@@ -836,7 +849,7 @@ internal class LayeredReaderSession(
         locale: String,
         expected: String? = null,
         networkAvailable: Boolean = true,
-        exactGuestReceipt: Boolean = false,
+        exactGuestReceipt: Boolean = false
     ): LayeredReadingTranslation = withContext(Dispatchers.IO) {
         try {
             translationMutex.withLock {
@@ -951,9 +964,11 @@ internal class LayeredReaderSession(
         locale: String,
         expected: String?,
         networkAvailable: Boolean,
-        exactGuestReceipt: Boolean,
+        exactGuestReceipt: Boolean
     ): LayerLookup {
-        if (exactGuestReceipt && (expected == null || !networkAvailable || source != Source.REMOTE)) {
+        if (exactGuestReceipt &&
+            (expected == null || !networkAvailable || source != Source.REMOTE)
+        ) {
             return LayerLookup.Unavailable(LayeredReadingTranslation.AccessUnavailable)
         }
         val digest = expected ?: defaultTranslationDigests[locale]
@@ -977,7 +992,9 @@ internal class LayeredReaderSession(
             return LayerLookup.Unavailable(LayeredReadingTranslation.AccessUnavailable)
         }
         val base = selection.arabic.manifest
-        val installed = if (exactGuestReceipt) null else {
+        val installed = if (exactGuestReceipt) {
+            null
+        } else {
             installation.active(base.collectionId, locale, digest)?.takeIf {
                 it.arabic.access.manifestSHA256 == referenceDigest
             }?.translation

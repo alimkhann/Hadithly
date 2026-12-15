@@ -126,7 +126,7 @@ class ReaderViewModel(
         connectivity == null || connectivity.activeNetwork != null
     },
     private val openGuestPosition: com.hadithly.app.core.offline.GuestLayeredContinue? = null,
-    private val openGuestEpoch: Long? = null,
+    private val openGuestEpoch: Long? = null
 ) : ViewModel() {
     private var guestLandingPending = false
     private var measuredGuestCapture: MeasuredGuestCapture? = null
@@ -138,13 +138,13 @@ class ReaderViewModel(
         val language: String,
         val showsArabic: Boolean,
         val translated: Boolean,
-        val offset: Double,
+        val offset: Double
     )
 
     private class MeasuredGuestCapture(
         val visible: GuestVisiblePosition,
         val order: com.hadithly.app.core.offline.GuestContinueAccess.Capture,
-        var submitted: Boolean = false,
+        var submitted: Boolean = false
     )
     private var guestResumeBlock: LayeredPublishedPassage? = null
     private val isDevelopmentContent = collectionSlug == DevelopmentContent.SLUG ||
@@ -370,20 +370,26 @@ class ReaderViewModel(
 
     private fun changeReadingProfile(
         explicitDefaultSource: Boolean = false,
-        transform: (UnifiedReadingProfile) -> UnifiedReadingProfile,
+        transform: (UnifiedReadingProfile) -> UnifiedReadingProfile
     ) {
         if (layeredSession == null) return
         val current = _state.value
         val updated = transform(current.readingProfile)
         val profileChanged = updated != current.readingProfile
         if (!acceptsPublishedSourceChange(
-                profileChanged, searchSelection != null, explicitDefaultSource,
-                guestResumeBlock != null && openGuestPosition?.translation != null,
+                profileChanged,
+                searchSelection != null,
+                explicitDefaultSource,
+                guestResumeBlock != null && openGuestPosition?.translation != null
             )
-        ) return
+        ) {
+            return
+        }
         if (profileChanged) {
             if (!persistReadingProfile(updated)) return
-        } else if (!isLiveLayeredSession() || currentLibrarySession()?.subject != readingProfileSubject) {
+        } else if (!isLiveLayeredSession() ||
+            currentLibrarySession()?.subject != readingProfileSubject
+        ) {
             return
         }
         guestResumeBlock = null
@@ -1308,7 +1314,7 @@ class ReaderViewModel(
         landing: ReaderVerticalLanding,
         volumeId: String,
         pageIndex: Int,
-        waitForGuestDisplay: Boolean = false,
+        waitForGuestDisplay: Boolean = false
     ) {
         nextVerticalLandingToken += 1
         _state.update {
@@ -1317,8 +1323,8 @@ class ReaderViewModel(
                     token = nextVerticalLandingToken,
                     page = ReaderVerticalLandingPage(volumeId, pageIndex),
                     landing = landing,
-                    waitForGuestDisplay = waitForGuestDisplay,
-                ),
+                    waitForGuestDisplay = waitForGuestDisplay
+                )
             )
         }
     }
@@ -1337,7 +1343,9 @@ class ReaderViewModel(
             guestLandingPending = false
             requestVerticalLanding(
                 ReaderVerticalLanding.Semantic(guest.canonicalId, guest.normalizedOffset),
-                volumeId, pageIndex, waitForGuestDisplay = true,
+                volumeId,
+                pageIndex,
+                waitForGuestDisplay = true
             )
             return
         }
@@ -1582,22 +1590,26 @@ class ReaderViewModel(
     private val accountBoundEntryPosition: ReadingPosition?
         get() = openPosition.takeUnless { layerRebound }
 
-    private fun isKnownGuest(): Boolean =
-        Clerk.isInitialized.value && Clerk.session == null &&
-            openGuestEpoch != null && app.guestContinue.confirmedEpoch() == openGuestEpoch
+    private fun isKnownGuest(): Boolean = Clerk.isInitialized.value && Clerk.session == null &&
+        openGuestEpoch != null && app.guestContinue.confirmedEpoch() == openGuestEpoch
 
     private fun guestDisplayMatches(
         guest: com.hadithly.app.core.offline.GuestLayeredContinue,
         language: String,
-        profile: UnifiedReadingProfile,
+        profile: UnifiedReadingProfile
     ): Boolean {
         val prefs = app.preferences.preferences.value
         return prefs.translationLocale == language && guest.acceptsDisplay(
             language = language,
-            arabic = publishedArabicVisible(true, language, profile.arabicVisible ?: prefs.arabicVisible),
-            translated = language != "ar" && (profile.translationVisible ?: prefs.translationVisible),
+            arabic = publishedArabicVisible(
+                true,
+                language,
+                profile.arabicVisible ?: prefs.arabicVisible
+            ),
+            translated =
+            language != "ar" && (profile.translationVisible ?: prefs.translationVisible),
             preferredDigest = profile.preferredFor(language)?.manifestDigest,
-            compares = profile.comparison != null,
+            compares = profile.comparison != null
         )
     }
 
@@ -1607,7 +1619,11 @@ class ReaderViewModel(
             if (!Clerk.isInitialized.value) {
                 withTimeoutOrNull(2_000) { Clerk.isInitialized.first { it } }
             }
-            if (!isKnownGuest() || !hasDefaultNetwork() || guest.collectionId != collectionSlug) return null
+            if (!isKnownGuest() || !hasDefaultNetwork() ||
+                guest.collectionId != collectionSlug
+            ) {
+                return null
+            }
         }
         val position = accountBoundEntryPosition
         val anchor = position?.anchor
@@ -1643,7 +1659,9 @@ class ReaderViewModel(
                     offlineStore.openGuestContinueReader(guest)
                 } else {
                     offlineStore.openLayeredReader(
-                        collectionSlug, language, offlineOnly = !hasDefaultNetwork(),
+                        collectionSlug,
+                        language,
+                        offlineOnly = !hasDefaultNetwork()
                     )
                 }
             } catch (error: java.io.IOException) {
@@ -1748,7 +1766,9 @@ class ReaderViewModel(
             firstLayeredTarget = null
             guestLandingPending = false
             guestResumeBlock = null
-            if (openGuestPosition == null && !isDevelopmentContent && !isLayeredCandidate && !hasDefaultNetwork()) {
+            if (openGuestPosition == null && !isDevelopmentContent && !isLayeredCandidate &&
+                !hasDefaultNetwork()
+            ) {
                 if (!useOfflineOutline()) {
                     _state.update { it.copy(phase = Phase.Failed(OpeningFailure.Connection)) }
                 }
@@ -2174,13 +2194,17 @@ class ReaderViewModel(
                 val guest = openGuestPosition.takeIf { guestLandingPending }
                 if (guest != null) {
                     val row = result.items.singleOrNull()
-                    check(row != null && guest.matchesPassage(row)) { "Guest resume passage unavailable" }
+                    check(row != null && guest.matchesPassage(row)) {
+                        "Guest resume passage unavailable"
+                    }
                     val session = checkNotNull(layeredSession)
-                    val display = withTimeout(FETCH_TIMEOUT_MS) { readExactGuestDisplay(guest, session, row) }
+                    val display =
+                        withTimeout(FETCH_TIMEOUT_MS) { readExactGuestDisplay(guest, session, row) }
                     if (generation != pageGeneration) return@launch
                     val current = _state.value
-                    check(isKnownGuest() && isLiveLayeredSession() && layeredSession === session &&
-                        guestDisplayMatches(guest, current.language, current.readingProfile)
+                    check(
+                        isKnownGuest() && isLiveLayeredSession() && layeredSession === session &&
+                            guestDisplayMatches(guest, current.language, current.readingProfile)
                     ) { "Guest resume display changed" }
                     guestResumeBlock = display
                 }
@@ -2194,14 +2218,25 @@ class ReaderViewModel(
                     val landingIndex = if (jumpToHadithNumber != null) maxOf(0, result.pageNumber - 1) else index
                     val pages = s.pages.toMutableList()
                     while (pages.size < landingIndex) pages.add(emptyPage())
-                    if (landingIndex in pages.indices) pages[landingIndex] = result else pages.add(result)
-                    val guestBlocks = if (guest == null) null else guestResumeBlock?.let {
-                        mapOf(guest.canonicalId to it)
+                    if (landingIndex in
+                        pages.indices
+                    ) {
+                        pages[landingIndex] = result
+                    } else {
+                        pages.add(result)
+                    }
+                    val guestBlocks = if (guest == null) {
+                        null
+                    } else {
+                        guestResumeBlock?.let {
+                            mapOf(guest.canonicalId to it)
+                        }
                     }
                     s.copy(
-                        pages = pages, phase = Phase.Reading,
+                        pages = pages,
+                        phase = Phase.Reading,
                         publishedPassages = guestBlocks ?: s.publishedPassages,
-                        translations = guestBlocks?.loadedTexts() ?: s.translations,
+                        translations = guestBlocks?.loadedTexts() ?: s.translations
                     )
                 }
                 if (jumpToHadithNumber != null) {
@@ -2249,7 +2284,11 @@ class ReaderViewModel(
      * the reader. Returns false when no dump covers the request.
      */
     private fun useOfflinePage(index: Int, volumeId: String, jumpToHadithNumber: String?): Boolean {
-        if (openGuestPosition != null || isDevelopmentContent || layeredSession != null) return false
+        if (openGuestPosition != null || isDevelopmentContent ||
+            layeredSession != null
+        ) {
+            return false
+        }
         if (jumpToHadithNumber == null &&
             _state.value.pages.any { !it.isPlaceholder && !it.isLegacyPage() }
         ) {
@@ -2652,7 +2691,7 @@ class ReaderViewModel(
 
     internal fun guestLandingReady(
         request: ReaderVerticalLandingRequest,
-        state: ReaderState,
+        state: ReaderState
     ): Boolean {
         if (!request.waitForGuestDisplay) return true
         val live = _state.value
@@ -2696,12 +2735,15 @@ class ReaderViewModel(
     private suspend fun readExactGuestDisplay(
         guest: com.hadithly.app.core.offline.GuestLayeredContinue,
         session: LayeredReaderSession,
-        row: ReaderHadith,
+        row: ReaderHadith
     ): LayeredPublishedPassage {
         val published = guest.translation?.let { pin ->
             session.readingTranslation(
-                row, pin.locale, pin.manifestSHA256,
-                networkAvailable = hasDefaultNetwork(), exactGuestReceipt = true,
+                row,
+                pin.locale,
+                pin.manifestSHA256,
+                networkAvailable = hasDefaultNetwork(),
+                exactGuestReceipt = true
             ).also { check(pin.matches(it)) { "Guest resume translation unavailable" } }
         }
         return LayeredPublishedPassage(guest.readingLanguage, published, null, null, false, false)
@@ -2721,7 +2763,11 @@ class ReaderViewModel(
             val available = pinned.primary as? LayeredReadingTranslation.Available
             return if (available != null &&
                 !layered.stillAllows(available.option.manifestDigest, available.expiresAt)
-            ) pinned.copy(primary = LayeredReadingTranslation.AccessUnavailable) else pinned
+            ) {
+                pinned.copy(primary = LayeredReadingTranslation.AccessUnavailable)
+            } else {
+                pinned
+            }
         }
         val networkAvailable = hasDefaultNetwork()
         val hit = match?.takeIf { it.canonicalId == passage.canonicalId }
@@ -3469,36 +3515,66 @@ class ReaderViewModel(
     private fun rememberGuestViewport(
         row: ReaderHadith,
         offset: Double,
-        viewport: ReaderViewportSnapshot?,
+        viewport: ReaderViewportSnapshot?
     ) {
         if (viewport == null || !hasDefaultNetwork() || !isLiveLayeredSession() ||
             readingProfileSubject != null || !Clerk.isInitialized.value || Clerk.session != null
-        ) return
+        ) {
+            return
+        }
         val session = layeredSession ?: return
         val state = _state.value
         val block = state.publishedPassages[row.internalId] ?: return
         val prefs = app.preferences.preferences.value
-        val showArabic = publishedArabicVisible(true, state.language, state.readingProfile.arabicVisible ?: prefs.arabicVisible)
-        val translated = state.language != "ar" && (state.readingProfile.translationVisible ?: prefs.translationVisible)
+        val showArabic = publishedArabicVisible(
+            true,
+            state.language,
+            state.readingProfile.arabicVisible ?: prefs.arabicVisible
+        )
+        val translated =
+            state.language != "ar" &&
+                (state.readingProfile.translationVisible ?: prefs.translationVisible)
         val loaded = block.primary as? LayeredReadingTranslation.Available
         val visibleIndex = viewport.layout.hadiths.indexOf(row)
-        if (visibleIndex < 0 || (translated && loaded != null &&
-            viewport.layout.translations.getOrNull(visibleIndex) != TranslationUiState.Loaded(loaded.text))
-        ) return
-        if (block.locale != state.language || block.selectedBySearch || block.privateResult != null ||
+        if (visibleIndex < 0 ||
+            (
+                translated && loaded != null &&
+                    viewport.layout.translations.getOrNull(visibleIndex) !=
+                    TranslationUiState.Loaded(loaded.text)
+                )
+        ) {
+            return
+        }
+        if (block.locale != state.language || block.selectedBySearch ||
+            block.privateResult != null ||
             state.searchSelection != null || state.readingProfile.comparison != null ||
-            (translated && block.primary !is LayeredReadingTranslation.Available &&
-                block.primary !is LayeredReadingTranslation.MissingText) ||
+            (
+                translated && block.primary !is LayeredReadingTranslation.Available &&
+                    block.primary !is LayeredReadingTranslation.MissingText
+                ) ||
             (translated && openedTranslationState.value?.stage is LayeredAiStage.Complete)
-        ) return
+        ) {
+            return
+        }
         val epoch = app.guestContinue.confirmedEpoch() ?: return
         if (openGuestEpoch != null && openGuestEpoch != epoch) return
-        val visible = GuestVisiblePosition(session, row, block, state.language, showArabic, translated, offset)
+        val visible =
+            GuestVisiblePosition(
+                session,
+                row,
+                block,
+                state.language,
+                showArabic,
+                translated,
+                offset
+            )
         val previous = measuredGuestCapture
         if (previous != null && previous.order.epoch == epoch &&
             previous.visible.copy(offset = offset) == visible &&
             kotlin.math.abs(previous.visible.offset - offset) < 0.02
-        ) return
+        ) {
+            return
+        }
         // Order is assigned to the measured viewport, never to a receipt that may finish late.
         val order = app.guestContinue.beginCapture(epoch) ?: return
         measuredGuestCapture = MeasuredGuestCapture(visible, order)
@@ -3514,17 +3590,32 @@ class ReaderViewModel(
             row !in currentPageHadiths() || state.publishedPassages[row.internalId] != block ||
             state.searchSelection != null || state.readingProfile.comparison != null ||
             language != state.language || language != prefs.translationLocale ||
-            showsArabic != publishedArabicVisible(true, language, state.readingProfile.arabicVisible ?: prefs.arabicVisible) ||
-            translated != (language != "ar" && (state.readingProfile.translationVisible ?: prefs.translationVisible)) ||
+            showsArabic !=
+            publishedArabicVisible(
+                true,
+                language,
+                state.readingProfile.arabicVisible ?: prefs.arabicVisible
+            ) ||
+            translated !=
+            (
+                language != "ar" &&
+                    (state.readingProfile.translationVisible ?: prefs.translationVisible)
+                ) ||
             (translated && openedTranslationState.value?.stage is LayeredAiStage.Complete) ||
             app.guestContinue.confirmedEpoch() != pending.order.epoch
-        ) return
+        ) {
+            return
+        }
         pending.submitted = true
         // Back clears the ViewModel immediately. The captured receipt still has to finish on
         // the app scope; the store will fence it against all later viewports and auth epochs.
         app.guestContinue.saveAfterValidation(pending.order) {
             session.guestContinuePosition(
-                row, language, showsArabic, block.primary.takeIf { translated }, offset,
+                row,
+                language,
+                showsArabic,
+                block.primary.takeIf { translated },
+                offset
             )
         }
     }

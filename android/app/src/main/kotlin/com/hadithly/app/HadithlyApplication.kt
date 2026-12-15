@@ -116,7 +116,7 @@ class HadithlyApplication : Application() {
         guestContinue = GuestContinueAccess(
             GuestLayeredContinueStore(noBackupFilesDir, repository.namespace),
             appScope,
-            isConfirmedGuest = { Clerk.isInitialized.value && Clerk.session == null },
+            isConfirmedGuest = { Clerk.isInitialized.value && Clerk.session == null }
         )
         appScope.launch {
             combine(Clerk.sessionFlow, Clerk.isInitialized) { _, _ -> Unit }.collect {

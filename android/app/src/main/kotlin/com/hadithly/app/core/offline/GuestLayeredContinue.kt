@@ -22,7 +22,7 @@ data class GuestLayeredContinue(
     val arabicContentSHA256: String,
     val readingLanguage: String,
     val showsArabic: Boolean,
-    val translation: GuestPublishedTranslation?,
+    val translation: GuestPublishedTranslation?
 ) {
     init {
         require(LayeredContent.isId(collectionId) && LayeredContent.isId(editionId))
@@ -40,7 +40,7 @@ data class GuestLayeredContinue(
         arabic: Boolean,
         translated: Boolean,
         preferredDigest: String?,
-        compares: Boolean,
+        compares: Boolean
     ): Boolean = language == readingLanguage && arabic == showsArabic && !compares &&
         translated == (translation != null) &&
         (!translated || preferredDigest == null || preferredDigest == translation?.manifestSHA256)
@@ -51,7 +51,7 @@ data class GuestLayeredContinue(
         val editionId: String,
         val revision: String,
         val manifestSHA256: String,
-        val missingText: Boolean,
+        val missingText: Boolean
     ) {
         init {
             require(locale.isNotBlank() && locale != "ar" && locale.length <= 64)
@@ -70,10 +70,14 @@ data class GuestLayeredContinue(
         }
     }
 
-    internal fun matchesBase(collection: String, edition: String, access: LayeredAccess, now: Long): Boolean =
-        collectionId == collection && editionId == edition &&
-            manifestSHA256 == access.manifestSHA256 && access.protectedAccountSubject == null &&
-            access.allowsReading(now)
+    internal fun matchesBase(
+        collection: String,
+        edition: String,
+        access: LayeredAccess,
+        now: Long
+    ): Boolean = collectionId == collection && editionId == edition &&
+        manifestSHA256 == access.manifestSHA256 && access.protectedAccountSubject == null &&
+        access.allowsReading(now)
 
     /** Validate the exact result of canonical lookup, not a guessed provider number. */
     internal fun matchesLocation(location: LayeredPassageLocation): Boolean =
@@ -112,7 +116,10 @@ internal class GuestLayeredContinueStore(noBackupDirectory: File, backendNamespa
     @Synchronized
     fun record(
         position: GuestLayeredContinue,
-        commit: (() -> Unit) -> Boolean = { publish -> publish(); true },
+        commit: (() -> Unit) -> Boolean = { publish ->
+            publish()
+            true
+        }
     ): Boolean {
         if (read()?.updatedAt?.let { it >= position.updatedAt } == true) return false
         val pending = File(record.path + ".pending")
@@ -123,8 +130,10 @@ internal class GuestLayeredContinueStore(noBackupDirectory: File, backendNamespa
             }
             return commit {
                 Files.move(
-                    pending.toPath(), record.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+                    pending.toPath(),
+                    record.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING
                 )
             }
         } finally {

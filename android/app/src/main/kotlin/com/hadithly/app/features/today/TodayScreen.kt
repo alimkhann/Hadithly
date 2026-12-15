@@ -279,24 +279,35 @@ fun TodayScreen(
                             .wadiGlass()
                             .clickable {
                                 app.guestContinue.targetFor(guest)?.let { exact ->
-                                    onOpenTarget(ReaderOpenTarget.guestResume(exact, collectionName, guest.epoch))
+                                    onOpenTarget(
+                                        ReaderOpenTarget.guestResume(
+                                            exact,
+                                            collectionName,
+                                            guest.epoch
+                                        )
+                                    )
                                 }
                             }
                             .padding(Spacing.md)
-                            .testTag("today.guestContinue"),
+                            .testTag("today.guestContinue")
                     ) {
                         Icon(
-                            Icons.AutoMirrored.Filled.MenuBook, contentDescription = null,
-                            tint = homeColors.textSecondary,
+                            Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = null,
+                            tint = homeColors.textSecondary
                         )
-                        Text(collectionName, style = ChromeType.body, color = homeColors.textPrimary)
+                        Text(
+                            collectionName,
+                            style = ChromeType.body,
+                            color = homeColors.textPrimary
+                        )
                     }
                 }
                 ContinueReadingRail(
                     entries.filterNot {
                         collectionName != null && it.collectionSlug == guest?.position?.collectionId
                     },
-                    onOpen = onOpenTarget,
+                    onOpen = onOpenTarget
                 )
             }
         }

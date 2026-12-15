@@ -15,7 +15,7 @@ internal class GuestContinueAccess(
     private val store: GuestLayeredContinueStore,
     private val scope: CoroutineScope,
     private val isConfirmedGuest: () -> Boolean,
-    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val io: CoroutineDispatcher = Dispatchers.IO
 ) {
     data class Entry(val position: GuestLayeredContinue, val epoch: Long)
     data class Capture(val epoch: Long, val order: Long)
@@ -64,23 +64,39 @@ internal class GuestContinueAccess(
 
     fun saveAfterValidation(capture: Capture, resolve: suspend () -> GuestLayeredContinue?) {
         scope.launch(io) {
-            if (!synchronized(fence) { permits(capture.epoch) && capture.order == captureOrder }) return@launch
+            if (!synchronized(fence) {
+                    permits(capture.epoch) && capture.order == captureOrder
+                }
+            ) {
+                return@launch
+            }
             val position = resolve() ?: return@launch
             writes.withLock {
                 val prior = store.read()
-                val latest = position.copy(updatedAt = maxOf(position.updatedAt, (prior?.updatedAt ?: 0L) + 1L))
+                val latest = position.copy(
+                    updatedAt = maxOf(
+                        position.updatedAt,
+                        (prior?.updatedAt ?: 0L) + 1L
+                    )
+                )
                 val written = try {
                     store.record(latest) { move ->
                         synchronized(fence) {
-                            if (!permits(capture.epoch) || capture.order != captureOrder) false
-                            else { move(); true }
+                            if (!permits(capture.epoch) || capture.order != captureOrder) {
+                                false
+                            } else {
+                                move()
+                                true
+                            }
                         }
                     }
                 } catch (_: IOException) {
                     false
                 }
-                if (written) synchronized(fence) {
-                    if (permits(capture.epoch)) state.value = Entry(latest, capture.epoch)
+                if (written) {
+                    synchronized(fence) {
+                        if (permits(capture.epoch)) state.value = Entry(latest, capture.epoch)
+                    }
                 }
             }
         }

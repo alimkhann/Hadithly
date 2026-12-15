@@ -54,7 +54,7 @@ data class ReaderOpenTarget(
     val instanceKey: Long = System.nanoTime(),
     val entryOrigin: ReaderEntryOrigin? = null,
     val guestPosition: GuestLayeredContinue? = null,
-    val guestEpoch: Long? = null,
+    val guestEpoch: Long? = null
 ) {
     companion object {
         internal fun collection(
@@ -86,14 +86,17 @@ data class ReaderOpenTarget(
             )
         }
 
-        internal fun guestResume(position: GuestLayeredContinue, collectionName: String, epoch: Long) =
-            ReaderOpenTarget(
-                slug = position.collectionId,
-                name = collectionName,
-                source = ReaderTargetSource.CONTINUE_READING,
-                guestPosition = position,
-                guestEpoch = epoch,
-            )
+        internal fun guestResume(
+            position: GuestLayeredContinue,
+            collectionName: String,
+            epoch: Long
+        ) = ReaderOpenTarget(
+            slug = position.collectionId,
+            name = collectionName,
+            source = ReaderTargetSource.CONTINUE_READING,
+            guestPosition = position,
+            guestEpoch = epoch
+        )
 
         internal fun saved(hadith: HadithRef, origin: ReaderEntryOrigin?) = ReaderOpenTarget(
             slug = hadith.collectionSlug,
@@ -152,7 +155,7 @@ internal fun ReaderEntry(
             onOpenSaved = onOpenSaved,
             onOpenReferenceEdition = onOpenReferenceEdition,
             openGuestPosition = target.guestPosition,
-            openGuestEpoch = target.guestEpoch,
+            openGuestEpoch = target.guestEpoch
         )
     })
 }

@@ -273,11 +273,12 @@ fun ReaderScreen(
     onOpenSaved: () -> Unit = {},
     onOpenReferenceEdition: ((String, String) -> Unit)? = null,
     openGuestPosition: com.hadithly.app.core.offline.GuestLayeredContinue? = null,
-    openGuestEpoch: Long? = null,
+    openGuestEpoch: Long? = null
 ) {
     val app = com.hadithly.app.features.main.rememberApp()
-    val localExcerpt = openGuestPosition == null && com.hadithly.app.core.theme.LocalWadiFixtures.current &&
-        collectionSlug == "bukhari" && (openHadithNumber == null || openHadithNumber == "1")
+    val localExcerpt =
+        openGuestPosition == null && com.hadithly.app.core.theme.LocalWadiFixtures.current &&
+            collectionSlug == "bukhari" && (openHadithNumber == null || openHadithNumber == "1")
     val viewModel: ReaderViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
         key = "reader-$instanceKey",
     ) {
@@ -293,7 +294,7 @@ fun ReaderScreen(
                 targetSource = targetSource,
                 pageStore = app.readerPages.also { it.beginReading() },
                 openGuestPosition = openGuestPosition,
-                openGuestEpoch = openGuestEpoch,
+                openGuestEpoch = openGuestEpoch
             )
         }
     }
@@ -2526,9 +2527,13 @@ private fun ReaderPage(
         }
         if (hadiths.isEmpty()) return@LaunchedEffect
         if (request.waitForGuestDisplay &&
-            (!isActivePage || viewportSize.width <= 0 || viewportSize.height <= 0 ||
-                !viewModel.guestLandingReady(request, state))
-        ) return@LaunchedEffect
+            (
+                !isActivePage || viewportSize.width <= 0 || viewportSize.height <= 0 ||
+                    !viewModel.guestLandingReady(request, state)
+                )
+        ) {
+            return@LaunchedEffect
+        }
         if (isActivePage && window != null && hadiths.size > 1 &&
             request.landing is ReaderVerticalLanding.Semantic &&
             hadiths.any { it.internalId !in state.publishedPassages }
@@ -2560,7 +2565,9 @@ private fun ReaderPage(
                         withFrameNanos { }
                         if (!viewModel.isRecentLandingValid(request) ||
                             !viewModel.guestLandingReady(request, state)
-                        ) return@LaunchedEffect
+                        ) {
+                            return@LaunchedEffect
+                        }
                         val size = listState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.index == itemIndex }
                             ?.size

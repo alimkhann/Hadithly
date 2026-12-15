@@ -27,7 +27,7 @@ internal fun acceptsPublishedSourceChange(
     profileChanged: Boolean,
     hasSearchSelection: Boolean,
     explicitDefaultSource: Boolean,
-    hasGuestPublisherPin: Boolean,
+    hasGuestPublisherPin: Boolean
 ): Boolean = profileChanged || hasSearchSelection || (explicitDefaultSource && hasGuestPublisherPin)
 
 internal fun publishedArabicVisible(

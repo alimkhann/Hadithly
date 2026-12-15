@@ -34,8 +34,12 @@ class GuestLayeredContinueTest {
         "volume-1", "b".repeat(64), 0.43, 123,
         arabicContentSHA256 = "f".repeat(64), readingLanguage = "ru", showsArabic = true,
         translation = GuestLayeredContinue.GuestPublishedTranslation(
-            "ru", "fawaz-bukhari-ru", "edition-1", "e".repeat(64), missingText = false,
-        ),
+            "ru",
+            "fawaz-bukhari-ru",
+            "edition-1",
+            "e".repeat(64),
+            missingText = false
+        )
     )
 
     @Test
@@ -71,12 +75,30 @@ class GuestLayeredContinueTest {
     fun resumeRequiresExactCurrentGuestEditionAndPassage() {
         val receipt = LayeredAccess(position.manifestSHA256, 300.0)
         val location = LayeredPassageLocation(
-            position.canonicalId, 1, 2, position.indexSHA256, position.volumeId,
+            position.canonicalId,
+            1,
+            2,
+            position.indexSHA256,
+            position.volumeId
         )
         assertTrue(position.matchesBase("bukhari", "fawaz-bukhari", receipt, now = 200))
         assertFalse(position.matchesBase("bukhari", "samt-bukhari", receipt, now = 200))
-        assertFalse(position.matchesBase("bukhari", "fawaz-bukhari", receipt.copy(manifestSHA256 = "c".repeat(64)), now = 200))
-        assertFalse(position.matchesBase("bukhari", "fawaz-bukhari", receipt.copy(protectedAccountSubject = "qa"), now = 200))
+        assertFalse(
+            position.matchesBase(
+                "bukhari",
+                "fawaz-bukhari",
+                receipt.copy(manifestSHA256 = "c".repeat(64)),
+                now = 200
+            )
+        )
+        assertFalse(
+            position.matchesBase(
+                "bukhari",
+                "fawaz-bukhari",
+                receipt.copy(protectedAccountSubject = "qa"),
+                now = 200
+            )
+        )
         assertFalse(position.matchesBase("bukhari", "fawaz-bukhari", receipt, now = 300))
         assertTrue(position.matchesLocation(location))
         assertFalse(position.matchesLocation(location.copy(canonicalId = "bukhari-712")))
@@ -91,25 +113,55 @@ class GuestLayeredContinueTest {
             collectionSlug = position.collectionId, volumeId = position.volumeId,
             arabicText = "Arabic", referenceDisplay = "Bukhari · 713", collectionName = "Bukhari",
             authenticity = AuthenticityClaim("unverified", null, "none", "", "", "", "unavailable"),
-            layeredArabicEdition = LayeredEdition(position.editionId, "Publisher", "https://example.org", "1", "e".repeat(64)),
-            layeredArabicIndexSHA256 = position.indexSHA256,
+            layeredArabicEdition = LayeredEdition(
+                position.editionId,
+                "Publisher",
+                "https://example.org",
+                "1",
+                "e".repeat(64)
+            ),
+            layeredArabicIndexSHA256 = position.indexSHA256
         )
         assertTrue(position.matchesPassage(row))
         assertFalse(position.matchesPassage(row.copy(provider = "sunnah_now")))
-        assertFalse(position.matchesPassage(row.copy(canonicalId = "same-printed-number-other-passage")))
+        assertFalse(
+            position.matchesPassage(row.copy(canonicalId = "same-printed-number-other-passage"))
+        )
         assertFalse(position.matchesPassage(row.copy(layeredArabicEdition = null)))
     }
 
     @Test
     fun keepsTheActualTranslationAndNeverOverwritesADifferentDisplayChoice() {
         val pin = requireNotNull(position.translation)
-        val old = LayeredTranslationOption(pin.locale, pin.manifestSHA256, "Fawaz", pin.editionId, pin.revision)
-        val text = ReaderTranslation("record-713", "Russian", source = "official", sourceLabel = "Fawaz")
+        val old =
+            LayeredTranslationOption(
+                pin.locale,
+                pin.manifestSHA256,
+                "Fawaz",
+                pin.editionId,
+                pin.revision
+            )
+        val text =
+            ReaderTranslation("record-713", "Russian", source = "official", sourceLabel = "Fawaz")
         val available = LayeredReadingTranslation.Available(text, old, 300.0)
-        assertTrue(position.acceptsDisplay("ru", true, true, preferredDigest = null, compares = false))
-        assertFalse(position.acceptsDisplay("en", true, true, preferredDigest = null, compares = false))
-        assertFalse(position.acceptsDisplay("ru", true, true, preferredDigest = "9".repeat(64), compares = false))
-        assertFalse(position.acceptsDisplay("ru", true, true, preferredDigest = null, compares = true))
+        assertTrue(
+            position.acceptsDisplay("ru", true, true, preferredDigest = null, compares = false)
+        )
+        assertFalse(
+            position.acceptsDisplay("en", true, true, preferredDigest = null, compares = false)
+        )
+        assertFalse(
+            position.acceptsDisplay(
+                "ru",
+                true,
+                true,
+                preferredDigest = "9".repeat(64),
+                compares = false
+            )
+        )
+        assertFalse(
+            position.acceptsDisplay("ru", true, true, preferredDigest = null, compares = true)
+        )
         assertTrue(pin.matches(available))
         assertFalse(pin.matches(available.copy(option = old.copy(revision = "edition-2"))))
         assertFalse(pin.matches(available.copy(option = old.copy(manifestDigest = "9".repeat(64)))))
@@ -121,9 +173,30 @@ class GuestLayeredContinueTest {
 
     @Test
     fun explicitDefaultSourceReleasesARestoredPinWithoutARedundantPreferenceWrite() {
-        assertTrue(acceptsPublishedSourceChange(false, false, explicitDefaultSource = true, hasGuestPublisherPin = true))
-        assertFalse(acceptsPublishedSourceChange(false, false, explicitDefaultSource = false, hasGuestPublisherPin = true))
-        assertFalse(acceptsPublishedSourceChange(false, false, explicitDefaultSource = true, hasGuestPublisherPin = false))
+        assertTrue(
+            acceptsPublishedSourceChange(
+                false,
+                false,
+                explicitDefaultSource = true,
+                hasGuestPublisherPin = true
+            )
+        )
+        assertFalse(
+            acceptsPublishedSourceChange(
+                false,
+                false,
+                explicitDefaultSource = false,
+                hasGuestPublisherPin = true
+            )
+        )
+        assertFalse(
+            acceptsPublishedSourceChange(
+                false,
+                false,
+                explicitDefaultSource = true,
+                hasGuestPublisherPin = false
+            )
+        )
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -131,7 +204,10 @@ class GuestLayeredContinueTest {
     fun signedInStateAndNewGuestEpochRejectStaleWritesAndAnOldTodayTap() = runTest {
         var confirmedGuest = false
         val store = GuestLayeredContinueStore(files.newFolder(), "current-backend")
-        val access = GuestContinueAccess(store, this, { confirmedGuest }, StandardTestDispatcher(testScheduler))
+        val access =
+            GuestContinueAccess(store, this, {
+                confirmedGuest
+            }, StandardTestDispatcher(testScheduler))
         assertNull(access.confirmedEpoch())
 
         confirmedGuest = true
@@ -171,7 +247,8 @@ class GuestLayeredContinueTest {
     @Test
     fun slowOldReaderCannotBeatImmediatelyFlushedNewReaderPosition() = runTest {
         val store = GuestLayeredContinueStore(files.newFolder(), "current-backend")
-        val access = GuestContinueAccess(store, this, { true }, StandardTestDispatcher(testScheduler))
+        val access =
+            GuestContinueAccess(store, this, { true }, StandardTestDispatcher(testScheduler))
         access.authChanged()
         runCurrent()
         val epoch = checkNotNull(access.confirmedEpoch())
@@ -199,7 +276,10 @@ class GuestLayeredContinueTest {
     fun authCycleDuringBackValidationCannotCommitTheFormerGuestCapture() = runTest {
         var confirmedGuest = true
         val store = GuestLayeredContinueStore(files.newFolder(), "current-backend")
-        val access = GuestContinueAccess(store, this, { confirmedGuest }, StandardTestDispatcher(testScheduler))
+        val access =
+            GuestContinueAccess(store, this, {
+                confirmedGuest
+            }, StandardTestDispatcher(testScheduler))
         access.authChanged()
         runCurrent()
         val old = checkNotNull(access.beginCapture(checkNotNull(access.confirmedEpoch())))
