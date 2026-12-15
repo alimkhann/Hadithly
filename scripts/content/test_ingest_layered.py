@@ -187,6 +187,9 @@ class LayeredIngestionTests(unittest.TestCase):
             passages = translation(source, arabic)
             english = build_translation(passages, arabic_path, root / "en")
             self.assertEqual(english["passageCount"], 2)
+            search = build_search(manifest_path(root / "en", english), root / "search")
+            self.assertEqual(search["passageCount"], 2)
+            self.assertEqual(search["manifestSHA256"], digest(encode(english)))
             self.assertEqual(
                 [shard["arabicIndexSHA256"] for shard in english["shards"]],
                 [shard["index"]["sha256"] for shard in arabic["shards"]],

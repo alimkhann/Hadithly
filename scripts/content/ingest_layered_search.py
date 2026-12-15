@@ -112,7 +112,7 @@ def build(manifest_path, output):
             db.executemany("INSERT INTO metadata VALUES (?, ?)", ((key, str(value)) for key, value in metadata.items()))
             count = 0
             for shard, pack in verified_shards(manifest_path.parent, manifest):
-                count += insert_shard(db, shard, manifest["locale"], count)
+                count += insert_shard(db, shard, pack, manifest["locale"], count)
             require(count == manifest["passageCount"], "Published and indexed passage counts differ")
             db.execute("INSERT INTO lexical(lexical) VALUES ('optimize')")
         with path.open("rb") as stream:
