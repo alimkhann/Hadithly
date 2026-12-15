@@ -6,8 +6,14 @@ from contextlib import closing
 from pathlib import Path
 
 from ingest import digest, encode
-from ingest_layered import arabic_content_digest, build_arabic, build_translation, write_object
-from ingest_layered_search import build as build_search, search
+from ingest_layered import (
+    arabic_content_digest,
+    build_arabic,
+    build_translation,
+    write_object,
+)
+from ingest_layered_search import build as build_search
+from ingest_layered_search import search
 
 
 def edition(locale):
