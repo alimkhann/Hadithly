@@ -1542,7 +1542,7 @@ private fun ReadingView(
                     ReaderMenuStack(
                         modifier = Modifier.weight(1f, fill = false),
                         orientation = orientation,
-                        positionedReference = positioned?.referenceDisplay,
+                        positionedReference = positioned?.readingReference,
                         isPositionedBookmarked = positioned?.let(viewModel::isBookmarked) == true,
                         onContents = {
                             viewModel.cancelPendingTurn()
@@ -4008,7 +4008,7 @@ internal fun HadithBlock(
         )
 
         HadithContextMenu(
-            referenceDisplay = hadith.referenceDisplay,
+            referenceDisplay = hadith.readingReference,
             actions = menuActions,
             expanded = menuExpanded,
             onDismiss = { menuExpanded = false },
@@ -4159,7 +4159,7 @@ internal fun HadithHeader(
     val colors = LocalHadithlyColors.current
     val claim = hadith.authenticity
     val heading = if (hadith.provider == "layered") {
-        hadith.referenceDisplay
+        hadith.readingReference
     } else {
         hadithHeaderText(hadith.collectionSlug, hadith.collectionName, hadith.providerHadithId)
     }
@@ -4413,7 +4413,9 @@ internal fun HadithSourceSheet(
             }
         }
         hadith.layeredPublisherDetails?.let { PublisherReference(it, original) }
-        translation?.layeredPublisherDetails?.let { PublisherReference(it, translated) }
+        translation?.let {
+            PublisherReference(it.layeredPublisherDetails, translated, it.layeredOriginalReference)
+        }
         hadith.layeredPublisherDetails?.let {
             PublisherNotes(it, original, "reader.sourceSheet.arabicNotes")
         }
@@ -4529,10 +4531,12 @@ private fun PublisherCredit(
 
 @Composable
 private fun PublisherReference(
-    details: com.hadithly.app.core.offline.LayeredPublisherDetails,
-    scope: String
+    details: com.hadithly.app.core.offline.LayeredPublisherDetails?,
+    scope: String,
+    printedReference: String? = null,
 ) {
-    val lines = listOfNotNull(details.title, details.reference).filter(String::isNotBlank)
+    val lines = listOfNotNull(details?.title, details?.reference, printedReference)
+        .filter(String::isNotBlank).distinct()
     if (lines.isEmpty()) return
     val colors = LocalHadithlyColors.current
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -4815,12 +4819,14 @@ internal fun TranslationSection(
                                 }
                             )
                         )
-                        (
-                            value.text.layeredPublisherDetails?.reference?.takeIf(
-                                String::isNotBlank
-                            )
+                        val reference = if (comparison) {
+                            // Sources shows the primary edition only.
+                            value.text.layeredPublisherDetails?.reference?.takeIf(String::isNotBlank)
                                 ?: value.text.layeredOriginalReference
-                            )?.let {
+                        } else {
+                            value.text.layeredPrimaryNumber
+                        }
+                        reference?.let {
                             Text(
                                 it,
                                 style = MaterialTheme.typography.labelSmall,

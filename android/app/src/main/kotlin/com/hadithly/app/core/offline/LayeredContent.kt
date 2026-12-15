@@ -334,6 +334,25 @@ internal data class LayeredPassage(
     @Serializable
     data class PrintedNumber(val scheme: String, val label: String)
 
+    val primaryPrintedNumber: String?
+        get() {
+            var primary: PrintedNumber? = null
+            for (number in printedNumbers) {
+                if (number.scheme !in primaryNumberSchemes) continue
+                if (primary != null && primary != number) return null
+                primary = number
+            }
+            return primary?.label
+        }
+
+    private companion object {
+        // Same publisher-number schemes as iOS; parallel book-local numbers are citations.
+        val primaryNumberSchemes = setOf(
+            "fawaz", "sunnah-now", "hadeethenc", "mhashim6", "openiti-edition-number",
+            "rowad-kk-forty", "nauan-riyadh-2015", "mukhtasar-print", "tajrid-print",
+        )
+    }
+
     fun readerGrades(publisher: String): List<LayeredPassageGrade> {
         if (grades == null || grades.isNotEmpty()) return grades.orEmpty()
         val details = publisherDetails ?: return grades

@@ -182,7 +182,7 @@ fun bookmarkDialogRows(
     BookmarkDialogRow(
         testTag = "reader.bookmarkSheet.pageStart",
         title = "Start of page",
-        subtitle = targets.pageStart?.referenceDisplay ?: "This page",
+        subtitle = targets.pageStart?.readingReference ?: "This page",
         enabled = targets.pageStart != null,
         bookmarked = targets.pageStart?.let(isBookmarked) == true,
         target = targets.pageStart,
@@ -190,7 +190,7 @@ fun bookmarkDialogRows(
     BookmarkDialogRow(
         testTag = "reader.bookmarkSheet.positioned",
         title = "Current hadith",
-        subtitle = targets.positioned?.referenceDisplay ?: "Positioned hadith",
+        subtitle = targets.positioned?.readingReference ?: "Positioned hadith",
         enabled = targets.positioned != null,
         bookmarked = targets.positioned?.let(isBookmarked) == true,
         target = targets.positioned,

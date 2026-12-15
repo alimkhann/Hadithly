@@ -847,7 +847,8 @@ internal class LayeredReaderSession(
                             cached = true,
                             layeredPublisherDetails = passage.publisherDetails,
                             layeredOriginalReference = passage.printedNumbers
-                                .joinToString(" / ") { it.label }.takeIf(String::isNotBlank)
+                                .joinToString(" / ") { it.label }.takeIf(String::isNotBlank),
+                            layeredPrimaryNumber = passage.primaryPrintedNumber
                         ),
                         option = option,
                         expiresAt = layer.access.expiresAt
@@ -1141,7 +1142,8 @@ internal class LayeredReaderSession(
             layeredArabicEdition = edition,
             layeredLegacyAnchor = target?.legacyAnchor,
             layeredPublisherDetails = passage.publisherDetails,
-            layeredGrades = passage.readerGrades(edition.publisher)
+            layeredGrades = passage.readerGrades(edition.publisher),
+            layeredPrimaryNumber = passage.primaryPrintedNumber
         )
     }
 }
