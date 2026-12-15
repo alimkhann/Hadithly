@@ -67,7 +67,7 @@ targets:
         CFBundleVersion: "1"
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen:
-          UIColorName: RedEarthLaunchTone
+          UIColorName: NeutralLaunchTone
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
