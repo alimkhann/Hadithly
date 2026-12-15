@@ -5,9 +5,18 @@ import re
 import sys
 from pathlib import Path
 
+from local_convex import PRODUCTION
+
 IOS = "ios/ProductionSecrets.xcconfig"
 ANDROID = "android/production.secrets.properties"
 PROTECTED_CORPUS = "HADITHLY_PROTECTED_CORPUS_ENABLED"
+ISSUER = "clerk.hadithly.app"
+BINDINGS = {
+    "CLERK_FRONTEND_API_URL": "https://" + ISSUER,
+    "CONVEX_URL": PRODUCTION,
+    "CONVEX_CLOUD_URL": PRODUCTION,
+    "REVENUECAT_ENVIRONMENT": "PRODUCTION",
+}
 KEYS = {
     IOS: ("CLERK_PUBLISHABLE_KEY", "REVENUECAT_API_KEY", "PRIVACY_POLICY_URL", "TERMS_OF_USE_URL"),
     ANDROID: ("clerk.publishableKey", "revenuecat.apiKey", "privacy.url", "terms.url"),
@@ -16,7 +25,7 @@ KEYS = {
 
 def client_values(path, platform):
     values = {}
-    allowed = (*KEYS[platform], PROTECTED_CORPUS) if platform == IOS else KEYS[platform]
+    allowed = (*KEYS[platform], PROTECTED_CORPUS, *BINDINGS)
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.lstrip().startswith(("//",) if platform == IOS else ("#", "!")):
             continue
@@ -28,7 +37,7 @@ def client_values(path, platform):
             continue
         if name in values:
             raise ValueError("Duplicate setting")
-        value = value.strip()
+        value = value.strip() if platform == IOS else value.lstrip(" \t\f")
         if platform == IOS:
             value = value.partition("//")[0].strip().replace("$()", "")
         values[name] = value
@@ -44,7 +53,7 @@ def public_key(value, prefix):
 def failures(root):
     if os.environ.get(PROTECTED_CORPUS, "").strip() not in ("", "NO"):
         yield "Clear the private corpus build override before checking a paid release"
-    production_key = "pk_live_" + base64.b64encode(b"clerk.hadithly.app$").decode("ascii").rstrip("=")
+    production_key = "pk_live_" + base64.b64encode((ISSUER + "$").encode("ascii")).decode("ascii").rstrip("=")
     for platform, sdk_prefix in [(IOS, "appl_"), (ANDROID, "goog_")]:
         try:
             values = client_values(root / platform, platform)
@@ -53,6 +62,9 @@ def failures(root):
             continue
         if values.get(PROTECTED_CORPUS, "") not in ("", "NO"):
             yield f"{platform} enables or references a private corpus setting"
+        for setting, expected in BINDINGS.items():
+            if setting in values and values[setting] != expected:
+                yield f"{platform} has a conflicting {setting} binding"
         clerk, purchases, privacy, terms = (values.get(key, "") for key in KEYS[platform])
         if clerk != production_key:
             yield f"{platform} needs the production Hadithly Clerk issuer"

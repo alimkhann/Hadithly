@@ -45,6 +45,17 @@ terms.url = https://hadithly.app/terms
     def test_both_platforms_use_the_production_issuer(self):
         self.check_files(0)
 
+    def test_explicit_production_bindings(self):
+        for platform in (IOS, ANDROID):
+            path = self.root / platform
+            scheme = "https:/$()/" if platform == IOS else "https://"
+            path.write_text(path.read_text() + f"""CONVEX_URL = {scheme}giddy-ox-648.eu-west-1.convex.cloud
+CLERK_FRONTEND_API_URL = {scheme}clerk.hadithly.app
+REVENUECAT_ENVIRONMENT = PRODUCTION
+HADITHLY_PROTECTED_CORPUS_ENABLED = NO
+""")
+        self.check_files(0)
+
     def test_matching_live_prefixes_require_the_production_issuer(self):
         for issuer in (b"other.invalid$", b"clerk.hadithly.app.evil.invalid$", b"clerk.hadithly.app"):
             key = "pk_live_" + base64.b64encode(issuer).decode().rstrip("=")
@@ -63,9 +74,28 @@ terms.url = https://hadithly.app/terms
         path.write_text(path.read_text() + "HADITHLY_PROTECTED_CORPUS_ENABLED = YES\n")
         self.check_files(1)
 
+    def test_conflicting_release_bindings(self):
+        for platform in (IOS, ANDROID):
+            path = self.root / platform
+            source = path.read_text()
+            for override in (
+                "HADITHLY_PROTECTED_CORPUS_ENABLED = YES",
+                "CONVEX_URL = http:/$()/localhost",
+                "CONVEX_CLOUD_URL = confidential.invalid",
+                "CLERK_FRONTEND_API_URL = confidential.invalid",
+                "REVENUECAT_ENVIRONMENT = SANDBOX",
+            ):
+                with self.subTest(platform=platform, setting=override.partition(" ")[0]):
+                    path.write_text(source + override + "\n")
+                    self.check_files(1)
+            path.write_text(source)
+
     def test_unusable_or_cross_environment_values_are_redacted(self):
         for name, old, new in [
             (ANDROID, "goog_fixturesOnly", ""),
+            (ANDROID, "goog_fixturesOnly", "goog_fixturesOnly "),
+            (IOS, "pk_live_", "pk_test_"),
+            (ANDROID, "goog_", "test_"),
             (ANDROID, "goog_", "appl_"),
             (IOS, "appl_", "test_"),
             (IOS, "appl_", "sk_"),
