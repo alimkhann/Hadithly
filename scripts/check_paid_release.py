@@ -1,10 +1,13 @@
 import argparse
+import base64
+import os
 import re
 import sys
 from pathlib import Path
 
 IOS = "ios/ProductionSecrets.xcconfig"
 ANDROID = "android/production.secrets.properties"
+PROTECTED_CORPUS = "HADITHLY_PROTECTED_CORPUS_ENABLED"
 KEYS = {
     IOS: ("CLERK_PUBLISHABLE_KEY", "REVENUECAT_API_KEY", "PRIVACY_POLICY_URL", "TERMS_OF_USE_URL"),
     ANDROID: ("clerk.publishableKey", "revenuecat.apiKey", "privacy.url", "terms.url"),
@@ -13,6 +16,7 @@ KEYS = {
 
 def client_values(path, platform):
     values = {}
+    allowed = (*KEYS[platform], PROTECTED_CORPUS) if platform == IOS else KEYS[platform]
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.lstrip().startswith(("//",) if platform == IOS else ("#", "!")):
             continue
@@ -20,7 +24,7 @@ def client_values(path, platform):
         name = name.strip()
         if not separator or not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or line.endswith("\\"):
             raise ValueError("Unsupported setting syntax")
-        if name not in KEYS[platform]:
+        if name not in allowed:
             continue
         if name in values:
             raise ValueError("Duplicate setting")
@@ -28,7 +32,7 @@ def client_values(path, platform):
         if platform == IOS:
             value = value.partition("//")[0].strip().replace("$()", "")
         values[name] = value
-    return [values.get(key, "") for key in KEYS[platform]]
+    return values
 
 
 def public_key(value, prefix):
@@ -38,35 +42,36 @@ def public_key(value, prefix):
 
 
 def failures(root):
-    clerks = set()
+    if os.environ.get(PROTECTED_CORPUS, "").strip() not in ("", "NO"):
+        yield "Clear the private corpus build override before checking a paid release"
+    production_key = "pk_live_" + base64.b64encode(b"clerk.hadithly.app$").decode("ascii").rstrip("=")
     for platform, sdk_prefix in [(IOS, "appl_"), (ANDROID, "goog_")]:
         try:
-            clerk, purchases, privacy, terms = client_values(root / platform, platform)
+            values = client_values(root / platform, platform)
         except (OSError, ValueError):
             yield f"{platform} is missing, unreadable or ambiguous"
             continue
-        if not public_key(clerk, "pk_live_"):
-            yield f"{platform} needs a production Clerk publishable key"
-        else:
-            clerks.add(clerk)
+        if values.get(PROTECTED_CORPUS, "") not in ("", "NO"):
+            yield f"{platform} enables or references a private corpus setting"
+        clerk, purchases, privacy, terms = (values.get(key, "") for key in KEYS[platform])
+        if clerk != production_key:
+            yield f"{platform} needs the production Hadithly Clerk issuer"
         if not public_key(purchases, sdk_prefix):
             yield f"{platform} needs a platform-specific public RevenueCat SDK key"
         for name, value in [("privacy", privacy), ("terms", terms)]:
             if not re.fullmatch(r"https://(?:www\.)?hadithly\.app/" + name + r"/?", value):
                 yield f"{platform} needs the Hadithly HTTPS {name} URL"
-    if len(clerks) > 1:
-        yield "The apps use different Clerk publishable keys"
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Check the two local production files without printing values.")
+    parser = argparse.ArgumentParser(description="Check the local production files and private corpus override without printing values.")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     problems = list(failures(parser.parse_args().root))
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:
         return 1
-    print("Production file formats match. Verify the built apps, signing, vendor projects and transactions separately.")
+    print("Paid release inputs match. Verify the built apps, signing, vendor projects and transactions separately.")
     return 0
 
 
