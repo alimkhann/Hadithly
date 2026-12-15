@@ -7,6 +7,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -64,10 +66,18 @@ import java.net.URL
 class DevelopmentContentJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    // Stable fixture IDs from the curated identity register / published importer.
+    private val h1751 = "7fffad46-0f3b-4b48-a5df-a2dfe734cf9b"
+    private val h4303 = "98b6b607-66fb-4548-b2d5-905fa0d4e6dc"
+    private val h3061 = "b31425e3-e5df-5e55-8bbd-8d54db8cd597"
+    private val h2936 = "426c998a-702f-5c5b-9c1f-5c512f6d80d2"
+    private val firstFawazNawawi =
+        "fawaz-f2011baad31204d71bdd30dab48cbb6fb2819634f8721e9d40bb6aa1452ada1d"
+
     @Test fun rendersPreparedFawazEdition() = measureRenderedArabicEdition(
         "fawaz-ara-nawawi",
         42,
-        "fawaz-f2011baad31204d71bdd30dab48cbb6fb2819634f8721e9d40bb6aa1452ada1d"
+        firstFawazNawawi
     )
 
     @Test fun rendersPreparedSamtEdition() = measureRenderedArabicEdition(
@@ -250,8 +260,7 @@ class DevelopmentContentJourneyTest {
         }
         compose.onNodeWithTag(field).performTextReplacement("4303")
         compose.onNodeWithTag(go).performClick()
-        val reference =
-            hasTestTag("reader.hadithLabel") and hasContentDescription("4303", substring = true)
+        val reference = passageHeader(h4303)
         compose.waitUntil(25_000) {
             compose.onAllNodesWithTag(field).fetchSemanticsNodes().isEmpty() &&
                 compose.onAllNodes(
@@ -260,7 +269,7 @@ class DevelopmentContentJourneyTest {
                 ).fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(OfflineCollectionStatus.NotInstalled, app.offline.layeredStatus(collection))
-        assertEdition("HadeethEnc.com")
+        assertEdition(h4303, "HadeethEnc.com")
     }
 
     @Test fun pinnedVocalizedArabicReaderAndOfflineInstall() {
@@ -351,7 +360,7 @@ class DevelopmentContentJourneyTest {
         compose.onNodeWithTag("tabs.library").performClick()
         openLibraryCollection(app, collection)
         waitFor("reader.arabic")
-        assertEdition("Rowad Translation Center")
+        assertEdition(firstFawazNawawi, "Rowad Translation Center")
         openReaderMenu()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithTag("tabs.settings").performClick()
@@ -392,7 +401,7 @@ class DevelopmentContentJourneyTest {
         compose.onNodeWithTag(hit).performScrollTo().performClick()
         waitFor("reader.exactPassage.sunnah-now-bukhari-1")
         waitFor("reader.matchedTranslation")
-        assertEdition(publisher)
+        assertEdition("sunnah-now-bukhari-1", publisher)
         compose.waitUntil(20_000) {
             compose.onAllNodesWithText(
                 "intentions",
@@ -545,15 +554,14 @@ class DevelopmentContentJourneyTest {
     @Test fun coldReaderAndLanguageSwitch() {
         assumeTrue(DevelopmentContent.isLocalBackend(BuildConfig.CONVEX_URL))
         openReader()
-        waitFor("reader.publisherEdition")
-        assertEdition("HadeethEnc.com v1.25.0")
+        assertEdition(h1751, "HadeethEnc.com v1.25.0")
         openReaderMenu()
         compose.onNodeWithTag("reader.menu.settings").performClick()
         compose.onNodeWithTag("reader.settings.translation").performScrollTo().performClick()
         compose.onNodeWithTag("reader.translationLanguages").performScrollTo().performClick()
         compose.onNodeWithTag("reader.language.ru").performScrollTo().performClick()
         compose.onNodeWithTag("reader.settings.close").performClick()
-        assertEdition("HadeethEnc.com v2.25.0")
+        assertEdition(h1751, "HadeethEnc.com v2.25.0")
     }
 
     @Test
@@ -567,14 +575,12 @@ class DevelopmentContentJourneyTest {
         try {
             compose.runOnIdle { app.preferences.setTranslationFontSize(22f) }
             openReader(app, "hadeethenc-pilot")
-            jumpTo("3061")
+            jumpTo("3061", h3061)
             val variants = listOf(
                 Triple("ja", "v1.8.0", Regex("[ぁ-んァ-ン]")),
                 Triple("ur", "v1.36.0", Regex("[ٹڈڑںھہےۓ]")),
                 Triple("zh", "v1.16.0", Regex("[\\p{IsHan}]"))
             )
-            val credit = hasTestTag("reader.publisherEdition") and
-                hasText("HadeethEnc.com", substring = true)
             for ((locale, revision, script) in variants) {
                 openReaderMenu()
                 compose.onNodeWithTag("reader.menu.settings").performClick()
@@ -591,24 +597,24 @@ class DevelopmentContentJourneyTest {
                     node.config.getOrNull(SemanticsProperties.Text)
                         ?.any { script.containsMatchIn(it.text) } == true
                 }
-                val credits = compose.onAllNodes(credit, useUnmergedTree = true)
-                val scriptNodes = compose.onAllNodes(translated, useUnmergedTree = true)
-                compose.waitUntil(15_000) {
-                    credits.fetchSemanticsNodes().isNotEmpty() &&
-                        scriptNodes.fetchSemanticsNodes().isNotEmpty()
-                }
+                val scriptNodes = compose.onAllNodes(
+                    passageItem(h3061, "reader.publishedText") and translated, useUnmergedTree = true
+                )
+                compose.waitUntil(15_000) { scriptNodes.fetchSemanticsNodes().isNotEmpty() }
+                assertEdition(h3061, "HadeethEnc.com", exact = false)
                 compose.onNodeWithTag(
-                    "reader.exactPassage.b31425e3-e5df-5e55-8bbd-8d54db8cd597",
+                    "reader.exactPassage.$h3061",
                     useUnmergedTree = true
                 ).assertExists()
             }
-            jumpTo("2936")
-            val missing = hasTestTag("reader.publishedAvailability") and
+            jumpTo("2936", h2936)
+            val missing = passageItem(h2936, "reader.publishedAvailability") and
                 hasText("The selected source has no translation for this passage.")
             val matches = compose.onAllNodes(missing, useUnmergedTree = true)
             compose.waitUntil(15_000) { matches.fetchSemanticsNodes().isNotEmpty() }
-            val staleCredits = compose.onAllNodes(credit, useUnmergedTree = true)
-            assertTrue(staleCredits.fetchSemanticsNodes().isEmpty())
+            compose.onNode(
+                passageItem(h2936, "reader.publishedText"), useUnmergedTree = true
+            ).assertDoesNotExist()
         } finally {
             compose.runOnIdle { app.preferences.setTranslationFontSize(previousSize) }
         }
@@ -621,7 +627,7 @@ class DevelopmentContentJourneyTest {
         val locales = app.offline.developmentManifest?.locales.orEmpty().map { it.locale }
         assumeTrue(locales.containsAll(listOf("ja", "ur", "zh")))
         waitFor("reader.hadithLabel")
-        jumpTo("3061")
+        jumpTo("3061", h3061)
         for ((locale, edition) in listOf(
             "ja" to "v1.8.0",
             "ur" to "v1.36.0",
@@ -633,22 +639,32 @@ class DevelopmentContentJourneyTest {
             compose.onNodeWithTag("reader.translationLanguages").performScrollTo().performClick()
             compose.onNodeWithTag("reader.language.$locale").performScrollTo().performClick()
             compose.onNodeWithTag("reader.settings.close").performClick()
-            assertEdition("HadeethEnc.com $edition")
+            assertEdition(h3061, "HadeethEnc.com $edition")
         }
-        jumpTo("2936")
+        jumpTo("2936", h2936)
         compose.waitUntil(15_000) {
-            compose.onAllNodesWithText("No translation yet").fetchSemanticsNodes().isNotEmpty()
+            val missing = hasAnyAncestor(passageRow(h2936)) and (
+                hasText("No translation yet") or
+                    (hasTestTag("reader.publishedAvailability") and
+                        hasText("The selected source has no translation for this passage."))
+                )
+            compose.onAllNodes(missing, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
-    private fun jumpTo(target: String) {
+    private fun jumpTo(target: String, canonicalId: String? = null) {
         openReaderMenu()
         compose.onNodeWithTag("reader.menu.contents").performClick()
         compose.onNodeWithTag("reader.contents.jump").performTextReplacement(target)
         compose.onNodeWithTag("reader.contents.go").performClick()
-        val exact =
+        val exact = if (canonicalId == null) {
             hasTestTag("reader.hadithLabel") and hasContentDescription(target, substring = true)
-        compose.waitUntil(15_000) { compose.onAllNodes(exact).fetchSemanticsNodes().isNotEmpty() }
+        } else {
+            passageHeader(canonicalId)
+        }
+        compose.waitUntil(15_000) {
+            compose.onAllNodes(exact, useUnmergedTree = canonicalId != null).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test fun hostedReaderDisplaysApprovedSharedTranslation() {
@@ -1149,17 +1165,43 @@ class DevelopmentContentJourneyTest {
         }
     }
 
-    private fun assertEdition(label: String) {
+    private fun passageRow(canonicalId: String) =
+        hasTestTag("reader.hadithBlock") and hasAnyDescendant(hasTestTag("reader.exactPassage.$canonicalId"))
+
+    private fun passageItem(canonicalId: String, tag: String) =
+        hasTestTag(tag) and hasAnyAncestor(passageRow(canonicalId))
+
+    private fun passageHeader(canonicalId: String) =
+        passageItem(canonicalId, "reader.hadithLabel") and
+            hasAnyDescendant(hasTestTag("reader.exactPassage.$canonicalId"))
+
+    private fun assertEdition(canonicalId: String, label: String, exact: Boolean = true) {
+        val publishedText = compose.onAllNodes(
+            passageItem(canonicalId, "reader.publishedText"), useUnmergedTree = true,
+        )
+        val legacyCredit = compose.onAllNodes(
+            passageItem(canonicalId, "reader.publisherEdition"), useUnmergedTree = true,
+        )
         compose.waitUntil(15_000) {
-            compose.onAllNodesWithTag(
-                "reader.publisherEdition",
-                useUnmergedTree = true
-            ).fetchSemanticsNodes().any {
-                it.config[androidx.compose.ui.semantics.SemanticsProperties.Text].any { text ->
-                    text.text ==
-                        label
-                }
+            publishedText.fetchSemanticsNodes().isNotEmpty() || legacyCredit.fetchSemanticsNodes().isNotEmpty()
+        }
+        val layered = publishedText.fetchSemanticsNodes().isNotEmpty()
+        if (layered) compose.onNode(passageHeader(canonicalId), useUnmergedTree = true).performClick()
+        val credit = if (layered) {
+            compose.onAllNodes(
+                hasTestTag("translation.sources.official") and hasAnyAncestor(hasTestTag("reader.sourceSheet")),
+                useUnmergedTree = true,
+            )
+        } else {
+            legacyCredit
+        }
+        compose.waitUntil(15_000) {
+            credit.fetchSemanticsNodes().any { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { text ->
+                    if (exact) text.text == label else text.text.contains(label)
+                } == true
             }
         }
+        if (layered) compose.onNodeWithTag("reader.sourceSheet.close").performClick()
     }
 }
