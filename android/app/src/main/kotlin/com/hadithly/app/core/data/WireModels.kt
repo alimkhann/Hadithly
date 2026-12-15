@@ -3,6 +3,7 @@ package com.hadithly.app.core.data
 import com.hadithly.app.core.offline.LayeredPassageGrade
 import com.hadithly.app.core.preferences.ReaderPreferences
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Serializable
 data class AuthenticityClaim(
@@ -54,8 +55,16 @@ data class ReaderHadith(
     val layeredArabicEdition: com.hadithly.app.core.offline.LayeredEdition? = null,
     val layeredLegacyAnchor: ReadingPositionAnchor? = null,
     val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null,
-    val layeredGrades: List<LayeredPassageGrade>? = null
+    val layeredGrades: List<LayeredPassageGrade>? = null,
+    @Transient val layeredPrimaryNumber: String? = null
 ) {
+    internal val readingReference: String
+        get() = if (provider == "layered") {
+            layeredPrimaryNumber?.let { "$collectionName · $it" } ?: collectionName
+        } else {
+            referenceDisplay
+        }
+
     /** Internal id used by actions/ai:translateHadith. */
     val internalId: String
         get() = canonicalId
