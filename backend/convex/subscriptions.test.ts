@@ -313,6 +313,56 @@ describe("Q2 HTTP to reconciliation to quota", () => {
       .toMatchObject({ limit: 100 });
     expect(await destination.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 5 });
   });
+  test("overlapping deliveries cannot restart a consumed target or replace a newer snapshot", async () => {
+    const { t, owner, userId } = await fixture();
+    const peers = ["user_failed", "user_two", "user_three", "user_four", "user_last"];
+    for (const subject of peers) await t.withIdentity({ subject }).mutation(api.users.ensureCurrentUser, {});
+    const eventId = "overlap";
+    const body = event("TRANSFER", eventId, { transferred_from: ["user_owner", ...peers], transferred_to: [] });
+    const calls: string[] = [];
+    let release!: (value: Response) => void;
+    let started!: () => void;
+    const pending = new Promise<Response>(resolve => { release = resolve; });
+    const entered = new Promise<void>(resolve => { started = resolve; });
+    provider.mockImplementation(async (url: string) => {
+      const subject = new URL(url).pathname.split("/").pop()!;
+      calls.push(subject);
+      if (subject === "user_owner" && calls.filter(id => id === subject).length === 1) {
+        started();
+        return pending;
+      }
+      if (subject === "user_failed") return new Response(null, { status: 503 });
+      return Response.json(snapshot({ [monthly]: subscription({ expires_date: new Date(now + 3600000).toISOString() }) }, subject));
+    });
+    expect((await post(t, body)).status).toBe(200);
+    vi.advanceTimersByTime(0);
+    await entered;
+    await t.action(internal.actions.subscriptions.processDelivery, { eventId, attempt: 0 });
+    const applied = await t.run(ctx => ctx.db.get(userId));
+    expect(applied?.subscriptionTier).toBe("pro");
+    release(Response.json(snapshot({})));
+    await t.finishInProgressScheduledFunctions();
+    expect(await t.run(ctx => ctx.db.get(userId))).toEqual(applied);
+    expect(await owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 100 });
+    const failed = t.withIdentity({ subject: "user_failed" });
+    expect(await failed.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 5 });
+    expect(await t.query(internal.subscriptions.deliveryTargets, { eventId })).toMatchObject([{ clerkId: "user_failed" }]);
+    expect(calls.filter(id => id === "user_owner")).toHaveLength(2);
+    expect(calls.filter(id => id === "user_last")).toHaveLength(1);
+    const [remaining] = await t.query(internal.subscriptions.deliveryTargets, { eventId });
+    expect(await t.mutation(internal.subscriptions.applySnapshot, {
+      userId, revision: applied!.subscriptionRefreshRevision!, targetId: remaining.targetId,
+      observedAt: now, purchases: [], ownershipConflict: false,
+    })).toBe(false);
+    provider.mockReset().mockImplementation(async () => Response.json(snapshot({}, "user_failed")));
+    vi.advanceTimersByTime(60000);
+    await t.finishInProgressScheduledFunctions();
+    expect(provider.mock.calls.length).toBeGreaterThan(0);
+    expect(provider.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(provider.mock.calls.every(([url]) => url.endsWith("/user_failed"))).toBe(true);
+    expect(await t.query(internal.subscriptions.deliveryCompleted, { eventId })).toBe(true);
+    expect(await t.run(ctx => ctx.db.get(userId))).toEqual(applied);
+  });
   test("a prohibited transfer suspends destination ownership; no arbitrary alias fanout", async () => {
     const f = await fixture();
     expect(parseRevenueCatEvent(event("TRANSFER", "transfer", { transferred_from: ["user_original"], transferred_to: ["user_owner"] }), revenueCatPolicy()).kind).toBe("valid");

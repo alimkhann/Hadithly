@@ -33,10 +33,12 @@ export async function scheduleExpiry(ctx: MutationCtx, user: Doc<"users">, deadl
 }
 
 export const beginRefresh = internalMutation({
-  args: { clerkId: v.string(), targetUserId: v.optional(v.id("users")), deny: v.boolean(), ownershipConflict: v.boolean(), userInitiated: v.optional(v.boolean()) },
+  args: { clerkId: v.string(), targetUserId: v.optional(v.id("users")),
+    targetId: v.optional(v.id("subscriptionWebhookTargets")), deny: v.boolean(), ownershipConflict: v.boolean(), userInitiated: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", args.clerkId)).unique();
     if (!user || (args.targetUserId && args.targetUserId !== user._id)) return null;
+    if (args.targetId && (await ctx.db.get(args.targetId))?.userId !== user._id) return null;
     if (args.userInitiated && await admitRate(ctx, `subscription:${user._id}`, 5, user._id)) throw new Error("SUBSCRIPTION_RATE_LIMITED");
     const revision = (user.subscriptionRefreshRevision ?? 0) + 1;
     await ctx.db.patch(user._id, { subscriptionRefreshRevision: revision,

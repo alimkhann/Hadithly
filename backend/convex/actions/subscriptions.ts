@@ -13,8 +13,8 @@ type RefreshTarget = { clerkId: string; deny: boolean; ownershipConflict: boolea
   | { targetUserId?: never; targetId?: never }
 );
 
-async function reconcile(ctx: ActionCtx, { targetId, ...target }: RefreshTarget): Promise<boolean> {
-  const { clerkId } = target;
+async function reconcile(ctx: ActionCtx, target: RefreshTarget): Promise<boolean> {
+  const { clerkId, targetId } = target;
   const ticket = await ctx.runMutation(internal.subscriptions.beginRefresh, { ...target, userInitiated: !targetId });
   if (!ticket) return false;
   const key = process.env.REVENUECAT_REST_API_KEY;
