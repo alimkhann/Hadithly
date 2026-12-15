@@ -1542,7 +1542,7 @@ private fun ReadingView(
                     ReaderMenuStack(
                         modifier = Modifier.weight(1f, fill = false),
                         orientation = orientation,
-                        positionedReference = positioned?.referenceDisplay,
+                        positionedReference = positioned?.readingReference,
                         isPositionedBookmarked = positioned?.let(viewModel::isBookmarked) == true,
                         onContents = {
                             viewModel.cancelPendingTurn()
@@ -4008,7 +4008,7 @@ internal fun HadithBlock(
         )
 
         HadithContextMenu(
-            referenceDisplay = hadith.referenceDisplay,
+            referenceDisplay = hadith.readingReference,
             actions = menuActions,
             expanded = menuExpanded,
             onDismiss = { menuExpanded = false },
@@ -4159,7 +4159,7 @@ internal fun HadithHeader(
     val colors = LocalHadithlyColors.current
     val claim = hadith.authenticity
     val heading = if (hadith.provider == "layered") {
-        hadith.referenceDisplay
+        hadith.readingReference
     } else {
         hadithHeaderText(hadith.collectionSlug, hadith.collectionName, hadith.providerHadithId)
     }
@@ -4203,23 +4203,13 @@ internal fun HadithHeader(
                     .background(gradeDotColor(grade, colors.background), CircleShape)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Column {
-                Text(
-                    text = heading,
-                    style = ChromeType.caption,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary,
-                    modifier = Modifier.testTag("reader.exactPassage.${hadith.canonicalId}")
-                )
-                if (layeredGradeLabel != null) {
-                    Text(
-                        layeredGradeLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.textSecondary,
-                        modifier = Modifier.testTag("reader.scholarlyAssessment")
-                    )
-                }
-            }
+            Text(
+                text = heading,
+                style = ChromeType.caption,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+                modifier = Modifier.testTag("reader.exactPassage.${hadith.canonicalId}")
+            )
         }
         for (marker in savedMiniMarkers(isBookmarked, isFavorite, hasNote)) {
             Spacer(modifier = Modifier.width(7.dp))
@@ -4413,7 +4403,9 @@ internal fun HadithSourceSheet(
             }
         }
         hadith.layeredPublisherDetails?.let { PublisherReference(it, original) }
-        translation?.layeredPublisherDetails?.let { PublisherReference(it, translated) }
+        translation?.let {
+            PublisherReference(it.layeredPublisherDetails, translated, it.layeredOriginalReference)
+        }
         hadith.layeredPublisherDetails?.let {
             PublisherNotes(it, original, "reader.sourceSheet.arabicNotes")
         }
@@ -4529,10 +4521,12 @@ private fun PublisherCredit(
 
 @Composable
 private fun PublisherReference(
-    details: com.hadithly.app.core.offline.LayeredPublisherDetails,
-    scope: String
+    details: com.hadithly.app.core.offline.LayeredPublisherDetails?,
+    scope: String,
+    printedReference: String? = null
 ) {
-    val lines = listOfNotNull(details.title, details.reference).filter(String::isNotBlank)
+    val lines = listOfNotNull(details?.title, details?.reference, printedReference)
+        .filter(String::isNotBlank).distinct()
     if (lines.isEmpty()) return
     val colors = LocalHadithlyColors.current
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -4801,31 +4795,30 @@ internal fun TranslationSection(
                         TranslationText(
                             value.text.translation, fontSize = fontSize, font = font, bold = bold,
                             spacing = spacing, margin = margin, tracking = tracking,
-                            wordSpacing = wordSpacing, justified = justified
-                        )
-                        Text(
-                            value.text.sourceLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textSecondary,
+                            wordSpacing = wordSpacing, justified = justified,
                             modifier = Modifier.testTag(
-                                if (comparison) {
-                                    "reader.comparisonPublisher"
-                                } else {
-                                    "reader.publisherEdition"
-                                }
+                                if (comparison) "reader.comparisonText" else "reader.publishedText"
                             )
                         )
-                        (
-                            value.text.layeredPublisherDetails?.reference?.takeIf(
-                                String::isNotBlank
-                            )
-                                ?: value.text.layeredOriginalReference
-                            )?.let {
+                        if (comparison) {
                             Text(
-                                it,
+                                value.text.sourceLabel,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = colors.textSecondary
+                                color = colors.textSecondary,
+                                modifier = Modifier.testTag("reader.comparisonPublisher")
                             )
+                            val reference =
+                                value.text.layeredPublisherDetails?.reference?.takeIf(
+                                    String::isNotBlank
+                                )
+                                    ?: value.text.layeredOriginalReference
+                            reference?.let {
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textSecondary
+                                )
+                            }
                         }
                     } else if (!comparison && openedTranslation != null) {
                         TranslationText(
@@ -5315,7 +5308,8 @@ internal fun TranslationText(
     margin: Int = 0,
     tracking: Int = 0,
     wordSpacing: Int = 0,
-    justified: Boolean = false
+    justified: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     val colors = LocalHadithlyColors.current
     val inherited = androidx.compose.material3.LocalTextStyle.current.letterSpacing
@@ -5335,7 +5329,7 @@ internal fun TranslationText(
         val ink = if (inkReveal) rememberTranslationInk(text) else null
         Text(
             text = spacedText,
-            modifier = ink?.modifier ?: Modifier,
+            modifier = modifier.then(ink?.modifier ?: Modifier),
             fontSize = fontSize.sp,
             fontFamily = com.hadithly.app.core.theme.TranslationTypefaces.forFont(font),
             fontWeight = if (bold) FontWeight.Bold else null,
