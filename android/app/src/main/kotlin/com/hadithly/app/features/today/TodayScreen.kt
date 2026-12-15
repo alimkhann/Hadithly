@@ -8,6 +8,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,6 +70,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.clerk.api.Clerk
 import com.hadithly.app.R
+import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.DailyHadith
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.ReaderPrefetch
@@ -139,6 +141,8 @@ fun TodayScreen(
     val homeColors = LocalHadithlyColors.current
     val preferences by app.preferences.preferences.collectAsStateWithLifecycle()
     val progress by app.library.progress.collectAsStateWithLifecycle()
+    val guestProgress by app.guestContinue.entry.collectAsStateWithLifecycle()
+    val catalogRevision by app.offline.revision.collectAsStateWithLifecycle()
     val libraryModel: LibraryViewModel = viewModel()
     val summaries by libraryModel.summaries.collectAsStateWithLifecycle()
     val progressLoading by libraryModel.loading.collectAsStateWithLifecycle()
@@ -248,13 +252,63 @@ fun TodayScreen(
             )
         }
         val entries = continueReadingEntries(progress)
-        if (entries.isNotEmpty()) {
+        val guest = guestProgress?.takeIf {
+            !wadiFixture && previewState == null &&
+                it.position.updatedAt.toDouble() > (entries.firstOrNull()?.updatedAt ?: 0.0) &&
+                app.guestContinue.targetFor(it) != null
+        }
+        val collectionName = remember(guest, catalogRevision) {
+            guest?.position?.collectionId?.let { collection ->
+                app.offline.curatedCollections().firstOrNull { it.first == collection }?.second
+                    ?: Collections.all.firstOrNull { it.first == collection }?.second
+            }
+        }
+        if (entries.isNotEmpty() || collectionName != null) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 SectionTitleRow(
                     nativeText("Continue reading"),
                     Modifier.padding(horizontal = Spacing.lg)
                 )
-                ContinueReadingRail(entries, onOpen = onOpenTarget)
+                if (guest != null && collectionName != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                        modifier = Modifier
+                            .padding(horizontal = Spacing.lg)
+                            .fillMaxWidth()
+                            .wadiGlass()
+                            .clickable {
+                                app.guestContinue.targetFor(guest)?.let { exact ->
+                                    onOpenTarget(
+                                        ReaderOpenTarget.guestResume(
+                                            exact,
+                                            collectionName,
+                                            guest.epoch
+                                        )
+                                    )
+                                }
+                            }
+                            .padding(Spacing.md)
+                            .testTag("today.guestContinue")
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = null,
+                            tint = homeColors.textSecondary
+                        )
+                        Text(
+                            collectionName,
+                            style = ChromeType.body,
+                            color = homeColors.textPrimary
+                        )
+                    }
+                }
+                ContinueReadingRail(
+                    entries.filterNot {
+                        collectionName != null && it.collectionSlug == guest?.position?.collectionId
+                    },
+                    onOpen = onOpenTarget
+                )
             }
         }
         val dailyPresentation = when {

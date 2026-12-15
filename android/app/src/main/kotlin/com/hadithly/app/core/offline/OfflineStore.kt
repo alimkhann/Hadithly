@@ -524,6 +524,33 @@ class OfflineStore(
     internal val waitsForLayeredAccount: Boolean
         get() = layeredHostedApi != null || layeredDevelopmentAccountApi != null
 
+    internal suspend fun openGuestContinueReader(
+        target: GuestLayeredContinue
+    ): LayeredReaderSession? {
+        layeredAccountChanged()
+        val client = layeredClient ?: return null
+        val installation = layeredInstallation ?: return null
+        val selection = client.selection(
+            target.collectionId,
+            locale = null,
+            expectedArabicDigest = target.arabicContentSHA256
+        ) ?: return null
+        client.requireCurrentAccount()
+        if (selection.translation != null ||
+            selection.arabicContentSHA256 != target.arabicContentSHA256 ||
+            !target.matchesBase(
+                target.collectionId,
+                selection.arabic.manifest.edition.editionId,
+                selection.arabic.access,
+                System.currentTimeMillis()
+            )
+        ) {
+            return null
+        }
+        selection.validate(target.collectionId, null, appVersion, System.currentTimeMillis())
+        return LayeredReaderSession(selection, installation, client, appVersion)
+    }
+
     internal suspend fun openLayeredReader(
         slug: String,
         locale: String,
