@@ -23,6 +23,13 @@ data class PrivateReadingResult(
     val expiresAt: Double
 )
 
+internal fun acceptsPublishedSourceChange(
+    profileChanged: Boolean,
+    hasSearchSelection: Boolean,
+    explicitDefaultSource: Boolean,
+    hasGuestPublisherPin: Boolean,
+): Boolean = profileChanged || hasSearchSelection || (explicitDefaultSource && hasGuestPublisherPin)
+
 internal fun publishedArabicVisible(
     layered: Boolean,
     locale: String,

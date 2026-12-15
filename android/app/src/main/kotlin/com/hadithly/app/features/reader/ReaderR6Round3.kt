@@ -246,6 +246,7 @@ data class ReaderVerticalLandingRequest(
     val page: ReaderVerticalLandingPage,
     val landing: ReaderVerticalLanding,
     val viewport: ReaderViewportSnapshot? = null,
+    val waitForGuestDisplay: Boolean = false,
 )
 
 internal fun readerHadithIndex(itemIndex: Int, hadithCount: Int): Int? =

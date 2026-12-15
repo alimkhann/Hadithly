@@ -271,10 +271,12 @@ fun ReaderScreen(
     instanceKey: Long,
     onClose: () -> Unit,
     onOpenSaved: () -> Unit = {},
-    onOpenReferenceEdition: ((String, String) -> Unit)? = null
+    onOpenReferenceEdition: ((String, String) -> Unit)? = null,
+    openGuestPosition: com.hadithly.app.core.offline.GuestLayeredContinue? = null,
+    openGuestEpoch: Long? = null,
 ) {
     val app = com.hadithly.app.features.main.rememberApp()
-    val localExcerpt = com.hadithly.app.core.theme.LocalWadiFixtures.current &&
+    val localExcerpt = openGuestPosition == null && com.hadithly.app.core.theme.LocalWadiFixtures.current &&
         collectionSlug == "bukhari" && (openHadithNumber == null || openHadithNumber == "1")
     val viewModel: ReaderViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
         key = "reader-$instanceKey",
@@ -289,7 +291,9 @@ fun ReaderScreen(
                 openHadithNumber = openHadithNumber,
                 openPosition = openPosition,
                 targetSource = targetSource,
-                pageStore = app.readerPages.also { it.beginReading() }
+                pageStore = app.readerPages.also { it.beginReading() },
+                openGuestPosition = openGuestPosition,
+                openGuestEpoch = openGuestEpoch,
             )
         }
     }
@@ -299,6 +303,7 @@ fun ReaderScreen(
         viewModel.refreshLayeredAuthorization()
     }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
+        viewModel.flushMeasuredGuestCapture()
         viewModel.closeLayeredAi()
     }
     val clerkSession by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
@@ -320,9 +325,9 @@ fun ReaderScreen(
     DisposableEffect(viewModel) {
         viewModel.beginMeasurement()
         onDispose {
+            viewModel.saveCurrentProgress(flushGuest = true)
             viewModel.closeLayeredAi()
             viewModel.endMeasurement()
-            viewModel.saveCurrentProgress()
         }
     }
     val readingWidthClass = ReadingWidthClass.fromWidthDp(
@@ -2520,6 +2525,10 @@ private fun ReaderPage(
             return@LaunchedEffect
         }
         if (hadiths.isEmpty()) return@LaunchedEffect
+        if (request.waitForGuestDisplay &&
+            (!isActivePage || viewportSize.width <= 0 || viewportSize.height <= 0 ||
+                !viewModel.guestLandingReady(request, state))
+        ) return@LaunchedEffect
         if (isActivePage && window != null && hadiths.size > 1 &&
             request.landing is ReaderVerticalLanding.Semantic &&
             hadiths.any { it.internalId !in state.publishedPassages }
@@ -2549,7 +2558,9 @@ private fun ReaderPage(
                     listState.scrollToItem(itemIndex)
                     if (destination.normalizedOffset > 0.0) {
                         withFrameNanos { }
-                        if (!viewModel.isRecentLandingValid(request)) return@LaunchedEffect
+                        if (!viewModel.isRecentLandingValid(request) ||
+                            !viewModel.guestLandingReady(request, state)
+                        ) return@LaunchedEffect
                         val size = listState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.index == itemIndex }
                             ?.size
