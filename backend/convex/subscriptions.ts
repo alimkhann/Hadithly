@@ -46,10 +46,18 @@ export const beginRefresh = internalMutation({
   },
 });
 export const applySnapshot = internalMutation({
-  args: { userId: v.id("users"), revision: v.number(), observedAt: v.number(), purchases: v.array(purchaseAccess), ownershipConflict: v.boolean() },
+  args: {
+    userId: v.id("users"), revision: v.number(), observedAt: v.number(), purchases: v.array(purchaseAccess),
+    ownershipConflict: v.boolean(), targetId: v.optional(v.id("subscriptionWebhookTargets")),
+  },
   handler: async (ctx, args) => {
     const user = await ctx.db.get(args.userId);
     if (!user || user.subscriptionRefreshRevision !== args.revision || args.observedAt < Math.max(user.subscriptionSnapshotAt ?? 0, user.revenueCatEventTimestamp ?? 0)) return false;
+    if (args.targetId) {
+      const target = await ctx.db.get(args.targetId);
+      if (target?.userId !== user._id) return false;
+      await ctx.db.delete(target._id);
+    }
     const ownershipConflict = user.subscriptionOwnershipConflict === true || args.ownershipConflict;
     const access = subscriptionAccess({ subscriptionTier: "free", subscriptionPurchases: args.purchases, subscriptionOwnershipConflict: ownershipConflict }, Date.now());
     await ctx.db.patch(user._id, { subscriptionExpiryJob: await scheduleExpiry(ctx, user, access?.until),
@@ -111,7 +119,11 @@ export const deliveryTargets = internalQuery({
     const result = [];
     for (const target of targets) {
       const user = await ctx.db.get(target.userId);
-      if (user) result.push({ targetUserId: user._id, clerkId: user.clerkId, deny: target.deny && receipt.createdAt >= (user.subscriptionSnapshotAt ?? 0), ownershipConflict: target.ownershipConflict });
+      if (user) result.push({
+        targetId: target._id, targetUserId: user._id, clerkId: user.clerkId,
+        deny: target.deny && receipt.createdAt >= (user.subscriptionSnapshotAt ?? 0),
+        ownershipConflict: target.ownershipConflict,
+      });
     }
     return result;
   },

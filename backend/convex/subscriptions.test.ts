@@ -273,6 +273,46 @@ describe("Q2 HTTP to reconciliation to quota", () => {
     expect(provider).toHaveBeenCalledTimes(5);
     expect(await f.t.run(ctx => ctx.db.get(f.userId))).toMatchObject({ subscriptionTier: "pro" });
   });
+  test("a transfer retries only the unavailable subscriber and reconciles later accounts", async () => {
+    const { t, owner } = await fixture();
+    const sources = Array.from({ length: 5 }, (_, i) => "user_source_" + i);
+    const destination = t.withIdentity({ subject: "user_destination" });
+    for (const subject of sources) await t.withIdentity({ subject }).mutation(api.users.ensureCurrentUser, {});
+    await destination.mutation(api.users.ensureCurrentUser, {});
+    const eventId = "partial-transfer";
+    const body = event("TRANSFER", eventId, {
+      transferred_from: [...sources, "user_owner"], transferred_to: ["user_destination"],
+    });
+    let unavailable = true;
+    const calls: string[] = [];
+    provider.mockImplementation(async (url: string) => {
+      const subject = new URL(url).pathname.slice("/v1/subscribers/".length);
+      calls.push(subject);
+      if (unavailable && subject === sources[0]) return new Response(null, { status: 503 });
+      return Response.json(snapshot({ [monthly]: subscription({
+        expires_date: new Date(now + 3600000).toISOString(),
+      }) }, subject));
+    });
+    expect((await post(t, body)).status).toBe(200);
+    await drain(t);
+    expect(await owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 100 });
+    expect(await destination.query(api.subscriptions.getStatus, {})).toMatchObject({ phase: "account_conflict" });
+    const pending = await t.query(internal.subscriptions.deliveryTargets, { eventId });
+    expect(pending).toMatchObject([{ clerkId: sources[0] }]);
+    expect(await t.query(internal.subscriptions.deliveryCompleted, { eventId })).toBe(false);
+    expect((await post(t, body)).status).toBe(200);
+    await drain(t);
+    expect(calls).toHaveLength(7);
+    unavailable = false;
+    vi.advanceTimersByTime(60000);
+    await t.finishInProgressScheduledFunctions();
+    expect(await t.query(internal.subscriptions.deliveryCompleted, { eventId })).toBe(true);
+    expect(await t.query(internal.subscriptions.deliveryTargets, { eventId })).toEqual([]);
+    expect(calls.sort()).toEqual([...sources, "user_owner", "user_destination", sources[0]].sort());
+    expect(await t.withIdentity({ subject: sources[0] }).query(api.quotas.getTranslationAllowance, {}))
+      .toMatchObject({ limit: 100 });
+    expect(await destination.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 5 });
+  });
   test("a prohibited transfer suspends destination ownership; no arbitrary alias fanout", async () => {
     const f = await fixture();
     expect(parseRevenueCatEvent(event("TRANSFER", "transfer", { transferred_from: ["user_original"], transferred_to: ["user_owner"] }), revenueCatPolicy()).kind).toBe("valid");
