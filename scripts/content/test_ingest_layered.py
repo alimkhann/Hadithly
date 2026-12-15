@@ -1,11 +1,13 @@
 import json
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from ingest import digest, encode
 from ingest_layered import arabic_content_digest, build_arabic, build_translation, write_object
-from ingest_layered_search import build as build_search
+from ingest_layered_search import build as build_search, search
 
 
 def edition(locale):
@@ -113,6 +115,19 @@ class LayeredIngestionTests(unittest.TestCase):
                 build_translation(translation(source, arabic), manifest_path(root / "ar", arabic), root / "en")
             self.assertFalse((root / "en").exists())
 
+    def test_shard_receipts_cannot_omit_the_decoded_size(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            source = projection()
+            arabic = build(source, root / "ar")
+            arabic["shards"][0]["index"]["byteSize"] = None
+            write_object(root / "ar", encode(arabic))
+            path = manifest_path(root / "ar", arabic)
+            with self.assertRaisesRegex(ValueError, "receipt size"):
+                build_translation(translation(source, arabic), path, root / "en")
+            with self.assertRaisesRegex(ValueError, "receipt size"):
+                build_search(path, root / "search")
+
     def test_translation_and_search_reject_resealed_index_with_wrong_range(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
@@ -187,9 +202,13 @@ class LayeredIngestionTests(unittest.TestCase):
             passages = translation(source, arabic)
             english = build_translation(passages, arabic_path, root / "en")
             self.assertEqual(english["passageCount"], 2)
-            search = build_search(manifest_path(root / "en", english), root / "search")
-            self.assertEqual(search["passageCount"], 2)
-            self.assertEqual(search["manifestSHA256"], digest(encode(english)))
+            receipt = build_search(manifest_path(root / "en", english), root / "search")
+            self.assertEqual(receipt["passageCount"], 2)
+            self.assertEqual(receipt["manifestSHA256"], digest(encode(english)))
+            with closing(sqlite3.connect(root / "search" / "search.sqlite")) as db:
+                self.assertEqual(search(db, "Three", "en"), [
+                    ("passage-3", "volume-2", english["shards"][1]["index"]["sha256"], 0),
+                ])
             self.assertEqual(
                 [shard["arabicIndexSHA256"] for shard in english["shards"]],
                 [shard["index"]["sha256"] for shard in arabic["shards"]],

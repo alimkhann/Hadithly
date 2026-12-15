@@ -243,6 +243,7 @@ def read_object(path, expected_sha, max_size, expected_size=None):
 
 def read_receipt(directory, receipt, limit):
     hash_value = receipt["sha256"]
+    require(type(receipt["byteSize"]) is int and 0 < receipt["byteSize"] <= limit, "Invalid receipt size")
     return read_object(directory / f"{hash_value}.json", hash_value, limit, receipt["byteSize"])
 
 
@@ -258,7 +259,7 @@ def verified_passages(directory, shard, seen, *, arabic):
         record = encode(passage)
         require(
             indexed["canonicalId"] == canonical_id and type(indexed["offset"]) is int and indexed["offset"] == position
-            and len(record) == indexed["byteSize"] and len(record) <= RECORD_BYTES
+            and type(indexed["byteSize"]) is int and len(record) == indexed["byteSize"] and len(record) <= RECORD_BYTES
             and indexed["sha256"] == digest(record),
             "Passage differs from its indexed byte range",
         )
