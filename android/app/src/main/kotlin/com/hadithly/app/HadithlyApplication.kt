@@ -12,6 +12,8 @@ import com.hadithly.app.core.data.LibrarySync
 import com.hadithly.app.core.data.SavedSafetyPreferences
 import com.hadithly.app.core.data.UserLibraryModel
 import com.hadithly.app.core.offline.DevelopmentContent
+import com.hadithly.app.core.offline.GuestContinueAccess
+import com.hadithly.app.core.offline.GuestLayeredContinueStore
 import com.hadithly.app.core.offline.InstalledContentAccess
 import com.hadithly.app.core.offline.LayeredContentClient
 import com.hadithly.app.core.offline.OfflineManifest
@@ -63,6 +65,8 @@ class HadithlyApplication : Application() {
         private set
     lateinit var guestData: GuestDataStore
         private set
+    internal lateinit var guestContinue: GuestContinueAccess
+        private set
     lateinit var library: UserLibraryModel
         private set
     lateinit var librarySync: LibrarySync
@@ -109,6 +113,16 @@ class HadithlyApplication : Application() {
         }
         purchases.verifyBackendAccess = { repository.refreshSubscriptionAccess(it) }
         guestData = GuestDataStore(this)
+        guestContinue = GuestContinueAccess(
+            GuestLayeredContinueStore(noBackupFilesDir, repository.namespace),
+            appScope,
+            isConfirmedGuest = { Clerk.isInitialized.value && Clerk.session == null }
+        )
+        appScope.launch {
+            combine(Clerk.sessionFlow, Clerk.isInitialized) { _, _ -> Unit }.collect {
+                guestContinue.authChanged()
+            }
+        }
         appScope.launch {
             try { guestData.clearAbandonedOutcomeExports() }
             catch (cancelled: CancellationException) { throw cancelled }
@@ -317,6 +331,7 @@ class HadithlyApplication : Application() {
             push = push,
             purchases = purchases,
             onAccountChanged = {
+                guestContinue.authChanged()
                 offline.layeredAccountChanged()
                 if (!BuildConfig.PROTECTED_CORPUS_ENABLED) {
                     appScope.launch { offline.refreshContentCatalog() }

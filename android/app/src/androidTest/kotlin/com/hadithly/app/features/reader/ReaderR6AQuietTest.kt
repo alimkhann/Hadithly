@@ -722,7 +722,8 @@ class ReaderR6AQuietTest {
         var locale by androidx.compose.runtime.mutableStateOf("ru")
         compose.setContent { androidx.compose.runtime.key(locale) { LocalizedPreview(ReaderTheme.LIGHT, locale) {
             androidx.compose.foundation.layout.Column(Modifier.statusBarsPadding().padding(16.dp)) {
-                ReaderVolumePills(policy = ReaderPagingPolicy(PageDirection.LTR), arabicOnly = true,
+                ReaderVolumePills(
+                    policy = ReaderPagingPolicy(PageDirection.LTR),
                     state = ReaderPagePills.State(
                         ReaderPagePills.Pill("Volume 1", ReaderPagePills.Target.VolumeLast("1"), ReaderPageTurn.PREVIOUS, true),
                         ReaderPagePills.Pill("Original source title", ReaderPagePills.Target.VolumeFirst("2"), ReaderPageTurn.NEXT, true)), onFollow = {})

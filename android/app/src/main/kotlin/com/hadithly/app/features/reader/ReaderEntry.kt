@@ -40,6 +40,7 @@ import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.links.CanonicalHadithLink
+import com.hadithly.app.core.offline.GuestLayeredContinue
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.InterfaceMotion
 import com.hadithly.app.core.theme.rememberMotionAllowed
@@ -51,7 +52,9 @@ data class ReaderOpenTarget(
     val source: ReaderTargetSource = ReaderTargetSource.COLLECTION,
     val position: ReadingPosition? = null,
     val instanceKey: Long = System.nanoTime(),
-    val entryOrigin: ReaderEntryOrigin? = null
+    val entryOrigin: ReaderEntryOrigin? = null,
+    val guestPosition: GuestLayeredContinue? = null,
+    val guestEpoch: Long? = null
 ) {
     companion object {
         internal fun collection(
@@ -82,6 +85,18 @@ data class ReaderOpenTarget(
                 entryOrigin = origin
             )
         }
+
+        internal fun guestResume(
+            position: GuestLayeredContinue,
+            collectionName: String,
+            epoch: Long
+        ) = ReaderOpenTarget(
+            slug = position.collectionId,
+            name = collectionName,
+            source = ReaderTargetSource.CONTINUE_READING,
+            guestPosition = position,
+            guestEpoch = epoch
+        )
 
         internal fun saved(hadith: HadithRef, origin: ReaderEntryOrigin?) = ReaderOpenTarget(
             slug = hadith.collectionSlug,
@@ -138,7 +153,9 @@ internal fun ReaderEntry(
             instanceKey = target.instanceKey,
             onClose = onClose,
             onOpenSaved = onOpenSaved,
-            onOpenReferenceEdition = onOpenReferenceEdition
+            onOpenReferenceEdition = onOpenReferenceEdition,
+            openGuestPosition = target.guestPosition,
+            openGuestEpoch = target.guestEpoch
         )
     })
 }

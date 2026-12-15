@@ -104,6 +104,9 @@ omission. Translation choices do not change the Arabic narration's grades.
 Opted-in discovery can list up to two explicitly registered alternatives per
 Arabic content revision and locale, with each grant rechecked. Their registry
 slot does not replace the default or make a denied primary silently fall back.
+On Android an automatic publisher choice may try up to two authorized alternatives
+in the same language after a verified omission. Explicit choices require opt-in.
+Search matches and guest resumes keep their exact publisher.
 After a verified gap, both the opened passage and explicit options use the
 same approved shared revision and deadline. Both clients use the opened-passage
 lookup for all languages. Explicit options carry the selected publisher digest
@@ -128,8 +131,13 @@ verified Arabic shard indexes when it has no cached reviewed alias. It checks
 the supplied volume first. Contents checks reviewed legacy references first.
 It also accepts a unique printed reference from the active Arabic edition's
 verified installed or hosted index. Contents matches the original label exactly
-and leaves repeated labels unresolved. Layered Saved and Continue writes require reviewed
-legacy mappings, and legacy links resolve through those mappings.
+and leaves repeated labels unresolved. Synced Saved and Continue writes and legacy links require reviewed mappings.
+
+For Android guests reading a passage without a legacy mapping, the Reader records
+one measured position per backend in no-backup storage. Today reopens it through
+the authorized online Reader after checking the guest session, exact Arabic
+manifest, passage index, display preferences and translation revision. This
+record stays separate from account import and sync.
 
 Layered Reader lookahead warms adjacent volumes as the reader approaches a
 boundary. It prepares the previous volume's last page or the next volume's
