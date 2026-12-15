@@ -747,3 +747,40 @@ test.each(["legacy arrays", "Saved items"] as const)("guest import (%s) does not
   await expectSaved(f.a, 3_000);
   await expectSaved(f.b, 1_500);
 });
+
+test("dated guest placement survives fenced facets only for an existing Saved item", async () => {
+  const f = await fixture();
+  const binding = await f.a.mutation(open, {});
+  const otherHadithId = await f.t.run(ctx => ctx.db.insert("hadiths", {
+    provider: "sunnah_now", canonicalId: "sunnah_now:bukhari:2", collectionSlug: "bukhari",
+    providerHadithId: "2", arabicText: "نص", collectionName: "Bukhari", referenceDisplay: "Bukhari 2", volumeId: "1", createdAt: 1,
+  }));
+  await f.send(binding.capability, { id: "guest-placement-fence", operations: [
+    { id: "keep-favorite", revision: "r1", at: 1_000, command: { kind: "favorite_add", hadithId: f.hadithId, createdAt: 1_000 } },
+    { id: "remove-bookmark-one", revision: "r1", at: 2_000, command: { kind: "bookmark_remove", hadithId: f.hadithId } },
+    { id: "remove-bookmark-two", revision: "r1", at: 2_000, command: { kind: "bookmark_remove", hadithId: otherHadithId } },
+  ] });
+  const upload = async (folderLocalId: string, folderUpdatedAt?: number) => {
+    await f.a.mutation(api.guestMerge.mergeGuestData, {
+      bookmarks: [], notes: [], savedFolders: [{ localId: folderLocalId, name: folderLocalId, createdAt: 1_000 }],
+      savedItems: [f.hadithId, otherHadithId].map(hadithId => ({
+        hadithId, bookmarkCreatedAt: 1_000, createdAt: 1_000, updatedAt: 4_000, folderLocalId,
+        ...(folderUpdatedAt === undefined ? {} : { folderUpdatedAt }),
+      })),
+    });
+    const snapshot = await f.a.query(ownedSaved, {});
+    expect(snapshot.items).toHaveLength(1);
+    expect(snapshot.items[0]).toMatchObject({ hadithId: f.hadithId, favoriteCreatedAt: 1_000 });
+    expect(snapshot.items[0]).not.toHaveProperty("bookmarkCreatedAt");
+    expect(await f.a.query(api.library.listBookmarks, {})).toEqual([]);
+    expect(await f.t.run(ctx => ctx.db.query("savedItems").collect())).toHaveLength(1);
+    return { item: snapshot.items[0], folders: snapshot.folders };
+  };
+  expect((await upload("Undated folder")).item).not.toHaveProperty("folderId");
+  const dated = await upload("Dated folder", 3_000);
+  const destination = dated.folders.find(folder => folder.name === "Dated folder");
+  expect(destination).toBeDefined();
+  expect(dated.item.folderId).toBe(destination!._id);
+  expect((await upload("Older folder", 2_500)).item.folderId).toBe(destination!._id);
+  expect((await upload("Equal clock folder", 3_000)).item.folderId).toBe(destination!._id);
+});

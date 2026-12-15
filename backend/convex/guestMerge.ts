@@ -13,7 +13,7 @@ import {
   readingPositionValidator,
 } from "./lib/readingPositions";
 import { applyReadingPosition, resolveReadingPositionWrite } from "./library";
-import { materializeLegacySavedItem } from "./library";
+import { materializeLegacySavedItem, savedItemByHadith } from "./library";
 import { normalizedFolderName } from "./lib/savedFolderPolicy";
 
 async function isFencedGuestFacet(
@@ -225,7 +225,7 @@ export const mergeGuestData = mutation({
       if (
         incoming.bookmarkCreatedAt === undefined &&
         incoming.favoriteCreatedAt === undefined &&
-        incoming.noteContent === undefined
+        (incoming.noteContent === undefined || incoming.noteUpdatedAt === undefined)
       ) {
         savedItemsSkipped += 1;
         continue;
@@ -244,7 +244,22 @@ export const mergeGuestData = mutation({
       const allowedNote = incoming.noteContent !== undefined && incoming.noteUpdatedAt !== undefined
         && !await isFencedGuestFacet(ctx, user._id, incoming.hadithId, "note", incoming.noteUpdatedAt)
         ? incoming.noteUpdatedAt : undefined;
+      const requestedFolder = incoming.folderLocalId === undefined ? undefined : folderIds.get(incoming.folderLocalId);
+      const destination = requestedFolder === undefined ? null : await ctx.db.get(requestedFolder);
       if (allowedBookmark === undefined && allowedFavorite === undefined && allowedNote === undefined) {
+        if (destination && incoming.folderUpdatedAt !== undefined) {
+          const existing = await savedItemByHadith(ctx, user._id, incoming.hadithId);
+          if (existing && (existing.bookmarkCreatedAt !== undefined || existing.favoriteCreatedAt !== undefined || existing.noteContent !== undefined)) {
+            const membership = await writeSavedMembership(ctx, existing, {
+              kind: "dated", folder: destination, at: incoming.folderUpdatedAt,
+              operation: { id: `legacy:${crypto.randomUUID()}`, kind: "legacy" },
+            });
+            if (membership.kind === "write") {
+              savedItemsMerged += 1;
+              continue;
+            }
+          }
+        }
         savedItemsSkipped += 1;
         continue;
       }
@@ -257,8 +272,6 @@ export const mergeGuestData = mutation({
         : Math.min(item.favoriteCreatedAt ?? allowedFavorite, allowedFavorite);
       const incomingNoteWins = allowedNote !== undefined
         && (item.noteUpdatedAt === undefined || allowedNote > item.noteUpdatedAt);
-      const requestedFolder = incoming.folderLocalId === undefined ? undefined : folderIds.get(incoming.folderLocalId);
-      const destination = requestedFolder === undefined ? null : await ctx.db.get(requestedFolder);
       const membership = destination ? await writeSavedMembership(ctx, item, incoming.folderUpdatedAt === undefined
         ? { kind: "claim_if_unset", folder: destination }
         : { kind: "dated", folder: destination, at: incoming.folderUpdatedAt, operation: { id: `legacy:${crypto.randomUUID()}`, kind: "legacy" } })

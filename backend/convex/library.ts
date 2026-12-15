@@ -556,7 +556,7 @@ export const listNotesDetailed = query({
 // ── H3 unified Saved and private folders ─────────────────────────────────
 
 
-async function savedItemByHadith(
+export async function savedItemByHadith(
   ctx: QueryCtx | MutationCtx,
   userId: Id<"users">,
   hadithId: Id<"hadiths">,
