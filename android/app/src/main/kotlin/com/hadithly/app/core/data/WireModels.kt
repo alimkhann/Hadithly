@@ -56,7 +56,7 @@ data class ReaderHadith(
     val layeredLegacyAnchor: ReadingPositionAnchor? = null,
     val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null,
     val layeredGrades: List<LayeredPassageGrade>? = null,
-    @Transient val layeredPrimaryNumber: String? = null,
+    @Transient val layeredPrimaryNumber: String? = null
 ) {
     internal val readingReference: String
         get() = if (provider == "layered") {
@@ -174,7 +174,7 @@ data class ReaderTranslation(
     val cached: Boolean = false,
     val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null,
     val layeredOriginalReference: String? = null,
-    @Transient val layeredPrimaryNumber: String? = null,
+    @Transient val layeredPrimaryNumber: String? = null
 )
 
 @Serializable

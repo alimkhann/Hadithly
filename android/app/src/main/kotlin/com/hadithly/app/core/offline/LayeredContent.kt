@@ -323,7 +323,7 @@ data class LayeredPublisherDetails(
 // Same publisher-number schemes as iOS; parallel book-local numbers are citations.
 private val primaryNumberSchemes = setOf(
     "fawaz", "sunnah-now", "hadeethenc", "mhashim6", "openiti-edition-number",
-    "rowad-kk-forty", "nauan-riyadh-2015", "mukhtasar-print", "tajrid-print",
+    "rowad-kk-forty", "nauan-riyadh-2015", "mukhtasar-print", "tajrid-print"
 )
 
 @Serializable

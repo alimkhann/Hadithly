@@ -598,7 +598,8 @@ class DevelopmentContentJourneyTest {
                         ?.any { script.containsMatchIn(it.text) } == true
                 }
                 val scriptNodes = compose.onAllNodes(
-                    passageItem(h3061, "reader.publishedText") and translated, useUnmergedTree = true
+                    passageItem(h3061, "reader.publishedText") and translated,
+                    useUnmergedTree = true
                 )
                 compose.waitUntil(15_000) { scriptNodes.fetchSemanticsNodes().isNotEmpty() }
                 assertEdition(h3061, "HadeethEnc.com", exact = false)
@@ -613,7 +614,8 @@ class DevelopmentContentJourneyTest {
             val matches = compose.onAllNodes(missing, useUnmergedTree = true)
             compose.waitUntil(15_000) { matches.fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(
-                passageItem(h2936, "reader.publishedText"), useUnmergedTree = true
+                passageItem(h2936, "reader.publishedText"),
+                useUnmergedTree = true
             ).assertDoesNotExist()
         } finally {
             compose.runOnIdle { app.preferences.setTranslationFontSize(previousSize) }
@@ -645,8 +647,10 @@ class DevelopmentContentJourneyTest {
         compose.waitUntil(15_000) {
             val missing = hasAnyAncestor(passageRow(h2936)) and (
                 hasText("No translation yet") or
-                    (hasTestTag("reader.publishedAvailability") and
-                        hasText("The selected source has no translation for this passage."))
+                    (
+                        hasTestTag("reader.publishedAvailability") and
+                            hasText("The selected source has no translation for this passage.")
+                        )
                 )
             compose.onAllNodes(missing, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
@@ -663,7 +667,10 @@ class DevelopmentContentJourneyTest {
             passageHeader(canonicalId)
         }
         compose.waitUntil(15_000) {
-            compose.onAllNodes(exact, useUnmergedTree = canonicalId != null).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(
+                exact,
+                useUnmergedTree = canonicalId != null
+            ).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
@@ -1165,8 +1172,8 @@ class DevelopmentContentJourneyTest {
         }
     }
 
-    private fun passageRow(canonicalId: String) =
-        hasTestTag("reader.hadithBlock") and hasAnyDescendant(hasTestTag("reader.exactPassage.$canonicalId"))
+    private fun passageRow(canonicalId: String) = hasTestTag("reader.hadithBlock") and
+        hasAnyDescendant(hasTestTag("reader.exactPassage.$canonicalId"))
 
     private fun passageItem(canonicalId: String, tag: String) =
         hasTestTag(tag) and hasAnyAncestor(passageRow(canonicalId))
@@ -1177,20 +1184,29 @@ class DevelopmentContentJourneyTest {
 
     private fun assertEdition(canonicalId: String, label: String, exact: Boolean = true) {
         val publishedText = compose.onAllNodes(
-            passageItem(canonicalId, "reader.publishedText"), useUnmergedTree = true,
+            passageItem(canonicalId, "reader.publishedText"),
+            useUnmergedTree = true
         )
         val legacyCredit = compose.onAllNodes(
-            passageItem(canonicalId, "reader.publisherEdition"), useUnmergedTree = true,
+            passageItem(canonicalId, "reader.publisherEdition"),
+            useUnmergedTree = true
         )
         compose.waitUntil(15_000) {
-            publishedText.fetchSemanticsNodes().isNotEmpty() || legacyCredit.fetchSemanticsNodes().isNotEmpty()
+            publishedText.fetchSemanticsNodes().isNotEmpty() ||
+                legacyCredit.fetchSemanticsNodes().isNotEmpty()
         }
         val layered = publishedText.fetchSemanticsNodes().isNotEmpty()
-        if (layered) compose.onNode(passageHeader(canonicalId), useUnmergedTree = true).performClick()
+        if (layered) {
+            compose.onNode(
+                passageHeader(canonicalId),
+                useUnmergedTree = true
+            ).performClick()
+        }
         val credit = if (layered) {
             compose.onAllNodes(
-                hasTestTag("translation.sources.official") and hasAnyAncestor(hasTestTag("reader.sourceSheet")),
-                useUnmergedTree = true,
+                hasTestTag("translation.sources.official") and
+                    hasAnyAncestor(hasTestTag("reader.sourceSheet")),
+                useUnmergedTree = true
             )
         } else {
             legacyCredit

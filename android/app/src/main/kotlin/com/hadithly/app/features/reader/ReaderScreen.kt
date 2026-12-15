@@ -4523,7 +4523,7 @@ private fun PublisherCredit(
 private fun PublisherReference(
     details: com.hadithly.app.core.offline.LayeredPublisherDetails?,
     scope: String,
-    printedReference: String? = null,
+    printedReference: String? = null
 ) {
     val lines = listOfNotNull(details?.title, details?.reference, printedReference)
         .filter(String::isNotBlank).distinct()
@@ -4798,24 +4798,26 @@ internal fun TranslationSection(
                             wordSpacing = wordSpacing, justified = justified,
                             modifier = Modifier.testTag(
                                 if (comparison) "reader.comparisonText" else "reader.publishedText"
-                            ),
+                            )
                         )
                         if (comparison) {
                             Text(
                                 value.text.sourceLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textSecondary,
-                                modifier = Modifier.testTag("reader.comparisonPublisher"),
+                                modifier = Modifier.testTag("reader.comparisonPublisher")
                             )
                             // Sources shows the primary edition only.
                             val reference =
-                                value.text.layeredPublisherDetails?.reference?.takeIf(String::isNotBlank)
+                                value.text.layeredPublisherDetails?.reference?.takeIf(
+                                    String::isNotBlank
+                                )
                                     ?: value.text.layeredOriginalReference
                             reference?.let {
                                 Text(
                                     it,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = colors.textSecondary,
+                                    color = colors.textSecondary
                                 )
                             }
                         }
@@ -5308,7 +5310,7 @@ internal fun TranslationText(
     tracking: Int = 0,
     wordSpacing: Int = 0,
     justified: Boolean = false,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val colors = LocalHadithlyColors.current
     val inherited = androidx.compose.material3.LocalTextStyle.current.letterSpacing

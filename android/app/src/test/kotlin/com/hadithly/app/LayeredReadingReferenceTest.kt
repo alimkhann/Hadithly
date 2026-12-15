@@ -23,7 +23,12 @@ class LayeredReadingReferenceTest {
         """.trimIndent()
         val bytes = json.encodeToByteArray()
         val entry = LayeredIndexEntry("bukhari-8", 1, bytes.size, LayeredContent.digest(bytes))
-        val decoded = LayeredContent.passage("[$json]".encodeToByteArray(), entry, endOfPack = true, arabic = true)
+        val decoded = LayeredContent.passage(
+            "[$json]".encodeToByteArray(),
+            entry,
+            endOfPack = true,
+            arabic = true
+        )
         assertEquals("8", decoded.primaryPrintedNumber)
         assertEquals(listOf("8", "8", "1"), decoded.printedNumbers.map { it.label })
     }
@@ -34,7 +39,7 @@ class LayeredReadingReferenceTest {
             PrintedNumber("fawaz-arabic", "8"),
             PrintedNumber("fawaz-book-2", "1"),
             PrintedNumber("fawaz", "8"),
-            PrintedNumber("fawaz", "8"),
+            PrintedNumber("fawaz", "8")
         ).primaryPrintedNumber
         val hadith = hadith(number)
         assertEquals("Bukhari · 8", hadith.readingReference)
@@ -47,8 +52,15 @@ class LayeredReadingReferenceTest {
     @Test
     fun missingOrConflictingPrimaryEvidenceDoesNotUseAnAliasOrGuessAnId() {
         assertNull(passage(PrintedNumber("fawaz-book-2", "1")).primaryPrintedNumber)
-        assertNull(passage(PrintedNumber("fawaz", "8"), PrintedNumber("fawaz", "9")).primaryPrintedNumber)
-        assertNull(passage(PrintedNumber("fawaz", "8"), PrintedNumber("sunnah-now", "8")).primaryPrintedNumber)
+        assertNull(
+            passage(PrintedNumber("fawaz", "8"), PrintedNumber("fawaz", "9")).primaryPrintedNumber
+        )
+        assertNull(
+            passage(
+                PrintedNumber("fawaz", "8"),
+                PrintedNumber("sunnah-now", "8")
+            ).primaryPrintedNumber
+        )
         assertEquals("Bukhari", hadith(null).readingReference)
     }
 
@@ -61,14 +73,20 @@ class LayeredReadingReferenceTest {
             source = "official",
             sourceLabel = "Publisher",
             layeredOriginalReference = "8 / 8 / 1",
-            layeredPrimaryNumber = "8",
+            layeredPrimaryNumber = "8"
         )
         val hadithJson = Json.encodeToString(hadith)
         val translationJson = Json.encodeToString(translation)
         assertFalse(hadithJson.contains("layeredPrimaryNumber"))
         assertFalse(translationJson.contains("layeredPrimaryNumber"))
-        assertEquals(hadith.referenceDisplay, Json.decodeFromString<ReaderHadith>(hadithJson).referenceDisplay)
-        assertEquals("8 / 8 / 1", Json.decodeFromString<ReaderTranslation>(translationJson).layeredOriginalReference)
+        assertEquals(
+            hadith.referenceDisplay,
+            Json.decodeFromString<ReaderHadith>(hadithJson).referenceDisplay
+        )
+        assertEquals(
+            "8 / 8 / 1",
+            Json.decodeFromString<ReaderTranslation>(translationJson).layeredOriginalReference
+        )
     }
 
     private fun passage(vararg numbers: PrintedNumber) =
@@ -84,6 +102,6 @@ class LayeredReadingReferenceTest {
         referenceDisplay = "Bukhari · 8 / 8 / 1",
         collectionName = "Bukhari",
         authenticity = AuthenticityClaim("unverified", null, "none", "", "", "", "unavailable"),
-        layeredPrimaryNumber = primary,
+        layeredPrimaryNumber = primary
     )
 }
