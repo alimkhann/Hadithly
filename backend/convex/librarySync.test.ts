@@ -697,3 +697,53 @@ test("an absent removal fences delayed Saved writes without granting undo or aff
   expect(await a.mutation(apply, request)).toEqual(committed);
   expect((await a.query(ownedSaved, {})).items).toMatchObject([{ hadithId, bookmarkCreatedAt: 4_000 }]);
 });
+
+test.each(["legacy arrays", "Saved items"] as const)("guest import (%s) does not resurrect a newer removal", async (format) => {
+  const f = await fixture();
+  const binding = await f.a.mutation(open, {});
+  await f.send(binding.capability, { id: "guest-import-cloud-bookmark", operations: [
+    { id: "add-bookmark", revision: "r1", at: 1_000, command: { kind: "bookmark_add", hadithId: f.hadithId, createdAt: 1_000 } },
+  ] });
+  await f.send(binding.capability, { id: "guest-import-fence", operations: [
+    { id: "remove-bookmark", revision: "r1", at: 2_000, command: { kind: "bookmark_remove", hadithId: f.hadithId } },
+    { id: "remove-favorite", revision: "r1", at: 2_000, command: { kind: "favorite_remove", hadithId: f.hadithId } },
+    { id: "remove-note", revision: "r1", at: 2_000, command: { kind: "note_remove", hadithId: f.hadithId } },
+  ] });
+  const payload = (at: number, noteAt = at) => format === "legacy arrays"
+    ? { bookmarks: [{ hadithId: f.hadithId, createdAt: at }],
+        favorites: [{ hadithId: f.hadithId, createdAt: at }],
+        notes: [{ hadithId: f.hadithId, content: "Guest note", createdAt: 1_000, updatedAt: noteAt }] }
+    : { bookmarks: [], notes: [], savedItems: [{
+        hadithId: f.hadithId, createdAt: 1_000, updatedAt: 4_000,
+        bookmarkCreatedAt: at, favoriteCreatedAt: at,
+        noteContent: "Guest note", noteCreatedAt: 1_000, noteUpdatedAt: noteAt,
+      }] };
+  const importGuest = api.guestMerge.mergeGuestData;
+  const expectSaved = async (account: typeof f.a, at: number) => {
+    expect((await account.query(ownedSaved, {})).items).toMatchObject([{
+      hadithId: f.hadithId, bookmarkCreatedAt: at, favoriteCreatedAt: at, noteContent: "Guest note", noteUpdatedAt: at,
+    }]);
+  };
+  for (const at of [1_500, 2_000, 1_500]) {
+    await f.a.mutation(importGuest, payload(at));
+    expect((await f.a.query(ownedSaved, {})).items).toEqual([]);
+    expect(await f.a.query(api.library.listBookmarks, {})).toEqual([]);
+    expect(await f.a.query(api.library.listFavorites, {})).toEqual([]);
+    expect(await f.a.query(api.library.listNotes, {})).toEqual([]);
+  }
+  await f.b.mutation(importGuest, payload(1_500));
+  await expectSaved(f.b, 1_500);
+  expect((await f.a.query(ownedSaved, {})).items).toEqual([]);
+  await f.a.mutation(importGuest, payload(1_500, 2_500));
+  const [mixed] = (await f.a.query(ownedSaved, {})).items;
+  expect(mixed).toMatchObject({ hadithId: f.hadithId, noteContent: "Guest note", noteUpdatedAt: 2_500 });
+  expect(mixed).not.toHaveProperty("bookmarkCreatedAt");
+  expect(mixed).not.toHaveProperty("favoriteCreatedAt");
+  expect(await f.a.query(api.library.listBookmarks, {})).toEqual([]);
+  expect(await f.a.query(api.library.listFavorites, {})).toEqual([]);
+  await f.a.mutation(importGuest, payload(3_000));
+  await f.a.mutation(importGuest, payload(3_000));
+  await f.a.mutation(importGuest, payload(1_500));
+  await expectSaved(f.a, 3_000);
+  await expectSaved(f.b, 1_500);
+});

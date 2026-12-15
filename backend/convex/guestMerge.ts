@@ -1,6 +1,7 @@
 import { writeSavedMembership } from "./lib/savedMembership";
+import { librarySyncMark } from "./lib/librarySyncMarks";
 import { advanceLibraryVersion } from "./lib/librarySyncVersions";
-import { mutation } from "./_generated/server";
+import { mutation, type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { requireIdentity } from "./lib/identity";
 import type { Doc } from "./_generated/dataModel";
@@ -15,15 +16,17 @@ import { applyReadingPosition, resolveReadingPositionWrite } from "./library";
 import { materializeLegacySavedItem } from "./library";
 import { normalizedFolderName } from "./lib/savedFolderPolicy";
 
-/**
- * Merges guest-mode items collected on-device (SwiftData) into the signed-in
- * user's Convex records. Called once right after the first sign-in. The client
- * clears its local store only after this succeeds, so the operation is
- * idempotent: re-sending already-merged items is a no-op.
- *
- * Duplicate bookmarks are skipped. Conflicting notes keep whichever version
- * has the later updatedAt, so a newer offline edit always wins.
- */
+async function isFencedGuestFacet(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  hadithId: Id<"hadiths">,
+  facet: "bookmark" | "favorite" | "note",
+  at: number,
+) {
+  const mark = await librarySyncMark(ctx, userId, `${facet}:${hadithId}`);
+  return mark !== null && mark.at >= at && (mark.commandKind === "absent" || mark.commandKind === `${facet}_remove`);
+}
+
 export const mergeGuestData = mutation({
   args: {
     bookmarks: v.array(
@@ -123,14 +126,16 @@ export const mergeGuestData = mutation({
       folderIds.set(incoming.localId, folderId);
     }
 
+    const legacyHadithIds = new Set<Id<"hadiths">>();
     let bookmarksMerged = 0;
     let bookmarksSkipped = 0;
     for (const item of args.bookmarks) {
       const hadith = await ctx.db.get(item.hadithId);
-      if (!hadith) {
+      if (!hadith || await isFencedGuestFacet(ctx, user._id, item.hadithId, "bookmark", item.createdAt)) {
         bookmarksSkipped += 1;
         continue;
       }
+      legacyHadithIds.add(item.hadithId);
       const existing = await ctx.db
         .query("bookmarks")
         .withIndex("by_user", (q) => q.eq("userId", user._id))
@@ -152,10 +157,11 @@ export const mergeGuestData = mutation({
     let notesSkipped = 0;
     for (const item of args.notes) {
       const hadith = await ctx.db.get(item.hadithId);
-      if (!hadith) {
+      if (!hadith || await isFencedGuestFacet(ctx, user._id, item.hadithId, "note", item.updatedAt)) {
         notesSkipped += 1;
         continue;
       }
+      legacyHadithIds.add(item.hadithId);
       const existing = await ctx.db
         .query("notes")
         .withIndex("by_user_hadith", (q) =>
@@ -188,10 +194,11 @@ export const mergeGuestData = mutation({
     let favoritesSkipped = 0;
     for (const item of args.favorites ?? []) {
       const hadith = await ctx.db.get(item.hadithId);
-      if (!hadith) {
+      if (!hadith || await isFencedGuestFacet(ctx, user._id, item.hadithId, "favorite", item.createdAt)) {
         favoritesSkipped += 1;
         continue;
       }
+      legacyHadithIds.add(item.hadithId);
       const existing = await ctx.db
         .query("favorites")
         .withIndex("by_user", (q) => q.eq("userId", user._id))
@@ -228,15 +235,28 @@ export const mergeGuestData = mutation({
         savedItemsSkipped += 1;
         continue;
       }
+      const allowedBookmark = incoming.bookmarkCreatedAt !== undefined
+        && !await isFencedGuestFacet(ctx, user._id, incoming.hadithId, "bookmark", incoming.bookmarkCreatedAt)
+        ? incoming.bookmarkCreatedAt : undefined;
+      const allowedFavorite = incoming.favoriteCreatedAt !== undefined
+        && !await isFencedGuestFacet(ctx, user._id, incoming.hadithId, "favorite", incoming.favoriteCreatedAt)
+        ? incoming.favoriteCreatedAt : undefined;
+      const allowedNote = incoming.noteContent !== undefined && incoming.noteUpdatedAt !== undefined
+        && !await isFencedGuestFacet(ctx, user._id, incoming.hadithId, "note", incoming.noteUpdatedAt)
+        ? incoming.noteUpdatedAt : undefined;
+      if (allowedBookmark === undefined && allowedFavorite === undefined && allowedNote === undefined) {
+        savedItemsSkipped += 1;
+        continue;
+      }
       const item = await materializeLegacySavedItem(ctx, user._id, incoming.hadithId);
-      const bookmarkCreatedAt = incoming.bookmarkCreatedAt === undefined
+      const bookmarkCreatedAt = allowedBookmark === undefined
         ? item.bookmarkCreatedAt
-        : Math.min(item.bookmarkCreatedAt ?? incoming.bookmarkCreatedAt, incoming.bookmarkCreatedAt);
-      const favoriteCreatedAt = incoming.favoriteCreatedAt === undefined
+        : Math.min(item.bookmarkCreatedAt ?? allowedBookmark, allowedBookmark);
+      const favoriteCreatedAt = allowedFavorite === undefined
         ? item.favoriteCreatedAt
-        : Math.min(item.favoriteCreatedAt ?? incoming.favoriteCreatedAt, incoming.favoriteCreatedAt);
-      const incomingNoteWins = incoming.noteContent !== undefined && incoming.noteUpdatedAt !== undefined
-        && (item.noteUpdatedAt === undefined || incoming.noteUpdatedAt > item.noteUpdatedAt);
+        : Math.min(item.favoriteCreatedAt ?? allowedFavorite, allowedFavorite);
+      const incomingNoteWins = allowedNote !== undefined
+        && (item.noteUpdatedAt === undefined || allowedNote > item.noteUpdatedAt);
       const requestedFolder = incoming.folderLocalId === undefined ? undefined : folderIds.get(incoming.folderLocalId);
       const destination = requestedFolder === undefined ? null : await ctx.db.get(requestedFolder);
       const membership = destination ? await writeSavedMembership(ctx, item, incoming.folderUpdatedAt === undefined
@@ -264,16 +284,16 @@ export const mergeGuestData = mutation({
         updatedAt,
       });
       // New V2 payloads also maintain the legacy projection for shipped apps.
-      if (incoming.bookmarkCreatedAt !== undefined) {
+      if (allowedBookmark !== undefined) {
         const existing = await ctx.db.query("bookmarks").withIndex("by_user", (q) => q.eq("userId", user._id)).collect();
         if (!existing.some((row) => row.hadithId === incoming.hadithId)) {
-          await ctx.db.insert("bookmarks", { userId: user._id, hadithId: incoming.hadithId, createdAt: incoming.bookmarkCreatedAt });
+          await ctx.db.insert("bookmarks", { userId: user._id, hadithId: incoming.hadithId, createdAt: allowedBookmark });
         }
       }
-      if (incoming.favoriteCreatedAt !== undefined) {
+      if (allowedFavorite !== undefined) {
         const existing = await ctx.db.query("favorites").withIndex("by_user", (q) => q.eq("userId", user._id)).collect();
         if (!existing.some((row) => row.hadithId === incoming.hadithId)) {
-          await ctx.db.insert("favorites", { userId: user._id, hadithId: incoming.hadithId, createdAt: incoming.favoriteCreatedAt });
+          await ctx.db.insert("favorites", { userId: user._id, hadithId: incoming.hadithId, createdAt: allowedFavorite });
         }
       }
       if (incomingNoteWins && incoming.noteContent !== undefined && incoming.noteUpdatedAt !== undefined) {
@@ -284,13 +304,6 @@ export const mergeGuestData = mutation({
       savedItemsMerged += 1;
     }
 
-    // Legacy-only payloads must be materialized too. It is intentionally after
-    // the legacy writes above, and it never deletes an old row.
-    const legacyHadithIds = new Set([
-      ...args.bookmarks.map((item) => item.hadithId),
-      ...(args.favorites ?? []).map((item) => item.hadithId),
-      ...args.notes.map((item) => item.hadithId),
-    ]);
     for (const hadithId of legacyHadithIds) await materializeLegacySavedItem(ctx, user._id, hadithId);
 
     let progressMerged = 0;
