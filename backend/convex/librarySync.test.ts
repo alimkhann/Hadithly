@@ -974,3 +974,26 @@ test("an exact position on a second stream survives a lost reply, a stale legacy
   expect(await f.a.query(ownedPositions, {})).toMatchObject({ rows: [{ position: newer }] });
   expect((await f.b.query(ownedPositions, {})).rows).toEqual([]);
 });
+
+test("an old folder Undo cannot recreate a name deleted again by another client", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(4_000);
+  const f = await fixture();
+  const { capability } = await f.a.mutation(open, {});
+  const name = "Reading";
+  await f.send(capability, { id: "first-folder", operations: [
+    { id: "first-create", revision: "r1", at: 1_000, command: { kind: "folder_create", key: "first", name, purpose: "create" } },
+    { id: "first-delete", revision: "r1", at: 2_000, command: { kind: "folder_delete", folder: { kind: "local", key: "first" } } },
+  ] });
+  const folderId = await f.a.mutation(api.library.createSavedFolder, { name });
+  const deletion = await f.a.mutation(api.library.deleteSavedFolder, { folderId });
+  if (!deletion) throw new Error("Expected latest folder deletion");
+  const result = await f.send(capability, { id: "late-undo", operations: [
+    { id: "restore-first", revision: "r1", at: 2_500, command: { kind: "folder_restore", deletionId: "first-delete", name, hadithIds: [] } },
+  ] });
+  expect(result.receipts[0].outcome.kind).toBe("superseded");
+  await expect(f.a.mutation(api.library.restoreSavedFolder, { ...deletion, deletedAt: 2_000 })).rejects.toThrow("SAVED_FOLDER_CHANGED");
+  expect((await f.a.query(ownedSaved, {})).folders).toEqual([]);
+  await f.a.mutation(api.library.restoreSavedFolder, deletion);
+  expect((await f.a.query(ownedSaved, {})).folders).toMatchObject([{ name }]);
+});

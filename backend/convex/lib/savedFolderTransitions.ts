@@ -2,7 +2,7 @@ import { bindLibraryFolderKey } from "./librarySyncFolders";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import { librarySyncMark, stampLibrarySyncMark, deleteFolderWithFence } from "./librarySyncMarks";
+import { librarySyncMark, stampLibrarySyncMark, deleteFolderWithFence, hasLaterFolderDeletion } from "./librarySyncMarks";
 import { advanceLibraryVersion } from "./librarySyncVersions";
 import { failHeldFolderFrame, publishHeldFolderOutcome } from "./librarySyncFrames";
 import { assertSavedFolderStable, touchSavedFolderMemberships } from "./savedMembership";
@@ -69,6 +69,7 @@ export async function beginFolderRestoration(ctx: MutationCtx, userId: Id<"users
   if (header.state.kind !== "deleted" || header.expiresAt <= Date.now()) return { kind: "outcome", outcome: unavailable() };
   if (operation.at < header.requestedAt) return { kind: "outcome", outcome: { kind: "superseded", reason: "newer_cloud" } };
   const name = normalizedFolderName(header.captured.name);
+  if (await hasLaterFolderDeletion(ctx, userId, name.normalizedName, header.requestedAt)) return { kind: "outcome", outcome: { kind: "superseded", reason: "changed_since_delete" } };
   const existing = await ctx.db.query("savedFolders").withIndex("by_user_normalized_name", q => q.eq("userId", userId).eq("normalizedName", name.normalizedName)).unique();
   const alias = await ctx.db.query("librarySyncFolderKeys").withIndex("by_user_key", q => q.eq("userId", userId).eq("key", `restore:${header.operationId}`)).unique();
   if (alias && alias.folderId !== existing?._id) return { kind: "outcome", outcome: { kind: "superseded", reason: "changed_since_delete" } };
@@ -112,7 +113,7 @@ export async function advanceFolderRestoration(ctx: MutationCtx, work: Work & { 
   if (state.destination.kind === "existing" && (destination?.userId !== header.userId || destination.transition !== header._id || destination.normalizedName !== name.normalizedName)) throw new Error("SAVED_FOLDER_DESTINATION_INVARIANT");
   if (destination && destination.transition !== header._id) await assertSavedFolderStable(ctx, destination);
   const alias = await ctx.db.query("librarySyncFolderKeys").withIndex("by_user_key", q => q.eq("userId", header.userId).eq("key", `restore:${header.operationId}`)).unique();
-  if (alias && alias.folderId !== destination?._id) {
+  if ((alias && alias.folderId !== destination?._id) || await hasLaterFolderDeletion(ctx, header.userId, name.normalizedName, header.requestedAt)) {
     await startFolderExpiry(ctx, header, { kind: "superseded", reason: "changed_since_delete" });
     return { kind: "failed", read: page.page.length };
   }

@@ -10,7 +10,7 @@ import { existingFrameExchange, librarySyncCursor, holdFolderFrame, protocolExch
 import { readLibraryOutcomePage } from "./lib/libraryOutcomePages";
 import { requireLibraryUser as owner, requireLibraryBinding as boundOwner } from "./lib/librarySyncIdentity";
 import { libraryVersion, advanceLibraryVersion } from "./lib/librarySyncVersions";
-import { librarySyncMark as mark, stampLibrarySyncMark as stamp, deleteFolderWithFence, isDeletedFolderName } from "./lib/librarySyncMarks";
+import { librarySyncMark as mark, stampLibrarySyncMark as stamp, deleteFolderWithFence, hasLaterFolderDeletion, isDeletedFolderName } from "./lib/librarySyncMarks";
 import { v } from "convex/values";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -94,6 +94,7 @@ async function applyOperation(ctx: MutationCtx, userId: Id<"users">, operation: 
     if (!deletion || deletion.detail.kind !== "folder_deletion") return { outcome: unresolved("missing_folder") };
     if (operation.at < deletion.at) return { outcome: superseded("newer_cloud") };
     const name = normalizedFolderName(command.name);
+    if (await hasLaterFolderDeletion(ctx, userId, name.normalizedName, deletion.at)) return { outcome: superseded("changed_since_delete") };
     const alias = await ctx.db.query("librarySyncFolderKeys").withIndex("by_user_key", q => q.eq("userId", userId).eq("key", `restore:${command.deletionId}`)).unique();
     const previous = alias ? await ctx.db.get(alias.folderId) : null;
     if (alias && previous?.userId !== userId) return { outcome: superseded("changed_since_delete") };

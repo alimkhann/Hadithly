@@ -40,10 +40,15 @@ export async function isDeletedFolderName(ctx: MutationCtx, userId: Id<"users">,
   return removal !== null && removal.at >= createdAt;
 }
 
+export async function hasLaterFolderDeletion(ctx: MutationCtx, userId: Id<"users">, normalizedName: string, deletedAt: number) {
+  const removal = await librarySyncMark(ctx, userId, await folderNameKey(userId, normalizedName));
+  return removal !== null && removal.at > deletedAt;
+}
+
 export async function deleteFolderWithFence(ctx: MutationCtx, folder: Doc<"savedFolders">, deletedAt: number) {
   const key = await folderNameKey(folder.userId, folder.normalizedName);
   await stampLibrarySyncMark(ctx, folder.userId, key, {
-    id: `absence:${crypto.randomUUID()}`, at: Math.max(deletedAt, folder.createdAt), command: { kind: "absent" },
+    id: `absence:${crypto.randomUUID()}`, at: deletedAt, command: { kind: "absent" },
   });
   await ctx.db.delete(folder._id);
 }
