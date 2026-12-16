@@ -20,6 +20,7 @@ actor LayeredReaderSession {
     }
 
     nonisolated let usesNumericSections: Bool
+    nonisolated let isRecentWindow: Bool
     private let selection: LayeredSelection
     private let installation: LayeredInstallation
     private let client: LayeredContentClient
@@ -67,6 +68,7 @@ actor LayeredReaderSession {
         self.appVersion = appVersion
         self.source = source
         self.recentWindow = recentWindow
+        self.isRecentWindow = recentWindow != nil
         self.recordsRecentWindow = recordsRecentWindow
         indexesByVolume = Dictionary(grouping: selection.arabic.manifest.shards.indices) {
             selection.arabic.manifest.shards[$0].volumeId

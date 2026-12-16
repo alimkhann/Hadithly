@@ -1839,23 +1839,27 @@ final class ReaderModel {
                 publishedProfile.acceptsGuestPosition(localResume)
             else { throw PublishedReadingFailure.unverifiedMapping }
         }
-        do {
-            session = try await offlineStore.openLayeredReader(
-                collectionSlug, locale: language, installedOnly: installedOnly || localResume != nil,
-                guestPosition: localResume)
-        } catch {
-            if localResume == nil, targetSource == .continueReading, !isSignedIn(), binding == nil,
-                !publishedProfile.allowFallback, publishedProfile.comparison == nil,
-                let saved = openPosition, isLayeredNetworkUnavailable(error)
-            {
-                session = try await offlineStore.openRecentLayeredReader(
-                    anchor: saved.anchor, contentVersion: saved.contentVersion,
-                    locale: readingChannels.translation ? language : nil,
-                    preferred: readingChannels.translation ? publishedProfile.preferred[language] : nil)
-            } else if error is URLError, !known {
+        let recent: LayeredReaderSession?
+        if localResume == nil, targetSource == .continueReading, !isSignedIn(), binding == nil,
+            !publishedProfile.allowFallback, publishedProfile.comparison == nil, let saved = openPosition
+        {
+            recent = try? await offlineStore.openRecentLayeredReader(
+                anchor: saved.anchor, contentVersion: saved.contentVersion,
+                locale: readingChannels.translation ? language : nil,
+                preferred: readingChannels.translation ? publishedProfile.preferred[language] : nil)
+            try Task.checkCancellation()
+        } else {
+            recent = nil
+        }
+        if let recent {
+            session = recent
+        } else {
+            do {
+                session = try await offlineStore.openLayeredReader(
+                    collectionSlug, locale: language, installedOnly: installedOnly || localResume != nil,
+                    guestPosition: localResume)
+            } catch is URLError where !known {
                 return nil
-            } else {
-                throw error
             }
         }
         guard let candidate = session else { return nil }
@@ -1895,9 +1899,17 @@ final class ReaderModel {
         pageStore.clear()
         curatedAccessDeadlineTask?.cancel()
         curatedAccessDeadlineTask = Task { [weak self] in
-            let seconds = max(0, deadline / 1_000 - Date.now.timeIntervalSince1970)
-            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
-            self?.closeCuratedReading()
+            while !Task.isCancelled {
+                let seconds = max(0, deadline / 1_000 - Date.now.timeIntervalSince1970)
+                let delay = candidate.isRecentWindow ? min(seconds, 60) : seconds
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                guard let self, layeredSession === candidate else { return }
+                if Date.now.timeIntervalSince1970 * 1_000 >= deadline || !candidate.isRecentWindow {
+                    closeCuratedReading()
+                    return
+                }
+                refreshLayeredAuthorization()
+            }
         }
         return outline
     }

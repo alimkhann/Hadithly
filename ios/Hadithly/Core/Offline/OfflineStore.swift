@@ -680,9 +680,20 @@ final class OfflineStore {
         let translation = window.selection.translation?.access.manifestSHA256
         do {
             let checked = try await client.check(arabicDigest: arabic, translationDigest: translation)
-            // A denial invalidates the temporary local copy. A reachable backend uses the regular Reader instead.
-            if checked?.arabic.manifestSHA256 != arabic || checked?.translation?.manifestSHA256 != translation {
-                try? fileManager.removeItem(at: url)
+            try Task.checkCancellation()
+            guard currentLibrarySession() == nil, layeredInstallation === installation else { return nil }
+            let checkedAt = Date()
+            let deniedArabic = checked?.arabic.manifestSHA256 != arabic
+                || checked?.arabic.allowsReading(at: checkedAt) != true
+            let deniedTranslation = translation.map { digest in
+                checked?.translation?.manifestSHA256 != digest || checked?.translation?.allowsReading(at: checkedAt) != true
+            } ?? false
+            if deniedArabic { installation.markDenied(arabic) }
+            if deniedTranslation, let translation { installation.markDenied(translation) }
+            // Compare the bytes before deleting so a newer window captured during the check survives.
+            if (deniedArabic || deniedTranslation), let current = try? FileHandle(forReadingFrom: url) {
+                defer { try? current.close() }
+                if (try? current.read(upToCount: size + 1)) == bytes { try? fileManager.removeItem(at: url) }
             }
             return nil
         } catch where isLayeredNetworkUnavailable(error) {
