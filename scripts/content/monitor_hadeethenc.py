@@ -15,7 +15,7 @@ from multiprocessing import get_context
 from pathlib import Path
 from signal import SIGTERM, signal
 from time import monotonic, time
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
@@ -25,11 +25,10 @@ from ingest import HERE, SCALE_CONFIG, HadeethEnc, encode
 
 FETCH_SECONDS = 90
 ARCHIVE_COMPRESSION = {ZIP_STORED, ZIP_DEFLATED}
-# ZIP encryption, patched data and strong encryption flags.
 UNSUPPORTED_ARCHIVE_FLAGS = (1 << 0) | (1 << 5) | (1 << 6)
 COMMON_COLUMNS = {"id", "hadeeth", "title", "grade", "attribution", "explanation"}
 EDITION_COLUMNS = {"ar": {"current", "reference", "version"}, "translation": {"ar_version", "hadeeth_ar"}}
-FETCH_FAILURES = (URLError, TimeoutError, HTTPException, ValueError, BadZipFile, DecompressionError, KeyError, sqlite3.Error)
+FETCH_FAILURES = (OSError, HTTPException, ValueError, IndexError, TypeError, OverflowError, BadZipFile, DecompressionError, KeyError, sqlite3.Error)
 
 
 class PublisherFetchFailure(Exception):
@@ -59,6 +58,7 @@ def atomic_receipt(path, receipt):
         try:
             temp.write(encode(receipt) + b"\n")
             temp.flush()
+            os.fsync(temp.fileno())
             temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)
@@ -81,7 +81,7 @@ def retry_deadline(error, now):
     try:
         deadline = parsedate_to_datetime(header)
         return int(deadline.timestamp()) if deadline.tzinfo is not None else now
-    except (ValueError, OverflowError, OSError):
+    except (ValueError, OverflowError, OSError, TypeError):
         return now
 
 
@@ -98,6 +98,17 @@ def retain_archive(source, directory, receipt):
     return candidate
 
 
+def check_freshness(headers, validators, *, unchanged=False):
+    if unchanged and any(headers[key] != validators[key] for key in headers.keys() & validators.keys()):
+        raise ValueError("Conflicting conditional response")
+    if "Last-Modified" in headers:
+        modified = parsedate_to_datetime(headers["Last-Modified"])
+        if modified.tzinfo is None:
+            raise ValueError("Missing modification timezone")
+        if "Last-Modified" in validators and modified < parsedate_to_datetime(validators["Last-Modified"]):
+            raise ValueError("Older publisher snapshot")
+
+
 def fetch_archive(opener, url, locale, directory, validators, limit):
     headers = {"Accept-Encoding": "identity"}
     if "ETag" in validators:
@@ -112,11 +123,17 @@ def fetch_archive(opener, url, locale, directory, validators, limit):
             if monotonic() >= deadline:
                 raise TimeoutError("Publisher archive exceeded the fetch deadline") from error
             if error.code == 304 and validators and error.geturl() == url:
+                check_freshness(checked_headers(error), validators, unchanged=True)
                 return None, None
         raise
     with response:
         if response.geturl() != url or response.status != 200 or response.headers.get("Content-Encoding") not in (None, "identity"):
             raise ValueError("Publisher archive response did not match the pinned origin or encoding")
+        received = checked_headers(response)
+        check_freshness(received, validators)
+        length = response.headers.get("Content-Length")
+        if length is not None and (not re.fullmatch(r"[0-9]{1,10}", length) or int(length) > limit):
+            raise ValueError("Invalid archive length")
         total = 0
         digest = sha256()
         with tempfile.NamedTemporaryFile(dir=directory, delete=False) as temp:
@@ -135,13 +152,15 @@ def fetch_archive(opener, url, locale, directory, validators, limit):
                         raise ValueError("Archive exceeds monitored byte limit")
                     digest.update(chunk)
                     temp.write(chunk)
+                if length is not None and total != int(length):
+                    raise ValueError("Incomplete publisher archive")
                 temp.flush()
                 with ZipFile(pending) as archive:
                     member = archive.getinfo(f"{locale}.sqlite")
-                    if (member.flag_bits & UNSUPPORTED_ARCHIVE_FLAGS or member.compress_type not in ARCHIVE_COMPRESSION
+                    if (len(archive.infolist()) != 1 or member.flag_bits & UNSUPPORTED_ARCHIVE_FLAGS or member.compress_type not in ARCHIVE_COMPRESSION
                             or member.file_size < 16 or member.file_size > limit * 32):
                         raise ValueError("Unexpected SQLite archive member")
-                receipt = {"sha256": digest.hexdigest(), "bytes": total, "validators": checked_headers(response)}
+                receipt = {"sha256": digest.hexdigest(), "bytes": total, "validators": received}
                 records, _ = HadeethEnc.load(directory, locale, {**receipt, "file": pending.name})
                 required = COMMON_COLUMNS | EDITION_COLUMNS["ar" if locale == "ar" else "translation"]
                 if not records or not required.issubset(next(iter(records.values()))):
@@ -207,9 +226,12 @@ def compare_revision(locale, baseline_directory, pin, candidate_path, candidate_
     current, current_categories = HadeethEnc.load(candidate_path.parent, locale, {
         **candidate_receipt, "file": candidate_path.name,
     })
-    changed = []
+    changed, regressed = [], []
+    revision = "version" if locale == "ar" else "ar_version"
     for number in sorted(previous.keys() & current.keys(), key=int):
         before, after = previous[number], current[number]
+        if type(after[revision]) is not int or type(before[revision]) is not int or after[revision] < before[revision]:
+            regressed.append(number)
         fields = sorted(
             field for field in before.keys() | after.keys()
             if field not in before or field not in after or before[field] != after[field]
@@ -224,10 +246,12 @@ def compare_revision(locale, baseline_directory, pin, candidate_path, candidate_
         "added": sorted(current.keys() - previous.keys(), key=int),
         "removed": sorted(previous.keys() - current.keys(), key=int),
         "changed": changed,
+        "regressed": regressed,
     }
 
 
-def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory=None, minimum_interval=0):
+def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory=None, minimum_interval=0,
+         fetch=fetch_publisher_archive, before_fetch=None):
     if not valid_url(pin["url"], locale) or not re.fullmatch(r"[0-9a-f]{64}", pin["sha256"]):
         raise ValueError("Invalid trusted publisher pin")
     root = root.resolve(strict=True)
@@ -238,18 +262,18 @@ def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory
     descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         flock(descriptor, LOCK_EX)
-        return poll_edition(locale, pin, directory, opener, observed_at, baseline_directory, minimum_interval)
+        return poll_edition(locale, pin, directory, opener, observed_at, baseline_directory, minimum_interval, fetch, before_fetch)
     finally:
         os.close(descriptor)
 
 
-def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory, minimum_interval):
+def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory, minimum_interval, fetch, before_fetch):
     state = directory / "observation.json"
     if state.is_symlink():
         raise ValueError("Publisher observations must stay inside the private output directory")
     observation = json.loads(state.read_bytes()) if state.exists() else {}
-    if observation.get("url") != pin["url"]:
-        observation = {}
+    if observation and observation.get("url") != pin["url"]:
+        raise ValueError("Publisher origin changed")
     now = int(time() if observed_at is None else observed_at)
     retry_after = observation.get("retryAfter", 0)
     next_check = observation.get("observedAt", 0) + minimum_interval if observation and minimum_interval else 0
@@ -275,11 +299,18 @@ def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory
     limit = max(2 * pin["bytes"], 1024 * 1024)
     base = {"locale": locale, "url": pin["url"], "pinSHA256": pin["sha256"], "observedAt": now}
     validators = previous.get("validators", {}) if previous_valid else {}
+    if before_fetch:
+        before_fetch()
     try:
         if opener is None:
-            receipt, candidate = fetch_with_deadline(pin["url"], locale, directory, validators, limit)
+            receipt, candidate = fetch_with_deadline(pin["url"], locale, directory, validators, limit, fetch=fetch)
         else:
             receipt, candidate = fetch_archive(opener, pin["url"], locale, directory, validators, limit)
+        if previous_valid and receipt and receipt["sha256"] != archive_sha:
+            if receipt["sha256"] in (pin["sha256"], *previous.get("superseded", [])) or (
+                "ETag" in validators and validators["ETag"] == receipt["validators"].get("ETag")
+            ):
+                raise PublisherFetchFailure("StaleSnapshot", now)
     except (*FETCH_FAILURES, PublisherFetchFailure) as error:
         failures = observation.get("failures", 0) + 1
         failed_at = int(time()) if observed_at is None else observed_at
@@ -299,13 +330,26 @@ def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory
         candidate = archive
     result = {**base, **receipt, "status": "pinned" if receipt["sha256"] == pin["sha256"] else "review-required",
               "conditionalNotModified": not_modified, "archive": candidate.name}
-    if result["status"] == "review-required" and baseline_directory is not None:
+    history = previous.get("superseded", [])
+    if previous_valid and archive_sha != receipt["sha256"]:
+        history = [archive_sha, *history][:16]
+    if history:
+        result["superseded"] = history
+    if not_modified and "revisionDiff" in previous:
+        result["revisionDiff"] = previous["revisionDiff"]
+    elif result["status"] == "review-required" and baseline_directory is not None:
         try:
             result["revisionDiff"] = compare_revision(locale, baseline_directory, pin, candidate, receipt)
         except (BadZipFile, KeyError, OSError, ValueError, sqlite3.Error) as error:
             result["revisionDiffError"] = type(error).__name__
     atomic_receipt(state, result)
     return result
+
+
+def release_pins():
+    core = json.loads((HERE / "hadeethenc-pilot.json").read_bytes())["sources"]
+    extra = json.loads(SCALE_CONFIG.read_bytes())["additionalSources"]
+    return {**core, **extra}
 
 
 def main():
@@ -327,9 +371,7 @@ def main():
             if edition.get("manifest") and edition.get("passages", 0) > 0
         }
     else:
-        core = json.loads((HERE / "hadeethenc-pilot.json").read_bytes())["sources"]
-        extra = json.loads(SCALE_CONFIG.read_bytes())["additionalSources"]
-        pins = {**core, **extra}
+        pins = release_pins()
     locales = list(dict.fromkeys(args.locale or pins))
     if any(locale not in pins for locale in locales):
         parser.error("Every locale must select an existing release pin")

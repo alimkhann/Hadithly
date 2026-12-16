@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 
+import { execFileSync } from "node:child_process";
 import { convexTest } from "convex-test";
 import { makeFunctionReference } from "convex/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -100,6 +101,65 @@ async function fixture(t: Deployment, count = 20, source: "synthetic" | "sunnah"
 function asset(arabic: string, edition: string, object: string) {
   return `/content/layered/${arabic}/${edition}/${object}`;
 }
+
+test("activates only the granted publisher correction and reuses verified shards on replay and rollback", async () => {
+  const t = deployment();
+  const { artifacts, publish } = await fixture(t);
+  const layers: { manifest: LayerManifest; objects: unknown[] }[] = JSON.parse(execFileSync(
+    "python3", ["-B", "../scripts/content/test_schedule_hadeethenc.py", "--fixture"],
+    { encoding: "utf8", maxBuffer: 2_000_000, timeout: 30_000 },
+  ));
+  const [original, correction] = layers;
+  const licenseId = await insertLicense(t, original.manifest.license);
+  await expect(t.mutation(admin.issueLayerGrant, {
+    licenseId, manifestSHA256: (await layerManifestReceipt(original.manifest)).sha256,
+    expiresAt: fixtureTime + 10_000, audience: { kind: "public" },
+  })).rejects.toThrow("INVALID_LAYER_RIGHTS");
+  const known = new Set<string>();
+  async function prepare(layer: typeof original) {
+    for (const object of layer.objects) await artifacts.store(object);
+    const manifest = { ...layer.manifest, license: { ...layer.manifest.license, terms: verifiedLicense.terms } };
+    const { sha256 } = await layerManifestReceipt(manifest);
+    const licenseId = await insertLicense(t, manifest.license);
+    const grantId = await t.mutation(admin.issueLayerGrant, {
+      licenseId, manifestSHA256: sha256, expiresAt: fixtureTime + 10_000, audience: { kind: "public" },
+    });
+    const missing = layerObjects(manifest).filter(receipt => !known.has(receipt.sha256));
+    const objects = await Promise.all(missing.map(receipt => upload(t, artifacts, receipt)));
+    for (const receipt of missing) known.add(receipt.sha256);
+    return { sha256, args: { manifest, grantId, objects } };
+  }
+  const read = async (sha: string, text: string) => {
+    const active = await t.query(reader.getLayeredManifest, { ...wire, collectionId: original.manifest.collectionId });
+    if (!active) throw new Error("Missing active publisher manifest");
+    expect(active.arabic.access.manifestSHA256).toBe(sha);
+    const response = await t.fetch(asset(sha, sha, active.arabic.manifest.shards[0].pack.sha256));
+    expect(response.status).toBe(200);
+    expect((await response.json())[0]).toMatchObject({
+      text, canonicalId: "7fffad46-0f3b-4b48-a5df-a2dfe734cf9b", publisherDetails: { attribution: "Publisher" },
+    });
+  };
+  const first = await prepare(original);
+  const prior = await t.action(admin.stageLayer, first.args);
+  await publish(prior);
+  const next = await prepare(correction);
+  expect(first.args.objects).toHaveLength(5);
+  expect(next.args.objects).toHaveLength(2);
+  await expect(t.action(admin.stageLayer, { ...next.args, grantId: first.args.grantId }))
+    .rejects.toThrow("LAYER_GRANT_MISMATCH");
+  await expect(t.action(admin.stageLayer, { ...next.args, objects: next.args.objects.slice(1) }))
+    .rejects.toThrow("MISSING_LAYER_OBJECT");
+  await read(first.sha256, "Original");
+  const updated = await t.action(admin.stageLayer, next.args);
+  expect(await t.action(admin.stageLayer, { ...next.args, objects: [] })).toBe(updated);
+  await expect(publish(updated)).rejects.toThrow("LAYER_POINTER_CHANGED");
+  await read(first.sha256, "Original");
+  await publish(updated, first.sha256);
+  await publish(updated, first.sha256);
+  await read(next.sha256, "Correction");
+  await publish(prior, next.sha256);
+  await read(first.sha256, "Original");
+}, 40_000);
 
 test("serves translated chapter titles only as exact private English manifest members", async () => {
   const t = deployment();
