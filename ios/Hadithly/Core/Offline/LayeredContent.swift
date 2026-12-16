@@ -954,11 +954,13 @@ struct RecentLayeredWindow: Codable, Sendable {
             now.timeIntervalSince1970.isFinite, capturedAt.timeIntervalSince1970.isFinite, capturedAt <= now,
             deadline > now.timeIntervalSince1970 * 1000,
             selection.arabic.access.protectedAccountSubject == nil,
-            selection.translation?.access.protectedAccountSubject == nil,
-            let receipts = Self.receipts(selection: selection, location: location, available: objects),
-            objects.count == receipts.count
+            selection.translation?.access.protectedAccountSubject == nil
         else { throw LayeredContentError.expired }
+        // Validate untrusted on-disk shard bounds before interpreting their index offsets.
         try selection.validate(collection: anchor.collectionSlug, locale: locale, appVersion: appVersion, now: now)
+        guard let receipts = Self.receipts(selection: selection, location: location, available: objects),
+            objects.count == receipts.count
+        else { throw LayeredContentError.invalidArtifact }
         for receipt in receipts {
             guard let data = objects[receipt.sha256] else { throw LayeredContentError.invalidArtifact }
             try receipt.verify(data)

@@ -2931,13 +2931,13 @@ final class ReaderModel {
 
     private func queueGuestPositionAfterPublication() {
         guard phase == .reading, verticalLanding == nil, pages.indices.contains(pageIndex),
-            offlineStore?.permitsLocalLayeredDiscovery == true, !isSignedIn()
+            offlineStore?.permitsLocalLayeredDiscovery == true, !isSignedIn(), layeredSession != nil
         else { return }
         let page = pages[pageIndex]
         guard
             let passage = lastStableAnchor.flatMap({ anchor in
                 page.items.first(where: { $0.internalId == anchor.internalId })
-            }) ?? page.items.first, !maySave(passage)
+            }) ?? page.items.first, passage.provider == "layered"
         else { return }
         let hasStablePosition = lastStableAnchor?.internalId == passage.internalId
         saveProgress(
