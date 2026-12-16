@@ -3170,6 +3170,52 @@ class GuestMergeRaceTest {
         }
     }
 
+    @Test fun pendingPositionsKeepNewestPerCollectionWithoutChangingGuestOrFrozenOperations() =
+        runBlocking {
+            isolated { store, reopen, _ ->
+                val owner = LibrarySyncOwner("owner-a", "subject-a")
+                store.claimGuestForSync(owner)
+                fun change(
+                    slug: String,
+                    at: Int,
+                    source: LibraryLocalSource = LibraryLocalSource.Account(null)
+                ): LibraryLocalChange {
+                    val position = ReadingPosition.legacy(slug, at.toString(), "1", at.toDouble())!!
+                    return LibraryLocalChange(
+                        SyncCommand.PositionPut(position),
+                        at.toDouble(),
+                        source
+                    )
+                }
+                store.enqueueSyncChange(change("bukhari", 1), owner)
+                val frame = store.freezeSyncFrame(owner)!!
+                val guest =
+                    change(
+                        "bukhari",
+                        2,
+                        LibraryLocalSource.Position(
+                            GuestReadingProgressDraft(
+                                "bukhari",
+                                "Bukhari",
+                                "target",
+                                updatedAt = 2.0
+                            )
+                        )
+                    )
+                val other = change("muslim", 3)
+                val latest = change("bukhari", 50)
+                store.enqueueSyncChange(guest, owner)
+                store.enqueueSyncChange(other, owner)
+                for (index in 4 until 50) store.enqueueSyncChange(change("bukhari", index), owner)
+                store.enqueueSyncChange(latest, owner)
+                store.enqueueSyncChange(change("bukhari", 49), owner)
+                store.enqueueSyncChange(change("bukhari", 50), owner)
+                val reopened = reopen()
+                assertEquals(frame, reopened.freezeSyncFrame(owner))
+                assertEquals(listOf(guest, other, latest), reopened.syncPartition(owner)!!.pending)
+            }
+        }
+
     @Test fun actualLibraryFacadePersistsOfflineIntentsAndRestoresProjectionAfterReopen() = runBlocking {
         isolated { store, reopen, _ ->
             val fixture = AndroidLibraryFacadeFixture(store)

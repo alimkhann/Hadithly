@@ -1,7 +1,7 @@
 import { providerReaderTarget } from "./lib/readerRoute";
 import { writeSavedMembership, removeEmptySavedMembership, touchSavedFolderMemberships, assertSavedFolderStable, effectiveSavedMembership } from "./lib/savedMembership";
 import { advanceLibraryVersion } from "./lib/librarySyncVersions";
-import { recordLegacyLibraryWrite } from "./lib/librarySyncMarks";
+import { recordLegacyLibraryRemoval, recordLegacyLibraryWrite, deleteFolderWithFence, directFolderDeletionTime, hasLaterFolderDeletion } from "./lib/librarySyncMarks";
 import { normalizedFolderName } from "./lib/savedFolderPolicy";
 import {
   internalMutation,
@@ -556,7 +556,7 @@ export const listNotesDetailed = query({
 // ── H3 unified Saved and private folders ─────────────────────────────────
 
 
-async function savedItemByHadith(
+export async function savedItemByHadith(
   ctx: QueryCtx | MutationCtx,
   userId: Id<"users">,
   hadithId: Id<"hadiths">,
@@ -642,32 +642,38 @@ export async function materializeLegacySavedItem(
 }
 
 async function toggleCanonicalBookmark(ctx: MutationCtx, userId: Id<"users">, hadithId: Id<"hadiths">, scrollOffset?: number) {
-  await recordLegacyLibraryWrite(ctx, userId, `bookmark:${hadithId}`);
   const item = await materializeLegacySavedItem(ctx, userId, hadithId);
   const legacy = await legacyBookmarksByHadith(ctx, userId, hadithId);
+  const at = Date.now();
   if (item.bookmarkCreatedAt !== undefined) {
-    await ctx.db.patch(item._id, { bookmarkCreatedAt: undefined, updatedAt: Date.now() });
+    const facetAt = legacy.reduce((clock, row) => Math.max(clock, row.createdAt), item.bookmarkCreatedAt);
+    const removedAt = await recordLegacyLibraryRemoval(ctx, userId, `bookmark:${hadithId}`, at, facetAt);
+    await ctx.db.patch(item._id, { bookmarkCreatedAt: undefined, updatedAt: Math.max(item.updatedAt, removedAt) });
     await Promise.all(legacy.map((row) => ctx.db.delete(row._id)));
     await removeEmptySavedMembership(ctx, { ...item, bookmarkCreatedAt: undefined });
     return { bookmarked: false };
   }
-  const createdAt = Date.now();
+  await recordLegacyLibraryWrite(ctx, userId, `bookmark:${hadithId}`, at);
+  const createdAt = at;
   await ctx.db.patch(item._id, { bookmarkCreatedAt: createdAt, updatedAt: createdAt });
   if (legacy.length === 0) await ctx.db.insert("bookmarks", { userId, hadithId, createdAt, ...(scrollOffset === undefined ? {} : { scrollOffset }) });
   return { bookmarked: true };
 }
 
 async function toggleCanonicalFavorite(ctx: MutationCtx, userId: Id<"users">, hadithId: Id<"hadiths">) {
-  await recordLegacyLibraryWrite(ctx, userId, `favorite:${hadithId}`);
   const item = await materializeLegacySavedItem(ctx, userId, hadithId);
   const legacy = await legacyFavoritesByHadith(ctx, userId, hadithId);
+  const at = Date.now();
   if (item.favoriteCreatedAt !== undefined) {
-    await ctx.db.patch(item._id, { favoriteCreatedAt: undefined, updatedAt: Date.now() });
+    const facetAt = legacy.reduce((clock, row) => Math.max(clock, row.createdAt), item.favoriteCreatedAt);
+    const removedAt = await recordLegacyLibraryRemoval(ctx, userId, `favorite:${hadithId}`, at, facetAt);
+    await ctx.db.patch(item._id, { favoriteCreatedAt: undefined, updatedAt: Math.max(item.updatedAt, removedAt) });
     await Promise.all(legacy.map((row) => ctx.db.delete(row._id)));
     await removeEmptySavedMembership(ctx, { ...item, favoriteCreatedAt: undefined });
     return { favorited: false };
   }
-  const createdAt = Date.now();
+  await recordLegacyLibraryWrite(ctx, userId, `favorite:${hadithId}`, at);
+  const createdAt = at;
   await ctx.db.patch(item._id, { favoriteCreatedAt: createdAt, updatedAt: createdAt });
   if (legacy.length === 0) await ctx.db.insert("favorites", { userId, hadithId, createdAt });
   return { favorited: true };
@@ -685,13 +691,16 @@ async function upsertCanonicalNote(ctx: MutationCtx, userId: Id<"users">, hadith
 }
 
 async function deleteCanonicalNote(ctx: MutationCtx, userId: Id<"users">, hadithId: Id<"hadiths">) {
-  await recordLegacyLibraryWrite(ctx, userId, `note:${hadithId}`);
+  const at = Date.now();
   const item = await savedItemByHadith(ctx, userId, hadithId);
+  const legacy = await ctx.db.query("notes").withIndex("by_user_hadith", (q) => q.eq("userId", userId).eq("hadithId", hadithId)).unique();
+  const facetAt = Math.max(item?.noteUpdatedAt ?? at, legacy?.updatedAt ?? at);
+  const alreadyAbsent = item?.noteContent === undefined && legacy === null;
+  const removedAt = await recordLegacyLibraryRemoval(ctx, userId, `note:${hadithId}`, at, facetAt, alreadyAbsent ? "note_remove" : undefined);
   if (item) {
-    await ctx.db.patch(item._id, { noteContent: undefined, noteCreatedAt: undefined, noteUpdatedAt: undefined, updatedAt: Date.now() });
+    await ctx.db.patch(item._id, { noteContent: undefined, noteCreatedAt: undefined, noteUpdatedAt: undefined, updatedAt: Math.max(item.updatedAt, removedAt) });
     await removeEmptySavedMembership(ctx, { ...item, noteContent: undefined, noteCreatedAt: undefined, noteUpdatedAt: undefined });
   }
-  const legacy = await ctx.db.query("notes").withIndex("by_user_hadith", (q) => q.eq("userId", userId).eq("hadithId", hadithId)).unique();
   if (legacy) await ctx.db.delete(legacy._id);
 }
 
@@ -818,12 +827,12 @@ export const deleteSavedFolder = mutation({
     if (!folder || folder.userId !== user._id) throw new Error("SAVED_FOLDER_NOT_FOUND");
     await assertSavedFolderStable(ctx, folder);
     const items = await ctx.db.query("savedItems").withIndex("by_user_folder_updated", (q) => q.eq("userId", user._id).eq("folderId", folder._id)).collect();
-    const deletedAt = Date.now();
+    const deletedAt = await directFolderDeletionTime(ctx, folder);
     for (const item of items) {
       await recordLegacyLibraryWrite(ctx, user._id, `membership:${item.hadithId}`, deletedAt);
       await ctx.db.patch(item._id, { folderId: undefined, folderUpdatedAt: deletedAt, updatedAt: deletedAt });
     }
-    await ctx.db.delete(folder._id);
+    await deleteFolderWithFence(ctx, folder, deletedAt);
     return { name: folder.name, hadithIds: items.map((item) => item.hadithId), deletedAt };
   },
 });
@@ -841,6 +850,7 @@ export const restoreSavedFolder = mutation({
     if (!user) throw new Error("User not found. Call users:ensureCurrentUser first.");
     await advanceLibraryVersion(ctx, user._id, "saved");
     const name = normalizedFolderName(args.name);
+    if (await hasLaterFolderDeletion(ctx, user._id, name.normalizedName, args.deletedAt)) throw new Error("SAVED_FOLDER_CHANGED");
     let folder = await ctx.db.query("savedFolders")
       .withIndex("by_user_normalized_name", (q) => q.eq("userId", user._id).eq("normalizedName", name.normalizedName))
       .unique();

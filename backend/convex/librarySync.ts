@@ -10,7 +10,7 @@ import { existingFrameExchange, librarySyncCursor, holdFolderFrame, protocolExch
 import { readLibraryOutcomePage } from "./lib/libraryOutcomePages";
 import { requireLibraryUser as owner, requireLibraryBinding as boundOwner } from "./lib/librarySyncIdentity";
 import { libraryVersion, advanceLibraryVersion } from "./lib/librarySyncVersions";
-import { librarySyncMark as mark, stampLibrarySyncMark as stamp } from "./lib/librarySyncMarks";
+import { librarySyncMark as mark, stampLibrarySyncMark as stamp, deleteFolderWithFence, hasLaterFolderDeletion, isDeletedFolderName } from "./lib/librarySyncMarks";
 import { v } from "convex/values";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -56,6 +56,7 @@ async function applyOperation(ctx: MutationCtx, userId: Id<"users">, operation: 
       return { outcome: row?.userId === userId ? { kind: "folder", folderId: row._id } : superseded("changed_since_delete") };
     }
     const name = normalizedFolderName(command.name);
+    if (await isDeletedFolderName(ctx, userId, name.normalizedName, operation.at)) return { outcome: superseded("changed_since_delete") };
     const existing = await ctx.db.query("savedFolders").withIndex("by_user_normalized_name", q => q.eq("userId", userId).eq("normalizedName", name.normalizedName)).unique();
     if (existing && command.purpose === "create") return { outcome: unresolved("folder_name_taken") };
     const folderId = existing?._id ?? await ctx.db.insert("savedFolders", { userId, ...name, createdAt: operation.at, updatedAt: operation.at });
@@ -81,7 +82,7 @@ async function applyOperation(ctx: MutationCtx, userId: Id<"users">, operation: 
       await stamp(ctx, userId, `membership:${member.hadithId}`, operation, at);
       ids.push(member.hadithId);
     }
-    await ctx.db.delete(current._id);
+    await deleteFolderWithFence(ctx, current, operation.at);
     await stamp(ctx, userId, `folder:${current._id}`, operation, operation.at, { kind: "folder_deletion", hadithIds: ids });
     return { outcome: { kind: "folder_deleted", hadithIds: ids, deletedAt: operation.at } };
   }
@@ -93,6 +94,7 @@ async function applyOperation(ctx: MutationCtx, userId: Id<"users">, operation: 
     if (!deletion || deletion.detail.kind !== "folder_deletion") return { outcome: unresolved("missing_folder") };
     if (operation.at < deletion.at) return { outcome: superseded("newer_cloud") };
     const name = normalizedFolderName(command.name);
+    if (await hasLaterFolderDeletion(ctx, userId, name.normalizedName, deletion.at)) return { outcome: superseded("changed_since_delete") };
     const alias = await ctx.db.query("librarySyncFolderKeys").withIndex("by_user_key", q => q.eq("userId", userId).eq("key", `restore:${command.deletionId}`)).unique();
     const previous = alias ? await ctx.db.get(alias.folderId) : null;
     if (alias && previous?.userId !== userId) return { outcome: superseded("changed_since_delete") };
@@ -194,7 +196,7 @@ async function applyOperation(ctx: MutationCtx, userId: Id<"users">, operation: 
     return { outcome: superseded(decision) };
   }
   if (!present && same) {
-    if (!previous) {
+    if (!previous || (previous.commandKind === "legacy" && at > previous.at)) {
       await stamp(ctx, userId, key, { id: operation.id, at, command: { kind: "absent" } });
     } else if (at > previous.at) {
       await ctx.db.patch(previous._id, { at });

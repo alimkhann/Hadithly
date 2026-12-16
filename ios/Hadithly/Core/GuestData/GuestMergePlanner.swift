@@ -262,6 +262,12 @@ enum LibraryLocalSource: Codable, Equatable, Sendable {
 struct LibraryLocalChange: Codable, Equatable, Sendable {
     let operation: SyncOperation
     let source: LibraryLocalSource
+
+    var accountPosition: ReadingPosition? {
+        guard case .account = source, case .positionPut(let value) = operation.command else { return nil }
+        return value.position
+    }
+
     init(operation: SyncOperation, source: LibraryLocalSource) { self.operation = operation; self.source = source }
     init(command: SyncCommand, at: Double, source: LibraryLocalSource) {
         operation = SyncOperation(id: UUID().uuidString, revision: UUID().uuidString, at: at, command: command)

@@ -697,3 +697,325 @@ test("an absent removal fences delayed Saved writes without granting undo or aff
   expect(await a.mutation(apply, request)).toEqual(committed);
   expect((await a.query(ownedSaved, {})).items).toMatchObject([{ hadithId, bookmarkCreatedAt: 4_000 }]);
 });
+
+test.each(["legacy arrays", "Saved items"] as const)("guest import (%s) does not resurrect a newer removal", async (format) => {
+  const f = await fixture();
+  const binding = await f.a.mutation(open, {});
+  await f.send(binding.capability, { id: "guest-import-cloud-bookmark", operations: [
+    { id: "add-bookmark", revision: "r1", at: 1_000, command: { kind: "bookmark_add", hadithId: f.hadithId, createdAt: 1_000 } },
+  ] });
+  await f.send(binding.capability, { id: "guest-import-fence", operations: [
+    { id: "remove-bookmark", revision: "r1", at: 2_000, command: { kind: "bookmark_remove", hadithId: f.hadithId } },
+    { id: "remove-favorite", revision: "r1", at: 2_000, command: { kind: "favorite_remove", hadithId: f.hadithId } },
+    { id: "remove-note", revision: "r1", at: 2_000, command: { kind: "note_remove", hadithId: f.hadithId } },
+  ] });
+  const payload = (at: number, noteAt = at) => format === "legacy arrays"
+    ? { bookmarks: [{ hadithId: f.hadithId, createdAt: at }],
+        favorites: [{ hadithId: f.hadithId, createdAt: at }],
+        notes: [{ hadithId: f.hadithId, content: "Guest note", createdAt: 1_000, updatedAt: noteAt }] }
+    : { bookmarks: [], notes: [], savedItems: [{
+        hadithId: f.hadithId, createdAt: 1_000, updatedAt: 4_000,
+        bookmarkCreatedAt: at, favoriteCreatedAt: at,
+        noteContent: "Guest note", noteCreatedAt: 1_000, noteUpdatedAt: noteAt,
+      }] };
+  const importGuest = api.guestMerge.mergeGuestData;
+  const expectSaved = async (account: typeof f.a, at: number) => {
+    expect((await account.query(ownedSaved, {})).items).toMatchObject([{
+      hadithId: f.hadithId, bookmarkCreatedAt: at, favoriteCreatedAt: at, noteContent: "Guest note", noteUpdatedAt: at,
+    }]);
+  };
+  for (const at of [1_500, 2_000, 1_500]) {
+    await f.a.mutation(importGuest, payload(at));
+    expect((await f.a.query(ownedSaved, {})).items).toEqual([]);
+    expect(await f.a.query(api.library.listBookmarks, {})).toEqual([]);
+    expect(await f.a.query(api.library.listFavorites, {})).toEqual([]);
+    expect(await f.a.query(api.library.listNotes, {})).toEqual([]);
+  }
+  await f.b.mutation(importGuest, payload(1_500));
+  await expectSaved(f.b, 1_500);
+  expect((await f.a.query(ownedSaved, {})).items).toEqual([]);
+  await f.a.mutation(importGuest, payload(1_500, 2_500));
+  const [mixed] = (await f.a.query(ownedSaved, {})).items;
+  expect(mixed).toMatchObject({ hadithId: f.hadithId, noteContent: "Guest note", noteUpdatedAt: 2_500 });
+  expect(mixed).not.toHaveProperty("bookmarkCreatedAt");
+  expect(mixed).not.toHaveProperty("favoriteCreatedAt");
+  expect(await f.a.query(api.library.listBookmarks, {})).toEqual([]);
+  expect(await f.a.query(api.library.listFavorites, {})).toEqual([]);
+  await f.a.mutation(importGuest, payload(3_000));
+  await f.a.mutation(importGuest, payload(3_000));
+  await f.a.mutation(importGuest, payload(1_500));
+  await expectSaved(f.a, 3_000);
+  await expectSaved(f.b, 1_500);
+});
+
+test.each(["legacy arrays", "Saved items"] as const)("direct legacy deletes fence stale guest facets (%s)", async (format) => {
+  vi.useFakeTimers();
+  vi.setSystemTime(1_000);
+  const f = await fixture();
+  const { hadithId } = f;
+  await f.a.mutation(api.library.toggleBookmark, { hadithId });
+  await f.a.mutation(api.library.toggleFavorite, { hadithId });
+  await f.a.mutation(api.library.upsertNote, { hadithId, content: "Original note" });
+  vi.setSystemTime(2_000);
+  await f.a.mutation(api.library.toggleBookmark, { hadithId });
+  await f.a.mutation(api.library.toggleFavorite, { hadithId });
+  await f.a.mutation(api.library.deleteNote, { hadithId });
+  expect((await f.a.query(ownedSaved, {})).items).toEqual([]);
+
+  const upload = (at: number) => f.a.mutation(api.guestMerge.mergeGuestData, format === "legacy arrays"
+    ? { bookmarks: [{ hadithId, createdAt: at }], favorites: [{ hadithId, createdAt: at }],
+        notes: [{ hadithId, content: "Guest note", createdAt: 1_000, updatedAt: at }] }
+    : { bookmarks: [], notes: [], savedItems: [{ hadithId, createdAt: 1_000, updatedAt: at,
+        bookmarkCreatedAt: at, favoriteCreatedAt: at, noteContent: "Guest note", noteCreatedAt: 1_000, noteUpdatedAt: at }] });
+  for (const at of [1_500, 2_000]) {
+    await upload(at);
+    expect((await f.a.query(ownedSaved, {})).items).toEqual([]);
+    expect(await f.a.query(api.library.listNotes, {})).toEqual([]);
+  }
+  await upload(2_500);
+  expect((await f.a.query(ownedSaved, {})).items).toMatchObject([{
+    hadithId, bookmarkCreatedAt: 2_500, favoriteCreatedAt: 2_500, noteContent: "Guest note", noteUpdatedAt: 2_500,
+  }]);
+  expect((await f.b.query(ownedSaved, {})).items).toEqual([]);
+});
+
+test("a direct note deletion fences both an accepted future mark and the stored note clock", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(2_000);
+  const f = await fixture();
+  const { hadithId } = f;
+  const binding = await f.a.mutation(open, {});
+  const put = (at: number, content: string) => ({
+    id: `future-note-${at}`, revision: "r1" as const, at,
+    command: { kind: "note_put" as const, hadithId, content, createdAt: 1_000, updatedAt: at },
+  });
+  const upload = (at: number, content: string) => f.a.mutation(api.guestMerge.mergeGuestData, {
+    bookmarks: [], notes: [{ hadithId, content, createdAt: 1_000, updatedAt: at }],
+  });
+  const accepted = await f.send(binding.capability, { id: "future-note", operations: [put(2_500, "First note")] });
+  expect(accepted.receipts[0].outcome).toEqual({ kind: "preserved" });
+  await f.a.mutation(api.library.deleteSavedNote, { hadithId });
+  await upload(2_500, "Deleted future note");
+  expect((await f.a.query(ownedSaved, {})).items).toEqual([]);
+  const [firstFence] = await f.t.run(ctx => ctx.db.query("librarySyncMarks").take(1));
+  expect(firstFence).toMatchObject({ commandKind: "absent", at: 2_500 });
+
+  await upload(2_750, "Newer guest note");
+  expect((await f.a.query(ownedSaved, {})).items).toMatchObject([{ noteContent: "Newer guest note", noteUpdatedAt: 2_750 }]);
+  await f.a.mutation(api.library.deleteNote, { hadithId });
+  await upload(2_750, "Deleted newer guest note");
+  expect((await f.a.query(ownedSaved, {})).items).toEqual([]);
+  const [finalFence] = await f.t.run(ctx => ctx.db.query("librarySyncMarks").take(1));
+  expect(finalFence).toMatchObject({ commandKind: "absent", at: 2_750 });
+  const undo = await f.send(binding.capability, { id: "legacy-fence-undo", operations: [{
+    id: "undo-legacy-fence", revision: "r1", at: 3_000, command: {
+      kind: "facet_restore", hadithId, deletionId: finalFence.operationId,
+      value: { kind: "note", content: "Deleted newer guest note", createdAt: 1_000, updatedAt: 2_750 },
+    },
+  }] });
+  expect(undo.receipts[0].outcome).toEqual({ kind: "superseded", reason: "changed_since_delete" });
+  await upload(3_001, "Genuine newer edit");
+  expect((await f.a.query(ownedSaved, {})).items).toMatchObject([{ noteContent: "Genuine newer edit", noteUpdatedAt: 3_001 }]);
+});
+
+test("a repeated direct note delete keeps the actual modern Undo receipt", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(1_000);
+  const f = await fixture(), binding = await f.a.mutation(open, {});
+  const { hadithId } = f;
+  await f.send(binding.capability, { id: "modern-note-remove", operations: [
+    { id: "original-note", revision: "r1", at: 1_000, command: {
+      kind: "note_put", hadithId, content: "Original note", createdAt: 1_000, updatedAt: 1_000,
+    } },
+    { id: "real-note-remove", revision: "r1", at: 2_000, command: { kind: "note_remove", hadithId } },
+  ] });
+  expect((await f.a.query(ownedSaved, {})).items).toEqual([]);
+  vi.setSystemTime(3_000);
+  await f.a.mutation(api.library.deleteNote, { hadithId });
+  const [fence] = await f.t.run(ctx => ctx.db.query("librarySyncMarks").take(1));
+  expect(fence).toMatchObject({ operationId: "real-note-remove", commandKind: "note_remove", at: 3_000 });
+  await f.a.mutation(api.guestMerge.mergeGuestData, { bookmarks: [], notes: [
+    { hadithId, content: "Stale guest note", createdAt: 1_000, updatedAt: 2_500 },
+  ] });
+  expect((await f.a.query(ownedSaved, {})).items).toEqual([]);
+  const undo = await f.send(binding.capability, { id: "modern-note-undo", operations: [
+    { id: "undo-real-note", revision: "r1", at: 4_000, command: {
+      kind: "facet_restore", hadithId, deletionId: "real-note-remove",
+      value: { kind: "note", content: "Original note", createdAt: 1_000, updatedAt: 1_000 },
+    } },
+  ] });
+  expect(undo.receipts[0].outcome).toEqual({ kind: "preserved" });
+  expect((await f.a.query(ownedSaved, {})).items).toMatchObject([{ noteContent: "Original note" }]);
+});
+
+test("a new absent removal advances an ambiguous historical marker without granting Undo", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(2_000);
+  const f = await fixture();
+  const { hadithId } = f;
+  const user = await f.t.run(ctx => ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", "sync_fixture_a")).unique());
+  if (!user) throw new Error("Expected fixture account");
+  const key = `note:${hadithId}`;
+  const mark = () => f.t.run(ctx => ctx.db.query("librarySyncMarks")
+    .withIndex("by_user_key", q => q.eq("userId", user._id).eq("key", key)).unique());
+  await f.t.run(ctx => ctx.db.insert("librarySyncMarks", {
+    userId: user._id, key, operationId: "legacy:opaque", commandKind: "legacy", at: 2_000, detail: { kind: "write" },
+  }));
+  const binding = await f.a.mutation(open, {});
+  const remove = (at: number) => f.send(binding.capability, { id: `remove-batch-${at}`, operations: [
+    { id: `remove-${at}`, revision: "r1", at, command: { kind: "note_remove", hadithId } },
+  ] });
+  await remove(1_500);
+  await remove(2_000);
+  expect(await mark()).toMatchObject({ operationId: "legacy:opaque", commandKind: "legacy", at: 2_000 });
+  await remove(3_000);
+  const undo = await f.send(binding.capability, { id: "undo-absent-batch", operations: [
+    { id: "undo-absent", revision: "r1", at: 4_000, command: { kind: "facet_restore", hadithId,
+      deletionId: "remove-3000", value: { kind: "note", content: "Old note", createdAt: 1_000, updatedAt: 1_000 } } },
+  ] });
+  expect(undo.receipts[0].outcome).toEqual({ kind: "superseded", reason: "changed_since_delete" });
+  const upload = (at: number) => f.a.mutation(api.guestMerge.mergeGuestData, {
+    bookmarks: [], notes: [{ hadithId, content: "Guest note", createdAt: 1_000, updatedAt: at }],
+  });
+  await upload(2_500);
+  expect((await f.a.query(ownedSaved, {})).items).toEqual([]);
+  expect(await mark()).toMatchObject({ commandKind: "absent", at: 3_000 });
+  await upload(3_500);
+  expect((await f.a.query(ownedSaved, {})).items).toMatchObject([{ noteContent: "Guest note", noteUpdatedAt: 3_500 }]);
+});
+
+test("dated guest placement survives fenced facets only for an existing Saved item", async () => {
+  const f = await fixture();
+  const binding = await f.a.mutation(open, {});
+  const otherHadithId = await f.t.run(ctx => ctx.db.insert("hadiths", {
+    provider: "sunnah_now", canonicalId: "sunnah_now:bukhari:2", collectionSlug: "bukhari",
+    providerHadithId: "2", arabicText: "نص", collectionName: "Bukhari", referenceDisplay: "Bukhari 2", volumeId: "1", createdAt: 1,
+  }));
+  await f.send(binding.capability, { id: "guest-placement-fence", operations: [
+    { id: "keep-favorite", revision: "r1", at: 1_000, command: { kind: "favorite_add", hadithId: f.hadithId, createdAt: 1_000 } },
+    { id: "remove-bookmark-one", revision: "r1", at: 2_000, command: { kind: "bookmark_remove", hadithId: f.hadithId } },
+    { id: "remove-bookmark-two", revision: "r1", at: 2_000, command: { kind: "bookmark_remove", hadithId: otherHadithId } },
+  ] });
+  const upload = async (folderLocalId: string, folderUpdatedAt?: number) => {
+    await f.a.mutation(api.guestMerge.mergeGuestData, {
+      bookmarks: [], notes: [], savedFolders: [{ localId: folderLocalId, name: folderLocalId, createdAt: 1_000 }],
+      savedItems: [f.hadithId, otherHadithId].map(hadithId => ({
+        hadithId, bookmarkCreatedAt: 1_000, createdAt: 1_000, updatedAt: 4_000, folderLocalId,
+        ...(folderUpdatedAt === undefined ? {} : { folderUpdatedAt }),
+      })),
+    });
+    const snapshot = await f.a.query(ownedSaved, {});
+    expect(snapshot.items).toHaveLength(1);
+    expect(snapshot.items[0]).toMatchObject({ hadithId: f.hadithId, favoriteCreatedAt: 1_000 });
+    expect(snapshot.items[0]).not.toHaveProperty("bookmarkCreatedAt");
+    expect(await f.a.query(api.library.listBookmarks, {})).toEqual([]);
+    expect(await f.t.run(ctx => ctx.db.query("savedItems").take(2))).toHaveLength(1);
+    return { item: snapshot.items[0], folders: snapshot.folders };
+  };
+  expect((await upload("Undated folder")).item).not.toHaveProperty("folderId");
+  const dated = await upload("Dated folder", 3_000);
+  const destination = dated.folders.find(folder => folder.name === "Dated folder");
+  expect(destination).toBeDefined();
+  expect(dated.item.folderId).toBe(destination!._id);
+  expect((await upload("Older folder", 2_500)).item.folderId).toBe(destination!._id);
+  expect((await upload("Equal clock folder", 3_000)).item.folderId).toBe(destination!._id);
+});
+
+test.each(["direct", "sync"])("a %s folder deletion fences stale guest imports and queued creates by owner and normalized name", async mode => {
+  vi.useFakeTimers();
+  vi.setSystemTime(2_000);
+  const f = await fixture();
+  const { capability } = await f.a.mutation(open, {});
+  const upload = (createdAt: number) => ({ bookmarks: [], notes: [], savedFolders: [{ localId: "offline", name: "Reading", createdAt }] });
+  await f.a.mutation(api.guestMerge.mergeGuestData, upload(1_000));
+  const [folder] = (await f.a.query(api.library.listSavedSnapshot, {})).folders;
+  if (mode === "direct") await f.a.mutation(api.library.deleteSavedFolder, { folderId: folder._id });
+  else await f.send(capability, { id: "delete-reading", operations: [
+    { id: "delete-reading-folder", revision: "r1", at: 2_000, command: { kind: "folder_delete", folder: { kind: "server", id: folder._id } } },
+  ] });
+  expect((await f.a.query(ownedSaved, {})).folders).toEqual([]);
+  await f.a.mutation(api.guestMerge.mergeGuestData, upload(2_000));
+  expect((await f.a.query(ownedSaved, {})).folders).toEqual([]);
+  const reply = await f.send(capability, { id: "queued-create", operations: [
+    { id: "delayed-create", revision: "r1", at: 1_500, command: { kind: "folder_create", key: "new-key", name: "reading", purpose: "guest_claim" } },
+  ] });
+  expect(reply.receipts[0].outcome.kind).toBe("superseded");
+  await f.b.mutation(api.guestMerge.mergeGuestData, upload(1_000));
+  expect((await f.b.query(ownedSaved, {})).folders).toHaveLength(1);
+  await f.a.mutation(api.guestMerge.mergeGuestData, upload(2_001));
+  expect((await f.a.query(ownedSaved, {})).folders).toMatchObject([{ name: "Reading", createdAt: 2_001 }]);
+});
+
+test("an exact position on a second stream survives a lost reply, a stale legacy write and duplicate acknowledgement", async () => {
+  const f = await fixture();
+  const second = f.t.withIdentity({ subject: "sync_fixture_a", tokenIdentifier: "https://clerk.example|sync_fixture_a" });
+  const { capability } = await f.a.mutation(open, {});
+  const position = {
+    schemaVersion: 1 as const, anchor: { provider: "sunnah_now" as const, collectionSlug: "bukhari", providerHadithId: "1" },
+    volumeId: "1", contentVersion: "cv1:content-a", pageKey: "pg1:page-a", displayPageIndex: 2,
+    rawPageOffset: 144.5, normalizedOffset: 0.375, layoutSignature: "ls1:layout-a", updatedAt: 2_000,
+  };
+  const frame: SyncFrame = { clientKey: "offline-client", sequence: 1, batch: { id: "exact-position", operations: [
+    { id: "read-page", revision: "r1", at: 2_000, command: { kind: "position_put", position } },
+  ] } };
+  const first = await f.a.mutation(apply, { capability, frame });
+  if (first.kind !== "accepted") throw new Error("Expected committed position");
+  expect(await second.query(ownedPositions, {})).toMatchObject({ rows: [{ position }] });
+  const newer = { ...position, rawPageOffset: 48, normalizedOffset: 0.125, updatedAt: 3_000 };
+  const other = await second.mutation(open, {});
+  await second.mutation(apply, { capability: other.capability, frame: { clientKey: "second-client", sequence: 1,
+    batch: { id: "read-back", operations: [{ id: "back", revision: "r1", at: 3_000, command: { kind: "position_put", position: newer } }] } } });
+  const reopened = await f.a.mutation(open, {});
+  expect(await f.a.mutation(apply, { capability: reopened.capability, frame })).toEqual(first);
+  const acknowledgement = { clientKey: frame.clientKey, sequence: 1, batchId: frame.batch.id, digest: first.committed.digest };
+  const close = () => f.a.mutation(ack, { capability: reopened.capability, acknowledgement });
+  expect(await close()).toEqual(await close());
+  await f.send(reopened.capability, { id: "older", operations: [{ id: "legacy", revision: "r1", at: 2_500,
+    command: { kind: "legacy_position_put", hadithId: f.hadithId, updatedAt: 2_500 } }] });
+  expect(await f.a.query(ownedPositions, {})).toMatchObject({ rows: [{ position: newer }] });
+  expect((await f.b.query(ownedPositions, {})).rows).toEqual([]);
+});
+
+test("an old folder Undo cannot recreate a name deleted again by another client", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(4_000);
+  const f = await fixture();
+  const { capability } = await f.a.mutation(open, {});
+  const name = "Reading";
+  await f.send(capability, { id: "first-folder", operations: [
+    { id: "first-create", revision: "r1", at: 1_000, command: { kind: "folder_create", key: "first", name, purpose: "create" } },
+    { id: "first-delete", revision: "r1", at: 2_000, command: { kind: "folder_delete", folder: { kind: "local", key: "first" } } },
+  ] });
+  const folderId = await f.a.mutation(api.library.createSavedFolder, { name });
+  const deletion = await f.a.mutation(api.library.deleteSavedFolder, { folderId });
+  if (!deletion) throw new Error("Expected latest folder deletion");
+  const result = await f.send(capability, { id: "late-undo", operations: [
+    { id: "restore-first", revision: "r1", at: 2_500, command: { kind: "folder_restore", deletionId: "first-delete", name, hadithIds: [] } },
+  ] });
+  expect(result.receipts[0].outcome.kind).toBe("superseded");
+  await expect(f.a.mutation(api.library.restoreSavedFolder, { ...deletion, deletedAt: 2_000 })).rejects.toThrow("SAVED_FOLDER_CHANGED");
+  expect((await f.a.query(ownedSaved, {})).folders).toEqual([]);
+  await f.a.mutation(api.library.restoreSavedFolder, deletion);
+  expect((await f.a.query(ownedSaved, {})).folders).toMatchObject([{ name }]);
+});
+
+test("successive direct folder deletions advance past an imported clock and only the latest Undo wins", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(2_000);
+  const f = await fixture();
+  await f.a.mutation(api.guestMerge.mergeGuestData, {
+    bookmarks: [], notes: [], savedFolders: [{ localId: "offline", name: "Reading", createdAt: 2_500 }],
+  });
+  const [folder] = (await f.a.query(api.library.listSavedSnapshot, {})).folders;
+  const first = await f.a.mutation(api.library.deleteSavedFolder, { folderId: folder._id });
+  if (!first) throw new Error("Expected first deletion");
+  vi.setSystemTime(2_100);
+  const restored = await f.a.mutation(api.library.restoreSavedFolder, first);
+  vi.setSystemTime(2_200);
+  const second = await f.a.mutation(api.library.deleteSavedFolder, { folderId: restored.folderId });
+  if (!second) throw new Error("Expected second deletion");
+  expect(second.deletedAt).toBeGreaterThan(first.deletedAt);
+  await expect(f.a.mutation(api.library.restoreSavedFolder, first)).rejects.toThrow("SAVED_FOLDER_CHANGED");
+  await f.a.mutation(api.library.restoreSavedFolder, second);
+  expect((await f.a.query(ownedSaved, {})).folders).toHaveLength(1);
+});
