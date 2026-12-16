@@ -198,6 +198,16 @@ struct TodayView: View {
         ReaderPalette.resolvedApp(preferences, systemDark: systemColorScheme == .dark)
     }
 
+    private var guestContinue: GuestLayeredReadingPosition? {
+        let store = environment.offline
+        guard store.permitsLocalLayeredDiscovery, clerk?.session == nil, currentLibrarySession() == nil,
+            let receipt = store.guestLayeredPosition, receipt.language == preferences.translationLocale,
+            receipt.showsArabic == (preferences.arabicVisible || receipt.language == "ar"),
+            (receipt.translation != nil) == (preferences.translationVisible && receipt.language != "ar")
+        else { return nil }
+        return receipt
+    }
+
     private var continueEntries: [ProgressEntry] {
         #if DEBUG
         if previewState == "wadi" {
@@ -205,7 +215,16 @@ struct TodayView: View {
             return [ProgressEntry(collectionSlug: sample.collectionSlug, hadith: sample.ref, updatedAt: .now)]
         }
         #endif
-        return library.progress
+        guard let local = guestContinue else { return library.progress }
+        let date = Date(timeIntervalSince1970: local.updatedAt / 1000)
+        if library.progress.contains(where: { $0.collectionSlug == local.collection && $0.updatedAt >= date }) {
+            return library.progress
+        }
+        let ref = HadithRef(
+            hadithId: local.canonicalID, collectionSlug: local.collection, collectionName: local.collectionName,
+            volumeId: local.volumeID, hadithNumber: nil, arabicText: "", englishText: nil, referenceDisplay: local.reference)
+        return library.progress.filter { $0.collectionSlug != local.collection }
+            + [ProgressEntry(collectionSlug: local.collection, hadith: ref, updatedAt: date)]
     }
 
     var body: some View {
@@ -348,7 +367,13 @@ struct TodayView: View {
             entries: continueEntries, showsTitle: true, readerEntry: readerEntry.namespace, cardWidth: cardWidth
         ) { entry, hadith in
             readingRouteTask?.cancel()
-            readerEntry.open(.resume(entry, hadith: hadith, entrySource: .continueReading(entry.collectionSlug)))
+            if let local = guestContinue, local.collection == entry.collectionSlug, local.canonicalID == hadith.id,
+                entry.position == nil
+            {
+                readerEntry.open(.resumeGuest(local))
+            } else {
+                readerEntry.open(.resume(entry, hadith: hadith, entrySource: .continueReading(entry.collectionSlug)))
+            }
         }
     }
 

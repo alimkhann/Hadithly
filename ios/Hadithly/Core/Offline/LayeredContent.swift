@@ -814,3 +814,68 @@ struct LayeredContentClient: Sendable {
         return reply.value
     }
 }
+
+/// One exact, on-device guest position for a layered edition without a reviewed legacy alias.
+/// Never encode this as a sync ReadingPosition or send it through the Saved API.
+struct GuestLayeredReadingPosition: Codable, Equatable, Sendable {
+    struct Edition: Codable, Equatable, Sendable {
+        let editionID: String
+        let revision: String
+        let manifestDigest: String
+
+        init(_ layer: AuthorizedLayer) {
+            editionID = layer.manifest.edition.editionId
+            revision = layer.manifest.edition.revision
+            manifestDigest = layer.access.manifestSHA256
+        }
+
+        func matches(_ layer: AuthorizedLayer, now: Date) -> Bool {
+            self == Self(layer) && layer.access.protectedAccountSubject == nil && layer.access.allowsReading(at: now)
+        }
+    }
+
+    let collection: String
+    let collectionName: String
+    let reference: String
+    let canonicalID: String
+    let volumeID: String
+    let indexDigest: String
+    let arabicContentDigest: String
+    let arabic: Edition
+    let translation: Edition?
+    let language: String
+    let showsArabic: Bool
+    let rawOffset: Double
+    let normalizedOffset: Double
+    let layoutSignature: String
+    let updatedAt: Double
+
+    var isValid: Bool {
+        [collection, canonicalID, volumeID, arabic.editionID].allSatisfy(LayeredContent.isID)
+            && [indexDigest, arabicContentDigest, arabic.manifestDigest].allSatisfy(LayeredContent.isDigest)
+            && translation.map { LayeredContent.isID($0.editionID) && LayeredContent.isDigest($0.manifestDigest) } != false
+            && !collectionName.isEmpty && collectionName.utf8.count <= 256
+            && !reference.isEmpty && reference.utf8.count <= 256
+            && !arabic.revision.isEmpty && arabic.revision.utf8.count <= 160
+            && translation.map { !$0.revision.isEmpty && $0.revision.utf8.count <= 160 } != false
+            && !language.isEmpty && language.utf8.count <= 64
+            && (translation != nil || showsArabic)
+            && rawOffset.isFinite && rawOffset >= 0 && (0...1).contains(normalizedOffset)
+            && ReadingPositionValidation.validLayoutSignature(layoutSignature)
+            && updatedAt.isFinite && updatedAt > 0
+    }
+
+    func matches(_ installed: LayeredSelection, now: Date) -> Bool {
+        guard isValid, installed.arabic.manifest.collectionId == collection,
+            installed.arabicContentSHA256 == arabicContentDigest, arabic.matches(installed.arabic, now: now),
+            installed.arabic.manifest.shards.contains(where: { $0.volumeId == volumeID && $0.index.sha256 == indexDigest })
+        else { return false }
+        guard let translation else { return true }
+        guard let pack = installed.translation else { return false }
+        return pack.manifest.locale == language && translation.matches(pack, now: now)
+    }
+
+    func matches(_ location: LayeredPassageLocation) -> Bool {
+        location.canonicalId == canonicalID && location.volumeId == volumeID && location.indexSHA256 == indexDigest
+    }
+}

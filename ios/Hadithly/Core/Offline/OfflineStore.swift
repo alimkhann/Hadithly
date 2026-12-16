@@ -58,6 +58,8 @@ final class OfflineStore {
     private var layeredInstallation: LayeredInstallation?
     private var layeredCatalogURL: URL?
     private let layeredLocalAPI: URL?
+    private let guestLayeredPositionURL: URL?
+    private(set) var guestLayeredPosition: GuestLayeredReadingPosition?
     private let layeredHostedAPI: URL?
     private let layeredHostedAccount: @MainActor () -> LayeredContentClient.Account?
     private var layeredSession: LibrarySyncSession?
@@ -133,6 +135,15 @@ final class OfflineStore {
         } else {
             layeredInstallation = nil
             layeredCatalogURL = nil
+        }
+        guestLayeredPositionURL = layeredCatalogURL?.deletingLastPathComponent()
+            .appendingPathComponent("guest-position-v1.json")
+        if let url = guestLayeredPositionURL,
+            let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, (1...2048).contains(size),
+            let bytes = try? Data(contentsOf: url), bytes.count == size,
+            let receipt = try? JSONDecoder().decode(GuestLayeredReadingPosition.self, from: bytes), receipt.isValid
+        {
+            guestLayeredPosition = receipt
         }
         if let layeredCatalogURL, let bytes = try? Data(contentsOf: layeredCatalogURL), bytes.count <= 256 * 1024 {
             layeredCatalog = (try? JSONDecoder().decode([LayeredCatalogPage.Item].self, from: bytes)) ?? []
@@ -525,6 +536,26 @@ final class OfflineStore {
         }
         // Catalog pages do not include per-language counts. Unknown is not zero or unavailable.
         return .init(translated: nil, total: total, downloaded: false)
+    }
+
+    /// This receipt is outside the guest import/outbox and is never promoted to a shared position.
+    func storeGuestLayeredPosition(_ position: GuestLayeredReadingPosition) {
+        guard permitsLocalLayeredDiscovery, layeredScopeIsCurrent, currentLibrarySession() == nil,
+            let url = guestLayeredPositionURL, position.isValid,
+            guestLayeredPosition.map({ position.updatedAt > $0.updatedAt }) != false,
+            let bytes = try? JSONEncoder().encode(position), bytes.count <= 2048
+        else { return }
+        do {
+            try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try bytes.write(to: url, options: [.atomic, .completeFileProtection])
+            var protected = url
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try protected.setResourceValues(values)
+            guestLayeredPosition = position
+        } catch {
+            // A failed local write cannot create an in-memory Continue target.
+        }
     }
 
     func openLayeredReader(

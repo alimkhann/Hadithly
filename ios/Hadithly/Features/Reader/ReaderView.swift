@@ -31,6 +31,7 @@ struct ReaderView: View {
     var openPosition: ReadingPosition?
     var targetSource: ReaderTargetSource = .collection
     var reviewedLanding: ReviewedReferenceLanding?
+    var guestPosition: GuestLayeredReadingPosition?
 
     private var reduceMotion: Bool {
 #if DEBUG
@@ -301,6 +302,7 @@ environment.readerExperience.pageTransition == .fastFade
                         ? nil : environment.readerPages
                 )
                 model?.reviewedLanding = reviewedLanding
+                model?.guestPosition = guestPosition
                 model?.updateReadingBinding(currentLibrarySession())
                 model?.offlineStore = environment.offline
                 model?.analytics = environment.analytics
