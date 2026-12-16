@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,8 @@ import com.hadithly.app.core.data.EvidenceCitation
 import com.hadithly.app.core.data.EvidenceClientPolicy
 import com.hadithly.app.core.data.EvidenceDraftView
 import com.hadithly.app.core.data.EvidenceLocalDrafts
+import com.hadithly.app.core.data.EvidencePicker
+import com.hadithly.app.core.data.EvidencePickerScope
 import com.hadithly.app.core.data.LocalEvidenceChoice
 import com.hadithly.app.core.data.LocalEvidenceDraft
 import com.hadithly.app.core.data.ReaderHadith
@@ -66,6 +69,7 @@ import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.data.SupportedLanguages
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.preferences.runtimeNoticeText
+import com.hadithly.app.core.session.currentLibrarySession
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
@@ -360,7 +364,6 @@ fun TranslationSubmissionSheet(
     var draftKey by remember(localKey) { mutableStateOf(UUID.randomUUID().toString()) }
     var localCreatedAt by remember(localKey) { mutableStateOf(System.currentTimeMillis()) }
     var localLoaded by remember(localKey) { mutableStateOf(false) }
-    var replacingItemKey by remember(localKey) { mutableStateOf<String?>(null) }
     var progress by remember(localKey) { mutableStateOf(0.0) }
     var uploading by remember(localKey) { mutableStateOf(false) }
     var error by remember(localKey) { mutableStateOf<String?>(null) }
@@ -381,48 +384,79 @@ fun TranslationSubmissionSheet(
         onDispose { uploadJob?.cancel() }
     }
 
+    val pickerGeneration = remember(localKey, draftKey) { UUID.randomUUID().toString() }
+    val latestPickerGeneration by rememberUpdatedState(pickerGeneration)
+    val latestEvidenceKey by rememberUpdatedState(localKey)
+    val latestEvidenceSubject by rememberUpdatedState(accountId)
+    val evidenceReady by rememberUpdatedState(localLoaded)
+    val pickerRequest = remember { EvidencePicker() }
+
+    fun currentPickerScope(): EvidencePickerScope? {
+        val session = currentLibrarySession() ?: return null
+        if (!evidenceReady || session.subject != latestEvidenceSubject) return null
+        return EvidencePickerScope(session.id, session.subject, latestEvidenceKey, draftKey, latestPickerGeneration)
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri == null || (choices.size >= 3 && replacingItemKey == null)) return@rememberLauncherForActivityResult
+        val (origin, replacement) = pickerRequest.finish(currentPickerScope(), hasSelection = uri != null)
+            ?: return@rememberLauncherForActivityResult
+        if (uri == null || (choices.size >= 3 && replacement == null)) return@rememberLauncherForActivityResult
+        val displayName = "Evidence file ${choices.size + 1}"
         scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
+            var stagedFile: File? = null
+            try {
+                if (currentPickerScope() != origin) return@launch
+                val choice = withContext(Dispatchers.IO) {
+                    if (currentPickerScope() != origin) return@withContext null
                     val mime = context.contentResolver.getType(uri) ?: kotlin.error("Choose a JPEG, PNG, WebP, or PDF.")
                     require(mime in setOf("image/jpeg", "image/png", "image/webp", "application/pdf")) { "Choose a JPEG, PNG, WebP, or PDF." }
-                    val id = replacingItemKey ?: UUID.randomUUID().toString()
+                    val id = replacement ?: UUID.randomUUID().toString()
                     val directory = File(context.filesDir, "evidenceDrafts").apply { mkdirs() }
-                    val copy = File(directory, UUID.randomUUID().toString())
+                    val copy = File(directory, UUID.randomUUID().toString()).also { stagedFile = it }
                     var total = 0L
                     val digest = MessageDigest.getInstance("SHA-256")
-                    try {
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            copy.outputStream().use { output ->
-                                val buffer = ByteArray(64 * 1024)
-                                while (true) {
-                                    val count = input.read(buffer)
-                                    if (count < 0) break
-                                    total += count
-                                    require(total <= EvidenceClientPolicy.MAX_FILE_BYTES) { "Each file must be 10 MB or smaller." }
-                                    output.write(buffer, 0, count)
-                                    digest.update(buffer, 0, count)
-                                }
+                    if (currentPickerScope() != origin) return@withContext null
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        copy.outputStream().use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                require(total <= EvidenceClientPolicy.MAX_FILE_BYTES) { "Each file must be 10 MB or smaller." }
+                                output.write(buffer, 0, count)
+                                digest.update(buffer, 0, count)
                             }
-                        } ?: kotlin.error("Could not open the selected file.")
-                        require(EvidenceClientPolicy.acceptsFileSize(total)) { "The selected file is empty." }
-                    } catch (failure: Exception) {
-                        copy.delete()
-                        throw failure
-                    }
+                        }
+                    } ?: kotlin.error("Could not open the selected file.")
+                    require(EvidenceClientPolicy.acceptsFileSize(total)) { "The selected file is empty." }
                     val sha256 = digest.digest().joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }
-                    LocalEvidenceChoice(id, "file", "Evidence file ${choices.size + 1}", filePath = copy.absolutePath, mime = mime, size = total, sha256 = sha256)
-                }
-            }.onSuccess {
-                choices.firstOrNull { old -> old.id == it.id }?.filePath?.let(::File)?.delete()
-                choices.removeAll { old -> old.id == it.id }
-                choices.add(it)
-                replacingItemKey = null
+                    LocalEvidenceChoice(id, "file", displayName, filePath = copy.absolutePath, mime = mime, size = total, sha256 = sha256)
+                } ?: return@launch
+                if (currentPickerScope() != origin || (choices.size >= 3 && replacement == null)) return@launch
+                choices.firstOrNull { it.id == choice.id }?.filePath?.let(::File)?.delete()
+                choices.removeAll { it.id == choice.id }
+                choices.add(choice)
+                stagedFile = null
                 error = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (currentPickerScope() == origin) error = failure.message ?: "Could not add this file."
+            } finally {
+                stagedFile?.delete()
             }
-                .onFailure { error = it.message ?: "Could not add this file." }
+        }
+    }
+
+    fun pickFile(replacement: String? = null) {
+        val origin = currentPickerScope() ?: return
+        if (!pickerRequest.begin(origin, replacement)) return
+        try {
+            picker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "application/pdf"))
+        } catch (_: android.content.ActivityNotFoundException) {
+            pickerRequest.finish(currentPickerScope(), hasSelection = false)
+            error = "Could not open the file picker."
         }
     }
 
@@ -626,17 +660,14 @@ fun TranslationSubmissionSheet(
                             urlInput = ""; error = null
                         }
                     },
-                    onAddFile = { picker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "application/pdf")) },
+                    onAddFile = { pickFile() },
                     onRemove = { choice -> choice.filePath?.let { File(it).delete() }; choices.remove(choice) },
                 )
                 draft?.items?.forEach { item ->
                     Row(modifier = Modifier.fillMaxWidth()) {
                         EvidenceItemStatusLine(item.displayName ?: item.url, item.state, Modifier.weight(1f))
                         if (item.kind == "file" && item.state != "quarantined_unscanned" && choices.firstOrNull { it.id == item.clientItemKey }?.filePath?.let { File(it).isFile } != true) {
-                            TextButton(onClick = {
-                                replacingItemKey = item.clientItemKey
-                                picker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "application/pdf"))
-                            }) { Text(nativeText("Select again")) }
+                            TextButton(onClick = { pickFile(item.clientItemKey) }) { Text(nativeText("Select again")) }
                         }
                     }
                 }

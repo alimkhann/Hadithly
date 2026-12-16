@@ -89,6 +89,32 @@ test("a binding is server-owned and a queued frame under another JWT writes noth
   expect(await f.a.mutation(apply, { capability: binding.capability, frame })).toMatchObject({ kind: "accepted", committed: { reply: { receipts: [{ outcome: { kind: "preserved" } }] } } });
 });
 
+test("an erased account cannot replay a queued private write after a lost deletion reply", async () => {
+  vi.useFakeTimers();
+  const f = await fixture();
+  const binding = await f.a.mutation(open, {});
+  await f.a.mutation(api.library.upsertSavedNote, { hadithId: f.hadithId, content: "private-A" });
+  await f.b.mutation(api.library.upsertSavedNote, { hadithId: f.hadithId, content: "private-B" });
+  const bBefore = await f.b.query(ownedSaved, {});
+  const referenceBefore = await f.t.run(ctx => ctx.db.get(f.hadithId));
+  const frame: SyncFrame = { clientKey: "delayed-phone", sequence: 1, batch: {
+    id: "delayed-batch", operations: [{ id: "late-note", revision: "r1", at: 1_000,
+      command: { kind: "note_put", hadithId: f.hadithId, content: "private-late-A", createdAt: 1_000, updatedAt: 1_000 } }],
+  } };
+  const auth = await f.a.mutation(api.users.prepareAccountDeletion, {});
+  await f.a.mutation(api.users.deleteCurrentUser, { authorization: auth.authorization });
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  const reconnected = f.t.withIdentity({ subject: "sync_fixture_a", tokenIdentifier: "fixture:reconnected-second-client" });
+  const retry = await reconnected.mutation(api.users.prepareAccountDeletion, {});
+  expect(await reconnected.mutation(api.users.deleteCurrentUser, { authorization: retry.authorization })).toMatchObject({ deleted: false });
+  await expect(reconnected.mutation(api.users.ensureCurrentUser, {})).rejects.toThrow("ACCOUNT_DELETION_PENDING");
+  await expect(reconnected.mutation(apply, { capability: binding.capability, frame })).rejects.toThrow("SYNC_ACCOUNT_MISSING");
+  await expect(f.b.mutation(apply, { capability: binding.capability, frame })).rejects.toThrow("SYNC_OWNER_MISMATCH");
+  expect(await reconnected.query(api.library.listNotes, {})).toEqual([]);
+  expect(await f.b.query(ownedSaved, {})).toEqual(bBefore);
+  expect(await f.t.run(ctx => ctx.db.get(f.hadithId))).toEqual(referenceBefore);
+});
+
 test("lost-response retry stays exact before ack and cannot replay after compaction and a later remove", async () => {
   const f = await fixture(), binding = await f.a.mutation(open, {});
   const batch: SyncBatch = { id: "add-batch", operations: [{ id: "add-once", revision: "r1", at: 1_000, command: { kind: "bookmark_add", hadithId: f.hadithId, createdAt: 1_000 } }] };
