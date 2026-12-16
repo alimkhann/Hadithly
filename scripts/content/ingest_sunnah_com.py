@@ -62,6 +62,32 @@ def localized(entries):
     return values
 
 
+def allow_fields(value, **schema):
+    result = {}
+    for field, types in schema.items():
+        if field in value:
+            field_value = value[field]
+            require(field_value is None or type(field_value) in types, f"Invalid source field: {field}")
+            result[field] = field_value
+    return result
+
+
+def book_evidence(book, names):
+    return {
+        **allow_fields(book, bookNumber=(str,), numberOfHadith=(int,), hadithStartNumber=(int, str),
+                       hadithEndNumber=(int, str)),
+        "book": [allow_fields(entry, lang=(str,), name=(str,)) for entry in names.values()],
+    }
+
+
+def hadith_evidence(item):
+    return {
+        **allow_fields(item, lang=(str,), chapterNumber=(int, str), chapterTitle=(str,), urn=(int,)),
+        "grades": [allow_fields(grade, graded_by=(str,), grade=(str,)) for grade in item.get("grades", [])],
+        "bodySHA256": digest(item["body"].encode()) if present(item.get("body")) else None,
+    }
+
+
 def inspect_record(record, seen):
     require(fits(record["hadithNumber"], 128), "Missing printed number")
     entries = localized(record["hadith"])
@@ -69,39 +95,42 @@ def inspect_record(record, seen):
         urn = item.get("urn")
         require(item.get("body") is None or isinstance(item["body"], str) and not re.search(r"[\x00\ufffd]", item["body"]),
                 "Invalid body")
+        require(isinstance(item.get("grades", []), list)
+                and all(isinstance(g, dict) for g in item.get("grades", [])), "Malformed grade data")
         if urn is None and not present(item.get("body")):
             continue
         require(type(urn) is int and urn > 0 and (lang, urn) not in seen, "Invalid or repeated source URN")
         seen.add((lang, urn))
-        require(isinstance(item.get("grades", []), list)
-                and all(isinstance(g, dict) for g in item.get("grades", [])), "Malformed grade data")
     return entries
 
 
 def project(capture, name, url):
     slug = capture["collection"]
     volume = {"id": "edition", "outline": [{"kind": "volume", "id": "edition", "title": name}], "passages": []}
-    translations, evidence, mismatches, seen = {}, [], [], set()
+    translations, evidence, catalogue, mismatches, seen = {}, [], [], [], set()
     for book, rows in checked_books(capture):
         number = book["bookNumber"]
         names = localized(book["book"])
+        catalogue.append(book_evidence(book, names))
         title = names.get("ar", {}).get("name")
         require(not present(title) or fits(title, 512), "Book title exceeds schema bounds")
         book_id = "book-" + digest(encode(number))[:24]
         volume["outline"].append({"kind": "book", "id": book_id, "title": title if present(title) else number})
         if book.get("numberOfHadith") != len(rows):
             mismatches.append({"bookNumber": number, "catalogue": book.get("numberOfHadith"), "api": len(rows)})
-        chapters, current_chapter = {}, None
+        chapters, current_chapter, last_english_urn = {}, None, 0
         for record in rows:
             entries = inspect_record(record, seen)
+            english_urn = entries.get("en", {}).get("urn")
+            if english_urn is not None:
+                require(english_urn > last_english_urn, "Invalid English URN order within book")
+                last_english_urn = english_urn
             ar = entries.get("ar", {})
             canonical = f"sunnah-com-{slug}-{ar['urn']}" if present(ar.get("body")) else None
             evidence.append({
-                "canonicalId": canonical, "bookNumber": number, "chapterId": record.get("chapterId"),
-                "hadithNumber": record["hadithNumber"], "position": len(evidence) + 1,
-                "hadith": [{**{k: v for k, v in item.items() if k != "body"},
-                            "bodySHA256": digest(item["body"].encode()) if present(item.get("body")) else None}
-                           for item in entries.values()],
+                **allow_fields(record, bookNumber=(str,), chapterId=(str,), hadithNumber=(str,)),
+                "canonicalId": canonical, "position": len(evidence) + 1,
+                "hadith": [hadith_evidence(item) for item in entries.values()],
             })
             if not canonical:
                 continue
@@ -134,7 +163,7 @@ def project(capture, name, url):
                         **identity, "sourceRecordId": str(entry["urn"]), "text": entry["body"],
                     })
     require(volume["passages"], "No usable Arabic records")
-    return volume, translations, evidence, mismatches
+    return volume, translations, evidence, catalogue, mismatches
 
 
 def build(source, output, pin, name, min_app_version):
@@ -145,7 +174,7 @@ def build(source, output, pin, name, min_app_version):
     slug = capture["collection"]
     require(isinstance(slug, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", slug), "Invalid collection")
     url = f"https://api.sunnah.com/v1/collections/{slug}"
-    volume, translations, evidence, mismatches = project(capture, name, url)
+    volume, translations, evidence, catalogue, mismatches = project(capture, name, url)
 
     def descriptor(lang):
         edition = f"sunnah-com-{slug}-{lang.lower()}"
@@ -178,11 +207,11 @@ def build(source, output, pin, name, min_app_version):
             layers[lang] = {"manifestSHA256": digest(encode(pack)), "passages": pack["passageCount"],
                             "alignmentSHA256": digest(aliases)}
         candidates = encode({"snapshotSHA256": pin, "arabicContentSHA256": content, "collection": slug,
-                             "books": capture["books"], "rows": evidence})
+                             "books": catalogue, "rows": evidence})
         (directory / "mapping-candidates.json").write_bytes(candidates)
         receipt = {
             "collection": slug, "snapshotSHA256": pin, "mappingSHA256": digest(candidates), "layers": layers,
-            "books": len(capture["books"]), "pages": len(capture["pages"]), "sourceRows": len(evidence),
+            "catalogCompleteness": "unverified", "books": len(catalogue), "pages": len(capture["pages"]), "sourceRows": len(evidence),
             "missingArabic": len(evidence) - arabic["passageCount"], "bookCountDifferences": mismatches,
             "arabicRowsWithAttributedGrades": sum(bool(p["grades"]) for p in volume["passages"]),
         }

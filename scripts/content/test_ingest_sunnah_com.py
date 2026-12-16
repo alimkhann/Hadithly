@@ -106,3 +106,39 @@ class SunnahComTest(unittest.TestCase):
         self.assertEqual(self.rows(result, "ar")[0]["grades"], [])
         evidence = json.loads((self.output / "mapping-candidates.json").read_bytes())
         self.assertEqual(evidence["rows"][0]["hadith"][1]["grades"][0]["grade"], "Sahih")
+
+    def test_rejects_swapped_rows_with_intact_page_headers(self):
+        data = response()
+        first, second = data["pages"]
+        first["data"], second["data"] = second["data"], first["data"]
+        with self.assertRaisesRegex(ValueError, "English URN order"):
+            self.run_import(data)
+
+    def test_arabic_only_preserves_input_order_and_catalogue_is_unverified(self):
+        data = response()
+        first, second = data["pages"]
+        first["data"], second["data"] = second["data"], first["data"]
+        for page in data["pages"]:
+            page["data"][0]["hadith"].pop(0)
+        result = self.run_import(data)
+        self.assertEqual(result["catalogCompleteness"], "unverified")
+        self.assertEqual([r["sourceRecordId"] for r in self.rows(result, "ar")], ["202", "201"])
+
+    def test_unknown_capture_metadata_never_leaks_to_sidecars(self):
+        data = response()
+        data["authorization"] = "secret header"
+        data["books"][0]["x_api_key"] = "secret book"
+        data["books"][0]["book"][0]["debug"] = "secret book language"
+        lang = data["pages"][0]["data"][0]["hadith"][0]
+        lang["debug"] = "secret passage"
+        lang["grades"][0]["debug"] = "secret grade"
+        self.run_import(data)
+        for path in self.output.rglob("*.json"):
+            self.assertNotIn("secret", path.read_text())
+
+    def test_rejects_nested_values_in_known_source_metadata(self):
+        data = response()
+        data["pages"][0]["data"][0]["hadith"][0]["grades"][0]["grade"] = {"debug": "secret"}
+        with self.assertRaisesRegex(ValueError, "Invalid source field: grade"):
+            self.run_import(data)
+        self.assertFalse(self.output.exists())

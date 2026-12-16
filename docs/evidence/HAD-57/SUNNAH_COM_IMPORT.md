@@ -25,12 +25,16 @@ python3.12 -B -m unittest discover -s scripts/content -p 'test_ingest_sunnah_com
 ```
 
 The importer verifies each supplied book's page chain, row counts and identity.
-It cannot prove the supplied catalogue contains every published book. Compare
-`receipt.json` with the collection listing, especially `bookCountDifferences`.
+It checks that known English URNs increase within each book, as the API
+orders the response by English URN. It does not infer order from Arabic URNs.
+The receipt records `catalogCompleteness: unverified`: a flattened catalogue
+cannot prove that it contains every published book. Compare it with the
+collection listing, including `bookCountDifferences`.
 The API describes books, not a separate volume tier. The schema's single
 edition container uses the supplied collection name. The original book labels,
 printed ordinals, localized chapter numbers and titles, URNs, raw grades and
-body hashes remain in `mapping-candidates.json`. A missing Arabic body withholds
+body hashes remain in `mapping-candidates.json`. Unrecognized capture fields
+are not copied into the output. A missing Arabic body withholds
 that record from every pack. A missing translation leaves a gap in its pack.
 
 Only explicitly attributed Arabic grades enter the Arabic candidate, with
