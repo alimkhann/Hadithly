@@ -85,6 +85,11 @@ def build(raw, output, *, selected=()):
     }
     require(all(locale in sources and locale != "ar" for locale in selected), "Unknown translation locale")
     locales = sorted(set(selected) or (sources.keys() - {"ar"}))
+    return build_layers(raw, output, sources, locales)
+
+
+def build_layers(raw, output, sources, locales):
+    promotion = json.loads(SCALE_CONFIG.read_bytes())
     adapter = HadeethEnc(raw, {"ar": sources["ar"]})
     arabic_source = adapter.rows["ar"][0]
     identities = json.loads(IDENTITY_REGISTER.read_bytes())

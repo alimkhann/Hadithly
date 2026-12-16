@@ -133,7 +133,7 @@ for the exact scope of a proposed release.
 
 ## Check the publisher for updates
 
-Run the monitor against a private directory. It reuses the established pins
+Obtain publisher polling approval before running the monitor against a private directory. It reuses the established pins
 for Arabic, English, Russian, Japanese, Urdu and Chinese. Pass `--inventory`
 with the approved schema 3 inventory to monitor every usable locale in that build.
 Pass `--baseline-dir` with the verified pinned archives to compare source records
@@ -153,6 +153,76 @@ of the configured interval and any publisher retry deadline. A changed archive
 becomes a separate candidate. Keep the pinned release active
 while comparing source revisions, alignment, replacement and withdrawal. The
 monitor changes no release pointers and runs only when invoked.
+
+### Schedule a private check
+
+Leave the timer off until the owner approves the publisher, exact locales,
+host and cadence. After approval, configure a host timer to invoke the
+following command every 15 minutes. Use absolute paths and one persistent
+private directory for the publisher. Reuse the prior observation directory
+to preserve validators and outstanding retry deadlines.
+
+```sh
+python3 -B scripts/content/schedule_hadeethenc.py "$out" --allow-publisher --locale ar --interval 86400
+```
+
+Repeat `--locale` for each approved core or expansion pin. The timer rotates
+among due locales, issues at most one request per invocation and enforces
+15 minutes between publisher requests. The per-locale interval defaults to
+one day and has a one-hour minimum. Each tick takes a nonblocking directory
+lock and reserves the next request time in `schedule.json` before fetching.
+Overlaps and early ticks make zero requests. A failed request extends the
+publisher delay through the retry deadline. The locale receipt keeps the
+last verified validators, archive digest and up to 16 superseded digests.
+A 304 needs a hash-verified local copy. Without usable validators the next
+due request must fetch the body.
+
+Alert on nonzero exit and missing timer output. Keep stdout private. Inspect
+the last schedule receipt and `$out/<locale>/observation.json` locally.
+
+- For `blocked` or an interrupted reservation, check disk, ownership and
+  receipt integrity. Restore damaged state from a private backup.
+- For `unavailable`, keep reading the last release and wait for the recorded
+  deadline. Check transport, origin and publisher revision before intervening.
+  Never bypass backoff by changing directories.
+- For `review-required`, confirm the publisher version independently and
+  compare the exact digest against the current observation. Prepare only that
+  edition with the verified baseline archives. This step runs offline.
+
+```sh
+python3 -B scripts/content/stage_hadeethenc.py "$out" --baseline-dir "$raw" \
+  --locale ar --snapshot "$sha256" --version "$version"
+```
+
+Inspect `$out/<locale>/<sha256>/changes.json` and `inventory.json`. The builder
+requires a newer vMAJOR.MINOR.PATCH revision. Resolve removals, older row
+revisions, changed source scope, missing credit or alignment failures before
+continuing. A translation depends on the pinned Arabic archive. A new Arabic
+revision requires separate translation alignment and approval. Keep archives
+and prior manifests for review and rollback. Replaying a build compares the
+files and refuses to overwrite a mismatch.
+
+Local candidates carry unverified terms. Follow the
+[schema 3 release process](HAD-66_LAYERED_BACKEND.md) for reviewed identity,
+rights, final manifest and exact grant. Stage only missing objects. Verify
+the manifest, index and passage readback before switching the expected active
+digest. Roll back to a retained, still eligible release using the current
+digest as the precondition. The monitor has no registry credentials or
+activation step.
+
+Run the controlled publisher and local registry proof with Python 3.12 and
+the backend test dependencies installed.
+
+```sh
+python3 -B -m unittest discover -s scripts/content
+npm --prefix backend test -- convex/layeredContent.test.ts
+```
+
+The fixture uses loopback and synthetic SQLite archives. It demonstrates a
+one-record correction in 513 passages, reuse of three of five objects, replay
+without uploads, and rollback. A changed official archive, approved recurring
+operation, hosted grants, deployment readback and native update acceptance
+remain separate checks. Local request counts do not measure hosted charges.
 
 ## Stage and switch catalog releases
 
