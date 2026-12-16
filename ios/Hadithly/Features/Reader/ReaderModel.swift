@@ -1837,7 +1837,8 @@ final class ReaderModel {
                 localResume.collection == collectionSlug, localResume.language == language,
                 localResume.showsArabic == channels.arabic, (localResume.translation != nil) == channels.translation,
                 publishedProfile.comparison == nil, !publishedProfile.allowFallback,
-                publishedProfile.preferred[language]?.digest.map({ localResume.translation?.manifestDigest == $0 }) != false
+                !channels.translation || publishedProfile.preferred[language]?.digest
+                    .map({ localResume.translation?.manifestDigest == $0 }) != false
             else { throw PublishedReadingFailure.unverifiedMapping }
         }
         do {
