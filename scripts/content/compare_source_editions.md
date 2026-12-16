@@ -66,6 +66,10 @@ can share that name; it does not replace the separate edition attestation.
 - Set either side's `unavailable` to `not_captured`, `not_configured`,
   `unsupported` or `incomplete` instead of supplying a partial capture.
 
+Fawaz also compares the edition title, all section titles and section ranges
+separately. `metadataChanges` includes standalone sections without passage
+rows; passage row counts stay unchanged. No title or range values are printed.
+
 Exit 0 means all compared fields and common record order agree, 1 means
 differences or unverified pairs, 2 means invalid input. Coverage counts
 nonempty fields per row. Null values, blank strings and empty lists count

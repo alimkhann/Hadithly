@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from compare_source_editions import compare, normalize, read_pages
+from compare_source_editions import audit, compare, normalize, read_pages
 
 
 class ParityTests(unittest.TestCase):
@@ -44,6 +44,33 @@ class ParityTests(unittest.TestCase):
 
         result = compare(edition("a", "b", 10), edition("c", "d", 11))
         self.assertEqual(result["changes"]["conflict"], {"grades": 1, "section": 1, "reference.hadith": 1})
+
+    def test_fawaz_detects_standalone_section_range_and_edition_title_drift(self):
+        from hashlib import sha256
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            identity = {"provider": "fawaz", "collection": "abudawud", "edition": "ara-abudawud"}
+            entry = dict(identity)
+            for side, first, title in (("api", 3, "Private title"), ("dump", 2, "Original title")):
+                payload = {"metadata": {"name": title, "sections": {"1": "A", "2": "B"},
+                                        "section_details": {"2": {"hadithnumber_first": first}}},
+                           "hadiths": [{"hadithnumber": 1, "text": "unchanged",
+                                        "reference": {"book": 1, "hadith": 1}}]}
+                data = json.dumps(payload).encode()
+                (directory / side).write_bytes(data)
+                entry[side] = {**identity, "revision": side, "complete": True,
+                               "path": side, "sha256": sha256(data).hexdigest()}
+            report = audit(entry, directory)
+            self.assertEqual(report["changedRecords"], 0)
+            self.assertEqual(report["metadataChanges"], {"conflict": {"name": 1, "section_details.2.hadithnumber_first": 1}})
+            self.assertNotIn("Private title", json.dumps(report))
+            manifest = directory / "manifest.json"
+            manifest.write_text(json.dumps([entry]))
+            command = Path(__file__).with_name("compare_source_editions.py")
+            proc = subprocess.run([sys.executable, "-B", str(command), "--manifest", str(manifest)],
+                                  capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 1)
 
     def test_sunnah_com_uses_arabic_urn_and_localized_fields(self):
         def edition(title, scope):

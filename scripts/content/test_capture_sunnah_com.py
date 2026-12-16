@@ -131,3 +131,56 @@ class CaptureTest(unittest.TestCase):
                     opener=stub, clock=lambda: 0, pause=lambda _: None)
         self.assertEqual(len(stub.urls), 2)
         self.assertFalse(self.output.exists())
+
+    def test_tirmidhi_pagination_failure_identifies_path_and_page_without_data(self):
+        data = response("tirmidhi")
+        catalogue = fake_pages()[0]
+        pages = data["pages"]
+        pages[1] = {"message": "dummy-acquisition-key secret publisher response"}
+        stub = Stub([catalogue, *pages])
+        with self.assertRaisesRegex(ValueError, r"pagination at /v1/collections/tirmidhi/books/1/hadiths page 2$"):
+            capture(self.output, ["tirmidhi"], 3, 2, "dummy-acquisition-key", opener=stub,
+                    clock=lambda: 0, pause=lambda _: None)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(len(stub.urls), 3)
+
+    def test_official_malik_collection_scan_preserves_validated_pages_and_replays(self):
+        data = response("malik")
+        data["pages"][1]["data"][0]["bookNumber"] = "2"
+        stub = Stub(data["pages"])
+        receipt = capture(self.output, ["malik"], 2, 2, "dummy-acquisition-key", opener=stub,
+                          collection_scan=True, page_size=1, clock=lambda: 0, pause=lambda _: None)
+        self.assertEqual(stub.urls, [
+            "https://api.sunnah.com/v1/hadiths?page=1&limit=1&collection=malik",
+            "https://api.sunnah.com/v1/hadiths?page=2&limit=1&collection=malik",
+        ])
+        saved = self.output / "malik.json"
+        self.assertEqual(json.loads(saved.read_bytes()), {"collection": "malik", "collectionPages": data["pages"]})
+        meta = receipt["collections"]["malik"]
+        self.assertNotIn("catalogueSHA256", meta)
+        self.assertEqual(meta["bookMetadataSource"], "passage-groups")
+        imported = build(saved, self.root / "imported", meta["snapshotSHA256"], "Muwatta Malik", "1.0.0")
+        self.assertEqual(imported["bookMetadataSource"], "passage-groups")
+        self.assertEqual(imported["catalogCompleteness"], "unverified")
+        self.assertEqual(imported["layers"]["ar"]["passages"], 2)
+
+    def test_collection_scan_does_not_guess_book_order_or_scope(self):
+        for number, collection in [("1", "tirmidhi"), ("2", "malik")]:
+            with self.subTest(number=number, collection=collection):
+                data = response("malik")["pages"]
+                data[0]["data"][0]["bookNumber"] = "2"
+                later_book = data[1]["data"][0]
+                later_book["collection"] = collection
+                first = data[0]["data"][0]
+                third = json.loads(encode(first))
+                third["bookNumber"] = number
+                for item in third["hadith"]:
+                    item["urn"] += 2
+                data[1]["next"] = 3
+                data.append({"data": [third], "total": 3, "limit": 1, "previous": 2, "next": None})
+                for page in data:
+                    page["total"] = 3
+                with self.assertRaisesRegex(ValueError, "wrong scope|interleaves books"):
+                    capture(self.output, ["malik"], 3, 3, "dummy-acquisition-key", opener=Stub(data),
+                            collection_scan=True, page_size=1, clock=lambda: 0, pause=lambda _: None)
+                self.assertFalse(self.output.exists())

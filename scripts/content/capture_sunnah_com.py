@@ -19,6 +19,7 @@ from ingest_sunnah_com import (
     checked_books,
     inspect_record,
     localized,
+    valid_pagination,
 )
 
 ORIGIN = "https://api.sunnah.com"
@@ -77,9 +78,11 @@ def private_write(path, data):
 
 
 def capture(output, collections, max_pages, max_records, key, *, max_bytes=DEFAULT_TOTAL_BYTES,
-            opener=None, clock=monotonic, pause=sleep):
+            opener=None, clock=monotonic, pause=sleep, collection_scan=False, page_size=LIMIT):
     require(collections and len(set(collections)) == len(collections)
             and all(SLUG.fullmatch(name) for name in collections), "Choose distinct collection slugs")
+    require(type(page_size) is int and 1 <= page_size <= LIMIT, "Invalid requested page size")
+    require(not collection_scan or len(collections) == 1, "Choose one collection for a collection scan")
     require(0 < max_pages <= 1000 and 0 < max_records <= 100_000, "Invalid request or record budget")
     require(isinstance(key, str) and re.fullmatch(r"[!-~]{1,512}", key),
             "Set SUNNAH_COM_API_KEY in the environment")
@@ -93,7 +96,7 @@ def capture(output, collections, max_pages, max_records, key, *, max_bytes=DEFAU
         private_write(path, data)
         return digest(data)
 
-    def pages(path, serialize, evidence, *, hadith):
+    def pages(path, serialize, evidence, *, hadith, collection_filter=None):
         nonlocal requests, records, raw_bytes, last_request
         total, limit, index, received = None, None, 1, 0
         while True:
@@ -104,17 +107,18 @@ def capture(output, collections, max_pages, max_records, key, *, max_bytes=DEFAU
                 pause(max(0, 1 - (clock() - last_request)))
             last_request = clock()
             requests += 1
-            url = f"{ORIGIN}{path}?{urlencode({'page': index, 'limit': LIMIT})}"
+            query = {"page": index, "limit": page_size}
+            if collection_filter:
+                query["collection"] = collection_filter
+            url = f"{ORIGIN}{path}?{urlencode(query)}"
+            scope = f"{path}{' for ' + collection_filter if collection_filter else ''} page {index}"
             raw = transport(opener, key, url, min(remaining, MAX_RESPONSE_BYTES))
             raw_bytes += len(raw)
             try:
                 page = load_json(raw)
             except ValueError:
                 raise ValueError("Invalid Sunnah.com JSON; capture stopped") from None
-            require(isinstance(page, dict)
-                    and all(type(page.get(field)) is int for field in ("total", "limit"))
-                    and all(field in page and (page[field] is None or type(page[field]) is int)
-                            for field in ("previous", "next")), "Invalid response pagination")
+            require(valid_pagination(page), f"Invalid response pagination at {scope}")
             if total is None:
                 total, limit = page["total"], page["limit"]
                 require(total >= 0 and 1 <= limit <= LIMIT,
@@ -127,7 +131,7 @@ def capture(output, collections, max_pages, max_records, key, *, max_bytes=DEFAU
             previous, next_page = (index - 1 or None), (index + 1 if more else None)
             require(page["total"] == total and page["limit"] == limit and page["previous"] == previous
                     and page["next"] == next_page and isinstance(page["data"], list)
-                    and len(page["data"]) == min(limit, total - received), "Incomplete response page chain")
+                    and len(page["data"]) == min(limit, total - received), f"Incomplete response page chain at {scope}")
             safe = {"data": [serialize(item) for item in page["data"]], "total": total, "limit": limit,
                     "previous": previous, "next": next_page}
             evidence.append({"url": url, "rawResponseSHA256": digest(raw), "retainedPageSHA256": digest(encode(safe)),
@@ -145,26 +149,32 @@ def capture(output, collections, max_pages, max_records, key, *, max_bytes=DEFAU
         for slug in collections:
             evidence = []
             base = f"/v1/collections/{slug}/books"
-            catalogue = list(pages(base, capture_book, evidence, hadith=False))
-            books = [book for page in catalogue for book in page["data"]]
-            require(bool(books), "Collection has no books")
-            payload = {"collection": slug, "books": books, "pages": []}
-            seen = set()
-            for book in books:
-                number = book["bookNumber"]
-                require(isinstance(number, str) and BOOK.fullmatch(number) and number not in seen,
-                        "Invalid or repeated book identifier")
-                seen.add(number)
-                payload["pages"].extend(pages(f"{base}/{number}/hadiths", capture_hadith, evidence, hadith=True))
+            if collection_scan:
+                scan = list(pages("/v1/hadiths", capture_hadith, evidence, hadith=True, collection_filter=slug))
+                payload = {"collection": slug, "collectionPages": scan}
+            else:
+                catalogue = list(pages(base, capture_book, evidence, hadith=False))
+                books = [book for page in catalogue for book in page["data"]]
+                require(bool(books), "Collection has no books")
+                payload = {"collection": slug, "books": books, "pages": []}
+                seen = set()
+                for book in books:
+                    number = book["bookNumber"]
+                    require(isinstance(number, str) and BOOK.fullmatch(number) and number not in seen,
+                            "Invalid or repeated book identifier")
+                    seen.add(number)
+                    payload["pages"].extend(pages(f"{base}/{number}/hadiths", capture_hadith, evidence, hadith=True))
             # Check the same book/page membership the offline importer requires.
-            source_urns = set()
+            source_urns, book_count = set(), 0
             for _, rows in checked_books(payload):
+                book_count += 1
                 for row in rows:
                     inspect_record(row, source_urns)
             snapshot = save(directory / f"{slug}.json", payload)
-            catalogue_pin = save(directory / f"{slug}-catalogue-pages.json", catalogue)
-            result["collections"][slug] = {"snapshotSHA256": snapshot, "catalogueSHA256": catalogue_pin,
-                                           "pages": evidence, "books": len(books)}
+            book_source = ({"bookMetadataSource": "passage-groups"} if collection_scan else
+                           {"catalogueSHA256": save(directory / f"{slug}-catalogue-pages.json", catalogue)})
+            result["collections"][slug] = {"snapshotSHA256": snapshot, **book_source,
+                                           "pages": evidence, "books": book_count}
         result.update(requests=requests, records=records, rawResponseBytes=raw_bytes)
         save(directory / "capture-receipt.json", result)
     return result
@@ -177,10 +187,13 @@ def main():
     parser.add_argument("--max-pages", required=True, type=int)
     parser.add_argument("--max-records", required=True, type=int)
     parser.add_argument("--max-bytes", type=int, default=DEFAULT_TOTAL_BYTES)
+    parser.add_argument("--collection-scan", action="store_true")
+    parser.add_argument("--page-size", type=int, default=LIMIT)
     args = parser.parse_args()
     try:
         result = capture(args.output, args.collection, args.max_pages, args.max_records,
-                         os.environ.get("SUNNAH_COM_API_KEY"), max_bytes=args.max_bytes)
+                         os.environ.get("SUNNAH_COM_API_KEY"), max_bytes=args.max_bytes,
+                         collection_scan=args.collection_scan, page_size=args.page_size)
     except ValueError as error:
         message = str(error)
         key = os.environ.get("SUNNAH_COM_API_KEY")
