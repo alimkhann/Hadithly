@@ -37,7 +37,17 @@ body hashes remain in `mapping-candidates.json`. Unrecognized capture fields
 are not copied into the output. Chapters with titles beyond schema bounds or
 noncontiguous source runs stay in evidence but are not added to the candidate
 outline. Their passages still appear in the book in original order. The receipt
-counts omitted chapters and passage memberships. A missing Arabic body withholds
+counts omitted chapters and passage memberships. This capture does not query
+the separate chapter catalogue, so it cannot establish outline completeness.
+
+Packs contain reader text, not publisher HTML. Paragraphs and line breaks
+remain separate, entities are decoded, and link labels stay in the text.
+The evidence carries the original body hash, the resulting text hash, and
+reference labels and targets (unsupported targets are hashed only). The
+original HTML and localized headings remain in the pinned capture. An
+unrecognized or malformed HTML fragment stops the import.
+
+A missing Arabic body withholds
 that record from every pack. A missing translation leaves a gap in its pack.
 
 Only explicitly attributed Arabic grades enter the Arabic candidate, with

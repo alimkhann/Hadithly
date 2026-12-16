@@ -177,8 +177,11 @@ class SunnahComTest(unittest.TestCase):
         self.assertEqual([row["sourceRecordId"] for row in rows], ["201", "202", "203"])
         self.assertEqual(["chapterId" in row for row in rows], [False, True, False])
 
-    def test_provider_grade_with_null_or_blank_author_is_not_a_named_grade(self):
-        data = response()
+    def test_muslim_introduction_provider_labels_do_not_become_named_grades(self):
+        data = response("muslim")
+        data["books"][0]["bookNumber"] = "introduction"
+        for page in data["pages"]:
+            page["data"][0]["bookNumber"] = "introduction"
         en, ar = data["pages"][0]["data"][0]["hadith"]
         en["grades"] = [{"grade": "Sahih", "graded_by": None}]
         ar["grades"] = [{"grade": "صحيح", "graded_by": ""}]
@@ -188,3 +191,30 @@ class SunnahComTest(unittest.TestCase):
         self.assertEqual(self.rows(result, "ar")[0]["grades"], [])
         evidence = json.loads((self.output / "mapping-candidates.json").read_bytes())
         self.assertEqual([row["grades"] for row in evidence["rows"][0]["hadith"]], [en["grades"], ar["grades"]])
+
+    def test_renders_native_plain_text_preserving_raw_hash_and_reference(self):
+        data = response()
+        en, ar = data["pages"][0]["data"][0]["hadith"]
+        en["body"] = '<p>It &gt; 2 &amp; &#x201C;good&#x201D;.</p><p>A <i>word</i><br />Last.</p>'
+        ar["body"] = '<p>نص <a href="https://sunnah.com/bukhari:1">مرجع</a></p><p>آخر</p>'
+        ar["chapterTitle"] = '<a href="#heading">باب</a>'
+        data["pages"][1]["data"][0]["hadith"][1]["chapterTitle"] = ar["chapterTitle"]
+        receipt = self.run_import(data)
+        self.assertEqual(self.rows(receipt, "en")[0]["text"], "It > 2 & “good”.\n\nA word\nLast.")
+        self.assertEqual(self.rows(receipt, "ar")[0]["text"], "نص مرجع\n\nآخر")
+        evidence = json.loads((self.output / "mapping-candidates.json").read_bytes())
+        ar_entry = evidence["rows"][0]["hadith"][1]
+        self.assertEqual(ar_entry["bodySHA256"], digest(ar["body"].encode()))
+        self.assertEqual(ar_entry["readerTextSHA256"], digest("نص مرجع\n\nآخر".encode()))
+        self.assertEqual(ar_entry["references"], [{"href": "https://sunnah.com/bukhari:1", "label": "مرجع"}])
+        self.assertEqual(ar_entry["chapterTitle"], ar["chapterTitle"])
+
+    def test_malformed_or_active_source_markup_is_not_silently_discarded(self):
+        for broken in ["<p>untagged", "<p>x</p><i", "<!not-a-comment>visible",
+                       "<p>fine<script>something</script></p>", "<p><i>misnested</p></i>"]:
+            with self.subTest(broken=broken):
+                data = response()
+                data["pages"][0]["data"][0]["hadith"][0]["body"] = broken
+                with self.assertRaises(ValueError):
+                    self.run_import(data)
+                self.assertFalse(self.output.exists())

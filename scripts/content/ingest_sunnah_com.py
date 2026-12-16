@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from ingest import digest, encode
+from sunnah_com_text import reader_text
 from ingest_layered import (
     arabic_content_digest,
     build_arabic,
@@ -86,11 +87,13 @@ def book_evidence(book, names):
     }
 
 
-def hadith_evidence(item):
+def hadith_evidence(item, rendered_text, references):
     return {
         **allow_fields(item, lang=(str,), chapterNumber=(int, str), chapterTitle=(str,), urn=(int,)),
         "grades": [allow_fields(grade, graded_by=(str,), grade=(str,)) for grade in item.get("grades", [])],
         "bodySHA256": digest(item["body"].encode()) if present(item.get("body")) else None,
+        "readerTextSHA256": digest(rendered_text.encode()) if present(rendered_text) else None,
+        **({"references": references} if references else {}),
     }
 
 
@@ -114,7 +117,7 @@ def chapter_omissions(rows):
     titles, omitted, current = {}, {}, None
     for record in rows:
         ar = localized(record["hadith"]).get("ar", {})
-        chapter, title = record.get("chapterId"), ar.get("chapterTitle")
+        chapter, title = record.get("chapterId"), reader_text(ar.get("chapterTitle"))[0]
         if not (present(ar.get("body")) and present(chapter) and chapter != "None" and present(title)):
             continue
         require(titles.get(chapter, title) == title, "Conflicting Arabic chapter titles")
@@ -154,7 +157,7 @@ def project(capture, name, url):
         number = book["bookNumber"]
         names = localized(book["book"])
         catalogue.append(book_evidence(book, names))
-        title = names.get("ar", {}).get("name")
+        title = reader_text(names.get("ar", {}).get("name"))[0]
         require(not present(title) or fits(title, 512), "Book title exceeds schema bounds")
         book_id = "book-" + digest(encode(number))[:24]
         volume["outline"].append({"kind": "book", "id": book_id, "title": title if present(title) else number})
@@ -167,12 +170,15 @@ def project(capture, name, url):
             if english_urn is not None:
                 require(english_urn > last_english_urn, "Invalid English URN order within book")
                 last_english_urn = english_urn
+            rendered = {lang: reader_text(item.get("body")) for lang, item in entries.items()}
+            for lang, (text, _) in rendered.items():
+                require(not present(entries[lang].get("body")) or present(text), "Publisher body has no readable text")
             ar = entries.get("ar", {})
             canonical = f"sunnah-com-{slug}-{ar['urn']}" if present(ar.get("body")) else None
             evidence.append({
                 **allow_fields(record, bookNumber=(str,), chapterId=(str,), hadithNumber=(str,)),
                 "canonicalId": canonical, "position": len(evidence) + 1,
-                "hadith": [hadith_evidence(item) for item in entries.values()],
+                "hadith": [hadith_evidence(item, *rendered[lang]) for lang, item in entries.items()],
             })
             omission = omitted.get(record.get("chapterId"))
             if omission:
@@ -182,7 +188,7 @@ def project(capture, name, url):
             identity = {"canonicalId": canonical,
                         "printedNumbers": [{"scheme": "sunnah-com", "label": record["hadithNumber"]}]}
             passage = {
-                **identity, "sourceRecordId": str(ar["urn"]), "bookId": book_id, "text": ar["body"],
+                **identity, "sourceRecordId": str(ar["urn"]), "bookId": book_id, "text": rendered["ar"][0],
                 "grades": [{"grade": "unknown", "authority": g["graded_by"], "label": g["grade"],
                             "sourceUrl": f"{url}/books/{quote(number, safe='')}/hadiths"}
                            for g in ar.get("grades", []) if present(g.get("grade")) and present(g.get("graded_by"))],
@@ -190,7 +196,7 @@ def project(capture, name, url):
             grades = passage["grades"]
             require(len(grades) <= 16 and all(fits(g["label"], 128) and fits(g["authority"], 256) for g in grades),
                     "Grade exceeds schema bounds")
-            chapter, heading = record.get("chapterId"), ar.get("chapterTitle")
+            chapter, heading = record.get("chapterId"), reader_text(ar.get("chapterTitle"))[0]
             if not omission and present(chapter) and chapter != "None" and present(heading):
                 chapter_id = "chapter-" + digest(encode([number, chapter]))[:24]
                 passage["chapterId"] = chapter_id
@@ -201,7 +207,7 @@ def project(capture, name, url):
             for lang, entry in entries.items():
                 if lang != "ar" and present(entry.get("body")):
                     translations.setdefault(lang, []).append({
-                        **identity, "sourceRecordId": str(entry["urn"]), "text": entry["body"],
+                        **identity, "sourceRecordId": str(entry["urn"]), "text": rendered[lang][0],
                     })
     require(volume["passages"], "No usable Arabic records")
     return volume, translations, evidence, catalogue, mismatches
