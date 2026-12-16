@@ -133,6 +133,12 @@ It also accepts a unique printed reference from the active Arabic edition's
 verified installed or hosted index. Contents matches the original label exactly
 and leaves repeated labels unresolved. Synced Saved and Continue writes and legacy links require reviewed mappings.
 
+For a reviewed schema 3 guest position, both local Readers can reopen one
+recent passage without a download. Continue checks the exact edition, page
+and translation. The window holds at most 4 MiB of verified artifacts for
+24 hours or until either grant expires. A live denial invalidates it.
+Installed editions take precedence.
+
 For Android guests reading a passage without a legacy mapping, the Reader records
 one measured position per backend in no-backup storage. Today reopens it through
 the authorized online Reader after checking the guest session, exact Arabic

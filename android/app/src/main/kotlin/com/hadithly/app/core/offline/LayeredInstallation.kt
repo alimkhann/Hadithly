@@ -13,6 +13,7 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
@@ -55,8 +56,46 @@ internal class LayeredInstallation(
 
     fun isDenied(digest: String): Boolean = digest in deniedDigests
 
-    fun markDenied(digest: String) {
-        deniedDigests.add(digest)
+    private val recentFile = File(root, "recent-window-v1")
+    private val recentWrites = Mutex()
+
+    suspend fun markDenied(digest: String) {
+        if (!deniedDigests.add(digest)) return
+        withContext(NonCancellable + Dispatchers.IO) {
+            recentWrites.withLock {
+                if (readRecent()?.uses(digest) == true) recentFile.delete()
+            }
+        }
+    }
+
+    private fun readRecent(): RecentLayeredWindow? {
+        if (!recentFile.isFile) return null
+        return runCatching {
+            val bytes = requireNotNull(readBounded(recentFile, RecentLayeredWindow.FILE_LIMIT))
+            RecentLayeredWindow.decode(bytes)
+        }.getOrNull()
+    }
+
+    fun allowsRecent(window: RecentLayeredWindow): Boolean =
+        now() < window.deadline && deniedDigests.none(window::uses)
+
+    suspend fun recentWindow(): RecentLayeredWindow? = withContext(Dispatchers.IO) {
+        recentWrites.withLock {
+            val recent = readRecent() ?: return@withLock null
+            if (allowsRecent(recent)) return@withLock recent
+            recentFile.delete()
+            null
+        }
+    }
+
+    suspend fun saveRecent(window: RecentLayeredWindow, stillGuest: () -> Boolean) {
+        val bytes = window.encode()
+        recentWrites.withLock {
+            if ((readRecent()?.capturedAt ?: 0L) > window.capturedAt) return
+            if (!allowsRecent(window) || !stillGuest()) return
+            if (!root.mkdirs() && !root.isDirectory) return
+            atomicWrite(recentFile, bytes)
+        }
     }
 
     @Serializable
@@ -653,13 +692,13 @@ internal class LayeredInstallation(
                 it.manifestSHA256 == arabicDigest && it.allowsReading(checkedAt) &&
                     arabicDigest !in deniedDigests
             }
-            if (refreshedArabic == null) deniedDigests.add(arabicDigest)
+            if (refreshedArabic == null) markDenied(arabicDigest)
             val refreshedTranslation = if (refreshedArabic != null && translationDigest != null) {
                 val refreshed = access.translation?.takeIf {
                     it.manifestSHA256 == translationDigest && it.allowsReading(checkedAt) &&
                         translationDigest !in deniedDigests
                 }
-                if (refreshed == null) deniedDigests.add(translationDigest)
+                if (refreshed == null) markDenied(translationDigest)
                 refreshed
             } else {
                 null
