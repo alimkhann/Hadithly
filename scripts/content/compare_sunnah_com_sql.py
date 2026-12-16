@@ -1,0 +1,262 @@
+"""Compare complete private Sunnah.com API captures with a pinned SQL export."""
+
+import argparse
+import gzip
+import hashlib
+import json
+import re
+import sys
+from collections import Counter
+from decimal import Decimal
+from html.parser import HTMLParser
+from pathlib import Path
+
+COLUMNS = tuple("""collection bookNumber babID englishBabNumber arabicBabNumber hadithNumber
+ourHadithNumber arabicURN arabicBabName arabicText arabicgrade1 englishURN englishBabName
+englishText englishgrade1 last_updated xrefs""".split())
+GZIP_SHA256 = "1cbd4665949fe1902d2442f4164c547f646092d287ad65f3223cde879397dcb5"
+INSERT = "INSERT INTO `HadithTable` VALUES"
+SQL_TOKEN = re.compile(r"'(?:[^'\\]|\\.)*'|NULL|-?[0-9]+(?:\.[0-9]+)?")
+ESCAPES = dict(zip("0bnrtZ\\'\"", "\0\b\n\r\t\x1a\\'\""))
+
+
+def decode_escape(match):
+    escape = match.group(1)
+    if escape not in ESCAPES:
+        raise ValueError("Unknown SQL escape")
+    return ESCAPES[escape]
+
+
+def sql_tuple(line):
+    if not line.startswith("(") or not line.endswith(("),", ");")):
+        raise ValueError("Invalid SQL row boundary")
+    result, index = [], 1
+    for _ in COLUMNS:
+        match = SQL_TOKEN.match(line, index)
+        if not match:
+            raise ValueError("Unrecognized SQL field")
+        value = match.group()
+        index = match.end()
+        if value.startswith("'"):
+            while index < len(line) and line[index] == "'":
+                tail = SQL_TOKEN.match(line, index)
+                if not tail or not tail.group().startswith("'"):
+                    raise ValueError("Unterminated SQL quote")
+                value = value[:-1] + "''" + tail.group()[1:]
+                index = tail.end()
+            value = re.sub(r"\\(.)|('')", lambda m: "'" if m.group(2) else decode_escape(m), value[1:-1])
+        result.append(None if value == "NULL" and not match.group().startswith("'") else value)
+        if line[index] != ("," if len(result) < len(COLUMNS) else ")"):
+            raise ValueError("SQL row does not match the pinned schema")
+        index += 1
+    if index != len(line) - 1:
+        raise ValueError("Unexpected SQL row suffix")
+    return dict(zip(COLUMNS, result))
+
+
+def sql_rows(stream):
+    columns = []
+    active = False
+    schema = False
+    inserts = 0
+    for raw in stream:
+        line = raw.rstrip("\r\n")
+        if active:
+            yield sql_tuple(line)
+            active = not line.endswith(";")
+        elif line == "CREATE TABLE `HadithTable` (":
+            schema = True
+        elif schema:
+            if match := re.match(r"^  `([A-Za-z0-9_]+)` ", line):
+                columns.append(match.group(1))
+            if line.startswith(")"):
+                schema = False
+        elif line == INSERT:
+            if tuple(columns) != COLUMNS:
+                raise ValueError("Unexpected dump table schema")
+            inserts += 1
+            active = True
+        elif line.startswith(("INSERT", "REPLACE", "(")):
+            raise ValueError("Unexpected SQL data statement")
+    if active or schema or not inserts:
+        raise ValueError("Incomplete SQL dump")
+
+
+class RenderedText(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+    def handle_starttag(self, tag, _attributes):
+        if tag in ("br", "p", "li", "div", "tr", "td"):
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag):
+        self.handle_starttag(tag, ())
+
+
+def rendered(value):
+    p = RenderedText()
+    p.feed(value or "")
+    p.close()
+    return " ".join("".join(p.parts).split())
+
+
+def urn(value):
+    if type(value) not in (str, int) or not re.fullmatch(r"[1-9][0-9]*", str(value)):
+        raise ValueError("Invalid publisher URN")
+    return int(value)
+
+
+def decimal_id(value):
+    if value is None or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", str(value)):
+        raise ValueError("Invalid chapter ID")
+    return Decimal(str(value))
+
+
+def add(target, key, row):
+    if key in target:
+        raise ValueError("Duplicate (language, URN)")
+    target[key] = row
+
+
+def api_rows(payload, slug):
+    if payload["collection"] != slug:
+        raise ValueError("Wrong API collection")
+    result = {}
+    for page in payload["pages"]:
+        for row in page["data"]:
+            if row["collection"] != slug:
+                raise ValueError("Wrong API passage collection")
+            for language in row["hadith"]:
+                lang = language["lang"]
+                if not isinstance(lang, str) or not re.fullmatch(r"[a-z]{2,3}", lang):
+                    raise ValueError("Unsupported language key")
+                grades = []
+                for grade in language["grades"]:
+                    label, grader = grade["grade"], grade["graded_by"]
+                    if not isinstance(label, str) or not (grader is None or isinstance(grader, str)):
+                        raise ValueError("Malformed API grade")
+                    grades.append((label, grader))
+                add(result, (lang, urn(language["urn"])), {
+                    "bookNumber": row["bookNumber"],
+                    "chapterId": decimal_id(row["chapterId"]),
+                    "hadithNumber": row["hadithNumber"],
+                    "chapterNumber": language["chapterNumber"],
+                    "chapterTitle": language["chapterTitle"],
+                    "body": language["body"],
+                    "grades": tuple(grades),
+                })
+    if not result:
+        raise ValueError("Empty API collection")
+    return result
+
+
+def dump_rows(rows, slugs):
+    result = {slug: {} for slug in slugs}
+    for row in rows:
+        slug = row["collection"]
+        if slug not in result:
+            continue
+        for lang, label in (("ar", "arabic"), ("en", "english")):
+            raw_urn = row[label + "URN"]
+            if raw_urn == "0" and not row[label + "Text"]:
+                continue
+            add(result[slug], (lang, urn(raw_urn)), {
+                "bookNumber": row["bookNumber"],
+                "chapterId": decimal_id(row["babID"]),
+                "hadithNumber": row["hadithNumber"],
+                "chapterNumber": row[label + "BabNumber"],
+                "chapterTitle": row[label + "BabName"],
+                "body": row[label + "Text"],
+                "grade1": row[label + "grade1"],
+            })
+    return result
+
+
+def compare(api, dump):
+    result = {}
+    for lang in sorted({key[0] for key in api.keys() | dump.keys()}):
+        a = {key[1]: row for key, row in api.items() if key[0] == lang}
+        d = {key[1]: row for key, row in dump.items() if key[0] == lang}
+        common = a.keys() & d.keys()
+        counts = Counter()
+        for key in common:
+            left, right = a[key], d[key]
+            for field in ("bookNumber", "hadithNumber", "chapterNumber", "chapterTitle", "body"):
+                counts[field + "RawDifferent"] += left[field] != right[field]
+            counts["chapterIdNumericDifferent"] += left["chapterId"] != right["chapterId"]
+            for field in ("chapterTitle", "body"):
+                counts[field + "RenderedDifferent"] += rendered(left[field]) != rendered(right[field])
+            api_grades = left["grades"]
+            dump_label = right["grade1"]
+            counts["primaryGradeLabelDifferent"] += (api_grades[0][0] if api_grades else "") != dump_label
+            counts["gradeLabelSequenceDifferent"] += tuple(label for label, _ in api_grades) != (
+                (dump_label,) if dump_label else ()
+            )
+            counts["apiAdditionalGradeLabels"] += max(0, len(api_grades) - 1)
+            counts["apiRowsWithMultipleGrades"] += len(api_grades) > 1
+            counts["apiNamedGraderAssertionsNotRepresentedInDump"] += sum(bool(grader) for _, grader in api_grades)
+            counts["apiNullGraders"] += sum(grader is None for _, grader in api_grades)
+            counts["apiEmptyGraders"] += sum(grader == "" for _, grader in api_grades)
+        result[lang] = {
+            "api": len(a), "dump": len(d), "matched": len(common),
+            "missingAPI": len(d.keys() - a.keys()), "missingDump": len(a.keys() - d.keys()),
+            "missingAPIExampleURNs": sorted(d.keys() - a.keys())[:5],
+            "missingDumpExampleURNs": sorted(a.keys() - d.keys())[:5],
+            "commonSourceOrderChanged": [k for k in a if k in common] != [k for k in d if k in common],
+            "matchedFieldDifferences": counts,
+        }
+    return result
+
+
+def run(dump_path, directories):
+    captures = {}
+    for directory in directories:
+        receipt_data = (directory / "capture-receipt.json").read_bytes()
+        receipt = json.loads(receipt_data)
+        for slug, item in receipt["collections"].items():
+            if not re.fullmatch(r"[a-z0-9-]{1,80}", slug) or slug in captures:
+                raise ValueError("Invalid or duplicate capture collection")
+            data = (directory / (slug + ".json")).read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            if digest != item["snapshotSHA256"]:
+                raise ValueError("API capture does not match complete receipt")
+            captures[slug] = (api_rows(json.loads(data), slug), digest, hashlib.sha256(receipt_data).hexdigest())
+    if not captures:
+        raise ValueError("No complete API capture")
+    with dump_path.open("rb") as file:
+        if hashlib.file_digest(file, "sha256").hexdigest() != GZIP_SHA256:
+            raise ValueError("Publisher dump digest mismatch")
+        file.seek(0)
+        with gzip.open(file, "rt", encoding="utf8", errors="strict") as sql:
+            dumps = dump_rows(sql_rows(sql), captures)
+    return {
+        "source": "Sunnah.com", "dumpSHA256": GZIP_SHA256, "dumpDate": "2026-06-19",
+        "dumpGradeShape": "single label per language; no structured grader or assessment array",
+        "collections": {
+            slug: {"apiSnapshotSHA256": capture[1], "apiReceiptSHA256": capture[2],
+                   "languages": compare(capture[0], dumps[slug])}
+            for slug, capture in sorted(captures.items())
+        },
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("dump", type=Path)
+    parser.add_argument("captures", type=Path, nargs="+")
+    args = parser.parse_args()
+    try:
+        print(json.dumps(run(args.dump, args.captures), indent=2, sort_keys=True))
+    except (ValueError, TypeError, AttributeError, IndexError, KeyError, OSError, EOFError):
+        print("Invalid input: check immutable pins, API capture receipts and the SQL schema.", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
