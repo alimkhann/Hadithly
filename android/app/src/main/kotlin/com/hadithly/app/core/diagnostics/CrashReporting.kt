@@ -56,7 +56,7 @@ object CrashReporting {
         cache()?.walkBottomUp()?.filter { it.isFile && System.currentTimeMillis() - it.lastModified() > 7L * 86400000 }?.forEach { it.delete() }
         SentryAndroid.init(appContext) { options ->
             options.dsn = dsn
-            if (transport != null) options.transportFactory = transport
+            if (transport != null) options.setTransportFactory(transport)
             options.release = DIAGNOSTICS_RELEASE
             options.environment = BuildConfig.DIAGNOSTICS_ENVIRONMENT
             options.dist = BuildConfig.VERSION_CODE.toString()

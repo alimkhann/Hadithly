@@ -1,2 +1,2 @@
 package com.hadithly.app.core.diagnostics
-internal const val DIAGNOSTICS_RELEASE = "hadithly@686605cab218"
+internal const val DIAGNOSTICS_RELEASE = "hadithly@b998e1137706"

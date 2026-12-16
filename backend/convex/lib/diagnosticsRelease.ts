@@ -1,1 +1,1 @@
-export const DIAGNOSTICS_RELEASE = "hadithly@686605cab218";
+export const DIAGNOSTICS_RELEASE = "hadithly@b998e1137706";
