@@ -9,6 +9,7 @@ test("Wave 1 push bodies label AI without changing the target or content locale"
       collectionName: "Collection",
       referenceDisplay: "Reference 1",
       translation: { text: "Original selected translation", language, isAI: true },
+      provider: "sunnah_now",
       hadithId: "h1", collectionSlug: "bukhari", providerHadithId: "1", volumeId: "2",
     });
     expect(payload.body).toBe(`Original selected translation\n— ${notificationAITranslationLabel(language)}`);
@@ -17,6 +18,7 @@ test("Wave 1 push bodies label AI without changing the target or content locale"
     const source = buildNotificationPayload({
       collectionName: "Collection", referenceDisplay: "Reference 1",
       translation: { text: "Original selected translation", language, isAI: false },
+      provider: "sunnah_now",
       hadithId: "h1", collectionSlug: "bukhari", providerHadithId: "1",
     });
     expect(source.body).toBe("Original selected translation");

@@ -1,3 +1,4 @@
+import { providerReaderTarget, providerReaderTargetValidator } from "./lib/readerRoute";
 import { internalMutation, internalQuery, query } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -454,6 +455,7 @@ export const canonicalLinkResultValidator = v.union(
   v.object({
     status: v.literal("resolved"),
     canonicalId: v.string(),
+    readerTarget: providerReaderTargetValidator,
     collectionSlug: v.string(),
     collectionName: v.string(),
     providerHadithId: v.string(),
@@ -495,6 +497,7 @@ export const canonicalLinkResultValidator = v.union(
 export type CanonicalLinkResult = {
   status: "resolved";
   canonicalId: string;
+  readerTarget: ReturnType<typeof providerReaderTarget>;
   collectionSlug: string;
   collectionName: string;
   providerHadithId: string;
@@ -542,6 +545,7 @@ export const resolveCanonicalLink = query({
   args: {
     collectionSlug: v.string(),
     providerHadithId: v.string(),
+    provider: v.optional(providerValidator),
     locale: v.optional(v.string()),
     pos: v.optional(v.string()),
   },
@@ -557,7 +561,7 @@ export const resolveCanonicalLink = query({
     const positionVersion = canonicalPositionParam(args.pos) ?? undefined;
 
     let hadith: Doc<"hadiths"> | null = null;
-    for (const provider of PROVIDER_FALLBACK_ORDER) {
+    for (const provider of args.provider ? [args.provider] : PROVIDER_FALLBACK_ORDER) {
       const candidate = await ctx.db
         .query("hadiths")
         .withIndex("by_provider_ref", (q) =>
@@ -596,6 +600,7 @@ export const resolveCanonicalLink = query({
       return {
         status: "resolved",
         canonicalId: identity.canonicalId,
+        readerTarget: providerReaderTarget(hadith),
         collectionSlug: hadith.collectionSlug,
         collectionName: hadith.collectionName,
         providerHadithId: hadith.providerHadithId,
@@ -624,6 +629,7 @@ export const resolveCanonicalLink = query({
     return {
       status: "resolved",
       canonicalId: identity.canonicalId,
+      readerTarget: providerReaderTarget(hadith),
       collectionSlug: hadith.collectionSlug,
       collectionName: hadith.collectionName,
       providerHadithId: hadith.providerHadithId,

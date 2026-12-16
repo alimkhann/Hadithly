@@ -43,6 +43,22 @@ flowchart LR
     Native --> Installed["Atomic installed edition and selected locales"]
 ```
 
+### Reader entry identity
+
+Daily feed and widget responses add `readerTarget` with the canonical ID and
+exact provider passage reference. Push carries the same identity in flat
+`canonicalId` and `provider` fields. The notification or widget locale describes
+the displayed text; it does not change the Reader's selected translation.
+Provider-qualified canonical links resolve that provider or return `not_found`.
+Existing unqualified public links retain their documented compatibility behavior.
+
+Continue prefers the stored semantic position over any stale cache row ID. Sync
+exposes an optional exact target for a readable row and a separate optional
+`unavailableTargets` list for positions whose source row is missing. Neither
+legacy position writes nor guest sync substitute a nearby report. Layered paths
+continue to bind the exact Arabic manifest and any explicitly selected translation
+manifest. No route changes Saved identity or the selected reference edition.
+
 ## Presentation tokens
 
 The platform themes own colors and control recipes. App appearance resolves app

@@ -1,3 +1,4 @@
+import { providerReaderTarget } from "./lib/readerRoute";
 import { writeSavedMembership, removeEmptySavedMembership, touchSavedFolderMemberships, assertSavedFolderStable, effectiveSavedMembership } from "./lib/savedMembership";
 import { advanceLibraryVersion } from "./lib/librarySyncVersions";
 import { recordLegacyLibraryWrite } from "./lib/librarySyncMarks";
@@ -26,7 +27,6 @@ import {
   legacyReadingPosition,
   parseReadingPosition,
   readingPositionValidator,
-  resolveReadingPosition,
   type ReadingPosition,
 } from "./lib/readingPositions";
 
@@ -941,7 +941,8 @@ export async function readReadingProgressDetailed(ctx: QueryCtx, userId: Id<"use
       rows.map(async (row) => {
         let hadith = await ctx.db.get(row.hadithId);
         const storedPosition = row.position;
-        if (!hadith && storedPosition) {
+        if (storedPosition && (!hadith ||
+          providerReaderTarget(hadith).canonicalId !== providerReaderTarget(storedPosition.anchor).canonicalId)) {
           hadith = await ctx.db
             .query("hadiths")
             .withIndex("by_provider_ref", (q) =>
@@ -968,11 +969,12 @@ export async function readReadingProgressDetailed(ctx: QueryCtx, userId: Id<"use
           scrollOffset: row.scrollOffset,
           updatedAt: row.updatedAt,
           position,
+          readerTarget: position ? providerReaderTarget(position.anchor) : undefined,
           hadith: hadith ? hadithSummaryFromDocument(hadith) : null,
         };
       }),
     );
-    return detailed.filter((row) => row.hadith !== null);
+    return detailed.filter((row) => row.hadith !== null || row.readerTarget !== undefined);
 }
 
 /**
@@ -1095,51 +1097,7 @@ export async function resolveReadingPositionWrite(
         .eq("providerHadithId", position.anchor.providerHadithId),
     )
     .unique();
-  if (exact) return { position, hadith: exact };
-
-  const candidates = await ctx.db
-    .query("hadiths")
-    .withIndex("by_collection", (q) =>
-      q
-        .eq("provider", position.anchor.provider)
-        .eq("collectionSlug", position.anchor.collectionSlug),
-    )
-    .collect();
-  if (candidates.length === 0) return null;
-  const resolution = resolveReadingPosition(position, {
-    contentVersion: "legacy",
-    layoutSignature: "legacy",
-    pages: [{
-      pageKey: "legacy",
-      displayPageIndex: 1,
-      anchors: candidates.map((hadith) => ({
-        provider: hadith.provider,
-        collectionSlug: hadith.collectionSlug,
-        providerHadithId: hadith.providerHadithId,
-        volumeId: hadith.volumeId ?? hadith.bookId ?? "unknown",
-        ...(hadith.chapterId === undefined ? {} : { chapterId: hadith.chapterId }),
-      })),
-    }],
-  });
-  const resolvedAnchor = resolution.anchor;
-  if (!resolvedAnchor) return null;
-  const hadith = candidates.find((candidate) =>
-    candidate.provider === resolvedAnchor.provider &&
-    candidate.collectionSlug === resolvedAnchor.collectionSlug &&
-    candidate.providerHadithId === resolvedAnchor.providerHadithId
-  );
-  if (!hadith) return null;
-  return {
-    position: legacyReadingPosition({
-      provider: hadith.provider,
-      collectionSlug: hadith.collectionSlug,
-      providerHadithId: hadith.providerHadithId,
-      volumeId: hadith.volumeId ?? hadith.bookId ?? "unknown",
-      ...(hadith.chapterId === undefined ? {} : { chapterId: hadith.chapterId }),
-      updatedAt: position.updatedAt,
-    }),
-    hadith,
-  };
+  return exact ? { position, hadith: exact } : null;
 }
 
 export async function applyReadingPosition(
