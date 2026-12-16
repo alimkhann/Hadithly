@@ -790,6 +790,25 @@ internal class LayeredReaderSession(
         return location?.takeIf(target::matchesLocation)
     }
 
+    suspend fun savedLocation(hadithId: String, number: String): LayeredPassageLocation? {
+        requireArabicAccess()
+        val access = selection.arabic.access
+        val matches = ReadingPositionAnchor.providers.mapNotNull { provider ->
+            val anchor = ReadingPositionAnchor(provider, referenceCollectionId, number)
+            installation.savedAlias(anchor, access)?.takeIf { it.savedHadithId == hadithId }
+        }
+        if (matches.size > 1 || matches.isEmpty() && source == Source.OFFLINE_RECEIPT) return null
+        val provider = matches.singleOrNull()?.legacyAnchor?.provider ?: "sunnah_now"
+        return location(
+            mapOf(
+                "kind" to "legacy",
+                "provider" to provider,
+                "collectionSlug" to referenceCollectionId,
+                "providerHadithId" to number
+            )
+        )?.takeIf { it.savedHadithId == hadithId }
+    }
+
     suspend fun location(
         target: Map<String, String>,
         volumeHint: String? = null,

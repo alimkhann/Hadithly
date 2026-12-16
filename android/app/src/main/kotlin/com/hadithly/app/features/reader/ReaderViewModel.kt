@@ -134,6 +134,7 @@ class ReaderViewModel(
     },
     private val openGuestPosition: com.hadithly.app.core.offline.GuestLayeredContinue? = null,
     private val openGuestEpoch: Long? = null,
+    private val savedHadithId: String? = null,
     private val exactPassage: ReaderEntryPassage? = null
 ) : ViewModel() {
     private var guestLandingPending = false
@@ -1767,7 +1768,11 @@ class ReaderViewModel(
                     )
                 }
                 val located = try {
-                    candidate.location(address, position?.volumeId ?: volumeHint)
+                    if (savedHadithId != null && targetSource == ReaderTargetSource.SAVED) {
+                        candidate.savedLocation(savedHadithId, number)
+                    } else {
+                        candidate.location(address, position?.volumeId ?: volumeHint)
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: java.io.IOException) {

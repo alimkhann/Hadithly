@@ -418,6 +418,51 @@ class LayeredContentTest {
     }
 
     @Test
+    fun savedPassageRequiresTheReviewedIdEvenWhenProvidersShareANumber() = runBlocking {
+        val root = Files.createTempDirectory("saved-provider").toFile()
+        try {
+            val api = "http://127.0.0.1:65534"
+            val (directory, _, original, base, digest, _, access) = guestEdition(root, api)
+            val installation = LayeredInstallation(directory, "0.1.0")
+            val reader = LayeredReaderSession(
+                LayeredSelection(
+                    AuthorizedLayer(base, access),
+                    digest,
+                    artifactPath = "/content/layered/"
+                ),
+                installation,
+                checkNotNull(LayeredContentClient.local(api)),
+                "0.1.0",
+                LayeredReaderSession.Source.OFFLINE_RECEIPT
+            )
+            val anchor = ReadingPositionAnchor("sunnah_com", base.collectionId, "9")
+            val saved = LayeredPassageLocation(
+                "passage-a",
+                0,
+                0,
+                original.index.sha256,
+                "volume-1",
+                "saved",
+                anchor
+            )
+            val other = saved.copy(
+                legacyAnchor = anchor.copy(provider = "sunnah_now"),
+                savedHadithId = "different"
+            )
+            installation.saveAlias(other, access)
+            assertNull(reader.savedLocation("saved", "9"))
+            installation.saveAlias(saved, access)
+            assertEquals(saved, reader.savedLocation("saved", "9"))
+            assertEquals(other, reader.savedLocation("different", "9"))
+            assertNull(reader.savedLocation("saved", "10"))
+            installation.saveAlias(other.copy(savedHadithId = "saved"), access)
+            assertNull(reader.savedLocation("saved", "9"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun recentReaderReopensOnlyTheReviewedGuestPageAndLosesAccessOnDenial() = runBlocking {
         val root = Files.createTempDirectory("recent-reader").toFile()
         try {

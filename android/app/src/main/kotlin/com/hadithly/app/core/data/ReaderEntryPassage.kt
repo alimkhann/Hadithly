@@ -16,7 +16,7 @@ data class ReaderEntryPassage(val canonicalId: String, val reference: ProviderRe
             get() = ReadingPositionAnchor(provider, collectionSlug, providerHadithId)
 
         fun isValid() = kind == "provider" &&
-            provider in setOf("sunnah_now", "sunnah_com", "local_dump") &&
+            provider in ReadingPositionAnchor.providers &&
             CanonicalHadithLink.isValidCollectionSlug(collectionSlug) &&
             CanonicalHadithLink.isValidProviderHadithId(providerHadithId, collectionSlug)
     }
