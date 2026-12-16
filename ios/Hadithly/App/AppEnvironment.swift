@@ -486,7 +486,8 @@ final class AppEnvironment {
         } catch { if currentLibrarySession() == session { notificationSyncFailed = true } }
     }
 
-    func accountSessionChanged() {
+    func accountSessionChanged(from previousSubject: String?, to nextSubject: String?) {
+        if let previousSubject, let nextSubject, previousSubject != nextSubject { analytics.clearPending() }
         purchases.clearAccount()
         notificationSyncFailed = false
         SettingsExport.clearTemporaryFiles()

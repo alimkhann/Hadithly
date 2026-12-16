@@ -207,25 +207,118 @@ import XCTest
         let state = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertTrue(try XCTUnwrap(state["pending"] as? [Any]).isEmpty)
     }
+    #if DEBUG && targetEnvironment(simulator)
+    func testDirectSessionReplacementCannotRecoverAnotherAccountsFailure() throws {
+        let app = try XCTUnwrap(AppEnvironment.activeForStoreVerification)
+        let fixture = "pk_test_" + Data("example.invalid$".utf8).base64EncodedString()
+        try XCTSkipUnless(app.config.convexURL == "https://example.invalid")
+        try XCTSkipUnless(app.config.clerkPublishableKey == fixture)
+        try XCTSkipUnless(currentLibrarySession() == nil)
+        let first = "H38_PRIVATE_first"
+        let second = "H38_PRIVATE_second"
+        let key = "analytics.counts.v1"
+        let sharing = app.analytics.sharing
+        defer { app.analytics.setSharing(sharing) }
+        app.analytics.setSharing(true)
+        app.analytics.record(.translationResultFailed)
+        let beforeFirstObservation = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
+        app.accountSessionChanged(from: nil, to: first)
+        XCTAssertEqual(UserDefaults.standard.data(forKey: key), beforeFirstObservation)
+        app.accountSessionChanged(from: first, to: first)
+        let retained = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
+        let retainedState = String(decoding: retained, as: UTF8.self)
+        XCTAssertTrue(retainedState.contains(AnalyticsMetric.translationResultFailed.rawValue))
+        app.accountSessionChanged(from: first, to: second)
+        XCTAssertNil(UserDefaults.standard.data(forKey: key))
+        app.analytics.record(.translationResultCache)
+        app.accountSessionChanged(from: second, to: second)
+        let data = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
+        let state = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(state.contains(AnalyticsMetric.translationResultCache.rawValue))
+        XCTAssertFalse(state.contains("translation_recovered"))
+        XCTAssertFalse(state.contains(AnalyticsMetric.translationResultFailed.rawValue))
+        XCTAssertFalse(state.contains("H38_PRIVATE_"))
+        app.handleSignOut()
+        XCTAssertNil(UserDefaults.standard.data(forKey: key))
+        app.analytics.setSharing(false)
+        app.accountSessionChanged(from: nil, to: first)
+        app.accountSessionChanged(from: first, to: second)
+        app.analytics.record(.translationResultCache)
+        XCTAssertFalse(app.analytics.sharing)
+        XCTAssertNil(UserDefaults.standard.data(forKey: key))
+    }
+    #endif
+
+    func testWithdrawalDuringRetryAndAccountChangeDiscardPriorCounts() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AnalyticsProtocol.self]
+        let session = URLSession(configuration: config)
+        let endpoint = "https://test.convex.cloud"
+        let first = expectation(description: "first account failed")
+        let retry = expectation(description: "withdraw during backoff")
+        AnalyticsProtocol.status = 503
+        AnalyticsProtocol.receive = { _ in first.fulfill() }
+        defer {
+            AnalyticsProtocol.receive = nil
+            AnalyticsProtocol.status = 204
+            session.invalidateAndCancel()
+        }
+        var original: UsageStatistics?
+        original = UsageStatistics(
+            cloudURL: endpoint, defaults: defaults, session: session,
+            sleep: { _ in
+                original?.setSharing(false)
+                retry.fulfill()
+            }
+        )
+        original?.record(.restorationResultExact)
+        original?.flush()
+        await fulfillment(of: [first, retry], timeout: 3, enforceOrder: true)
+        original = nil
+        XCTAssertNil(defaults.data(forKey: "analytics.counts.v1"))
+        let next = UsageStatistics(cloudURL: endpoint, defaults: defaults, session: session)
+        XCTAssertFalse(next.sharing)
+        next.setSharing(true)
+        next.record(.restorationResultExact)
+        next.clearPending()
+        next.record(.readerOpenResultGuestOnline)
+        let stored = try XCTUnwrap(defaults.data(forKey: "analytics.counts.v1"))
+        XCTAssertFalse(String(decoding: stored, as: UTF8.self).contains("restoration_result.exact"))
+        AnalyticsProtocol.status = 204
+        let sent = expectation(description: "next account sent")
+        AnalyticsProtocol.receive = { request in
+            Self.assertOnlyGuestCounter(request)
+            sent.fulfill()
+        }
+        next.flush()
+        await fulfillment(of: [sent], timeout: 3)
+        await next.waitForCurrentUpload()
+    }
+    private nonisolated static func assertOnlyGuestCounter(_ request: URLRequest) {
+        var bytes = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream, bytes.isEmpty {
+            stream.open()
+            defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                bytes.append(buffer, count: count)
+            }
+        }
+        do {
+            let summary = try JSONDecoder().decode(AnalyticsSummary.self, from: bytes)
+            XCTAssertEqual(summary.counters, [AnalyticsCounter(metric: .readerOpenResultGuestOnline, count: 1)])
+        } catch { XCTFail("Invalid serialized analytics summary") }
+    }
+
     func testActualSerializedRequestHasNoAuthCookieIdentityOrContent() async throws {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [AnalyticsProtocol.self]
         let captured = expectation(description: "summary sent")
         AnalyticsProtocol.receive = { request in
             XCTAssertNil(request.value(forHTTPHeaderField: "Authorization")); XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
             XCTAssertEqual(request.url?.path, "/analytics/summary")
-            var bytes = request.httpBody ?? Data()
-            if let stream = request.httpBodyStream, bytes.isEmpty {
-                stream.open(); defer { stream.close() }
-                var buffer = [UInt8](repeating: 0, count: 4096)
-                while stream.hasBytesAvailable {
-                    let count = stream.read(&buffer, maxLength: buffer.count)
-                    if count <= 0 { break }; bytes.append(buffer, count: count)
-                }
-            }
-            do {
-                let summary = try JSONDecoder().decode(AnalyticsSummary.self, from: bytes)
-                XCTAssertEqual(summary.counters, [AnalyticsCounter(metric: .readerOpenResultGuestOnline, count: 1)])
-            } catch { XCTFail("Invalid serialized analytics summary") }
+            Self.assertOnlyGuestCounter(request)
             captured.fulfill()
         }
         let store = UsageStatistics(cloudURL: "https://test.convex.cloud", defaults: defaults, session: URLSession(configuration: config))

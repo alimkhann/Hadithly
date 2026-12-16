@@ -1,1 +1,1 @@
-enum DiagnosticsRelease { static let value = "hadithly@fdf9ebf96361" }
+enum DiagnosticsRelease { static let value = "hadithly@4b29d971dd9f" }

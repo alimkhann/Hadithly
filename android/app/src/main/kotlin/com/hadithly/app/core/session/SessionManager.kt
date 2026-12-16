@@ -60,13 +60,7 @@ class SessionManager(
         if (com.hadithly.app.BuildConfig.DEBUG && System.getProperty("hadithly.disableAutomaticLibrarySync") == "true") return
         scope.launch {
             combine(Clerk.sessionFlow, Clerk.isInitialized) { _, _ -> currentLibrarySession() }.collect { current ->
-                if (current == observedSession) return@collect
-                completing?.cancel(); completing = null
-                _notificationSyncFailed.value = false
-                sync.deactivate(); initializedSession = null; observedSession = current
-                library.refresh()
-                onAccountChanged()
-                if (current != null) scope.launch { completeSignIn() } else handleSignOut()
+                sessionChanged(current)
             }
         }
         scope.launch {
@@ -75,6 +69,24 @@ class SessionManager(
                 if (state is AuthState.Authenticated && currentLibrarySession() != null) scope.launch { completeSignIn() }
             }
         }
+    }
+
+    internal fun sessionChanged(current: LibrarySyncSession?) {
+        if (current == observedSession) return
+        val previous = observedSession
+        if (previous != null && current != null && previous.subject != current.subject) {
+            val app = context.applicationContext as com.hadithly.app.HadithlyApplication
+            app.analytics.clearPending()
+        }
+        completing?.cancel()
+        completing = null
+        _notificationSyncFailed.value = false
+        sync.deactivate()
+        initializedSession = null
+        observedSession = current
+        library.refresh()
+        onAccountChanged()
+        if (current != null) scope.launch { completeSignIn() } else handleSignOut()
     }
 
     suspend fun completeSignIn() = withContext(Dispatchers.Main.immediate) {

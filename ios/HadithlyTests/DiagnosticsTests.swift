@@ -9,6 +9,10 @@ final class DiagnosticsTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         XCTAssertFalse(CrashReporting(defaults: defaults).hasConsent)
+        for invalid: Any in [1, "YES", "1"] {
+            defaults.set(invalid, forKey: "diagnostics.consent")
+            XCTAssertFalse(CrashReporting(defaults: defaults).hasConsent)
+        }
         defaults.set(false, forKey: "diagnostics.consent")
         XCTAssertFalse(CrashReporting(defaults: defaults).hasConsent)
         defaults.set(true, forKey: "diagnostics.consent")
@@ -45,6 +49,9 @@ final class DiagnosticsTests: XCTestCase {
                 let bytes = try Self.gunzip(data)
                 let payload = String(decoding: bytes, as: UTF8.self)
                 XCTAssertFalse(payload.contains("PRIVATE_TEST_CANARY"))
+                XCTAssertFalse(payload.contains("H38_PRIVATE_"))
+                XCTAssertTrue(payload.contains(DiagnosticsRelease.value))
+                XCTAssertTrue(payload.contains(CrashReporting.environment))
                 XCTAssertFalse(payload.contains("\"user\""))
                 XCTAssertFalse(payload.contains("\"request\""))
                 XCTAssertFalse(payload.contains("\"attachment\""))
@@ -61,6 +68,8 @@ final class DiagnosticsTests: XCTestCase {
         defaults.set(true, forKey: "diagnostics.consent")
         reporter.startIfConsented(dsnOverride: "https://" + String(repeating: "a", count: 32) + "@o1.ingest.de.sentry.io/1", session: session)
         let event = Event(level: .error)
+        let fields = ["hadith", "translation", "notes", "search", "readingHistory", "token", "accountId"]
+        event.extra = Dictionary(uniqueKeysWithValues: fields.map { ($0, "H38_PRIVATE_" + $0) })
         event.message = SentryMessage(formatted: "PRIVATE_TEST_CANARY")
         event.user = User(userId: "PRIVATE_TEST_CANARY")
         event.exceptions = [Exception(value: "PRIVATE_TEST_CANARY", type: "PRIVATE_TEST_CANARY")]

@@ -105,7 +105,20 @@ or release if needed, and use its existing kill switch. Record start time,
 affected function, user impact, mitigation and recovery without user data.
 Never paste raw provider responses, URLs, account IDs or evidence into an alert.
 
+Android logs uncaught exception messages before the Sentry handler runs.
+Keep private values out of fatal messages and thread names. The local test
+sends a marked exception through the handled SDK path and uses a fixed fatal
+message with marked scope fields for the uncaught path. Check both envelopes,
+the disk cache and logcat. Sentry filtering cannot sanitize earlier system logs.
+
 ## Symbol verification
+
+Before archiving a release candidate, run
+`python3 scripts/create-diagnostics-release.py --check` in a clean checkout
+with all four source trees. A mismatch means the candidate cannot reuse the
+stored fingerprint. Run the same command without `--check` to generate the
+five release files, review them together and rerun the check before building.
+Keep historical event reports tied to their original release.
 
 Build with neutral Swift debug/file prefix maps and debugging-option
 serialization disabled. Upload the actual archive's dSYMs with

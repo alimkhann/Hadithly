@@ -120,7 +120,7 @@ struct RootView: View {
             switch event {
             case .sessionChanged(let old, let new):
                 guard old?.id != new?.id || old?.user?.id != new?.user?.id || old?.status != new?.status else { continue }
-                environment.accountSessionChanged()
+                environment.accountSessionChanged(from: old?.user?.id, to: new?.user?.id)
                 if new != nil { Task { await environment.completeSignIn() } }
                 else { showSignIn = false; environment.handleSignOut() }
             case .signedOut(let ended):
@@ -129,8 +129,12 @@ struct RootView: View {
                 environment.handleSignOut()
             case .accountDeleted:
                 showSignIn = false
-                if currentLibrarySession() != nil { environment.accountSessionChanged(); Task { await environment.completeSignIn() } }
-                else { environment.handleSignOut() }
+                if let current = currentLibrarySession() {
+                    environment.accountSessionChanged(from: nil, to: current.subject)
+                    Task { await environment.completeSignIn() }
+                } else {
+                    environment.handleSignOut()
+                }
             default: break
             }
         }

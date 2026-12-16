@@ -67,6 +67,103 @@ class UsageStatisticsTest {
             assertEquals(4, counts.length()); counts.keys().forEach { assertEquals(1, counts.getInt(it)) }
         } finally { scope.cancel(); prefs.edit().clear().commit() }
     }
+
+    @Test
+    fun directSessionReplacementCannotRecoverAnotherAccountsFailure() {
+        val args = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+        org.junit.Assume.assumeTrue(args.getString("had38Disposable") == "1")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        org.junit.Assume.assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:3210")
+        val app = instrumentation.targetContext.applicationContext as HadithlyApplication
+        val prefs = app.getSharedPreferences("usageStatistics", 0)
+        val first = com.hadithly.app.core.data.LibrarySyncSession("a", "H38_PRIVATE_first")
+        val refresh = first.copy(id = "a2")
+        val second = first.copy(id = "b", subject = "H38_PRIVATE_second")
+        instrumentation.runOnMainSync {
+            val sharing = app.analytics.sharing.value
+            val key = "analytics.counts.v1"
+            try {
+                app.analytics.setSharing(true)
+                app.analytics.record(AnalyticsMetric.translationResultFailed)
+                val beforeFirstObservation = prefs.getString(key, null) ?: error("Missing counters")
+                app.session.sessionChanged(first)
+                assertEquals(beforeFirstObservation, prefs.getString(key, null))
+                app.session.sessionChanged(refresh)
+                val retained = prefs.getString(key, null) ?: error("Missing retained counters")
+                assertTrue(retained.contains(AnalyticsMetric.translationResultFailed.wire))
+                app.session.sessionChanged(second)
+                assertFalse(prefs.contains(key))
+                app.analytics.record(AnalyticsMetric.translationResultCache)
+                app.session.sessionChanged(second.copy(id = "b2"))
+                val state = prefs.getString(key, null) ?: error("Missing new counters")
+                assertTrue(state.contains(AnalyticsMetric.translationResultCache.wire))
+                assertFalse(state.contains("translation_recovered"))
+                assertFalse(state.contains(AnalyticsMetric.translationResultFailed.wire))
+                assertFalse(state.contains("H38_PRIVATE_"))
+                app.session.sessionChanged(null)
+                assertFalse(prefs.contains(key))
+                app.analytics.setSharing(false)
+                app.session.sessionChanged(first)
+                app.session.sessionChanged(second)
+                app.analytics.record(AnalyticsMetric.translationResultCache)
+                assertFalse(app.analytics.sharing.value)
+                assertFalse(prefs.contains(key))
+            } finally {
+                app.session.sessionChanged(null)
+                app.analytics.setSharing(sharing)
+            }
+        }
+    }
+
+    @Test
+    fun withdrawalDuringRetryAndAccountChangeDiscardPriorCounts() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("la2-test-" + UUID.randomUUID(), 0)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val endpoint = "https://test.convex.cloud"
+        try {
+            val original = UsageStatistics(prefs, endpoint, scope, transport = { _, bytes ->
+                bodies.add(String(bytes))
+                503
+            })
+            original.record(AnalyticsMetric.restorationResultExact)
+            original.flush()
+            withTimeout(5000) {
+                while (JSONObject(prefs.getString("analytics.counts.v1", "{}")!!)
+                        .optJSONArray("queue")?.optJSONObject(0)?.optInt("attempts") != 2
+                ) {
+                    delay(20)
+                }
+            }
+            original.setSharing(false)
+            withTimeout(5000) {
+                scope.coroutineContext.job.children.toList().joinAll()
+            }
+            assertFalse(prefs.contains("analytics.counts.v1"))
+            val next = UsageStatistics(prefs, endpoint, scope, transport = { _, bytes ->
+                bodies.add(String(bytes))
+                204
+            })
+            assertFalse(next.sharing.value)
+            next.setSharing(true)
+            next.record(AnalyticsMetric.restorationResultExact)
+            next.clearPending()
+            next.record(AnalyticsMetric.readerOpenResultGuestOnline)
+            next.flush()
+            withTimeout(5000) {
+                while (bodies.size < 2) delay(20)
+            }
+            assertTrue(bodies.first().contains(AnalyticsMetric.restorationResultExact.wire))
+            assertFalse(bodies.last().contains(AnalyticsMetric.restorationResultExact.wire))
+            assertTrue(bodies.last().contains(AnalyticsMetric.readerOpenResultGuestOnline.wire))
+            assertEquals(2, bodies.size)
+        } finally {
+            scope.cancel()
+            prefs.edit().clear().commit()
+        }
+    }
+
     @Test fun actualSerializedSummaryAndOptOutHaveNoContentOrAccountBinding() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("la2-test-" + UUID.randomUUID(), 0)
