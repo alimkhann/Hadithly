@@ -126,6 +126,30 @@ def add(target, key, row):
     target[key] = row
 
 
+def catalogue_books(pages):
+    if not isinstance(pages, list) or not pages or not isinstance(pages[0], dict):
+        raise ValueError("Empty or invalid book catalogue")
+    total, limit = pages[0]["total"], pages[0]["limit"]
+    if type(total) is not int or type(limit) is not int or total <= 0 or not 1 <= limit <= 100:
+        raise ValueError("Invalid book catalogue bounds")
+    page_count = (total + limit - 1) // limit
+    if len(pages) != page_count:
+        raise ValueError("Book catalogue pagination is incomplete")
+    result = []
+    for index, page in enumerate(pages):
+        previous = index or None
+        following = index + 2 if index + 1 < page_count else None
+        data = page["data"]
+        if (type(page["total"]) is not int or page["total"] != total
+            or type(page["limit"]) is not int or page["limit"] != limit
+            or type(page["previous"]) is not type(previous) or page["previous"] != previous
+            or type(page["next"]) is not type(following) or page["next"] != following
+            or not isinstance(data, list) or len(data) != min(limit, total - len(result))):
+            raise ValueError("Invalid book catalogue pagination")
+        result.extend(data)
+    return result
+
+
 def api_rows(payload, slug):
     if payload["collection"] != slug:
         raise ValueError("Wrong API collection")
@@ -243,9 +267,8 @@ def run(dump_path, directories):
                 raise ValueError("Capture differs from its book catalogue receipt")
             catalogue = json.loads(catalogue_data)
             payload = json.loads(data)
-            if item["books"] != len(payload["books"]) or [
-                book for page in catalogue for book in page["data"]
-            ] != payload["books"]:
+            if (type(item["books"]) is not int or item["books"] != len(payload["books"])
+                or catalogue_books(catalogue) != payload["books"]):
                 raise ValueError("Book catalogue and passage capture have different identities")
             captures[slug] = (api_rows(payload, slug), digest, hashlib.sha256(receipt_data).hexdigest())
     if not captures:

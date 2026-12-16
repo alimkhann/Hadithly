@@ -7,6 +7,7 @@ from pathlib import Path
 from compare_sunnah_com_sql import (
     COLUMNS,
     api_rows,
+    catalogue_books,
     compare,
     dump_rows,
     rendered,
@@ -110,3 +111,12 @@ class SunnahComSqlTests(unittest.TestCase):
         self.assertEqual(en["apiWhitespaceOnlyGraders"], 1)
         self.assertEqual(en["apiEmptyGraders"], 1)
         self.assertEqual(en["apiNullGraders"], 1)
+
+    def test_catalogue_must_have_an_exact_terminal_page(self):
+        first = {"total": 2, "limit": 1, "previous": None, "next": 2, "data": [{"bookNumber": "1"}]}
+        last = {"total": 2, "limit": 1, "previous": 1, "next": None, "data": [{"bookNumber": "2"}]}
+        self.assertEqual(catalogue_books([first, last]), [{"bookNumber": "1"}, {"bookNumber": "2"}])
+        for pages in ([first], [first, {**last, "previous": True}], [first, {**last, "limit": True}],
+                      [first, {**last, "data": []}]):
+            with self.assertRaises(ValueError):
+                catalogue_books(pages)
