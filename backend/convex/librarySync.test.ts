@@ -997,3 +997,24 @@ test("an old folder Undo cannot recreate a name deleted again by another client"
   await f.a.mutation(api.library.restoreSavedFolder, deletion);
   expect((await f.a.query(ownedSaved, {})).folders).toMatchObject([{ name }]);
 });
+
+test("successive direct folder deletions advance past an imported clock and only the latest Undo wins", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(2_000);
+  const f = await fixture();
+  await f.a.mutation(api.guestMerge.mergeGuestData, {
+    bookmarks: [], notes: [], savedFolders: [{ localId: "offline", name: "Reading", createdAt: 2_500 }],
+  });
+  const [folder] = (await f.a.query(api.library.listSavedSnapshot, {})).folders;
+  const first = await f.a.mutation(api.library.deleteSavedFolder, { folderId: folder._id });
+  if (!first) throw new Error("Expected first deletion");
+  vi.setSystemTime(2_100);
+  const restored = await f.a.mutation(api.library.restoreSavedFolder, first);
+  vi.setSystemTime(2_200);
+  const second = await f.a.mutation(api.library.deleteSavedFolder, { folderId: restored.folderId });
+  if (!second) throw new Error("Expected second deletion");
+  expect(second.deletedAt).toBeGreaterThan(first.deletedAt);
+  await expect(f.a.mutation(api.library.restoreSavedFolder, first)).rejects.toThrow("SAVED_FOLDER_CHANGED");
+  await f.a.mutation(api.library.restoreSavedFolder, second);
+  expect((await f.a.query(ownedSaved, {})).folders).toHaveLength(1);
+});

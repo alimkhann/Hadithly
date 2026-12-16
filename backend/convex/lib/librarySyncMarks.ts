@@ -35,6 +35,11 @@ async function folderNameKey(userId: Id<"users">, normalizedName: string) {
   return `folder-name:${await textDigest(JSON.stringify([userId, normalizedName]))}`;
 }
 
+export async function directFolderDeletionTime(ctx: MutationCtx, folder: Doc<"savedFolders">) {
+  const previous = await librarySyncMark(ctx, folder.userId, await folderNameKey(folder.userId, folder.normalizedName));
+  return Math.max(Date.now(), folder.createdAt, (previous?.at ?? 0) + 1);
+}
+
 export async function isDeletedFolderName(ctx: MutationCtx, userId: Id<"users">, normalizedName: string, createdAt: number) {
   const removal = await librarySyncMark(ctx, userId, await folderNameKey(userId, normalizedName));
   return removal !== null && removal.at >= createdAt;

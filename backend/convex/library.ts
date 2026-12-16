@@ -1,7 +1,7 @@
 import { providerReaderTarget } from "./lib/readerRoute";
 import { writeSavedMembership, removeEmptySavedMembership, touchSavedFolderMemberships, assertSavedFolderStable, effectiveSavedMembership } from "./lib/savedMembership";
 import { advanceLibraryVersion } from "./lib/librarySyncVersions";
-import { recordLegacyLibraryRemoval, recordLegacyLibraryWrite, deleteFolderWithFence, hasLaterFolderDeletion } from "./lib/librarySyncMarks";
+import { recordLegacyLibraryRemoval, recordLegacyLibraryWrite, deleteFolderWithFence, directFolderDeletionTime, hasLaterFolderDeletion } from "./lib/librarySyncMarks";
 import { normalizedFolderName } from "./lib/savedFolderPolicy";
 import {
   internalMutation,
@@ -827,7 +827,7 @@ export const deleteSavedFolder = mutation({
     if (!folder || folder.userId !== user._id) throw new Error("SAVED_FOLDER_NOT_FOUND");
     await assertSavedFolderStable(ctx, folder);
     const items = await ctx.db.query("savedItems").withIndex("by_user_folder_updated", (q) => q.eq("userId", user._id).eq("folderId", folder._id)).collect();
-    const deletedAt = Math.max(Date.now(), folder.createdAt);
+    const deletedAt = await directFolderDeletionTime(ctx, folder);
     for (const item of items) {
       await recordLegacyLibraryWrite(ctx, user._id, `membership:${item.hadithId}`, deletedAt);
       await ctx.db.patch(item._id, { folderId: undefined, folderUpdatedAt: deletedAt, updatedAt: deletedAt });
