@@ -64,7 +64,8 @@ actor LayeredInstallation {
     nonisolated func discardRecentWindow(where matches: @Sendable (RecentLayeredWindow) -> Bool) {
         recentWindowLock.withLock { _ in
             guard let size = try? recentWindowURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                (1...RecentLayeredWindow.fileLimit).contains(size), let reader = try? FileHandle(forReadingFrom: recentWindowURL)
+                (1...RecentLayeredWindow.fileLimit).contains(size),
+                let reader = try? FileHandle(forReadingFrom: recentWindowURL)
             else { return }
             defer { try? reader.close() }
             guard let data = try? reader.read(upToCount: size + 1), data.count == size,
