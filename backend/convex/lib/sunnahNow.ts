@@ -52,14 +52,16 @@ type SunnahNowLanguageText = {
   narrator?: string;
 };
 
+type SunnahNowHeading = {
+  id?: number | string;
+  language?: Record<string, SunnahNowLanguageText>;
+};
+
 export type SunnahNowHadith = {
   id: number | string;
   metadata?: {
-    volume?: { id?: number | string };
-    chapter?: {
-      id?: number | string;
-      language?: Record<string, SunnahNowLanguageText>;
-    };
+    volume?: SunnahNowHeading;
+    chapter?: SunnahNowHeading;
   };
   language?: Record<string, SunnahNowLanguageText>;
 };
@@ -360,18 +362,8 @@ function parseHadith(value: unknown): SunnahNowHadith {
   const id = parseProviderId(value.id);
   const language = parseLanguageMap(value.language);
   const metadata = isRecord(value.metadata) ? value.metadata : undefined;
-  const volume = metadata && isRecord(metadata.volume)
-    ? { id: parseOptionalProviderId(metadata.volume.id) }
-    : undefined;
-  const chapterRecord = metadata && isRecord(metadata.chapter)
-    ? metadata.chapter
-    : undefined;
-  const chapter = chapterRecord
-    ? {
-        id: parseOptionalProviderId(chapterRecord.id),
-        language: parseLanguageMap(chapterRecord.language),
-      }
-    : undefined;
+  const volume = parseHeading(metadata?.volume);
+  const chapter = parseHeading(metadata?.chapter);
 
   return {
     id,
@@ -380,11 +372,73 @@ function parseHadith(value: unknown): SunnahNowHadith {
   };
 }
 
+function parseHeading(value: unknown): SunnahNowHeading | undefined {
+  if (!isRecord(value)) return undefined;
+  const language = parseLanguageMap(value.language);
+  return {
+    id: parseOptionalProviderId(value.id),
+    ...(language ? { language } : {}),
+  };
+}
+
+type AssessmentFieldShape = "array" | "object" | "string" | "number" | "boolean" | "null";
+type AssessmentField = { path: string; shape: AssessmentFieldShape; rows: number };
+
+export function profileSunnahNowAssessmentFields(
+  payload: unknown,
+): { rows: number; fields: AssessmentField[] } {
+  if (!Array.isArray(payload)) throw new Error("Sunnah.now returned invalid hadith data");
+  const counts = new Map<string, AssessmentField>();
+  for (const row of payload) {
+    if (!isRecord(row)) throw new Error("Sunnah.now returned an invalid hadith");
+    const seen = new Set<string>();
+    const observe = (path: string, value: unknown) => {
+      const shape = assessmentFieldShape(value);
+      if (!shape) return;
+      const key = path + ":" + shape;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const prior = counts.get(key);
+      counts.set(key, { path, shape, rows: (prior?.rows ?? 0) + 1 });
+    };
+    profileAssessmentScope(row, "", observe);
+    profileAssessmentScope(row.metadata, "metadata.", observe);
+    if (isRecord(row.language)) {
+      for (const value of Object.values(row.language)) {
+        profileAssessmentScope(value, "language.*.", observe);
+      }
+    }
+  }
+  return {
+    rows: payload.length,
+    fields: [...counts.values()].sort((a, b) =>
+      a.path.localeCompare(b.path) || a.shape.localeCompare(b.shape),
+    ),
+  };
+}
+
+function profileAssessmentScope(
+  scope: unknown, prefix: string, observe: (path: string, value: unknown) => void,
+) {
+  if (!isRecord(scope)) return;
+  for (const key of ["grade", "grades", "grading", "authenticity", "assessment", "assessments"]) {
+    if (Object.hasOwn(scope, key)) observe(prefix + key, scope[key]);
+  }
+}
+
+function assessmentFieldShape(value: unknown): AssessmentFieldShape | undefined {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (isRecord(value)) return "object";
+  const type = typeof value;
+  return type === "string" || type === "number" || type === "boolean" ? type : undefined;
+}
+
 function parseLanguageMap(
   value: unknown,
 ): Record<string, SunnahNowLanguageText> | undefined {
   if (!isRecord(value)) return undefined;
-  const languages: Record<string, SunnahNowLanguageText> = {};
+  const languages: Record<string, SunnahNowLanguageText> = Object.create(null);
   for (const [language, rawText] of Object.entries(value)) {
     if (!isRecord(rawText)) continue;
     const text = typeof rawText.text === "string" ? rawText.text : undefined;
