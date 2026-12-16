@@ -11,7 +11,6 @@ import io.sentry.protocol.SentryStackFrame
 import io.sentry.protocol.SentryStackTrace
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.StringWriter
 
 class DiagnosticsTest {
     @Test fun actualSdkSerializationRemovesSensitiveDataAndPreservesCodeFrame() {
@@ -20,7 +19,8 @@ class DiagnosticsTest {
             level = SentryLevel.FATAL
             user = User().apply { id = marker; email = marker }
             message = Message().apply { formatted = marker }
-            listOf("hadith", "translation", "notes", "search", "readingHistory", "token", "accountId").forEach {
+            val fields = "hadith translation notes search readingHistory token accountId"
+            fields.split(" ").forEach {
                 setExtra(it, "H38_PRIVATE_$it")
             }
             setTag("account", marker)
@@ -35,8 +35,13 @@ class DiagnosticsTest {
             release = "hadithly@123456abcdef"; environment = "development"
         }
         val safe = CrashReporting.redacted(event)
-        val writer = StringWriter(); JsonSerializer(SentryOptions()).serialize(safe, writer)
-        val body = writer.toString()
+        val serializer = JsonSerializer(SentryOptions())
+        val envelope = io.sentry.SentryEnvelope.from(serializer, safe, null)
+        val sink = java.io.ByteArrayOutputStream()
+        serializer.serialize(envelope, sink)
+        val body = sink.toString("UTF-8")
+        assertTrue(body.contains("hadithly@123456abcdef"))
+        assertTrue(body.contains("development"))
         assertFalse(body.contains("H38_PRIVATE_"))
         assertFalse(body.contains(marker)); assertFalse(body.contains("نص الاختبار"))
         assertTrue(body.contains("Reader.kt")); assertTrue(body.contains("42"))

@@ -23,7 +23,11 @@ object CrashReporting {
     val hasConsent: Boolean get() = readConsent(preferences())
 
     internal fun readConsent(preferences: SharedPreferences?): Boolean =
-        preferences?.getBoolean("consent", false) == true
+        try {
+            preferences?.getBoolean("consent", false) == true
+        } catch (_: ClassCastException) {
+            false
+        }
 
     private fun preferences() = context?.getSharedPreferences("diagnostics", Context.MODE_PRIVATE)
     private fun cache() = context?.let { File(it.cacheDir, "HadithlyDiagnostics") }

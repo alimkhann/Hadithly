@@ -67,6 +67,7 @@ class UsageStatisticsTest {
             assertEquals(4, counts.length()); counts.keys().forEach { assertEquals(1, counts.getInt(it)) }
         } finally { scope.cancel(); prefs.edit().clear().commit() }
     }
+
     @Test
     fun withdrawalDuringRetryAndAccountChangeDiscardPriorCounts() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
