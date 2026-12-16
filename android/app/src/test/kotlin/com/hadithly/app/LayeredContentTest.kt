@@ -378,13 +378,24 @@ class LayeredContentTest {
 
             activate()
             val accessJSON = LayeredContent.json.encodeToString(access)
+            val grantJSON = LayeredContent.json.encodeToString(grant)
+            val eligible = """{"arabic":$accessJSON,"translation":$grantJSON}"""
+            response.set("""{"status":"success","value":$eligible}""")
+            val onlineSession = checkNotNull(store.openGuestContinueReader(target))
+            response.set("""{"status":"success","value":{"status":"unavailable"}}""")
+            assertEquals(
+                LayeredReadingTranslation.NoEligibleSource,
+                onlineSession.readingTranslation(row, "fr", null, networkAvailable = true)
+            )
+            assertTrue(request.get().contains("getLayeredReadingTranslation"))
             response.set("""{"status":"success","value":{"arabic":$accessJSON,"translation":null}}""")
             assertNull(store.openGuestContinueReader(target))
             assertTrue(request.get().contains("getLayeredInstalledAccess"))
             assertTrue(request.get().contains(pin.manifestSHA256))
             val restarted = OfflineStore(root, layeredLocalApi = api)
             assertNull(restarted.openGuestContinueReader(target, offlineOnly = true))
-            assertNotNull(restarted.openGuestContinueReader(target.copy(translation = null), true))
+            val arabicOnly = target.copy(translation = null)
+            assertNotNull(restarted.openGuestContinueReader(arabicOnly, offlineOnly = true))
         } finally {
             server.stop(0)
             root.deleteRecursively()

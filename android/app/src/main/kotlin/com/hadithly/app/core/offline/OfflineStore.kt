@@ -542,6 +542,7 @@ class OfflineStore(
                 System.currentTimeMillis()
             )
         }
+        var usingOfflineReceipt = offlineOnly
         val local = if (!offlineOnly && installed != null) {
             try {
                 installation.reauthorize(
@@ -553,6 +554,7 @@ class OfflineStore(
                 ) ?: return null
             } catch (error: java.io.IOException) {
                 if (!isLayeredNetworkUnavailable(error)) throw error
+                usingOfflineReceipt = true
                 installed
             }
         } else {
@@ -597,7 +599,7 @@ class OfflineStore(
             installation,
             client,
             appVersion,
-            source = if (remote == null) {
+            source = if (usingOfflineReceipt) {
                 LayeredReaderSession.Source.OFFLINE_RECEIPT
             } else {
                 LayeredReaderSession.Source.REMOTE
