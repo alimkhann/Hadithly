@@ -890,3 +890,91 @@ private actor InstallTokenLatch {
         waiter = nil
     }
 }
+
+final class GuestLayeredReadingPositionTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_900_000_000)
+
+    func testGuardsExactInstalledEditionAndPassage() throws {
+        let base = layer("ar", digest: "a")
+        let russian = layer("ru", digest: "b")
+        let receipt = position(base, russian)
+        XCTAssertTrue(receipt.matches(selection(base, russian), now: now))
+        XCTAssertFalse(receipt.matches(selection(base, nil), now: now))
+        XCTAssertFalse(receipt.matches(selection(base, layer("ru", digest: "c")), now: now))
+        XCTAssertFalse(receipt.matches(selection(layer("ar", digest: "e"), russian), now: now))
+        XCTAssertFalse(receipt.matches(selection(base, layer("ru", digest: "b", owner: "test-account")), now: now))
+        XCTAssertFalse(receipt.matches(selection(base, russian), now: now.addingTimeInterval(120)))
+        XCTAssertFalse(receipt.matches(selection(base, russian, content: String(repeating: "4", count: 64)), now: now))
+        let valid = LayeredPassageLocation(
+            canonicalId: receipt.canonicalID, shard: 0, row: 0, indexSHA256: receipt.indexDigest,
+            volumeId: receipt.volumeID, savedHadithId: nil)
+        let moved = LayeredPassageLocation(
+            canonicalId: receipt.canonicalID, shard: 0, row: 0, indexSHA256: String(repeating: "1", count: 64),
+            volumeId: receipt.volumeID, savedHadithId: nil)
+        XCTAssertTrue(receipt.matches(valid))
+        XCTAssertFalse(receipt.matches(moved))
+        XCTAssertEqual(
+            try JSONDecoder().decode(
+                GuestLayeredReadingPosition.self, from: JSONEncoder().encode(receipt)), receipt)
+    }
+
+    @MainActor
+    func testGuestReceiptSurvivesRestartButDoesNotCrossLocalDeployments() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = try XCTUnwrap(URL(string: "http://127.0.0.1:31410"))
+        let second = try XCTUnwrap(URL(string: "http://127.0.0.1:31420"))
+        let receipt = position(layer("ar", digest: "a"), layer("ru", digest: "b"))
+        let store = OfflineStore(rootURL: root, layeredLocalAPI: first)
+        XCTAssertNil(store.guestLayeredPosition)
+        store.storeGuestLayeredPosition(receipt)
+        XCTAssertEqual(OfflineStore(rootURL: root, layeredLocalAPI: first).guestLayeredPosition, receipt)
+        XCTAssertNil(OfflineStore(rootURL: root, layeredLocalAPI: second).guestLayeredPosition)
+        XCTAssertNil(OfflineStore(rootURL: root).guestLayeredPosition)
+    }
+
+    private func position(_ base: AuthorizedLayer, _ russian: AuthorizedLayer) -> GuestLayeredReadingPosition {
+        .init(
+            collection: "test-work", collectionName: "Test work", reference: "Test work · 1",
+            canonicalID: "test-passage", volumeID: "volume-1", indexDigest: String(repeating: "2", count: 64),
+            arabicContentDigest: String(repeating: "3", count: 64), arabic: .init(base), translation: .init(russian),
+            language: "ru", showsArabic: true, rawOffset: 48, normalizedOffset: 0.25,
+            layoutSignature: "ls1:test", updatedAt: now.timeIntervalSince1970 * 1_000)
+    }
+
+    private func selection(
+        _ base: AuthorizedLayer, _ pack: AuthorizedLayer?, content: String = String(repeating: "3", count: 64)
+    ) -> LayeredSelection {
+        .init(arabic: base, arabicContentSHA256: content, translation: pack, artifactPath: "/content/layered/")
+    }
+
+    private func layer(_ locale: String, digest: String, owner: String? = nil) -> AuthorizedLayer {
+        let hash = String(repeating: digest, count: 64)
+        let source = "https://example.invalid"
+        let manifest = LayeredManifest(
+            format: "hadithly-offline-manifest", schemaVersion: 3, kind: locale == "ar" ? "base" : "pack",
+            collectionId: "test-work", collectionName: "Test work",
+            edition: .init(
+                editionId: "test-" + locale, publisher: "Test edition", sourceUrl: source,
+                revision: "first", snapshotSHA256: hash),
+            locale: locale, minAppVersion: "0.1.0", passageCount: 1,
+            license: .init(
+                sourceKey: "test", sourceName: "Test", sourceUrl: source,
+                terms: .init(
+                    kind: "verified", licenseName: "Test", licenseUrl: source, permitsDisplay: true,
+                    permitsRedistribution: true, permitsOfflineDistribution: true, verifiedAt: 1)),
+            shards: [
+                .init(
+                    volumeId: "volume-1", count: 1,
+                    index: .init(sha256: String(repeating: "2", count: 64), byteSize: 1),
+                    pack: .init(sha256: String(repeating: "5", count: 64), byteSize: 1),
+                    firstPosition: nil, arabicIndexSHA256: nil)
+            ],
+            outline: nil, arabicContentSHA256: nil, passageOrder: nil)
+        return .init(
+            manifest: manifest,
+            access: .init(
+                manifestSHA256: hash, expiresAt: (now.timeIntervalSince1970 + 60) * 1_000,
+                protectedAccountSubject: owner))
+    }
+}

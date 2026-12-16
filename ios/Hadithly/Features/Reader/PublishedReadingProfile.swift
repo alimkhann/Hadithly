@@ -66,6 +66,13 @@ struct PublishedReadingProfile: Codable, Equatable {
         return profile
     }
 
+    func acceptsGuestPosition(_ position: GuestLayeredReadingPosition) -> Bool {
+        guard comparison == nil, !allowFallback else { return false }
+        guard let edition = position.translation, let choice = preferred[position.language] else { return true }
+        return choice.locale == position.language && choice.editionId == edition.editionID
+            && choice.revision == edition.revision && (choice.digest == nil || choice.digest == edition.manifestDigest)
+    }
+
     func allowsResolution(for locale: String) -> Bool {
         preferred[locale] == nil || allowFallback
     }

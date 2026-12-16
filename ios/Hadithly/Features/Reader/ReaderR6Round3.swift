@@ -157,11 +157,17 @@ enum ReaderVerticalLanding: Equatable {
     case semantic(providerHadithId: String, normalizedOffset: Double)
 }
 
-struct ReaderViewportLayout: Equatable {
+struct ReaderViewportLayout: Equatable, Encodable {
     let projection: String
     let width: Double
     let height: Double
     let texts: [String]
+
+    var fingerprint: String? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(self)).map(LayeredContent.digest)
+    }
 }
 
 struct ReaderViewportSnapshot: Equatable {
@@ -175,6 +181,7 @@ struct ReaderVerticalLandingRequest: Equatable, Identifiable {
     let landing: ReaderVerticalLanding
     var viewport: ReaderViewportSnapshot? = nil
     var sessionGeneration: Int? = nil
+    var guestViewport: GuestLayeredViewport? = nil
 }
 
 // MARK: - 2. Arabic-only narrator line + volume/chapter display titles

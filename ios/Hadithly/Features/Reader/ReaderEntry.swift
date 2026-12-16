@@ -16,6 +16,7 @@ struct ReaderOpenTarget: Identifiable, Equatable {
     var position: ReadingPosition?
     var entrySource: ReaderEntrySource?
     var reviewedLanding: ReviewedReferenceLanding?
+    var guestPosition: GuestLayeredReadingPosition?
 
     static func collection(slug: String, name: String, progress: ProgressEntry?, origin: ReaderEntrySource) -> Self {
         guard let progress, progress.collectionSlug == slug, progress.position != nil, let hadith = progress.hadith
@@ -37,6 +38,12 @@ struct ReaderOpenTarget: Identifiable, Equatable {
             position: progress.position,
             entrySource: entrySource
         )
+    }
+
+    static func resumeGuest(_ position: GuestLayeredReadingPosition) -> Self {
+        Self(
+            slug: position.collection, name: position.collectionName, volumeId: position.volumeID,
+            source: .continueReading, entrySource: .continueReading(position.collection), guestPosition: position)
     }
 
     static func saved(_ hadith: HadithRef, origin: ReaderEntrySource?) -> Self {
@@ -93,7 +100,8 @@ extension View {
             ReaderView(
                 collectionSlug: target.slug, collectionName: target.name,
                 openVolumeId: target.volumeId, openHadithNumber: target.hadithNumber,
-                openPosition: target.position, targetSource: target.source, reviewedLanding: target.reviewedLanding
+                openPosition: target.position, targetSource: target.source, reviewedLanding: target.reviewedLanding,
+                guestPosition: target.guestPosition
             )
         }
     }

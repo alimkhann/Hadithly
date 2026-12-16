@@ -664,6 +664,49 @@ actor LayeredReaderSession {
         return target
     }
 
+    func installedGuestPosition(
+        for passage: ReaderHadith, language: String, showsArabic: Bool, visibleTranslationDigest: String?,
+        rawOffset: Double, normalizedOffset: Double, layoutSignature: String, viewport: GuestLayeredViewport?,
+        at updatedAt: Double
+    ) async throws -> GuestLayeredReadingPosition? {
+        try await requireArabicAccess()
+        let canonicalID = passage.canonicalId
+        guard passage.provider == "layered", passage.layeredLegacyAnchor == nil,
+            let volumeID = passage.volumeId,
+            let indexDigest = passage.layeredArabicIndexSHA256,
+            let installed = try await installation.active(
+                collection: passage.collectionSlug, locale: visibleTranslationDigest == nil ? nil : language,
+                translationDigest: visibleTranslationDigest),
+            installed.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256,
+            installed.translation?.access.manifestSHA256 == visibleTranslationDigest
+        else { return nil }
+        let position = GuestLayeredReadingPosition(
+            collection: passage.collectionSlug, collectionName: passage.collectionName,
+            reference: passage.referenceDisplay,
+            canonicalID: canonicalID, volumeID: volumeID, indexDigest: indexDigest,
+            arabicContentDigest: installed.arabicContentSHA256, arabic: .init(installed.arabic),
+            translation: installed.translation.map(GuestLayeredReadingPosition.Edition.init),
+            language: language, showsArabic: showsArabic, rawOffset: rawOffset, normalizedOffset: normalizedOffset,
+            layoutSignature: layoutSignature, updatedAt: updatedAt, viewport: viewport
+        )
+        guard position.matches(installed, now: Date()),
+            let location = try await installation.installedCanonicalLocation(
+                canonicalID, arabic: installed.arabic, volumeHint: volumeID),
+            position.matches(location)
+        else { return nil }
+        return position
+    }
+
+    func guestPositionLocation(_ position: GuestLayeredReadingPosition) async throws -> LayeredPassageLocation? {
+        try await requireArabicAccess()
+        guard position.matches(selection, now: Date()),
+            let location = try await installation.installedCanonicalLocation(
+                position.canonicalID, arabic: selection.arabic, volumeHint: position.volumeID),
+            position.matches(location)
+        else { return nil }
+        return location
+    }
+
     func location(target: [String: String], volumeHint: String? = nil) async throws -> LayeredPassageLocation? {
         try await requireArabicAccess()
         let local = target["canonicalId"].flatMap { headingLandings[$0] }

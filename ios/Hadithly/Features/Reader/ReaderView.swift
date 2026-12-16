@@ -31,6 +31,7 @@ struct ReaderView: View {
     var openPosition: ReadingPosition?
     var targetSource: ReaderTargetSource = .collection
     var reviewedLanding: ReviewedReferenceLanding?
+    var guestPosition: GuestLayeredReadingPosition?
 
     private var reduceMotion: Bool {
 #if DEBUG
@@ -301,6 +302,7 @@ environment.readerExperience.pageTransition == .fastFade
                         ? nil : environment.readerPages
                 )
                 model?.reviewedLanding = reviewedLanding
+                model?.guestPosition = guestPosition
                 model?.updateReadingBinding(currentLibrarySession())
                 model?.offlineStore = environment.offline
                 model?.analytics = environment.analytics
@@ -2334,6 +2336,34 @@ struct ReaderPageView: View {
                     if let landing = landingRequest,
                        landing.page == activePage,
                        appliedLandingToken != landing.id || appliedLandingLayout != layout {
+                        if let saved = landing.guestViewport, model.translationLayoutSettled {
+                            if saved.fingerprint == layout.fingerprint {
+                                guard !frames.isEmpty, let scroll = liveAnchorFrames.scrollView,
+                                    scroll.contentSize.height > 0, liveAnchorFrames.scrollState != nil
+                                else { return }
+                                appliedLandingToken = landing.id
+                                appliedLandingLayout = layout
+                                initialLanding = nil
+                                let minimum = -scroll.adjustedContentInset.top
+                                let maximum = max(
+                                    minimum,
+                                    scroll.contentSize.height - scroll.bounds.height
+                                        + scroll.adjustedContentInset.bottom)
+                                scroll.setContentOffset(
+                                    CGPoint(
+                                        x: scroll.contentOffset.x,
+                                        y: min(maximum, max(minimum, saved.offsetY))), animated: false)
+                                if isActive {
+                                    DispatchQueue.main.async {
+                                        if isActive { model.acknowledgeVerticalLanding(landing) }
+                                    }
+                                }
+                                return
+                            }
+                        } else if landing.guestViewport != nil {
+                            // A new page can move while the matching published text is still being laid out.
+                            return
+                        }
                         if let snapshot = landing.viewport, snapshot.layout == layout {
                             guard !frames.isEmpty, let scroll = liveAnchorFrames.scrollView,
                                   scroll.contentSize.height > 0, liveAnchorFrames.scrollState != nil else { return }
