@@ -7,7 +7,6 @@ from pathlib import Path
 from urllib.parse import quote
 
 from ingest import digest, encode
-from sunnah_com_text import reader_text
 from ingest_layered import (
     arabic_content_digest,
     build_arabic,
@@ -17,6 +16,7 @@ from ingest_layered import (
     private_output,
     require,
 )
+from sunnah_com_text import reader_text
 
 
 def present(value):
