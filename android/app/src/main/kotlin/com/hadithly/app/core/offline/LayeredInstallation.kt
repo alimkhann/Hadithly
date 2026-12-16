@@ -606,6 +606,13 @@ internal class LayeredInstallation(
                 }
             }
             selection.translation?.let { translation ->
+                for (title in translation.manifest.translatedOutline.orEmpty()) {
+                    val anchor = outline.first(title::matches)
+                    val headings = LayeredContent.headings(readObject(anchor.`object`), anchor)
+                    val bytes = ensureObject(title.`object`, base.access, translation.access, fetch)
+                    LayeredContent.chapterTitles(bytes, title, headings)
+                    verifyProgress(title.`object`)
+                }
                 for (shard in translation.manifest.shards) {
                     verifyShard(
                         shard,
@@ -911,7 +918,8 @@ internal class LayeredInstallation(
         names.add(edition.arabic.access.manifestSHA256)
         return manifests.flatMapTo(names) { manifest ->
             manifest.shards.flatMap { listOf(it.index.sha256, it.pack.sha256) } +
-                manifest.outline.orEmpty().map { it.`object`.sha256 }
+                manifest.outline.orEmpty().map { it.`object`.sha256 } +
+                manifest.translatedOutline.orEmpty().map { it.`object`.sha256 }
         }
     }
 
@@ -1288,6 +1296,7 @@ internal class LayeredInstallation(
             receipts.add(shard.index)
             receipts.add(shard.pack)
         }
+        manifest.translatedOutline.orEmpty().mapTo(receipts) { it.`object` }
         manifest.outline.orEmpty().mapTo(receipts) { it.`object` }
         return receipts.filterTo(mutableSetOf()) { stored(it) == null }
     }

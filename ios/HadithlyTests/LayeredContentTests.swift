@@ -6,6 +6,26 @@ import XCTest
 @testable import Hadithly
 
 final class LayeredContentTests: XCTestCase {
+    func testTranslatedTitlesRequireOrderedSourceChapters() throws {
+        let base: [LayeredHeading] = [
+            .init(kind: .book, id: "book", title: "Book", bookId: nil),
+            .init(kind: .chapter, id: "first", title: "أ", bookId: "book"),
+            .init(kind: .chapter, id: "last", title: "ب", bookId: "book"),
+        ]
+        func titles(_ ids: String...) throws -> [String: String] {
+            let bytes = try JSONEncoder().encode(ids.map { ["headingId": $0, "title": " Exact "] })
+            let shard = LayeredManifest.TranslatedOutlineShard(
+                volumeId: "v", arabicOutlineSHA256: String(repeating: "a", count: 64), count: ids.count,
+                object: .init(sha256: LayeredContent.digest(bytes), byteSize: bytes.count))
+            return try LayeredContent.chapterTitles(bytes, shard: shard, headings: base)
+        }
+        XCTAssertEqual(try titles("last"), ["last": " Exact "])
+        XCTAssertThrowsError(try titles("first", "first"))
+        XCTAssertThrowsError(try titles("last", "first"))
+        XCTAssertThrowsError(try titles("book"))
+        XCTAssertThrowsError(try titles("foreign"))
+    }
+
     @MainActor
     func testRebindingDoesNotShowThePreviousAccountsPendingInstall() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

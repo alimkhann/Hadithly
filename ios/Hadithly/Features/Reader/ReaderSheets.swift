@@ -438,6 +438,22 @@ struct CollectionOutlineSheet: View {
     @Environment(\.locale) private var locale
     @Environment(\.layoutDirection) private var contentsDirection
     @State private var expandedVolumes: Set<String> = []
+    private struct TitleRequest: Equatable {
+        let volumes: Set<String>
+        let digest: String?
+    }
+
+    @State private var titleDigest: String?
+    @State private var titles: [String: [String: String]] = [:]
+
+    private var translation: PublishedReadingBlock? {
+        translationVisible ? model.displayedTranslation(for: model.positionedHadith()) : nil
+    }
+
+    private var selectedDigest: String? {
+        translation?.locale == "en" ? translation?.digest : nil
+    }
+
     @State private var jumpText = ""
     @State private var jumpError: String?
 
@@ -468,6 +484,21 @@ struct CollectionOutlineSheet: View {
                 } else {
                     List {
                         Section {
+                            if let edition = model.currentPageHadiths.first?.layeredArabicEdition {
+                                DisclosureGroup {
+                                    Text(verbatim: "\(edition.editionId) · \(edition.revision)")
+                                    if let translation {
+                                        Text(verbatim: translation.text.sourceLabel)
+                                    }
+                                } label: {
+                                    Text(verbatim: edition.publisher).frame(minHeight: 44)
+                                }
+                                .font(.footnote)
+                                .foregroundStyle(palette.textPrimary)
+                                .tint(palette.interactive)
+                                .listRowBackground(Color.clear)
+                                .accessibilityIdentifier("reader.contents.edition")
+                            }
                             jumpField
                                 .listRowBackground(Color.clear)
                                 .listRowInsets(EdgeInsets())
@@ -514,9 +545,17 @@ struct CollectionOutlineSheet: View {
             }
         }
         .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
-        .task(id: expandedVolumes) {
+        .task(id: TitleRequest(volumes: expandedVolumes, digest: selectedDigest)) {
+            let digest = selectedDigest
+            titleDigest = digest
+            titles = [:]
             for volume in expandedVolumes.sorted() {
                 await model.loadLayeredContents(volume)
+                if let digest {
+                    let rows = await model.chapterTitles(volume: volume, digest: digest)
+                    guard !Task.isCancelled, selectedDigest == digest else { return }
+                    titles[volume] = rows
+                }
             }
         }
         .onAppear {
@@ -660,7 +699,10 @@ struct CollectionOutlineSheet: View {
     }
 
     private func chapterRow(volume: OutlineVolume, chapter: OutlineChapter) -> some View {
-        let display = ReaderChapterLine.displayTitle(title: chapter.title, arabicTitle: chapter.arabicTitle,
+        let localized = titleDigest == selectedDigest ? titles[volume.volumeId]?[chapter.chapterId ?? ""] : nil
+        let arabic = localized == nil ? chapter.arabicTitle : chapter.title
+        let display = ReaderChapterLine.displayTitle(
+            title: localized ?? chapter.title, arabicTitle: arabic,
             arabicVisible: true, translationVisible: model.language != "ar")
         return Button {
             model.selectChapter(volumeId: volume.volumeId, chapter: chapter); dismiss()
@@ -670,7 +712,7 @@ struct CollectionOutlineSheet: View {
                     Text(display).fontWeight(chapter.isBookHeading ? .semibold : .regular).foregroundStyle(
                         palette.textPrimary)
                     if let subtitle = ReaderChapterLine.arabicSubtitle(
-                        title: display, arabicTitle: chapter.arabicTitle, arabicVisible: true)
+                        title: display, arabicTitle: arabic, arabicVisible: arabicVisible)
                     {
                         Text(subtitle)
                             .font(.subheadline)

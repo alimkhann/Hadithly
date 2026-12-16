@@ -79,7 +79,7 @@ android {
         targetSdk = 36
         testInstrumentationRunner = "com.hadithly.app.HadithlyVerificationRunner"
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "0.1.1"
 
         buildConfigField("String", "LOCAL_QA_KEY", "\"\"")
         buildConfigField("String", "CONVEX_URL", "\"$isolatedConvexUrl\"")

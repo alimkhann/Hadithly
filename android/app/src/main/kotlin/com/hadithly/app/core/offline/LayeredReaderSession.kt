@@ -414,6 +414,50 @@ internal class LayeredReaderSession(
         return rows
     }
 
+    private val titlesByObject = mutableMapOf<String, Map<String, String>>()
+
+    suspend fun chapterTitles(volume: String, digest: String): Map<String, String> =
+        withContext(Dispatchers.IO) {
+            translationMutex.withLock {
+                val layer = translationLayers[digest] ?: return@withLock emptyMap()
+                titles(volume, layer, source != Source.OFFLINE_RECEIPT)
+            }
+        }
+
+    private suspend fun titles(
+        volume: String,
+        layer: AuthorizedLayer,
+        networkAvailable: Boolean
+    ): Map<String, String> {
+        val shards = layer.manifest.translatedOutline ?: return emptyMap()
+        if (!allows(layer)) return emptyMap()
+        val result = mutableMapOf<String, String>()
+        try {
+            requireArabicAccess()
+            for (title in shards.filter { it.volumeId == volume }) {
+                val anchor = selection.arabic.manifest.outline.orEmpty().first(title::matches)
+                val key = layer.access.manifestSHA256 + title.`object`.sha256
+                val rows = titlesByObject[key] ?: run {
+                    val original =
+                        artifact(anchor.`object`, selection.arabic.access, networkAvailable)
+                    val translated = artifact(title.`object`, layer.access, networkAvailable)
+                    val headings = LayeredContent.headings(original, anchor)
+                    LayeredContent.chapterTitles(translated, title, headings).also {
+                        if (titlesByObject.size >= 4) titlesByObject.clear()
+                        titlesByObject[key] = it
+                    }
+                }
+                result.putAll(rows)
+            }
+            requireArabicAccess()
+            return if (allows(layer)) result else emptyMap()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            return emptyMap()
+        }
+    }
+
     suspend fun contents(volume: String): List<OutlineChapter> = withContext(Dispatchers.IO) {
         val sections = mutex.withLock {
             requireArabicAccess()
@@ -970,6 +1014,11 @@ internal class LayeredReaderSession(
                     if (passage.text.isBlank()) {
                         return@withLock LayeredReadingTranslation.MissingText(option)
                     }
+                    val title = hadith.chapterId?.let {
+                        titles(volume, layer, networkAvailable)[it]
+                    }
+                    requireArabicAccess()
+                    if (!allows(layer)) return@withLock LayeredReadingTranslation.AccessUnavailable
                     val edition = layer.manifest.edition
                     val attribution = listOfNotNull(
                         option.publisher,
@@ -990,7 +1039,8 @@ internal class LayeredReaderSession(
                                 .joinToString(" / ") { it.label }.takeIf(String::isNotBlank)
                         ),
                         option = option,
-                        expiresAt = layer.access.expiresAt
+                        expiresAt = layer.access.expiresAt,
+                        chapterTitle = title
                     )
                 }
                 LayeredReadingTranslation.MissingText(option)
@@ -1149,6 +1199,7 @@ internal class LayeredReaderSession(
                 add(shard.pack)
             }
             manifest.outline.orEmpty().forEach { add(it.`object`) }
+            manifest.translatedOutline.orEmpty().forEach { add(it.`object`) }
         }
         val layers = if (locale == null) {
             listOf(selection.arabic)
