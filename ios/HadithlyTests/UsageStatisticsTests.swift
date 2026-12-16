@@ -207,6 +207,34 @@ import XCTest
         let state = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertTrue(try XCTUnwrap(state["pending"] as? [Any]).isEmpty)
     }
+    #if DEBUG
+    func testDirectSessionReplacementCannotRecoverAnotherAccountsFailure() throws {
+        let app = try XCTUnwrap(AppEnvironment.activeForStoreVerification)
+        try XCTSkipUnless(app.config.convexURL == "https://example.invalid")
+        let first = "H38_PRIVATE_first"
+        let second = "H38_PRIVATE_second"
+        let key = "analytics.counts.v1"
+        app.accountSessionChanged(from: nil, to: first)
+        XCTAssertTrue(app.analytics.sharing)
+        app.analytics.clearPending()
+        defer { app.analytics.clearPending() }
+        app.analytics.record(.translationResultFailed)
+        app.accountSessionChanged(from: first, to: first)
+        let retained = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
+        XCTAssertTrue(String(decoding: retained, as: UTF8.self).contains("translation"))
+        app.accountSessionChanged(from: first, to: second)
+        app.analytics.record(.translationResultCache)
+        let data = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
+        let state = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(state.contains(AnalyticsMetric.translationResultCache.rawValue))
+        XCTAssertFalse(state.contains("translation_recovered"))
+        XCTAssertFalse(state.contains(AnalyticsMetric.translationResultFailed.rawValue))
+        XCTAssertFalse(state.contains("H38_PRIVATE_"))
+        app.handleSignOut()
+        XCTAssertNil(UserDefaults.standard.data(forKey: key))
+    }
+    #endif
+
     func testWithdrawalDuringRetryAndAccountChangeDiscardPriorCounts() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [AnalyticsProtocol.self]

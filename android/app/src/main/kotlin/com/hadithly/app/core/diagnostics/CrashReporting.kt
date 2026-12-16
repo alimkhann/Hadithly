@@ -32,10 +32,10 @@ object CrashReporting {
     private fun preferences() = context?.getSharedPreferences("diagnostics", Context.MODE_PRIVATE)
     private fun cache() = context?.let { File(it.cacheDir, "HadithlyDiagnostics") }
 
-    fun initialize(appContext: Context) {
+    internal fun initialize(appContext: Context, transport: io.sentry.ITransportFactory? = null) {
         context = appContext.applicationContext
         if (!hasConsent) { cache()?.deleteRecursively(); return }
-        start()
+        start(transport)
     }
 
     @Synchronized fun setConsent(enabled: Boolean) {
@@ -44,12 +44,15 @@ object CrashReporting {
         else { Sentry.close(); running = false; cache()?.deleteRecursively() }
     }
 
-    private fun start() {
+    private fun start(transport: io.sentry.ITransportFactory? = null) {
         val appContext = context ?: return
-        if (running || !BuildConfig.DIAGNOSTICS_DSN.startsWith("https://")) return
+        val dsn =
+            if (transport == null) BuildConfig.DIAGNOSTICS_DSN else "https://local@127.0.0.1/1"
+        if (running || !dsn.startsWith("https://")) return
         cache()?.walkBottomUp()?.filter { it.isFile && System.currentTimeMillis() - it.lastModified() > 7L * 86400000 }?.forEach { it.delete() }
         SentryAndroid.init(appContext) { options ->
-            options.dsn = BuildConfig.DIAGNOSTICS_DSN
+            options.dsn = dsn
+            if (transport != null) options.transportFactory = transport
             options.release = DIAGNOSTICS_RELEASE
             options.environment = BuildConfig.DIAGNOSTICS_ENVIRONMENT
             options.dist = BuildConfig.VERSION_CODE.toString()

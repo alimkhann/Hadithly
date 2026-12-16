@@ -69,6 +69,36 @@ class UsageStatisticsTest {
     }
 
     @Test
+    fun directSessionReplacementCannotRecoverAnotherAccountsFailure() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        org.junit.Assume.assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:3210")
+        val app = instrumentation.targetContext.applicationContext as HadithlyApplication
+        val prefs = app.getSharedPreferences("usageStatistics", 0)
+        val first = com.hadithly.app.core.data.LibrarySyncSession("a", "H38_PRIVATE_first")
+        val refresh = first.copy(id = "a2")
+        val second = first.copy(id = "b", subject = "H38_PRIVATE_second")
+        instrumentation.runOnMainSync {
+            try {
+                app.session.sessionChanged(first)
+                app.analytics.setSharing(true)
+                app.analytics.record(AnalyticsMetric.translationResultFailed)
+                app.session.sessionChanged(refresh)
+                assertTrue(prefs.getString("analytics.counts.v1", "")!!.contains("translation"))
+                app.session.sessionChanged(second)
+                app.analytics.record(AnalyticsMetric.translationResultCache)
+                val state = prefs.getString("analytics.counts.v1", "")!!
+                assertTrue(state.contains(AnalyticsMetric.translationResultCache.wire))
+                assertFalse(state.contains("translation_recovered"))
+                assertFalse(state.contains(AnalyticsMetric.translationResultFailed.wire))
+                assertFalse(state.contains("H38_PRIVATE_"))
+            } finally {
+                app.session.sessionChanged(null)
+            }
+        }
+        assertFalse(prefs.contains("analytics.counts.v1"))
+    }
+
+    @Test
     fun withdrawalDuringRetryAndAccountChangeDiscardPriorCounts() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("la2-test-" + UUID.randomUUID(), 0)
