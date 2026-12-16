@@ -90,6 +90,9 @@ class UsageStatisticsTest {
                 }
             }
             original.setSharing(false)
+            withTimeout(5000) {
+                scope.coroutineContext.job.children.toList().joinAll()
+            }
             assertFalse(prefs.contains("analytics.counts.v1"))
             val next = UsageStatistics(prefs, endpoint, scope, transport = { _, bytes ->
                 bodies.add(String(bytes))
