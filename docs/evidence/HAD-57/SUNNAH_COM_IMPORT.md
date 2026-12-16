@@ -62,8 +62,9 @@ python3.12 -B scripts/content/capture_sunnah_com.py "$PRIVATE_NEW_OUTPUT" \
 ```
 
 The request budget counts both catalogue and hadith pages across both
-collections; the record budget counts hadith rows. Those are ceilings, not a
-claim about current corpus size. Requests begin at least one second apart.
+collections; the record budget counts hadith rows. Raw responses are capped
+at 8 MiB each and 128 MiB total by default (`--max-bytes`, at most 256 MiB).
+Those are ceilings, not a claim about current corpus size. Requests begin at least one second apart.
 The helper contacts only the official HTTPS host. It does not follow redirects,
 use proxy settings, retry, or leave an incomplete capture on a handled failure.
 Use `capture-receipt.json` for each collection's input hash. It records the

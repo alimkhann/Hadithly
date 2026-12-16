@@ -98,3 +98,36 @@ class CaptureTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Credential appeared"):
             self.run_capture(replies)
         self.assertFalse(self.output.exists())
+
+    def test_later_page_pagination_never_coerces_numbers_or_booleans(self):
+        for field, value in [("total", 2.0), ("limit", True), ("previous", True)]:
+            with self.subTest(field=field):
+                replies = fake_pages()
+                replies[-1][field] = value
+                with self.assertRaisesRegex(ValueError, "Invalid response pagination"):
+                    self.run_capture(replies)
+                self.assertFalse(self.output.exists())
+
+    def test_rejects_malformed_grade_arrays_bad_body_and_repeated_urn(self):
+        for field, value, error in [
+            ("grades", {}, "Malformed grade"),
+            ("grades", ["bad"], "Malformed grade"),
+            ("body", "bad\ufffd", "Invalid body"),
+            ("urn", 101, "repeated source URN"),
+        ]:
+            with self.subTest(field=field, value=value):
+                replies = fake_pages()
+                replies[-1]["data"][0]["hadith"][0][field] = value
+                with self.assertRaisesRegex(ValueError, error):
+                    self.run_capture(replies)
+                self.assertFalse(self.output.exists())
+
+    def test_cumulative_response_budget_stops_capture(self):
+        replies = fake_pages()
+        byte_budget = len(encode(replies[0])) + len(encode(replies[1]))
+        stub = Stub(replies)
+        with self.assertRaisesRegex(ValueError, "byte budget"):
+            capture(self.output, ("bukhari",), 3, 2, "dummy-acquisition-key", max_bytes=byte_budget,
+                    opener=stub, clock=lambda: 0, pause=lambda _: None)
+        self.assertEqual(len(stub.urls), 2)
+        self.assertFalse(self.output.exists())

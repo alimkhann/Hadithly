@@ -14,12 +14,14 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 from ingest import digest, encode
 from ingest_layered import load_json, private_output, require
-from ingest_sunnah_com import allow_fields, book_evidence, checked_books, localized
+from ingest_sunnah_com import allow_fields, book_evidence, checked_books, inspect_record, localized
 
 ORIGIN = "https://api.sunnah.com"
 LIMIT = 100
 TIMEOUT = 20
-MAX_BYTES = 8 * 1024 * 1024
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+DEFAULT_TOTAL_BYTES = 128 * 1024 * 1024
+HARD_TOTAL_BYTES = 256 * 1024 * 1024
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,30}")
 BOOK = re.compile(r"[a-zA-Z0-9-]{1,32}")
 
@@ -29,17 +31,17 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def transport(opener, key, url):
+def transport(opener, key, url, max_bytes):
     request = Request(url, headers={"X-API-Key": key, "Accept": "application/json"})
     try:
         with opener.open(request, timeout=TIMEOUT) as response:
-            content = response.read(MAX_BYTES + 1)
+            content = response.read(max_bytes + 1)
     except HTTPError as error:
         error.close()
         raise ValueError(f"Sunnah.com refused the request (HTTP {error.code}); capture stopped") from None
     except (URLError, OSError):
         raise ValueError("Sunnah.com request failed; capture stopped") from None
-    require(len(content) <= MAX_BYTES, "Response exceeds the byte budget")
+    require(len(content) <= max_bytes, "Response exceeds the byte budget")
     return content
 
 
@@ -48,13 +50,18 @@ def capture_book(book):
 
 
 def capture_hadith(row):
+    languages = []
+    for item in localized(row["hadith"]).values():
+        grades = item.get("grades", [])
+        require(isinstance(grades, list) and all(isinstance(grade, dict) for grade in grades),
+                "Malformed grade data")
+        languages.append({
+            **allow_fields(item, lang=(str,), chapterNumber=(int, str), chapterTitle=(str,), urn=(int,), body=(str,)),
+            "grades": [allow_fields(grade, graded_by=(str,), grade=(str,)) for grade in grades],
+        })
     return {
         **allow_fields(row, collection=(str,), bookNumber=(str,), chapterId=(str,), hadithNumber=(str,)),
-        "hadith": [
-            {**allow_fields(item, lang=(str,), chapterNumber=(int, str), chapterTitle=(str,), urn=(int,), body=(str,)),
-             "grades": [allow_fields(grade, graded_by=(str,), grade=(str,)) for grade in item.get("grades", [])]}
-            for item in localized(row["hadith"]).values()
-        ],
+        "hadith": languages,
     }
 
 
@@ -64,14 +71,16 @@ def private_write(path, data):
         file.write(data)
 
 
-def capture(output, collections, max_pages, max_records, key, *, opener=None, clock=monotonic, pause=sleep):
+def capture(output, collections, max_pages, max_records, key, *, max_bytes=DEFAULT_TOTAL_BYTES,
+            opener=None, clock=monotonic, pause=sleep):
     require(collections and len(set(collections)) == len(collections)
             and all(SLUG.fullmatch(name) for name in collections), "Choose distinct collection slugs")
     require(0 < max_pages <= 1000 and 0 < max_records <= 100_000, "Invalid request or record budget")
     require(isinstance(key, str) and re.fullmatch(r"[!-~]{1,512}", key),
             "Set SUNNAH_COM_API_KEY in the environment")
+    require(type(max_bytes) is int and 0 < max_bytes <= HARD_TOTAL_BYTES, "Invalid cumulative response byte budget")
     opener = opener if opener is not None else build_opener(ProxyHandler({}), NoRedirect())
-    requests, records, last_request = 0, 0, None
+    requests, records, raw_bytes, last_request = 0, 0, 0, None
 
     def save(path, value):
         data = encode(value)
@@ -80,23 +89,30 @@ def capture(output, collections, max_pages, max_records, key, *, opener=None, cl
         return digest(data)
 
     def pages(path, serialize, evidence, *, hadith):
-        nonlocal requests, records, last_request
+        nonlocal requests, records, raw_bytes, last_request
         total, limit, index, received = None, None, 1, 0
         while True:
             require(requests < max_pages, "Request budget exhausted; capture stopped")
+            remaining = max_bytes - raw_bytes
+            require(remaining > 0, "Cumulative response byte budget exhausted; capture stopped")
             if last_request is not None:
                 pause(max(0, 1 - (clock() - last_request)))
             last_request = clock()
             requests += 1
             url = f"{ORIGIN}{path}?{urlencode({'page': index, 'limit': LIMIT})}"
-            raw = transport(opener, key, url)
+            raw = transport(opener, key, url, min(remaining, MAX_RESPONSE_BYTES))
+            raw_bytes += len(raw)
             try:
                 page = load_json(raw)
             except ValueError:
                 raise ValueError("Invalid Sunnah.com JSON; capture stopped") from None
+            require(isinstance(page, dict)
+                    and all(type(page.get(field)) is int for field in ("total", "limit"))
+                    and all(field in page and (page[field] is None or type(page[field]) is int)
+                            for field in ("previous", "next")), "Invalid response pagination")
             if total is None:
                 total, limit = page["total"], page["limit"]
-                require(type(total) is int and total >= 0 and type(limit) is int and 1 <= limit <= LIMIT,
+                require(total >= 0 and 1 <= limit <= LIMIT,
                         "Invalid response pagination")
                 remaining_pages = max(1, (total + limit - 1) // limit) - 1
                 require(requests + remaining_pages <= max_pages, "Response exceeds remaining request budget")
@@ -136,13 +152,15 @@ def capture(output, collections, max_pages, max_records, key, *, opener=None, cl
                 seen.add(number)
                 payload["pages"].extend(pages(f"{base}/{number}/hadiths", capture_hadith, evidence, hadith=True))
             # Check the same book/page membership the offline importer requires.
-            for _ in checked_books(payload):
-                pass
+            source_urns = set()
+            for _, rows in checked_books(payload):
+                for row in rows:
+                    inspect_record(row, source_urns)
             snapshot = save(directory / f"{slug}.json", payload)
             catalogue_pin = save(directory / f"{slug}-catalogue-pages.json", catalogue)
             result["collections"][slug] = {"snapshotSHA256": snapshot, "catalogueSHA256": catalogue_pin,
                                            "pages": evidence, "books": len(books)}
-        result.update(requests=requests, records=records)
+        result.update(requests=requests, records=records, rawResponseBytes=raw_bytes)
         save(directory / "capture-receipt.json", result)
     return result
 
@@ -153,10 +171,11 @@ def main():
     parser.add_argument("--collection", action="append", required=True)
     parser.add_argument("--max-pages", required=True, type=int)
     parser.add_argument("--max-records", required=True, type=int)
+    parser.add_argument("--max-bytes", type=int, default=DEFAULT_TOTAL_BYTES)
     args = parser.parse_args()
     try:
         result = capture(args.output, args.collection, args.max_pages, args.max_records,
-                         os.environ.get("SUNNAH_COM_API_KEY"))
+                         os.environ.get("SUNNAH_COM_API_KEY"), max_bytes=args.max_bytes)
     except ValueError as error:
         message = str(error)
         key = os.environ.get("SUNNAH_COM_API_KEY")
