@@ -223,6 +223,7 @@ import com.hadithly.app.core.data.TranslationFailure
 import com.hadithly.app.core.data.UserLibraryModel
 import com.hadithly.app.core.offline.LayeredReaderSession
 import com.hadithly.app.core.offline.LayeredReadingTranslation
+import com.hadithly.app.core.offline.LayeredTranslationOption
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.preferences.PageDirection
 import com.hadithly.app.core.preferences.ReaderPageTurn
@@ -488,8 +489,8 @@ fun ReaderScreen(
                         val layered = viewModel.isLayeredReading
                         ContentsSheet(
                             volumes = state.volumes,
-                            titleDigest = if (preferences.translationVisible) {
-                                viewModel.chapterTitleDigest()
+                            translation = if (preferences.translationVisible) {
+                                viewModel.contentsTranslation()
                             } else {
                                 null
                             },
@@ -5592,7 +5593,7 @@ internal fun ContentsSheet(
     onSelectChapter: (String, com.hadithly.app.core.data.OutlineChapter) -> Unit,
     onJumpToReference: (String) -> Boolean,
     onDismiss: () -> Unit,
-    titleDigest: String? = null,
+    translation: LayeredTranslationOption? = null,
     loadTitles: (suspend (String, String) -> Map<String, String>)? = null,
     loadVolumeContents: (suspend (String) -> Unit)? = null,
     loadVolumeTitle: (suspend (String) -> Unit)? = null,
@@ -5610,6 +5611,9 @@ internal fun ContentsSheet(
     val numbers = remember(locale) { java.text.NumberFormat.getIntegerInstance(locale) }
     var jumpInput by remember { mutableStateOf("") }
     var jumpError by remember { mutableStateOf<String?>(null) }
+    val titleDigest = translation?.takeIf {
+        it.editionId == "sunnah-now-bukhari-en" && it.locale == "en"
+    }?.manifestDigest
     var titles by remember(expandedVolumeId, titleDigest) {
         mutableStateOf(emptyMap<String, String>())
     }
@@ -5649,6 +5653,22 @@ internal fun ContentsSheet(
         modifier = Modifier.testTag("reader.contents.sheet")
     ) {
         item { ReaderSheetHeader("Contents", onDismiss, "reader.contents.close", collectionName) }
+        source?.layeredArabicEdition?.let { edition ->
+            item(key = "contents-edition") {
+                Column {
+                    SourceDisclosure(edition.publisher, "reader.contents.edition", edition) {
+                        Text(
+                            "${edition.editionId} · ${edition.revision}",
+                            style = ChromeType.caption,
+                            color = colors.textSecondary
+                        )
+                        translation?.let {
+                            Text(it.label, style = ChromeType.caption, color = colors.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
         item(key = "contents-jump") {
             val shape = ChromeShapes.panel
             val jumpFieldLabel = nativeText("Jump to hadith number")

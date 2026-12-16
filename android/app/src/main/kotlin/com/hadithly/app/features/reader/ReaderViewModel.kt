@@ -287,15 +287,14 @@ class ReaderViewModel(
         }
     }
 
-    fun chapterTitleDigest(): String? {
+    fun contentsTranslation(): LayeredTranslationOption? {
         val current = _state.value
         val row = positionedHadith() ?: return null
         val primary = current.publishedPassages[row.internalId]?.primary
             as? LayeredReadingTranslation.Available ?: return null
         return primary.option.takeIf {
-            current.language == it.locale && it.editionId == "sunnah-now-bukhari-en" &&
-                primary.expiresAt > System.currentTimeMillis()
-        }?.manifestDigest
+            current.language == it.locale && primary.expiresAt > System.currentTimeMillis()
+        }
     }
 
     suspend fun chapterTitles(volume: String, digest: String): Map<String, String> {

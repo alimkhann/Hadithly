@@ -795,8 +795,8 @@ final class ReaderModel {
             volumeId: volumeId, title: title, hadithCount: volume.hadithCount, chapters: volume.chapters)
     }
 
-    func titleSource(for row: ReaderHadith?) -> PublishedReadingBlock? {
-        guard language == "en", let row, case .available(let block)? = mainOutcomes[row.internalId],
+    func displayedTranslation(for row: ReaderHadith?) -> PublishedReadingBlock? {
+        guard let row, case .available(let block)? = mainOutcomes[row.internalId],
             block.locale == language, block.expiresAt > Date.now.timeIntervalSince1970 * 1000
         else { return nil }
         return block

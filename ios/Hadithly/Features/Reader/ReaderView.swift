@@ -2491,7 +2491,7 @@ struct ReaderPageView: View {
                                     VStack(spacing: Theme.Spacing.md) {
                                         let localized =
                                             preferences.translationVisible
-                                            ? model.titleSource(for: hadith)?.chapterTitle : nil
+                                            ? model.displayedTranslation(for: hadith)?.chapterTitle : nil
                                         let arabic =
                                             localized != nil
                                             ? hadith.chapterName

@@ -446,9 +446,14 @@ struct CollectionOutlineSheet: View {
     @State private var titleDigest: String?
     @State private var titles: [String: [String: String]] = [:]
 
-    private var selectedDigest: String? {
-        translationVisible ? model.titleSource(for: model.positionedHadith())?.digest : nil
+    private var translation: PublishedReadingBlock? {
+        translationVisible ? model.displayedTranslation(for: model.positionedHadith()) : nil
     }
+
+    private var selectedDigest: String? {
+        translation?.locale == "en" ? translation?.digest : nil
+    }
+
     @State private var jumpText = ""
     @State private var jumpError: String?
 
@@ -479,6 +484,21 @@ struct CollectionOutlineSheet: View {
                 } else {
                     List {
                         Section {
+                            if let edition = model.currentPageHadiths.first?.layeredArabicEdition {
+                                DisclosureGroup {
+                                    Text(verbatim: "\(edition.editionId) · \(edition.revision)")
+                                    if let translation {
+                                        Text(verbatim: translation.text.sourceLabel)
+                                    }
+                                } label: {
+                                    Text(verbatim: edition.publisher).frame(minHeight: 44)
+                                }
+                                .font(.footnote)
+                                .foregroundStyle(palette.textPrimary)
+                                .tint(palette.interactive)
+                                .listRowBackground(Color.clear)
+                                .accessibilityIdentifier("reader.contents.edition")
+                            }
                             jumpField
                                 .listRowBackground(Color.clear)
                                 .listRowInsets(EdgeInsets())
