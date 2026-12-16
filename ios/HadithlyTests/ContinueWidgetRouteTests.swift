@@ -64,7 +64,7 @@ final class ContinueWidgetRouteTests: XCTestCase {
             hadith: summary)
         let unavailablePosition = ReadingPosition(
             anchor: .init(provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId: "57"),
-            contentVersion: "cv1:fixture", volumeId: "2", pageKey: "pg1:fixture", displayPageIndex: 0,
+            contentVersion: "cv1:fixture", volumeId: "2", pageKey: "pg1:fixture", displayPageIndex: 1,
             rawPageOffset: 42, normalizedOffset: 0.25, layoutSignature: "ls1:fixture", updatedAt: 2_000)
         let blocked = SyncPositionsSnapshotUnavailableTargetsItem(
             readerTarget: .init(
