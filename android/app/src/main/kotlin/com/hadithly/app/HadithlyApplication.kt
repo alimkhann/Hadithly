@@ -1,6 +1,8 @@
 package com.hadithly.app
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.clerk.api.Clerk
 import com.clerk.api.network.serialization.ClerkResult
 import com.google.firebase.FirebaseApp
@@ -168,8 +170,13 @@ class HadithlyApplication : Application() {
                 )
             },
         )
+        val connectivity = getSystemService(ConnectivityManager::class.java)
         offline = OfflineStore(
             root = java.io.File(filesDir, "offline"),
+            isWifiConnected = {
+                connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
+                    ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            },
             appVersion = BuildConfig.VERSION_NAME,
             chunkDirectory = java.io.File(cacheDir, "reading-cache"),
             contentControlPlane = BuildConfig.CONVEX_URL,

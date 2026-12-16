@@ -71,6 +71,7 @@ class OfflineStore(
     layeredLocalApi: String? = null,
     private val layeredHostedApi: String? = null,
     private val layeredDevelopmentAccountApi: String? = null,
+    private val isWifiConnected: () -> Boolean = { false },
     private val currentLayeredSession: () -> com.hadithly.app.core.data.LibrarySyncSession? = {
         null
     },
@@ -186,6 +187,7 @@ class OfflineStore(
     private val _progress = MutableStateFlow(emptyMap<String, Double>())
     val progress: StateFlow<Map<String, Double>> = _progress
 
+    @Volatile
     private var registry: OfflineRegistry = OfflineRegistry()
     private var bases: Map<String, OfflineManifest> = emptyMap()
     private var packs: Map<String, OfflineManifest> = emptyMap()
@@ -277,6 +279,7 @@ class OfflineStore(
 
     fun setWifiOnly(value: Boolean) {
         registry = registry.copy(wifiOnly = value)
+        if (!value && lastError == "Wi-Fi only") lastError = null
         saveRegistry()
         changed()
     }
@@ -854,6 +857,10 @@ class OfflineStore(
         }
     }
 
+    private class WifiRequired : java.io.IOException()
+
+    private fun requiresWifi() = registry.wifiOnly && !isWifiConnected()
+
     fun downloadLayered(
         slug: String,
         locale: String?,
@@ -871,6 +878,7 @@ class OfflineStore(
                 "Another collection is downloading."
             )
         }
+        if (requiresWifi()) return OfflineEnqueueResult.Blocked("Wi-Fi only")
         lastError = null
         val job = ioScope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -910,9 +918,15 @@ class OfflineStore(
                 installation.install(
                     selection,
                     locale,
-                    client::artifact,
+                    { receipt, base, layer ->
+                        if (requiresWifi()) throw WifiRequired()
+                        client.artifact(receipt, base, layer)
+                    },
                     client::check,
-                    client::reviewedAliases
+                    { digest, after ->
+                        if (requiresWifi()) throw WifiRequired()
+                        client.reviewedAliases(digest, after)
+                    }
                 ) { status ->
                     withContext(Dispatchers.Main.immediate) {
                         if (layeredInstallation === installation && layeredScopeIsCurrent) {
@@ -926,9 +940,13 @@ class OfflineStore(
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 if (layeredInstallation === installation && layeredScopeIsCurrent) {
-                    lastError = "Could not download the selected edition."
+                    lastError = if (failure is WifiRequired) {
+                        "Wi-Fi only"
+                    } else {
+                        "Could not download the selected edition."
+                    }
                 }
             } finally {
                 if (layeredInstallation === installation && layeredScopeIsCurrent) {
