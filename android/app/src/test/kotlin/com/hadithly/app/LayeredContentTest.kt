@@ -307,18 +307,36 @@ class LayeredContentTest {
             activate()
             val store = OfflineStore(root, layeredLocalApi = api)
             val pin = GuestLayeredContinue.GuestPublishedTranslation(
-                "en", "sample", "1", grant.manifestSHA256, missingText = false
+                "en",
+                "sample",
+                "1",
+                grant.manifestSHA256,
+                missingText = false
             )
             val target = GuestLayeredContinue(
-                base.collectionId, "sample", access.manifestSHA256, "passage-a", "volume-1",
-                original.index.sha256, 0.43, 100, digest, "en", true, pin
+                base.collectionId,
+                "sample",
+                access.manifestSHA256,
+                "passage-a",
+                "volume-1",
+                original.index.sha256,
+                0.43,
+                100,
+                digest,
+                "en",
+                true,
+                pin
             )
             val session = checkNotNull(store.openGuestContinueReader(target))
             val location = checkNotNull(session.guestContinueLocation(target))
             val row = session.page(location.volumeId, 0, location).items.single()
             assertEquals("نص", row.arabicText)
             val result = session.readingTranslation(
-                row, "en", pin.manifestSHA256, networkAvailable = false, exactGuestReceipt = true
+                row,
+                "en",
+                pin.manifestSHA256,
+                networkAvailable = false,
+                exactGuestReceipt = true
             )
             assertTrue(pin.matches(result))
             assertEquals("Exact", (result as LayeredReadingTranslation.Available).text.translation)
@@ -327,8 +345,10 @@ class LayeredContentTest {
                 session.guestContinuePosition(row, "en", true, result, 0.43, 100, null, false)
             )
             assertNull(session.guestContinueLocation(target.copy(indexSHA256 = "0".repeat(64))))
-            assertNull(store.openGuestContinueReader(target.copy(arabicContentSHA256 = "1".repeat(64))))
-            assertNull(store.openGuestContinueReader(target.copy(translation = pin.copy(revision = "2"))))
+            val wrongBase = target.copy(arabicContentSHA256 = "1".repeat(64))
+            assertNull(store.openGuestContinueReader(wrongBase))
+            val wrongRevision = target.copy(translation = pin.copy(revision = "2"))
+            assertNull(store.openGuestContinueReader(wrongRevision))
             activate(pack = grant.copy(manifestSHA256 = "e".repeat(64)))
             assertNull(store.openGuestContinueReader(target))
             activate(pack = grant.copy(protectedAccountSubject = "another-reader"))

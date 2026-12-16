@@ -980,8 +980,9 @@ internal class LayeredReaderSession(
         networkAvailable: Boolean,
         exactGuestReceipt: Boolean
     ): LayerLookup {
-        if (exactGuestReceipt && (expected == null ||
-                source != Source.OFFLINE_RECEIPT && (!networkAvailable || source != Source.REMOTE))
+        if (
+            exactGuestReceipt &&
+            (expected == null || source != Source.OFFLINE_RECEIPT && (!networkAvailable || source != Source.REMOTE))
         ) {
             return LayerLookup.Unavailable(LayeredReadingTranslation.AccessUnavailable)
         }
