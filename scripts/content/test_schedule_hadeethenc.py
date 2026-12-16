@@ -167,6 +167,21 @@ class ScheduleTest(unittest.TestCase):
             server.status, server.body = 200, (root / "ar.sqlite.zip").read_bytes()
             self.assertTrue(run_tick(server, root, now + 10000)["conditionalNotModified"])
 
+    def test_crash_after_locale_throttle_blocks_other_locales(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            pins = release_pins()
+            (root / "ar").mkdir()
+            (root / "schedule.json").write_text(json.dumps({
+                "locale": "ar", "observedAt": 100, "nextRequestAt": 1000, "status": "interrupted",
+            }))
+            (root / "ar/observation.json").write_text(json.dumps({
+                "url": pins["ar"]["url"], "locale": "ar", "observedAt": 100, "retryAfter": 8100,
+            }))
+            with patch("monitor_hadeethenc.fetch_with_deadline", side_effect=AssertionError("early request")):
+                result = schedule_hadeethenc.tick(root, {"en": pins["en"]}, 3600, observed_at=1000)
+                self.assertEqual(result, {"status": "not-due", "nextRequestAt": 8100})
+
     def test_restart_after_interrupted_reservation_and_rotation(self):
         with tempfile.TemporaryDirectory() as temp, publisher(Path(temp)) as (server, pins):
             root = Path(temp)

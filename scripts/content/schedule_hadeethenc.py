@@ -24,6 +24,20 @@ ACTIONS = {
 }
 
 
+def publisher_deadline(root, prior):
+    deadline = prior["nextRequestAt"] if prior is not None else 0
+    for locale, pin in release_pins().items():
+        path = root / locale / "observation.json"
+        if path.parent.is_symlink() or path.is_symlink():
+            raise ValueError("Invalid publisher observation path")
+        if path.exists():
+            observation = json.loads(path.read_bytes())
+            if observation["url"] != pin["url"] or observation["locale"] != locale:
+                raise ValueError("Publisher observation does not match pin")
+            deadline = max(deadline, observation.get("retryAfter", 0))
+    return deadline
+
+
 def tick(root, pins, interval, *, fetch=fetch_publisher_archive, observed_at=None):
     descriptor = os.open(root, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
     try:
@@ -36,8 +50,9 @@ def tick(root, pins, interval, *, fetch=fetch_publisher_archive, observed_at=Non
             raise ValueError("Invalid scheduler receipt")
         prior = json.loads(state.read_bytes()) if state.exists() else None
         now = int(time()) if observed_at is None else observed_at
-        if prior and prior["nextRequestAt"] > now:
-            return {"status": "not-due", "nextRequestAt": prior["nextRequestAt"]}
+        deadline = publisher_deadline(root, prior)
+        if deadline > now:
+            return {"status": "not-due", "nextRequestAt": deadline}
         locales = sorted(pins)
         if prior and prior["locale"] in locales:
             offset = locales.index(prior["locale"]) + 1
