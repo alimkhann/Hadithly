@@ -132,12 +132,12 @@ final class OfflineStore {
                 .appendingPathComponent(namespace, isDirectory: true)
             layeredInstallation = LayeredInstallation(root: directory, appVersion: appVersion)
             layeredCatalogURL = directory.appendingPathComponent("catalog")
+            guestLayeredPositionURL = directory.appendingPathComponent("guest-position-v1.json")
         } else {
             layeredInstallation = nil
             layeredCatalogURL = nil
+            guestLayeredPositionURL = nil
         }
-        guestLayeredPositionURL = layeredCatalogURL?.deletingLastPathComponent()
-            .appendingPathComponent("guest-position-v1.json")
         if let url = guestLayeredPositionURL,
             let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, (1...2048).contains(size),
             let bytes = try? Data(contentsOf: url), bytes.count == size,
