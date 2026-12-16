@@ -665,6 +665,10 @@ final class OfflineStore {
             let reader = try? FileHandle(forReadingFrom: url)
         else { return nil }
         defer { try? reader.close() }
+        // Full installs retain their ordinary navigation and authorization path.
+        if try await installation.active(collection: anchor.collectionSlug, locale: nil) != nil { return nil }
+        try Task.checkCancellation()
+        guard currentLibrarySession() == nil, layeredInstallation === installation else { return nil }
         let bytes = try reader.read(upToCount: size + 1) ?? Data()
         guard bytes.count == size, let window = try? JSONDecoder().decode(RecentLayeredWindow.self, from: bytes),
             "cv1:layered:" + window.selection.arabicContentSHA256 == contentVersion,
