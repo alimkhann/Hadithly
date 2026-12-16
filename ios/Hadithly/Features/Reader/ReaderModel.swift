@@ -401,6 +401,7 @@ final class ReaderModel {
     private var layeredSession: LayeredReaderSession?
     var reviewedLanding: ReviewedReferenceLanding?
     var guestPosition: GuestLayeredReadingPosition?
+    private var guestPrimaryPinned = true
     private var firstLayeredTarget: LayeredPassageLocation?
     private var layeredLocales = ["ar"]
 
@@ -483,6 +484,7 @@ final class ReaderModel {
     }
 
     func selectPublishedLanguage(_ code: String) {
+        if code != language { guestPrimaryPinned = false }
         setReadingLanguage(code)
         setLanguage(code)
     }
@@ -498,6 +500,7 @@ final class ReaderModel {
     }
 
     func preferPublished(_ choice: PublishedLayerChoice?) {
+        guestPrimaryPinned = false
         publishedProfile.preferred[language] = choice
         if choice != nil { publishedProfile.allowFallback = false }
         if choice != nil && choice == publishedProfile.comparison { publishedProfile.comparison = nil }
@@ -510,6 +513,7 @@ final class ReaderModel {
     }
 
     func allowPublishedFallback(_ allowed: Bool) {
+        if allowed { guestPrimaryPinned = false }
         publishedProfile.allowFallback = allowed
         savePublishedProfile()
     }
@@ -2933,7 +2937,7 @@ final class ReaderModel {
         let profile = publishedProfile
         let channels = readingChannels
         let retained = guestPosition.flatMap { position in
-            position.canonicalID == row.canonicalId && position.language == locale && !hasReboundReadingAccount
+            guestPrimaryPinned && position.canonicalID == row.canonicalId && position.language == locale && !hasReboundReadingAccount
                 ? position.translation?.manifestDigest : nil
         }
         let pinned = matchedSearchSource?.canonical == row.canonicalId ? matchedSearchSource?.digest : retained
