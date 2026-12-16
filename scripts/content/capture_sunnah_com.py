@@ -11,10 +11,15 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-
 from ingest import digest, encode
 from ingest_layered import load_json, private_output, require
-from ingest_sunnah_com import allow_fields, book_evidence, checked_books, inspect_record, localized
+from ingest_sunnah_com import (
+    allow_fields,
+    book_evidence,
+    checked_books,
+    inspect_record,
+    localized,
+)
 
 ORIGIN = "https://api.sunnah.com"
 LIMIT = 100

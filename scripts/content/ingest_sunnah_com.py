@@ -7,8 +7,13 @@ from urllib.parse import quote
 
 from ingest import digest, encode
 from ingest_layered import (
-    arabic_content_digest, build_arabic, build_translation, exact_translation_locale,
-    load_json, private_output, require,
+    arabic_content_digest,
+    build_arabic,
+    build_translation,
+    exact_translation_locale,
+    load_json,
+    private_output,
+    require,
 )
 
 
