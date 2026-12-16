@@ -484,7 +484,9 @@ final class GuestDataStore {
                 if state.pending.contains(where: {
                     guard let prior = $0.accountPosition else { return false }
                     return prior.anchor.collectionSlug == slug && prior.updatedAt >= position.updatedAt
-                }) { return }
+                }) {
+                    return
+                }
                 state.pending.removeAll { $0.accountPosition?.anchor.collectionSlug == slug }
             }
             state.pending.append(change)

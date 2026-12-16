@@ -3452,15 +3452,21 @@ final class GuestMergePlannerTests: XCTestCase {
         let store = GuestDataStore(storeURL: url)
         let owner = LibrarySyncOwner(key: "owner-a", subject: "subject-a")
         try store.claimGuestForSync(owner)
-        func change(_ slug: String, _ at: Double, source: LibraryLocalSource = .account(nil)) throws -> LibraryLocalChange {
-            let position = try XCTUnwrap(ReadingPosition.legacy(
-                collectionSlug: slug, providerHadithId: String(Int(at)), volumeId: "1", updatedAt: at))
+        func change(_ slug: String, _ at: Double, source: LibraryLocalSource = .account(nil)) throws
+            -> LibraryLocalChange
+        {
+            let position = try XCTUnwrap(
+                ReadingPosition.legacy(
+                    collectionSlug: slug, providerHadithId: String(Int(at)), volumeId: "1", updatedAt: at))
             return .init(command: .positionPut(.init(position: position)), at: at, source: source)
         }
         try store.enqueueSyncChange(change("bukhari", 1), owner: owner)
         let frame = try XCTUnwrap(store.freezeSyncFrame(owner))
-        let guest = try change("bukhari", 2, source: .position(.init(
-            collectionSlug: "bukhari", collectionName: "Bukhari", hadithId: "target", updatedAt: date(0.002))))
+        let guest = try change(
+            "bukhari", 2,
+            source: .position(
+                .init(
+                    collectionSlug: "bukhari", collectionName: "Bukhari", hadithId: "target", updatedAt: date(0.002))))
         let other = try change("muslim", 3)
         let latest = try change("bukhari", 50)
         try store.enqueueSyncChange(guest, owner: owner)

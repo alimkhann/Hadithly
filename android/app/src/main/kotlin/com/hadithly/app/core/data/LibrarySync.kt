@@ -35,7 +35,10 @@ sealed interface LibraryLocalSource {
 @Serializable
 data class LibraryLocalChange(val operation: SyncOperation, val source: LibraryLocalSource) {
     val accountPosition: ReadingPosition?
-        get() = if (source is LibraryLocalSource.Account) (operation.command as? SyncCommand.PositionPut)?.position else null
+        get() {
+            if (source !is LibraryLocalSource.Account) return null
+            return (operation.command as? SyncCommand.PositionPut)?.position
+        }
 
     constructor(command: SyncCommand, at: Double, source: LibraryLocalSource) : this(
         SyncOperation(UUID.randomUUID().toString(), UUID.randomUUID().toString(), at, command), source,
