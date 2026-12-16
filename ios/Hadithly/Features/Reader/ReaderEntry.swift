@@ -19,6 +19,7 @@ struct ReaderOpenTarget: Identifiable, Equatable {
     var reviewedLanding: ReviewedReferenceLanding?
     var guestPosition: GuestLayeredReadingPosition?
     var dailyTarget: DailyReaderTarget?
+    var savedHadithId: String?
 
     static func collection(
         slug: String, name: String, progress: ProgressEntry?, origin: ReaderEntrySource,
@@ -61,7 +62,7 @@ struct ReaderOpenTarget: Identifiable, Equatable {
     static func saved(_ hadith: HadithRef, origin: ReaderEntrySource?) -> Self {
         Self(
             slug: hadith.collectionSlug, name: hadith.collectionName, volumeId: hadith.volumeId,
-            hadithNumber: hadith.hadithNumber, source: .saved, entrySource: origin
+            hadithNumber: hadith.hadithNumber, source: .saved, entrySource: origin, savedHadithId: hadith.hadithId
         )
     }
 
@@ -149,7 +150,8 @@ extension View {
                 collectionSlug: target.slug, collectionName: target.name,
                 openVolumeId: target.volumeId, openHadithNumber: target.hadithNumber,
                 openPosition: target.position, targetSource: target.source, reviewedLanding: target.reviewedLanding,
-                guestPosition: target.guestPosition, dailyTarget: target.dailyTarget
+                guestPosition: target.guestPosition, dailyTarget: target.dailyTarget,
+                savedHadithId: target.savedHadithId
             )
         }
     }

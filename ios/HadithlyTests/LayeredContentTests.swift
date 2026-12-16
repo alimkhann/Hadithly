@@ -27,6 +27,43 @@ final class LayeredContentTests: XCTestCase {
     }
 
     @MainActor
+    func testLayeredWiFiOnlyBlocksCellularBeforeEnqueue() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:65534"))
+        let store = OfflineStore(
+            rootURL: root, chunkDirectory: root.appendingPathComponent("chunks"),
+            layeredLocalAPI: endpoint, layeredDownloadOnCellular: { true }
+        )
+        XCTAssertEqual(store.downloadLayered("synthetic-work", locale: "ar"), .blocked(reason: "Wi-Fi only"))
+        XCTAssertEqual(store.layeredStatus("synthetic-work"), .notInstalled)
+        store.setWifiOnly(false)
+        XCTAssertEqual(store.downloadLayered("synthetic-work", locale: "ar"), .started)
+        store.pauseLayered("synthetic-work")
+    }
+
+    func testReaderDownloadWiFiFailureKeepsTheLocalizedMessageKey() {
+        let failure = PublishedReadingFailure(OfflineDownloadError.wifiOnly)
+        XCTAssertEqual(failure, .wifiOnly)
+        XCTAssertEqual(failure.label, "Wi-Fi only")
+        XCTAssertEqual(PublishedReadingFailure(OfflineDownloadError.noData), .requestFailed)
+    }
+
+    func testLayeredDownloadNetworkPolicyLeavesOnlineReadsUnchanged() throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:65534"))
+        let client = try XCTUnwrap(LayeredContentClient(localAPI: endpoint))
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        let restricted = client.forOfflineDownload(wifiOnly: true).networkRequest(request)
+        XCTAssertFalse(restricted.allowsCellularAccess)
+        XCTAssertEqual(restricted.httpMethod, request.httpMethod)
+        XCTAssertEqual(restricted.value(forHTTPHeaderField: "Accept-Encoding"), "identity")
+        XCTAssertTrue(client.networkRequest(request).allowsCellularAccess)
+        XCTAssertTrue(client.forOfflineDownload(wifiOnly: false).networkRequest(request).allowsCellularAccess)
+    }
+
+    @MainActor
     func testRebindingDoesNotShowThePreviousAccountsPendingInstall() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

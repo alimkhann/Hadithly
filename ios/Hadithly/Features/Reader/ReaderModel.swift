@@ -402,6 +402,7 @@ final class ReaderModel {
     var reviewedLanding: ReviewedReferenceLanding?
     var guestPosition: GuestLayeredReadingPosition?
     var dailyTarget: DailyReaderTarget?
+    var savedHadithId: String?
     private var guestPrimaryPinned = true
     private var firstLayeredTarget: LayeredPassageLocation?
     private var layeredLocales = ["ar"]
@@ -1909,6 +1910,11 @@ final class ReaderModel {
                 let exact = try await candidate.location(target: landing.sourceAddress),
                 exact.canonicalId == landing.canonicalID
             else { throw PublishedReadingFailure.unverifiedMapping }
+            landingTarget = exact
+        } else if targetSource == .saved, canResumeEntry, let savedHadithId, let number = openHadithNumber {
+            guard let exact = try await candidate.savedLocation(hadithId: savedHadithId, number: number) else {
+                throw PublishedReadingFailure.unverifiedMapping
+            }
             landingTarget = exact
         } else if let number = position?.providerHadithId ?? openHadithNumber {
             let address: [String: String]

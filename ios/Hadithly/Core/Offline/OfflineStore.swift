@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Observation
 
 /// Wire shape of `offlineDumps:getOfflineManifests`. Decoded from the first
@@ -58,6 +59,7 @@ final class OfflineStore {
     private var layeredInstallation: LayeredInstallation?
     private var layeredCatalogURL: URL?
     private let layeredLocalAPI: URL?
+    private let layeredDownloadOnCellular: @MainActor () -> Bool
     private let guestLayeredPositionURL: URL?
     private var recentLayeredWindowURL: URL? {
         guestLayeredPositionURL?.deletingLastPathComponent().appendingPathComponent("recent-window-v1.json")
@@ -109,6 +111,7 @@ final class OfflineStore {
         publishedContentProvider: PublishedContentProvider? = nil,
         layeredLocalAPI: URL? = nil,
         layeredHostedAPI: URL? = nil,
+        layeredDownloadOnCellular: (@MainActor () -> Bool)? = nil,
         layeredHostedAccount: @escaping @MainActor () -> LayeredContentClient.Account? = { nil }
     ) {
         let base = rootURL ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -129,6 +132,12 @@ final class OfflineStore {
         self.layeredClient = layeredClient
         self.layeredLocalAPI = layeredLocalAPI
         self.layeredHostedAPI = layeredHostedAPI
+        self.layeredDownloadOnCellular =
+            layeredDownloadOnCellular ?? {
+                let path = Self.layeredDownloadPath.currentPath
+                return path.usesInterfaceType(.cellular) && !path.usesInterfaceType(.wifi)
+                    && !path.usesInterfaceType(.wiredEthernet)
+            }
         self.layeredHostedAccount = layeredHostedAccount
         if layeredClient != nil, let layeredLocalAPI {
             let namespace = LayeredContent.digest(Data(layeredLocalAPI.absoluteString.utf8))
@@ -827,6 +836,21 @@ final class OfflineStore {
         }
     }
 
+    private static let layeredDownloadPath: NWPathMonitor = {
+        let monitor = NWPathMonitor()
+        monitor.start(queue: .global(qos: .utility))
+        return monitor
+    }()
+
+    private var layeredDownloadNeedsWiFi: Bool {
+        registry.wifiOnly && layeredDownloadOnCellular()
+    }
+
+    private func permittedLayeredDownloadClient(_ client: LayeredContentClient) throws -> LayeredContentClient {
+        if layeredDownloadNeedsWiFi { throw OfflineDownloadError.wifiOnly }
+        return client.forOfflineDownload(wifiOnly: registry.wifiOnly)
+    }
+
     @discardableResult
     func downloadLayered(_ slug: String, locale: String?, pinned: LayeredSelection? = nil) -> OfflineEnqueueResult {
         layeredAccountChanged()
@@ -836,6 +860,7 @@ final class OfflineStore {
         else {
             return .blocked(reason: "Another collection is downloading.")
         }
+        guard !layeredDownloadNeedsWiFi else { return .blocked(reason: "Wi-Fi only") }
         lastError = nil
         let id = UUID()
         let prior = subject.flatMap { retiringLayeredRuns[$0]?.task }
@@ -866,8 +891,9 @@ final class OfflineStore {
                     else { throw OfflineDownloadError.changedRevision }
                     selection = pinned
                 } else {
+                    let client = try permittedLayeredDownloadClient(layeredClient)
                     guard
-                        let current = try await layeredClient.selection(
+                        let current = try await client.selection(
                         collection: slug, locale: locale, expectedArabicDigest: expected)
                     else { throw OfflineDownloadError.changedRevision }
                     selection = current
@@ -876,8 +902,19 @@ final class OfflineStore {
                     throw OfflineDownloadError.noData
                 }
                 try await layeredInstallation.install(
-                    selection, locale: locale, fetch: layeredClient.artifact, check: layeredClient.check,
-                    reviews: layeredClient.reviewedAliases
+                    selection, locale: locale,
+                    fetch: { receipt, arabic, layer in
+                        let client = try await self.permittedLayeredDownloadClient(layeredClient)
+                        return try await client.artifact(receipt, arabic: arabic, layer: layer)
+                    },
+                    check: { arabic, translation in
+                        let client = try await self.permittedLayeredDownloadClient(layeredClient)
+                        return try await client.check(arabicDigest: arabic, translationDigest: translation)
+                    },
+                    reviews: { arabic, after in
+                        let client = try await self.permittedLayeredDownloadClient(layeredClient)
+                        return try await client.reviewedAliases(arabicDigest: arabic, after: after)
+                    }
                 ) { [weak self] status in
                     await self?.recordLayeredProgress(status, slug: slug, installation: layeredInstallation)
                 }
@@ -887,9 +924,15 @@ final class OfflineStore {
                 return
             } catch {
                 guard layeredInstallation === self.layeredInstallation, layeredScopeIsCurrent else { return }
-                lastError =
-                    error is LayeredContentError
-                    ? "Could not verify the selected edition." : "Could not download the selected edition."
+                if (error as? OfflineDownloadError) == .wifiOnly || layeredDownloadNeedsWiFi
+                    || (error as? URLError)?.networkUnavailableReason == .cellular
+                {
+                    lastError = "Wi-Fi only"
+                } else {
+                    lastError =
+                        error is LayeredContentError
+                        ? "Could not verify the selected edition." : "Could not download the selected edition."
+                }
             }
         }
         layeredRuns[slug] = LayeredRun(id: id, task: task)
@@ -911,10 +954,12 @@ final class OfflineStore {
         guard installer === layeredInstallation, layeredScopeIsCurrent, let client = layeredClient,
             client.permits(selection.arabic.access), selection.translation.map({ client.permits($0.access) }) != false
         else { throw LayeredInstallation.Failure.denied }
+        if layeredDownloadNeedsWiFi { throw OfflineDownloadError.wifiOnly }
         guard downloadLayered(slug, locale: locale, pinned: selection) == .started,
             let task = layeredRuns[slug]?.task
         else { throw LayeredInstallation.Failure.busy }
         await task.value
+        if lastError == "Wi-Fi only" { throw OfflineDownloadError.wifiOnly }
         let retained = try await installer.active(
             collection: slug, locale: locale, translationDigest: selection.translation?.access.manifestSHA256)
         guard layeredScopeIsCurrent, installer === layeredInstallation,
@@ -1572,6 +1617,7 @@ final class OfflineStore {
 
     func setWifiOnly(_ value: Bool) {
         registry.wifiOnly = value
+        if !value && lastError == "Wi-Fi only" { lastError = nil }
         saveRegistry()
     }
 

@@ -33,6 +33,7 @@ struct ReaderView: View {
     var reviewedLanding: ReviewedReferenceLanding?
     var guestPosition: GuestLayeredReadingPosition?
     var dailyTarget: DailyReaderTarget?
+    var savedHadithId: String?
 
     private var reduceMotion: Bool {
 #if DEBUG
@@ -305,6 +306,7 @@ environment.readerExperience.pageTransition == .fastFade
                 model?.reviewedLanding = reviewedLanding
                 model?.guestPosition = guestPosition
                 model?.dailyTarget = dailyTarget
+                model?.savedHadithId = savedHadithId
                 model?.updateReadingBinding(currentLibrarySession())
                 model?.offlineStore = environment.offline
                 model?.analytics = environment.analytics
