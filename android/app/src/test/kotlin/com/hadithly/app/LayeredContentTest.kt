@@ -388,7 +388,8 @@ class LayeredContentTest {
                 onlineSession.readingTranslation(row, "fr", null, networkAvailable = true)
             )
             assertTrue(request.get().contains("getLayeredReadingTranslation"))
-            response.set("""{"status":"success","value":{"arabic":$accessJSON,"translation":null}}""")
+            val withdrawn = """{"arabic":$accessJSON,"translation":null}"""
+            response.set("""{"status":"success","value":$withdrawn}""")
             assertNull(store.openGuestContinueReader(target))
             assertTrue(request.get().contains("getLayeredInstalledAccess"))
             assertTrue(request.get().contains(pin.manifestSHA256))
