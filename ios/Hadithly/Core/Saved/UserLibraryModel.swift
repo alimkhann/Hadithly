@@ -574,7 +574,13 @@ final class UserLibraryModel {
         guestData.discardDecodedPartitions()
         epoch = UUID(); retryTask?.cancel(); retryTask = nil
         cancellables.removeAll(); subscriptionsActive = false
-        savedItems = []; folders = []; bookmarks = []; favorites = []; notes = []; progress = []; unavailableTargets = []
+        savedItems = []
+        folders = []
+        bookmarks = []
+        favorites = []
+        notes = []
+        progress = []
+        unavailableTargets = []
         undoActions = [:]; folderUndo = nil; guestFolderDeletion = nil; lastFolderDeletion = nil
     }
 
@@ -812,7 +818,8 @@ struct LibraryProjection {
                 && reference.kind == "provider"
         }
         unavailableTargets = unavailable
-        let blocked = Dictionary(unavailable.map { ($0.position.anchor.collectionSlug, $0.position.updatedAt) },
+        let blocked = Dictionary(
+            unavailable.map { ($0.position.anchor.collectionSlug, $0.position.updatedAt) },
             uniquingKeysWith: max)
         progress = byCollection.values.filter { entry in
             entry.updatedAt.millisecondsSinceEpoch > (blocked[entry.collectionSlug] ?? 0)

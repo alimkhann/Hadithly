@@ -75,8 +75,10 @@ private struct DailyWidgetView: View {
     }
 
     private func canonicalURL(_ snapshot: WidgetDailySnapshot) -> URL? {
-        let target = snapshot.readerTarget ?? .legacy(
-            collectionSlug: snapshot.collectionSlug, providerHadithId: snapshot.providerHadithId)
+        let target =
+            snapshot.readerTarget
+            ?? .legacy(
+                collectionSlug: snapshot.collectionSlug, providerHadithId: snapshot.providerHadithId)
         return target.widgetURL
     }
 

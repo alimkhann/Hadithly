@@ -13,8 +13,10 @@ struct DailyReaderTarget: Codable, Equatable, Sendable {
     let reference: Reference
 
     static func legacy(collectionSlug: String, providerHadithId: String) -> Self {
-        .init(canonicalId: "sunnah_now:\(collectionSlug):\(providerHadithId)", reference: .init(
-            provider: "sunnah_now", collectionSlug: collectionSlug, providerHadithId: providerHadithId))
+        .init(
+            canonicalId: "sunnah_now:\(collectionSlug):\(providerHadithId)",
+            reference: .init(
+                provider: "sunnah_now", collectionSlug: collectionSlug, providerHadithId: providerHadithId))
     }
 
     var widgetURL: URL? {
@@ -131,14 +133,6 @@ struct WidgetContinueSnapshot: Codable, Equatable {
     let updatedAt: Date
     var isUnavailable: Bool? = nil
 
-    static func unavailableMessage(locale: String) -> String {
-        switch Locale(identifier: locale).language.languageCode?.identifier {
-        case "ar": "الحديث المحفوظ غير متاح الآن."
-        case "ru": "Последний прочитанный хадис пока недоступен."
-        case "kk": "Соңғы оқыған хадис қазір қолжетімсіз."
-        default: "Your last reading is unavailable right now."
-        }
-    }
 }
 
 /// The widget stores presentation only. The authoritative private position
@@ -218,7 +212,8 @@ enum WidgetSnapshotStore {
             reference: snapshot.reference, text: snapshot.text, arabicText: snapshot.arabicText, locale: snapshot.locale,
             arabicVisible: snapshot.arabicVisible, translationVisible: snapshot.translationVisible,
             isAI: snapshot.isAI, sourceScope: snapshot.sourceScope, localDate: snapshot.localDate,
-            timezone: snapshot.timezone, isOffline: true, updatedAt: snapshot.updatedAt, readerTarget: snapshot.readerTarget
+            timezone: snapshot.timezone, isOffline: true, updatedAt: snapshot.updatedAt,
+            readerTarget: snapshot.readerTarget
         )
         saveDaily(snapshot)
         return true
@@ -278,5 +273,16 @@ enum WidgetRefreshPolicy {
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) ?? now.addingTimeInterval(maximumAge)
         let nextLocalDay = calendar.startOfDay(for: tomorrow)
         return min(nextLocalDay, snapshot.updatedAt.addingTimeInterval(maximumAge))
+    }
+}
+
+extension WidgetContinueSnapshot {
+    static func unavailableMessage(locale: String) -> String {
+        switch Locale(identifier: locale).language.languageCode?.identifier {
+        case "ar": "الحديث المحفوظ غير متاح الآن."
+        case "ru": "Последний прочитанный хадис пока недоступен."
+        case "kk": "Соңғы оқыған хадис қазір қолжетімсіз."
+        default: "Your last reading is unavailable right now."
+        }
     }
 }

@@ -319,28 +319,33 @@ struct MainTabsView: View {
 
     private var continueDestination: ContinueWidgetRoute.Destination? {
         ContinueWidgetRoute.destination(
-            from: environment.library.progress, guest: guestContinue, unavailable: environment.library.unavailableTargets)
+            from: environment.library.progress, guest: guestContinue,
+            unavailable: environment.library.unavailableTargets)
     }
 
     private func writeContinueWidget() {
         let locale = environment.preferences.preferences.uiLocale
         switch continueDestination {
         case .guest(let position):
-            WidgetSnapshotStore.saveContinue(WidgetContinueSnapshot(
-                reference: position.reference, progressFraction: nil, progressOrdinal: nil, progressTotal: nil,
-                locale: locale, updatedAt: Date(timeIntervalSince1970: position.updatedAt / 1_000)))
+            WidgetSnapshotStore.saveContinue(
+                WidgetContinueSnapshot(
+                    reference: position.reference, progressFraction: nil, progressOrdinal: nil, progressTotal: nil,
+                    locale: locale, updatedAt: Date(timeIntervalSince1970: position.updatedAt / 1_000)))
         case .library(let entry, let hadith):
             let summary = environment.widgetProgress.progressSummaries[entry.collectionSlug]
             let ordinal = Double(hadith.hadithNumber ?? "")
             let total = summary?.totalHadiths
             let fraction = ordinal.flatMap { read in total.map { max(0, min(1, read / $0)) } }
-            WidgetSnapshotStore.saveContinue(WidgetContinueSnapshot(
-                reference: hadith.referenceDisplay, progressFraction: fraction, progressOrdinal: ordinal.map(Int.init),
-                progressTotal: total.map(Int.init), locale: locale, updatedAt: entry.updatedAt))
+            WidgetSnapshotStore.saveContinue(
+                WidgetContinueSnapshot(
+                    reference: hadith.referenceDisplay, progressFraction: fraction,
+                    progressOrdinal: ordinal.map(Int.init),
+                    progressTotal: total.map(Int.init), locale: locale, updatedAt: entry.updatedAt))
         case .unavailable(let target):
-            WidgetSnapshotStore.saveContinue(WidgetContinueSnapshot(
-                reference: "", progressFraction: nil, progressOrdinal: nil, progressTotal: nil, locale: locale,
-                updatedAt: Date(timeIntervalSince1970: target.position.updatedAt / 1_000), isUnavailable: true))
+            WidgetSnapshotStore.saveContinue(
+                WidgetContinueSnapshot(
+                    reference: "", progressFraction: nil, progressOrdinal: nil, progressTotal: nil, locale: locale,
+                    updatedAt: Date(timeIntervalSince1970: target.position.updatedAt / 1_000), isUnavailable: true))
         case nil:
             WidgetSnapshotStore.saveContinue(nil)
         }

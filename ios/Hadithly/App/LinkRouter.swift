@@ -118,7 +118,8 @@ final class LinkRouter {
             let provider = query.first(where: { $0.name == "provider" })?.value,
             let canonical = query.first(where: { $0.name == "canonicalId" })?.value
         else { return nil }
-        return dailyLink(slug: String(path[1]), number: String(path[2]), provider: provider, canonical: canonical, source: .widget)
+        return dailyLink(
+            slug: String(path[1]), number: String(path[2]), provider: provider, canonical: canonical, source: .widget)
     }
 
     private static func dailyLink(
@@ -130,7 +131,8 @@ final class LinkRouter {
         else { return nil }
         link.readerSource = source
         link.dailyTarget = DailyReaderTarget(
-            canonicalId: canonical, reference: .init(provider: provider, collectionSlug: slug, providerHadithId: number))
+            canonicalId: canonical, reference: .init(provider: provider, collectionSlug: slug, providerHadithId: number)
+        )
         return link
     }
 

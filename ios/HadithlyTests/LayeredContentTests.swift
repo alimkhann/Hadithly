@@ -978,9 +978,10 @@ final class GuestLayeredReadingPositionTests: XCTestCase {
     func testNewerExactLibraryProgressBeatsAnOlderGuestReceipt() throws {
         let receipt = position(layer("ar", digest: "a"), layer("ru", digest: "b"))
         let liveDate = now.addingTimeInterval(10)
-        let newer = try XCTUnwrap(ReadingPosition.legacy(
-            collectionSlug: receipt.collection, providerHadithId: "57", volumeId: "2",
-            updatedAt: liveDate.millisecondsSinceEpoch))
+        let newer = try XCTUnwrap(
+            ReadingPosition.legacy(
+                collectionSlug: receipt.collection, providerHadithId: "57", volumeId: "2",
+                updatedAt: liveDate.millisecondsSinceEpoch))
         let progress = ProgressEntry(
             collectionSlug: receipt.collection,
             hadith: HadithRef(

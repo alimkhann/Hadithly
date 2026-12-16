@@ -60,10 +60,12 @@ struct ReaderEntryJourneyFixture: View {
             .accessibilityIdentifier("reader.entry.dailyWidget")
             Button("Daily push, mismatched row") {
                 let router = LinkRouter()
-                guard router.handleNotification([
-                    "collectionSlug": "bukhari", "providerHadithId": "57", "provider": "sunnah_now",
-                    "canonicalId": "sunnah_now:bukhari:57", "locale": "kk",
-                ]), let link = router.consumePending() else { return }
+                guard
+                    router.handleNotification([
+                        "collectionSlug": "bukhari", "providerHadithId": "57", "provider": "sunnah_now",
+                        "canonicalId": "sunnah_now:bukhari:57", "locale": "kk",
+                    ]), let link = router.consumePending()
+                else { return }
                 target = .link(link)
             }
             .accessibilityIdentifier("reader.entry.dailyPushWrongProvider")

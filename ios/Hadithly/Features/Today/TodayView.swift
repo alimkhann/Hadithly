@@ -513,10 +513,13 @@ struct TodayView: View {
     }
     private func openDaily(_ hadith: DailyHadith, entrySource: ReaderEntrySource? = .daily) {
         readingRouteTask?.cancel()
-        let exact = hadith.readerTarget ?? DailyReaderTarget(
-            canonicalId: hadith.canonicalId, reference: .init(
-                provider: hadith.provider, collectionSlug: hadith.collectionSlug,
-                providerHadithId: hadith.providerHadithId))
+        let exact =
+            hadith.readerTarget
+            ?? DailyReaderTarget(
+                canonicalId: hadith.canonicalId,
+                reference: .init(
+                    provider: hadith.provider, collectionSlug: hadith.collectionSlug,
+                    providerHadithId: hadith.providerHadithId))
         guard exact.matches(hadith.readerHadith) else { return }
         readerEntry.open(
             ReaderOpenTarget(

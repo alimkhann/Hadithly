@@ -123,10 +123,11 @@ final class NotificationTargetTests: XCTestCase {
     func testDailyPushAndWidgetCarryTheSameExactTargetWithoutALanguageOverride() throws {
         let router = LinkRouter()
         let exact = DailyReaderTarget.legacy(collectionSlug: "bukhari", providerHadithId: "57")
-        XCTAssertTrue(router.handleNotification([
-            "collectionSlug": "bukhari", "providerHadithId": "57", "provider": "sunnah_now",
-            "canonicalId": exact.canonicalId, "locale": "kk",
-        ]))
+        XCTAssertTrue(
+            router.handleNotification([
+                "collectionSlug": "bukhari", "providerHadithId": "57", "provider": "sunnah_now",
+                "canonicalId": exact.canonicalId, "locale": "kk",
+            ]))
         let push = ReaderOpenTarget.link(try XCTUnwrap(router.consumePending()))
         XCTAssertEqual(push.source, .notification)
         XCTAssertEqual(push.dailyTarget, exact)
@@ -136,10 +137,11 @@ final class NotificationTargetTests: XCTestCase {
         XCTAssertEqual(widget.source, .widget)
         XCTAssertEqual(widget.dailyTarget, exact)
         XCTAssertNil(widget.position)
-        XCTAssertFalse(router.handleNotification([
-            "collectionSlug": "bukhari", "providerHadithId": "57", "provider": "sunnah_now",
-            "canonicalId": "sunnah_now:muslim:57",
-        ]))
+        XCTAssertFalse(
+            router.handleNotification([
+                "collectionSlug": "bukhari", "providerHadithId": "57", "provider": "sunnah_now",
+                "canonicalId": "sunnah_now:muslim:57",
+            ]))
         XCTAssertNil(router.consumePending())
     }
 
@@ -150,7 +152,8 @@ final class NotificationTargetTests: XCTestCase {
                 _id: "fixture", provider: provider, canonicalId: canonical, providerHadithId: number,
                 collectionSlug: collection, volumeId: "2", chapterId: nil, arabicText: "نص", englishText: nil,
                 narrator: nil, referenceDisplay: "57", collectionName: collection, chapterName: nil,
-                authenticity: .init(kind: "source", normalizedGrade: "sahih", claimScope: "hadith",
+                authenticity: .init(
+                    kind: "source", normalizedGrade: "sahih", claimScope: "hadith",
                     sourceLabel: "fixture", sourceName: "Fixture", sourceUrl: "https://example.invalid",
                     verificationMethod: "test"))
         }

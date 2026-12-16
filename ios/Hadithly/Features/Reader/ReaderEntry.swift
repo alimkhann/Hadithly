@@ -85,7 +85,8 @@ extension DailyReaderTarget {
 
     func matches(_ hadith: ReaderHadith) -> Bool {
         reference.kind == "provider" && reference.provider == hadith.provider
-            && reference.collectionSlug == hadith.collectionSlug && reference.providerHadithId == hadith.providerHadithId
+            && reference.collectionSlug == hadith.collectionSlug
+            && reference.providerHadithId == hadith.providerHadithId
             && canonicalId == hadith.canonicalId
     }
 }

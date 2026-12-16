@@ -1843,7 +1843,8 @@ final class ReaderModel {
         let canDiscoverRemotely =
             known || position?.provider == "layered"
             || offlineStore.permitsLocalLayeredDiscovery && hasTarget
-        let installedOnly = dailyOffline
+        let installedOnly =
+            dailyOffline
             || (!canDiscoverRemotely && targetSource == .canonicalLink && openHadithNumber != nil)
         guard canDiscoverRemotely || installedOnly else { return nil }
         let session: LayeredReaderSession?
@@ -1956,7 +1957,8 @@ final class ReaderModel {
             {
                 throw PublishedReadingFailure.unverifiedMapping
             }
-            let unreachable = layeredOutline == nil
+            let unreachable =
+                layeredOutline == nil
                 ? (dailyTarget == nil ? await backendUnreachable() : dailyOffline) : false
             guard !Task.isCancelled else { return }
             if unreachable {
@@ -1985,7 +1987,8 @@ final class ReaderModel {
                 watchCuratedAccess(allowed, in: store)
                 result = DevelopmentContent.outline(allowed.chunks.count, name: allowed.developmentDisplayName)
             } else {
-                let canonicalHadithNumber = dailyTarget?.reference.providerHadithId
+                let canonicalHadithNumber =
+                    dailyTarget?.reference.providerHadithId
                     ?? (targetSource == .canonicalLink ? openHadithNumber : nil)
                 result = try await OfflineModels.withFetchTimeout(seconds: Self.fetchTimeoutSeconds) {
                     #if DEBUG
