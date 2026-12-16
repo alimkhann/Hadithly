@@ -205,7 +205,9 @@ struct TodayView: View {
             receipt.showsArabic == (preferences.arabicVisible || receipt.language == "ar"),
             (receipt.translation != nil) == (preferences.translationVisible && receipt.language != "ar")
         else { return nil }
-        return receipt
+        let key = PublishedReadingProfile.key(reference: LibraryEditionGroup.workID(for: receipt.collection), subject: nil)
+        let profile = PublishedReadingProfile.restored(key: key, referenceEdition: receipt.collection)
+        return profile.acceptsGuestPosition(receipt) ? receipt : nil
     }
 
     private var continueEntries: [ProgressEntry] {

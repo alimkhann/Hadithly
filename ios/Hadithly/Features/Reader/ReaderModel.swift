@@ -1836,9 +1836,7 @@ final class ReaderModel {
             guard canResumeEntry, !isSignedIn(), binding == nil, currentLibrarySession() == nil,
                 localResume.collection == collectionSlug, localResume.language == language,
                 localResume.showsArabic == channels.arabic, (localResume.translation != nil) == channels.translation,
-                publishedProfile.comparison == nil, !publishedProfile.allowFallback,
-                !channels.translation || publishedProfile.preferred[language]?.digest
-                    .map({ localResume.translation?.manifestDigest == $0 }) != false
+                publishedProfile.acceptsGuestPosition(localResume)
             else { throw PublishedReadingFailure.unverifiedMapping }
         }
         do {
