@@ -2897,7 +2897,26 @@ final class ReaderModel {
             self?.translationsSettled = true
             self?.resolveSettledPassage()
             if restoring, self?.verticalLanding == nil { self?.reanchorAfterLayoutChange() }
+            self?.queueGuestPositionAfterPublication()
         }
+    }
+
+    private func queueGuestPositionAfterPublication() {
+        guard phase == .reading, verticalLanding == nil, pages.indices.contains(pageIndex),
+            offlineStore?.permitsLocalLayeredDiscovery == true, !isSignedIn()
+        else { return }
+        let page = pages[pageIndex]
+        guard let passage = lastStableAnchor.flatMap({ anchor in
+            page.items.first(where: { $0.internalId == anchor.internalId })
+        }) ?? page.items.first, !maySave(passage)
+        else { return }
+        let hasStablePosition = lastStableAnchor?.internalId == passage.internalId
+        saveProgress(
+            anchor: passage, page: page,
+            rawPageOffset: hasStablePosition ? lastStableRawPageOffset : 0,
+            normalizedOffset: hasStablePosition ? lastStableNormalizedOffset : 0,
+            coalescingScroll: true
+        )
     }
 
     private struct Publication {
@@ -2913,7 +2932,11 @@ final class ReaderModel {
         let locale = language
         let profile = publishedProfile
         let channels = readingChannels
-        let pinned = matchedSearchSource?.canonical == row.canonicalId ? matchedSearchSource?.digest : nil
+        let retained = guestPosition.flatMap { position in
+            position.canonicalID == row.canonicalId && position.language == locale && !hasReboundReadingAccount
+                ? position.translation?.manifestDigest : nil
+        }
+        let pinned = matchedSearchSource?.canonical == row.canonicalId ? matchedSearchSource?.digest : retained
         let preference = pinned == nil ? profile.preferred[locale] : nil
         func current() -> Bool {
             !Task.isCancelled && translationGeneration == generation && layeredSession === session
