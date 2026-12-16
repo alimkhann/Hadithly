@@ -525,21 +525,56 @@ class OfflineStore(
         get() = layeredHostedApi != null || layeredDevelopmentAccountApi != null
 
     internal suspend fun openGuestContinueReader(
-        target: GuestLayeredContinue
+        target: GuestLayeredContinue,
+        offlineOnly: Boolean = false
     ): LayeredReaderSession? {
         layeredAccountChanged()
+        if (layeredSession != null) return null
         val client = layeredClient ?: return null
         val installation = layeredInstallation ?: return null
-        val selection = client.selection(
-            target.collectionId,
-            locale = null,
-            expectedArabicDigest = target.arabicContentSHA256
-        ) ?: return null
+        val locale = target.translation?.locale
+        val digest = target.translation?.manifestSHA256
+        val installed = installation.active(target.collectionId, locale, digest)?.takeIf {
+            target.matchesBase(
+                it.arabic.manifest.collectionId,
+                it.arabic.manifest.edition.editionId,
+                it.arabic.access,
+                System.currentTimeMillis()
+            )
+        }
+        var usingOfflineReceipt = offlineOnly
+        val local = if (!offlineOnly && installed != null) {
+            try {
+                installation.reauthorize(
+                    target.collectionId,
+                    locale,
+                    expectedArabic = target.manifestSHA256,
+                    translationDigest = digest,
+                    check = client::check
+                ) ?: return null
+            } catch (error: java.io.IOException) {
+                if (!isLayeredNetworkUnavailable(error)) throw error
+                usingOfflineReceipt = true
+                installed
+            }
+        } else {
+            installed
+        }
+        val remote = if (offlineOnly || local != null) {
+            null
+        } else {
+            client.selection(
+                target.collectionId,
+                locale = null,
+                expectedArabicDigest = target.arabicContentSHA256
+            )
+        }
+        val selection = remote ?: local ?: return null
         client.requireCurrentAccount()
-        if (selection.translation != null ||
+        if (client !== layeredClient || !layeredScopeIsCurrent ||
             selection.arabicContentSHA256 != target.arabicContentSHA256 ||
             !target.matchesBase(
-                target.collectionId,
+                selection.arabic.manifest.collectionId,
                 selection.arabic.manifest.edition.editionId,
                 selection.arabic.access,
                 System.currentTimeMillis()
@@ -547,8 +582,29 @@ class OfflineStore(
         ) {
             return null
         }
-        selection.validate(target.collectionId, null, appVersion, System.currentTimeMillis())
-        return LayeredReaderSession(selection, installation, client, appVersion)
+        if (remote == null && target.translation != null) {
+            val layer = selection.translation ?: return null
+            if (layer.access.protectedAccountSubject != null ||
+                layer.manifest.edition.editionId != target.translation.editionId ||
+                layer.manifest.edition.revision != target.translation.revision
+            ) {
+                return null
+            }
+        }
+        if (remote?.translation != null) return null
+        val base = selection.copy(translation = null)
+        base.validate(target.collectionId, null, appVersion, System.currentTimeMillis())
+        return LayeredReaderSession(
+            base,
+            installation,
+            client,
+            appVersion,
+            source = if (usingOfflineReceipt) {
+                LayeredReaderSession.Source.OFFLINE_RECEIPT
+            } else {
+                LayeredReaderSession.Source.REMOTE
+            }
+        )
     }
 
     internal suspend fun openLayeredReader(
