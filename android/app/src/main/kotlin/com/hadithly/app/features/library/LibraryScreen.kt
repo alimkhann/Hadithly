@@ -171,7 +171,11 @@ fun LibraryScreen(
         onRememberEdition = { work, slug ->
             if (app.library.isActionCurrent(libraryOwner)) {
                 val profile = app.preferences.readingProfile(work, subject)
-                app.preferences.setReadingProfile(work, subject, profile.copy(referenceEdition = slug))
+                app.preferences.setReadingProfile(
+                    work,
+                    subject,
+                    profile.copy(referenceEdition = slug)
+                )
             }
         },
         publishedCursor = app.offline.publishedCursor,
