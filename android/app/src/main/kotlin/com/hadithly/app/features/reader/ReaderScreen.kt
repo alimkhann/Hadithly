@@ -2507,6 +2507,7 @@ private fun ReaderPage(
     // sentinel/unloaded page, then applies once the matching list exists.
     LaunchedEffect(
         landing?.token, hadiths.firstOrNull()?._id, pageIndex, isActivePage,
+        hadiths.firstOrNull()?.let { state.publishedPassages[it.internalId] },
         layoutProjection,
         hadiths,
         selectedLayoutVolume,
@@ -2520,10 +2521,10 @@ private fun ReaderPage(
             return@LaunchedEffect
         }
         if (hadiths.isEmpty()) return@LaunchedEffect
-        if (request.waitForGuestDisplay &&
+        if (request.waitForPublishedDisplay &&
             (
                 !isActivePage || viewportSize.width <= 0 || viewportSize.height <= 0 ||
-                    !viewModel.guestLandingReady(request, state)
+                    !viewModel.publishedLandingReady(request, state)
                 )
         ) {
             return@LaunchedEffect
@@ -2558,7 +2559,7 @@ private fun ReaderPage(
                     if (destination.normalizedOffset > 0.0) {
                         withFrameNanos { }
                         if (!viewModel.isRecentLandingValid(request) ||
-                            !viewModel.guestLandingReady(request, state)
+                            !viewModel.publishedLandingReady(request, state)
                         ) {
                             return@LaunchedEffect
                         }
@@ -2567,22 +2568,30 @@ private fun ReaderPage(
                             ?.size
                             ?: return@LaunchedEffect
                         val requested = (size * destination.normalizedOffset).roundToInt()
-                        val pixels = if (request.waitForGuestDisplay) {
+                        val pixels = if (request.waitForPublishedDisplay) {
                             requested.coerceAtMost((size - 1).coerceAtLeast(0))
                         } else {
                             requested
                         }
                         listState.scrollToItem(itemIndex, pixels)
-                        if (request.waitForGuestDisplay) {
-                            val actual = listState.layoutInfo.visibleItemsInfo
-                                .firstOrNull { it.index == itemIndex } ?: return@LaunchedEffect
-                            val shortfall = actual.offset + pixels
-                            if (shortfall > 0) {
-                                val expected = listState.layoutInfo.afterContentPadding + shortfall
-                                resumePadding += shortfall
+                        if (request.waitForPublishedDisplay) {
+                            val info = listState.layoutInfo
+                            val actual = info.visibleItemsInfo.firstOrNull { it.index == itemIndex }
+                                ?: return@LaunchedEffect
+                            val end = info.visibleItemsInfo.lastOrNull()
+                                ?.takeIf { it.index == info.totalItemsCount - 1 }
+                                ?.let { it.offset + it.size + info.afterContentPadding }
+                            val padding = readerLandingPadding(
+                                actual.offset + pixels,
+                                info.viewportEndOffset,
+                                end
+                            )
+                            if (padding > 0) {
+                                val expected = info.afterContentPadding + padding
+                                resumePadding += padding
                                 snapshotFlow { listState.layoutInfo.afterContentPadding }
                                     .first { it >= expected }
-                                if (!viewModel.guestLandingReady(request, state)) {
+                                if (!viewModel.publishedLandingReady(request, state)) {
                                     return@LaunchedEffect
                                 }
                                 listState.scrollToItem(itemIndex, pixels)

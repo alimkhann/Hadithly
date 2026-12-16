@@ -1334,7 +1334,7 @@ class ReaderViewModel(
         landing: ReaderVerticalLanding,
         volumeId: String,
         pageIndex: Int,
-        waitForGuestDisplay: Boolean = false
+        waitForPublishedDisplay: Boolean = false
     ) {
         nextVerticalLandingToken += 1
         _state.update {
@@ -1343,7 +1343,7 @@ class ReaderViewModel(
                     token = nextVerticalLandingToken,
                     page = ReaderVerticalLandingPage(volumeId, pageIndex),
                     landing = landing,
-                    waitForGuestDisplay = waitForGuestDisplay
+                    waitForPublishedDisplay = waitForPublishedDisplay
                 )
             )
         }
@@ -1365,7 +1365,7 @@ class ReaderViewModel(
                 ReaderVerticalLanding.Semantic(guest.canonicalId, guest.normalizedOffset),
                 volumeId,
                 pageIndex,
-                waitForGuestDisplay = true
+                waitForPublishedDisplay = true
             )
             return
         }
@@ -1385,7 +1385,9 @@ class ReaderViewModel(
                     ),
                     volumeId,
                     pageIndex,
-                    waitForGuestDisplay = layeredSession?.isRecent == true
+                    waitForPublishedDisplay = layeredSession?.let {
+                        it.isRecent || position.normalizedOffset > 0.0
+                    } == true
                 )
             landingHadithNumber != null && items.any { it.providerHadithId == landingHadithNumber } ->
                 requestVerticalLanding(ReaderVerticalLanding.Semantic(landingHadithNumber!!, 0.0), volumeId, pageIndex)
@@ -2778,26 +2780,26 @@ class ReaderViewModel(
 
     internal fun generateLayeredAi() = layeredAi.generate()
 
-    internal fun guestLandingReady(
+    internal fun publishedLandingReady(
         request: ReaderVerticalLandingRequest,
         state: ReaderState
     ): Boolean {
-        if (!request.waitForGuestDisplay) return true
+        if (!request.waitForPublishedDisplay) return true
         val live = _state.value
         if (live.verticalLanding != request) return false
-        val current = layeredSession
-        if (current?.isRecent == true) {
+        val guest = openGuestPosition
+        if (!isLiveLayeredSession() || (guest != null && !isKnownGuest())) {
+            layerRebound = true
+            closeCuratedReading(accountChanged = true)
+            return false
+        }
+        if (guest == null) {
             val row = live.pages.getOrNull(live.pageIndex)?.items?.singleOrNull() ?: return false
-            if (!isLiveLayeredSession() || !current.isCurrentAccount()) {
-                closeCuratedReading()
-                return false
-            }
             val display = live.publishedPassages[row.internalId] ?: return false
             return display == state.publishedPassages[row.internalId]
         }
         val block = guestResumeBlock
-        val guest = openGuestPosition ?: return false
-        if (block == null || !isKnownGuest() || !isLiveLayeredSession() ||
+        if (block == null ||
             !guestDisplayMatches(guest, live.language, live.readingProfile) ||
             live.publishedPassages[guest.canonicalId] != block
         ) {
