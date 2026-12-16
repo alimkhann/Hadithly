@@ -132,11 +132,12 @@ final class OfflineStore {
         self.layeredClient = layeredClient
         self.layeredLocalAPI = layeredLocalAPI
         self.layeredHostedAPI = layeredHostedAPI
-        self.layeredDownloadOnCellular = layeredDownloadOnCellular ?? {
-            let path = Self.layeredDownloadPath.currentPath
-            return path.usesInterfaceType(.cellular) && !path.usesInterfaceType(.wifi)
-                && !path.usesInterfaceType(.wiredEthernet)
-        }
+        self.layeredDownloadOnCellular =
+            layeredDownloadOnCellular ?? {
+                let path = Self.layeredDownloadPath.currentPath
+                return path.usesInterfaceType(.cellular) && !path.usesInterfaceType(.wifi)
+                    && !path.usesInterfaceType(.wiredEthernet)
+            }
         self.layeredHostedAccount = layeredHostedAccount
         if layeredClient != nil, let layeredLocalAPI {
             let namespace = LayeredContent.digest(Data(layeredLocalAPI.absoluteString.utf8))

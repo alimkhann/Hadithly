@@ -779,6 +779,28 @@ actor LayeredReaderSession {
         return target
     }
 
+    func savedLocation(hadithId: String, number: String) async throws -> LayeredPassageLocation? {
+        try await requireArabicAccess()
+        let arabic = selection.arabic
+        let collection = arabic.manifest.collectionId
+        var matches: [ReadingPositionAnchor] = []
+        for provider in ["sunnah_now", "sunnah_com", "local_dump"] {
+            let anchor = ReadingPositionAnchor(provider: provider, collectionSlug: collection, providerHadithId: number)
+            if let alias = await installation.savedAlias(anchor, arabic: arabic.access),
+                alias.savedHadithId == hadithId
+            {
+                matches.append(anchor)
+            }
+        }
+        guard matches.count <= 1, !matches.isEmpty || source != .offlineReceipt else { return nil }
+        let resolved = try await location(target: [
+            "kind": "legacy", "provider": matches.first?.provider ?? "sunnah_now", "collectionSlug": collection,
+            "providerHadithId": number,
+        ])
+        guard let resolved, resolved.savedHadithId == hadithId else { return nil }
+        return resolved
+    }
+
     func location(target: [String: String], volumeHint: String? = nil) async throws -> LayeredPassageLocation? {
         try await requireArabicAccess()
         if let recentWindow {

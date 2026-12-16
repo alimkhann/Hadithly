@@ -647,11 +647,11 @@ struct OfflineStorageView: View {
                 }
                 Toggle(
                     isOn: Binding(
-                    get: { environment.offline.registry.wifiOnly },
-                    set: {
-                        environment.offline.setWifiOnly($0)
-                        actionNotice = nil
-                    }
+                        get: { environment.offline.registry.wifiOnly },
+                        set: {
+                            environment.offline.setWifiOnly($0)
+                            actionNotice = nil
+                        }
                     )
                 ) {
                     Label("Wi-Fi only", systemImage: "wifi")
