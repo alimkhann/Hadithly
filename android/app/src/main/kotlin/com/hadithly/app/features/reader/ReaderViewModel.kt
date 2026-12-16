@@ -17,6 +17,7 @@ import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.PublicationAvailability
 import com.hadithly.app.core.data.ReaderDefaultTranslation
+import com.hadithly.app.core.data.ReaderEntryPassage
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageContentStore
 import com.hadithly.app.core.data.ReaderPageResult
@@ -31,6 +32,7 @@ import com.hadithly.app.core.data.ReadingPositionAnchor
 import com.hadithly.app.core.data.ReadingWidthClass
 import com.hadithly.app.core.data.TranslationAllowance
 import com.hadithly.app.core.data.TranslationFailure
+import com.hadithly.app.core.data.matchesEntryPage
 import com.hadithly.app.core.data.volumeIdForProviderReference
 import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.offline.DevelopmentContent
@@ -102,7 +104,12 @@ class ReaderViewModel(
     private val outlineLoader: suspend () -> CollectionOutlineResult = {
         app.repository.getCollectionOutline(
             collectionSlug,
-            openHadithNumber.takeIf { targetSource == ReaderTargetSource.CANONICAL_LINK }
+            openHadithNumber.takeIf {
+                targetSource == ReaderTargetSource.TODAY ||
+                    targetSource == ReaderTargetSource.NOTIFICATION ||
+                    targetSource == ReaderTargetSource.WIDGET ||
+                    targetSource == ReaderTargetSource.CANONICAL_LINK
+            }
         )
     },
     private val pageLoader: suspend (String, Int, String?) -> ReaderPageResult = { volume, page, target ->
@@ -126,7 +133,8 @@ class ReaderViewModel(
         connectivity == null || connectivity.activeNetwork != null
     },
     private val openGuestPosition: com.hadithly.app.core.offline.GuestLayeredContinue? = null,
-    private val openGuestEpoch: Long? = null
+    private val openGuestEpoch: Long? = null,
+    private val exactPassage: ReaderEntryPassage? = null
 ) : ViewModel() {
     private var guestLandingPending = false
     private var measuredGuestCapture: MeasuredGuestCapture? = null
@@ -531,7 +539,12 @@ class ReaderViewModel(
     }
 
     enum class OpeningFailure {
-        Connection, Outline, Page, EmptyOutline, EmptyPage;
+        Connection,
+        Outline,
+        Page,
+        ExactPassage,
+        EmptyOutline,
+        EmptyPage;
 
         fun resolving(error: Exception): OpeningFailure = when (error) {
             is java.net.UnknownHostException, is java.net.ConnectException -> Connection
@@ -1612,7 +1625,14 @@ class ReaderViewModel(
             targetSource != ReaderTargetSource.SAVED
 
     private val accountBoundEntryPosition: ReadingPosition?
-        get() = openPosition.takeUnless { layerRebound }
+        get() = openPosition.takeIf {
+            !layerRebound && targetSource == ReaderTargetSource.CONTINUE_READING &&
+                it.anchor.collectionSlug == collectionSlug
+        }
+
+    private val hasExactEntry: Boolean
+        get() = exactPassage != null || openHadithNumber != null ||
+            openGuestPosition != null || openPosition != null
 
     private fun isKnownGuest(): Boolean = Clerk.isInitialized.value && Clerk.session == null &&
         openGuestEpoch != null && app.guestContinue.confirmedEpoch() == openGuestEpoch
@@ -1621,22 +1641,7 @@ class ReaderViewModel(
         guest: com.hadithly.app.core.offline.GuestLayeredContinue,
         language: String,
         profile: UnifiedReadingProfile
-    ): Boolean {
-        val prefs = app.preferences.preferences.value
-        return prefs.translationLocale == language && guest.acceptsDisplay(
-            language = language,
-            arabic = publishedArabicVisible(
-                true,
-                language,
-                profile.arabicVisible ?: prefs.arabicVisible
-            ),
-            translated =
-            language != "ar" && (profile.translationVisible ?: prefs.translationVisible),
-            preferredDigest = profile.preferredFor(language)?.manifestDigest,
-            compares = profile.comparison != null,
-            allowsFallback = profile.allowsResolution(language)
-        )
-    }
+    ): Boolean = guest.matchesReaderDisplay(language, profile, app.preferences.preferences.value)
 
     private val hasRecentTarget: Boolean
         get() = targetSource == ReaderTargetSource.CONTINUE_READING &&
@@ -1678,7 +1683,7 @@ class ReaderViewModel(
             }
         }
         val position = accountBoundEntryPosition
-        val anchor = position?.anchor
+        val anchor = exactPassage?.reference?.anchor ?: position?.anchor
         val number = anchor?.providerHadithId ?: openHadithNumber.takeIf { canResumeLayeredEntry }
         if (!Clerk.isInitialized.value &&
             (offlineStore.waitsForLayeredAccount || hasRecentTarget) &&
@@ -1724,7 +1729,7 @@ class ReaderViewModel(
                 }
             } catch (error: java.io.IOException) {
                 requireLayeredOpening(binding)
-                if (!known) return null
+                if (!known && !hasRecentTarget) return null
                 throw error
             }
             requireLayeredOpening(binding)
@@ -1836,6 +1841,10 @@ class ReaderViewModel(
             guestLandingPending = false
             recentWindowCapture = null
             guestResumeBlock = null
+            if (!canResumeLayeredEntry) {
+                _state.update { it.copy(phase = Phase.Failed(OpeningFailure.ExactPassage)) }
+                return@launch
+            }
             if (openGuestPosition == null && !isDevelopmentContent && !isLayeredCandidate &&
                 !hasRecentTarget && !hasDefaultNetwork()
             ) {
@@ -1846,8 +1855,12 @@ class ReaderViewModel(
             }
             try {
                 val layeredOutline = openLayeredOutline()
-                if ((openGuestPosition != null || hasRecentTarget) && layeredOutline == null) {
-                    _state.update { it.copy(phase = Phase.Failed(OpeningFailure.Outline)) }
+                if ((openGuestPosition != null || hasRecentTarget || isLayeredCandidate) &&
+                    layeredOutline == null
+                ) {
+                    val failure =
+                        if (hasExactEntry) OpeningFailure.ExactPassage else OpeningFailure.Outline
+                    _state.update { it.copy(phase = Phase.Failed(failure)) }
                     return@launch
                 }
                 val result = layeredOutline ?: if (isDevelopmentContent) {
@@ -1891,10 +1904,13 @@ class ReaderViewModel(
                 }?.volumeId
                 val restoredVolume = result.volumes.firstOrNull { it.volumeId == target.volumeId }?.volumeId
                 val exactVolume = result.canonicalVolumeId
-                    ?.takeIf { target.source == ReaderTargetSource.CANONICAL_LINK }
+                    ?.takeIf {
+                        exactPassage != null ||
+                            target.source == ReaderTargetSource.CANONICAL_LINK
+                    }
                     ?.let { id -> result.volumes.firstOrNull { it.volumeId == id }?.volumeId }
                 val firstVolume =
-                    firstLayeredTarget?.volumeId ?: restoredVolume ?: requested ?: exactVolume
+                    firstLayeredTarget?.volumeId ?: restoredVolume ?: exactVolume ?: requested
                         ?: targetVolume
                         ?: result.volumes.firstOrNull {
                             layeredSession == null || it.hadithCount > 0
@@ -1922,7 +1938,11 @@ class ReaderViewModel(
 
     /** Open against one downloaded outline and page, with a semantic landing if requested. */
     private fun useOfflineOutline(): Boolean {
-        if (openGuestPosition != null || hasRecentTarget || isDevelopmentContent) return false
+        if (openGuestPosition != null || hasRecentTarget || isDevelopmentContent ||
+            isLayeredCandidate
+        ) {
+            return false
+        }
         val outline = offlineStore.offlineOutline(collectionSlug) ?: return false
         val defaultVolume = outline.volumes.firstOrNull()?.volumeId ?: return false
         val target = ReaderTargetResolver.resolve(
@@ -2261,6 +2281,14 @@ class ReaderViewModel(
                     fetchPage(volumeId, index, jumpToHadithNumber)
                 }
                 if (generation != pageGeneration) return@launch
+                if (_state.value.phase == Phase.LoadingOutline &&
+                    !matchesEntryPage(result, jumpToHadithNumber)
+                ) {
+                    if (!useOfflinePage(index, volumeId, jumpToHadithNumber)) {
+                        _state.update { it.copy(phase = Phase.Failed(OpeningFailure.ExactPassage)) }
+                    }
+                    return@launch
+                }
                 val guest = openGuestPosition.takeIf { guestLandingPending }
                 if (guest != null) {
                     val row = result.items.singleOrNull()
@@ -2366,6 +2394,19 @@ class ReaderViewModel(
         }
     }
 
+    private fun matchesEntryPage(result: ReaderPageResult, target: String?): Boolean {
+        val passage = exactPassage
+        if (passage != null) return result.items.any(passage::matches)
+        val saved = accountBoundEntryPosition
+        if (saved != null) {
+            return saved.matchesEntryPage(result)
+        }
+        if (target == null) return true
+        return result.items.any {
+            it.collectionSlug == collectionSlug && it.providerHadithId == target
+        }
+    }
+
     private fun emptyPage() = ReaderPageResult(items = emptyList(), page = 0.0)
 
     /**
@@ -2394,6 +2435,11 @@ class ReaderViewModel(
                 jumpToHadithNumber
             )
                 ?.takeIf { it.items.isNotEmpty() } ?: return false
+        if (_state.value.phase == Phase.LoadingOutline &&
+            !matchesEntryPage(result, jumpToHadithNumber)
+        ) {
+            return false
+        }
         usedOfflineForEntry = true
         val landingIndex = if (jumpToHadithNumber == null) index else maxOf(0, result.pageNumber - 1)
         _state.update { s ->
@@ -2655,10 +2701,9 @@ class ReaderViewModel(
         val block = current.publishedPassages[row.internalId] ?: return
         val visible = current.readingProfile.translationVisible
             ?: app.preferences.preferences.value.translationVisible
-        val missing = block.primary is LayeredReadingTranslation.MissingText ||
-            block.primary == LayeredReadingTranslation.NoEligibleSource
+        val missing = block.primary is LayeredReadingTranslation.MissingText
         if (!visible || !missing || block.selectedBySearch || block.locale != current.language ||
-            !current.readingProfile.allowsResolution(block.locale) ||
+            !current.readingProfile.fillsMissing ||
             block.locale.isBlank() || block.locale == "ar" || row.arabicText.isBlank()
         ) {
             openedTranslation.clear()
@@ -2919,7 +2964,7 @@ class ReaderViewModel(
             resolvePublishedReading(
                 locale = primaryLocale,
                 preferred = primaryDigest,
-                fillsMissing = hit == null && profile.allowsResolution(primaryLocale),
+                fillsMissing = hit == null && profile.fillsMissing,
                 options = {
                     if (!loadedTranslationChoices) loadLayeredLocales()
                     _state.value.translationOptions

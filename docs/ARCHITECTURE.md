@@ -101,7 +101,8 @@ A separate Debug target uses the existing Hadithly tabs, Library and Reader with
 The [layered content contract](HAD-66_LAYERED_CONTENT.md) defines schema 3 Arabic and translation manifests and their immutable shards. The [layered backend](HAD-66_LAYERED_BACKEND.md) uses the existing Convex catalog pointer table, grants and licenses with explicit schema 3 selection. Both native Offline Stores delegate reads and installs to the layered content components. The [Debug profile](../backend/README.md#configure-a-build-host-once) selects one shared LAN origin for authorized builds. The server's `layerReader` combines the verified account with a local delivery allowlist for schema 3 reads. The account remains the sole owner of sync, processing and quota. Explicit loopback overrides support isolated verification. Hosted delivery requires a verified account and an exact grant, and the apps store catalog metadata and installed objects separately for each deployment and account. The existing Library and Reader keep their entry points and render the pinned edition through their normal outline and page models. When an Android Reader entry resolves a legacy address to an authorized schema 3 session, that session owns page loading and its cache even if the screen opened with the shared legacy page store. Reader entry takes ordered volume IDs and passage counts from the verified Arabic manifest and loads the first outline shard only for the opening volume. Contents reads source titles as volume rows appear and loads headings and exact destinations for expanded volumes. Reader pages follow the outline for the volumes they access. Staging and offline Arabic installation both derive heading counts and first-passage locations from verified Arabic rows. Online reading resolves reviewed legacy identities in windows of 32 passages for Saved and Continue. The Arabic installer fetches reviewed references in pages of 32 and stores a local index for exact links and ordinary reading offline. Selected translation manifests bind to the exact Arabic content digest. Atomic installation records select verified, digest-addressed files and retain the previous Arabic revision for authorization-gated rollback. Schema 2 remains an independent fallback before a layered Reader session starts. Hosted search index delivery uses the same exact-edition grants and private artifact route. Its metadata is fetched separately when searching so ordinary Reader requests retain their existing access pattern.
 
 Library groups visible editions for navigation. Fresh local Library and Today
-shelf taps keep explicit reference and publisher choices. With translation
+shelf taps keep explicit reference and publisher choices. On Android, a saved
+position also keeps its edition. For otherwise fresh entries with translation
 visible, both apps compare verified translated fractions within the work.
 Android checks up to five edition manifests concurrently through OfflineStore
 and can read a continuation page. A complete installed default needs no probe.
@@ -120,8 +121,8 @@ omission. Translation choices do not change the Arabic narration's grades.
 Opted-in discovery can list up to two explicitly registered alternatives per
 Arabic content revision and locale, with each grant rechecked. Their registry
 slot does not replace the default or make a denied primary silently fall back.
-On Android an automatic publisher choice may try up to two authorized alternatives
-in the same language after a verified omission. Explicit choices require opt-in.
+On Android, an opted-in publisher choice may try up to two authorized
+alternatives in the same language after a verified omission.
 Search matches and guest resumes keep their exact publisher.
 After a verified gap, both the opened passage and explicit options use the
 same approved shared revision and deadline. Both clients use the opened-passage
@@ -160,6 +161,11 @@ one measured position per backend in no-backup storage. Today reopens it through
 the authorized online Reader after checking the guest session, exact Arabic
 manifest, passage index, display preferences and translation revision. This
 record stays separate from account import and sync.
+
+Android Today, daily push and the Daily widget request the exact provider
+passage. A layered edition needs a reviewed alias. The displayed notification
+or widget language does not override the Reader's preferences. Continue
+widgets open scoped local progress; no account or position travels in the intent.
 
 Layered Reader lookahead warms adjacent volumes as the reader approaches a
 boundary. It prepares the previous volume's last page or the next volume's

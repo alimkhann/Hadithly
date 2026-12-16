@@ -6,6 +6,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.data.ReaderEntryPassage
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -30,6 +31,7 @@ data class DailyWidgetSnapshot(
     val timezone: String,
     val isOffline: Boolean,
     val updatedAt: Long,
+    val readerTarget: ReaderEntryPassage? = null
 )
 
 // BEGIN GENERATED WIDGET COPY
@@ -81,6 +83,7 @@ data class DailyWidgetPayload(
     val localDate: String,
     val timezone: String,
     val updatedAt: Double,
+    val readerTarget: ReaderEntryPassage? = null
 )
 
 @Serializable
@@ -127,6 +130,7 @@ class WidgetSnapshotStore(context: Context) {
                 arabicVisible = it.arabicVisible, translationVisible = it.translationVisible, isAI = it.isAI,
                 sourceScope = it.sourceScope, localDate = it.localDate, timezone = it.timezone,
                 isOffline = false, updatedAt = it.updatedAt.toLong(),
+                readerTarget = it.readerTarget
             )
         }
         prefs.edit().apply {
@@ -160,6 +164,16 @@ class WidgetSnapshotStore(context: Context) {
             remove(LEGACY_CONTINUE)
             if (snapshot == null) remove(CONTINUE) else putString(CONTINUE, json.encodeToString(snapshot))
         }.apply()
+    }
+
+    fun saveGuestContinue(reference: String, locale: String, measuredAt: Long) {
+        val snapshot = ContinueWidgetSnapshot(
+            reference = reference,
+            locale = locale,
+            updatedAt = measuredAt
+        )
+        prefs.edit().remove(LEGACY_CONTINUE)
+            .putString(CONTINUE, json.encodeToString(snapshot)).apply()
     }
 
     fun daily(): DailyWidgetSnapshot? = read(DAILY)

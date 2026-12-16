@@ -32,15 +32,18 @@ import androidx.compose.ui.platform.LocalContext
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.features.library.LibraryScreen
 import com.hadithly.app.features.library.freshCollection
+import com.hadithly.app.features.library.libraryWorkIdentity
 import com.hadithly.app.features.reader.ReaderEntryOrigin
 import com.hadithly.app.features.reader.ReaderEntry
 import com.hadithly.app.features.reader.ReaderOpenTarget
+import com.hadithly.app.features.reader.matchesReaderDisplay
 import com.hadithly.app.features.reader.readerEntryBackdrop
 import com.hadithly.app.features.settings.SettingsScreen
 import com.hadithly.app.features.saved.SavedFilter
 import com.hadithly.app.features.saved.SavedScreen
 import com.hadithly.app.features.today.TodayScreen
 import com.hadithly.app.features.widgets.continueWidgetTarget
+import com.hadithly.app.features.widgets.guestContinueWidgetTarget
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -62,6 +65,9 @@ fun MainTabs(
 ) {
     val app = rememberApp()
     val progress by app.library.progress.collectAsState()
+    val widgetGuest by app.guestContinue.entry.collectAsState()
+    val authReady by Clerk.isInitialized.collectAsState()
+    val widgetSession by Clerk.sessionFlow.collectAsState()
     val promptPending by app.settings.onboardingNotificationPromptPending.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var libraryShowsGrid by rememberSaveable { mutableStateOf(true) }
@@ -69,6 +75,7 @@ fun MainTabs(
     var readerTarget by remember { mutableStateOf<ReaderOpenTarget?>(null) }
     var consumedCanonicalTarget by remember { mutableStateOf<Long?>(null) }
     var consumedContinueRequest by remember { mutableStateOf<Long?>(null) }
+    var continueOwner by remember(continueWidgetRequest) { mutableStateOf<String?>(null) }
     var consumedNotificationTarget by remember { mutableStateOf<Long?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
@@ -95,18 +102,33 @@ fun MainTabs(
         }
     }
 
-    LaunchedEffect(continueWidgetRequest) {
-        if (continueWidgetRequest != null && continueWidgetRequest != consumedContinueRequest) {
+    LaunchedEffect(continueWidgetRequest, progress, widgetGuest, authReady, widgetSession) {
+        if (continueWidgetRequest == null || continueWidgetRequest == consumedContinueRequest ||
+            !authReady
+        ) {
+            return@LaunchedEffect
+        }
+        val identity = widgetSession?.id ?: "guest"
+        if (continueOwner == null) {
+            continueOwner = identity
             app.library.refresh()
         }
-    }
-
-    LaunchedEffect(continueWidgetRequest, progress) {
-        if (continueWidgetRequest != null && continueWidgetRequest != consumedContinueRequest) {
-            continueWidgetTarget(progress)?.let {
-                readerTarget = it
-                consumedContinueRequest = continueWidgetRequest
-            }
+        if (continueOwner != identity) {
+            consumedContinueRequest = continueWidgetRequest
+            return@LaunchedEffect
+        }
+        val scope = app.library.actionScope
+        if (!app.library.isActionCurrent(scope) ||
+            widgetSession != null && currentLibrarySession() == null
+        ) {
+            return@LaunchedEffect
+        }
+        continueWidgetTarget(
+            app.library.progress.value,
+            app.guestContinueWidgetTarget(widgetGuest)
+        )?.let {
+            readerTarget = it
+            consumedContinueRequest = continueWidgetRequest
         }
     }
 
@@ -148,17 +170,43 @@ fun MainTabs(
         onDispose { opening?.cancel() }
     }
 
-    fun openCollection(slug: String, name: String, origin: ReaderEntryOrigin?) {
+    fun openCollection(
+        slug: String,
+        name: String,
+        origin: ReaderEntryOrigin?,
+        explicitEdition: Boolean = false
+    ) {
         opening?.cancel()
         val sourceTab = tab
         opening = scope.launch {
-            val edition = app.freshCollection(slug, name) ?: return@launch
-            if (tab != sourceTab || !resumed || readerTarget != null || signInVisible) return@launch
+            val opensWith = app.library.actionScope
+            val edition = if (explicitEdition) {
+                com.hadithly.app.features.library.LibraryEdition(slug, name)
+            } else {
+                app.freshCollection(slug, name) ?: return@launch
+            }
+            if (tab != sourceTab || !resumed || readerTarget != null || signInVisible ||
+                !app.library.isActionCurrent(opensWith)
+            ) {
+                return@launch
+            }
+            val settings = app.preferences.preferences.value
+            val work = libraryWorkIdentity(edition.slug)
+            val profile = app.preferences.readingProfile(work, currentLibrarySession()?.subject)
+                .forReference(edition.slug)
+            val guest = app.guestContinueWidgetTarget(app.guestContinue.entry.value)?.takeIf {
+                it.slug == edition.slug && it.guestPosition?.matchesReaderDisplay(
+                    settings.translationLocale,
+                    profile,
+                    settings
+                ) == true
+            }
             readerTarget = ReaderOpenTarget.collection(
                 edition.slug,
                 edition.name,
                 app.library.progress.value,
-                origin
+                origin,
+                guest
             )
         }
     }
@@ -181,7 +229,10 @@ fun MainTabs(
                     showsGrid = libraryShowsGrid,
                     onShowsGridChange = { libraryShowsGrid = it },
                     onChoosingEdition = { opening?.cancel() },
-                    onOpenCollection = ::openCollection
+                    onOpenCollection = { slug, name, origin -> openCollection(slug, name, origin) },
+                    onOpenEdition = { slug, name, origin ->
+                        openCollection(slug, name, origin, explicitEdition = true)
+                    }
                 )
                 2 -> SavedScreen(
                     filter = savedFilter,

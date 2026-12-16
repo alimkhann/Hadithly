@@ -37,10 +37,13 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.data.ReaderEntryPassage
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.offline.GuestLayeredContinue
+import com.hadithly.app.core.preferences.ReaderPreferences
+import com.hadithly.app.core.preferences.UnifiedReadingProfile
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.InterfaceMotion
 import com.hadithly.app.core.theme.rememberMotionAllowed
@@ -54,17 +57,27 @@ data class ReaderOpenTarget(
     val instanceKey: Long = System.nanoTime(),
     val entryOrigin: ReaderEntryOrigin? = null,
     val guestPosition: GuestLayeredContinue? = null,
-    val guestEpoch: Long? = null
+    val guestEpoch: Long? = null,
+    val exactPassage: ReaderEntryPassage? = null
 ) {
     companion object {
         internal fun collection(
             slug: String,
             name: String,
             progress: List<ProgressEntry>,
-            origin: ReaderEntryOrigin?
+            origin: ReaderEntryOrigin?,
+            guest: ReaderOpenTarget? = null
         ): ReaderOpenTarget {
-            val saved = progress.firstOrNull {
-                it.collectionSlug == slug && it.hadith != null && it.position != null
+            val saved = progress.filter {
+                it.collectionSlug == slug && it.hadith?.collectionSlug == slug &&
+                    it.position?.anchor?.collectionSlug == slug
+            }.maxByOrNull(ProgressEntry::updatedAt)
+            val scoped = guest?.takeIf {
+                it.slug == slug && it.guestEpoch != null && it.guestPosition?.collectionId == slug
+            }
+            val guestAt = scoped?.guestPosition?.updatedAt?.toDouble()
+            if (scoped != null && guestAt != null && guestAt > (saved?.updatedAt ?: 0.0)) {
+                return scoped.copy(entryOrigin = origin)
             }
             return saved?.let { resume(it, origin) }
                 ?: ReaderOpenTarget(slug, name, entryOrigin = origin)
@@ -75,14 +88,40 @@ data class ReaderOpenTarget(
             origin: ReaderEntryOrigin? = null
         ): ReaderOpenTarget? {
             val hadith = entry.hadith ?: return null
+            val position = entry.position
+            if (hadith.collectionSlug != entry.collectionSlug ||
+                (position != null && position.anchor.collectionSlug != entry.collectionSlug)
+            ) {
+                return null
+            }
             return ReaderOpenTarget(
                 slug = entry.collectionSlug,
                 name = hadith.collectionName,
                 volumeId = hadith.volumeId,
                 hadithNumber = hadith.hadithNumber,
                 source = ReaderTargetSource.CONTINUE_READING,
-                position = entry.position,
+                position = position,
                 entryOrigin = origin
+            )
+        }
+
+        internal fun daily(
+            passage: ReaderEntryPassage,
+            name: String,
+            volumeId: String?,
+            source: ReaderTargetSource,
+            origin: ReaderEntryOrigin? = null
+        ): ReaderOpenTarget? {
+            val reference = passage.reference
+            if (!reference.isValid() || passage.canonicalId.isBlank()) return null
+            return ReaderOpenTarget(
+                slug = reference.collectionSlug,
+                name = name,
+                volumeId = volumeId,
+                hadithNumber = reference.providerHadithId,
+                source = source,
+                entryOrigin = origin,
+                exactPassage = passage
             )
         }
 
@@ -115,6 +154,19 @@ data class ReaderOpenTarget(
         )
     }
 }
+
+internal fun GuestLayeredContinue.matchesReaderDisplay(
+    language: String,
+    profile: UnifiedReadingProfile,
+    prefs: ReaderPreferences
+): Boolean = prefs.translationLocale == language && acceptsDisplay(
+    language = language,
+    arabic = publishedArabicVisible(true, language, profile.arabicVisible ?: prefs.arabicVisible),
+    translated = language != "ar" && (profile.translationVisible ?: prefs.translationVisible),
+    preferredDigest = profile.preferredFor(language)?.manifestDigest,
+    compares = profile.comparison != null,
+    allowsFallback = profile.fillsMissing
+)
 
 data class ReaderEntryOrigin(val bounds: Rect, val cornerRadius: Dp)
 
@@ -155,7 +207,8 @@ internal fun ReaderEntry(
             onOpenSaved = onOpenSaved,
             onOpenReferenceEdition = onOpenReferenceEdition,
             openGuestPosition = target.guestPosition,
-            openGuestEpoch = target.guestEpoch
+            openGuestEpoch = target.guestEpoch,
+            exactPassage = target.exactPassage
         )
     })
 }

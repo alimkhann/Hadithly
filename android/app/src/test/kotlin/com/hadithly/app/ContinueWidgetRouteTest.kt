@@ -4,6 +4,8 @@ import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.ReaderTargetSource
+import com.hadithly.app.core.offline.GuestLayeredContinue
+import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.widgets.continueWidgetTarget
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -36,4 +38,52 @@ class ContinueWidgetRouteTest {
         val target = continueWidgetTarget(listOf(entry("21", 1_000.0), entry("57", 2_000.0)))
         assertEquals("57", target?.position?.anchor?.providerHadithId)
     }
+
+    @Test
+    fun widgetKeepsTheNewestVerifiedGuestEditionAndItsOffset() {
+        val position = guestReceipt()
+        val guest = ReaderOpenTarget.guestResume(position, "Fawaz Bukhari", 4)
+        assertEquals(guest, continueWidgetTarget(emptyList(), guest))
+        val newer = ProgressEntry(
+            "bukhari",
+            HadithRef("saved", "bukhari", "Bukhari", "2", "9", "", "", "Bukhari · 9"),
+            ReadingPosition.legacy("bukhari", "9", "2", 3_000.0),
+            3_000.0
+        )
+        assertEquals(newer.position, continueWidgetTarget(listOf(newer), guest)?.position)
+        assertEquals(guest, continueWidgetTarget(listOf(newer.copy(updatedAt = 1_000.0)), guest))
+    }
+
+    @Test
+    fun libraryDoesNotMoveGuestProgressToAnotherEditionOfTheSameWork() {
+        val receipt = guestReceipt()
+        val guest = ReaderOpenTarget.guestResume(receipt, "Fawaz Bukhari", 4)
+        val fawaz = ReaderOpenTarget.collection(
+            receipt.collectionId,
+            "Fawaz Bukhari",
+            emptyList(),
+            null,
+            guest
+        )
+        assertEquals(receipt, fawaz.guestPosition)
+        assertEquals(4L, fawaz.guestEpoch)
+        val standard = ReaderOpenTarget.collection("bukhari", "Bukhari", emptyList(), null, guest)
+        assertEquals(ReaderTargetSource.COLLECTION, standard.source)
+        assertEquals(null, standard.guestPosition)
+    }
+
+    private fun guestReceipt() = GuestLayeredContinue(
+        collectionId = "fawaz-ara-bukhari",
+        editionId = "fawaz-arabic",
+        manifestSHA256 = "a".repeat(64),
+        canonicalId = "fawaz-9",
+        volumeId = "volume-2",
+        indexSHA256 = "b".repeat(64),
+        normalizedOffset = 0.375,
+        updatedAt = 2_000,
+        arabicContentSHA256 = "c".repeat(64),
+        readingLanguage = "ar",
+        showsArabic = true,
+        translation = null
+    )
 }

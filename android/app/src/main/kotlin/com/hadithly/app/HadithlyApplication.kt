@@ -31,6 +31,7 @@ import com.hadithly.app.core.session.SessionManager
 import com.hadithly.app.core.session.currentLibrarySession
 import com.hadithly.app.core.settings.AppSettings
 import com.hadithly.app.core.widgets.WidgetSnapshotStore
+import com.hadithly.app.features.widgets.guestContinueWidgetTarget
 import com.hadithly.app.features.widgets.refreshContinueWidgets
 import com.hadithly.app.features.widgets.refreshDailyWidgets
 import kotlinx.coroutines.CancellationException
@@ -135,35 +136,15 @@ class HadithlyApplication : Application() {
         // W2: widgets receive a bounded display snapshot only. The private
         // R1 position stays in the library and is resolved after a generic tap.
         appScope.launch {
-            library.progress.collect { rows ->
-                val current = preferences.preferences.value
-                val entry = rows.filter { it.hadith != null }.maxByOrNull { it.updatedAt }
-                val summary = entry?.let { widgetProgressSummaries[it.collectionSlug] }
-                val ordinal = entry?.hadith?.hadithNumber?.toDoubleOrNull()
-                val total = summary?.totalHadiths
-                WidgetSnapshotStore(this@HadithlyApplication).saveContinue(
-                    entry,
-                    locale = current.uiLocale,
-                    progressFraction = if (ordinal != null && total != null && total > 0) (ordinal / total).coerceIn(0.0, 1.0) else null,
-                    progressOrdinal = ordinal?.toInt(),
-                    progressTotal = total?.toInt(),
-                )
-                refreshContinueWidgets(this@HadithlyApplication)
-            }
+            combine(library.progress, guestContinue.entry, Clerk.isInitialized) { _, _, _ -> Unit }
+                .collect { updateContinueWidgetSnapshot() }
         }
         appScope.launch(Dispatchers.IO) {
             while (true) {
                 try {
                     repository.subscribe<List<CollectionProgressSummary>>("library:listCollectionProgressSummaries").collect { summaries ->
                         widgetProgressSummaries = summaries.associateBy { it.collectionSlug }
-                        val current = preferences.preferences.value
-                        val entry = library.continueReading
-                        val ordinal = entry?.hadith?.hadithNumber?.toDoubleOrNull()
-                        val total = entry?.let { widgetProgressSummaries[it.collectionSlug]?.totalHadiths }
-                        WidgetSnapshotStore(this@HadithlyApplication).saveContinue(entry, current.uiLocale,
-                            if (ordinal != null && total != null && total > 0) (ordinal / total).coerceIn(0.0, 1.0) else null,
-                            ordinal?.toInt(), total?.toInt())
-                        refreshContinueWidgets(this@HadithlyApplication)
+                        updateContinueWidgetSnapshot()
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -340,6 +321,7 @@ class HadithlyApplication : Application() {
         )
         session.start()
         push.start()
+        appScope.launch { updateContinueWidgetSnapshot() }
         if (BuildConfig.PROTECTED_CORPUS_ENABLED) {
             appScope.launch {
                 combine(Clerk.sessionFlow, repository.authState) { _, _ -> Unit }.collectLatest {
@@ -352,17 +334,7 @@ class HadithlyApplication : Application() {
         // Explicit preference changes sync to Convex while signed in; while
         // signed out they stay device-local and merge on the next sign-in.
         preferences.onPreferencesChanged = { updated ->
-            val entry = library.continueReading
-            val ordinal = entry?.hadith?.hadithNumber?.toDoubleOrNull()
-            val total = entry?.let { widgetProgressSummaries[it.collectionSlug]?.totalHadiths }
-            WidgetSnapshotStore(this).saveContinue(
-                entry,
-                locale = updated.uiLocale,
-                progressFraction = if (ordinal != null && total != null && total > 0) (ordinal / total).coerceIn(0.0, 1.0) else null,
-                progressOrdinal = ordinal?.toInt(),
-                progressTotal = total?.toInt(),
-            )
-            appScope.launch { refreshContinueWidgets(this@HadithlyApplication) }
+            appScope.launch { updateContinueWidgetSnapshot() }
             appScope.launch(Dispatchers.IO) {
                 val payload = runCatching {
                     repository.getDailyWidgetPayload(
@@ -397,6 +369,38 @@ class HadithlyApplication : Application() {
      * provider writing Saved rows today) plus every stored R1 position
      * anchor for the collection.
      */
+    private suspend fun updateContinueWidgetSnapshot() = withContext(Dispatchers.Main.immediate) {
+        if (!::offline.isInitialized || !Clerk.isInitialized.value) return@withContext
+        val locale = preferences.preferences.value.uiLocale
+        val scope = library.actionScope
+        val entry = library.continueReading.takeIf {
+            library.isActionCurrent(scope) && it?.position != null
+        }
+        val guest = guestContinueWidgetTarget(guestContinue.entry.value)
+        val measuredAt = guest?.guestPosition?.updatedAt
+        val store = WidgetSnapshotStore(this@HadithlyApplication)
+        if (guest != null && measuredAt != null &&
+            measuredAt.toDouble() > (entry?.updatedAt ?: 0.0)
+        ) {
+            store.saveGuestContinue(guest.name, locale, measuredAt)
+        } else {
+            val ordinal = entry?.hadith?.hadithNumber?.toDoubleOrNull()
+            val total = entry?.let { widgetProgressSummaries[it.collectionSlug]?.totalHadiths }
+            store.saveContinue(
+                entry,
+                locale,
+                if (ordinal != null && total != null && total > 0) {
+                    (ordinal / total).coerceIn(0.0, 1.0)
+                } else {
+                    null
+                },
+                ordinal?.toInt(),
+                total?.toInt()
+            )
+        }
+        refreshContinueWidgets(this@HadithlyApplication)
+    }
+
     private fun offlineAnchors(slug: String): Set<String> {
         if (!::library.isInitialized) return emptySet()
         val anchors = mutableSetOf<String>()

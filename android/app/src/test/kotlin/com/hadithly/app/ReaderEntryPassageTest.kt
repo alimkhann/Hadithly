@@ -1,0 +1,94 @@
+package com.hadithly.app
+
+import com.hadithly.app.core.data.AuthenticityClaim
+import com.hadithly.app.core.data.ReaderEntryPassage
+import com.hadithly.app.core.data.ReaderHadith
+import com.hadithly.app.core.data.ReaderPageResult
+import com.hadithly.app.core.data.ReadingPosition
+import com.hadithly.app.core.data.ReadingPositionAnchor
+import com.hadithly.app.core.data.matchesEntryPage
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ReaderEntryPassageTest {
+    private val expected = ReaderEntryPassage(
+        "sunnah_now:bukhari:9",
+        ReaderEntryPassage.ProviderReference("provider", "sunnah_now", "bukhari", "9")
+    )
+    private val claim = AuthenticityClaim(
+        "unverified",
+        null,
+        "none",
+        "No assessment supplied",
+        "Fixture",
+        "https://example.invalid",
+        "unavailable"
+    )
+    private val original = ReaderHadith(
+        _id = "saved-9",
+        provider = "sunnah_now",
+        canonicalId = "sunnah_now:bukhari:9",
+        providerHadithId = "9",
+        collectionSlug = "bukhari",
+        arabicText = "نص",
+        referenceDisplay = "Bukhari · 9",
+        collectionName = "Bukhari",
+        authenticity = claim
+    )
+
+    @Test
+    fun sameNumberFromAnotherSourceIsNotTheDailyPassage() {
+        assertTrue(expected.matches(original))
+        assertFalse(expected.matches(original.copy(provider = "sunnah_com")))
+        assertFalse(expected.matches(original.copy(canonicalId = "other", providerHadithId = "8")))
+    }
+
+    @Test
+    fun layeredPassageNeedsReviewedLegacyIdentityNotItsPrintedNumber() {
+        val layered = original.copy(provider = "layered", canonicalId = "sunnah-now-bukhari-9")
+        assertFalse(expected.matches(layered))
+        assertTrue(
+            expected.matches(
+                layered.copy(
+                    layeredLegacyAnchor = ReadingPositionAnchor("sunnah_now", "bukhari", "9")
+                )
+            )
+        )
+        assertFalse(
+            expected.matches(
+                layered.copy(
+                    layeredLegacyAnchor = ReadingPositionAnchor("sunnah_now", "bukhari", "8")
+                )
+            )
+        )
+    }
+
+    @Test
+    fun layeredContinueRejectsChangedReleaseAndSameNumberWithoutAnAlias() {
+        val anchor = expected.reference.anchor
+        val saved = ReadingPosition.legacy("bukhari", "9", "2", 1_000.0)!!.copy(
+            contentVersion = "cv1:layered:original",
+            pageKey = "pg1:layered:exact"
+        )
+        val exact = original.copy(
+            provider = "layered",
+            canonicalId = "sunnah-now-bukhari-9",
+            layeredLegacyAnchor = anchor
+        )
+        val page = ReaderPageResult(
+            items = listOf(exact),
+            contentVersion = saved.contentVersion,
+            pageKey = saved.pageKey
+        )
+        assertTrue(saved.matchesEntryPage(page))
+        assertFalse(saved.matchesEntryPage(page.copy(contentVersion = "cv1:layered:new")))
+        assertFalse(saved.matchesEntryPage(page.copy(pageKey = "pg1:layered:other")))
+        assertFalse(saved.matchesEntryPage(page.copy(items = listOf(original))))
+        assertFalse(
+            saved.matchesEntryPage(
+                page.copy(items = listOf(exact.copy(layeredLegacyAnchor = null)))
+            )
+        )
+    }
+}

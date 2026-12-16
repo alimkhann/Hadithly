@@ -40,7 +40,9 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.hadithly.app.HadithlyApplication
+import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.offline.GuestContinueAccess
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.ThemeColors
@@ -355,10 +357,35 @@ internal fun continueWidgetSize(size: DpSize): ContinueWidgetSize = when {
     else -> ContinueWidgetSize.COMPACT
 }
 
-fun continueWidgetTarget(entries: List<ProgressEntry>) =
-    entries.filter { it.hadith != null && it.position != null }
-        .maxByOrNull { it.updatedAt }
-        ?.let { ReaderOpenTarget.resume(it) }
+fun continueWidgetTarget(entries: List<ProgressEntry>): ReaderOpenTarget? =
+    continueWidgetEntry(entries)?.let { ReaderOpenTarget.resume(it) }
+
+private fun continueWidgetEntry(entries: List<ProgressEntry>): ProgressEntry? =
+    entries.filter { it.hadith != null && it.position != null }.maxByOrNull { it.updatedAt }
+
+internal fun continueWidgetTarget(
+    entries: List<ProgressEntry>,
+    guest: ReaderOpenTarget?
+): ReaderOpenTarget? {
+    val newest = continueWidgetEntry(entries)
+    val guestAt = guest?.guestPosition?.updatedAt?.toDouble()
+    return if (guestAt != null && guestAt > (newest?.updatedAt ?: 0.0)) {
+        guest
+    } else {
+        newest?.let { ReaderOpenTarget.resume(it) }
+    }
+}
+
+internal fun HadithlyApplication.guestContinueWidgetTarget(
+    entry: GuestContinueAccess.Entry?
+): ReaderOpenTarget? {
+    val current = entry ?: return null
+    val position = guestContinue.targetFor(current) ?: return null
+    val collectionName = (offline.curatedCollections() + Collections.all).firstOrNull {
+        it.first == position.collectionId
+    }?.second ?: position.collectionId
+    return ReaderOpenTarget.guestResume(position, collectionName, current.epoch)
+}
 
 class ContinueReadingWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget = ContinueReadingWidget()

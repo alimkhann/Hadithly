@@ -251,6 +251,7 @@ fun TodayScreen(
                 color = homeColors.textSecondary
             )
         }
+        val readingOwner = app.library.actionScope
         val entries = continueReadingEntries(progress)
         val guest = guestProgress?.takeIf {
             !wadiFixture && previewState == null &&
@@ -307,7 +308,9 @@ fun TodayScreen(
                     entries.filterNot {
                         collectionName != null && it.collectionSlug == guest?.position?.collectionId
                     },
-                    onOpen = onOpenTarget
+                    onOpen = {
+                        if (app.library.isActionCurrent(readingOwner)) onOpenTarget(it)
+                    }
                 )
             }
         }
@@ -424,8 +427,28 @@ internal fun DailyCard(
     val bookmarkRemovedLabel = stringResource(R.string.saved_bookmark_removed); val favoriteRemovedLabel = stringResource(R.string.saved_favorite_removed)
     val reference = HadithRef(hadith._id, hadith.collectionSlug, hadith.collectionName, hadith.volumeId, hadith.providerHadithId, hadith.arabicText, hadith.englishText, hadith.referenceDisplay)
     val origin = rememberReaderCardOrigin(ChromeShapes.panelRadius)
-    fun open() = onOpenTarget(ReaderOpenTarget(hadith.collectionSlug, hadith.collectionName, hadith.volumeId,
-        hadith.providerHadithId, ReaderTargetSource.TODAY, entryOrigin = origin.capture()))
+    fun open() {
+        val passage = hadith.readerTarget ?: ReaderEntryPassage.daily(
+            hadith.collectionSlug,
+            hadith.providerHadithId,
+            hadith.provider,
+            hadith.canonicalId
+        ) ?: return
+        if (passage.reference.collectionSlug != hadith.collectionSlug ||
+            passage.reference.providerHadithId != hadith.providerHadithId ||
+            passage.reference.provider != hadith.provider ||
+            passage.canonicalId != hadith.canonicalId
+        ) {
+            return
+        }
+        ReaderOpenTarget.daily(
+            passage,
+            hadith.collectionName,
+            hadith.volumeId,
+            ReaderTargetSource.TODAY,
+            origin.capture()
+        )?.let(onOpenTarget)
+    }
     val copyHadithLabel = nativeText("Hadith")
     val copyAiLabel = nativeText("AI translation")
     fun copy() {
