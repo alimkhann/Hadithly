@@ -487,7 +487,7 @@ final class AppEnvironment {
     }
 
     func accountSessionChanged(from previousSubject: String?, to nextSubject: String?) {
-        if let nextSubject, previousSubject != nextSubject { analytics.clearPending() }
+        if let previousSubject, let nextSubject, previousSubject != nextSubject { analytics.clearPending() }
         purchases.clearAccount()
         notificationSyncFailed = false
         SettingsExport.clearTemporaryFiles()

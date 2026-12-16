@@ -81,9 +81,11 @@ class UsageStatisticsTest {
             val sharing = app.analytics.sharing.value
             val key = "analytics.counts.v1"
             try {
-                app.session.sessionChanged(first)
                 app.analytics.setSharing(true)
                 app.analytics.record(AnalyticsMetric.translationResultFailed)
+                val beforeFirstObservation = prefs.getString(key, null) ?: error("Missing counters")
+                app.session.sessionChanged(first)
+                assertEquals(beforeFirstObservation, prefs.getString(key, null))
                 app.session.sessionChanged(refresh)
                 val retained = prefs.getString(key, null) ?: error("Missing retained counters")
                 assertTrue(retained.contains(AnalyticsMetric.translationResultFailed.wire))

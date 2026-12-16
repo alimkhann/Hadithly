@@ -216,9 +216,11 @@ import XCTest
         let key = "analytics.counts.v1"
         let sharing = app.analytics.sharing
         defer { app.analytics.setSharing(sharing) }
-        app.accountSessionChanged(from: nil, to: first)
         app.analytics.setSharing(true)
         app.analytics.record(.translationResultFailed)
+        let beforeFirstObservation = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
+        app.accountSessionChanged(from: nil, to: first)
+        XCTAssertEqual(UserDefaults.standard.data(forKey: key), beforeFirstObservation)
         app.accountSessionChanged(from: first, to: first)
         let retained = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
         let retainedState = String(decoding: retained, as: UTF8.self)

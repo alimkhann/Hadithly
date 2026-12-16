@@ -73,7 +73,8 @@ class SessionManager(
 
     internal fun sessionChanged(current: LibrarySyncSession?) {
         if (current == observedSession) return
-        if (current != null && current.subject != observedSession?.subject) {
+        val previous = observedSession
+        if (previous != null && current != null && previous.subject != current.subject) {
             val app = context.applicationContext as com.hadithly.app.HadithlyApplication
             app.analytics.clearPending()
         }

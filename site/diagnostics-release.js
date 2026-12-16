@@ -1,1 +1,1 @@
-window.HADITHLY_DIAGNOSTICS_RELEASE = "hadithly@bb761bb93b05";
+window.HADITHLY_DIAGNOSTICS_RELEASE = "hadithly@686605cab218";
