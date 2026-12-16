@@ -36,7 +36,32 @@ final class OfflineStore {
     private(set) var bases: [String: OfflineManifest] = [:]
     private(set) var packs: [String: OfflineManifest] = [:] // "slug#locale" -> manifest
     private(set) var progress: [String: Double] = [:]
-    private(set) var lastError: String?
+    private enum Notice: Equatable {
+        case message(String)
+        case translationRollback(collection: String, digest: String)
+        case collectionRollback(collection: String, locale: String)
+
+        var label: String {
+            switch self {
+            case .message(let label): label
+            case .translationRollback: "Could not update the selected edition."
+            case .collectionRollback: "The previous edition is unavailable."
+            }
+        }
+
+        var isRollback: Bool {
+            switch self {
+            case .message: false
+            case .translationRollback, .collectionRollback: true
+            }
+        }
+    }
+
+    private var notice: Notice?
+    private(set) var lastError: String? {
+        get { notice?.label }
+        set { notice = newValue.map(Notice.message) }
+    }
 
     private let rootURL: URL
     private let chunkDirectory: URL
@@ -190,6 +215,7 @@ final class OfflineStore {
         let account = layeredHostedAccount()
         let previousSession = layeredSession
         layeredSession = account.map { .init(id: $0.sessionID, subject: $0.subject) }
+        if notice?.isRollback == true { notice = nil }
         layeredCatalog = []
         layeredCursor = nil
         layeredCatalogRequest = nil
@@ -777,15 +803,25 @@ final class OfflineStore {
         let subject = layeredSession?.subject
         guard beginLayeredMutation(for: subject) else { return }
         defer { layeredMutations.remove(subject) }
+        let rollbackLayer: AuthorizedLayer?
+        if rollback {
+            guard let previous = slot.previous, layeredClient.permits(previous.access) else { return }
+            rollbackLayer = previous
+        } else {
+            rollbackLayer = nil
+        }
+        let retryNotice = rollbackLayer.map {
+            Notice.translationRollback(collection: slug, digest: $0.access.manifestSHA256)
+        }
         do {
-            if rollback, let previous = slot.previous, layeredClient.permits(previous.access) {
+            if let previous = rollbackLayer {
                 guard
                     try await layeredInstallation.rollbackTranslation(
                         collection: slug, arabicDigest: slot.arabicDigest,
                         currentDigest: slot.current?.access.manifestSHA256,
                         previousDigest: previous.access.manifestSHA256, check: layeredClient.check)
                 else { throw OfflineDownloadError.changedRevision }
-            } else if !rollback {
+            } else {
                 try await layeredInstallation.removeTranslation(
                     collection: slug, arabicDigest: slot.arabicDigest,
                     currentDigest: slot.current?.access.manifestSHA256,
@@ -793,9 +829,11 @@ final class OfflineStore {
             }
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             await updateLayeredInstallStatus(slug)
+            guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
+            if let retryNotice, notice == retryNotice { notice = nil }
         } catch {
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
-            lastError = "Could not update the selected edition."
+            notice = retryNotice ?? .message("Could not update the selected edition.")
         }
     }
 
@@ -804,14 +842,17 @@ final class OfflineStore {
         let subject = layeredSession?.subject
         guard let layeredClient, let layeredInstallation, beginLayeredMutation(for: subject) else { return }
         defer { layeredMutations.remove(subject) }
+        let retryNotice = Notice.collectionRollback(collection: slug, locale: locale)
         do {
             guard try await layeredInstallation.rollback(collection: slug, locale: locale, check: layeredClient.check)
             else { throw OfflineDownloadError.changedRevision }
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             await updateLayeredInstallStatus(slug)
+            guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
+            if notice == retryNotice { notice = nil }
         } catch {
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
-            lastError = "The previous edition is unavailable."
+            notice = retryNotice
         }
     }
 
