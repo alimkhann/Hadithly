@@ -854,7 +854,8 @@ struct GuestLayeredReadingPosition: Codable, Equatable, Sendable {
     var isValid: Bool {
         [collection, canonicalID, volumeID, arabic.editionID].allSatisfy(LayeredContent.isID)
             && [indexDigest, arabicContentDigest, arabic.manifestDigest].allSatisfy(LayeredContent.isDigest)
-            && translation.map { LayeredContent.isID($0.editionID) && LayeredContent.isDigest($0.manifestDigest) } != false
+            && translation.map { LayeredContent.isID($0.editionID) && LayeredContent.isDigest($0.manifestDigest) }
+                != false
             && !collectionName.isEmpty && collectionName.utf8.count <= 256
             && !reference.isEmpty && reference.utf8.count <= 256
             && !arabic.revision.isEmpty && arabic.revision.utf8.count <= 160
@@ -870,7 +871,9 @@ struct GuestLayeredReadingPosition: Codable, Equatable, Sendable {
     func matches(_ installed: LayeredSelection, now: Date) -> Bool {
         guard isValid, installed.arabic.manifest.collectionId == collection,
             installed.arabicContentSHA256 == arabicContentDigest, arabic.matches(installed.arabic, now: now),
-            installed.arabic.manifest.shards.contains(where: { $0.volumeId == volumeID && $0.index.sha256 == indexDigest })
+            installed.arabic.manifest.shards.contains(where: {
+                $0.volumeId == volumeID && $0.index.sha256 == indexDigest
+            })
         else { return false }
         guard let translation else { return true }
         guard let pack = installed.translation else { return false }
@@ -881,7 +884,6 @@ struct GuestLayeredReadingPosition: Codable, Equatable, Sendable {
         location.canonicalId == canonicalID && location.volumeId == volumeID && location.indexSHA256 == indexDigest
     }
 }
-
 
 struct GuestLayeredViewport: Codable, Equatable, Sendable {
     let fingerprint: String

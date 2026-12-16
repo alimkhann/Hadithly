@@ -1841,7 +1841,8 @@ final class ReaderModel {
         }
         do {
             session = try await offlineStore.openLayeredReader(
-                collectionSlug, locale: language, installedOnly: installedOnly || localResume != nil, guestPosition: localResume)
+                collectionSlug, locale: language, installedOnly: installedOnly || localResume != nil,
+                guestPosition: localResume)
         } catch is URLError where !known {
             return nil
         }
@@ -2909,9 +2910,10 @@ final class ReaderModel {
             offlineStore?.permitsLocalLayeredDiscovery == true, !isSignedIn()
         else { return }
         let page = pages[pageIndex]
-        guard let passage = lastStableAnchor.flatMap({ anchor in
-            page.items.first(where: { $0.internalId == anchor.internalId })
-        }) ?? page.items.first, !maySave(passage)
+        guard
+            let passage = lastStableAnchor.flatMap({ anchor in
+                page.items.first(where: { $0.internalId == anchor.internalId })
+            }) ?? page.items.first, !maySave(passage)
         else { return }
         let hasStablePosition = lastStableAnchor?.internalId == passage.internalId
         saveProgress(
@@ -2936,7 +2938,8 @@ final class ReaderModel {
         let profile = publishedProfile
         let channels = readingChannels
         let retained = guestPosition.flatMap { position in
-            guestPrimaryPinned && position.canonicalID == row.canonicalId && position.language == locale && !hasReboundReadingAccount
+            guestPrimaryPinned && position.canonicalID == row.canonicalId && position.language == locale
+                && !hasReboundReadingAccount
                 ? position.translation?.manifestDigest : nil
         }
         let pinned = matchedSearchSource?.canonical == row.canonicalId ? matchedSearchSource?.digest : retained
@@ -3880,7 +3883,9 @@ final class ReaderModel {
                 block.locale == language, !fallbackPassages.contains(anchor.internalId)
             else { return }
             digest = block.digest
-        } else { digest = nil }
+        } else {
+            digest = nil
+        }
         let locale = language
         let layout = readingLayout(page.paginationVersion ?? 1).signature
         let generation = readingBindingGeneration
@@ -3893,9 +3898,11 @@ final class ReaderModel {
             viewport = nil
         }
         Task { [self] in
-            guard let position = try? await session.installedGuestPosition(
-                for: anchor, language: locale, showsArabic: channels.arabic, visibleTranslationDigest: digest,
-                rawOffset: rawOffset, normalizedOffset: normalizedOffset, layoutSignature: layout, viewport: viewport, at: at),
+            guard
+                let position = try? await session.installedGuestPosition(
+                    for: anchor, language: locale, showsArabic: channels.arabic, visibleTranslationDigest: digest,
+                    rawOffset: rawOffset, normalizedOffset: normalizedOffset, layoutSignature: layout,
+                    viewport: viewport, at: at),
                 readingBindingGeneration == generation, !isSignedIn()
             else { return }
             store.storeGuestLayeredPosition(position)

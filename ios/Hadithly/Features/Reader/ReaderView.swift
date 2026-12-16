@@ -2339,16 +2339,24 @@ struct ReaderPageView: View {
                         if let saved = landing.guestViewport, model.translationLayoutSettled {
                             if saved.fingerprint == layout.fingerprint {
                                 guard !frames.isEmpty, let scroll = liveAnchorFrames.scrollView,
-                                      scroll.contentSize.height > 0, liveAnchorFrames.scrollState != nil else { return }
+                                    scroll.contentSize.height > 0, liveAnchorFrames.scrollState != nil
+                                else { return }
                                 appliedLandingToken = landing.id
                                 appliedLandingLayout = layout
                                 initialLanding = nil
                                 let minimum = -scroll.adjustedContentInset.top
-                                let maximum = max(minimum, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
-                                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x,
-                                    y: min(maximum, max(minimum, saved.offsetY))), animated: false)
+                                let maximum = max(
+                                    minimum,
+                                    scroll.contentSize.height - scroll.bounds.height
+                                        + scroll.adjustedContentInset.bottom)
+                                scroll.setContentOffset(
+                                    CGPoint(
+                                        x: scroll.contentOffset.x,
+                                        y: min(maximum, max(minimum, saved.offsetY))), animated: false)
                                 if isActive {
-                                    DispatchQueue.main.async { if isActive { model.acknowledgeVerticalLanding(landing) } }
+                                    DispatchQueue.main.async {
+                                        if isActive { model.acknowledgeVerticalLanding(landing) }
+                                    }
                                 }
                                 return
                             }

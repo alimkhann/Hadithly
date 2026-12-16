@@ -913,8 +913,9 @@ final class GuestLayeredReadingPositionTests: XCTestCase {
             volumeId: receipt.volumeID, savedHadithId: nil)
         XCTAssertTrue(receipt.matches(valid))
         XCTAssertFalse(receipt.matches(moved))
-        XCTAssertEqual(try JSONDecoder().decode(
-            GuestLayeredReadingPosition.self, from: JSONEncoder().encode(receipt)), receipt)
+        XCTAssertEqual(
+            try JSONDecoder().decode(
+                GuestLayeredReadingPosition.self, from: JSONEncoder().encode(receipt)), receipt)
     }
 
     @MainActor
@@ -953,20 +954,27 @@ final class GuestLayeredReadingPositionTests: XCTestCase {
         let manifest = LayeredManifest(
             format: "hadithly-offline-manifest", schemaVersion: 3, kind: locale == "ar" ? "base" : "pack",
             collectionId: "test-work", collectionName: "Test work",
-            edition: .init(editionId: "test-" + locale, publisher: "Test edition", sourceUrl: source,
-                           revision: "first", snapshotSHA256: hash),
+            edition: .init(
+                editionId: "test-" + locale, publisher: "Test edition", sourceUrl: source,
+                revision: "first", snapshotSHA256: hash),
             locale: locale, minAppVersion: "0.1.0", passageCount: 1,
             license: .init(
                 sourceKey: "test", sourceName: "Test", sourceUrl: source,
-                terms: .init(kind: "verified", licenseName: "Test", licenseUrl: source, permitsDisplay: true,
-                             permitsRedistribution: true, permitsOfflineDistribution: true, verifiedAt: 1)),
-            shards: [.init(
-                volumeId: "volume-1", count: 1, index: .init(sha256: String(repeating: "2", count: 64), byteSize: 1),
-                pack: .init(sha256: String(repeating: "5", count: 64), byteSize: 1),
-                firstPosition: nil, arabicIndexSHA256: nil)],
+                terms: .init(
+                    kind: "verified", licenseName: "Test", licenseUrl: source, permitsDisplay: true,
+                    permitsRedistribution: true, permitsOfflineDistribution: true, verifiedAt: 1)),
+            shards: [
+                .init(
+                    volumeId: "volume-1", count: 1,
+                    index: .init(sha256: String(repeating: "2", count: 64), byteSize: 1),
+                    pack: .init(sha256: String(repeating: "5", count: 64), byteSize: 1),
+                    firstPosition: nil, arabicIndexSHA256: nil)
+            ],
             outline: nil, arabicContentSHA256: nil, passageOrder: nil)
-        return .init(manifest: manifest,
-                     access: .init(manifestSHA256: hash, expiresAt: (now.timeIntervalSince1970 + 60) * 1_000,
-                                   protectedAccountSubject: owner))
+        return .init(
+            manifest: manifest,
+            access: .init(
+                manifestSHA256: hash, expiresAt: (now.timeIntervalSince1970 + 60) * 1_000,
+                protectedAccountSubject: owner))
     }
 }

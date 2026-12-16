@@ -205,7 +205,8 @@ struct TodayView: View {
             receipt.showsArabic == (preferences.arabicVisible || receipt.language == "ar"),
             (receipt.translation != nil) == (preferences.translationVisible && receipt.language != "ar")
         else { return nil }
-        let key = PublishedReadingProfile.key(reference: LibraryEditionGroup.workID(for: receipt.collection), subject: nil)
+        let key = PublishedReadingProfile.key(
+            reference: LibraryEditionGroup.workID(for: receipt.collection), subject: nil)
         let profile = PublishedReadingProfile.restored(key: key, referenceEdition: receipt.collection)
         return profile.acceptsGuestPosition(receipt) ? receipt : nil
     }
@@ -224,7 +225,8 @@ struct TodayView: View {
         }
         let ref = HadithRef(
             hadithId: local.canonicalID, collectionSlug: local.collection, collectionName: local.collectionName,
-            volumeId: local.volumeID, hadithNumber: nil, arabicText: "", englishText: nil, referenceDisplay: local.reference)
+            volumeId: local.volumeID, hadithNumber: nil, arabicText: "", englishText: nil,
+            referenceDisplay: local.reference)
         return library.progress.filter { $0.collectionSlug != local.collection }
             + [ProgressEntry(collectionSlug: local.collection, hadith: ref, updatedAt: date)]
     }

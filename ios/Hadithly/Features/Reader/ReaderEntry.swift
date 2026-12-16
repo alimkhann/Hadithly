@@ -41,8 +41,9 @@ struct ReaderOpenTarget: Identifiable, Equatable {
     }
 
     static func resumeGuest(_ position: GuestLayeredReadingPosition) -> Self {
-        Self(slug: position.collection, name: position.collectionName, volumeId: position.volumeID,
-             source: .continueReading, entrySource: .continueReading(position.collection), guestPosition: position)
+        Self(
+            slug: position.collection, name: position.collectionName, volumeId: position.volumeID,
+            source: .continueReading, entrySource: .continueReading(position.collection), guestPosition: position)
     }
 
     static func saved(_ hadith: HadithRef, origin: ReaderEntrySource?) -> Self {

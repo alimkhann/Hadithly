@@ -550,8 +550,9 @@ final class OfflineStore {
             }?.current
         }
         return position.matches(
-            .init(arabic: base.arabic, arabicContentSHA256: base.arabicContentSHA256,
-                  translation: pack, artifactPath: base.artifactPath), now: Date()
+            .init(
+                arabic: base.arabic, arabicContentSHA256: base.arabicContentSHA256,
+                translation: pack, artifactPath: base.artifactPath), now: Date()
         ) ? position : nil
     }
 
@@ -597,8 +598,9 @@ final class OfflineStore {
                     translationDigest: translationDigest, check: layeredClient.check
                 )
             } catch  where isLayeredNetworkUnavailable(error) {
-                guard let retained = try await layeredInstallation.active(
-                    collection: slug, locale: installedLocale, translationDigest: translationDigest),
+                guard
+                    let retained = try await layeredInstallation.active(
+                        collection: slug, locale: installedLocale, translationDigest: translationDigest),
                     retained.arabic.access.manifestSHA256 == installed.arabic.access.manifestSHA256
                 else { return nil }
                 authorized = retained
