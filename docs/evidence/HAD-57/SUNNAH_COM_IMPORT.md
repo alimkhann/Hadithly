@@ -100,3 +100,33 @@ fixed request URLs and SHA-256 of the raw responses, without storing headers or
 unknown fields. The separate catalogue file retains the validated pagination.
 That proves which book listing was captured, not that the provider serves every
 published book or that the capture is eligible for release.
+
+## Recover a missing book catalogue or diagnose pagination
+
+Use the normal book endpoint first. A book-catalogue response with zero rows
+does not establish that the publisher has no hadiths for the collection. The
+[official server](https://github.com/sunnah-com/api/blob/master/main.py) filters
+the published catalogue and the hadith table separately. The publisher's
+[Muwatta Malik page](https://sunnah.com/malik/36) uses `malik`. The server does
+not define a Muwatta alias.
+
+If access and the rate budget allow, this command checks the filtered hadith
+table instead of guessing a slug:
+
+```sh
+python3.12 -B scripts/content/capture_sunnah_com.py "$PRIVATE_NEW_OUTPUT" \
+  --collection malik --collection-scan --max-pages 40 --max-records 3000
+```
+
+This path requires one explicit collection and a complete page chain. It uses
+publisher book identifiers in sequence, without inventing book names or claiming
+a catalogue from the book endpoint. Interleaved books and out-of-order known
+English URNs are rejected instead of rearranged. The receipt marks these books
+`passage-groups` and catalogue completeness remains unverified. An empty scan
+is not a pack and is not proof of website-wide coverage.
+
+For a failed Tirmidhi run, the error reports which endpoint and page violated
+pagination, without logging the response or credentials. If authorized, a
+separate run with `--page-size 25` can distinguish a smaller response from
+the original failure. Keep explicit request and record ceilings; the helper
+does not automatically switch endpoints or retry.

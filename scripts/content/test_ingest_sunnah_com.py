@@ -296,3 +296,12 @@ class SunnahComTest(unittest.TestCase):
         grades = self.rows(receipt, "ar")[0]["grades"]
         self.assertEqual([(g["label"], g["authority"]) for g in grades], [("حسن", "Arabic Reviewer")])
         self.assertEqual(receipt["rowsWithSameRecordEnglishGrades"], 1)
+
+    def test_another_exact_language_does_not_become_english_grade_evidence(self):
+        data = response()
+        for page in data["pages"]:
+            page["data"][0]["hadith"][0]["lang"] = "en-US"
+        result = self.run_import(data, include_english_grades=True)
+        self.assertEqual(result["rowsWithSameRecordEnglishGrades"], 0)
+        self.assertEqual(result["layers"]["en-US"]["passages"], 2)
+        self.assertEqual([row["grades"] for row in self.rows(result, "ar")], [[], []])
