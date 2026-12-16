@@ -728,6 +728,9 @@ final class ReaderModel {
             do {
                 try await session.refreshAccess(locale: locale) { [weak self] denial in
                     guard let self, !Task.isCancelled, layeredSession === session else { return }
+                    if denial == .arabic || denial == .translation, let date = session.recentCaptureDate {
+                        offlineStore?.discardRecentLayeredWindow(capturedAt: date)
+                    }
                     if denial == .arabic {
                         closeCuratedReading()
                     } else if language == locale {
@@ -745,10 +748,18 @@ final class ReaderModel {
                         where Task.isCancelled || isLayeredNetworkUnavailable(error)
                     { return } catch LayeredContentError.expired {
                         guard !Task.isCancelled, layeredSession === session else { return }
+                        if let date = session.recentCaptureDate {
+                            offlineStore?.discardRecentLayeredWindow(capturedAt: date)
+                        }
                         closeCuratedReading()
                         return
                     } catch {
                         guard !Task.isCancelled, layeredSession === session else { return }
+                        if let date = session.recentCaptureDate,
+                            error as? PublishedReadingFailure == .accessUnavailable
+                        {
+                            offlineStore?.discardRecentLayeredWindow(capturedAt: date)
+                        }
                         for (key, outcome) in mainOutcomes {
                             if case .available(let current) = outcome, current.digest == block.digest {
                                 mainOutcomes[key] = .unavailable(.init(error))
@@ -1839,12 +1850,28 @@ final class ReaderModel {
                 publishedProfile.acceptsGuestPosition(localResume)
             else { throw PublishedReadingFailure.unverifiedMapping }
         }
-        do {
-            session = try await offlineStore.openLayeredReader(
-                collectionSlug, locale: language, installedOnly: installedOnly || localResume != nil,
-                guestPosition: localResume)
-        } catch is URLError where !known {
-            return nil
+        let recent: LayeredReaderSession?
+        if localResume == nil, targetSource == .continueReading, !isSignedIn(), binding == nil,
+            !publishedProfile.allowFallback, publishedProfile.comparison == nil, let saved = openPosition
+        {
+            recent = try? await offlineStore.openRecentLayeredReader(
+                anchor: saved.anchor, contentVersion: saved.contentVersion, pageKey: saved.pageKey,
+                locale: readingChannels.translation ? language : nil,
+                preferred: readingChannels.translation ? publishedProfile.preferred[language] : nil)
+            try Task.checkCancellation()
+        } else {
+            recent = nil
+        }
+        if let recent {
+            session = recent
+        } else {
+            do {
+                session = try await offlineStore.openLayeredReader(
+                    collectionSlug, locale: language, installedOnly: installedOnly || localResume != nil,
+                    guestPosition: localResume)
+            } catch is URLError where !known {
+                return nil
+            }
         }
         guard let candidate = session else { return nil }
         var landingTarget: LayeredPassageLocation?
@@ -1883,9 +1910,20 @@ final class ReaderModel {
         pageStore.clear()
         curatedAccessDeadlineTask?.cancel()
         curatedAccessDeadlineTask = Task { [weak self] in
-            let seconds = max(0, deadline / 1_000 - Date.now.timeIntervalSince1970)
-            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
-            self?.closeCuratedReading()
+            while !Task.isCancelled {
+                let seconds = max(0, deadline / 1_000 - Date.now.timeIntervalSince1970)
+                let delay = candidate.isRecentWindow ? min(seconds, 60) : seconds
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                guard let self, layeredSession === candidate else { return }
+                if Date.now.timeIntervalSince1970 * 1_000 >= deadline || !candidate.isRecentWindow {
+                    if let date = candidate.recentCaptureDate {
+                        offlineStore.discardRecentLayeredWindow(capturedAt: date)
+                    }
+                    closeCuratedReading()
+                    return
+                }
+                refreshLayeredAuthorization()
+            }
         }
         return outline
     }
@@ -2907,13 +2945,13 @@ final class ReaderModel {
 
     private func queueGuestPositionAfterPublication() {
         guard phase == .reading, verticalLanding == nil, pages.indices.contains(pageIndex),
-            offlineStore?.permitsLocalLayeredDiscovery == true, !isSignedIn()
+            offlineStore?.permitsLocalLayeredDiscovery == true, !isSignedIn(), layeredSession != nil
         else { return }
         let page = pages[pageIndex]
         guard
             let passage = lastStableAnchor.flatMap({ anchor in
                 page.items.first(where: { $0.internalId == anchor.internalId })
-            }) ?? page.items.first, !maySave(passage)
+            }) ?? page.items.first, passage.provider == "layered"
         else { return }
         let hasStablePosition = lastStableAnchor?.internalId == passage.internalId
         saveProgress(
@@ -3868,6 +3906,35 @@ final class ReaderModel {
             updatedAt: updatedAt
         )
         library.saveProgress(position, ref: ref(for: anchor))
+        saveLocalRecentWindow(anchor)
+    }
+
+    private func saveLocalRecentWindow(_ passage: ReaderHadith) {
+        guard !isSignedIn(), readingBinding == nil, let store = offlineStore, store.permitsLocalLayeredDiscovery,
+            let session = layeredSession, let anchor = passage.layeredLegacyAnchor, let volume = passage.volumeId,
+            publishedProfile.comparison == nil, !publishedProfile.allowFallback
+        else { return }
+        let locale = readingChannels.translation ? language : nil
+        let digest: String?
+        if let locale {
+            guard case .available(let block)? = mainOutcomes[passage.internalId], block.locale == locale,
+                !fallbackPassages.contains(passage.internalId)
+            else { return }
+            digest = block.digest
+        } else {
+            digest = nil
+        }
+        let captured = Date()
+        let generation = readingBindingGeneration
+        Task { [self] in
+            guard
+                let window = try? await session.captureRecentWindow(
+                    anchor: anchor, canonicalID: passage.canonicalId, volume: volume,
+                    locale: locale, translationDigest: digest, capturedAt: captured),
+                generation == readingBindingGeneration, !isSignedIn()
+            else { return }
+            store.saveRecentLayeredWindow(window)
+        }
     }
 
     private func saveGuestLayeredPosition(

@@ -31,6 +31,8 @@ actor LayeredInstallation {
     private var installedSearchWaiters: [CheckedContinuation<Void, Never>] = []
     private var hostedDownloads: [String: Task<Void, Error>] = [:]
     private let deniedDigests = OSAllocatedUnfairLock(initialState: Set<String>())
+    private let recentWindowLock = OSAllocatedUnfairLock(initialState: ())
+    private nonisolated var recentWindowURL: URL { root.appendingPathComponent("recent-window-v1.json") }
 
     nonisolated func isDenied(_ digest: String) -> Bool {
         deniedDigests.withLock { $0.contains(digest) }
@@ -38,6 +40,38 @@ actor LayeredInstallation {
 
     nonisolated func markDenied(_ digest: String) {
         _ = deniedDigests.withLock { $0.insert(digest) }
+        discardRecentWindow { window in
+            window.selection.arabic.access.manifestSHA256 == digest
+                || window.selection.translation?.access.manifestSHA256 == digest
+        }
+    }
+
+    nonisolated func writeRecentWindow(_ window: RecentLayeredWindow) -> Bool {
+        recentWindowLock.withLock { _ in
+            guard !isDenied(window.selection.arabic.access.manifestSHA256),
+                window.selection.translation.map({ !isDenied($0.access.manifestSHA256) }) != false,
+                let bytes = try? JSONEncoder().encode(window), bytes.count <= RecentLayeredWindow.fileLimit
+            else { return false }
+            do {
+                try Self.prepareRoot(root, fileManager: .default)
+                try bytes.write(to: recentWindowURL, options: [.atomic, .completeFileProtection])
+                return true
+            } catch { return false }
+        }
+    }
+
+    nonisolated func discardRecentWindow(where matches: @Sendable (RecentLayeredWindow) -> Bool) {
+        recentWindowLock.withLock { _ in
+            guard let size = try? recentWindowURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                (1...RecentLayeredWindow.fileLimit).contains(size),
+                let reader = try? FileHandle(forReadingFrom: recentWindowURL)
+            else { return }
+            defer { try? reader.close() }
+            guard let data = try? reader.read(upToCount: size + 1), data.count == size,
+                let current = try? JSONDecoder().decode(RecentLayeredWindow.self, from: data), matches(current)
+            else { return }
+            try? FileManager.default.removeItem(at: recentWindowURL)
+        }
     }
 
     init(

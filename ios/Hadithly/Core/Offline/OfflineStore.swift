@@ -59,6 +59,10 @@ final class OfflineStore {
     private var layeredCatalogURL: URL?
     private let layeredLocalAPI: URL?
     private let guestLayeredPositionURL: URL?
+    private var recentLayeredWindowURL: URL? {
+        guestLayeredPositionURL?.deletingLastPathComponent().appendingPathComponent("recent-window-v1.json")
+    }
+    private var latestRecentCapture = Date.distantPast
     private(set) var guestLayeredPosition: GuestLayeredReadingPosition?
     private let layeredHostedAPI: URL?
     private let layeredHostedAccount: @MainActor () -> LayeredContentClient.Account?
@@ -632,7 +636,76 @@ final class OfflineStore {
         }
         return LayeredReaderSession(
             selection: selection, installation: layeredInstallation, client: layeredClient, appVersion: appVersion,
-            source: source)
+            source: source, recordsRecentWindow: permitsLocalLayeredDiscovery && currentLibrarySession() == nil)
+    }
+
+    func saveRecentLayeredWindow(_ window: RecentLayeredWindow) {
+        guard permitsLocalLayeredDiscovery, currentLibrarySession() == nil,
+            window.capturedAt >= latestRecentCapture, layeredInstallation?.writeRecentWindow(window) == true
+        else { return }
+        latestRecentCapture = window.capturedAt
+    }
+
+    func discardRecentLayeredWindow(capturedAt: Date) {
+        layeredInstallation?.discardRecentWindow { $0.capturedAt == capturedAt }
+    }
+
+    /// Guest-local cache, not an installed collection. Only an exact Continue route may use it,
+    /// and only while a live authorization check cannot reach the configured backend.
+    func openRecentLayeredReader(
+        anchor: ReadingPositionAnchor, contentVersion: String, pageKey: String, locale: String?,
+        preferred: PublishedLayerChoice?
+    ) async throws -> LayeredReaderSession? {
+        guard permitsLocalLayeredDiscovery, currentLibrarySession() == nil,
+            let client = layeredClient, let installation = layeredInstallation, let url = recentLayeredWindowURL,
+            let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            (1...RecentLayeredWindow.fileLimit).contains(size),
+            let reader = try? FileHandle(forReadingFrom: url)
+        else { return nil }
+        defer { try? reader.close() }
+        // Full installs retain their ordinary navigation and authorization path.
+        if try await installation.active(collection: anchor.collectionSlug, locale: nil) != nil { return nil }
+        try Task.checkCancellation()
+        guard currentLibrarySession() == nil, layeredInstallation === installation else { return nil }
+        let bytes = try reader.read(upToCount: size + 1) ?? Data()
+        guard bytes.count == size, let window = try? JSONDecoder().decode(RecentLayeredWindow.self, from: bytes),
+            "cv1:layered:" + window.selection.arabicContentSHA256 == contentVersion,
+            preferred.map({ choice in window.selection.translation.map(choice.accepts) == true }) != false
+        else { return nil }
+        let now = Date()
+        if window.deadline <= now.timeIntervalSince1970 * 1000 {
+            discardRecentLayeredWindow(capturedAt: window.capturedAt)
+            return nil
+        }
+        try window.validate(for: anchor, pageKey: pageKey, locale: locale, appVersion: appVersion, now: now)
+        let arabic = window.selection.arabic.access.manifestSHA256
+        let translation = window.selection.translation?.access.manifestSHA256
+        do {
+            let checked = try await client.check(arabicDigest: arabic, translationDigest: translation)
+            try Task.checkCancellation()
+            guard currentLibrarySession() == nil, layeredInstallation === installation else { return nil }
+            let checkedAt = Date()
+            let deniedArabic =
+                checked?.arabic.manifestSHA256 != arabic
+                || checked?.arabic.allowsReading(at: checkedAt) != true
+            let deniedTranslation =
+                translation.map { digest in
+                    checked?.translation?.manifestSHA256 != digest
+                        || checked?.translation?.allowsReading(at: checkedAt) != true
+                } ?? false
+            if deniedArabic { installation.markDenied(arabic) }
+            if !deniedArabic, deniedTranslation, let translation { installation.markDenied(translation) }
+            return nil
+        } catch  where isLayeredNetworkUnavailable(error) {
+            try Task.checkCancellation()
+            guard currentLibrarySession() == nil, layeredInstallation === installation,
+                !installation.isDenied(arabic), translation.map({ !installation.isDenied($0) }) != false
+            else { return nil }
+            try window.validate(for: anchor, pageKey: pageKey, locale: locale, appVersion: appVersion, now: Date())
+            return LayeredReaderSession(
+                selection: window.selection, installation: installation, client: client,
+                appVersion: appVersion, source: .offlineReceipt, recentWindow: window)
+        }
     }
 
     private func refreshRetainedLayeredCollections() async {
