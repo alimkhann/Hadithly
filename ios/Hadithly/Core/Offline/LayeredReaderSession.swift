@@ -76,7 +76,7 @@ actor LayeredReaderSession {
         checkedTranslation = selection.translation != nil
     }
 
-    var deadline: Double { selection.arabic.access.expiresAt }
+    var deadline: Double { min(selection.arabic.access.expiresAt, recentWindow?.deadline ?? .greatestFiniteMagnitude) }
 
     private var automaticLayers: [String: AuthorizedLayer] = [:]
     private var mainReadingLayer: AuthorizedLayer?

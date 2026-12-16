@@ -670,7 +670,12 @@ final class OfflineStore {
             "cv1:layered:" + window.selection.arabicContentSHA256 == contentVersion,
             preferred.map({ choice in window.selection.translation.map(choice.accepts) == true }) != false
         else { return nil }
-        try window.validate(for: anchor, locale: locale, appVersion: appVersion, now: Date())
+        let now = Date()
+        if window.deadline <= now.timeIntervalSince1970 * 1000 {
+            try? fileManager.removeItem(at: url)
+            return nil
+        }
+        try window.validate(for: anchor, locale: locale, appVersion: appVersion, now: now)
         let arabic = window.selection.arabic.access.manifestSHA256
         let translation = window.selection.translation?.access.manifestSHA256
         do {
