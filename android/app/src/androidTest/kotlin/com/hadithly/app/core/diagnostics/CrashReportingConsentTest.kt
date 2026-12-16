@@ -55,27 +55,41 @@ class CrashReportingConsentTest {
             val handler = Thread.getDefaultUncaughtExceptionHandler()
             assertTrue(handler is io.sentry.UncaughtExceptionHandlerIntegration)
             val fields = "hadith translation notes search readingHistory token accountId"
-            fields.split(" ").forEach { io.sentry.Sentry.setExtra(it, "H38_PRIVATE_$it") }
-            val worker = Thread({ throw IllegalStateException("H38_PRIVATE_failure") }, "fixture")
+            fun seedScope() {
+                fields.split(" ").forEach { io.sentry.Sentry.setExtra(it, "H38_PRIVATE_$it") }
+            }
+            seedScope()
+            io.sentry.Sentry.captureException(IllegalStateException("H38_PRIVATE_failure"))
+            assertTrue(envelopes.single().contains("native_crash"))
+            val worker = Thread({
+                seedScope()
+                throw IllegalStateException("synthetic")
+            }, "fixture")
             worker.uncaughtExceptionHandler = handler
             Thread.setDefaultUncaughtExceptionHandler(prior)
             worker.start()
             assertTrue(completed.await(8, java.util.concurrent.TimeUnit.SECONDS))
-            val body = envelopes.single()
-            assertTrue(body.contains("native_crash"))
-            assertTrue(body.contains("fatal"))
-            assertTrue(body.contains(DIAGNOSTICS_RELEASE))
-            assertTrue(body.contains("development"))
-            assertFalse(body.contains("H38_PRIVATE_"))
-            val queued = cache.walkTopDown().filter { it.extension == "envelope" }.single()
-            assertTrue(queued.readText().contains("native_crash"))
-            assertFalse(queued.readText().contains("H38_PRIVATE_"))
+            assertTrue(envelopes.size == 2)
+            assertTrue(envelopes.last().contains("fatal"))
+            envelopes.forEach { body ->
+                assertTrue(body.contains("native_crash"))
+                assertTrue(body.contains(DIAGNOSTICS_RELEASE))
+                assertTrue(body.contains("development"))
+                assertFalse(body.contains("H38_PRIVATE_"))
+            }
+            val queued = cache.walkTopDown().filter { it.extension == "envelope" }.toList()
+            assertTrue(queued.size == 2)
+            queued.forEach { file ->
+                val body = file.readText()
+                assertTrue(body.contains("native_crash"))
+                assertFalse(body.contains("H38_PRIVATE_"))
+            }
             CrashReporting.setConsent(false)
             assertFalse(cache.exists())
             CrashReporting.initialize(context, sink)
             assertFalse(io.sentry.Sentry.isEnabled())
             io.sentry.Sentry.captureException(IllegalStateException("withdrawn"))
-            assertTrue(envelopes.size == 1)
+            assertTrue(envelopes.size == 2)
         } finally {
             CrashReporting.setConsent(false)
             Thread.setDefaultUncaughtExceptionHandler(prior)

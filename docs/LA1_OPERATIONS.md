@@ -105,6 +105,12 @@ or release if needed, and use its existing kill switch. Record start time,
 affected function, user impact, mitigation and recovery without user data.
 Never paste raw provider responses, URLs, account IDs or evidence into an alert.
 
+Android logs uncaught exception messages before the Sentry handler runs.
+Keep private values out of fatal messages and thread names. The local test
+sends a marked exception through the handled SDK path and uses a fixed fatal
+message with marked scope fields for the uncaught path. Check both envelopes,
+the disk cache and logcat. Sentry filtering cannot sanitize earlier system logs.
+
 ## Symbol verification
 
 Before archiving a release candidate, run
