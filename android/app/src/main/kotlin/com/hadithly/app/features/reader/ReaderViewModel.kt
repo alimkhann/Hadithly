@@ -2788,17 +2788,18 @@ class ReaderViewModel(
         val live = _state.value
         if (live.verticalLanding != request) return false
         val guest = openGuestPosition
+        if (!isLiveLayeredSession() || (guest != null && !isKnownGuest())) {
+            layerRebound = true
+            closeCuratedReading(accountChanged = true)
+            return false
+        }
         if (guest == null) {
             val row = live.pages.getOrNull(live.pageIndex)?.items?.singleOrNull() ?: return false
-            if (!isLiveLayeredSession()) {
-                closeCuratedReading()
-                return false
-            }
             val display = live.publishedPassages[row.internalId] ?: return false
             return display == state.publishedPassages[row.internalId]
         }
         val block = guestResumeBlock
-        if (block == null || !isKnownGuest() || !isLiveLayeredSession() ||
+        if (block == null ||
             !guestDisplayMatches(guest, live.language, live.readingProfile) ||
             live.publishedPassages[guest.canonicalId] != block
         ) {
