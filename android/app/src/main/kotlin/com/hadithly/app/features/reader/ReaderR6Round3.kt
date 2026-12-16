@@ -5,21 +5,14 @@ import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
 
-/**
- * R6 round 3 pure display rules. Every function is unit-pinned; the
- * composables resolve locale resources at the composition boundary and call
- * in here for the decision.
- */
-
-/**
- * The narration line for the visible layers. Arabic-only reading shows the
- * provider's Arabic narrator (`narratorAr`); every other mode keeps the
- * English narrator. Null (missing stays hidden) when the mode's line is
- * absent — callers fall back to hiding the narrator.
- */
-fun narratorForMode(hadith: ReaderHadith, arabicOnly: Boolean): String? =
-    if (arabicOnly) hadith.narratorAr?.takeIf { it.isNotBlank() }
-    else hadith.narrator?.takeIf { it.isNotBlank() }
+fun narratorForMode(hadith: ReaderHadith, arabicOnly: Boolean, locale: String): String? {
+    val narrator = when {
+        arabicOnly -> hadith.narratorAr
+        locale == "en" -> hadith.narrator
+        else -> null
+    }
+    return narrator?.takeIf(String::isNotBlank)
+}
 
 /**
  * Volume title for the visible layers. Arabic-only reading shows the
@@ -182,7 +175,7 @@ fun bookmarkDialogRows(
     BookmarkDialogRow(
         testTag = "reader.bookmarkSheet.pageStart",
         title = "Start of page",
-        subtitle = targets.pageStart?.referenceDisplay ?: "This page",
+        subtitle = targets.pageStart?.readingReference ?: "This page",
         enabled = targets.pageStart != null,
         bookmarked = targets.pageStart?.let(isBookmarked) == true,
         target = targets.pageStart,
@@ -190,7 +183,7 @@ fun bookmarkDialogRows(
     BookmarkDialogRow(
         testTag = "reader.bookmarkSheet.positioned",
         title = "Current hadith",
-        subtitle = targets.positioned?.referenceDisplay ?: "Positioned hadith",
+        subtitle = targets.positioned?.readingReference ?: "Positioned hadith",
         enabled = targets.positioned != null,
         bookmarked = targets.positioned?.let(isBookmarked) == true,
         target = targets.positioned,
@@ -246,7 +239,14 @@ data class ReaderVerticalLandingRequest(
     val page: ReaderVerticalLandingPage,
     val landing: ReaderVerticalLanding,
     val viewport: ReaderViewportSnapshot? = null,
+    val waitForPublishedDisplay: Boolean = false
 )
+
+internal fun readerLandingPadding(shortfall: Int, viewportEnd: Int, contentEnd: Int?): Int {
+    if (shortfall <= 0) return 0
+    val unused = (viewportEnd - (contentEnd ?: viewportEnd)).coerceAtLeast(0)
+    return shortfall + unused
+}
 
 internal fun readerHadithIndex(itemIndex: Int, hadithCount: Int): Int? =
     (itemIndex - 1).takeIf { it in 0 until hadithCount }

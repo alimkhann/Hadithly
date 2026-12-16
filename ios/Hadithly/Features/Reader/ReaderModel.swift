@@ -400,6 +400,10 @@ final class ReaderModel {
     private var developmentManifest: OfflineManifest?
     private var layeredSession: LayeredReaderSession?
     var reviewedLanding: ReviewedReferenceLanding?
+    var guestPosition: GuestLayeredReadingPosition?
+    var dailyTarget: DailyReaderTarget?
+    var savedHadithId: String?
+    private var guestPrimaryPinned = true
     private var firstLayeredTarget: LayeredPassageLocation?
     private var layeredLocales = ["ar"]
 
@@ -482,6 +486,7 @@ final class ReaderModel {
     }
 
     func selectPublishedLanguage(_ code: String) {
+        if code != language { guestPrimaryPinned = false }
         setReadingLanguage(code)
         setLanguage(code)
     }
@@ -497,6 +502,7 @@ final class ReaderModel {
     }
 
     func preferPublished(_ choice: PublishedLayerChoice?) {
+        guestPrimaryPinned = false
         publishedProfile.preferred[language] = choice
         if choice != nil { publishedProfile.allowFallback = false }
         if choice != nil && choice == publishedProfile.comparison { publishedProfile.comparison = nil }
@@ -509,6 +515,7 @@ final class ReaderModel {
     }
 
     func allowPublishedFallback(_ allowed: Bool) {
+        if allowed { guestPrimaryPinned = false }
         publishedProfile.allowFallback = allowed
         savePublishedProfile()
     }
@@ -723,6 +730,9 @@ final class ReaderModel {
             do {
                 try await session.refreshAccess(locale: locale) { [weak self] denial in
                     guard let self, !Task.isCancelled, layeredSession === session else { return }
+                    if denial == .arabic || denial == .translation, let date = session.recentCaptureDate {
+                        offlineStore?.discardRecentLayeredWindow(capturedAt: date)
+                    }
                     if denial == .arabic {
                         closeCuratedReading()
                     } else if language == locale {
@@ -740,10 +750,18 @@ final class ReaderModel {
                         where Task.isCancelled || isLayeredNetworkUnavailable(error)
                     { return } catch LayeredContentError.expired {
                         guard !Task.isCancelled, layeredSession === session else { return }
+                        if let date = session.recentCaptureDate {
+                            offlineStore?.discardRecentLayeredWindow(capturedAt: date)
+                        }
                         closeCuratedReading()
                         return
                     } catch {
                         guard !Task.isCancelled, layeredSession === session else { return }
+                        if let date = session.recentCaptureDate,
+                            error as? PublishedReadingFailure == .accessUnavailable
+                        {
+                            offlineStore?.discardRecentLayeredWindow(capturedAt: date)
+                        }
                         for (key, outcome) in mainOutcomes {
                             if case .available(let current) = outcome, current.digest == block.digest {
                                 mainOutcomes[key] = .unavailable(.init(error))
@@ -777,6 +795,19 @@ final class ReaderModel {
         let volume = volumes[index]
         volumes[index] = OutlineVolume(
             volumeId: volumeId, title: title, hadithCount: volume.hadithCount, chapters: volume.chapters)
+    }
+
+    func displayedTranslation(for row: ReaderHadith?) -> PublishedReadingBlock? {
+        guard let row, case .available(let block)? = mainOutcomes[row.internalId],
+            block.locale == language, block.expiresAt > Date.now.timeIntervalSince1970 * 1000
+        else { return nil }
+        return block
+    }
+
+    func chapterTitles(volume: String, digest: String) async -> [String: String] {
+        guard let session = layeredSession else { return [:] }
+        let titles = await session.chapterTitles(volume: volume, digest: digest)
+        return session === layeredSession ? titles : [:]
     }
 
     func loadLayeredContents(_ volumeId: String) async {
@@ -1223,6 +1254,9 @@ final class ReaderModel {
             return stable
         }
         let target = restoredPosition?.anchor.providerHadithId ?? landingHadithNumber
+        if isDailyLandingNumber(target) {
+            return page.first(where: matchesDailyLanding) ?? page.first
+        }
         return page.first(where: { $0.providerHadithId == target }) ?? page.first
     }
     private(set) var landingHadithNumber: String?
@@ -1508,6 +1542,7 @@ final class ReaderModel {
 
     private var passageWindow: ReaderPassageWindow?
     private var translationsSettled = false
+    var translationLayoutSettled: Bool { translationsSettled }
     private var scheduledChannels: ReaderPassageWindow.Channels?
 
     func refreshReadingChannels() {
@@ -1810,33 +1845,76 @@ final class ReaderModel {
         closeCuratedReading()
     }
 
-    private func openLayeredOutline() async throws -> CollectionOutlineResult? {
+    private func openLayeredOutline(dailyOffline: Bool = false) async throws -> CollectionOutlineResult? {
         guard let offlineStore else { return nil }
+        if dailyTarget != nil && !dailyOffline { return nil }
         let binding = readingBinding
         let generation = readingBindingGeneration
         offlineStore.layeredAccountChanged()
         let position = openPosition?.anchor
         let known = offlineStore.isLayeredCollection(collectionSlug)
-        let hasTarget = position != nil || openHadithNumber != nil
+        let hasTarget = position != nil || openHadithNumber != nil || guestPosition != nil
         let canDiscoverRemotely =
             known || position?.provider == "layered"
             || offlineStore.permitsLocalLayeredDiscovery && hasTarget
-        let installedOnly = !canDiscoverRemotely && targetSource == .canonicalLink && openHadithNumber != nil
+        let installedOnly =
+            dailyOffline
+            || (!canDiscoverRemotely && targetSource == .canonicalLink && openHadithNumber != nil)
         guard canDiscoverRemotely || installedOnly else { return nil }
         let session: LayeredReaderSession?
-        do {
-            session = try await offlineStore.openLayeredReader(
-                collectionSlug, locale: language, installedOnly: installedOnly)
-        } catch is URLError where !known {
-            return nil
+        let localResume = guestPosition
+        if let localResume {
+            let channels = readingChannels
+            guard canResumeEntry, !isSignedIn(), binding == nil, currentLibrarySession() == nil,
+                localResume.collection == collectionSlug, localResume.language == language,
+                localResume.showsArabic == channels.arabic, (localResume.translation != nil) == channels.translation,
+                publishedProfile.acceptsGuestPosition(localResume)
+            else { throw PublishedReadingFailure.unverifiedMapping }
+        }
+        let recent: LayeredReaderSession?
+        if localResume == nil, targetSource == .continueReading, !isSignedIn(), binding == nil,
+            !publishedProfile.allowFallback, publishedProfile.comparison == nil, let saved = openPosition
+        {
+            recent = try? await offlineStore.openRecentLayeredReader(
+                anchor: saved.anchor, contentVersion: saved.contentVersion, pageKey: saved.pageKey,
+                locale: readingChannels.translation ? language : nil,
+                preferred: readingChannels.translation ? publishedProfile.preferred[language] : nil)
+            try Task.checkCancellation()
+        } else {
+            recent = nil
+        }
+        if let recent {
+            session = recent
+        } else {
+            do {
+                session = try await offlineStore.openLayeredReader(
+                    collectionSlug, locale: language, installedOnly: installedOnly || localResume != nil,
+                    guestPosition: localResume)
+            } catch is URLError where !known {
+                return nil
+            }
         }
         guard let candidate = session else { return nil }
         var landingTarget: LayeredPassageLocation?
-        if let landing = activeReviewedLanding {
+        if let dailyTarget {
+            guard let anchor = dailyTarget.verifiedSourceAnchor, anchor.collectionSlug == collectionSlug,
+                let exact = try await candidate.installedReviewedLocation(anchor)
+            else { return nil }
+            landingTarget = exact
+        } else if let localResume {
+            guard let exact = try await candidate.guestPositionLocation(localResume)
+            else { throw PublishedReadingFailure.unverifiedMapping }
+            landingTarget = exact
+        } else if let landing = activeReviewedLanding {
             guard await candidate.referenceDigest == landing.manifestDigest,
                 let exact = try await candidate.location(target: landing.sourceAddress),
                 exact.canonicalId == landing.canonicalID
             else { throw PublishedReadingFailure.unverifiedMapping }
+            landingTarget = exact
+        } else if targetSource == .saved, canResumeEntry, let savedHadithId, let number = openHadithNumber {
+            guard let exact = try await candidate.savedLocation(hadithId: savedHadithId, number: number) else {
+                throw PublishedReadingFailure.unverifiedMapping
+            }
             landingTarget = exact
         } else if let number = position?.providerHadithId ?? openHadithNumber {
             let address: [String: String]
@@ -1863,9 +1941,20 @@ final class ReaderModel {
         pageStore.clear()
         curatedAccessDeadlineTask?.cancel()
         curatedAccessDeadlineTask = Task { [weak self] in
-            let seconds = max(0, deadline / 1_000 - Date.now.timeIntervalSince1970)
-            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
-            self?.closeCuratedReading()
+            while !Task.isCancelled {
+                let seconds = max(0, deadline / 1_000 - Date.now.timeIntervalSince1970)
+                let delay = candidate.isRecentWindow ? min(seconds, 60) : seconds
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                guard let self, layeredSession === candidate else { return }
+                if Date.now.timeIntervalSince1970 * 1_000 >= deadline || !candidate.isRecentWindow {
+                    if let date = candidate.recentCaptureDate {
+                        offlineStore.discardRecentLayeredWindow(capturedAt: date)
+                    }
+                    closeCuratedReading()
+                    return
+                }
+                refreshLayeredAuthorization()
+            }
         }
         return outline
     }
@@ -1880,13 +1969,20 @@ final class ReaderModel {
 #endif
             layeredSession = nil
             firstLayeredTarget = nil
-            let layeredOutline = localContent == nil ? try await openLayeredOutline() : nil
-            if activeReviewedLanding != nil && layeredOutline == nil { throw PublishedReadingFailure.unverifiedMapping }
-            let unreachable = layeredOutline == nil ? await backendUnreachable() : false
+            let dailyOffline = dailyTarget == nil ? false : await backendUnreachable()
+            let layeredOutline = localContent == nil ? try await openLayeredOutline(dailyOffline: dailyOffline) : nil
+            if (activeReviewedLanding != nil || guestPosition != nil || openPosition?.anchor.provider == "layered")
+                && layeredOutline == nil
+            {
+                throw PublishedReadingFailure.unverifiedMapping
+            }
+            let unreachable =
+                layeredOutline == nil
+                ? (dailyTarget == nil ? await backendUnreachable() : dailyOffline) : false
             guard !Task.isCancelled else { return }
             if unreachable {
                 if !(await useOfflineOutline()) {
-                    phase = .failed(.connection)
+                    phase = .failed(dailyTarget == nil ? .connection : .page)
                 }
                 return
             }
@@ -1910,7 +2006,9 @@ final class ReaderModel {
                 watchCuratedAccess(allowed, in: store)
                 result = DevelopmentContent.outline(allowed.chunks.count, name: allowed.developmentDisplayName)
             } else {
-                let canonicalHadithNumber = targetSource == .canonicalLink ? openHadithNumber : nil
+                let canonicalHadithNumber =
+                    dailyTarget?.reference.providerHadithId
+                    ?? (targetSource == .canonicalLink ? openHadithNumber : nil)
                 result = try await OfflineModels.withFetchTimeout(seconds: Self.fetchTimeoutSeconds) {
                     #if DEBUG
                     if let fetch = await self.outlineFetchForUITest { return try await fetch() }
@@ -1949,10 +2047,11 @@ final class ReaderModel {
             let requested = result.volumes.first { $0.volumeId == openVolumeId }?.volumeId
             let restoredVolume = result.volumes.first { $0.volumeId == target.volumeId }?.volumeId
             let exactVolume =
-                target.source == .canonicalLink
+                target.source == .canonicalLink || dailyTarget != nil
                 ? result.volumes.first { $0.volumeId == result.canonicalVolumeId }?.volumeId : nil
             let firstVolume =
-                firstLayeredTarget?.volumeId ?? restoredVolume ?? requested ?? exactVolume ?? targetVolume
+                firstLayeredTarget?.volumeId ?? restoredVolume ?? (dailyTarget == nil ? nil : exactVolume)
+                ?? requested ?? exactVolume ?? targetVolume
                 ?? result.volumes.first(where: { layeredSession == nil || $0.hadithCount > 0 })?.volumeId
             selectedVolumeId = firstVolume
             if let firstVolume {
@@ -1966,7 +2065,7 @@ final class ReaderModel {
             }
         } catch {
             guard !Task.isCancelled else { return }
-            if activeReviewedLanding != nil {
+            if activeReviewedLanding != nil || guestPosition != nil || openPosition?.anchor.provider == "layered" {
                 phase = .failed(.page)
                 return
             }
@@ -2237,6 +2336,21 @@ final class ReaderModel {
                 phase = .failed(OpeningFailure.page.resolving(error))
             }
         }
+    }
+
+    private func matchesDailyLanding(_ hadith: ReaderHadith) -> Bool {
+        guard let dailyTarget else { return false }
+        if let proof = firstLayeredTarget, layeredSession != nil {
+            return hadith.provider == "layered" && hadith.canonicalId == proof.canonicalId
+                && hadith.layeredArabicIndexSHA256 == proof.indexSHA256
+                && hadith.layeredLegacyAnchor == dailyTarget.verifiedSourceAnchor
+        }
+        return dailyTarget.matches(hadith)
+    }
+
+    private func isDailyLandingNumber(_ number: String?) -> Bool {
+        guard let dailyTarget, let number else { return false }
+        return number == dailyTarget.reference.providerHadithId || number == firstLayeredTarget?.canonicalId
     }
 
     private func fetchReaderPage(_ index: Int, volumeId: String, targetHadithNumber: String? = nil) async throws -> ReaderPageResult {
@@ -2646,6 +2760,12 @@ final class ReaderModel {
                 result = try await fetchReaderPage(index, volumeId: volumeId, targetHadithNumber: jumpToHadithNumber)
             }
             guard generation == pageGeneration, !Task.isCancelled else { return }
+            if case .loadingOutline = phase, dailyTarget != nil, !result.items.contains(where: matchesDailyLanding) {
+                if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber) {
+                    phase = .failed(.page)
+                }
+                return
+            }
             if case .loadingOutline = phase, result.items.isEmpty {
                 if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber) {
                     phase = .failed(.emptyPage)
@@ -2664,13 +2784,12 @@ final class ReaderModel {
                     pages.append(result)
                 }
                 phase = .reading
+                let needsTranslationRefresh = pageIndex == landingIndex
                 pageIndex = landingIndex
                 requestEntryLanding(for: landingIndex)
                 restoreCachedNeighbors()
                 trimPageSlots()
-                if isLocalPreview || isCuratedCollection || layeredSession != nil {
-                    scheduleTranslationsForCurrentPage()
-                }
+                if needsTranslationRefresh { scheduleTranslationsForCurrentPage() }
                 warmAdjacentVolumes()
                 shouldPrefetchNeighbor = true
             } else {
@@ -2716,6 +2835,9 @@ final class ReaderModel {
         guard jumpToHadithNumber != nil || !pages.contains(where: { !$0.isPlaceholder && !isLegacyPage($0) }) else { return false }
         guard let result = offlinePayload(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber),
               !result.items.isEmpty else { return false }
+        if case .loadingOutline = phase, dailyTarget != nil, !result.items.contains(where: matchesDailyLanding) {
+            return false
+        }
         usedOfflineForEntry = true
         let landingIndex = jumpToHadithNumber == nil ? index : max(0, result.page - 1)
         while pages.count < landingIndex { pages.append(emptyPage()) }
@@ -2879,7 +3001,27 @@ final class ReaderModel {
             self?.translationsSettled = true
             self?.resolveSettledPassage()
             if restoring, self?.verticalLanding == nil { self?.reanchorAfterLayoutChange() }
+            self?.queueGuestPositionAfterPublication()
         }
+    }
+
+    private func queueGuestPositionAfterPublication() {
+        guard phase == .reading, verticalLanding == nil, pages.indices.contains(pageIndex),
+            offlineStore?.permitsLocalLayeredDiscovery == true, !isSignedIn(), layeredSession != nil
+        else { return }
+        let page = pages[pageIndex]
+        guard
+            let passage = lastStableAnchor.flatMap({ anchor in
+                page.items.first(where: { $0.internalId == anchor.internalId })
+            }) ?? page.items.first, passage.provider == "layered"
+        else { return }
+        let hasStablePosition = lastStableAnchor?.internalId == passage.internalId
+        saveProgress(
+            anchor: passage, page: page,
+            rawPageOffset: hasStablePosition ? lastStableRawPageOffset : 0,
+            normalizedOffset: hasStablePosition ? lastStableNormalizedOffset : 0,
+            coalescingScroll: true
+        )
     }
 
     private struct Publication {
@@ -2895,7 +3037,12 @@ final class ReaderModel {
         let locale = language
         let profile = publishedProfile
         let channels = readingChannels
-        let pinned = matchedSearchSource?.canonical == row.canonicalId ? matchedSearchSource?.digest : nil
+        let retained = guestPosition.flatMap { position in
+            guestPrimaryPinned && position.canonicalID == row.canonicalId && position.language == locale
+                && !hasReboundReadingAccount
+                ? position.translation?.manifestDigest : nil
+        }
+        let pinned = matchedSearchSource?.canonical == row.canonicalId ? matchedSearchSource?.digest : retained
         let preference = pinned == nil ? profile.preferred[locale] : nil
         func current() -> Bool {
             !Task.isCancelled && translationGeneration == generation && layeredSession === session
@@ -3521,7 +3668,10 @@ final class ReaderModel {
             })
         }
         let landingHadith = landingHadithNumber.flatMap { number in
-            page.items.first { $0.providerHadithId == number }
+            if isDailyLandingNumber(number) {
+                return page.items.first(where: matchesDailyLanding)
+            }
+            return page.items.first { $0.providerHadithId == number }
         }
         let stableHadith = lastStableAnchor.flatMap { stable in
             page.items.first { $0.internalId == stable.internalId }
@@ -3626,9 +3776,28 @@ final class ReaderModel {
         else { return }
         recentPositions.removeAll { $0.volumeId == volumeId && $0.pageIndex == page }
         let items = pages[page].items
-        if let position = restoredPosition,
+        if let guestPosition, !hasReboundReadingAccount,
+            let match = items.first(where: { $0.canonicalId == guestPosition.canonicalID })
+        {
+            requestVerticalLanding(
+                .semantic(providerHadithId: match.providerHadithId, normalizedOffset: guestPosition.normalizedOffset),
+                volumeId: volumeId, page: page
+            )
+            verticalLanding?.canonicalId = match.canonicalId
+            verticalLanding?.guestViewport = guestPosition.viewport
+        } else if isDailyLandingNumber(landingHadithNumber),
+            let match = items.first(where: matchesDailyLanding)
+        {
+            requestVerticalLanding(
+                .semantic(providerHadithId: match.providerHadithId, normalizedOffset: 0),
+                volumeId: volumeId, page: page
+            )
+            verticalLanding?.canonicalId = match.canonicalId
+        } else if let position = restoredPosition,
             let match = items.first(where: {
-                $0.providerHadithId == position.anchor.providerHadithId || $0.layeredLegacyAnchor == position.anchor
+                $0.layeredLegacyAnchor == position.anchor
+                    || ($0.provider == position.anchor.provider && $0.collectionSlug == position.anchor.collectionSlug
+                        && $0.providerHadithId == position.anchor.providerHadithId)
             })
         {
             requestVerticalLanding(
@@ -3639,6 +3808,7 @@ final class ReaderModel {
                 volumeId: volumeId,
                 page: page
             )
+            verticalLanding?.canonicalId = match.canonicalId
         } else if let hadith = landingHadithNumber,
                   items.contains(where: { $0.providerHadithId == hadith }) {
             requestVerticalLanding(.semantic(providerHadithId: hadith, normalizedOffset: 0), volumeId: volumeId, page: page)
@@ -3757,7 +3927,9 @@ final class ReaderModel {
         coalescingScroll: Bool = false,
         capturedAt: Double? = nil
     ) {
-        guard let library, maySave(anchor) else { return }
+        guard let library else { return }
+        let sharedPosition = maySave(anchor)
+        guard sharedPosition || (!isSignedIn() && offlineStore?.permitsLocalLayeredDiscovery == true) else { return }
         if coalescingScroll {
             pendingScrollSave = (scope: library.actionScope, updatedAt: capturedAt ?? nextPositionUpdatedAt())
             if scrollProgressTask == nil {
@@ -3785,8 +3957,14 @@ final class ReaderModel {
             }
             return
         }
-        let layout = readingLayout(page.paginationVersion ?? 1)
         let updatedAt = capturedAt ?? nextPositionUpdatedAt()
+        if !sharedPosition {
+            // Do not put an unmapped canonical id into the shared Saved/position contract.
+            saveGuestLayeredPosition(
+                anchor, page: page, rawOffset: rawPageOffset, normalizedOffset: normalizedOffset, at: updatedAt)
+            return
+        }
+        let layout = readingLayout(page.paginationVersion ?? 1)
         let position = ReadingPosition(
             anchor: anchor.layeredLegacyAnchor
                 ?? .init(
@@ -3805,6 +3983,74 @@ final class ReaderModel {
             updatedAt: updatedAt
         )
         library.saveProgress(position, ref: ref(for: anchor))
+        saveLocalRecentWindow(anchor)
+    }
+
+    private func saveLocalRecentWindow(_ passage: ReaderHadith) {
+        guard !isSignedIn(), readingBinding == nil, let store = offlineStore, store.permitsLocalLayeredDiscovery,
+            let session = layeredSession, let anchor = passage.layeredLegacyAnchor, let volume = passage.volumeId,
+            publishedProfile.comparison == nil, !publishedProfile.allowFallback
+        else { return }
+        let locale = readingChannels.translation ? language : nil
+        let digest: String?
+        if let locale {
+            guard case .available(let block)? = mainOutcomes[passage.internalId], block.locale == locale,
+                !fallbackPassages.contains(passage.internalId)
+            else { return }
+            digest = block.digest
+        } else {
+            digest = nil
+        }
+        let captured = Date()
+        let generation = readingBindingGeneration
+        Task { [self] in
+            guard
+                let window = try? await session.captureRecentWindow(
+                    anchor: anchor, canonicalID: passage.canonicalId, volume: volume,
+                    locale: locale, translationDigest: digest, capturedAt: captured),
+                generation == readingBindingGeneration, !isSignedIn()
+            else { return }
+            store.saveRecentLayeredWindow(window)
+        }
+    }
+
+    private func saveGuestLayeredPosition(
+        _ anchor: ReaderHadith, page: ReaderPageResult, rawOffset: Double, normalizedOffset: Double, at: Double
+    ) {
+        guard !isSignedIn(), readingBinding == nil, let store = offlineStore, store.permitsLocalLayeredDiscovery,
+            let session = layeredSession, publishedProfile.comparison == nil, !publishedProfile.allowFallback
+        else { return }
+        let channels = readingChannels
+        let digest: String?
+        if channels.translation {
+            guard case .available(let block)? = mainOutcomes[anchor.internalId],
+                block.locale == language, !fallbackPassages.contains(anchor.internalId)
+            else { return }
+            digest = block.digest
+        } else {
+            digest = nil
+        }
+        let locale = language
+        let layout = readingLayout(page.paginationVersion ?? 1).signature
+        let generation = readingBindingGeneration
+        let viewport: GuestLayeredViewport?
+        if let snapshot = recentPosition(for: pageIndex)?.request.viewport,
+            let fingerprint = snapshot.layout.fingerprint
+        {
+            viewport = GuestLayeredViewport(fingerprint: fingerprint, offsetY: snapshot.offsetY)
+        } else {
+            viewport = nil
+        }
+        Task { [self] in
+            guard
+                let position = try? await session.installedGuestPosition(
+                    for: anchor, language: locale, showsArabic: channels.arabic, visibleTranslationDigest: digest,
+                    rawOffset: rawOffset, normalizedOffset: normalizedOffset, layoutSignature: layout,
+                    viewport: viewport, at: at),
+                readingBindingGeneration == generation, !isSignedIn()
+            else { return }
+            store.storeGuestLayeredPosition(position)
+        }
     }
 
     private func nextPositionUpdatedAt() -> Double {

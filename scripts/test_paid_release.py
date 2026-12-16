@@ -1,3 +1,5 @@
+import base64
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,13 +14,14 @@ class PaidReleaseTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        self.clerk = "pk_live_" + base64.b64encode(b"clerk.hadithly.app$").decode().rstrip("=")
         for name, text in [
-            (IOS, """CLERK_PUBLISHABLE_KEY = pk_live_fixturesOnly
+            (IOS, f"""CLERK_PUBLISHABLE_KEY = {self.clerk}
 REVENUECAT_API_KEY = appl_fixturesOnly
 PRIVACY_POLICY_URL = https:/$()/hadithly.app/privacy
 TERMS_OF_USE_URL = https:/$()/hadithly.app/terms/
 """),
-            (ANDROID, """clerk.publishableKey = pk_live_fixturesOnly
+            (ANDROID, f"""clerk.publishableKey = {self.clerk}
 revenuecat.apiKey = goog_fixturesOnly
 privacy.url = https://hadithly.app/privacy/
 terms.url = https://hadithly.app/terms
@@ -28,22 +31,73 @@ terms.url = https://hadithly.app/terms
             path.parent.mkdir()
             path.write_text(text)
 
-    def check_files(self, expected):
+    def check_files(self, expected, protected=""):
+        env = dict(os.environ, HADITHLY_PROTECTED_CORPUS_ENABLED=protected)
         result = subprocess.run(
             [sys.executable, str(Path(__file__).with_name("check_paid_release.py")), "--root", str(self.root)],
-            text=True, capture_output=True, check=False,
+            text=True, capture_output=True, check=False, env=env,
         )
         self.assertEqual(result.returncode, expected)
-        for private in ("fixturesOnly", "confidential", "Traceback"):
-            self.assertNotIn(private, result.stdout + result.stderr)
+        for private in (self.clerk, "fixturesOnly", "confidential", "Traceback"):
+            self.assertFalse(private in result.stdout + result.stderr, "Unredacted release diagnostic")
         return result.stderr
 
-    def test_both_platforms_have_matching_production_shape(self):
+    def test_both_platforms_use_the_production_issuer(self):
         self.check_files(0)
+
+    def test_explicit_production_bindings(self):
+        for platform in (IOS, ANDROID):
+            path = self.root / platform
+            scheme = "https:/$()/" if platform == IOS else "https://"
+            path.write_text(path.read_text() + f"""CONVEX_URL = {scheme}giddy-ox-648.eu-west-1.convex.cloud
+CLERK_FRONTEND_API_URL = {scheme}clerk.hadithly.app
+REVENUECAT_ENVIRONMENT = PRODUCTION
+HADITHLY_PROTECTED_CORPUS_ENABLED = NO
+""")
+        self.check_files(0)
+
+    def test_matching_live_prefixes_require_the_production_issuer(self):
+        for issuer in (b"other.invalid$", b"clerk.hadithly.app.evil.invalid$", b"clerk.hadithly.app"):
+            key = "pk_live_" + base64.b64encode(issuer).decode().rstrip("=")
+            for name in (IOS, ANDROID):
+                path = self.root / name
+                path.write_text(path.read_text().replace(self.clerk, key))
+            self.assertNotIn(key, self.check_files(1))
+            for name in (IOS, ANDROID):
+                path = self.root / name
+                path.write_text(path.read_text().replace(key, self.clerk))
+
+    def test_paid_check_excludes_private_corpus_inputs(self):
+        self.check_files(1, protected="YES")
+        self.check_files(0, protected="NO")
+        path = self.root / IOS
+        path.write_text(path.read_text() + "HADITHLY_PROTECTED_CORPUS_ENABLED = YES\n")
+        self.check_files(1)
+
+    def test_conflicting_release_bindings(self):
+        for platform in (IOS, ANDROID):
+            path = self.root / platform
+            source = path.read_text()
+            for override in (
+                "HADITHLY_PROTECTED_CORPUS_ENABLED = YES",
+                "CONVEX_URL = http:/$()/localhost",
+                "CONVEX_CLOUD_URL = confidential.invalid",
+                "CLERK_FRONTEND_API_URL = confidential.invalid",
+                "REVENUECAT_ENVIRONMENT = SANDBOX",
+            ):
+                with self.subTest(platform=platform, setting=override.partition(" ")[0]):
+                    path.write_text(source + override + "\n")
+                    self.check_files(1)
+            path.write_text(source)
 
     def test_unusable_or_cross_environment_values_are_redacted(self):
         for name, old, new in [
+            (ANDROID, "revenuecat.apiKey", "# confidential\frevenuecat.apiKey"),
+            (ANDROID, "revenuecat.apiKey", "revenuecat.apiKey\u00a0"),
             (ANDROID, "goog_fixturesOnly", ""),
+            (ANDROID, "goog_fixturesOnly", "goog_fixturesOnly "),
+            (IOS, "pk_live_", "pk_test_"),
+            (ANDROID, "goog_", "test_"),
             (ANDROID, "goog_", "appl_"),
             (IOS, "appl_", "test_"),
             (IOS, "appl_", "sk_"),

@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -423,11 +424,21 @@ class ReaderR6AQuietTest {
             }
         }
 
-        val label = compose.onNodeWithTag("reader.scholarlyAssessment", useUnmergedTree = true)
-        label.assertTextEquals("Test authority A: Original label A").assertIsDisplayed()
+        val header = compose.onNodeWithTag("reader.hadithLabel")
+        compose.onNodeWithText("Test authority A: Original label A", useUnmergedTree = true)
+            .assertDoesNotExist()
+        header.assert(hasContentDescription("Test authority A: Original label A", substring = true))
+        compose.runOnIdle { grades.value = emptyList() }
+        compose.onNodeWithText(
+            "No assessment supplied",
+            useUnmergedTree = true
+        ).assertDoesNotExist()
+        header.assert(hasContentDescription("No assessment supplied", substring = true))
         compose.runOnIdle { grades.value = listOf(first, second) }
-        label.assertTextEquals("Multiple assessments").assertIsDisplayed()
-        compose.onNodeWithTag("reader.hadithLabel").performClick()
+        compose.onNodeWithText("Multiple assessments", useUnmergedTree = true).assertDoesNotExist()
+        header.assert(
+            hasContentDescription("Multiple assessments", substring = true)
+        ).performClick()
         for (index in 0..1) {
             compose.onNodeWithTag(
                 "reader.sourceSheet.grade.$index",
@@ -442,6 +453,79 @@ class ReaderR6AQuietTest {
             .assertTextEquals("No assessment supplied").assertIsDisplayed()
         compose.onNodeWithText("Sahih hadith · Sunnah.now", useUnmergedTree = true)
             .assertDoesNotExist()
+    }
+
+    @Test
+    fun publishedTranslationKeepsItsCreditInSourcesAndComparisonKeepsItsCitation() {
+        val passage = hadith().copy(provider = "layered", layeredGrades = emptyList())
+        val primary = ReaderTranslation(
+            translationId = "primary",
+            translation = "Primary translated text",
+            source = "official",
+            sourceLabel = "Primary publisher",
+            layeredOriginalReference = "711 / 12"
+        )
+        val secondary = primary.copy(
+            translationId = "comparison",
+            translation = "Comparison translated text",
+            sourceLabel = "Comparison publisher",
+            layeredOriginalReference = "50 / 24"
+        )
+        fun available(text: ReaderTranslation, locale: String) =
+            com.hadithly.app.core.offline.LayeredReadingTranslation.Available(
+                text,
+                com.hadithly.app.core.offline.LayeredTranslationOption(
+                    locale,
+                    "a".repeat(64),
+                    text.sourceLabel,
+                    text.translationId,
+                    "1"
+                ),
+                Double.MAX_VALUE
+            )
+        val sources = mutableStateOf(false)
+        compose.setContent {
+            HadithlyTheme {
+                if (sources.value) {
+                    HadithSourceSheet(hadith = passage, translation = primary)
+                } else {
+                    Column {
+                        HadithHeader(passage, false, false, { sources.value = true })
+                        TranslationSection(
+                            hadith = passage,
+                            translationState = null,
+                            language = "ru",
+                            onRetry = {},
+                            onShowPaywall = {},
+                            publishedPassage = LayeredPublishedPassage(
+                                "ru",
+                                available(primary, "ru"),
+                                "en",
+                                available(secondary, "en"),
+                                selectedBySearch = false,
+                                filledFromAlternative = false
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithTag("reader.publishedText", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Primary publisher", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("711", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("reader.comparisonPublisher", useUnmergedTree = true)
+            .assertTextEquals("Comparison publisher")
+        compose.onNodeWithText("50 / 24", useUnmergedTree = true).assertIsDisplayed()
+
+        compose.onNodeWithTag("reader.hadithLabel").performClick()
+        compose.onNodeWithTag(
+            "reader.sourceSheet.noAssessment",
+            useUnmergedTree = true
+        ).assertIsDisplayed()
+        compose.onNodeWithTag("translation.sources.official", useUnmergedTree = true)
+            .assertTextEquals("Primary publisher")
+        compose.onNodeWithText("711 / 12", useUnmergedTree = true).assertExists()
     }
 
     @Test
@@ -638,7 +722,8 @@ class ReaderR6AQuietTest {
         var locale by androidx.compose.runtime.mutableStateOf("ru")
         compose.setContent { androidx.compose.runtime.key(locale) { LocalizedPreview(ReaderTheme.LIGHT, locale) {
             androidx.compose.foundation.layout.Column(Modifier.statusBarsPadding().padding(16.dp)) {
-                ReaderVolumePills(policy = ReaderPagingPolicy(PageDirection.LTR), arabicOnly = true,
+                ReaderVolumePills(
+                    policy = ReaderPagingPolicy(PageDirection.LTR),
                     state = ReaderPagePills.State(
                         ReaderPagePills.Pill("Volume 1", ReaderPagePills.Target.VolumeLast("1"), ReaderPageTurn.PREVIOUS, true),
                         ReaderPagePills.Pill("Original source title", ReaderPagePills.Target.VolumeFirst("2"), ReaderPageTurn.NEXT, true)), onFollow = {})

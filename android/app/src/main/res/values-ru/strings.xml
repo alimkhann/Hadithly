@@ -135,6 +135,9 @@
     <string name="unified_main_translation">Основной перевод</string>
     <string name="unified_published_source">Опубликованный источник</string>
     <string name="unified_verified_translations">Доступные проверенные переводы</string>
+    <string name="reader_opening_exact_passage">В выбранном издании этот хадис недоступен</string>
+    <string name="daily_widget_passage_unavailable">Эта карточка «Хадис дня» больше недоступна</string>
+    <string name="continue_passage_unavailable">В этом издании нельзя продолжить чтение с того места, где вы остановились</string>
     <string name="unified_selected_unavailable">Выбранное издание недоступно</string>
     <string name="unified_fill_missing_translations">Заполнять пропуски перевода</string>
     <string name="unified_fallback_policy">Пропуски заполняются только проверенным переводом того же хадиса.</string>

@@ -43,6 +43,22 @@ flowchart LR
     Native --> Installed["Atomic installed edition and selected locales"]
 ```
 
+### Reader entry identity
+
+Daily feed and widget responses add `readerTarget` with the canonical ID and
+exact provider passage reference. Push carries the same identity in flat
+`canonicalId` and `provider` fields. The notification or widget locale describes
+the displayed text; it does not change the Reader's selected translation.
+Provider-qualified canonical links resolve that provider or return `not_found`.
+Existing unqualified public links retain their documented compatibility behavior.
+
+Continue prefers the stored semantic position over any stale cache row ID. Sync
+exposes an optional exact target for a readable row and a separate optional
+`unavailableTargets` list for positions whose source row is missing. Neither
+legacy position writes nor guest sync substitute a nearby report. Layered paths
+continue to bind the exact Arabic manifest and any explicitly selected translation
+manifest. No route changes Saved identity or the selected reference edition.
+
 ## Presentation tokens
 
 The platform themes own colors and control recipes. App appearance resolves app
@@ -84,8 +100,13 @@ A separate Debug target uses the existing Hadithly tabs, Library and Reader with
 
 The [layered content contract](HAD-66_LAYERED_CONTENT.md) defines schema 3 Arabic and translation manifests and their immutable shards. The [layered backend](HAD-66_LAYERED_BACKEND.md) uses the existing Convex catalog pointer table, grants and licenses with explicit schema 3 selection. Both native Offline Stores delegate reads and installs to the layered content components. The [Debug profile](../backend/README.md#configure-a-build-host-once) selects one shared LAN origin for authorized builds. The server's `layerReader` combines the verified account with a local delivery allowlist for schema 3 reads. The account remains the sole owner of sync, processing and quota. Explicit loopback overrides support isolated verification. Hosted delivery requires a verified account and an exact grant, and the apps store catalog metadata and installed objects separately for each deployment and account. The existing Library and Reader keep their entry points and render the pinned edition through their normal outline and page models. When an Android Reader entry resolves a legacy address to an authorized schema 3 session, that session owns page loading and its cache even if the screen opened with the shared legacy page store. Reader entry takes ordered volume IDs and passage counts from the verified Arabic manifest and loads the first outline shard only for the opening volume. Contents reads source titles as volume rows appear and loads headings and exact destinations for expanded volumes. Reader pages follow the outline for the volumes they access. Staging and offline Arabic installation both derive heading counts and first-passage locations from verified Arabic rows. Online reading resolves reviewed legacy identities in windows of 32 passages for Saved and Continue. The Arabic installer fetches reviewed references in pages of 32 and stores a local index for exact links and ordinary reading offline. Selected translation manifests bind to the exact Arabic content digest. Atomic installation records select verified, digest-addressed files and retain the previous Arabic revision for authorization-gated rollback. Schema 2 remains an independent fallback before a layered Reader session starts. Hosted search index delivery uses the same exact-edition grants and private artifact route. Its metadata is fetched separately when searching so ordinary Reader requests retain their existing access pattern.
 
+Android Saved passes the hadith ID to the layered Reader. The Reader matches that ID against reviewed provider aliases for the selected Arabic manifest and checks the resolved ID before opening the passage.
+
+Android OfflineStore checks the Wi-Fi preference and active network before starting a layered download and before fetching each missing artifact or page of reviewed aliases.
+
 Library groups visible editions for navigation. Fresh local Library and Today
-shelf taps keep explicit reference and publisher choices. With translation
+shelf taps keep explicit reference and publisher choices. On Android, a saved
+position also keeps its edition. For otherwise fresh entries with translation
 visible, both apps compare verified translated fractions within the work.
 Android checks up to five edition manifests concurrently through OfflineStore
 and can read a continuation page. A complete installed default needs no probe.
@@ -104,6 +125,9 @@ omission. Translation choices do not change the Arabic narration's grades.
 Opted-in discovery can list up to two explicitly registered alternatives per
 Arabic content revision and locale, with each grant rechecked. Their registry
 slot does not replace the default or make a denied primary silently fall back.
+On Android, an opted-in publisher choice may try up to two authorized
+alternatives in the same language after a verified omission.
+Search matches and guest resumes keep their exact publisher.
 After a verified gap, both the opened passage and explicit options use the
 same approved shared revision and deadline. Both clients use the opened-passage
 lookup for all languages. Explicit options carry the selected publisher digest
@@ -128,8 +152,33 @@ verified Arabic shard indexes when it has no cached reviewed alias. It checks
 the supplied volume first. Contents checks reviewed legacy references first.
 It also accepts a unique printed reference from the active Arabic edition's
 verified installed or hosted index. Contents matches the original label exactly
-and leaves repeated labels unresolved. Layered Saved and Continue writes require reviewed
-legacy mappings, and legacy links resolve through those mappings.
+and leaves repeated labels unresolved. Synced Saved and Continue writes and legacy links require reviewed mappings.
+
+For a reviewed schema 3 guest position, both local Readers can reopen one
+recent passage without a download. Continue checks the exact edition, page
+and translation. The window holds at most 4 MiB of verified artifacts for
+24 hours or until either grant expires. A live denial invalidates it.
+Installed editions take precedence.
+
+When a passage lacks a reviewed legacy mapping, each app can keep one
+guest position per backend. Both exclude it from backups, account import and
+sync. The
+[iOS Offline Store](../ios/Hadithly/Core/Offline/OfflineStore.swift) requires
+the matching installation. The
+[Android Offline Store](../android/app/src/main/kotlin/com/hadithly/app/core/offline/OfflineStore.kt)
+can also open the exact edition online. Both check the guest scope, Arabic
+manifest, canonical passage, shard index and selected translation revision.
+The position alone grants no access to text.
+
+Android restores a nonzero offset after the published text settles. A short
+passage can initially leave space below the footer. The Reader adds enough
+temporary padding to fill that space and reach the saved offset, then reduces
+it as neighboring passages join the page.
+
+Android Today, daily push and the Daily widget request the exact provider
+passage. A layered edition needs a reviewed alias. The displayed notification
+or widget language does not override the Reader's preferences. Continue
+widgets open scoped local progress; no account or position travels in the intent.
 
 Layered Reader lookahead warms adjacent volumes as the reader approaches a
 boundary. It prepares the previous volume's last page or the next volume's
@@ -162,7 +211,24 @@ collections.
 The [Fawaz ingestion adapter](../scripts/content/ingest_fawaz.py) uses the same
 pinned source inventory as the preview. The adapter writes shared schema 3
 artifacts outside Git. Translation inputs bind explicit matches to the exact
-Arabic and translation snapshots.
+Arabic and translation snapshots. Translation alignment and search indexing
+share the [schema 3 shard reader](../scripts/content/ingest_layered.py).
+It checks passage identities, nonempty text and indexed byte ranges against
+the immutable packs before either command publishes its output.
+
+The [Sunnah.now importer](../scripts/content/ingest_sunnah_now.py) prepares
+English, Urdu and Albanian from the same records as each Arabic edition.
+It records narrator byte lengths alongside each manifest. Original narrator
+lines stay in the translation. The [coverage command](../scripts/content/layered_coverage.py)
+counts verified members by volume and source group independently of access.
+
+Compatible signed-in clients request translated outlines with the existing
+manifest, reading and locale queries. The protected Bukhari English layer
+binds each title shard to the same account, source snapshot, Arabic volume
+and outline digest. Both installers verify ordered chapter IDs before commit
+and keep title objects with their translation during rollback. Reader and
+Contents use the displayed translation digest. Missing titles retain the
+original chapter and all positions continue to use the Arabic anchor.
 
 ## Where to start
 
@@ -173,7 +239,7 @@ Arabic and translation snapshots.
 | Open or resume the Reader | [iOS ReaderEntry](../ios/Hadithly/Features/Reader/ReaderEntry.swift) and [Android ReaderEntry](../android/app/src/main/kotlin/com/hadithly/app/features/reader/ReaderEntry.kt) own the open target. Today and Library use the same collection resolver on each platform. Continue supplies a reading position, and Saved supplies a hadith reference. [MainTabsView](../ios/Hadithly/Features/Main/MainTabsView.swift) presents one iOS cover for tab opens and incoming routes, with a distinct animation origin for each source. [Android MainActivity](../android/app/src/main/kotlin/com/hadithly/app/MainActivity.kt) gives each accepted link a new entry identity, including consecutive opens of the same URL. Android presents the captured origin and owns the per-entry ViewModel store. |
 | Outline, page turns, exact landing | [ReaderModel](../ios/Hadithly/Features/Reader/ReaderModel.swift) and [ReaderViewModel](../android/app/src/main/kotlin/com/hadithly/app/features/reader/ReaderViewModel.kt) own reader state and page requests. Android sends them through [ConvexRepository](../android/app/src/main/kotlin/com/hadithly/app/core/data/ConvexRepository.kt). [Hadith data](../backend/convex/actions/hadithData.ts) returns a usable cached outline while [Collections](../backend/convex/collections.ts) schedules and deduplicates needed refreshes. When a legacy outline lacks source bounds, a canonical link can use one same-provider indexed cache lookup for its volume without waiting for the background refresh. A native request that cannot get the optional hint retries the ordinary outline once within the same timeout, so it can still open against an older backend. Cold and explicit outline refreshes fetch inline. For an uncached volume, the [provider adapter](../backend/convex/lib/sunnahNow.ts) pages through the volume endpoint and falls back to the book endpoint if it cannot match the outline count. When a requested passage is missing from the volume cache, the action checks its indexed provider identity. A known passage with a missing or conflicting volume cannot fall through to a neighboring page. A provider refill that omits a known target fails before cache writes. The action caches valid results in batches and uses one layout for exact target lookup and response assembly. [Cached hadiths](../backend/convex/hadiths.ts) return the full indexed volume to the action. See the [local measurements](READER_PAGE_WORK_VERIFICATION.md). |
 | Daily selection and widgets | [Daily actions](../backend/convex/actions/daily.ts) own selection and daily payloads. A cold selection reads [eligible identities](../backend/convex/hadiths.ts) in bounded pages, then loads the passage chosen by the [eligibility-checked persistence mutation](../backend/convex/dailySelections.ts). iOS [WidgetKit](../ios/HadithlyWidgets/HadithlyWidgets.swift) and Android [Glance](../android/app/src/main/kotlin/com/hadithly/app/features/widgets/HadithlyWidgets.kt) render snapshots. The apps route taps through [LinkRouter](../ios/Hadithly/App/LinkRouter.swift) and [WidgetEntryActivities](../android/app/src/main/kotlin/com/hadithly/app/features/widgets/WidgetEntryActivities.kt). |
-| Purchases and AI access | The [webhook](../backend/convex/http.ts) authenticates RevenueCat and checks the app and environment. The [queue](../backend/convex/subscriptions.ts) records the event, fences stale reads and suspends affected grants in one mutation. A [subscriber refresh](../backend/convex/actions/subscriptions.ts) reconciles the bound user. [Finite access](../backend/convex/lib/revenueCat.ts) determines status, account export and [AI admission](../backend/convex/quotas.ts). A scheduled mutation invalidates the plan at its finite deadline and skips superseded renewals. Both clients use the one-shot `quotas:readTranslationAllowance` mutation for server-time reads at the rolling boundary. It shares the allowance calculation with admission and the earlier query. The native purchase managers pin unresolved store operations to their owner and check the account again on completion. |
+| Purchases and AI access | The [webhook](../backend/convex/http.ts) authenticates RevenueCat and checks the app and environment. The [queue](../backend/convex/subscriptions.ts) records the event, fences stale reads and suspends affected grants in one mutation. A [subscriber refresh](../backend/convex/actions/subscriptions.ts) applies each account’s snapshot and removes its retry binding atomically. Transfers continue through later batches when one subscriber is unavailable. [Finite access](../backend/convex/lib/revenueCat.ts) determines status, account export and [AI admission](../backend/convex/quotas.ts). A scheduled mutation invalidates the plan at its finite deadline and skips superseded renewals. Both clients use the one-shot `quotas:readTranslationAllowance` mutation for server-time reads at the rolling boundary. It shares the allowance calculation with admission and the earlier query. The native purchase managers pin unresolved store operations to their owner and check the account again on completion. |
 | Sign-in and account changes | [SignInView](../ios/Hadithly/Features/Auth/SignInView.swift) and [SignInScreen](../android/app/src/main/kotlin/com/hadithly/app/features/auth/SignInScreen.kt) scope provider work to the current screen. Android creates a fresh [SignInViewModel](../android/app/src/main/kotlin/com/hadithly/app/features/auth/SignInViewModel.kt) each time. Both apps check the returned session against the active Clerk session before reporting success. Profile edits require the original session. Password recovery follows the original sign-in attempt and reuses its verified state on password retry. |
 | Identity, Saved items and reading position | [Convex auth](../backend/convex/auth.config.ts) and [identity](../backend/convex/lib/identity.ts) resolve verified credentials. The [iOS](../ios/Hadithly/Core/Saved/UserLibraryModel.swift) and [Android](../android/app/src/main/kotlin/com/hadithly/app/core/data/UserLibraryModel.kt) library models connect local projections to [Library Sync](../backend/convex/librarySync.ts). Both clients still subscribe to the compatibility snapshot alongside bounded reads. |
 | Translation and evidence | [Translation records](../backend/convex/translations.ts) and [translation actions](../backend/convex/actions/ai.ts) own exact-locale lookup and generation. Visibility and prefetch are cache-only. [The v2 translation resolver](../backend/convex/v2Translations.ts) joins the active content release to a verified original revision and an independently approved sharing grant. Each sharing or offline approval receipt identifies one grant or overlay. The resolver checks receipt ownership and the approved content digest on reads. Deleting a correction removes its revision and any matching head, retaining only the spent approval digest in `retiredTranslationApprovals`. The curated Reader checks the installed publisher edition first and uses the resolver only for missing exact-locale text. The explicit Translate action uses [quota admission and completion](../backend/convex/quotas.ts) to reserve spend, deduplicate work and suspend new provider calls during an outage. The hosted v2 Reader uses [processing grants](../backend/convex/v2Translations.ts), [device integrity](../backend/convex/generationIntegrity.ts), and [durable generation jobs](../backend/convex/v2TranslationJobs.ts) for explicit signed-in translations. A published or shared cache hit requires no generation reservation even when generation is disabled. The scheduled [worker](../backend/convex/actions/v2TranslationGeneration.ts) verifies the current Arabic bytes before contacting its pinned model and keeps the expiring result private to the requester. Its optional comparison requires a current independent meaning decision for the exact Arabic and comparison digests. The [exact-pair review API](../backend/convex/v2ComparisonReview.ts) binds two independently supplied review passes to the current verified packet. The native [iOS](../ios/Hadithly/Features/Reader/EvidenceSubmissionSheet.swift) and [Android](../android/app/src/main/kotlin/com/hadithly/app/features/reader/EvidenceSubmissionSheet.kt) forms submit to [Convex evidence](../backend/convex/evidence.ts). Curated corrections carry the exact shared revision, release, original Arabic digest and locale. They use the same private upload, consent and scanning flow and remain private until [independent v2 review](../backend/convex/evidenceReview.ts) and a separate exact-packet sharing approval agree. Published corrections remain bound to the retained evidence and current rights on online and offline reads. When explicitly enabled, an exact sharing approval queues the [reviewer worker](../backend/convex/actions/evidenceReview.ts). The worker verifies the packet, leases and reserves the reviewer pair, then rechecks the packet at publication. [Evidence processing](../backend/convex/actions/evidenceProcessing.ts) brokers requests to the [private processor](../backend/evidence_processor/README.md). |

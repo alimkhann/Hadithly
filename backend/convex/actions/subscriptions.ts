@@ -8,9 +8,14 @@ import { internal } from "../_generated/api";
 import { requireIdentity } from "../lib/identity";
 import { parseRevenueCatSnapshot, revenueCatPolicy } from "../lib/revenueCat";
 
-async function reconcile(ctx: ActionCtx, target: { clerkId: string; targetUserId?: Id<"users">; deny: boolean; ownershipConflict: boolean }): Promise<boolean> {
-  const { clerkId } = target;
-  const ticket = await ctx.runMutation(internal.subscriptions.beginRefresh, { ...target, userInitiated: !target.targetUserId });
+type RefreshTarget = { clerkId: string; deny: boolean; ownershipConflict: boolean } & (
+  | { targetUserId: Id<"users">; targetId: Id<"subscriptionWebhookTargets"> }
+  | { targetUserId?: never; targetId?: never }
+);
+
+async function reconcile(ctx: ActionCtx, target: RefreshTarget): Promise<boolean> {
+  const { clerkId, targetId } = target;
+  const ticket = await ctx.runMutation(internal.subscriptions.beginRefresh, { ...target, userInitiated: !targetId });
   if (!ticket) return false;
   const key = process.env.REVENUECAT_REST_API_KEY;
   const policy = revenueCatPolicy();
@@ -20,7 +25,7 @@ async function reconcile(ctx: ActionCtx, target: { clerkId: string; targetUserId
   });
   if (!response.ok) throw new Error("SUBSCRIPTION_REFRESH_UNAVAILABLE");
   const snapshot = parseRevenueCatSnapshot(await response.json(), clerkId, policy);
-  const result = await ctx.runMutation(internal.subscriptions.applySnapshot, { ...ticket, ...snapshot });
+  const result = await ctx.runMutation(internal.subscriptions.applySnapshot, { ...ticket, ...snapshot, targetId });
   if (result === false) throw new Error("SUBSCRIPTION_REFRESH_SUPERSEDED");
   return result.pro;
 }
@@ -30,10 +35,12 @@ export const processDelivery = internalAction({
     if (await ctx.runQuery(internal.subscriptions.deliveryCompleted, { eventId: args.eventId })) return;
     try {
       const targets = await ctx.runQuery(internal.subscriptions.deliveryTargets, { eventId: args.eventId });
+      let retry = false;
       for (let i = 0; i < targets.length; i += 5) {
-        await Promise.all(targets.slice(i, i + 5).map(target =>
-          reconcile(ctx, target)));
+        const results = await Promise.allSettled(targets.slice(i, i + 5).map(target => reconcile(ctx, target)));
+        if (results.some(result => result.status === "rejected")) retry = true;
       }
+      if (retry) throw new Error("SUBSCRIPTION_REFRESH_UNAVAILABLE");
       await ctx.runMutation(internal.subscriptions.completeDelivery, { eventId: args.eventId });
     } catch {
       await reportFailure(ctx, "subscription_refresh");

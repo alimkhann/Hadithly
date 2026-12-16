@@ -63,7 +63,7 @@ targets:
       path: Hadithly/Info.plist
       properties:
         CFBundleDisplayName: Hadithly
-        CFBundleShortVersionString: "0.1.0"
+        CFBundleShortVersionString: "0.1.1"
         CFBundleVersion: "1"
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen:
@@ -218,7 +218,7 @@ targets:
       path: HadithlyWidgets/Info.plist
       properties:
         CFBundleDisplayName: Hadithly Widgets
-        CFBundleShortVersionString: "0.1.0"
+        CFBundleShortVersionString: "0.1.1"
         CFBundleVersion: "1"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

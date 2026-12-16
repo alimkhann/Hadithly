@@ -214,6 +214,15 @@ enum LibraryFreshOpen {
                 store.hasLayeredTranslation(slug, locale: language)
             }
         }
+        if reference == nil, let guest = GuestReaderEntry.position(in: environment),
+            let edition = originalGroup.editions.first(where: { $0.slug == guest.collection }),
+            !library.progress.contains(where: {
+                $0.position != nil && originalGroup.routeSlugs.contains($0.collectionSlug)
+                    && $0.updatedAt.millisecondsSinceEpoch >= guest.updatedAt
+            })
+        {
+            return edition
+        }
         let initial = fallback(in: originalGroup)
         let layer = preference(for: initial)
         guard language != "ar", reference == nil, layer == nil else { return initial }

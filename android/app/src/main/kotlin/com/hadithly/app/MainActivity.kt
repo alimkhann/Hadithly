@@ -102,16 +102,19 @@ class MainActivity : ComponentActivity() {
                 "collectionSlug" to intent.getStringExtra("collectionSlug"),
                 "providerHadithId" to intent.getStringExtra("providerHadithId"),
                 "volumeId" to intent.getStringExtra("volumeId"),
-                "locale" to intent.getStringExtra("locale"),
-                "ai" to intent.getStringExtra("ai"),
+                "provider" to intent.getStringExtra("provider"),
+                "canonicalId" to intent.getStringExtra("canonicalId")
             ),
         ) ?: return null
-        return ReaderOpenTarget(
-            slug = target.collectionSlug,
-            name = target.collectionName,
-            volumeId = target.volumeId,
-            hadithNumber = target.providerHadithId,
-            source = ReaderTargetSource.NOTIFICATION,
+        return ReaderOpenTarget.daily(
+            target.passage,
+            target.collectionName,
+            target.volumeId,
+            if (intent.getBooleanExtra("widgetDaily", false)) {
+                ReaderTargetSource.WIDGET
+            } else {
+                ReaderTargetSource.NOTIFICATION
+            }
         )
     }
 

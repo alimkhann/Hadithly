@@ -16,7 +16,7 @@ export const getVerificationTarget = internalQuery({
     if (license?.terms.kind !== "verified" || !license.terms.permitsDisplay) return null;
     const translation = await availableDefault(ctx, hadith, "ru");
     if (!translation?.content.trim()) return null;
-    return { token: token.token, hadithId: hadith._id, collectionName: hadith.collectionName,
+    return { token: token.token, provider: hadith.provider, hadithId: hadith._id, collectionName: hadith.collectionName,
       collectionSlug: hadith.collectionSlug, providerHadithId: hadith.providerHadithId,
       referenceDisplay: hadith.referenceDisplay, volumeId: hadith.volumeId,
       translation: translation.content, isAI: translation.source === "gemini_ai" };

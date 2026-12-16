@@ -25,7 +25,7 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
 
     override fun close() = db.close()
 
-    fun matches(manifestDigest: String): Boolean = db.version == 3 &&
+    fun matches(manifestDigest: String): Boolean = db.version == INSTALLED_VERSION &&
         db.rawQuery("SELECT digest FROM indexed_layer", null).use {
             it.moveToFirst() && it.getString(0) == manifestDigest && !it.moveToNext()
         }
@@ -70,12 +70,7 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
                                 insert.bindString(2, passage.canonicalId)
                                 insert.bindLong(3, shardNumber.toLong())
                                 insert.bindLong(4, row.toLong())
-                                insert.bindString(
-                                    5,
-                                    passage.printedNumbers.joinToString(" / ") {
-                                        it.label
-                                    }
-                                )
+                                insert.bindString(5, passage.primaryPrintedNumber.orEmpty())
                                 insert.bindString(
                                     6,
                                     passage.text.substring(
@@ -117,7 +112,7 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
             }
             db.execSQL("CREATE TABLE indexed_layer (digest TEXT NOT NULL)")
             db.execSQL("INSERT INTO indexed_layer VALUES (?)", arrayOf(manifestDigest))
-            db.version = 3
+            db.version = INSTALLED_VERSION
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -167,8 +162,7 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
         ) {
             return emptyList()
         }
-        val fields = "id.canonicalId, " +
-            "COALESCE((SELECT min(label) FROM aliases WHERE ordinal=id.ordinal), '')"
+        val fields = "id.canonicalId, id.ordinal"
         val explicit = if (referencesOnly) listOf(normalized) else normalized.split(':', limit = 2)
         val scoped = explicit.size == 2
         val args = (if (scoped) listOf(explicit[1], explicit[0]) else explicit) + limit.toString()
@@ -195,12 +189,27 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
         )
     }
 
-    private fun portableRows(sql: String, args: Array<String>): List<Pair<String, String>> =
+    private fun portableRows(sql: String, args: Array<String>): List<Pair<String, String>> {
+        val matches = linkedMapOf<Long, String>()
         db.rawQuery(sql, args).use { rows ->
-            buildList {
-                while (rows.moveToNext()) add(rows.getString(0) to rows.getString(1))
+            while (rows.moveToNext()) matches[rows.getLong(1)] = rows.getString(0)
+        }
+        if (matches.isEmpty()) return emptyList()
+        val numbers = mutableMapOf<Long, MutableList<LayeredPassage.PrintedNumber>>()
+        val placeholders = matches.keys.joinToString(",") { "?" }
+        db.rawQuery(
+            "SELECT ordinal, scheme, label FROM aliases WHERE ordinal IN ($placeholders)",
+            matches.keys.map { it.toString() }.toTypedArray()
+        ).use { rows ->
+            while (rows.moveToNext()) {
+                numbers.getOrPut(rows.getLong(0)) { mutableListOf() }
+                    .add(LayeredPassage.PrintedNumber(rows.getString(1), rows.getString(2)))
             }
         }
+        return matches.map { (ordinal, id) ->
+            id to numbers[ordinal].orEmpty().primaryPrintedNumber().orEmpty()
+        }
+    }
 
     private fun portableTerms(scalars: IntArray, cjk: Boolean): String = buildString {
         for ((index, code) in scalars.withIndex()) {
@@ -243,6 +252,7 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
     }
 
     companion object {
+        private const val INSTALLED_VERSION = 4
         const val MAX_QUERY_BYTES = 1024
         private val spaces = Regex(" +")
 

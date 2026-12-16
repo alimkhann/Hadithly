@@ -106,23 +106,23 @@ class ReaderR6Round3Test {
         """.trimIndent()
         val decoded = json.decodeFromString<ReaderHadith>(payload)
         assertNull(decoded.narratorAr)
-        assertNull(narratorForMode(decoded, arabicOnly = true))
+        assertNull(narratorForMode(decoded, arabicOnly = true, locale = "ru"))
     }
 
     @Test
     fun `present narratorAr decodes and leads arabic-only mode`() {
         val withAr = hadith(narratorAr = "عَنْ عُمَرَ:")
-        assertEquals("عَنْ عُمَرَ:", narratorForMode(withAr, arabicOnly = true))
-        assertEquals("Narrated 'Umar:", narratorForMode(withAr, arabicOnly = false))
+        assertEquals("عَنْ عُمَرَ:", narratorForMode(withAr, arabicOnly = true, locale = "ru"))
+        assertEquals("Narrated 'Umar:", narratorForMode(withAr, arabicOnly = false, locale = "en"))
+        assertNull(narratorForMode(withAr, arabicOnly = false, locale = "ru"))
+        assertNull(narratorForMode(withAr, arabicOnly = false, locale = "en-GB"))
     }
 
     @Test
     fun `narrator falls back to hidden when the mode line is absent`() {
-        assertNull(narratorForMode(hadith(narratorAr = null), arabicOnly = true))
-        assertNull(narratorForMode(hadith(narratorAr = "  "), arabicOnly = true))
-        // Mixed/translation-only behavior is unchanged: English narrator.
-        assertEquals("Narrated 'Umar:", narratorForMode(hadith(), arabicOnly = false))
-        assertNull(narratorForMode(hadith(narrator = null), arabicOnly = false))
+        assertNull(narratorForMode(hadith(narratorAr = null), arabicOnly = true, locale = "ru"))
+        assertNull(narratorForMode(hadith(narratorAr = "  "), arabicOnly = true, locale = "ru"))
+        assertNull(narratorForMode(hadith(narrator = null), arabicOnly = false, locale = "en"))
     }
 
     // Volume + chapter display titles

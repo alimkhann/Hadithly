@@ -57,6 +57,33 @@ def source_id(value):
     return str(value)
 
 
+def passage_identity(slug, number):
+    return {
+        "canonicalId": f"sunnah-now-{slug}-{number}", "sourceRecordId": number,
+        "printedNumbers": [{"scheme": "sunnah-now", "label": number}],
+    }
+
+
+def localized_passages(rows, slug, locale):
+    source_locale = {"en": "en", "ur": "ur", "sq": "al"}[locale]
+    translations, missing, narrator_bytes = [], [], {}
+    for row in rows:
+        if not row["language"]["ar"]["text"].strip():
+            continue
+        number = source_id(row["id"])
+        language = row["language"].get(source_locale, {})
+        body = language.get("text", "")
+        if not body.strip():
+            missing.append(number)
+            continue
+        narrator = language.get("narrator", "")
+        if narrator.strip():
+            narrator_bytes[number] = len(narrator.encode())
+            body = f"{narrator}\n{body}"
+        translations.append({**passage_identity(slug, number), "text": body})
+    return translations, missing, narrator_bytes
+
+
 def project(rows, slug, label, *, include_english):
     volumes, chapters, references, translations, blank_arabic, blank_english = [], {}, [], [], [], []
     seen_ids, seen_volumes = set(), set()
@@ -95,28 +122,17 @@ def project(rows, slug, label, *, include_english):
         if not text.strip():
             blank_arabic.append(number)
             continue
-        canonical_id = f"sunnah-now-{slug}-{number}"
-        identity = {
-            "canonicalId": canonical_id, "sourceRecordId": number,
-            "printedNumbers": [{"scheme": "sunnah-now", "label": number}],
-        }
+        identity = passage_identity(slug, number)
         volumes[-1]["passages"].append({
             **identity, "text": text, "bookId": book_id, "chapterId": chapter_id, "grades": [],
         })
         references.append({
             "address": {"kind": "legacy", "provider": "sunnah_now", "collectionSlug": slug,
                         "providerHadithId": number},
-            "canonicalId": canonical_id,
+            "canonicalId": identity["canonicalId"],
         })
-        if include_english:
-            english = row["language"].get("en", {})
-            body = english.get("text", "")
-            if body.strip():
-                narrator = english.get("narrator", "")
-                presentation = f"{narrator}\n{body}" if narrator.strip() else body
-                translations.append({**identity, "text": presentation})
-            else:
-                blank_english.append(number)
+    if include_english:
+        translations, blank_english, _ = localized_passages(rows, slug, "en")
     return volumes, chapters, references, translations, blank_arabic, blank_english
 
 
@@ -129,8 +145,8 @@ def build(source, output, min_app_version):
             archive = source / f"{stem}.zip"
             pin = pins[archive.name]
             rows = snapshot(archive, pin)
-            volumes, chapters, references, translations, blank_arabic, blank_english = project(
-                rows, slug, label, include_english=slug == "bukhari")
+            volumes, chapters, references, _, blank_arabic, _ = project(
+                rows, slug, label, include_english=False)
             collection_dir = directory / slug
             collection_dir.mkdir(mode=0o700)
             arabic = build_arabic({**describe(slug, "ar", pin), "volumes": volumes},
@@ -147,13 +163,18 @@ def build(source, output, min_app_version):
                 "blankArabicRecords": blank_arabic, "arabicManifestSHA256": arabic_sha,
                 "migrationCandidates": len(references),
             }
-            if slug == "bukhari":
-                descriptor = describe(slug, "en", pin)
-                english = build_translation({
-                    **descriptor, "locale": "en",
+            entry["translations"] = {}
+            for locale in ("en", "ur", "sq"):
+                translations, gaps, narrator_bytes = localized_passages(rows, slug, locale)
+                if not translations:
+                    continue
+                descriptor = describe(slug, locale, pin)
+                pack = build_translation({
+                    **descriptor, "locale": locale,
                     "arabicContentSHA256": content_digest, "passages": translations,
-                }, collection_dir / "ar" / f"{arabic_sha}.json", collection_dir / "en")
-                (collection_dir / "english-alignment-candidates.json").write_bytes(encode([
+                }, collection_dir / "ar" / f"{arabic_sha}.json", collection_dir / locale)
+                manifest_sha = digest(encode(pack))
+                candidates = encode([
                     {
                         "collectionId": slug, "canonicalId": row["canonicalId"],
                         "arabicContentSHA256": content_digest,
@@ -163,11 +184,23 @@ def build(source, output, min_app_version):
                         },
                     }
                     for row in translations
-                ]))
-                entry.update({
-                    "englishPassages": english["passageCount"], "blankEnglishRecords": blank_english,
-                    "englishManifestSHA256": digest(encode(english)),
+                ])
+                name = "english" if locale == "en" else locale
+                (collection_dir / f"{name}-alignment-candidates.json").write_bytes(candidates)
+                boundaries = encode({
+                    "manifestSHA256": manifest_sha, "snapshotSHA256": pin["sha256"],
+                    "narratorUTF8BytesBySourceId": narrator_bytes,
                 })
+                (collection_dir / locale / "narrators.json").write_bytes(boundaries)
+                entry["translations"][locale] = {
+                    "manifestSHA256": manifest_sha, "passages": pack["passageCount"], "missing": gaps,
+                    "alignmentSHA256": digest(candidates), "narratorsSHA256": digest(boundaries),
+                }
+                if locale == "en":
+                    entry.update({
+                        "englishPassages": pack["passageCount"], "blankEnglishRecords": gaps,
+                        "englishManifestSHA256": manifest_sha,
+                    })
             receipt[slug] = entry
         (directory / "receipt.json").write_bytes(encode(receipt) + b"\n")
     return receipt

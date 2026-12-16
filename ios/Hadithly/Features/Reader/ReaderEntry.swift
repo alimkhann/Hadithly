@@ -1,3 +1,4 @@
+import ClerkKit
 import SwiftUI
 
 struct ReviewedReferenceLanding: Equatable {
@@ -16,8 +17,19 @@ struct ReaderOpenTarget: Identifiable, Equatable {
     var position: ReadingPosition?
     var entrySource: ReaderEntrySource?
     var reviewedLanding: ReviewedReferenceLanding?
+    var guestPosition: GuestLayeredReadingPosition?
+    var dailyTarget: DailyReaderTarget?
+    var savedHadithId: String?
 
-    static func collection(slug: String, name: String, progress: ProgressEntry?, origin: ReaderEntrySource) -> Self {
+    static func collection(
+        slug: String, name: String, progress: ProgressEntry?, origin: ReaderEntrySource,
+        guestPosition: GuestLayeredReadingPosition? = nil
+    ) -> Self {
+        if let guestPosition, guestPosition.collection == slug,
+            progress?.position == nil || guestPosition.updatedAt > (progress?.updatedAt.millisecondsSinceEpoch ?? 0)
+        {
+            return resumeGuest(guestPosition, entrySource: origin)
+        }
         guard let progress, progress.collectionSlug == slug, progress.position != nil, let hadith = progress.hadith
         else {
             return Self(slug: slug, name: name, entrySource: origin)
@@ -39,18 +51,62 @@ struct ReaderOpenTarget: Identifiable, Equatable {
         )
     }
 
+    static func resumeGuest(
+        _ position: GuestLayeredReadingPosition, entrySource: ReaderEntrySource? = nil
+    ) -> Self {
+        Self(
+            slug: position.collection, name: position.collectionName, volumeId: position.volumeID,
+            source: .continueReading, entrySource: entrySource, guestPosition: position)
+    }
+
     static func saved(_ hadith: HadithRef, origin: ReaderEntrySource?) -> Self {
         Self(
             slug: hadith.collectionSlug, name: hadith.collectionName, volumeId: hadith.volumeId,
-            hadithNumber: hadith.hadithNumber, source: .saved, entrySource: origin
+            hadithNumber: hadith.hadithNumber, source: .saved, entrySource: origin, savedHadithId: hadith.hadithId
         )
     }
 
     static func link(_ link: CanonicalHadithLink) -> Self {
         Self(
             slug: link.collectionSlug, name: link.collectionName,
-            hadithNumber: link.providerHadithId, source: .canonicalLink
+            hadithNumber: link.providerHadithId, source: link.readerSource, dailyTarget: link.dailyTarget
         )
+    }
+}
+
+extension DailyReaderTarget {
+    var verifiedSourceAnchor: ReadingPositionAnchor? {
+        guard reference.kind == "provider",
+            canonicalId == "\(reference.provider):\(reference.collectionSlug):\(reference.providerHadithId)"
+        else { return nil }
+        return .init(
+            provider: reference.provider, collectionSlug: reference.collectionSlug,
+            providerHadithId: reference.providerHadithId)
+    }
+
+    func matches(_ hadith: ReaderHadith) -> Bool {
+        reference.kind == "provider" && reference.provider == hadith.provider
+            && reference.collectionSlug == hadith.collectionSlug
+            && reference.providerHadithId == hadith.providerHadithId
+            && canonicalId == hadith.canonicalId
+    }
+}
+
+@MainActor
+enum GuestReaderEntry {
+    static func position(in environment: AppEnvironment) -> GuestLayeredReadingPosition? {
+        let store = environment.offline
+        let preferences = environment.preferences.preferences
+        guard store.permitsLocalLayeredDiscovery, Clerk.shared.session == nil, currentLibrarySession() == nil,
+            let receipt = store.readableGuestLayeredPosition,
+            receipt.language == preferences.translationLocale,
+            receipt.showsArabic == (preferences.arabicVisible || receipt.language == "ar"),
+            (receipt.translation != nil) == (preferences.translationVisible && receipt.language != "ar")
+        else { return nil }
+        let key = PublishedReadingProfile.key(
+            reference: LibraryEditionGroup.workID(for: receipt.collection), subject: nil)
+        let profile = PublishedReadingProfile.restored(key: key, referenceEdition: receipt.collection)
+        return profile.acceptsGuestPosition(receipt) ? receipt : nil
     }
 }
 
@@ -93,7 +149,9 @@ extension View {
             ReaderView(
                 collectionSlug: target.slug, collectionName: target.name,
                 openVolumeId: target.volumeId, openHadithNumber: target.hadithNumber,
-                openPosition: target.position, targetSource: target.source, reviewedLanding: target.reviewedLanding
+                openPosition: target.position, targetSource: target.source, reviewedLanding: target.reviewedLanding,
+                guestPosition: target.guestPosition, dailyTarget: target.dailyTarget,
+                savedHadithId: target.savedHadithId
             )
         }
     }

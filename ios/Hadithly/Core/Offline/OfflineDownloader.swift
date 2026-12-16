@@ -15,6 +15,7 @@ enum OfflineDownloadError: Error, Equatable {
     case convexFunctionFailure(Data)
     case invalidRange
     case changedRevision
+    case wifiOnly
 }
 
 struct URLSessionOfflineTransport: OfflineDownloadTransport {

@@ -4,6 +4,15 @@ import XCTest
 @testable import Hadithly
 
 final class ReaderModelsTests: XCTestCase {
+    func testNawawiSavedEntryRetainsTheReviewedIdentifier() {
+        let ref = HadithRef(
+            hadithId: "reviewed-nawawi40-saved", collectionSlug: "sunnah-com-nawawi40", collectionName: "Nawawi 40",
+            volumeId: nil, hadithNumber: "1500010", arabicText: "", englishText: nil, referenceDisplay: "Nawawi 10")
+        let target = ReaderOpenTarget.saved(ref, origin: nil)
+        XCTAssertEqual(target.hadithNumber, "1500010")
+        XCTAssertEqual(target.savedHadithId, ref.hadithId)
+    }
+
     @MainActor
     func testFreshLibraryCoverageUsesFractionAndKeepsUnknownSeparate() throws {
         let first = LibraryEditionGroup.Edition(slug: "first", name: "First")

@@ -31,6 +31,9 @@ struct ReaderView: View {
     var openPosition: ReadingPosition?
     var targetSource: ReaderTargetSource = .collection
     var reviewedLanding: ReviewedReferenceLanding?
+    var guestPosition: GuestLayeredReadingPosition?
+    var dailyTarget: DailyReaderTarget?
+    var savedHadithId: String?
 
     private var reduceMotion: Bool {
 #if DEBUG
@@ -301,6 +304,9 @@ environment.readerExperience.pageTransition == .fastFade
                         ? nil : environment.readerPages
                 )
                 model?.reviewedLanding = reviewedLanding
+                model?.guestPosition = guestPosition
+                model?.dailyTarget = dailyTarget
+                model?.savedHadithId = savedHadithId
                 model?.updateReadingBinding(currentLibrarySession())
                 model?.offlineStore = environment.offline
                 model?.analytics = environment.analytics
@@ -2296,9 +2302,12 @@ struct ReaderPageView: View {
                     case .failed(let failure): translation = ["failed", String(describing: failure)]
                     case .none: translation = ["idle"]
                     }
-                    return [hadith.arabicText, hadith.englishText ?? "",
-                        hadith.narrator ?? "", hadith.narratorAr ?? "", hadith.chapterName ?? "", hadith.referenceDisplay,
-                        String(describing: model.translationAllowances[hadith.internalId])] + translation
+                    return [
+                        hadith.arabicText, hadith.englishText ?? "",
+                        hadith.narrator ?? "", hadith.narratorAr ?? "", hadith.chapterName ?? "",
+                        hadith.referenceDisplay,
+                        String(describing: model.translationAllowances[hadith.internalId]),
+                    ] + translation
                 }
                 let layout = ReaderViewportLayout(projection: preferences.layoutProjection + "|\(topContentInset)|\(horizontalSafeInset)|\(dynamicTypeSize)|\(locale.identifier)|\(preferences.uiLocale)",
                     width: viewport.size.width, height: viewport.size.height,
@@ -2334,6 +2343,34 @@ struct ReaderPageView: View {
                     if let landing = landingRequest,
                        landing.page == activePage,
                        appliedLandingToken != landing.id || appliedLandingLayout != layout {
+                        if let saved = landing.guestViewport, model.translationLayoutSettled {
+                            if saved.fingerprint == layout.fingerprint {
+                                guard !frames.isEmpty, let scroll = liveAnchorFrames.scrollView,
+                                    scroll.contentSize.height > 0, liveAnchorFrames.scrollState != nil
+                                else { return }
+                                appliedLandingToken = landing.id
+                                appliedLandingLayout = layout
+                                initialLanding = nil
+                                let minimum = -scroll.adjustedContentInset.top
+                                let maximum = max(
+                                    minimum,
+                                    scroll.contentSize.height - scroll.bounds.height
+                                        + scroll.adjustedContentInset.bottom)
+                                scroll.setContentOffset(
+                                    CGPoint(
+                                        x: scroll.contentOffset.x,
+                                        y: min(maximum, max(minimum, saved.offsetY))), animated: false)
+                                if isActive {
+                                    DispatchQueue.main.async {
+                                        if isActive { model.acknowledgeVerticalLanding(landing) }
+                                    }
+                                }
+                                return
+                            }
+                        } else if landing.guestViewport != nil {
+                            // A new page can move while the matching published text is still being laid out.
+                            return
+                        }
                         if let snapshot = landing.viewport, snapshot.layout == layout {
                             guard !frames.isEmpty, let scroll = liveAnchorFrames.scrollView,
                                   scroll.contentSize.height > 0, liveAnchorFrames.scrollState != nil else { return }
@@ -2365,7 +2402,11 @@ struct ReaderPageView: View {
                             }
                             return
                         case .semantic(let providerHadithId, let normalizedOffset):
-                            guard let targetIndex = hadiths.firstIndex(where: { $0.providerHadithId == providerHadithId }),
+                            guard
+                                let targetIndex = hadiths.firstIndex(where: {
+                                    if let canonicalId = landing.canonicalId { return $0.canonicalId == canonicalId }
+                                    return $0.providerHadithId == providerHadithId
+                                }),
                                   let frame = frames[hadiths[targetIndex].internalId],
                                   let scroll = liveAnchorFrames.scrollView,
                                   scroll.contentSize.height > 0, liveAnchorFrames.scrollState != nil
@@ -2459,23 +2500,22 @@ struct ReaderPageView: View {
                             ForEach(Array(hadiths.enumerated()), id: \.element.internalId) { index, hadith in
                                 if chapterOpenings.contains(index) {
                                     VStack(spacing: Theme.Spacing.md) {
+                                        let localized =
+                                            preferences.translationVisible
+                                            ? model.displayedTranslation(for: hadith)?.chapterTitle : nil
+                                        let arabic =
+                                            localized != nil
+                                            ? hadith.chapterName
+                                            : ReaderChapterLine.arabicTitle(
+                                                forChapterId: hadith.chapterId, in: model.volumes,
+                                                volumeId: context.volume.volumeId)
                                         ReaderChapterHeader(
                                             title: ReaderChapterLine.displayTitle(
-                                                title: hadith.chapterName ?? "",
-                                                arabicTitle: ReaderChapterLine.arabicTitle(
-                                                    forChapterId: hadith.chapterId,
-                                                    in: model.volumes,
-                                                    volumeId: context.volume.volumeId
-                                                ),
-                                                arabicVisible: true,
-                                                translationVisible: model.language != "ar"
+                                                title: localized ?? hadith.chapterName ?? "", arabicTitle: arabic,
+                                                arabicVisible: true, translationVisible: model.language != "ar"
                                             ),
-                                            arabicTitle: ReaderChapterLine.arabicTitle(
-                                                forChapterId: hadith.chapterId,
-                                                in: model.volumes,
-                                                volumeId: context.volume.volumeId
-                                            ),
-                                            arabicVisible: true,
+                                            arabicTitle: arabic,
+                                            arabicVisible: preferences.arabicVisible,
                                             palette: palette,
                                             typeScale: preferences.headingTypeScale,
                                             arabicTypeScale: preferences.arabicTypeScale

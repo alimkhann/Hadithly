@@ -5,7 +5,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from ingest import digest
-from ingest_sunnah_now import project, snapshot
+from ingest_sunnah_now import localized_passages, project, snapshot
 
 
 def passage(number, volume, *, arabic=" Arabic ", english=" English ", narrator=" Narrator: "):
@@ -43,6 +43,19 @@ class SunnahNowIngestionTest(unittest.TestCase):
         self.assertEqual(translations[0]["text"], " Narrator: \n English ")
         self.assertEqual(blank_arabic, ["31"])
         self.assertEqual(blank_english, ["14"])
+
+    def test_projects_only_exact_language_on_the_same_nonempty_arabic_record(self):
+        rows = [passage(0, 1), passage(2, 1), passage(4, 2, arabic=" ")]
+        rows[0]["language"]["ur"] = {"narrator": " راوی ", "text": " متن "}
+        rows[0]["language"]["al"] = {"text": " Shqip "}
+        rows[1]["language"]["ur"] = {"narrator": "alone", "text": " "}
+        rows[2]["language"]["ur"] = {"text": "no base"}
+        translated, gaps, boundaries = localized_passages(rows, "bukhari", "ur")
+        self.assertEqual([(r["canonicalId"], r["text"]) for r in translated],
+                         [("sunnah-now-bukhari-0", " راوی \n متن ")])
+        self.assertEqual(gaps, ["2"])
+        self.assertEqual(boundaries, {"0": len(" راوی ".encode())})
+        self.assertEqual(localized_passages(rows, "bukhari", "sq")[0][0]["text"], " Shqip ")
 
     def test_rejects_duplicate_provider_id(self):
         with self.assertRaisesRegex(ValueError, "Duplicate Sunnah.now passage ID"):

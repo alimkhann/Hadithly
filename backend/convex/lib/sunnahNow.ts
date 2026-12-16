@@ -52,14 +52,16 @@ type SunnahNowLanguageText = {
   narrator?: string;
 };
 
+type SunnahNowHeading = {
+  id?: number | string;
+  language?: Record<string, SunnahNowLanguageText>;
+};
+
 export type SunnahNowHadith = {
   id: number | string;
   metadata?: {
-    volume?: { id?: number | string };
-    chapter?: {
-      id?: number | string;
-      language?: Record<string, SunnahNowLanguageText>;
-    };
+    volume?: SunnahNowHeading;
+    chapter?: SunnahNowHeading;
   };
   language?: Record<string, SunnahNowLanguageText>;
 };
@@ -110,13 +112,25 @@ export function collectionName(slug: string) {
   return COLLECTION_NAMES[slug] ?? slug;
 }
 
-async function request(path: string): Promise<unknown> {
+type SunnahNowEndpoint =
+  | { kind: "books" }
+  | { kind: "collection"; collectionSlug: string }
+  | { kind: "volume"; collectionSlug: string; volumeId: string };
+
+async function request(
+  endpoint: SunnahNowEndpoint,
+  pagination?: { page: number; pageSize: number },
+): Promise<unknown> {
+  const path = endpointPath(endpoint);
+  const query = pagination
+    ? "?" + new URLSearchParams({ page: String(pagination.page), pageSize: String(pagination.pageSize) })
+    : "";
   const apiKey = process.env.SUNNAH_NOW_API_KEY;
   if (!apiKey) {
     throw new Error("SUNNAH_NOW_API_KEY is not configured");
   }
   const baseUrl = process.env.SUNNAH_NOW_BASE_URL ?? "https://api.sunnah.now";
-  const response = await fetch(`${baseUrl}${path}`, {
+  const response = await fetch(`${baseUrl}${path}${query}`, {
     headers: {
       "X-API-Key": apiKey,
       accept: "application/json",
@@ -132,7 +146,7 @@ async function request(path: string): Promise<unknown> {
 }
 
 export async function fetchBooks(): Promise<SunnahNowBook[]> {
-  return parseBooks(await request("/api/early-access/books"));
+  return parseBooks(await request({ kind: "books" }));
 }
 
 export function normalizeHadith(
@@ -181,12 +195,12 @@ function optionalString(value: number | string | undefined) {
   return value === undefined || value === null ? undefined : String(value);
 }
 
-function listPath(params: { collectionSlug: string; volumeId?: string }) {
-  const slug = encodeURIComponent(params.collectionSlug);
-  if (params.volumeId) {
-    return `/api/early-access/book/${slug}/volume/${encodeURIComponent(params.volumeId)}`;
-  }
-  return `/api/early-access/book/${slug}/hadith`;
+function endpointPath(endpoint: SunnahNowEndpoint): string {
+  if (endpoint.kind === "books") return "/api/early-access/books";
+  const slug = encodeURIComponent(endpoint.collectionSlug);
+  return endpoint.kind === "volume"
+    ? `/api/early-access/book/${slug}/volume/${encodeURIComponent(endpoint.volumeId)}`
+    : `/api/early-access/book/${slug}/hadith`;
 }
 
 export type ReaderPage = {
@@ -247,7 +261,7 @@ export async function fetchReaderPage(params: {
 }): Promise<ReaderPage> {
   const page = params.page ?? 1;
   const pageSize = params.pageSize ?? 10;
-  const response = await fetchProviderPage(listPath(params), page, pageSize);
+  const response = await fetchProviderPage({ kind: "collection", collectionSlug: params.collectionSlug }, page, pageSize);
 
   return {
     items: response.map((hadith) =>
@@ -264,7 +278,10 @@ export async function fetchVolumeSample(params: {
   collectionSlug: string;
   volumeId: string;
 }): Promise<HadithRecord[]> {
-  const response = parseSunnahNowHadiths(await request(listPath(params)));
+  const response = parseSunnahNowHadiths(await request({ kind: "volume", ...params }));
+  if (response.some((hadith) => optionalString(hadith.metadata?.volume?.id) !== params.volumeId)) {
+    throw new Error("Sunnah.now returned a Daily sample outside the requested volume");
+  }
   return response.map((hadith) => normalizeHadith(params.collectionSlug, hadith));
 }
 
@@ -278,24 +295,24 @@ type VolumeRequest = {
 };
 
 export async function fetchVolumeHadiths(params: VolumeRequest): Promise<HadithRecord[]> {
-  const volume = await readVolumePages(params, listPath(params));
+  const volume = await readVolumePages(params, { kind: "volume", collectionSlug: params.collectionSlug, volumeId: params.volumeId });
   if (!params.expectedHadithCount || volume.length >= params.expectedHadithCount) {
     return volume;
   }
 
-  const fallback = await readVolumePages(params, listPath({ collectionSlug: params.collectionSlug }));
+  const fallback = await readVolumePages(params, { kind: "collection", collectionSlug: params.collectionSlug });
   if (fallback.length < params.expectedHadithCount) {
     throw new Error("Incomplete provider volume");
   }
   return fallback;
 }
 
-async function readVolumePages(params: VolumeRequest, path: string): Promise<HadithRecord[]> {
+async function readVolumePages(params: VolumeRequest, endpoint: SunnahNowEndpoint): Promise<HadithRecord[]> {
   const records = new Map<string, HadithRecord>();
   let previousPageIds: string | undefined;
 
   for (let page = 1; page <= MAX_PROVIDER_PAGES; page++) {
-    const response = await fetchProviderPage(path, page, VOLUME_PAGE_SIZE);
+    const response = await fetchProviderPage(endpoint, page, VOLUME_PAGE_SIZE);
     const pageIds = JSON.stringify(response.map((hadith) => hadith.id));
     if (pageIds === previousPageIds) break;
     previousPageIds = pageIds;
@@ -329,9 +346,10 @@ export function orderSunnahNowVolume<T extends { chapterId?: string; providerHad
   });
 }
 
-async function fetchProviderPage(path: string, page: number, pageSize: number): Promise<SunnahNowHadith[]> {
-  const search = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
-  return parseSunnahNowHadiths(await request(`${path}?${search}`));
+async function fetchProviderPage(
+  endpoint: SunnahNowEndpoint, page: number, pageSize: number,
+): Promise<SunnahNowHadith[]> {
+  return parseSunnahNowHadiths(await request(endpoint, { page, pageSize }));
 }
 
 function parseBooks(value: unknown): SunnahNowBook[] {
@@ -360,18 +378,8 @@ function parseHadith(value: unknown): SunnahNowHadith {
   const id = parseProviderId(value.id);
   const language = parseLanguageMap(value.language);
   const metadata = isRecord(value.metadata) ? value.metadata : undefined;
-  const volume = metadata && isRecord(metadata.volume)
-    ? { id: parseOptionalProviderId(metadata.volume.id) }
-    : undefined;
-  const chapterRecord = metadata && isRecord(metadata.chapter)
-    ? metadata.chapter
-    : undefined;
-  const chapter = chapterRecord
-    ? {
-        id: parseOptionalProviderId(chapterRecord.id),
-        language: parseLanguageMap(chapterRecord.language),
-      }
-    : undefined;
+  const volume = parseHeading(metadata?.volume);
+  const chapter = parseHeading(metadata?.chapter);
 
   return {
     id,
@@ -380,11 +388,73 @@ function parseHadith(value: unknown): SunnahNowHadith {
   };
 }
 
+function parseHeading(value: unknown): SunnahNowHeading | undefined {
+  if (!isRecord(value)) return undefined;
+  const language = parseLanguageMap(value.language);
+  return {
+    id: parseOptionalProviderId(value.id),
+    ...(language ? { language } : {}),
+  };
+}
+
+type AssessmentFieldShape = "array" | "object" | "string" | "number" | "boolean" | "null";
+type AssessmentField = { path: string; shape: AssessmentFieldShape; rows: number };
+
+export function profileSunnahNowAssessmentFields(
+  payload: unknown,
+): { rows: number; fields: AssessmentField[] } {
+  if (!Array.isArray(payload)) throw new Error("Sunnah.now returned invalid hadith data");
+  const counts = new Map<string, AssessmentField>();
+  for (const row of payload) {
+    if (!isRecord(row)) throw new Error("Sunnah.now returned an invalid hadith");
+    const seen = new Set<string>();
+    const observe = (path: string, value: unknown) => {
+      const shape = assessmentFieldShape(value);
+      if (!shape) return;
+      const key = path + ":" + shape;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const prior = counts.get(key);
+      counts.set(key, { path, shape, rows: (prior?.rows ?? 0) + 1 });
+    };
+    profileAssessmentScope(row, "", observe);
+    profileAssessmentScope(row.metadata, "metadata.", observe);
+    if (isRecord(row.language)) {
+      for (const value of Object.values(row.language)) {
+        profileAssessmentScope(value, "language.*.", observe);
+      }
+    }
+  }
+  return {
+    rows: payload.length,
+    fields: [...counts.values()].sort((a, b) =>
+      a.path.localeCompare(b.path) || a.shape.localeCompare(b.shape),
+    ),
+  };
+}
+
+function profileAssessmentScope(
+  scope: unknown, prefix: string, observe: (path: string, value: unknown) => void,
+) {
+  if (!isRecord(scope)) return;
+  for (const key of ["grade", "grades", "grading", "authenticity", "assessment", "assessments"]) {
+    if (Object.hasOwn(scope, key)) observe(prefix + key, scope[key]);
+  }
+}
+
+function assessmentFieldShape(value: unknown): AssessmentFieldShape | undefined {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (isRecord(value)) return "object";
+  const type = typeof value;
+  return type === "string" || type === "number" || type === "boolean" ? type : undefined;
+}
+
 function parseLanguageMap(
   value: unknown,
 ): Record<string, SunnahNowLanguageText> | undefined {
   if (!isRecord(value)) return undefined;
-  const languages: Record<string, SunnahNowLanguageText> = {};
+  const languages: Record<string, SunnahNowLanguageText> = Object.create(null);
   for (const [language, rawText] of Object.entries(value)) {
     if (!isRecord(rawText)) continue;
     const text = typeof rawText.text === "string" ? rawText.text : undefined;

@@ -7,6 +7,7 @@ import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
+import com.hadithly.app.core.data.ReadingPosition
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -37,6 +38,8 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+
+private const val ROLLBACK_UNAVAILABLE = "The previous edition is unavailable."
 
 @Serializable
 data class OfflineManifestsResponse(
@@ -70,6 +73,7 @@ class OfflineStore(
     layeredLocalApi: String? = null,
     private val layeredHostedApi: String? = null,
     private val layeredDevelopmentAccountApi: String? = null,
+    private val isWifiConnected: () -> Boolean = { false },
     private val currentLayeredSession: () -> com.hadithly.app.core.data.LibrarySyncSession? = {
         null
     },
@@ -185,6 +189,7 @@ class OfflineStore(
     private val _progress = MutableStateFlow(emptyMap<String, Double>())
     val progress: StateFlow<Map<String, Double>> = _progress
 
+    @Volatile
     private var registry: OfflineRegistry = OfflineRegistry()
     private var bases: Map<String, OfflineManifest> = emptyMap()
     private var packs: Map<String, OfflineManifest> = emptyMap()
@@ -276,6 +281,7 @@ class OfflineStore(
 
     fun setWifiOnly(value: Boolean) {
         registry = registry.copy(wifiOnly = value)
+        if (!value && lastError == "Wi-Fi only") lastError = null
         saveRegistry()
         changed()
     }
@@ -524,6 +530,149 @@ class OfflineStore(
     internal val waitsForLayeredAccount: Boolean
         get() = layeredHostedApi != null || layeredDevelopmentAccountApi != null
 
+    internal suspend fun openGuestContinueReader(
+        target: GuestLayeredContinue,
+        offlineOnly: Boolean = false
+    ): LayeredReaderSession? {
+        layeredAccountChanged()
+        if (layeredSession != null) return null
+        val client = layeredClient ?: return null
+        val installation = layeredInstallation ?: return null
+        val locale = target.translation?.locale
+        val digest = target.translation?.manifestSHA256
+        val installed = installation.active(target.collectionId, locale, digest)?.takeIf {
+            target.matchesBase(
+                it.arabic.manifest.collectionId,
+                it.arabic.manifest.edition.editionId,
+                it.arabic.access,
+                System.currentTimeMillis()
+            )
+        }
+        var usingOfflineReceipt = offlineOnly
+        val local = if (!offlineOnly && installed != null) {
+            try {
+                installation.reauthorize(
+                    target.collectionId,
+                    locale,
+                    expectedArabic = target.manifestSHA256,
+                    translationDigest = digest,
+                    check = client::check
+                ) ?: return null
+            } catch (error: java.io.IOException) {
+                if (!isLayeredNetworkUnavailable(error)) throw error
+                usingOfflineReceipt = true
+                installed
+            }
+        } else {
+            installed
+        }
+        val remote = if (offlineOnly || local != null) {
+            null
+        } else {
+            client.selection(
+                target.collectionId,
+                locale = null,
+                expectedArabicDigest = target.arabicContentSHA256
+            )
+        }
+        val selection = remote ?: local ?: return null
+        client.requireCurrentAccount()
+        if (client !== layeredClient || !layeredScopeIsCurrent ||
+            selection.arabicContentSHA256 != target.arabicContentSHA256 ||
+            !target.matchesBase(
+                selection.arabic.manifest.collectionId,
+                selection.arabic.manifest.edition.editionId,
+                selection.arabic.access,
+                System.currentTimeMillis()
+            )
+        ) {
+            return null
+        }
+        if (remote == null && target.translation != null) {
+            val layer = selection.translation ?: return null
+            if (layer.access.protectedAccountSubject != null ||
+                layer.manifest.edition.editionId != target.translation.editionId ||
+                layer.manifest.edition.revision != target.translation.revision
+            ) {
+                return null
+            }
+        }
+        if (remote?.translation != null) return null
+        val base = selection.copy(translation = null)
+        base.validate(target.collectionId, null, appVersion, System.currentTimeMillis())
+        return LayeredReaderSession(
+            base,
+            installation,
+            client,
+            appVersion,
+            source = if (usingOfflineReceipt) {
+                LayeredReaderSession.Source.OFFLINE_RECEIPT
+            } else {
+                LayeredReaderSession.Source.REMOTE
+            }
+        )
+    }
+
+    internal suspend fun openRecentLayeredReader(
+        position: ReadingPosition,
+        locale: String?,
+        preferredDigest: String?,
+        stillGuest: () -> Boolean = { true }
+    ): LayeredReaderSession? {
+        layeredAccountChanged()
+        val client = layeredGuestClient ?: return null
+        val installation = layeredInstallation ?: return null
+        fun guest() = permitsLocalLayeredDiscovery && layeredSession == null &&
+            currentLayeredSession() == null && client === layeredClient &&
+            installation === layeredInstallation && stillGuest()
+        val slug = position.anchor.collectionSlug
+        if (!guest() || installation.active(slug, null) != null) return null
+        val recent = installation.recentWindow() ?: return null
+        val base = recent.selection.arabic.access.manifestSHA256
+        val pack = recent.selection.translation?.access?.manifestSHA256
+        if (!guest() || preferredDigest != null && pack != preferredDigest) return null
+        try {
+            withContext(Dispatchers.IO) {
+                recent.validate(position, locale, appVersion, System.currentTimeMillis())
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
+        }
+        if (!guest()) return null
+        val access = try {
+            client.check(base, pack)
+        } catch (error: java.io.IOException) {
+            currentCoroutineContext().ensureActive()
+            if (!isLayeredNetworkUnavailable(error)) return null
+            if (!guest() || !installation.allowsRecent(recent)) return null
+            return LayeredReaderSession(
+                recent.selection,
+                installation,
+                client,
+                appVersion,
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT,
+                recent = recent,
+                recentGuestIsCurrent = stillGuest
+            )
+        }
+        if (guest()) {
+            val now = System.currentTimeMillis()
+            if (access?.arabic?.manifestSHA256 != base || !access.arabic.allowsReading(now)) {
+                installation.markDenied(base)
+            } else if (pack != null &&
+                (
+                    access.translation?.manifestSHA256 != pack ||
+                        !access.translation.allowsReading(now)
+                    )
+            ) {
+                installation.markDenied(pack)
+            }
+        }
+        return null
+    }
+
     internal suspend fun openLayeredReader(
         slug: String,
         locale: String,
@@ -568,7 +717,9 @@ class OfflineStore(
             installation,
             client,
             appVersion,
-            source = source
+            source = source,
+            recordsRecent = permitsLocalLayeredDiscovery && client === layeredGuestClient &&
+                layeredSession == null && currentLayeredSession() == null
         )
     }
 
@@ -670,13 +821,14 @@ class OfflineStore(
             )
             if (!restored) throw java.io.IOException("Previous layered edition is unavailable")
             if (installation === layeredInstallation && layeredScopeIsCurrent) {
+                if (lastError == ROLLBACK_UNAVAILABLE) lastError = null
                 updateLayeredInstallStatus(slug)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             if (installation !== layeredInstallation || !layeredScopeIsCurrent) return
-            lastError = "The previous edition is unavailable."
+            lastError = ROLLBACK_UNAVAILABLE
             changed()
         }
     }
@@ -708,6 +860,10 @@ class OfflineStore(
         }
     }
 
+    private class WifiRequired : java.io.IOException()
+
+    private fun requiresWifi() = registry.wifiOnly && !isWifiConnected()
+
     fun downloadLayered(
         slug: String,
         locale: String?,
@@ -725,6 +881,7 @@ class OfflineStore(
                 "Another collection is downloading."
             )
         }
+        if (requiresWifi()) return OfflineEnqueueResult.Blocked("Wi-Fi only")
         lastError = null
         val job = ioScope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -764,9 +921,15 @@ class OfflineStore(
                 installation.install(
                     selection,
                     locale,
-                    client::artifact,
+                    { receipt, base, layer ->
+                        if (requiresWifi()) throw WifiRequired()
+                        client.artifact(receipt, base, layer)
+                    },
                     client::check,
-                    client::reviewedAliases
+                    { digest, after ->
+                        if (requiresWifi()) throw WifiRequired()
+                        client.reviewedAliases(digest, after)
+                    }
                 ) { status ->
                     withContext(Dispatchers.Main.immediate) {
                         if (layeredInstallation === installation && layeredScopeIsCurrent) {
@@ -780,9 +943,13 @@ class OfflineStore(
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 if (layeredInstallation === installation && layeredScopeIsCurrent) {
-                    lastError = "Could not download the selected edition."
+                    lastError = if (failure is WifiRequired) {
+                        "Wi-Fi only"
+                    } else {
+                        "Could not download the selected edition."
+                    }
                 }
             } finally {
                 if (layeredInstallation === installation && layeredScopeIsCurrent) {

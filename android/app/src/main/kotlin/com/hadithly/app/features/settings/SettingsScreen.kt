@@ -830,13 +830,16 @@ private fun OfflineStorageDestination() {
                         color = colors.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
-                Switch(
-                    checked = store.isWifiOnly(),
-                    onCheckedChange = { store.setWifiOnly(it) },
-                    modifier = Modifier.testTag("settings.offline.wifiOnly"),
-                    colors = paletteSwitchColors(),
-                )
-            }
+                    Switch(
+                        checked = store.isWifiOnly(),
+                        onCheckedChange = {
+                            store.setWifiOnly(it)
+                            actionNotice = null
+                        },
+                        modifier = Modifier.testTag("settings.offline.wifiOnly"),
+                        colors = paletteSwitchColors()
+                    )
+                }
             TextButton(
                 onClick = { showLearnMore = true },
                 modifier = Modifier.testTag("settings.offline.learnMore"),
@@ -966,7 +969,7 @@ private fun OfflineCollectionRow(
     locale: String,
     progressMap: Map<String, Double>,
     onUpdate: () -> Unit,
-    onNotice: (String) -> Unit
+    onNotice: (String?) -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     val app = rememberApp()
@@ -979,11 +982,8 @@ private fun OfflineCollectionRow(
         if (layered) store.updateLayeredInstallStatus(slug)
     }
     fun report(result: OfflineEnqueueResult) {
-        if (result is OfflineEnqueueResult.Blocked) {
-            onNotice(
-                resources.offlineNoticeText(result.reason)
-            )
-        }
+        val blocked = result as? OfflineEnqueueResult.Blocked
+        onNotice(blocked?.let { resources.offlineNoticeText(it.reason) })
     }
     var syncingTranslation by remember(slug, locale) { mutableStateOf(false) }
     Column(modifier = Modifier.testTag("settings.offline.$slug.row")) {
@@ -2118,7 +2118,8 @@ internal val offlineCopyKeys = listOf(
     "This translation does not match the installed Arabic file.",
     "This file's license could not be verified.",
     "This file failed validation. Your installed copy still works.",
-    "Download failed."
+    "Download failed.",
+    "Wi-Fi only"
 )
 
 internal fun android.content.res.Resources.offlineNoticeText(source: String): String {

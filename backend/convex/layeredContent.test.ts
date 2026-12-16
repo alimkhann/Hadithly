@@ -64,7 +64,7 @@ async function fixture(t: Deployment, count = 20, source: "synthetic" | "sunnah"
     options: {
       account?: string; expiresAt?: number; skipUpload?: boolean;
       arabicReleaseId?: Id<"layeredContentReleases">;
-      brokenReview?: boolean;
+      brokenReview?: boolean; reviewEvery?: number;
     } = {},
   ) => {
     const { sha256 } = await layerManifestReceipt(manifest);
@@ -77,7 +77,7 @@ async function fixture(t: Deployment, count = 20, source: "synthetic" | "sunnah"
     const objects = options.skipUpload ? [] : await Promise.all([...unique.values()].map(receipt => upload(t, artifacts, receipt)));
     let reviewReceipt;
     if (manifest.kind === "pack") {
-      const aliases = volumes.flatMap(volume => volume.passages).filter((_, i) => (i + 1) % 5 === 0)
+      const aliases = volumes.flatMap(volume => volume.passages).filter((_, i) => (i + 1) % (options.reviewEvery ?? 5) === 0)
         .map((row, i) => ({
           address: { kind: "edition", collectionId: base.collectionId, editionId: manifest.edition.editionId,
             snapshotSHA256: manifest.edition.snapshotSHA256, sourceRecordId: `${manifest.locale}:${row.sourceRecordId}` },
@@ -531,6 +531,99 @@ test("offers only explicitly named same-reference alternatives to the authorized
     .toMatchObject({ status: "ready" });
   await t.mutation(admin.revokeLayerGrant, { grantId: alternate.grantId });
   expect((await ownerView.query(query, args)).items).toEqual([]);
+});
+
+test("publishes a staged owner-only reading alternative without replacing the default", async () => {
+  const t = deployment(), f = await fixture(t);
+  const base = await f.stage(f.base, { account: owner.tokenIdentifier });
+  await f.publish(base.id);
+  const scope = { arabicReleaseId: base.id, account: owner.tokenIdentifier };
+  const source = await buildTranslation(f.artifacts, f.base, "en");
+  const primary = await f.stage(source, scope);
+  await f.publish(primary.id);
+  const sparse = await buildTranslation(f.artifacts, f.base, "en", "alt", 4);
+  const alternate = await f.stage({ ...sparse, edition: { ...sparse.edition, editionId: "alternate-en" } },
+    { ...scope, reviewEvery: 4, expiresAt: fixtureTime + 5_000 });
+  const args = { releaseId: alternate.id, expectedAlternateManifestSHA256: alternate.sha256,
+    expectedPrimaryManifestSHA256: primary.sha256, expectedAlternativeReleaseIds: [] };
+  const read = { ...wire, arabicManifestSHA256: base.sha256, locale: "en" };
+  const list = { ...wire, arabicManifestSHA256: base.sha256, includeAlternatives: true };
+  const ownerView = t.withIdentity(owner);
+  const current = () => ownerView.query(reader.getLayeredReadingTranslation, read);
+  const listHashes = async () => (await ownerView.query(reader.listLayeredLocales, list)).items
+    .map(row => [row.manifestSHA256, row.isDefault]);
+
+  await expect(t.mutation(admin.setReadingAlternatives, {
+    primaryManifestSHA256: primary.sha256, releaseIds: [alternate.id],
+  })).rejects.toThrow("INELIGIBLE_READING_ALTERNATIVE");
+  const pinned = { ...read, expectedTranslationManifestSHA256: alternate.sha256 };
+  expect(await ownerView.query(reader.getLayeredReadingTranslation, pinned)).toEqual({ status: "accessUnavailable" });
+  expect(await listHashes()).toEqual([[primary.sha256, true]]);
+
+  await t.mutation(admin.publishLocalReadingAlternative, args);
+  expect(await listHashes()).toEqual([[primary.sha256, true], [alternate.sha256, false]]);
+  expect(await current()).toMatchObject({ status: "ready", translation: { access: { manifestSHA256: primary.sha256 } } });
+  expect(await ownerView.query(reader.getLayeredReadingTranslation, pinned)).toMatchObject({
+    status: "ready", translation: { access: { manifestSHA256: alternate.sha256 } },
+  });
+  expect(await t.withIdentity(other).query(reader.getLayeredReadingTranslation, pinned))
+    .toEqual({ status: "accessUnavailable" });
+  expect(await t.query(reader.listLayeredLocales, list)).toEqual({ items: [], next: null });
+  const readPack = async (manifest: typeof source) =>
+    JSON.parse(new TextDecoder().decode(await f.artifacts.read(manifest.shards[0].pack)));
+  const baseRows = f.volumes[0].passages;
+  const primaryRows = await readPack(source), alternativeRows = await readPack(sparse);
+  expect(primaryRows.some((row: { canonicalId: string }) => row.canonicalId === baseRows[3].canonicalId)).toBe(false);
+  expect(alternativeRows.some((row: { canonicalId: string }) => row.canonicalId === baseRows[3].canonicalId)).toBe(true);
+  expect(primaryRows.some((row: { canonicalId: string }) => row.canonicalId === baseRows[4].canonicalId)).toBe(true);
+
+  const another = (editionId: string) => f.stage({ ...source, edition: { ...source.edition, editionId } }, scope);
+  const second = await another("second-en");
+  const next = { ...args, releaseId: second.id, expectedAlternateManifestSHA256: second.sha256 };
+  await expect(t.mutation(admin.publishLocalReadingAlternative, next)).rejects.toThrow("LAYER_POINTER_CHANGED");
+  await t.mutation(admin.publishLocalReadingAlternative, { ...next, expectedAlternativeReleaseIds: [alternate.id] });
+  expect(await listHashes()).toEqual([[primary.sha256, true], [alternate.sha256, false], [second.sha256, false]]);
+  const third = await another("third-en");
+  await expect(t.mutation(admin.publishLocalReadingAlternative, {
+    ...next, releaseId: third.id, expectedAlternateManifestSHA256: third.sha256,
+    expectedAlternativeReleaseIds: [alternate.id, second.id],
+  })).rejects.toThrow("INVALID_READING_ALTERNATIVES");
+  vi.setSystemTime(fixtureTime + 5_001);
+  await t.mutation(admin.expireLayer, { releaseId: alternate.id });
+  expect(await listHashes()).toEqual([[primary.sha256, true], [second.sha256, false]]);
+  expect(await current()).toMatchObject({ translation: { access: { manifestSHA256: primary.sha256 } } });
+});
+
+test("local reading alternative rejects wrong scope and unreviewable staged data", async () => {
+  const t = deployment(), f = await fixture(t);
+  const base = await f.stage(f.base, { account: owner.tokenIdentifier });
+  await f.publish(base.id);
+  const scope = { arabicReleaseId: base.id, account: owner.tokenIdentifier };
+  const source = await buildTranslation(f.artifacts, f.base, "en");
+  const primary = await f.stage(source, scope);
+  await f.publish(primary.id);
+  const variant = (editionId: string) => ({ ...source, edition: { ...source.edition, editionId } });
+  const publish = (release: { id: typeof primary.id; sha256: string }, primarySha = primary.sha256) =>
+    t.mutation(admin.publishLocalReadingAlternative, { releaseId: release.id,
+      expectedAlternateManifestSHA256: release.sha256, expectedPrimaryManifestSHA256: primarySha, expectedAlternativeReleaseIds: [] });
+  const wrongOwner = await f.stage(variant("wrong-owner-en"), { ...scope, account: other.tokenIdentifier });
+  await expect(publish(wrongOwner)).rejects.toThrow("INELIGIBLE_LOCAL_READING_ALTERNATIVE");
+  const publicPack = await f.stage(variant("public-en"), { arabicReleaseId: base.id });
+  await expect(publish(publicPack)).rejects.toThrow("INELIGIBLE_LOCAL_READING_ALTERNATIVE");
+  const alternate = await f.stage(variant("tested-en"), scope);
+  await expect(publish(alternate, "a".repeat(64))).rejects.toThrow("LAYER_POINTER_CHANGED");
+  await expect(publish({ ...alternate, sha256: "a".repeat(64) })).rejects.toThrow("LAYER_MANIFEST_CHANGED");
+  const otherLocale = await f.stage(await buildTranslation(f.artifacts, f.base, "ru"), scope);
+  await expect(publish(otherLocale)).rejects.toThrow("INELIGIBLE_LOCAL_READING_ALTERNATIVE");
+  vi.stubEnv("CONVEX_CLOUD_URL", "https://example.convex.cloud");
+  vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "true");
+  await expect(publish(alternate)).rejects.toThrow("LOCAL_READING_ALTERNATIVE_ONLY");
+  vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+  vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "false");
+  await t.run(ctx => ctx.storage.delete(alternate.reviewReceipt!.storageId));
+  await expect(publish(alternate)).rejects.toThrow("LAYER_REVIEW_UNAVAILABLE");
+  await t.mutation(admin.revokeLayerGrant, { grantId: primary.grantId });
+  await expect(publish(alternate)).rejects.toThrow("INELIGIBLE_LOCAL_READING_ALTERNATIVE");
 });
 
 test("a damaged retained release cannot activate until the exact artifact is restored", async () => {

@@ -356,7 +356,14 @@ final class GuestMergePlannerTests: XCTestCase {
         let remoteTime = Date.now.millisecondsSinceEpoch + 30_000
         let remote = try XCTUnwrap(ReadingPosition.legacy(collectionSlug: "bukhari", providerHadithId: "1", volumeId: "1", updatedAt: remoteTime))
         let hadith = try XCTUnwrap(fixture.snapshot(version: 1, note: "Original").items.first?.hadith)
-        fixture.positions.send(.init(ownerKey: owner.key, version: 1, rows: [.init(collectionSlug: "bukhari", hadithId: hadith._id, updatedAt: remoteTime, position: remote, hadith: hadith)]))
+        fixture.positions.send(
+            .init(
+                ownerKey: owner.key, version: 1,
+                rows: [
+                    .init(
+                        collectionSlug: "bukhari", hadithId: hadith._id, updatedAt: remoteTime, position: remote,
+                        readerTarget: nil, hadith: hadith)
+                ], unavailableTargets: nil))
         try await Task.sleep(for: .milliseconds(40))
         reader.captureStableScroll(hadiths: reader.currentPageHadiths, leadingIndex: 0, rawPageOffset: 400, normalizedOffset: 0.4)
         reader.setViewportActive(false, id: viewport)
@@ -375,7 +382,13 @@ final class GuestMergePlannerTests: XCTestCase {
         let hadith = try XCTUnwrap(fixture.snapshot(version: 1, note: "Original").items.first?.hadith)
         func snapshot(_ version: Double, at timestamp: Double) throws -> SyncPositionsSnapshot {
             let position = try XCTUnwrap(ReadingPosition.legacy(collectionSlug: "bukhari", providerHadithId: "1", volumeId: "1", updatedAt: timestamp))
-            return .init(ownerKey: owner.key, version: version, rows: [.init(collectionSlug: "bukhari", hadithId: hadith._id, updatedAt: timestamp, position: position, hadith: hadith)])
+            return .init(
+                ownerKey: owner.key, version: version,
+                rows: [
+                    .init(
+                        collectionSlug: "bukhari", hadithId: hadith._id, updatedAt: timestamp, position: position,
+                        readerTarget: nil, hadith: hadith)
+                ], unavailableTargets: nil)
         }
         fixture.positions.send(try snapshot(10, at: 1_000))
         try await Task.sleep(for: .milliseconds(40))
@@ -622,7 +635,8 @@ final class GuestMergePlannerTests: XCTestCase {
         let noteProof = SyncCommitted(clientKey: note.clientKey, sequence: note.sequence, digest: "note-proof", revision: .init(saved: 2, position: 0), reply: .init(ownerKey: owner.key, batchId: note.batch.id, receipts: [.init(id: operation.id, revision: operation.revision, outcome: .preserved)]))
         try store.settleSyncExchange(.accepted(.init(committed: noteProof)), requested: note, owner: owner)
         try store.cacheSavedSnapshot(.init(ownerKey: owner.key, version: 999, folders: [], items: []), owner: owner)
-        try store.cachePositionsSnapshot(.init(ownerKey: owner.key, version: 999, rows: []), owner: owner)
+        try store.cachePositionsSnapshot(
+            .init(ownerKey: owner.key, version: 999, rows: [], unavailableTargets: nil), owner: owner)
         XCTAssertEqual(try store.syncPartition(owner)?.confirmed.count, 1)
         let noteAck = try XCTUnwrap(store.syncPartition(owner)?.acknowledgement)
         try store.settleSyncAcknowledgement(acknowledged(noteAck), requested: noteAck, owner: owner)
@@ -638,7 +652,8 @@ final class GuestMergePlannerTests: XCTestCase {
         XCTAssertTrue(try store.libraryProjection(owner).folders.isEmpty)
         XCTAssertNil(try store.libraryProjection(owner).items.first?.folderId)
         try await prepareSaved(store, lease: lease, facts: [], version: 2); _ = try await activateSaved(store, lease)
-        try store.cachePositionsSnapshot(.init(ownerKey: owner.key, version: 1_000, rows: []), owner: owner)
+        try store.cachePositionsSnapshot(
+            .init(ownerKey: owner.key, version: 1_000, rows: [], unavailableTargets: nil), owner: owner)
         XCTAssertTrue(try XCTUnwrap(store.syncPartition(owner)).confirmed.isEmpty)
         XCTAssertEqual(try store.settleCollectedOutcome(pending, owner: owner, now: 2_000), .awaitingSaved)
         XCTAssertTrue(try store.libraryProjection(owner).folders.isEmpty)
@@ -3509,7 +3524,7 @@ final class GuestMergePlannerTests: XCTestCase {
         XCTAssertEqual(fixture.model.notes.first?.noteContent, "Accepted private fixture")
         XCTAssertEqual(try fixture.store.syncPartition(owner)?.confirmed.count, 1)
         fixture.saved.send(.init(ownerKey: "owner-a", version: 0, folders: [], items: []))
-        fixture.positions.send(.init(ownerKey: "owner-a", version: 50, rows: []))
+        fixture.positions.send(.init(ownerKey: "owner-a", version: 50, rows: [], unavailableTargets: nil))
         try await waitForLibrary { (try? fixture.store.syncPartition(owner)?.positionsSnapshot?.version) == 50 }
         XCTAssertEqual(fixture.model.notes.first?.noteContent, "Accepted private fixture")
         XCTAssertEqual(try fixture.store.syncPartition(owner)?.confirmed.count, 1)
@@ -3517,7 +3532,7 @@ final class GuestMergePlannerTests: XCTestCase {
         try await waitForLibrary { fixture.model.notes.first?.noteContent == "Later cloud fixture" }
         XCTAssertTrue(try fixture.store.syncPartition(owner)?.confirmed.isEmpty == true)
         fixture.saved.send(fixture.snapshot(version: 1, note: "Older delayed fixture"))
-        fixture.positions.send(.init(ownerKey: "owner-a", version: 99, rows: []))
+        fixture.positions.send(.init(ownerKey: "owner-a", version: 99, rows: [], unavailableTargets: nil))
         try await waitForLibrary { (try? fixture.store.syncPartition(owner)?.positionsSnapshot?.version) == 99 }
         XCTAssertEqual(fixture.model.notes.first?.noteContent, "Later cloud fixture")
     }

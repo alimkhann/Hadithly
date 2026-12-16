@@ -24,6 +24,7 @@ struct DailyHadith: Codable, Identifiable, Equatable {
     let translation: DailyTranslation?
     let referenceDisplay: String
     let authenticity: ReaderAuthenticity
+    var readerTarget: DailyReaderTarget? = nil
 
     var id: String { _id }
     var ref: HadithRef {
@@ -142,7 +143,18 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: portrait ? Theme.Spacing.xl : TabHeading.contentGap) {
                 header
                 layout {
-                    if continueEntries.contains(where: { $0.hadith != nil }) {
+                    if case .unavailable = ContinueWidgetRoute.destination(
+                        from: library.progress, guest: guestContinue, unavailable: library.unavailableTargets)
+                    {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                            sectionTitle("Continue reading")
+                            homeShell {
+                                Text(WidgetContinueSnapshot.unavailableMessage(locale: preferences.uiLocale))
+                                    .foregroundStyle(readerPalette.textSecondary)
+                                    .accessibilityIdentifier("today.continueUnavailable")
+                            }
+                        }
+                    } else if continueEntries.contains(where: { $0.hadith != nil }) {
                         continueReadingSection(cardWidth: portrait ? max(234, (width - Theme.Spacing.md) / 2) : 234)
                     }
                     dailySection.layoutValue(key: DailyPassageColumn.self, value: true)
@@ -198,6 +210,11 @@ struct TodayView: View {
         ReaderPalette.resolvedApp(preferences, systemDark: systemColorScheme == .dark)
     }
 
+    private var guestContinue: GuestLayeredReadingPosition? {
+        guard clerk?.session == nil else { return nil }
+        return GuestReaderEntry.position(in: environment)
+    }
+
     private var continueEntries: [ProgressEntry] {
         #if DEBUG
         if previewState == "wadi" {
@@ -205,7 +222,17 @@ struct TodayView: View {
             return [ProgressEntry(collectionSlug: sample.collectionSlug, hadith: sample.ref, updatedAt: .now)]
         }
         #endif
-        return library.progress
+        guard let local = guestContinue else { return library.progress }
+        let date = Date(timeIntervalSince1970: local.updatedAt / 1000)
+        if library.progress.contains(where: { $0.collectionSlug == local.collection && $0.updatedAt >= date }) {
+            return library.progress
+        }
+        let ref = HadithRef(
+            hadithId: local.canonicalID, collectionSlug: local.collection, collectionName: local.collectionName,
+            volumeId: local.volumeID, hadithNumber: nil, arabicText: "", englishText: nil,
+            referenceDisplay: local.reference)
+        return library.progress.filter { $0.collectionSlug != local.collection }
+            + [ProgressEntry(collectionSlug: local.collection, hadith: ref, updatedAt: date)]
     }
 
     var body: some View {
@@ -228,30 +255,11 @@ struct TodayView: View {
             }
             library.refresh()
 #if DEBUG
-            if previewState == nil { writeContinueWidget() }
-#else
-            writeContinueWidget()
-#endif
-#if DEBUG
             if previewState != nil { await loadDailyHadith(); return }
 #endif
             ReaderPrefetch.warmEntry(convex: environment.convex,
                                      target: ReaderPrefetchTargets.entryTarget(progress: library.continueReading), pages: environment.readerPages)
             await loadDailyHadith()
-        }
-        .onChange(of: library.progress) { _, _ in
-            guard !AppMode.isPrivatePreview else { return }
-#if DEBUG
-            if previewState != nil { return }
-#endif
-            writeContinueWidget()
-        }
-        .onChange(of: environment.widgetProgress.progressSummaries) { _, _ in
-            guard !AppMode.isPrivatePreview else { return }
-#if DEBUG
-            if previewState != nil { return }
-#endif
-            writeContinueWidget()
         }
         .onDisappear { readingRouteTask?.cancel() }
         .refreshable { await loadDailyHadith() }
@@ -344,11 +352,18 @@ struct TodayView: View {
     }
 
     private func continueReadingSection(cardWidth: CGFloat) -> some View {
-        ContinueReadingRail(
+        let renderedGuest = guestContinue
+        return ContinueReadingRail(
             entries: continueEntries, showsTitle: true, readerEntry: readerEntry.namespace, cardWidth: cardWidth
         ) { entry, hadith in
             readingRouteTask?.cancel()
-            readerEntry.open(.resume(entry, hadith: hadith, entrySource: .continueReading(entry.collectionSlug)))
+            if let local = renderedGuest, local.collection == entry.collectionSlug, local.canonicalID == hadith.id,
+                entry.position == nil
+            {
+                readerEntry.open(.resumeGuest(local, entrySource: .continueReading(entry.collectionSlug)))
+            } else {
+                readerEntry.open(.resume(entry, hadith: hadith, entrySource: .continueReading(entry.collectionSlug)))
+            }
         }
     }
 
@@ -419,7 +434,7 @@ struct TodayView: View {
             readerEntry.open(
                 .collection(
                     slug: edition.slug, name: edition.name, progress: library.progress(for: edition.slug),
-                    origin: .todayCollection(collection.slug)))
+                    origin: .todayCollection(collection.slug), guestPosition: guestContinue))
         }
     }
 
@@ -498,10 +513,18 @@ struct TodayView: View {
     }
     private func openDaily(_ hadith: DailyHadith, entrySource: ReaderEntrySource? = .daily) {
         readingRouteTask?.cancel()
+        let exact =
+            hadith.readerTarget
+            ?? DailyReaderTarget(
+                canonicalId: hadith.canonicalId,
+                reference: .init(
+                    provider: hadith.provider, collectionSlug: hadith.collectionSlug,
+                    providerHadithId: hadith.providerHadithId))
+        guard exact.matches(hadith.readerHadith) else { return }
         readerEntry.open(
             ReaderOpenTarget(
                 slug: hadith.collectionSlug, name: hadith.collectionName, volumeId: hadith.volumeId,
-                hadithNumber: hadith.providerHadithId, source: .today, entrySource: entrySource))
+                hadithNumber: hadith.providerHadithId, source: .today, entrySource: entrySource, dailyTarget: exact))
     }
 
     private func copy(_ hadith: DailyHadith) {
@@ -564,24 +587,7 @@ struct TodayView: View {
         }
     }
 
-    private func writeContinueWidget() {
-        guard let entry = library.continueReading, let hadith = entry.hadith else {
-            WidgetSnapshotStore.saveContinue(nil)
-            return
-        }
-        let summary = environment.widgetProgress.progressSummaries[entry.collectionSlug]
-        let ordinal = Double(hadith.hadithNumber ?? "")
-        let total = summary?.totalHadiths
-        let fraction = ordinal.flatMap { read in total.map { max(0, min(1, read / $0)) } }
-        WidgetSnapshotStore.saveContinue(WidgetContinueSnapshot(
-            reference: hadith.referenceDisplay,
-            progressFraction: fraction,
-            progressOrdinal: ordinal.map(Int.init),
-            progressTotal: total.map(Int.init),
-            locale: preferences.uiLocale,
-            updatedAt: entry.updatedAt
-        ))
-    }
+
 }
 
 private struct DailyHadithCard: View {

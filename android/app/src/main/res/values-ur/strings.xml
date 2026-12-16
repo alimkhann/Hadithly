@@ -128,6 +128,9 @@
     <string name="unified_main_translation">Main translation</string>
     <string name="unified_published_source">Published source</string>
     <string name="unified_verified_translations">Available verified translations</string>
+    <string name="reader_opening_exact_passage">منتخب ایڈیشن میں یہ حدیث دستیاب نہیں ہے</string>
+    <string name="daily_widget_passage_unavailable">آج کی حدیث کا یہ کارڈ اب دستیاب نہیں ہے</string>
+    <string name="continue_passage_unavailable">اس ایڈیشن میں آپ وہاں سے پڑھنا جاری نہیں رکھ سکتے جہاں آپ نے آخری بار پڑھنا چھوڑا تھا</string>
     <string name="unified_selected_unavailable">Selected edition unavailable</string>
     <string name="unified_fill_missing_translations">Fill missing translations</string>
     <string name="unified_fallback_policy">Only a verified translation of the same passage can fill missing text.</string>

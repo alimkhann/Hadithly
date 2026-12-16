@@ -6,6 +6,63 @@ import XCTest
 @testable import Hadithly
 
 final class LayeredContentTests: XCTestCase {
+    func testTranslatedTitlesRequireOrderedSourceChapters() throws {
+        let base: [LayeredHeading] = [
+            .init(kind: .book, id: "book", title: "Book", bookId: nil),
+            .init(kind: .chapter, id: "first", title: "أ", bookId: "book"),
+            .init(kind: .chapter, id: "last", title: "ب", bookId: "book"),
+        ]
+        func titles(_ ids: String...) throws -> [String: String] {
+            let bytes = try JSONEncoder().encode(ids.map { ["headingId": $0, "title": " Exact "] })
+            let shard = LayeredManifest.TranslatedOutlineShard(
+                volumeId: "v", arabicOutlineSHA256: String(repeating: "a", count: 64), count: ids.count,
+                object: .init(sha256: LayeredContent.digest(bytes), byteSize: bytes.count))
+            return try LayeredContent.chapterTitles(bytes, shard: shard, headings: base)
+        }
+        XCTAssertEqual(try titles("last"), ["last": " Exact "])
+        XCTAssertThrowsError(try titles("first", "first"))
+        XCTAssertThrowsError(try titles("last", "first"))
+        XCTAssertThrowsError(try titles("book"))
+        XCTAssertThrowsError(try titles("foreign"))
+    }
+
+    @MainActor
+    func testLayeredWiFiOnlyBlocksCellularBeforeEnqueue() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:65534"))
+        let store = OfflineStore(
+            rootURL: root, chunkDirectory: root.appendingPathComponent("chunks"),
+            layeredLocalAPI: endpoint, layeredDownloadOnCellular: { true }
+        )
+        XCTAssertEqual(store.downloadLayered("synthetic-work", locale: "ar"), .blocked(reason: "Wi-Fi only"))
+        XCTAssertEqual(store.layeredStatus("synthetic-work"), .notInstalled)
+        store.setWifiOnly(false)
+        XCTAssertEqual(store.downloadLayered("synthetic-work", locale: "ar"), .started)
+        store.pauseLayered("synthetic-work")
+    }
+
+    func testReaderDownloadWiFiFailureKeepsTheLocalizedMessageKey() {
+        let failure = PublishedReadingFailure(OfflineDownloadError.wifiOnly)
+        XCTAssertEqual(failure, .wifiOnly)
+        XCTAssertEqual(failure.label, "Wi-Fi only")
+        XCTAssertEqual(PublishedReadingFailure(OfflineDownloadError.noData), .requestFailed)
+    }
+
+    func testLayeredDownloadNetworkPolicyLeavesOnlineReadsUnchanged() throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:65534"))
+        let client = try XCTUnwrap(LayeredContentClient(localAPI: endpoint))
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        let restricted = client.forOfflineDownload(wifiOnly: true).networkRequest(request)
+        XCTAssertFalse(restricted.allowsCellularAccess)
+        XCTAssertEqual(restricted.httpMethod, request.httpMethod)
+        XCTAssertEqual(restricted.value(forHTTPHeaderField: "Accept-Encoding"), "identity")
+        XCTAssertTrue(client.networkRequest(request).allowsCellularAccess)
+        XCTAssertTrue(client.forOfflineDownload(wifiOnly: false).networkRequest(request).allowsCellularAccess)
+    }
+
     @MainActor
     func testRebindingDoesNotShowThePreviousAccountsPendingInstall() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -470,7 +527,7 @@ extension LayeredContentTests {
     }
 
     @MainActor
-    func testColdCanonicalLinkFindsProtectedInstallWithoutCatalog() async throws {
+    func testColdCanonicalLinkAndDailyRequireExactProtectedInstalledAliases() async throws {
         let url = try fixtureURL()
         let fixture = try XCTUnwrap(LayeredContentClient(localAPI: url))
         let slug = "synthetic-corpus"
@@ -539,6 +596,37 @@ extension LayeredContentTests {
         XCTAssertEqual(reader.phase, .reading)
         XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, exact.canonicalId)
         XCTAssertEqual(reader.currentPageHadiths.first?.layeredLegacyAnchor, exact.legacyAnchor)
+
+        func openDaily(_ provider: String) async throws -> ReaderModel {
+            let target = DailyReaderTarget(
+                canonicalId: "\(provider):\(slug):7",
+                reference: .init(provider: provider, collectionSlug: slug, providerHadithId: "7"))
+            let daily = ReaderModel(
+                convex: ConvexClientWithAuth(deploymentUrl: disconnected, authProvider: ClerkConvexAuthProvider()),
+                collectionSlug: slug, collectionName: slug, language: "ar", isSignedIn: { true },
+                openHadithNumber: "7", targetSource: .today)
+            daily.dailyTarget = target
+            daily.offlineStore = store
+            daily.offlineProbeBaseURL = URL(string: disconnected)
+            daily.start()
+            let deadline = ContinuousClock.now + .seconds(5)
+            while daily.phase == .loadingOutline, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            return daily
+        }
+
+        let daily = try await openDaily("sunnah_now")
+        defer { daily.stop() }
+        XCTAssertEqual(daily.phase, .reading)
+        XCTAssertEqual(daily.currentPageHadiths.first?.canonicalId, exact.canonicalId)
+        XCTAssertEqual(daily.currentPageHadiths.first?.layeredArabicIndexSHA256, exact.indexSHA256)
+        XCTAssertEqual(daily.currentPageHadiths.first?.layeredLegacyAnchor, exact.legacyAnchor)
+        let sameNumberWrongProvider = try await openDaily("other_provider")
+        defer { sameNumberWrongProvider.stop() }
+        XCTAssertEqual(sameNumberWrongProvider.phase, .failed(.page))
+        XCTAssertTrue(sameNumberWrongProvider.currentPageHadiths.isEmpty)
+
         let other = OfflineStore(rootURL: root, layeredHostedAPI: endpoint) {
             .init(
                 sessionID: "other-session", subject: "other-fixture", isCurrent: { true },
@@ -888,5 +976,142 @@ private actor InstallTokenLatch {
         released = true
         waiter?.resume()
         waiter = nil
+    }
+}
+
+final class GuestLayeredReadingPositionTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_900_000_000)
+
+    func testGuardsExactInstalledEditionAndPassage() throws {
+        let base = layer("ar", digest: "a")
+        let russian = layer("ru", digest: "b")
+        let receipt = position(base, russian)
+        XCTAssertTrue(receipt.matches(selection(base, russian), now: now))
+        XCTAssertFalse(receipt.matches(selection(base, nil), now: now))
+        XCTAssertFalse(receipt.matches(selection(base, layer("ru", digest: "c")), now: now))
+        XCTAssertFalse(receipt.matches(selection(layer("ar", digest: "e"), russian), now: now))
+        XCTAssertFalse(receipt.matches(selection(base, layer("ru", digest: "b", owner: "test-account")), now: now))
+        XCTAssertFalse(receipt.matches(selection(base, russian), now: now.addingTimeInterval(120)))
+        XCTAssertFalse(receipt.matches(selection(base, russian, content: String(repeating: "4", count: 64)), now: now))
+        let valid = LayeredPassageLocation(
+            canonicalId: receipt.canonicalID, shard: 0, row: 0, indexSHA256: receipt.indexDigest,
+            volumeId: receipt.volumeID, savedHadithId: nil)
+        let moved = LayeredPassageLocation(
+            canonicalId: receipt.canonicalID, shard: 0, row: 0, indexSHA256: String(repeating: "1", count: 64),
+            volumeId: receipt.volumeID, savedHadithId: nil)
+        XCTAssertTrue(receipt.matches(valid))
+        XCTAssertFalse(receipt.matches(moved))
+        XCTAssertEqual(
+            try JSONDecoder().decode(
+                GuestLayeredReadingPosition.self, from: JSONEncoder().encode(receipt)), receipt)
+    }
+
+    func testGuestWidgetAndCollectionRoutesCarryTheExactReceipt() throws {
+        let receipt = position(layer("ar", digest: "a"), layer("ru", digest: "b"))
+        let widget = try XCTUnwrap(ContinueWidgetRoute.target(from: [], guest: receipt))
+        XCTAssertEqual(widget.guestPosition, receipt)
+        let libraryOrigin = ReaderEntrySource.libraryCollection(receipt.collection)
+        let library = ReaderOpenTarget.collection(
+            slug: receipt.collection, name: receipt.collectionName, progress: nil, origin: libraryOrigin,
+            guestPosition: receipt)
+        XCTAssertEqual(library.guestPosition, receipt)
+        XCTAssertEqual(library.entrySource, libraryOrigin)
+        XCTAssertEqual(library.volumeId, receipt.volumeID)
+
+        let shelfOrigin = ReaderEntrySource.todayCollection(receipt.collection)
+        let shelf = ReaderOpenTarget.collection(
+            slug: receipt.collection, name: receipt.collectionName, progress: nil, origin: shelfOrigin,
+            guestPosition: receipt)
+        XCTAssertEqual(shelf.guestPosition, receipt)
+        XCTAssertEqual(shelf.entrySource, shelfOrigin)
+
+        let differentEdition = ReaderOpenTarget.collection(
+            slug: "another-edition", name: "Another edition", progress: nil, origin: libraryOrigin,
+            guestPosition: receipt)
+        XCTAssertEqual(differentEdition.slug, "another-edition")
+        XCTAssertNil(differentEdition.guestPosition)
+    }
+
+    func testNewerExactLibraryProgressBeatsAnOlderGuestReceipt() throws {
+        let receipt = position(layer("ar", digest: "a"), layer("ru", digest: "b"))
+        let liveDate = now.addingTimeInterval(10)
+        let newer = try XCTUnwrap(
+            ReadingPosition.legacy(
+                collectionSlug: receipt.collection, providerHadithId: "57", volumeId: "2",
+                updatedAt: liveDate.millisecondsSinceEpoch))
+        let progress = ProgressEntry(
+            collectionSlug: receipt.collection,
+            hadith: HadithRef(
+                hadithId: "new", collectionSlug: receipt.collection, collectionName: receipt.collectionName,
+                volumeId: "2", hadithNumber: "57", arabicText: "", englishText: nil, referenceDisplay: "57"),
+            position: newer, updatedAt: liveDate)
+        let widget = ContinueWidgetRoute.target(from: [progress], guest: receipt)
+        XCTAssertEqual(widget?.position, newer)
+        XCTAssertNil(widget?.guestPosition)
+        let library = ReaderOpenTarget.collection(
+            slug: receipt.collection, name: receipt.collectionName, progress: progress,
+            origin: .libraryCollection(receipt.collection), guestPosition: receipt)
+        XCTAssertEqual(library.position, newer)
+        XCTAssertNil(library.guestPosition)
+    }
+
+    @MainActor
+    func testGuestReceiptSurvivesRestartButDoesNotCrossLocalDeployments() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = try XCTUnwrap(URL(string: "http://127.0.0.1:31410"))
+        let second = try XCTUnwrap(URL(string: "http://127.0.0.1:31420"))
+        let receipt = position(layer("ar", digest: "a"), layer("ru", digest: "b"))
+        let store = OfflineStore(rootURL: root, layeredLocalAPI: first)
+        XCTAssertNil(store.guestLayeredPosition)
+        store.storeGuestLayeredPosition(receipt)
+        XCTAssertEqual(OfflineStore(rootURL: root, layeredLocalAPI: first).guestLayeredPosition, receipt)
+        XCTAssertNil(OfflineStore(rootURL: root, layeredLocalAPI: second).guestLayeredPosition)
+        XCTAssertNil(OfflineStore(rootURL: root).guestLayeredPosition)
+    }
+
+    private func position(_ base: AuthorizedLayer, _ russian: AuthorizedLayer) -> GuestLayeredReadingPosition {
+        .init(
+            collection: "test-work", collectionName: "Test work", reference: "Test work · 1",
+            canonicalID: "test-passage", volumeID: "volume-1", indexDigest: String(repeating: "2", count: 64),
+            arabicContentDigest: String(repeating: "3", count: 64), arabic: .init(base), translation: .init(russian),
+            language: "ru", showsArabic: true, rawOffset: 48, normalizedOffset: 0.25,
+            layoutSignature: "ls1:test", updatedAt: now.timeIntervalSince1970 * 1_000)
+    }
+
+    private func selection(
+        _ base: AuthorizedLayer, _ pack: AuthorizedLayer?, content: String = String(repeating: "3", count: 64)
+    ) -> LayeredSelection {
+        .init(arabic: base, arabicContentSHA256: content, translation: pack, artifactPath: "/content/layered/")
+    }
+
+    private func layer(_ locale: String, digest: String, owner: String? = nil) -> AuthorizedLayer {
+        let hash = String(repeating: digest, count: 64)
+        let source = "https://example.invalid"
+        let manifest = LayeredManifest(
+            format: "hadithly-offline-manifest", schemaVersion: 3, kind: locale == "ar" ? "base" : "pack",
+            collectionId: "test-work", collectionName: "Test work",
+            edition: .init(
+                editionId: "test-" + locale, publisher: "Test edition", sourceUrl: source,
+                revision: "first", snapshotSHA256: hash),
+            locale: locale, minAppVersion: "0.1.0", passageCount: 1,
+            license: .init(
+                sourceKey: "test", sourceName: "Test", sourceUrl: source,
+                terms: .init(
+                    kind: "verified", licenseName: "Test", licenseUrl: source, permitsDisplay: true,
+                    permitsRedistribution: true, permitsOfflineDistribution: true, verifiedAt: 1)),
+            shards: [
+                .init(
+                    volumeId: "volume-1", count: 1,
+                    index: .init(sha256: String(repeating: "2", count: 64), byteSize: 1),
+                    pack: .init(sha256: String(repeating: "5", count: 64), byteSize: 1),
+                    firstPosition: nil, arabicIndexSHA256: nil)
+            ],
+            outline: nil, arabicContentSHA256: nil, passageOrder: nil)
+        return .init(
+            manifest: manifest,
+            access: .init(
+                manifestSHA256: hash, expiresAt: (now.timeIntervalSince1970 + 60) * 1_000,
+                protectedAccountSubject: owner))
     }
 }

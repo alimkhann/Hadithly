@@ -82,6 +82,7 @@ fun LibraryScreen(
     showsGrid: Boolean,
     onShowsGridChange: (Boolean) -> Unit,
     onChoosingEdition: () -> Unit = {},
+    onOpenEdition: ((String, String, ReaderEntryOrigin?) -> Unit)? = null,
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
     val app = rememberApp()
@@ -96,6 +97,7 @@ fun LibraryScreen(
     val session by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
     val subject =
         remember(session) { com.hadithly.app.core.session.currentLibrarySession()?.subject }
+    val libraryOwner = app.library.actionScope
     val readerPreferences by app.preferences.preferences.collectAsStateWithLifecycle()
     val works = remember(curated) { libraryWorkCards(Collections.all + curated) }
     val profiles = remember(works, profileRevision, subject) {
@@ -167,15 +169,22 @@ fun LibraryScreen(
             }
         },
         onRememberEdition = { work, slug ->
-            val profile = app.preferences.readingProfile(work, subject)
-            app.preferences.setReadingProfile(work, subject, profile.copy(referenceEdition = slug))
+            if (app.library.isActionCurrent(libraryOwner)) {
+                val profile = app.preferences.readingProfile(work, subject)
+                app.preferences.setReadingProfile(
+                    work,
+                    subject,
+                    profile.copy(referenceEdition = slug)
+                )
+            }
         },
         publishedCursor = app.offline.publishedCursor,
         onPublishedContinuation = app.offline::loadMorePublishedCollections,
         layeredCursor = app.offline.layeredCursor,
         onLayeredContinuation = app.offline::loadMoreLayeredCollections,
         onChoosingEdition = onChoosingEdition,
-        onOpenCollection = onOpenCollection
+        onOpenCollection = onOpenCollection,
+        onOpenEdition = onOpenEdition
     )
 }
 
@@ -199,6 +208,7 @@ internal fun LibraryContent(
     layeredCursor: String? = null,
     onLayeredContinuation: suspend (String) -> Unit = {},
     onChoosingEdition: () -> Unit = {},
+    onOpenEdition: ((String, String, ReaderEntryOrigin?) -> Unit)? = null,
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
     val collections =
@@ -421,7 +431,7 @@ internal fun LibraryContent(
             onOpen = { edition ->
                 chooser = null
                 onRememberEdition(selectedWork.tag, edition.slug)
-                onOpenCollection(edition.slug, edition.name, null)
+                (onOpenEdition ?: onOpenCollection)(edition.slug, edition.name, null)
             }
         )
     }

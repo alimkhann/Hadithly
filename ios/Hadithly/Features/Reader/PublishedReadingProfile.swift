@@ -66,6 +66,13 @@ struct PublishedReadingProfile: Codable, Equatable {
         return profile
     }
 
+    func acceptsGuestPosition(_ position: GuestLayeredReadingPosition) -> Bool {
+        guard comparison == nil, !allowFallback else { return false }
+        guard let edition = position.translation, let choice = preferred[position.language] else { return true }
+        return choice.locale == position.language && choice.editionId == edition.editionID
+            && choice.revision == edition.revision && (choice.digest == nil || choice.digest == edition.manifestDigest)
+    }
+
     func allowsResolution(for locale: String) -> Bool {
         preferred[locale] == nil || allowFallback
     }
@@ -77,12 +84,14 @@ struct PublishedReadingProfile: Codable, Equatable {
 
 enum PublishedReadingFailure: Error, Equatable {
     case missingText, notDownloaded, offline, accessUnavailable, requestFailed, unverifiedMapping, unavailable
+    case wifiOnly
 
     var label: String {
         switch self {
         case .missingText: "This edition does not translate this passage."
         case .notDownloaded: "This translation is not downloaded on this device."
         case .offline: "Offline. This text could not be opened."
+        case .wifiOnly: "Wi-Fi only"
         case .accessUnavailable: "Access to this edition has expired or was withdrawn."
         case .requestFailed: "The translation could not be loaded."
         case .unverifiedMapping: "No verified translation for this passage and edition."
@@ -94,6 +103,7 @@ enum PublishedReadingFailure: Error, Equatable {
         switch error {
         case let failure as PublishedReadingFailure: self = failure
         case is VerifiedPublishedOmission: self = .missingText
+        case OfflineDownloadError.wifiOnly: self = .wifiOnly
         case LayeredContentError.expired, LayeredInstallation.Failure.denied, OfflineDownloadError.httpStatus(403):
             self = .accessUnavailable
         case _ where isLayeredNetworkUnavailable(error): self = .offline
@@ -108,6 +118,7 @@ struct PublishedReadingBlock {
     let digest: String
     let expiresAt: Double
     let sourceReference: String
+    var chapterTitle: String? = nil
 }
 
 enum PublishedReadingOutcome {

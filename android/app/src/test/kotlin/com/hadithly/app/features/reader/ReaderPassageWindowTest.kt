@@ -47,6 +47,24 @@ class ReaderPassageWindowTest {
     }
 
     @Test
+    fun shortFirstPassageFillsUnusedSpaceBeforeRestoringScroll() {
+        val corner = 63
+        val passage = 1687
+        val footer = 158
+        val bottomPadding = 210
+        val end = corner + passage + footer + bottomPadding
+        val viewportEnd = 2400 - 221
+
+        assertEquals(406, readerLandingPadding(corner + 282, viewportEnd, end))
+        assertEquals(620, readerLandingPadding(corner + 496, viewportEnd, end))
+        assertEquals(0, readerLandingPadding(0, viewportEnd, end))
+        assertEquals(0, readerLandingPadding(-3, viewportEnd, end))
+        assertEquals(12, readerLandingPadding(12, viewportEnd, viewportEnd))
+        assertEquals(12, readerLandingPadding(12, viewportEnd, end + 300))
+        assertEquals(12, readerLandingPadding(12, viewportEnd, null))
+    }
+
+    @Test
     fun adjacentShardsKeepIndividualPagesAndOnlyReviewedAliases() {
         val anchor = ReadingPositionAnchor("sunnah_now", "legacy-work", "27")
         val first = page(4)

@@ -10,7 +10,11 @@ data class ReadingPositionAnchor(
     val provider: String,
     val collectionSlug: String,
     val providerHadithId: String,
-)
+) {
+    companion object {
+        internal val providers = setOf("sunnah_now", "sunnah_com", "local_dump")
+    }
+}
 
 @Serializable
 data class ReadingPosition(
@@ -28,7 +32,7 @@ data class ReadingPosition(
 ) {
     init {
         require(schemaVersion == SCHEMA_VERSION)
-        require(anchor.provider in setOf("sunnah_now", "sunnah_com", "local_dump"))
+        require(anchor.provider in ReadingPositionAnchor.providers)
         require(anchor.collectionSlug.matches(Regex("^[a-z][a-z0-9-]{1,31}$")))
         require(anchor.providerHadithId.matches(Regex("^[0-9]{1,12}(\\.[0-9]{1,12})*$")))
         require(contentVersion.matches(Regex("^(cv1:[A-Za-z0-9._:-]{1,128}|legacy)$")))
@@ -299,7 +303,8 @@ data class ResolvedReaderTarget(
 object ReaderTargetResolver {
     fun resolve(target: ReaderTarget): ResolvedReaderTarget {
         val position = target.position?.takeIf {
-            it.anchor.collectionSlug == target.collectionSlug
+            target.source == ReaderTargetSource.CONTINUE_READING &&
+                it.anchor.collectionSlug == target.collectionSlug
         }
         return ResolvedReaderTarget(
             source = target.source,

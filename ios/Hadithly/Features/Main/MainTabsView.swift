@@ -8,13 +8,44 @@ enum OnboardingNotificationPrompt {
 }
 
 enum ContinueWidgetRoute {
-    static func target(from entries: [ProgressEntry]) -> ReaderOpenTarget? {
-        guard let entry = entries
-            .filter({ $0.hadith != nil && $0.position != nil })
-            .max(by: { $0.updatedAt < $1.updatedAt }),
-            let hadith = entry.hadith
-        else { return nil }
-        return .resume(entry, hadith: hadith)
+    enum Destination {
+        case guest(GuestLayeredReadingPosition)
+        case library(ProgressEntry, HadithRef)
+        case unavailable(SyncPositionsSnapshotUnavailableTargetsItem)
+
+        var target: ReaderOpenTarget? {
+            switch self {
+            case .guest(let position): return .resumeGuest(position)
+            case .library(let entry, let hadith): return .resume(entry, hadith: hadith)
+            case .unavailable: return nil
+            }
+        }
+    }
+
+    static func destination(
+        from entries: [ProgressEntry], guest: GuestLayeredReadingPosition?,
+        unavailable: [SyncPositionsSnapshotUnavailableTargetsItem] = []
+    ) -> Destination? {
+        let newest = entries.filter { $0.hadith != nil && $0.position != nil }
+            .max { $0.updatedAt < $1.updatedAt }
+        let newestTime = newest?.updatedAt.millisecondsSinceEpoch ?? 0
+        if let blocked = unavailable.max(by: { $0.position.updatedAt < $1.position.updatedAt }),
+            blocked.position.updatedAt >= max(newestTime, guest?.updatedAt ?? 0)
+        {
+            return .unavailable(blocked)
+        }
+        if let guest, guest.updatedAt > newestTime {
+            return .guest(guest)
+        }
+        guard let entry = newest, let hadith = entry.hadith else { return nil }
+        return .library(entry, hadith)
+    }
+
+    static func target(
+        from entries: [ProgressEntry], guest: GuestLayeredReadingPosition? = nil,
+        unavailable: [SyncPositionsSnapshotUnavailableTargetsItem] = []
+    ) -> ReaderOpenTarget? {
+        destination(from: entries, guest: guest, unavailable: unavailable)?.target
     }
 }
 
@@ -34,6 +65,8 @@ struct MainTabsView: View {
     @State private var readerTarget: ReaderOpenTarget?
     @State private var selection = Self.initialSelection
     @State private var continueRequestPending = false
+    @State private var continueRequestSubject: String?
+    @State private var showUnavailableContinue = false
     @State private var todayAppeared = false
     @State private var todayPath = Self.initialTodayPath
 
@@ -212,6 +245,26 @@ struct MainTabsView: View {
             guard newValue != nil else { return }
             consumeContinueWidget()
         }
+        .task(id: environment.offline.guestLayeredPosition?.collection) {
+            let store = environment.offline
+            guard store.permitsLocalLayeredDiscovery, currentLibrarySession() == nil,
+                let receipt = store.guestLayeredPosition
+            else { return }
+            await store.updateLayeredInstallStatus(receipt.collection)
+        }
+        .onChange(of: guestContinue) { _, _ in
+            writeContinueWidget()
+            resolveContinueWidgetRequest()
+        }
+        .onChange(of: environment.library.unavailableTargets) { _, _ in
+            writeContinueWidget()
+            resolveContinueWidgetRequest()
+        }
+        .alert("Continue reading", isPresented: $showUnavailableContinue) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(WidgetContinueSnapshot.unavailableMessage(locale: environment.preferences.preferences.uiLocale))
+        }
         .onChange(of: environment.library.progress) { _, _ in
             writeContinueWidget()
             resolveContinueWidgetRequest()
@@ -238,37 +291,66 @@ struct MainTabsView: View {
     private func consumeContinueWidget() {
         guard environment.links.consumeContinueRequest() else { return }
         continueRequestPending = true
+        continueRequestSubject = currentLibrarySession()?.subject
         environment.library.refresh()
         resolveContinueWidgetRequest()
     }
 
     private func resolveContinueWidgetRequest() {
-        guard continueRequestPending,
-              let target = ContinueWidgetRoute.target(from: environment.library.progress)
-        else { return }
-        readerTarget = target
+        guard continueRequestPending else { return }
+        if let subject = continueRequestSubject, subject != currentLibrarySession()?.subject {
+            continueRequestPending = false
+            continueRequestSubject = nil
+            return
+        }
+        guard let destination = continueDestination else { return }
         continueRequestPending = false
+        continueRequestSubject = nil
+        if case .unavailable = destination {
+            showUnavailableContinue = true
+        } else {
+            readerTarget = destination.target
+        }
+    }
+
+    private var guestContinue: GuestLayeredReadingPosition? {
+        GuestReaderEntry.position(in: environment)
+    }
+
+    private var continueDestination: ContinueWidgetRoute.Destination? {
+        ContinueWidgetRoute.destination(
+            from: environment.library.progress, guest: guestContinue,
+            unavailable: environment.library.unavailableTargets)
     }
 
     private func writeContinueWidget() {
-        guard let entry = environment.library.continueReading, let hadith = entry.hadith else {
+        let locale = environment.preferences.preferences.uiLocale
+        switch continueDestination {
+        case .guest(let position):
+            WidgetSnapshotStore.saveContinue(
+                WidgetContinueSnapshot(
+                    reference: position.reference, progressFraction: nil, progressOrdinal: nil, progressTotal: nil,
+                    locale: locale, updatedAt: Date(timeIntervalSince1970: position.updatedAt / 1_000)))
+        case .library(let entry, let hadith):
+            let summary = environment.widgetProgress.progressSummaries[entry.collectionSlug]
+            let ordinal = Double(hadith.hadithNumber ?? "")
+            let total = summary?.totalHadiths
+            let fraction = ordinal.flatMap { read in total.map { max(0, min(1, read / $0)) } }
+            WidgetSnapshotStore.saveContinue(
+                WidgetContinueSnapshot(
+                    reference: hadith.referenceDisplay, progressFraction: fraction,
+                    progressOrdinal: ordinal.map(Int.init),
+                    progressTotal: total.map(Int.init), locale: locale, updatedAt: entry.updatedAt))
+        case .unavailable(let target):
+            WidgetSnapshotStore.saveContinue(
+                WidgetContinueSnapshot(
+                    reference: "", progressFraction: nil, progressOrdinal: nil, progressTotal: nil, locale: locale,
+                    updatedAt: Date(timeIntervalSince1970: target.position.updatedAt / 1_000), isUnavailable: true))
+        case nil:
             WidgetSnapshotStore.saveContinue(nil)
-            return
         }
-        let preferences = environment.preferences.preferences
-        let summary = environment.widgetProgress.progressSummaries[entry.collectionSlug]
-        let ordinal = Double(hadith.hadithNumber ?? "")
-        let total = summary?.totalHadiths
-        let fraction = ordinal.flatMap { read in total.map { max(0, min(1, read / $0)) } }
-        WidgetSnapshotStore.saveContinue(WidgetContinueSnapshot(
-            reference: hadith.referenceDisplay,
-            progressFraction: fraction,
-            progressOrdinal: ordinal.map(Int.init),
-            progressTotal: total.map(Int.init),
-            locale: preferences.uiLocale,
-            updatedAt: entry.updatedAt
-        ))
     }
+
 }
 
 enum ReadingStage {

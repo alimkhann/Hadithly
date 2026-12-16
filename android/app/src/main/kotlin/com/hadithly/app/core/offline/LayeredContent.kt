@@ -104,7 +104,8 @@ internal data class LayeredManifest(
     val shards: List<PassageShard>,
     val outline: List<OutlineShard>? = null,
     val arabicContentSHA256: String? = null,
-    val passageOrder: String? = null
+    val passageOrder: String? = null,
+    val translatedOutline: List<TranslatedOutlineShard>? = null
 ) {
     @Serializable
     data class PassageShard(
@@ -118,6 +119,17 @@ internal data class LayeredManifest(
 
     @Serializable
     data class OutlineShard(val volumeId: String, val count: Int, val `object`: LayeredArtifact)
+
+    @Serializable
+    data class TranslatedOutlineShard(
+        val volumeId: String,
+        val arabicOutlineSHA256: String,
+        val count: Int,
+        val `object`: LayeredArtifact
+    ) {
+        fun matches(base: OutlineShard) =
+            volumeId == base.volumeId && arabicOutlineSHA256 == base.`object`.sha256
+    }
 
     fun validate(collection: String, appVersion: String) {
         require(
@@ -145,6 +157,7 @@ internal data class LayeredManifest(
         if (base) {
             require(
                 locale == "ar" && arabicContentSHA256 == null && outline != null &&
+                    translatedOutline == null &&
                     (passageOrder == null || passageOrder == "source") &&
                     outline.size in 1..256 &&
                     outline.all {
@@ -225,6 +238,33 @@ internal data class LayeredSelection(
                 selected.manifest.arabicContentSHA256 == arabicContentSHA256
         ) { "Translation does not match the Arabic selection" }
         require(selected.access.allowsReading(now)) { "Translation delivery grant expired" }
+
+        selected.manifest.translatedOutline?.let { titles ->
+            val base = arabic.manifest.edition
+            val edition = selected.manifest.edition
+            val subject = requireNotNull(arabic.access.protectedAccountSubject)
+            require(
+                locale == "en" && collection == "bukhari" &&
+                    selected.access.protectedAccountSubject == subject &&
+                    base.editionId == "sunnah-now-bukhari-ar" && base.publisher == "Sunnah.now" &&
+                    base.revision == "v0.1.1" &&
+                    edition == base.copy(editionId = "sunnah-now-bukhari-en") &&
+                    titles.size in 1..256
+            )
+            val outline = arabic.manifest.outline.orEmpty()
+            var previous = -1
+            val objects = selected.manifest.shards.flatMap {
+                listOf(it.pack.sha256, it.index.sha256)
+            }.toMutableSet()
+            for (title in titles) {
+                val index = outline.indexOfFirst(title::matches)
+                require(
+                    index > previous && title.count in 1..outline[index].count &&
+                        title.`object`.isValid(256 * 1024) && objects.add(title.`object`.sha256)
+                )
+                previous = index
+            }
+        }
 
         val arabicIndexes = arabic.manifest.shards.associateBy { it.index.sha256 }
         val translatedCounts = mutableMapOf<String, Int>()
@@ -320,6 +360,21 @@ data class LayeredPublisherDetails(
     }
 }
 
+private val primaryNumberSchemes = setOf(
+    "fawaz", "sunnah-now", "hadeethenc", "mhashim6", "openiti-edition-number",
+    "rowad-kk-forty", "nauan-riyadh-2015", "mukhtasar-print", "tajrid-print"
+)
+
+internal fun Iterable<LayeredPassage.PrintedNumber>.primaryPrintedNumber(): String? {
+    var primary: LayeredPassage.PrintedNumber? = null
+    for (number in this) {
+        if (number.scheme !in primaryNumberSchemes) continue
+        if (primary != null && primary != number) return null
+        primary = number
+    }
+    return primary?.label
+}
+
 @Serializable
 internal data class LayeredPassage(
     val canonicalId: String,
@@ -333,6 +388,9 @@ internal data class LayeredPassage(
 ) {
     @Serializable
     data class PrintedNumber(val scheme: String, val label: String)
+
+    val primaryPrintedNumber: String?
+        get() = printedNumbers.primaryPrintedNumber()
 
     fun readerGrades(publisher: String): List<LayeredPassageGrade> {
         if (grades == null || grades.isNotEmpty()) return grades.orEmpty()
@@ -440,6 +498,26 @@ internal object LayeredContent {
                 validKind && row.chapterId?.let(::isId) != false
         ) { "Invalid layered passage" }
         return row
+    }
+
+    @Serializable
+    private data class ChapterTitle(val headingId: String, val title: String)
+
+    fun chapterTitles(
+        bytes: ByteArray,
+        shard: LayeredManifest.TranslatedOutlineShard,
+        headings: List<LayeredHeading>
+    ): Map<String, String> {
+        shard.`object`.verify(bytes)
+        val titles = json.decodeFromString<List<ChapterTitle>>(
+            bytes.decodeToString(throwOnInvalidSequence = true)
+        )
+        require(titles.size == shard.count)
+        val chapters = headings.filter { it.kind == LayeredHeading.Kind.CHAPTER }.iterator()
+        return titles.associate { row ->
+            require(label(row.title, 512) && chapters.asSequence().any { it.id == row.headingId })
+            row.headingId to row.title
+        }
     }
 
     fun headings(bytes: ByteArray, shard: LayeredManifest.OutlineShard): List<LayeredHeading> {

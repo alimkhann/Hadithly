@@ -91,6 +91,18 @@ struct LayeredManifest: Codable, Sendable {
     let outline: [OutlineShard]?
     let arabicContentSHA256: String?
     let passageOrder: String?
+    var translatedOutline: [TranslatedOutlineShard]? = nil
+
+    struct TranslatedOutlineShard: Codable, Sendable {
+        let volumeId: String
+        let arabicOutlineSHA256: String
+        let count: Int
+        let object: LayeredArtifact
+
+        func matches(_ base: OutlineShard) -> Bool {
+            volumeId == base.volumeId && arabicOutlineSHA256 == base.object.sha256
+        }
+    }
 
     func validate(collection: String, appVersion: String) throws {
         guard format == "hadithly-offline-manifest", schemaVersion == 3,
@@ -111,7 +123,7 @@ struct LayeredManifest: Codable, Sendable {
 
         let isBase = kind == "base"
         if isBase {
-            guard locale == "ar", arabicContentSHA256 == nil, let outline,
+            guard locale == "ar", arabicContentSHA256 == nil, translatedOutline == nil, let outline,
                 passageOrder == nil || passageOrder == "source",
                 (1...256).contains(outline.count),
                 outline.allSatisfy({
@@ -188,6 +200,28 @@ struct LayeredSelection: Codable, Sendable {
         else { throw LayeredContentError.invalidManifest }
         guard translation.access.allowsReading(at: now) else { throw LayeredContentError.expired }
 
+        if let titles = translation.manifest.translatedOutline {
+            let base = arabic.manifest.edition
+            let edition = translation.manifest.edition
+            guard locale == "en", collection == "bukhari",
+                let subject = arabic.access.protectedAccountSubject,
+                translation.access.protectedAccountSubject == subject,
+                base.editionId == "sunnah-now-bukhari-ar", base.publisher == "Sunnah.now",
+                base.revision == "v0.1.1", edition.editionId == "sunnah-now-bukhari-en",
+                base.sourceUrl == edition.sourceUrl, base.snapshotSHA256 == edition.snapshotSHA256,
+                base.revision == edition.revision, base.publisher == edition.publisher,
+                let outline = arabic.manifest.outline, (1...256).contains(titles.count)
+            else { throw LayeredContentError.invalidManifest }
+            var previous = -1
+            var objects = Set(translation.manifest.shards.flatMap { [$0.pack.sha256, $0.index.sha256] })
+            for title in titles {
+                guard let index = outline.firstIndex(where: title.matches), index > previous,
+                    (1...outline[index].count).contains(title.count), title.object.isValid(limit: 256 * 1024),
+                    objects.insert(title.object.sha256).inserted
+                else { throw LayeredContentError.invalidManifest }
+                previous = index
+            }
+        }
         let arabicIndexes = Dictionary(uniqueKeysWithValues: arabic.manifest.shards.map { ($0.index.sha256, $0) })
         var translatedCounts: [String: Int] = [:]
         for shard in translation.manifest.shards {
@@ -378,6 +412,28 @@ enum LayeredContent {
         return row
     }
 
+    static func chapterTitles(
+        _ bytes: Data, shard: LayeredManifest.TranslatedOutlineShard, headings: [LayeredHeading]
+    ) throws -> [String: String] {
+        struct ChapterTitle: Decodable {
+            let headingId: String
+            let title: String
+        }
+        try shard.object.verify(bytes)
+        let titles = try JSONDecoder().decode([ChapterTitle].self, from: bytes)
+        guard titles.count == shard.count else { throw LayeredContentError.invalidArtifact }
+        var remaining = headings[...]
+        var result: [String: String] = [:]
+        for row in titles {
+            guard label(row.title, limit: 512),
+                let index = remaining.firstIndex(where: { $0.kind == .chapter && $0.id == row.headingId })
+            else { throw LayeredContentError.invalidArtifact }
+            remaining = remaining[(index + 1)...]
+            result[row.headingId] = row.title
+        }
+        return result
+    }
+
     static func headings(_ bytes: Data, shard: LayeredManifest.OutlineShard) throws -> [LayeredHeading] {
         try shard.object.verify(bytes)
         let rows = try JSONDecoder().decode([LayeredHeading].self, from: bytes)
@@ -502,6 +558,7 @@ struct LayeredContentClient: Sendable {
     private let apiOrigin: URL
     private let siteOrigin: URL
     private let account: Account?
+    private let downloadWiFiOnly: Bool
 
     private static func localQaKey(for origin: URL) -> String? {
         #if DEBUG
@@ -517,6 +574,7 @@ struct LayeredContentClient: Sendable {
     }
 
     init?(localAPI: URL?) {
+        downloadWiFiOnly = false
         if let localAPI, Self.localQaKey(for: localAPI) != nil, let origins = Self.accountOrigins(for: localAPI) {
             apiOrigin = origins.api
             siteOrigin = origins.site
@@ -543,6 +601,25 @@ struct LayeredContentClient: Sendable {
         apiOrigin = origins.api
         siteOrigin = origins.site
         self.account = account
+        downloadWiFiOnly = false
+    }
+
+    private init(_ client: Self, downloadWiFiOnly: Bool) {
+        apiOrigin = client.apiOrigin
+        siteOrigin = client.siteOrigin
+        account = client.account
+        self.downloadWiFiOnly = downloadWiFiOnly
+    }
+
+    func forOfflineDownload(wifiOnly: Bool) -> Self {
+        Self(self, downloadWiFiOnly: wifiOnly)
+    }
+
+    func networkRequest(_ request: URLRequest) -> URLRequest {
+        guard downloadWiFiOnly else { return request }
+        var restricted = request
+        restricted.allowsCellularAccess = false
+        return restricted
     }
 
     static func accountOrigins(for endpoint: URL?) -> (api: URL, site: URL)? {
@@ -600,6 +677,7 @@ struct LayeredContentClient: Sendable {
     }
 
     private func authorize(_ request: URLRequest) async throws -> URLRequest {
+        let request = networkRequest(request)
         guard let account else { return request }
         try await requireCurrentAccount()
         guard let token = try await account.token(), token.utf8.count <= 8192,
@@ -624,12 +702,19 @@ struct LayeredContentClient: Sendable {
         return page
     }
 
+    private var supportsTitles: Bool {
+        guard account != nil, let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        else { return false }
+        return OfflineModels.appVersion(version, satisfiesMinimum: "0.1.1")
+    }
+
     func selection(
         collection: String, locale: String?, expectedArabicDigest: String? = nil, timeout: TimeInterval? = nil
     ) async throws -> LayeredSelection? {
         var arguments = argumentsForVersion
         arguments["collectionId"] = collection
         if let locale { arguments["locale"] = locale }
+        if supportsTitles && locale == "en" { arguments["translatedOutlineVersion"] = 1 }
         if let expectedArabicDigest { arguments["expectedArabicContentSHA256"] = expectedArabicDigest }
         let selection: LayeredSelection? = try await query(
             "getLayeredManifest", arguments: arguments, limit: 272 * 1024, timeout: timeout)
@@ -652,6 +737,7 @@ struct LayeredContentClient: Sendable {
         var args = argumentsForVersion
         args["arabicManifestSHA256"] = arabic.access.manifestSHA256
         args["locale"] = locale
+        if supportsTitles && locale == "en" { args["translatedOutlineVersion"] = 1 }
         if let expectedDigest { args["expectedTranslationManifestSHA256"] = expectedDigest }
         let response: Response = try await query("getLayeredReadingTranslation", arguments: args, limit: 140 * 1024)
         if response.status == "accessUnavailable" { throw PublishedReadingFailure.accessUnavailable }
@@ -713,6 +799,7 @@ struct LayeredContentClient: Sendable {
         var arguments = argumentsForVersion
         arguments["arabicManifestSHA256"] = arabicDigest
         if let after { arguments["after"] = after }
+        if supportsTitles { arguments["translatedOutlineVersion"] = 1 }
         if includeAlternatives {
             arguments["includeAlternatives"] = true
             do {
@@ -812,5 +899,164 @@ struct LayeredContentClient: Sendable {
         let reply = try JSONDecoder().decode(Reply<Value>.self, from: bytes)
         guard reply.status == "success" else { throw OfflineDownloadError.noData }
         return reply.value
+    }
+}
+
+/// One exact, on-device guest position for a layered edition without a reviewed legacy alias.
+/// Never encode this as a sync ReadingPosition or send it through the Saved API.
+struct GuestLayeredReadingPosition: Codable, Equatable, Sendable {
+    struct Edition: Codable, Equatable, Sendable {
+        let editionID: String
+        let revision: String
+        let manifestDigest: String
+
+        init(_ layer: AuthorizedLayer) {
+            editionID = layer.manifest.edition.editionId
+            revision = layer.manifest.edition.revision
+            manifestDigest = layer.access.manifestSHA256
+        }
+
+        func matches(_ layer: AuthorizedLayer, now: Date) -> Bool {
+            self == Self(layer) && layer.access.protectedAccountSubject == nil && layer.access.allowsReading(at: now)
+        }
+    }
+
+    let collection: String
+    let collectionName: String
+    let reference: String
+    let canonicalID: String
+    let volumeID: String
+    let indexDigest: String
+    let arabicContentDigest: String
+    let arabic: Edition
+    let translation: Edition?
+    let language: String
+    let showsArabic: Bool
+    let rawOffset: Double
+    let normalizedOffset: Double
+    let layoutSignature: String
+    let updatedAt: Double
+    var viewport: GuestLayeredViewport? = nil
+
+    var isValid: Bool {
+        [collection, canonicalID, volumeID, arabic.editionID].allSatisfy(LayeredContent.isID)
+            && [indexDigest, arabicContentDigest, arabic.manifestDigest].allSatisfy(LayeredContent.isDigest)
+            && translation.map { LayeredContent.isID($0.editionID) && LayeredContent.isDigest($0.manifestDigest) }
+                != false
+            && !collectionName.isEmpty && collectionName.utf8.count <= 256
+            && !reference.isEmpty && reference.utf8.count <= 256
+            && !arabic.revision.isEmpty && arabic.revision.utf8.count <= 160
+            && translation.map { !$0.revision.isEmpty && $0.revision.utf8.count <= 160 } != false
+            && !language.isEmpty && language.utf8.count <= 64
+            && (translation != nil || showsArabic)
+            && rawOffset.isFinite && rawOffset >= 0 && (0...1).contains(normalizedOffset)
+            && ReadingPosition.validLayoutSignature(layoutSignature)
+            && viewport?.isValid != false
+            && updatedAt.isFinite && updatedAt > 0
+    }
+
+    func matches(_ installed: LayeredSelection, now: Date) -> Bool {
+        guard isValid, installed.arabic.manifest.collectionId == collection,
+            installed.arabicContentSHA256 == arabicContentDigest, arabic.matches(installed.arabic, now: now),
+            installed.arabic.manifest.shards.contains(where: {
+                $0.volumeId == volumeID && $0.index.sha256 == indexDigest
+            })
+        else { return false }
+        guard let translation else { return true }
+        guard let pack = installed.translation else { return false }
+        return pack.manifest.locale == language && translation.matches(pack, now: now)
+    }
+
+    func matches(_ location: LayeredPassageLocation) -> Bool {
+        location.canonicalId == canonicalID && location.volumeId == volumeID && location.indexSHA256 == indexDigest
+    }
+}
+
+struct GuestLayeredViewport: Codable, Equatable, Sendable {
+    let fingerprint: String
+    let offsetY: Double
+
+    var isValid: Bool {
+        LayeredContent.isDigest(fingerprint) && offsetY.isFinite && abs(offsetY) <= 1_000_000
+    }
+}
+
+/// A bounded snapshot of one already-read local guest window. This is not an installed collection.
+struct RecentLayeredWindow: Codable, Sendable {
+    static let maximumBytes = 4 * 1024 * 1024
+    static let fileLimit = 6 * 1024 * 1024
+    static let lifespan: TimeInterval = 24 * 60 * 60
+
+    let selection: LayeredSelection
+    let location: LayeredPassageLocation
+    let capturedAt: Date
+    let objects: [String: Data]
+
+    var deadline: Double {
+        min(
+            capturedAt.addingTimeInterval(Self.lifespan).timeIntervalSince1970 * 1000,
+            selection.arabic.access.expiresAt, selection.translation?.access.expiresAt ?? .greatestFiniteMagnitude)
+    }
+
+    static func receipts(
+        selection: LayeredSelection, location: LayeredPassageLocation, available: [String: Data]
+    ) -> [LayeredArtifact]? {
+        let manifest = selection.arabic.manifest
+        guard manifest.shards.indices.contains(location.shard) else { return nil }
+        let shard = manifest.shards[location.shard]
+        guard shard.volumeId == location.volumeId, shard.index.sha256 == location.indexSHA256,
+            let outline = manifest.outline?.first(where: { $0.volumeId == location.volumeId })
+        else { return nil }
+        var result = [outline.object, shard.index, shard.pack]
+        if let pack = selection.translation {
+            let translations = pack.manifest.shards.filter {
+                $0.arabicIndexSHA256 == shard.index.sha256 && $0.volumeId == location.volumeId
+            }
+            var found = false
+            for translated in translations.prefix(4) {
+                guard let bytes = available[translated.index.sha256],
+                    let entries = try? LayeredContent.index(bytes, shard: translated)
+                else { return nil }
+                result.append(translated.index)
+                if entries.contains(where: { $0.canonicalId == location.canonicalId }) {
+                    result.append(translated.pack)
+                    found = true
+                    break
+                }
+            }
+            guard found else { return nil }
+        }
+        guard Set(result.map(\.sha256)).count == result.count,
+            result.allSatisfy({ $0.isValid(limit: 2 * 1024 * 1024) }),
+            result.reduce(0, { $0 + $1.byteSize }) <= maximumBytes
+        else { return nil }
+        return result
+    }
+
+    func validate(
+        for anchor: ReadingPositionAnchor, pageKey: String? = nil, locale: String?, appVersion: String, now: Date
+    ) throws {
+        guard location.legacyAnchor == anchor, anchor.collectionSlug == selection.arabic.manifest.collectionId,
+            selection.translation?.manifest.locale == locale,
+            now.timeIntervalSince1970.isFinite, capturedAt.timeIntervalSince1970.isFinite, capturedAt <= now,
+            deadline > now.timeIntervalSince1970 * 1000,
+            selection.arabic.access.protectedAccountSubject == nil,
+            selection.translation?.access.protectedAccountSubject == nil
+        else { throw LayeredContentError.expired }
+        // Validate untrusted on-disk shard bounds before interpreting their index offsets.
+        try selection.validate(collection: anchor.collectionSlug, locale: locale, appVersion: appVersion, now: now)
+        guard let receipts = Self.receipts(selection: selection, location: location, available: objects),
+            objects.count == receipts.count
+        else { throw LayeredContentError.invalidArtifact }
+        for receipt in receipts {
+            guard let data = objects[receipt.sha256] else { throw LayeredContentError.invalidArtifact }
+            try receipt.verify(data)
+        }
+        let shard = selection.arabic.manifest.shards[location.shard]
+        guard let bytes = objects[shard.index.sha256] else { throw LayeredContentError.invalidArtifact }
+        let index = try LayeredContent.index(bytes, shard: shard)
+        guard index.indices.contains(location.row), index[location.row].canonicalId == location.canonicalId,
+            pageKey.map({ $0 == "pg1:layered:" + index[location.row].sha256 }) != false
+        else { throw LayeredContentError.invalidArtifact }
     }
 }

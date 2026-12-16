@@ -8,6 +8,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,11 +70,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.clerk.api.Clerk
 import com.hadithly.app.R
+import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.DailyHadith
 import com.hadithly.app.core.data.HadithRef
+import com.hadithly.app.core.data.ReaderEntryPassage
 import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.UserLibraryModel
+import com.hadithly.app.core.data.latestContinueEntry
 import com.hadithly.app.core.links.CanonicalHadithUrl
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.preferences.ReaderPreferences
@@ -139,6 +143,8 @@ fun TodayScreen(
     val homeColors = LocalHadithlyColors.current
     val preferences by app.preferences.preferences.collectAsStateWithLifecycle()
     val progress by app.library.progress.collectAsStateWithLifecycle()
+    val guestProgress by app.guestContinue.entry.collectAsStateWithLifecycle()
+    val catalogRevision by app.offline.revision.collectAsStateWithLifecycle()
     val libraryModel: LibraryViewModel = viewModel()
     val summaries by libraryModel.summaries.collectAsStateWithLifecycle()
     val progressLoading by libraryModel.loading.collectAsStateWithLifecycle()
@@ -247,14 +253,80 @@ fun TodayScreen(
                 color = homeColors.textSecondary
             )
         }
+        val readingOwner = app.library.actionScope
         val entries = continueReadingEntries(progress)
-        if (entries.isNotEmpty()) {
+        val latest = latestContinueEntry(progress)
+        val guest = guestProgress?.takeIf {
+            !wadiFixture && previewState == null &&
+                it.position.updatedAt.toDouble() > (latest?.updatedAt ?: 0.0) &&
+                app.guestContinue.targetFor(it) != null
+        }
+        val collectionName = remember(guest, catalogRevision) {
+            guest?.position?.collectionId?.let { collection ->
+                app.offline.curatedCollections().firstOrNull { it.first == collection }?.second
+                    ?: Collections.all.firstOrNull { it.first == collection }?.second
+            }
+        }
+        val positionUnavailable = latest?.isUnavailable == true && guest == null
+        if (entries.isNotEmpty() || collectionName != null || positionUnavailable) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 SectionTitleRow(
                     nativeText("Continue reading"),
                     Modifier.padding(horizontal = Spacing.lg)
                 )
-                ContinueReadingRail(entries, onOpen = onOpenTarget)
+                if (guest != null && collectionName != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                        modifier = Modifier
+                            .padding(horizontal = Spacing.lg)
+                            .fillMaxWidth()
+                            .wadiGlass()
+                            .clickable {
+                                app.guestContinue.targetFor(guest)?.let { exact ->
+                                    onOpenTarget(
+                                        ReaderOpenTarget.guestResume(
+                                            exact,
+                                            collectionName,
+                                            guest.epoch
+                                        )
+                                    )
+                                }
+                            }
+                            .padding(Spacing.md)
+                            .testTag("today.guestContinue")
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = null,
+                            tint = homeColors.textSecondary
+                        )
+                        Text(
+                            collectionName,
+                            style = ChromeType.body,
+                            color = homeColors.textPrimary
+                        )
+                    }
+                }
+                if (positionUnavailable) {
+                    Text(
+                        stringResource(R.string.continue_passage_unavailable),
+                        style = ChromeType.body,
+                        color = homeColors.textSecondary,
+                        modifier = Modifier.padding(horizontal = Spacing.lg)
+                            .testTag("today.continueUnavailable")
+                    )
+                } else {
+                    ContinueReadingRail(
+                        entries.filterNot {
+                            collectionName != null &&
+                                it.collectionSlug == guest?.position?.collectionId
+                        },
+                        onOpen = {
+                            if (app.library.isActionCurrent(readingOwner)) onOpenTarget(it)
+                        }
+                    )
+                }
             }
         }
         val dailyPresentation = when {
@@ -370,8 +442,28 @@ internal fun DailyCard(
     val bookmarkRemovedLabel = stringResource(R.string.saved_bookmark_removed); val favoriteRemovedLabel = stringResource(R.string.saved_favorite_removed)
     val reference = HadithRef(hadith._id, hadith.collectionSlug, hadith.collectionName, hadith.volumeId, hadith.providerHadithId, hadith.arabicText, hadith.englishText, hadith.referenceDisplay)
     val origin = rememberReaderCardOrigin(ChromeShapes.panelRadius)
-    fun open() = onOpenTarget(ReaderOpenTarget(hadith.collectionSlug, hadith.collectionName, hadith.volumeId,
-        hadith.providerHadithId, ReaderTargetSource.TODAY, entryOrigin = origin.capture()))
+    fun open() {
+        val passage = hadith.readerTarget ?: ReaderEntryPassage.daily(
+            hadith.collectionSlug,
+            hadith.providerHadithId,
+            hadith.provider,
+            hadith.canonicalId
+        ) ?: return
+        if (passage.reference.collectionSlug != hadith.collectionSlug ||
+            passage.reference.providerHadithId != hadith.providerHadithId ||
+            passage.reference.provider != hadith.provider ||
+            passage.canonicalId != hadith.canonicalId
+        ) {
+            return
+        }
+        ReaderOpenTarget.daily(
+            passage,
+            hadith.collectionName,
+            hadith.volumeId,
+            ReaderTargetSource.TODAY,
+            origin.capture()
+        )?.let(onOpenTarget)
+    }
     val copyHadithLabel = nativeText("Hadith")
     val copyAiLabel = nativeText("AI translation")
     fun copy() {

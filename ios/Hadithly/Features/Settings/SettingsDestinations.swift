@@ -647,8 +647,11 @@ struct OfflineStorageView: View {
                 }
                 Toggle(
                     isOn: Binding(
-                    get: { environment.offline.registry.wifiOnly },
-                    set: { environment.offline.setWifiOnly($0) }
+                        get: { environment.offline.registry.wifiOnly },
+                        set: {
+                            environment.offline.setWifiOnly($0)
+                            actionNotice = nil
+                        }
                     )
                 ) {
                     Label("Wi-Fi only", systemImage: "wifi")
@@ -811,7 +814,7 @@ struct OfflineCollectionRow: View {
     let name: String
     let position: Int
     let locale: String
-    let onNotice: (String) -> Void
+    let onNotice: (String?) -> Void
     @State private var displayedProgress = 0.0
     @State private var syncingTranslation = false
 
@@ -1081,6 +1084,8 @@ struct OfflineCollectionRow: View {
     private func report(_ result: OfflineEnqueueResult) {
         if case .blocked(let reason) = result {
             onNotice(OfflineCopy.message(reason, locale: uiLocale))
+        } else {
+            onNotice(nil)
         }
     }
 }
@@ -1823,7 +1828,8 @@ enum OfflineCopy {
         "This translation does not match the installed Arabic file.",
         "This file's license could not be verified.",
         "This file failed validation. Your installed copy still works.",
-        "Download failed."
+        "Download failed.",
+        "Wi-Fi only"
     ]
     static func removed(_ name: String, locale: Locale) -> String {
         AppLocalization.format("Deleted the %@ files. Your saved items and positions stay.", locale: locale, "\u{2068}" + name + "\u{2069}")

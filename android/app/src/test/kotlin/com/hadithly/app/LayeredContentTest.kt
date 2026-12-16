@@ -1,27 +1,142 @@
 package com.hadithly.app
 
+import com.hadithly.app.core.data.ReadingPosition
+import com.hadithly.app.core.data.ReadingPositionAnchor
 import com.hadithly.app.core.offline.AuthorizedLayer
+import com.hadithly.app.core.offline.GuestLayeredContinue
 import com.hadithly.app.core.offline.LayeredAccess
 import com.hadithly.app.core.offline.LayeredArtifact
 import com.hadithly.app.core.offline.LayeredCatalogPage
 import com.hadithly.app.core.offline.LayeredContent
+import com.hadithly.app.core.offline.LayeredContentClient
+import com.hadithly.app.core.offline.LayeredHeading
 import com.hadithly.app.core.offline.LayeredIndexEntry
+import com.hadithly.app.core.offline.LayeredInstallation
+import com.hadithly.app.core.offline.LayeredInstalledAccess
 import com.hadithly.app.core.offline.LayeredManifest
 import com.hadithly.app.core.offline.LayeredPassage
 import com.hadithly.app.core.offline.LayeredPassageGrade
+import com.hadithly.app.core.offline.LayeredPassageLocation
+import com.hadithly.app.core.offline.LayeredReaderSession
+import com.hadithly.app.core.offline.LayeredReadingTranslation
+import com.hadithly.app.core.offline.LayeredSelection
 import com.hadithly.app.core.offline.OfflineCollectionStatus
+import com.hadithly.app.core.offline.OfflineEnqueueResult
 import com.hadithly.app.core.offline.OfflineStore
+import com.sun.net.httpserver.HttpServer
 import java.io.File
+import java.net.InetSocketAddress
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LayeredContentTest {
+    @Test
+    fun wifiOnlyBlocksLayeredDownloadsWithoutAWifiConnection() = runBlocking {
+        val root = Files.createTempDirectory("layered-wifi").toFile()
+        val api = "http://127.0.0.1:65534"
+        val slug = "source-order"
+        try {
+            val store = OfflineStore(root, ioScope = this, layeredLocalApi = api)
+            assertEquals(
+                OfflineEnqueueResult.Blocked("Wi-Fi only"),
+                store.downloadLayered(slug, "en")
+            )
+            store.setWifiOnly(false)
+            val reopened = OfflineStore(root, ioScope = this, layeredLocalApi = api)
+            assertEquals(OfflineEnqueueResult.Started, reopened.downloadLayered(slug, "en"))
+            reopened.pauseLayered(slug)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun wifiOnlyStopsBeforeFetchingArtifactsWhenWifiDropsDuringSelection() = runBlocking {
+        val root = Files.createTempDirectory("layered-network-change").toFile()
+        val connected = AtomicBoolean(true)
+        val base = arabicManifest()
+        val slug = base.collectionId
+        val access = LayeredAccess("c".repeat(64), System.currentTimeMillis() + 60000.0)
+        val selection = LayeredSelection(
+            AuthorizedLayer(base, access),
+            "b".repeat(64),
+            artifactPath = "/content/layered/"
+        )
+        val value = LayeredContent.json.encodeToString(selection)
+        val response = """{"status":"success","value":$value}""".encodeToByteArray()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/query") { exchange ->
+            exchange.requestBody.close()
+            connected.set(false)
+            exchange.sendResponseHeaders(200, response.size.toLong())
+            exchange.responseBody.use { it.write(response) }
+        }
+        server.start()
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val store = coroutineScope {
+                val downloads = OfflineStore(
+                    root,
+                    ioScope = this,
+                    layeredLocalApi = "http://127.0.0.1:${server.address.port}",
+                    isWifiConnected = connected::get
+                )
+                assertEquals(OfflineEnqueueResult.Started, downloads.downloadLayered(slug, null))
+                downloads
+            }
+            assertEquals("Wi-Fi only", store.lastError)
+            assertEquals(OfflineCollectionStatus.NotInstalled, store.layeredStatus(slug))
+            store.setWifiOnly(false)
+            assertNull(store.lastError)
+        } finally {
+            Dispatchers.resetMain()
+            server.stop(0)
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun translatedHeadingsAreASparseOrderedSubsetOfTheExactChapters() {
+        val base = listOf(
+            LayeredHeading(LayeredHeading.Kind.BOOK, "book", "Book"),
+            LayeredHeading(LayeredHeading.Kind.CHAPTER, "first", "أ", "book"),
+            LayeredHeading(LayeredHeading.Kind.CHAPTER, "last", "ب", "book")
+        )
+        fun titles(vararg ids: String): Map<String, String> {
+            val bytes = ids.joinToString(",", "[", "]") {
+                """{"headingId":"$it","title":" Exact "}"""
+            }.encodeToByteArray()
+            val shard = LayeredManifest.TranslatedOutlineShard(
+                "v",
+                "a".repeat(64),
+                ids.size,
+                receipt(bytes)
+            )
+            return LayeredContent.chapterTitles(bytes, shard, base)
+        }
+        assertEquals(mapOf("last" to " Exact "), titles("last"))
+        assertThrows(IllegalArgumentException::class.java) { titles("first", "first") }
+        assertThrows(IllegalArgumentException::class.java) { titles("last", "first") }
+        assertThrows(IllegalArgumentException::class.java) { titles("book") }
+        assertThrows(IllegalArgumentException::class.java) { titles("foreign") }
+    }
+
     @Test
     fun readerKeepsLongPublisherAssessmentsWithoutNormalizingThem() {
         val label = "نص ".repeat(60)
@@ -241,6 +356,351 @@ class LayeredContentTest {
             assertEquals(2, retained.translatedCount)
             assertTrue(retained.availableOffline)
         } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    private data class GuestEdition(
+        val directory: File,
+        val objects: File,
+        val original: LayeredManifest.PassageShard,
+        val base: LayeredManifest,
+        val digest: String,
+        val translation: LayeredManifest,
+        val access: LayeredAccess,
+        val grant: LayeredAccess
+    )
+
+    private fun guestEdition(root: File, api: String): GuestEdition {
+        val directory = File(root, "layered/" + LayeredContent.digest(api.encodeToByteArray()))
+        val objects = File(directory, "objects").apply { mkdirs() }
+        fun install(bytes: ByteArray) = receipt(bytes).also {
+            File(objects, it.sha256).writeBytes(bytes)
+        }
+
+        fun shard(row: String, arabicIndex: String? = null) = LayeredManifest.PassageShard(
+            "volume-1",
+            1,
+            install(indexData(listOf(row))),
+            install("[$row]".encodeToByteArray()),
+            firstPosition = if (arabicIndex == null) 1 else null,
+            arabicIndexSHA256 = arabicIndex
+        )
+
+        val original = shard(
+            """{"canonicalId":"passage-a","sourceRecordId":"a","text":"نص","bookId":"book","grades":[],"printedNumbers":[]}"""
+        )
+        val heading = install(
+            """[{"kind":"volume","id":"volume-1","title":"Volume"}]""".encodeToByteArray()
+        )
+        val base = arabicManifest().copy(
+            passageCount = 1,
+            shards = listOf(original),
+            outline = listOf(LayeredManifest.OutlineShard("volume-1", 1, heading))
+        )
+        val digest = "b".repeat(64)
+        val translation = base.copy(
+            kind = "pack",
+            locale = "en",
+            outline = null,
+            passageOrder = null,
+            arabicContentSHA256 = digest,
+            shards = listOf(
+                shard(
+                    """{"canonicalId":"passage-a","sourceRecordId":"t","text":"Exact","printedNumbers":[]}""",
+                    original.index.sha256
+                )
+            )
+        )
+        val access = LayeredAccess("c".repeat(64), System.currentTimeMillis() + 60000.0)
+        val grant = access.copy(manifestSHA256 = "d".repeat(64))
+        return GuestEdition(directory, objects, original, base, digest, translation, access, grant)
+    }
+
+    @Test
+    fun savedPassageRequiresTheReviewedIdEvenWhenProvidersShareANumber() = runBlocking {
+        val root = Files.createTempDirectory("saved-provider").toFile()
+        try {
+            val api = "http://127.0.0.1:65534"
+            val (directory, _, original, base, digest, _, access) = guestEdition(root, api)
+            val installation = LayeredInstallation(directory, "0.1.0")
+            val reader = LayeredReaderSession(
+                LayeredSelection(
+                    AuthorizedLayer(base, access),
+                    digest,
+                    artifactPath = "/content/layered/"
+                ),
+                installation,
+                checkNotNull(LayeredContentClient.local(api)),
+                "0.1.0",
+                LayeredReaderSession.Source.OFFLINE_RECEIPT
+            )
+            val anchor = ReadingPositionAnchor("sunnah_com", base.collectionId, "9")
+            val saved = LayeredPassageLocation(
+                "passage-a",
+                0,
+                0,
+                original.index.sha256,
+                "volume-1",
+                "saved",
+                anchor
+            )
+            val other = saved.copy(
+                legacyAnchor = anchor.copy(provider = "sunnah_now"),
+                savedHadithId = "different"
+            )
+            installation.saveAlias(other, access)
+            assertNull(reader.savedLocation("saved", "9"))
+            installation.saveAlias(saved, access)
+            assertEquals(saved, reader.savedLocation("saved", "9"))
+            assertEquals(other, reader.savedLocation("different", "9"))
+            assertNull(reader.savedLocation("saved", "10"))
+            installation.saveAlias(other.copy(savedHadithId = "saved"), access)
+            assertNull(reader.savedLocation("saved", "9"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun recentReaderReopensOnlyTheReviewedGuestPageAndLosesAccessOnDenial() = runBlocking {
+        val root = Files.createTempDirectory("recent-reader").toFile()
+        try {
+            val port = java.net.ServerSocket(0).use { it.localPort }
+            val api = "http://127.0.0.1:$port"
+            val fixture = guestEdition(root, api)
+            val (directory, objects, original, base, digest, translation, access, grant) = fixture
+            val installation = LayeredInstallation(directory, "0.1.0")
+            val client = checkNotNull(LayeredContentClient.local(api))
+            val selection = LayeredSelection(
+                AuthorizedLayer(base, access),
+                digest,
+                AuthorizedLayer(translation, grant),
+                "/content/layered/"
+            )
+            val reader = LayeredReaderSession(
+                selection,
+                installation,
+                client,
+                "0.1.0",
+                recordsRecent = true
+            )
+            val anchor = ReadingPositionAnchor("sunnah_now", base.collectionId, "9")
+            val location = LayeredPassageLocation(
+                "passage-a",
+                0,
+                0,
+                original.index.sha256,
+                "volume-1",
+                "reviewed",
+                anchor
+            )
+            installation.saveAlias(location, access)
+            val page = reader.page(location.volumeId, 0, location)
+            val row = page.items.single()
+            assertEquals("Exact", reader.translation(row, "en")?.translation)
+            val position = ReadingPosition(
+                anchor = anchor,
+                contentVersion = page.contentVersion,
+                volumeId = location.volumeId,
+                pageKey = page.pageKey,
+                displayPageIndex = 1.0,
+                rawPageOffset = 0.0,
+                normalizedOffset = 0.0,
+                layoutSignature = "legacy",
+                updatedAt = System.currentTimeMillis().toDouble()
+            )
+            suspend fun reopen(saved: ReadingPosition = position, locale: String = "en") =
+                OfflineStore(root, layeredLocalApi = api).openRecentLayeredReader(
+                    saved,
+                    locale,
+                    null
+                )
+            assertNull(reopen())
+            reader.saveRecent(position, row, grant.manifestSHA256) { false }
+            assertNull(reopen())
+            reader.saveRecent(position, row, grant.manifestSHA256) { true }
+            objects.deleteRecursively()
+            assertNull(reopen(position.copy(pageKey = "legacy")))
+            assertNull(reopen(position.copy(anchor = anchor.copy(providerHadithId = "8"))))
+            assertNull(reopen(locale = "fr"))
+            assertNull(
+                OfflineStore(root, layeredLocalApi = api).openRecentLayeredReader(
+                    position,
+                    "en",
+                    "e".repeat(64)
+                )
+            )
+            val installed = File(directory, base.collectionId + ".json")
+            val source = LayeredContent.json.encodeToString(selection.arabic)
+            installed.writeText(
+                """{"active":{"arabic":$source,"arabicContentSHA256":"$digest","translations":{}}}"""
+            )
+            assertNull(reopen())
+            assertTrue(installed.delete())
+            var guest = true
+            val scoped = checkNotNull(
+                OfflineStore(root, layeredLocalApi = api).openRecentLayeredReader(
+                    position,
+                    "en",
+                    null
+                ) { guest }
+            )
+            guest = false
+            assertFalse(scoped.isCurrentAccount())
+            val cold = checkNotNull(reopen())
+            val exact = cold.location(
+                mapOf(
+                    "kind" to "legacy",
+                    "provider" to anchor.provider,
+                    "collectionSlug" to anchor.collectionSlug,
+                    "providerHadithId" to "9"
+                )
+            )
+            assertEquals(location, exact)
+            val restored = cold.page(location.volumeId, 0, exact).items.single()
+            assertEquals("نص", restored.arabicText)
+            assertEquals(
+                "Exact",
+                (
+                    cold.readingTranslation(restored, "en", networkAvailable = false)
+                        as LayeredReadingTranslation.Available
+                    ).text.translation
+            )
+            val file = File(directory, "recent-window-v1")
+            val valid = file.readBytes()
+            file.writeBytes(valid.clone().apply { this[lastIndex] = 0 })
+            assertNull(reopen())
+            file.writeBytes(valid)
+            val expired =
+                LayeredInstallation(directory, "0.1.0", now = { grant.expiresAt.toLong() })
+            assertNull(expired.recentWindow())
+            assertFalse(file.exists())
+            file.writeBytes(valid)
+            var refusal: LayeredReaderSession.Denial? = null
+            cold.refreshAccess(
+                "en",
+                check = { _, _ -> LayeredInstalledAccess(access) },
+                visibleDigests = emptySet()
+            ) { refusal = it }
+            assertEquals(LayeredReaderSession.Denial.TRANSLATION, refusal)
+            assertFalse(file.exists())
+            file.writeBytes(valid)
+            reader.refreshAccess("en", check = { _, _ -> null }) { }
+            assertFalse(file.exists())
+            assertNull(reopen())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun guestContinueReopensOnlyTheExactInstalledPassageAndTranslation() = runBlocking {
+        val root = Files.createTempDirectory("guest-continue").toFile()
+        val request = AtomicReference<String>()
+        val response = AtomicReference<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/query") { exchange ->
+            try {
+                request.set(exchange.requestBody.bufferedReader().use { it.readText() })
+                val bytes = response.get().encodeToByteArray()
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            } finally {
+                exchange.close()
+            }
+        }
+        server.start()
+        try {
+            val api = "http://127.0.0.1:${server.address.port}"
+            val fixture = guestEdition(root, api)
+            val (directory, _, original, base, digest, translation, access, grant) = fixture
+            fun activate(arabic: LayeredAccess = access, pack: LayeredAccess = grant) {
+                val source = LayeredContent.json.encodeToString(AuthorizedLayer(base, arabic))
+                val text = LayeredContent.json.encodeToString(AuthorizedLayer(translation, pack))
+                File(directory, "${base.collectionId}.json").writeText(
+                    """{"active":{"arabic":$source,"arabicContentSHA256":"$digest",""" +
+                        """"defaults":{"en":"en:sample"},"translations":{"en:sample":$text}}}"""
+                )
+            }
+
+            activate()
+            val store = OfflineStore(root, layeredLocalApi = api)
+            val pin = GuestLayeredContinue.GuestPublishedTranslation(
+                "en",
+                "sample",
+                "1",
+                grant.manifestSHA256,
+                missingText = false
+            )
+            val target = GuestLayeredContinue(
+                base.collectionId,
+                "sample",
+                access.manifestSHA256,
+                "passage-a",
+                "volume-1",
+                original.index.sha256,
+                0.43,
+                100,
+                digest,
+                "en",
+                true,
+                pin
+            )
+            val session = checkNotNull(store.openGuestContinueReader(target, offlineOnly = true))
+            val location = checkNotNull(session.guestContinueLocation(target))
+            val row = session.page(location.volumeId, 0, location).items.single()
+            assertEquals("نص", row.arabicText)
+            val result = session.readingTranslation(
+                row,
+                "en",
+                pin.manifestSHA256,
+                networkAvailable = false,
+                exactGuestReceipt = true
+            )
+            assertTrue(pin.matches(result))
+            assertEquals("Exact", (result as LayeredReadingTranslation.Available).text.translation)
+            assertEquals(
+                target,
+                session.guestContinuePosition(row, "en", true, result, 0.43, 100, null, false)
+            )
+            assertNull(session.guestContinueLocation(target.copy(indexSHA256 = "0".repeat(64))))
+            val wrongBase = target.copy(arabicContentSHA256 = "1".repeat(64))
+            assertNull(store.openGuestContinueReader(wrongBase, offlineOnly = true))
+            val wrongRevision = target.copy(translation = pin.copy(revision = "2"))
+            assertNull(store.openGuestContinueReader(wrongRevision, offlineOnly = true))
+            activate(pack = grant.copy(manifestSHA256 = "e".repeat(64)))
+            assertNull(store.openGuestContinueReader(target, offlineOnly = true))
+            activate(pack = grant.copy(protectedAccountSubject = "another-reader"))
+            assertNull(store.openGuestContinueReader(target, offlineOnly = true))
+            activate(pack = grant.copy(expiresAt = 1.0))
+            assertNull(store.openGuestContinueReader(target, offlineOnly = true))
+            activate(arabic = access.copy(expiresAt = 1.0))
+            assertNull(store.openGuestContinueReader(target, offlineOnly = true))
+
+            activate()
+            val accessJSON = LayeredContent.json.encodeToString(access)
+            val grantJSON = LayeredContent.json.encodeToString(grant)
+            val eligible = """{"arabic":$accessJSON,"translation":$grantJSON}"""
+            response.set("""{"status":"success","value":$eligible}""")
+            val onlineSession = checkNotNull(store.openGuestContinueReader(target))
+            response.set("""{"status":"success","value":{"status":"unavailable"}}""")
+            assertEquals(
+                LayeredReadingTranslation.NoEligibleSource,
+                onlineSession.readingTranslation(row, "fr", null, networkAvailable = true)
+            )
+            assertTrue(request.get().contains("getLayeredReadingTranslation"))
+            val withdrawn = """{"arabic":$accessJSON,"translation":null}"""
+            response.set("""{"status":"success","value":$withdrawn}""")
+            assertNull(store.openGuestContinueReader(target))
+            assertTrue(request.get().contains("getLayeredInstalledAccess"))
+            assertTrue(request.get().contains(pin.manifestSHA256))
+            val restarted = OfflineStore(root, layeredLocalApi = api)
+            assertNull(restarted.openGuestContinueReader(target, offlineOnly = true))
+            val arabicOnly = target.copy(translation = null)
+            assertNotNull(restarted.openGuestContinueReader(arabicOnly, offlineOnly = true))
+        } finally {
+            server.stop(0)
             root.deleteRecursively()
         }
     }

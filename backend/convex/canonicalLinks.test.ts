@@ -157,6 +157,13 @@ describe("resolveCanonicalLink query", () => {
     expect(result.status).toBe("resolved");
     if (result.status !== "resolved") return;
     expect(result.canonicalId).toBe("sunnah_now:bukhari:57");
+    expect(result.readerTarget).toEqual({
+      canonicalId: "sunnah_now:bukhari:57",
+      reference: { kind: "provider", provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId: "57" },
+    });
+    await expect(t.query(api.hadiths.resolveCanonicalLink, {
+      collectionSlug: "bukhari", providerHadithId: "57", provider: "sunnah_com",
+    })).resolves.toMatchObject({ status: "not_found" });
     expect(result.contentVersion).toBe(77);
     expect(result.sourceName).toBe("Licensed Source");
     expect(result.authenticity.kind).toBe("collection_scope");

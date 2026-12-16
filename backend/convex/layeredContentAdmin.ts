@@ -21,6 +21,7 @@ import {
   layerObjects, locatorBucket, passageLocation, registeredLayerObject, storageDigest, storedLayerObject,
 } from "./lib/layeredRelease";
 import { canonicalJson } from "./lib/offlineDumps";
+import { isLocalContentBackend } from "./lib/developmentContent";
 
 type Location = Infer<typeof passageLocation>;
 type Stored = Infer<typeof registeredLayerObject>;
@@ -514,6 +515,72 @@ export const activateLayer = internalMutation({
       await ctx.scheduler.runAt(grant.expiresAt, internal.layeredContentAdmin.expireLayer, { releaseId });
     }
     await recordMetrics(ctx, "activateLayer");
+    return null;
+  },
+});
+
+export const publishLocalReadingAlternative = internalMutation({
+  args: {
+    releaseId: v.id("layeredContentReleases"),
+    expectedAlternateManifestSHA256: v.string(),
+    expectedPrimaryManifestSHA256: v.string(),
+    expectedAlternativeReleaseIds: v.array(v.id("layeredContentReleases")),
+  },
+  returns: v.null(),
+  handler: async (ctx, { releaseId, expectedAlternateManifestSHA256, expectedPrimaryManifestSHA256,
+    expectedAlternativeReleaseIds }) => {
+    if (!isLocalContentBackend(process.env.CONVEX_CLOUD_URL) ||
+      process.env.HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY === "true") throw new Error("LOCAL_READING_ALTERNATIVE_ONLY");
+    requireLayeredContent();
+    if (!SHA256.test(expectedPrimaryManifestSHA256) || !SHA256.test(expectedAlternateManifestSHA256) ||
+      expectedAlternativeReleaseIds.length > 2) throw new Error("INVALID_READING_ALTERNATIVES");
+    const now = Date.now();
+    const release = await ctx.db.get("layeredContentReleases", releaseId);
+    if (release?.manifestSHA256 !== expectedAlternateManifestSHA256) throw new Error("LAYER_MANIFEST_CHANGED");
+    const primary = await findLayer(ctx, expectedPrimaryManifestSHA256);
+    if (!primary) throw new Error("LAYER_POINTER_CHANGED");
+    if (primary.publishedAt === undefined || primary.manifest.kind !== "pack" || primary.manifest.translatedOutline ||
+      release.publishedAt !== undefined || release.manifest.kind !== "pack" || release.manifest.translatedOutline ||
+      !release.reviewReceipt || release.manifest.collectionId !== primary.manifest.collectionId ||
+      release.manifest.locale !== primary.manifest.locale || release.arabicContentSHA256 !== primary.arabicContentSHA256 ||
+      release.manifest.edition.editionId === primary.manifest.edition.editionId) {
+      throw new Error("INELIGIBLE_LOCAL_READING_ALTERNATIVE");
+    }
+    const { collectionId, locale, edition } = release.manifest;
+    const pointer = await findLayeredLocale(ctx, collectionId, release.arabicContentSHA256, locale);
+    const previous = pointer?.readingAlternativeIds ?? [];
+    if (!pointer || pointer.releaseId !== primary._id || previous.length !== expectedAlternativeReleaseIds.length ||
+      previous.some((id, i) => id !== expectedAlternativeReleaseIds[i])) throw new Error("LAYER_POINTER_CHANGED");
+    if (previous.length >= 2 || previous.includes(releaseId)) throw new Error("INVALID_READING_ALTERNATIVES");
+    for (const id of previous) {
+      const alternative = await ctx.db.get("layeredContentReleases", id);
+      if (!alternative || alternative.manifest.edition.editionId === edition.editionId) {
+        throw new Error("INELIGIBLE_LOCAL_READING_ALTERNATIVE");
+      }
+    }
+
+    const basePointer = await findPointer(ctx, collectionId);
+    const baseId = basePointer?.layeredArabicReleaseId;
+    const base = baseId ? await ctx.db.get("layeredContentReleases", baseId) : null;
+    const [baseGrant, primaryGrant, alternateGrant] = await Promise.all([
+      base ? layeredGrant(ctx, base, now) : null, layeredGrant(ctx, primary, now), layeredGrant(ctx, release, now),
+    ]);
+    if (!basePointer?.layeredActive || !base || base.publishedAt === undefined || base.manifest.kind !== "base" ||
+      base.manifest.collectionId !== collectionId || base.arabicContentSHA256 !== release.arabicContentSHA256 ||
+      baseGrant?.audience.kind !== "account" || primaryGrant?.audience.kind !== "account" ||
+      alternateGrant?.audience.kind !== "account" ||
+      basePointer.layeredVisibleTo !== baseGrant.audience.tokenIdentifier ||
+      baseGrant.audience.tokenIdentifier !== primaryGrant.audience.tokenIdentifier ||
+      baseGrant.audience.tokenIdentifier !== alternateGrant.audience.tokenIdentifier) {
+      throw new Error("INELIGIBLE_LOCAL_READING_ALTERNATIVE");
+    }
+
+    const { r2 } = await activationCandidate(ctx, releaseId, now);
+    if (r2.length) throw new Error("LOCAL_READING_ALTERNATIVE_ONLY");
+    await ctx.db.patch("layeredContentLocales", pointer._id, { readingAlternativeIds: [...previous, releaseId] });
+    await ctx.db.patch("layeredContentReleases", releaseId, { publishedAt: now });
+    await ctx.scheduler.runAt(alternateGrant.expiresAt, internal.layeredContentAdmin.expireLayer, { releaseId });
+    await recordMetrics(ctx, "publishLocalReadingAlternative");
     return null;
   },
 });
