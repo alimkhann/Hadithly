@@ -79,6 +79,8 @@ class SunnahComTest(unittest.TestCase):
         for damage in [
             lambda data: data["pages"].pop(),
             lambda data: data["pages"].reverse(),
+            lambda data: data["pages"][1].update(limit=True),
+            lambda data: data["pages"][1].update(previous=True),
             lambda data: data["pages"][0]["data"][0].update(collection="muslim"),
             lambda data: data["pages"][1]["data"][0]["hadith"][0].update(urn=101),
             lambda data: data["pages"][0]["data"][0]["hadith"][1].update(urn=None),

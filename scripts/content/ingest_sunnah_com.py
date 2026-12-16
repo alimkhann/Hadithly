@@ -45,9 +45,12 @@ def checked_books(capture):
         for index in range(page_count):
             page = pages[cursor]
             cursor += 1
-            require(page["total"] == total and page["limit"] == limit
-                    and page["previous"] == (index or None)
-                    and page["next"] == (index + 2 if index + 1 < page_count else None)
+            previous = index or None
+            following = index + 2 if index + 1 < page_count else None
+            require(type(page["total"]) is int and page["total"] == total
+                    and type(page["limit"]) is int and page["limit"] == limit
+                    and type(page["previous"]) is type(previous) and page["previous"] == previous
+                    and type(page["next"]) is type(following) and page["next"] == following
                     and isinstance(page["data"], list) and len(page["data"]) == min(limit, total - len(rows)),
                     "Incomplete or reordered book response")
             for record in page["data"]:
