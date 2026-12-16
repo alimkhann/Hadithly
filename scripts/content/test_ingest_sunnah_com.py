@@ -142,3 +142,49 @@ class SunnahComTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid source field: grade"):
             self.run_import(data)
         self.assertFalse(self.output.exists())
+
+    def test_long_chapter_title_kept_verbatim_but_not_in_outline(self):
+        data = response()
+        title = "🟠" * 257
+        for page in data["pages"]:
+            page["data"][0]["hadith"][1]["chapterTitle"] = title
+        result = self.run_import(data)
+        self.assertEqual(result["omittedOutlineChapters"], {"title-exceeds-schema": 1})
+        self.assertEqual(result["omittedOutlineMemberships"], 2)
+        self.assertTrue(all("chapterId" not in row for row in self.rows(result, "ar")))
+        evidence = json.loads((self.output / "mapping-candidates.json").read_bytes())
+        self.assertEqual(evidence["rows"][0]["hadith"][1]["chapterTitle"], title)
+        self.assertEqual(evidence["rows"][0]["chapterId"], "1.5")
+
+    def test_keeps_original_passage_order_when_one_chapter_has_two_runs(self):
+        data = response()
+        pages = data["pages"]
+        third = json.loads(encode(pages[1]))
+        third["data"][0]["hadithNumber"] = "3a"
+        third["data"][0]["hadith"][0]["urn"] = 103
+        third["data"][0]["hadith"][1]["urn"] = 203
+        pages[1]["data"][0]["chapterId"] = "2"
+        pages[1]["data"][0]["hadith"][1]["chapterTitle"] = "باب آخر"
+        pages[1]["next"] = 3
+        third["previous"] = 2
+        pages.append(third)
+        data["books"][0]["numberOfHadith"] = 3
+        for page in pages:
+            page["total"] = 3
+        result = self.run_import(data)
+        self.assertEqual(result["omittedOutlineChapters"], {"noncontiguous-source-order": 1})
+        rows = self.rows(result, "ar")
+        self.assertEqual([row["sourceRecordId"] for row in rows], ["201", "202", "203"])
+        self.assertEqual(["chapterId" in row for row in rows], [False, True, False])
+
+    def test_provider_grade_with_null_or_blank_author_is_not_a_named_grade(self):
+        data = response()
+        en, ar = data["pages"][0]["data"][0]["hadith"]
+        en["grades"] = [{"grade": "Sahih", "graded_by": None}]
+        ar["grades"] = [{"grade": "صحيح", "graded_by": ""}]
+        result = self.run_import(data)
+        self.assertEqual(result["arabicRowsWithAttributedGrades"], 0)
+        self.assertEqual(result["gradeAssertionCounts"], {"ar": {"blank": 1}, "en": {"null": 1, "named": 1}})
+        self.assertEqual(self.rows(result, "ar")[0]["grades"], [])
+        evidence = json.loads((self.output / "mapping-candidates.json").read_bytes())
+        self.assertEqual([row["grades"] for row in evidence["rows"][0]["hadith"]], [en["grades"], ar["grades"]])

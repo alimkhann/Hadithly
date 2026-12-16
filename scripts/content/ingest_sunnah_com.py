@@ -2,6 +2,7 @@
 
 import argparse
 import re
+from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
 
@@ -109,6 +110,42 @@ def inspect_record(record, seen):
     return entries
 
 
+def chapter_omissions(rows):
+    titles, omitted, current = {}, {}, None
+    for record in rows:
+        ar = localized(record["hadith"]).get("ar", {})
+        chapter, title = record.get("chapterId"), ar.get("chapterTitle")
+        if not (present(ar.get("body")) and present(chapter) and chapter != "None" and present(title)):
+            continue
+        require(titles.get(chapter, title) == title, "Conflicting Arabic chapter titles")
+        if not fits(title, 512):
+            omitted[chapter] = "title-exceeds-schema"
+        else:
+            if chapter in titles and chapter != current:
+                omitted[chapter] = "noncontiguous-source-order"
+            current = chapter
+        titles[chapter] = title
+    return omitted
+
+
+def grade_attribution(entry):
+    if "graded_by" not in entry:
+        return "missing"
+    if entry["graded_by"] is None:
+        return "null"
+    return "named" if present(entry["graded_by"]) else "blank"
+
+
+def grade_counts(rows):
+    counts = {}
+    for row in rows:
+        for item in row["hadith"]:
+            for grade in item["grades"]:
+                if present(grade.get("grade")):
+                    counts.setdefault(item["lang"], Counter())[grade_attribution(grade)] += 1
+    return counts
+
+
 def project(capture, name, url):
     slug = capture["collection"]
     volume = {"id": "edition", "outline": [{"kind": "volume", "id": "edition", "title": name}], "passages": []}
@@ -123,7 +160,7 @@ def project(capture, name, url):
         volume["outline"].append({"kind": "book", "id": book_id, "title": title if present(title) else number})
         if book.get("numberOfHadith") != len(rows):
             mismatches.append({"bookNumber": number, "catalogue": book.get("numberOfHadith"), "api": len(rows)})
-        chapters, current_chapter, last_english_urn = {}, None, 0
+        chapters, omitted, last_english_urn = set(), chapter_omissions(rows), 0
         for record in rows:
             entries = inspect_record(record, seen)
             english_urn = entries.get("en", {}).get("urn")
@@ -137,6 +174,9 @@ def project(capture, name, url):
                 "canonicalId": canonical, "position": len(evidence) + 1,
                 "hadith": [hadith_evidence(item) for item in entries.values()],
             })
+            omission = omitted.get(record.get("chapterId"))
+            if omission:
+                evidence[-1]["chapterOmission"] = omission
             if not canonical:
                 continue
             identity = {"canonicalId": canonical,
@@ -151,15 +191,11 @@ def project(capture, name, url):
             require(len(grades) <= 16 and all(fits(g["label"], 128) and fits(g["authority"], 256) for g in grades),
                     "Grade exceeds schema bounds")
             chapter, heading = record.get("chapterId"), ar.get("chapterTitle")
-            if present(chapter) and chapter != "None" and present(heading):
-                require(chapters.get(chapter, heading) == heading, "Conflicting Arabic chapter titles")
-                require(chapter not in chapters or chapter == current_chapter, "Noncontiguous chapter")
-                require(fits(heading, 512), "Chapter title exceeds schema bounds")
-                current_chapter = chapter
+            if not omission and present(chapter) and chapter != "None" and present(heading):
                 chapter_id = "chapter-" + digest(encode([number, chapter]))[:24]
                 passage["chapterId"] = chapter_id
                 if chapter not in chapters:
-                    chapters[chapter] = heading
+                    chapters.add(chapter)
                     volume["outline"].append({"kind": "chapter", "id": chapter_id, "title": heading, "bookId": book_id})
             volume["passages"].append(passage)
             for lang, entry in entries.items():
@@ -214,10 +250,16 @@ def build(source, output, pin, name, min_app_version):
         candidates = encode({"snapshotSHA256": pin, "arabicContentSHA256": content, "collection": slug,
                              "books": catalogue, "rows": evidence})
         (directory / "mapping-candidates.json").write_bytes(candidates)
+        omitted_chapters = {(row["bookNumber"], row["chapterId"]): row["chapterOmission"]
+                            for row in evidence if "chapterOmission" in row}
         receipt = {
             "collection": slug, "snapshotSHA256": pin, "mappingSHA256": digest(candidates), "layers": layers,
             "catalogCompleteness": "unverified", "books": len(catalogue), "pages": len(capture["pages"]), "sourceRows": len(evidence),
             "missingArabic": len(evidence) - arabic["passageCount"], "bookCountDifferences": mismatches,
+            "omittedOutlineChapters": Counter(omitted_chapters.values()),
+            "omittedOutlineMemberships": sum("chapterOmission" in row and row["canonicalId"] is not None
+                                             for row in evidence),
+            "gradeAssertionCounts": grade_counts(evidence),
             "arabicRowsWithAttributedGrades": sum(bool(p["grades"]) for p in volume["passages"]),
         }
         (directory / "receipt.json").write_bytes(encode(receipt))

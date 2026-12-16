@@ -34,12 +34,16 @@ The API describes books, not a separate volume tier. The schema's single
 edition container uses the supplied collection name. The original book labels,
 printed ordinals, localized chapter numbers and titles, URNs, raw grades and
 body hashes remain in `mapping-candidates.json`. Unrecognized capture fields
-are not copied into the output. A missing Arabic body withholds
+are not copied into the output. Chapters with titles beyond schema bounds or
+noncontiguous source runs stay in evidence but are not added to the candidate
+outline. Their passages still appear in the book in original order. The receipt
+counts omitted chapters and passage memberships. A missing Arabic body withholds
 that record from every pack. A missing translation leaves a gap in its pack.
 
 Only explicitly attributed Arabic grades enter the Arabic candidate, with
-their original wording and no inferred classification. English grades stay in
-the evidence. Each translation uses its own URN and only shares a canonical ID
+their original wording and no inferred classification. English grades and
+grade labels without a named grader stay in evidence. Receipt counts distinguish
+null, blank, missing, and named grader fields. Each translation uses its own URN and only shares a canonical ID
 with the Arabic entry from the same response record. Review the per-language
 alignment candidates before any use. Translated headings stay in evidence
 because the current release verifier accepts only the pinned Sunnah.now
