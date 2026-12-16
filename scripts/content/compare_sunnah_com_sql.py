@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from decimal import Decimal
 from html.parser import HTMLParser
 from pathlib import Path
@@ -182,17 +182,37 @@ def api_rows(payload, slug):
     return result
 
 
-def dump_rows(rows, slugs):
+def coverage_counts(counter, row, api):
+    counter["records"] += 1
+    counter["bodies"] += present(row["body"])
+    counter["chapterTitles"] += present(row["chapterTitle"])
+    counter["chapterNumbers"] += present(row["chapterNumber"])
+    if api:
+        grades = row["grades"]
+        valid_labels = sum(present(label) for label, _ in grades)
+        named = sum(present(label) and present(grader) for label, grader in grades)
+        counter["rowsWithGradeLabel"] += valid_labels > 0
+        counter["gradeLabels"] += valid_labels
+        counter["rowsWithNamedGrader"] += named > 0
+        counter["namedGraderAssertions"] += named
+        counter["rowsWithMultipleLabels"] += valid_labels > 1
+    else:
+        has_label = present(row["grade1"])
+        counter["rowsWithGradeLabel"] += has_label
+        counter["gradeLabels"] += has_label
+
+
+def dump_rows(rows, slugs, archive_coverage=None):
     result = {slug: {} for slug in slugs}
     for row in rows:
         slug = row["collection"]
-        if slug not in result:
+        if slug not in result and archive_coverage is None:
             continue
         for lang, label in (("ar", "arabic"), ("en", "english")):
             raw_urn = row[label + "URN"]
             if raw_urn == "0" and not row[label + "Text"]:
                 continue
-            add(result[slug], (lang, urn(raw_urn)), {
+            record = {
                 "bookNumber": row["bookNumber"],
                 "chapterId": decimal_id(row["babID"]),
                 "hadithNumber": row["hadithNumber"],
@@ -200,8 +220,38 @@ def dump_rows(rows, slugs):
                 "chapterTitle": row[label + "BabName"],
                 "body": row[label + "Text"],
                 "grade1": row[label + "grade1"],
-            })
+            }
+            identity = (lang, urn(raw_urn))
+            if slug in result:
+                add(result[slug], identity, record)
+            if archive_coverage is not None:
+                by_book = archive_coverage.setdefault(slug, {}).setdefault(record["bookNumber"], {})
+                coverage_counts(by_book.setdefault(lang, Counter()), record, api=False)
     return result
+
+
+def book_coverage(api, dump):
+    books = defaultdict(lambda: defaultdict(Counter))
+    for key, row in api.items():
+        lang, _ = key
+        counters = books[row["bookNumber"]][lang]
+        coverage_counts(counters, row, api=True)
+        if lang in {"ar", "en"}:
+            archive = dump.get(key)
+            if archive is None:
+                counters["noExactDumpURN"] += 1
+            elif archive["bookNumber"] != row["bookNumber"]:
+                counters["dumpBookNumberDiffers"] += 1
+            else:
+                counters["exactDumpURNSameBook"] += 1
+                counters["bodyRawDifferentInSameBook"] += row["body"] != archive["body"]
+                first = row["grades"][0][0] if row["grades"] else ""
+                counters["primaryGradeLabelDifferentInSameBook"] += first != archive["grade1"]
+    no_api = defaultdict(lambda: defaultdict(Counter))
+    for key, row in dump.items():
+        if key not in api:
+            no_api[row["bookNumber"]][key[0]]["noExactAPIURN"] += 1
+    return {"apiByBook": books, "dumpOnlyByBook": no_api}
 
 
 def compare(api, dump):
@@ -248,6 +298,25 @@ def compare(api, dump):
     return result
 
 
+FORTY_ARCHIVE_BOOKS = {"nawawi40": "1", "qudsi40": "2"}
+
+
+def archive_scope(slug, api, dumps):
+    direct = dumps.get(slug, {})
+    book = FORTY_ARCHIVE_BOOKS.get(slug)
+    if direct or book is None:
+        return direct, {"collection": slug, "proof": "same-collection-name"}
+    rows = {key: row for key, row in dumps.get("forty", {}).items()
+            if row["bookNumber"] == book}
+    candidate = {"collection": "forty", "bookNumber": book}
+    comparable_api = {key: row for key, row in api.items() if key[0] in {"ar", "en"}}
+    if ({key[0] for key in comparable_api} == {"ar", "en"}
+        and rows.keys() == comparable_api.keys()
+        and all(row["bookNumber"] == book for row in comparable_api.values())):
+        return rows, {**candidate, "proof": "full-language-urn-set"}
+    return {}, {**candidate, "proof": "candidate-not-confirmed"}
+
+
 def run(dump_path, directories):
     captures = {}
     for directory in directories:
@@ -277,18 +346,27 @@ def run(dump_path, directories):
         if hashlib.file_digest(file, "sha256").hexdigest() != GZIP_SHA256:
             raise ValueError("Publisher dump digest mismatch")
         file.seek(0)
+        archive_coverage = {}
         with gzip.open(file, "rt", encoding="utf8", errors="strict") as sql:
-            dumps = dump_rows(sql_rows(sql), captures)
+            archive_collections = set(captures)
+            if archive_collections & FORTY_ARCHIVE_BOOKS.keys():
+                archive_collections.add("forty")
+            dumps = dump_rows(sql_rows(sql), archive_collections, archive_coverage)
+    reports = {}
+    for slug, capture in sorted(captures.items()):
+        offline, scope = archive_scope(slug, capture[0], dumps)
+        reports[slug] = {
+            "apiSnapshotSHA256": capture[1], "apiReceiptSHA256": capture[2],
+            "archiveScope": scope, "languages": compare(capture[0], offline),
+            **book_coverage(capture[0], offline),
+        }
     return {
         "source": "Sunnah.com", "dumpSHA256": GZIP_SHA256, "dumpDate": "2026-06-19",
         "dumpGradeShape": "single label per language; no structured grader or assessment array",
         "unmeasuredFields": ["xrefs", "standalone chapter catalogue metadata"],
         "apiReceiptScope": "locally checksummed publisher-request receipt; not independently authenticated",
-        "collections": {
-            slug: {"apiSnapshotSHA256": capture[1], "apiReceiptSHA256": capture[2],
-                   "languages": compare(capture[0], dumps[slug])}
-            for slug, capture in sorted(captures.items())
-        },
+        "archiveByCollectionAndBook": archive_coverage,
+        "collections": reports,
     }
 
 

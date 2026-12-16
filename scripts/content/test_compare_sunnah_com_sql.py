@@ -7,6 +7,8 @@ from pathlib import Path
 from compare_sunnah_com_sql import (
     COLUMNS,
     api_rows,
+    archive_scope,
+    book_coverage,
     catalogue_books,
     compare,
     dump_rows,
@@ -111,6 +113,28 @@ class SunnahComSqlTests(unittest.TestCase):
         self.assertEqual(en["apiWhitespaceOnlyGraders"], 1)
         self.assertEqual(en["apiEmptyGraders"], 1)
         self.assertEqual(en["apiNullGraders"], 1)
+
+    def test_forty_archive_scopes_are_exact_and_do_not_include_book_three(self):
+        row = {"bookNumber": "1"}
+        d = {("ar", 101): row, ("en", 201): row, ("ar", 102): {"bookNumber": "2"},
+             ("ar", 103): {"bookNumber": "3"}}
+        a = {("ar", 101): row, ("en", 201): row}
+        self.assertEqual(archive_scope("nawawi40", a, {"forty": d}),
+                         (a, {"collection": "forty", "bookNumber": "1", "proof": "full-language-urn-set"}))
+        unmatched, scope = archive_scope("nawawi40", {("ar", 101): row}, {"forty": d})
+        self.assertFalse(unmatched)
+        self.assertEqual(scope["proof"], "candidate-not-confirmed")
+
+    def test_book_inventory_keeps_rows_grade_labels_and_named_graders_distinct(self):
+        api = {("en", 101): {"bookNumber": "1", "body": "x", "chapterTitle": "",
+                              "chapterNumber": "7", "grades": (("A", "Named"), ("B", ""), ("", "Other"))}}
+        dump = {("en", 101): {"bookNumber": "2", "body": "x", "grade1": "A"}}
+        c = book_coverage(api, dump)["apiByBook"]["1"]["en"]
+        for key, value in {"records": 1, "bodies": 1, "chapterTitles": 0, "chapterNumbers": 1,
+                           "rowsWithGradeLabel": 1, "gradeLabels": 2, "rowsWithNamedGrader": 1,
+                           "namedGraderAssertions": 1, "rowsWithMultipleLabels": 1,
+                           "dumpBookNumberDiffers": 1}.items():
+            self.assertEqual(c[key], value)
 
     def test_catalogue_must_have_an_exact_terminal_page(self):
         first = {"total": 2, "limit": 1, "previous": None, "next": 2, "data": [{"bookNumber": "1"}]}

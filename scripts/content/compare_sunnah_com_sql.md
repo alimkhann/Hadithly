@@ -34,3 +34,18 @@ null, empty and named API graders. It can compare the first label and compare
 the complete API label sequence to the SQL singleton, but a matching label
 does not establish equal grade authority. If API has a named grader, that
 assertion cannot be recovered from this SQL table. Neither source is modified.
+
+The report inventories every archive collection by published book number and
+locale. It also inventories captured API records by book and locale, with
+counts for nonblank bodies, chapter information, grade labels and named
+grader assertions. Book coverage is not a count of unique hadith across
+editions, a claim of licensing, or a statement that a locale is enabled in
+the app. Uncaptured archive collections are inventory only, not API parity.
+
+The published API splits Nawawi 40 and Qudsi 40 into its own collection IDs.
+In the pinned archive only, these correspond to `forty` books 1 and 2. The
+audit permits each scope only if the Arabic and English language+URN keysets
+are completely equal and API book numbers agree. It does not use matching
+texts or printed numbers to authorize the scope, does not include book 3, and
+does not create app-level aliases. If the scope proof fails, the audit
+reports the candidate as unconfirmed and leaves the editions unmapped.
