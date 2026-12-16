@@ -797,7 +797,7 @@ test("a direct note deletion fences both an accepted future mark and the stored 
   await f.a.mutation(api.library.deleteSavedNote, { hadithId });
   await upload(2_500, "Deleted future note");
   expect((await f.a.query(ownedSaved, {})).items).toEqual([]);
-  const [firstFence] = await f.t.run(ctx => ctx.db.query("librarySyncMarks").collect());
+  const [firstFence] = await f.t.run(ctx => ctx.db.query("librarySyncMarks").take(1));
   expect(firstFence).toMatchObject({ commandKind: "absent", at: 2_500 });
 
   await upload(2_750, "Newer guest note");
@@ -805,7 +805,7 @@ test("a direct note deletion fences both an accepted future mark and the stored 
   await f.a.mutation(api.library.deleteNote, { hadithId });
   await upload(2_750, "Deleted newer guest note");
   expect((await f.a.query(ownedSaved, {})).items).toEqual([]);
-  const [finalFence] = await f.t.run(ctx => ctx.db.query("librarySyncMarks").collect());
+  const [finalFence] = await f.t.run(ctx => ctx.db.query("librarySyncMarks").take(1));
   expect(finalFence).toMatchObject({ commandKind: "absent", at: 2_750 });
   const undo = await f.send(binding.capability, { id: "legacy-fence-undo", operations: [{
     id: "undo-legacy-fence", revision: "r1", at: 3_000, command: {
@@ -832,7 +832,7 @@ test("a repeated direct note delete keeps the actual modern Undo receipt", async
   expect((await f.a.query(ownedSaved, {})).items).toEqual([]);
   vi.setSystemTime(3_000);
   await f.a.mutation(api.library.deleteNote, { hadithId });
-  const [fence] = await f.t.run(ctx => ctx.db.query("librarySyncMarks").collect());
+  const [fence] = await f.t.run(ctx => ctx.db.query("librarySyncMarks").take(1));
   expect(fence).toMatchObject({ operationId: "real-note-remove", commandKind: "note_remove", at: 3_000 });
   await f.a.mutation(api.guestMerge.mergeGuestData, { bookmarks: [], notes: [
     { hadithId, content: "Stale guest note", createdAt: 1_000, updatedAt: 2_500 },
@@ -853,7 +853,8 @@ test("a new absent removal advances an ambiguous historical marker without grant
   vi.setSystemTime(2_000);
   const f = await fixture();
   const { hadithId } = f;
-  const user = await f.t.run(ctx => ctx.db.query("users").collect()).then(users => users.find(user => user.clerkId === "sync_fixture_a")!);
+  const user = await f.t.run(ctx => ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", "sync_fixture_a")).unique());
+  if (!user) throw new Error("Expected fixture account");
   const key = `note:${hadithId}`;
   const mark = () => f.t.run(ctx => ctx.db.query("librarySyncMarks")
     .withIndex("by_user_key", q => q.eq("userId", user._id).eq("key", key)).unique());
@@ -908,7 +909,7 @@ test("dated guest placement survives fenced facets only for an existing Saved it
     expect(snapshot.items[0]).toMatchObject({ hadithId: f.hadithId, favoriteCreatedAt: 1_000 });
     expect(snapshot.items[0]).not.toHaveProperty("bookmarkCreatedAt");
     expect(await f.a.query(api.library.listBookmarks, {})).toEqual([]);
-    expect(await f.t.run(ctx => ctx.db.query("savedItems").collect())).toHaveLength(1);
+    expect(await f.t.run(ctx => ctx.db.query("savedItems").take(2))).toHaveLength(1);
     return { item: snapshot.items[0], folders: snapshot.folders };
   };
   expect((await upload("Undated folder")).item).not.toHaveProperty("folderId");
