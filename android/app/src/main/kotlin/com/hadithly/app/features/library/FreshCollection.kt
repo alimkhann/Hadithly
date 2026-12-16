@@ -6,6 +6,7 @@ import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.UnifiedReadingProfile
 import com.hadithly.app.core.session.currentLibrarySession
+import com.hadithly.app.features.reader.matchesReaderDisplay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -37,8 +38,15 @@ internal suspend fun HadithlyApplication.freshCollection(
         initial.editions.firstOrNull { it.slug == pinned }?.let { return it }
         if (initial.mayHaveUnloadedEditions) offline.prepareLocalReadingCatalog()
         if (!current()) return null
-        return card()?.editions?.firstOrNull { it.slug == pinned } ?: original
+        return card()?.editions?.firstOrNull { it.slug == pinned }
     }
+    val guest = guestContinue.entry.value?.let(guestContinue::targetFor)
+    val hasGuestReceipt = guest?.takeIf { it.collectionId == slug }
+        ?.matchesReaderDisplay(language, profile.forReference(slug), settings) == true
+    if (hasGuestReceipt) {
+        initial.editions.firstOrNull { it.slug == slug }?.let { return it }
+    }
+    recentEdition(initial, library.progress.value)?.let { return it }
     if (initial.editions.size == 1 && !initial.mayHaveUnloadedEditions) return original
     if (!visible || language == "ar") {
         if (!offline.layeredCatalogOffline) return original
@@ -67,11 +75,22 @@ internal suspend fun HadithlyApplication.freshCollection(
     currentCoroutineContext().ensureActive()
     if (!current()) return null
     val group = card() ?: return null
+    recentEdition(group, library.progress.value)?.let { return it }
     val coverage = offline.localReadingCoverage(group.editions.map { it.slug }, language)
     currentCoroutineContext().ensureActive()
     if (!current()) return null
     val live = card() ?: return null
-    return live.freshEdition(fallback(live), coverage::get)
+    return recentEdition(live, library.progress.value)
+        ?: live.freshEdition(fallback(live), coverage::get)
+}
+
+internal fun recentEdition(work: LibraryWorkCard, entries: List<ProgressEntry>): LibraryEdition? {
+    val choices = work.editions.associateBy(LibraryEdition::slug)
+    return entries.filter { entry ->
+        entry.hadith?.collectionSlug == entry.collectionSlug &&
+            entry.position?.anchor?.collectionSlug == entry.collectionSlug &&
+            entry.collectionSlug in choices
+    }.maxByOrNull(ProgressEntry::updatedAt)?.collectionSlug?.let(choices::get)
 }
 
 internal fun HadithlyApplication.libraryFallback(
@@ -82,10 +101,7 @@ internal fun HadithlyApplication.libraryFallback(
     progress: List<ProgressEntry>,
     downloaded: (String) -> Boolean
 ): LibraryEdition {
-    val recent = progress.asSequence().filter { entry ->
-        entry.hadith != null && entry.position != null &&
-            work.editions.any { it.slug == entry.collectionSlug }
-    }.maxByOrNull { it.updatedAt }
+    val recent = recentEdition(work, progress)
     val arabic = profile.arabicVisible ?: readerPreferences.arabicVisible
     val matchesGlobal = language == readerPreferences.translationLocale &&
         readerPreferences.translationVisible && arabic == readerPreferences.arabicVisible
@@ -100,7 +116,7 @@ internal fun HadithlyApplication.libraryFallback(
     return work.readingEdition(
         language,
         profile.referenceEdition,
-        recent?.collectionSlug,
+        recent?.slug,
         standardMatches,
         offlineBase,
         downloaded

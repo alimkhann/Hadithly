@@ -32,6 +32,7 @@ struct ReaderView: View {
     var targetSource: ReaderTargetSource = .collection
     var reviewedLanding: ReviewedReferenceLanding?
     var guestPosition: GuestLayeredReadingPosition?
+    var dailyTarget: DailyReaderTarget?
 
     private var reduceMotion: Bool {
 #if DEBUG
@@ -303,6 +304,7 @@ environment.readerExperience.pageTransition == .fastFade
                 )
                 model?.reviewedLanding = reviewedLanding
                 model?.guestPosition = guestPosition
+                model?.dailyTarget = dailyTarget
                 model?.updateReadingBinding(currentLibrarySession())
                 model?.offlineStore = environment.offline
                 model?.analytics = environment.analytics
@@ -2298,9 +2300,12 @@ struct ReaderPageView: View {
                     case .failed(let failure): translation = ["failed", String(describing: failure)]
                     case .none: translation = ["idle"]
                     }
-                    return [hadith.arabicText, hadith.englishText ?? "",
-                        hadith.narrator ?? "", hadith.narratorAr ?? "", hadith.chapterName ?? "", hadith.referenceDisplay,
-                        String(describing: model.translationAllowances[hadith.internalId])] + translation
+                    return [
+                        hadith.arabicText, hadith.englishText ?? "",
+                        hadith.narrator ?? "", hadith.narratorAr ?? "", hadith.chapterName ?? "",
+                        hadith.referenceDisplay,
+                        String(describing: model.translationAllowances[hadith.internalId]),
+                    ] + translation
                 }
                 let layout = ReaderViewportLayout(projection: preferences.layoutProjection + "|\(topContentInset)|\(horizontalSafeInset)|\(dynamicTypeSize)|\(locale.identifier)|\(preferences.uiLocale)",
                     width: viewport.size.width, height: viewport.size.height,
@@ -2395,7 +2400,11 @@ struct ReaderPageView: View {
                             }
                             return
                         case .semantic(let providerHadithId, let normalizedOffset):
-                            guard let targetIndex = hadiths.firstIndex(where: { $0.providerHadithId == providerHadithId }),
+                            guard
+                                let targetIndex = hadiths.firstIndex(where: {
+                                    if let canonicalId = landing.canonicalId { return $0.canonicalId == canonicalId }
+                                    return $0.providerHadithId == providerHadithId
+                                }),
                                   let frame = frames[hadiths[targetIndex].internalId],
                                   let scroll = liveAnchorFrames.scrollView,
                                   scroll.contentSize.height > 0, liveAnchorFrames.scrollState != nil

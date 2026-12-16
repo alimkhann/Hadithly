@@ -764,6 +764,21 @@ actor LayeredReaderSession {
         return location
     }
 
+    func installedReviewedLocation(_ anchor: ReadingPositionAnchor) async throws -> LayeredPassageLocation? {
+        try await requireArabicAccess()
+        guard source != .remote, recentWindow == nil,
+            let target = await installation.savedAlias(anchor, arabic: selection.arabic.access)
+        else { return nil }
+        let shards = selection.arabic.manifest.shards
+        guard shards.indices.contains(target.shard) else { throw LayeredContentError.invalidArtifact }
+        let shard = shards[target.shard]
+        guard target.indexSHA256 == shard.index.sha256, target.volumeId == shard.volumeId,
+            (0..<shard.count).contains(target.row), LayeredContent.isID(target.canonicalId)
+        else { throw LayeredContentError.invalidArtifact }
+        try await requireArabicAccess()
+        return target
+    }
+
     func location(target: [String: String], volumeHint: String? = nil) async throws -> LayeredPassageLocation? {
         try await requireArabicAccess()
         if let recentWindow {

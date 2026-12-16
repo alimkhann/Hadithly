@@ -62,6 +62,22 @@ class NotificationTargetTest {
     }
 
     @Test
+    fun routesExactProviderWithoutTreatingPreviewLocaleAsAReaderOverride() {
+        val payload = mapOf(
+            "collectionSlug" to "bukhari",
+            "providerHadithId" to "57",
+            "provider" to "sunnah_com",
+            "canonicalId" to "sunnah_com:bukhari:57",
+            "locale" to "kk"
+        )
+        val target = notificationHadithTarget(payload)
+        assertEquals("sunnah_com", target?.passage?.reference?.provider)
+        assertEquals("sunnah_com:bukhari:57", target?.passage?.canonicalId)
+        assertNull(notificationHadithTarget(payload - "provider"))
+        assertNull(notificationHadithTarget(payload + ("provider" to "unexpected")))
+    }
+
+    @Test
     fun deviceProfileCarriesIanaZoneAndLocales() {
         val profile = DevicePushProfile(
             timezoneId = "Asia/Almaty",

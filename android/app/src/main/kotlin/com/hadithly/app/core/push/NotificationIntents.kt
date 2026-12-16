@@ -1,5 +1,6 @@
 package com.hadithly.app.core.push
 
+import com.hadithly.app.core.data.ReaderEntryPassage
 import com.hadithly.app.core.links.CanonicalHadithLink
 
 /**
@@ -15,6 +16,7 @@ data class NotificationHadithTarget(
     val collectionName: String,
     val providerHadithId: String,
     val volumeId: String?,
+    val passage: ReaderEntryPassage
 )
 
 fun notificationHadithTarget(extras: Map<String, String?>): NotificationHadithTarget? {
@@ -25,10 +27,23 @@ fun notificationHadithTarget(extras: Map<String, String?>): NotificationHadithTa
         CanonicalHadithLink.HOST,
         "/hadith/$slug/$hadithNumber",
     ) ?: return null
+    val provider = extras["provider"]
+    val canonical = extras["canonicalId"]
+    val passage = if (provider == null && canonical == null) {
+        ReaderEntryPassage.legacyDaily(slug, hadithNumber)
+    } else {
+        ReaderEntryPassage.daily(
+            slug,
+            hadithNumber,
+            provider ?: return null,
+            canonical ?: return null
+        )
+    } ?: return null
     return NotificationHadithTarget(
         collectionSlug = link.collectionSlug,
         collectionName = link.collectionName,
         providerHadithId = link.providerHadithId,
         volumeId = extras["volumeId"],
+        passage = passage
     )
 }

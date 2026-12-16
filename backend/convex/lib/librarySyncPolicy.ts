@@ -1,3 +1,4 @@
+import { providerReaderTargetValidator } from "./readerRoute";
 import { v, type Infer } from "convex/values";
 import { FOLDER_NAME_LIMIT, normalizedFolderName } from "./savedFolderPolicy";
 import { readingPositionValidator, parseReadingPosition } from "./readingPositions";
@@ -216,9 +217,11 @@ export const syncSavedItem = v.object({
   noteContent: v.optional(v.string()), noteCreatedAt: v.optional(v.number()), noteUpdatedAt: v.optional(v.number()), folderId: v.optional(v.string()), hadith: syncHadithSummary,
 });
 export const syncFolderRow = v.object({ _id: v.string(), name: v.string(), createdAt: v.number() });
-export const syncPositionRow = v.object({ collectionSlug: v.string(), hadithId: v.string(), updatedAt: v.number(), position: v.optional(readingPositionValidator), hadith: syncHadithSummary });
+export const syncPositionRow = v.object({ collectionSlug: v.string(), hadithId: v.string(), updatedAt: v.number(), position: v.optional(readingPositionValidator), readerTarget: v.optional(providerReaderTargetValidator), hadith: syncHadithSummary });
 export const syncSavedSnapshot = v.object({ ownerKey: v.string(), version: v.number(), folders: v.array(syncFolderRow), items: v.array(syncSavedItem) });
-export const syncPositionsSnapshot = v.object({ ownerKey: v.string(), version: v.number(), rows: v.array(syncPositionRow) });
+export const syncPositionsSnapshot = v.object({ ownerKey: v.string(), version: v.number(), rows: v.array(syncPositionRow), unavailableTargets: v.optional(v.array(v.object({
+  readerTarget: providerReaderTargetValidator, position: readingPositionValidator,
+}))) });
 export type SyncRevision = Infer<typeof syncRevision>;
 export type SyncHadithSummary = Infer<typeof syncHadithSummary>;
 export type SyncSavedSnapshot = Infer<typeof syncSavedSnapshot>;

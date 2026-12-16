@@ -270,6 +270,9 @@ describe("persisted daily selection", () => {
       timezone: "Asia/Almaty", translationLocale: "ur",
     })).resolves.toMatchObject({
       collectionSlug: "bukhari", providerHadithId: "81", text: "N1 محفوظ متن",
+      readerTarget: { canonicalId: "sunnah_now:bukhari:81", reference: {
+        kind: "provider", provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId: "81",
+      } },
       locale: "ur", isAI: true, sourceScope: "Sahih collection scope · Sunnah.now",
     });
     await expect(t.action(api.actions.daily.getDailyWidgetPayload, {

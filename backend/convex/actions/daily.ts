@@ -16,6 +16,7 @@ import {
   fetchVolumeSample,
 } from "../lib/sunnahNow";
 import type { HadithProviderName } from "../lib/sunnahNow";
+import { providerReaderTarget } from "../lib/readerRoute";
 import type { AuthenticityClaim } from "../lib/contentPolicy";
 import {
   DAILY_CANDIDATE_PAGE_SIZE,
@@ -39,6 +40,7 @@ import {
 } from "../lib/notifyContent";
 
 type DailyHadith = {
+  readerTarget: ReturnType<typeof providerReaderTarget>;
   _id: string;
   provider: HadithProviderName;
   canonicalId: string;
@@ -67,6 +69,7 @@ type DailyTranslation = {
  * reading-position data can cross this boundary.
  */
 type DailyWidgetPayload = {
+  readerTarget: ReturnType<typeof providerReaderTarget>;
   collectionSlug: string;
   providerHadithId: string;
   reference: string;
@@ -237,10 +240,12 @@ function toDailyHadith(
   hadith: CachedHadith,
   translation: DailyTranslation | null,
 ): DailyHadith {
+  const readerTarget = providerReaderTarget(hadith);
   return {
     _id: hadith._id,
     provider: hadith.provider,
-    canonicalId: hadith.canonicalId,
+    canonicalId: readerTarget.canonicalId,
+    readerTarget,
     providerHadithId: hadith.providerHadithId,
     collectionSlug: hadith.collectionSlug,
     collectionName: hadith.collectionName,
@@ -323,6 +328,7 @@ export const getDailyWidgetPayload = action({
     );
     if (!translation?.text.trim()) return null;
     return {
+      readerTarget: providerReaderTarget(picked),
       collectionSlug: picked.collectionSlug,
       providerHadithId: picked.providerHadithId,
       reference: picked.referenceDisplay,
@@ -548,6 +554,7 @@ export async function runDuePushes(
           referenceDisplay: picked.referenceDisplay,
           translation,
           hadithId: picked._id as string,
+          provider: picked.provider,
           collectionSlug: picked.collectionSlug,
           providerHadithId: picked.providerHadithId,
           volumeId: picked.volumeId,

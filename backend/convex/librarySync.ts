@@ -424,8 +424,14 @@ export const positionsSnapshot = query({
   handler: async (ctx): Promise<SyncPositionsSnapshot> => {
     const user = await owner(ctx), rows = await readReadingProgressDetailed(ctx, user._id);
     const version = await libraryVersion(ctx, user._id, "position");
-    return { ownerKey: user._id, version, rows: rows.flatMap(row => row.hadith ? [{ collectionSlug: row.collectionSlug, hadithId: row.hadithId,
-      updatedAt: row.updatedAt, ...(row.position === undefined ? {} : { position: row.position }), hadith: cleanSummary(row.hadith) }] : []) };
+    const unavailableTargets = rows.flatMap(row => !row.hadith && row.position && row.readerTarget
+      ? [{ readerTarget: row.readerTarget, position: row.position }] : []);
+    return { ownerKey: user._id, version, rows: rows.flatMap(row => row.hadith ? [{
+      collectionSlug: row.collectionSlug, hadithId: row.hadithId, updatedAt: row.updatedAt,
+      ...(row.position === undefined ? {} : { position: row.position }),
+      ...(row.readerTarget === undefined ? {} : { readerTarget: row.readerTarget }),
+      hadith: cleanSummary(row.hadith),
+    }] : []), ...(unavailableTargets.length ? { unavailableTargets } : {}) };
   },
 });
 

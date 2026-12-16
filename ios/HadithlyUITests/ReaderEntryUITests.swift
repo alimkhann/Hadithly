@@ -33,6 +33,44 @@ final class ReaderEntryUITests: XCTestCase {
         }
     }
 
+    func testDailyRoutesVerifyTheProviderBeforeOpeningTheReader() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ReaderEntryJourneyFixture", "-IsolatedReaderFixture"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1"]
+        app.launch()
+        defer { app.terminate() }
+
+        let reference = app.buttons.matching(identifier: "reader.hadithLabel")
+            .matching(NSPredicate(format: "label MATCHES %@", #".*\b57\b.*"#)).firstMatch
+        for route in ["daily", "dailyWidget"] {
+            let source = app.buttons["reader.entry." + route]
+            XCTAssertTrue(source.waitForExistence(timeout: 8), route)
+            source.tap()
+            XCTAssertTrue(reference.waitForExistence(timeout: 10), route)
+            let close = app.buttons["reader.close"]
+            if !close.isHittable {
+                app.descendants(matching: .any)["reader.page"].firstMatch
+                    .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
+            }
+            XCTAssertTrue(close.isHittable, route)
+            close.tap()
+            XCTAssertTrue(source.waitForExistence(timeout: 8), route)
+        }
+
+        let injectedPush = app.buttons["reader.entry.dailyPushWrongProvider"]
+        XCTAssertTrue(injectedPush.isHittable)
+        injectedPush.tap()
+        let error = app.staticTexts["reader.opening.error"]
+        XCTAssertTrue(error.waitForExistence(timeout: 8))
+        XCTAssertFalse(reference.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["reader.page"].firstMatch.exists)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "daily-push-falsely-matching-provider-number-rejected"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     /// Exercise the real sheet and Liquid Glass controls, not only the Paper swatch or palette.
     func testPaperNativeReaderChromeRemainsReadableAfterRelaunch() throws {
         let app = XCUIApplication()
