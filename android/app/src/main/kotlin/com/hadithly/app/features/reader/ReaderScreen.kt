@@ -2575,12 +2575,20 @@ private fun ReaderPage(
                         }
                         listState.scrollToItem(itemIndex, pixels)
                         if (request.waitForPublishedDisplay) {
-                            val actual = listState.layoutInfo.visibleItemsInfo
-                                .firstOrNull { it.index == itemIndex } ?: return@LaunchedEffect
-                            val shortfall = actual.offset + pixels
-                            if (shortfall > 0) {
-                                val expected = listState.layoutInfo.afterContentPadding + shortfall
-                                resumePadding += shortfall
+                            val info = listState.layoutInfo
+                            val actual = info.visibleItemsInfo.firstOrNull { it.index == itemIndex }
+                                ?: return@LaunchedEffect
+                            val end = info.visibleItemsInfo.lastOrNull()
+                                ?.takeIf { it.index == info.totalItemsCount - 1 }
+                                ?.let { it.offset + it.size + info.afterContentPadding }
+                            val padding = readerLandingPadding(
+                                actual.offset + pixels,
+                                info.viewportEndOffset,
+                                end
+                            )
+                            if (padding > 0) {
+                                val expected = info.afterContentPadding + padding
+                                resumePadding += padding
                                 snapshotFlow { listState.layoutInfo.afterContentPadding }
                                     .first { it >= expected }
                                 if (!viewModel.publishedLandingReady(request, state)) {

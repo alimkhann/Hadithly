@@ -249,6 +249,12 @@ data class ReaderVerticalLandingRequest(
     val waitForPublishedDisplay: Boolean = false
 )
 
+internal fun readerLandingPadding(shortfall: Int, viewportEnd: Int, contentEnd: Int?): Int {
+    if (shortfall <= 0) return 0
+    val unused = (viewportEnd - (contentEnd ?: viewportEnd)).coerceAtLeast(0)
+    return shortfall + unused
+}
+
 internal fun readerHadithIndex(itemIndex: Int, hadithCount: Int): Int? =
     (itemIndex - 1).takeIf { it in 0 until hadithCount }
 
