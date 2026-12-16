@@ -558,6 +558,7 @@ struct LayeredContentClient: Sendable {
     private let apiOrigin: URL
     private let siteOrigin: URL
     private let account: Account?
+    private let downloadWiFiOnly: Bool
 
     private static func localQaKey(for origin: URL) -> String? {
         #if DEBUG
@@ -573,6 +574,7 @@ struct LayeredContentClient: Sendable {
     }
 
     init?(localAPI: URL?) {
+        downloadWiFiOnly = false
         if let localAPI, Self.localQaKey(for: localAPI) != nil, let origins = Self.accountOrigins(for: localAPI) {
             apiOrigin = origins.api
             siteOrigin = origins.site
@@ -599,6 +601,25 @@ struct LayeredContentClient: Sendable {
         apiOrigin = origins.api
         siteOrigin = origins.site
         self.account = account
+        downloadWiFiOnly = false
+    }
+
+    private init(_ client: Self, downloadWiFiOnly: Bool) {
+        apiOrigin = client.apiOrigin
+        siteOrigin = client.siteOrigin
+        account = client.account
+        self.downloadWiFiOnly = downloadWiFiOnly
+    }
+
+    func forOfflineDownload(wifiOnly: Bool) -> Self {
+        Self(self, downloadWiFiOnly: wifiOnly)
+    }
+
+    func networkRequest(_ request: URLRequest) -> URLRequest {
+        guard downloadWiFiOnly else { return request }
+        var restricted = request
+        restricted.allowsCellularAccess = false
+        return restricted
     }
 
     static func accountOrigins(for endpoint: URL?) -> (api: URL, site: URL)? {
@@ -656,6 +677,7 @@ struct LayeredContentClient: Sendable {
     }
 
     private func authorize(_ request: URLRequest) async throws -> URLRequest {
+        let request = networkRequest(request)
         guard let account else { return request }
         try await requireCurrentAccount()
         guard let token = try await account.token(), token.utf8.count <= 8192,
