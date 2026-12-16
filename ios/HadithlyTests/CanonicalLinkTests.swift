@@ -120,6 +120,51 @@ final class NotificationTargetTests: XCTestCase {
     }
 
     @MainActor
+    func testDailyPushAndWidgetCarryTheSameExactTargetWithoutALanguageOverride() throws {
+        let router = LinkRouter()
+        let exact = DailyReaderTarget.legacy(collectionSlug: "bukhari", providerHadithId: "57")
+        XCTAssertTrue(router.handleNotification([
+            "collectionSlug": "bukhari", "providerHadithId": "57", "provider": "sunnah_now",
+            "canonicalId": exact.canonicalId, "locale": "kk",
+        ]))
+        let push = ReaderOpenTarget.link(try XCTUnwrap(router.consumePending()))
+        XCTAssertEqual(push.source, .notification)
+        XCTAssertEqual(push.dailyTarget, exact)
+        XCTAssertNil(push.position)
+        XCTAssertTrue(router.handle(try XCTUnwrap(exact.widgetURL)))
+        let widget = ReaderOpenTarget.link(try XCTUnwrap(router.consumePending()))
+        XCTAssertEqual(widget.source, .widget)
+        XCTAssertEqual(widget.dailyTarget, exact)
+        XCTAssertNil(widget.position)
+        XCTAssertFalse(router.handleNotification([
+            "collectionSlug": "bukhari", "providerHadithId": "57", "provider": "sunnah_now",
+            "canonicalId": "sunnah_now:muslim:57",
+        ]))
+        XCTAssertNil(router.consumePending())
+    }
+
+    func testExactDailySelectionRejectsSameNumberFromAnotherEditionOrCollection() {
+        let exact = DailyReaderTarget.legacy(collectionSlug: "bukhari", providerHadithId: "57")
+        func row(provider: String, collection: String, number: String, canonical: String) -> ReaderHadith {
+            ReaderHadith(
+                _id: "fixture", provider: provider, canonicalId: canonical, providerHadithId: number,
+                collectionSlug: collection, volumeId: "2", chapterId: nil, arabicText: "نص", englishText: nil,
+                narrator: nil, referenceDisplay: "57", collectionName: collection, chapterName: nil,
+                authenticity: .init(kind: "source", normalizedGrade: "sahih", claimScope: "hadith",
+                    sourceLabel: "fixture", sourceName: "Fixture", sourceUrl: "https://example.invalid",
+                    verificationMethod: "test"))
+        }
+        let correct = row(provider: "sunnah_now", collection: "bukhari", number: "57", canonical: exact.canonicalId)
+        let grouped = [
+            row(provider: "layered", collection: "bukhari", number: "57", canonical: exact.canonicalId),
+            row(provider: "sunnah_now", collection: "muslim", number: "57", canonical: "sunnah_now:muslim:57"),
+            row(provider: "sunnah_now", collection: "bukhari", number: "58", canonical: "sunnah_now:bukhari:58"),
+            correct,
+        ]
+        XCTAssertEqual(grouped.filter(exact.matches), [correct])
+    }
+
+    @MainActor
     func testNotificationRejectsMalformedTargets() {
         let router = LinkRouter()
         // Malformed: non-numeric hadith id.
@@ -138,9 +183,8 @@ final class NotificationTargetTests: XCTestCase {
     }
 
     @MainActor
-    func testNotificationWithUnknownSlugStillQueuesForReaderFallback() {
-        // A well-formed but unknown slug queues; the reader degrades to the
-        // first volume start (F3 stale-target fallback) instead of stalling.
+    func testNotificationWithUnknownSlugStillQueuesForExactReaderResolution() {
+        // Syntax routing is not a lookup. The Reader verifies whether the exact row exists.
         let router = LinkRouter()
         XCTAssertTrue(router.handleNotification([
             "collectionSlug": "nope",

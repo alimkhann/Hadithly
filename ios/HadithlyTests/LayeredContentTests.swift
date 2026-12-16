@@ -918,6 +918,54 @@ final class GuestLayeredReadingPositionTests: XCTestCase {
                 GuestLayeredReadingPosition.self, from: JSONEncoder().encode(receipt)), receipt)
     }
 
+    func testGuestWidgetAndCollectionRoutesCarryTheExactReceipt() throws {
+        let receipt = position(layer("ar", digest: "a"), layer("ru", digest: "b"))
+        let widget = try XCTUnwrap(ContinueWidgetRoute.target(from: [], guest: receipt))
+        XCTAssertEqual(widget.guestPosition, receipt)
+        let libraryOrigin = ReaderEntrySource.libraryCollection(receipt.collection)
+        let library = ReaderOpenTarget.collection(
+            slug: receipt.collection, name: receipt.collectionName, progress: nil, origin: libraryOrigin,
+            guestPosition: receipt)
+        XCTAssertEqual(library.guestPosition, receipt)
+        XCTAssertEqual(library.entrySource, libraryOrigin)
+        XCTAssertEqual(library.volumeId, receipt.volumeID)
+
+        let shelfOrigin = ReaderEntrySource.todayCollection(receipt.collection)
+        let shelf = ReaderOpenTarget.collection(
+            slug: receipt.collection, name: receipt.collectionName, progress: nil, origin: shelfOrigin,
+            guestPosition: receipt)
+        XCTAssertEqual(shelf.guestPosition, receipt)
+        XCTAssertEqual(shelf.entrySource, shelfOrigin)
+
+        let differentEdition = ReaderOpenTarget.collection(
+            slug: "another-edition", name: "Another edition", progress: nil, origin: libraryOrigin,
+            guestPosition: receipt)
+        XCTAssertEqual(differentEdition.slug, "another-edition")
+        XCTAssertNil(differentEdition.guestPosition)
+    }
+
+    func testNewerExactLibraryProgressBeatsAnOlderGuestReceipt() throws {
+        let receipt = position(layer("ar", digest: "a"), layer("ru", digest: "b"))
+        let liveDate = now.addingTimeInterval(10)
+        let newer = try XCTUnwrap(ReadingPosition.legacy(
+            collectionSlug: receipt.collection, providerHadithId: "57", volumeId: "2",
+            updatedAt: liveDate.millisecondsSinceEpoch))
+        let progress = ProgressEntry(
+            collectionSlug: receipt.collection,
+            hadith: HadithRef(
+                hadithId: "new", collectionSlug: receipt.collection, collectionName: receipt.collectionName,
+                volumeId: "2", hadithNumber: "57", arabicText: "", englishText: nil, referenceDisplay: "57"),
+            position: newer, updatedAt: liveDate)
+        let widget = ContinueWidgetRoute.target(from: [progress], guest: receipt)
+        XCTAssertEqual(widget?.position, newer)
+        XCTAssertNil(widget?.guestPosition)
+        let library = ReaderOpenTarget.collection(
+            slug: receipt.collection, name: receipt.collectionName, progress: progress,
+            origin: .libraryCollection(receipt.collection), guestPosition: receipt)
+        XCTAssertEqual(library.position, newer)
+        XCTAssertNil(library.guestPosition)
+    }
+
     @MainActor
     func testGuestReceiptSurvivesRestartButDoesNotCrossLocalDeployments() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -57,8 +57,8 @@ private struct DailyWidgetView: View {
                     .font(.subheadline)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .accessibilityLabel(WidgetCopy.text(.dailyLocked, locale: locale))
-            } else if let snapshot = entry.snapshot {
-                Link(destination: canonicalURL(snapshot)) {
+            } else if let snapshot = entry.snapshot, let url = canonicalURL(snapshot) {
+                Link(destination: url) {
                     DailyWidgetReading(snapshot: snapshot, family: family)
                         .environment(\.locale, Locale(identifier: snapshot.locale))
                         .environment(\.layoutDirection, layoutDirection(for: snapshot.locale))
@@ -74,8 +74,10 @@ private struct DailyWidgetView: View {
         .containerBackground(.fill.tertiary, for: .widget)
     }
 
-    private func canonicalURL(_ snapshot: WidgetDailySnapshot) -> URL {
-        URL(string: "https://hadithly.app/hadith/\(snapshot.collectionSlug)/\(snapshot.providerHadithId)")!
+    private func canonicalURL(_ snapshot: WidgetDailySnapshot) -> URL? {
+        let target = snapshot.readerTarget ?? .legacy(
+            collectionSlug: snapshot.collectionSlug, providerHadithId: snapshot.providerHadithId)
+        return target.widgetURL
     }
 
     private func layoutDirection(for locale: String) -> LayoutDirection {

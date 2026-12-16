@@ -401,6 +401,7 @@ final class ReaderModel {
     private var layeredSession: LayeredReaderSession?
     var reviewedLanding: ReviewedReferenceLanding?
     var guestPosition: GuestLayeredReadingPosition?
+    var dailyTarget: DailyReaderTarget?
     private var guestPrimaryPinned = true
     private var firstLayeredTarget: LayeredPassageLocation?
     private var layeredLocales = ["ar"]
@@ -1239,6 +1240,9 @@ final class ReaderModel {
             return stable
         }
         let target = restoredPosition?.anchor.providerHadithId ?? landingHadithNumber
+        if let dailyTarget, dailyTarget.reference.providerHadithId == target {
+            return page.first(where: dailyTarget.matches) ?? page.first
+        }
         return page.first(where: { $0.providerHadithId == target }) ?? page.first
     }
     private(set) var landingHadithNumber: String?
@@ -1828,7 +1832,7 @@ final class ReaderModel {
     }
 
     private func openLayeredOutline() async throws -> CollectionOutlineResult? {
-        guard let offlineStore else { return nil }
+        guard dailyTarget == nil, let offlineStore else { return nil }
         let binding = readingBinding
         let generation = readingBindingGeneration
         offlineStore.layeredAccountChanged()
@@ -1939,7 +1943,9 @@ final class ReaderModel {
             layeredSession = nil
             firstLayeredTarget = nil
             let layeredOutline = localContent == nil ? try await openLayeredOutline() : nil
-            if (activeReviewedLanding != nil || guestPosition != nil) && layeredOutline == nil {
+            if (activeReviewedLanding != nil || guestPosition != nil || openPosition?.anchor.provider == "layered")
+                && layeredOutline == nil
+            {
                 throw PublishedReadingFailure.unverifiedMapping
             }
             let unreachable = layeredOutline == nil ? await backendUnreachable() : false
@@ -1970,7 +1976,8 @@ final class ReaderModel {
                 watchCuratedAccess(allowed, in: store)
                 result = DevelopmentContent.outline(allowed.chunks.count, name: allowed.developmentDisplayName)
             } else {
-                let canonicalHadithNumber = targetSource == .canonicalLink ? openHadithNumber : nil
+                let canonicalHadithNumber = dailyTarget?.reference.providerHadithId
+                    ?? (targetSource == .canonicalLink ? openHadithNumber : nil)
                 result = try await OfflineModels.withFetchTimeout(seconds: Self.fetchTimeoutSeconds) {
                     #if DEBUG
                     if let fetch = await self.outlineFetchForUITest { return try await fetch() }
@@ -2009,10 +2016,11 @@ final class ReaderModel {
             let requested = result.volumes.first { $0.volumeId == openVolumeId }?.volumeId
             let restoredVolume = result.volumes.first { $0.volumeId == target.volumeId }?.volumeId
             let exactVolume =
-                target.source == .canonicalLink
+                target.source == .canonicalLink || dailyTarget != nil
                 ? result.volumes.first { $0.volumeId == result.canonicalVolumeId }?.volumeId : nil
             let firstVolume =
-                firstLayeredTarget?.volumeId ?? restoredVolume ?? requested ?? exactVolume ?? targetVolume
+                firstLayeredTarget?.volumeId ?? restoredVolume ?? (dailyTarget == nil ? nil : exactVolume)
+                ?? requested ?? exactVolume ?? targetVolume
                 ?? result.volumes.first(where: { layeredSession == nil || $0.hadithCount > 0 })?.volumeId
             selectedVolumeId = firstVolume
             if let firstVolume {
@@ -2026,7 +2034,7 @@ final class ReaderModel {
             }
         } catch {
             guard !Task.isCancelled else { return }
-            if activeReviewedLanding != nil || guestPosition != nil {
+            if activeReviewedLanding != nil || guestPosition != nil || openPosition?.anchor.provider == "layered" {
                 phase = .failed(.page)
                 return
             }
@@ -2706,6 +2714,12 @@ final class ReaderModel {
                 result = try await fetchReaderPage(index, volumeId: volumeId, targetHadithNumber: jumpToHadithNumber)
             }
             guard generation == pageGeneration, !Task.isCancelled else { return }
+            if case .loadingOutline = phase, let dailyTarget, !result.items.contains(where: dailyTarget.matches) {
+                if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber) {
+                    phase = .failed(.page)
+                }
+                return
+            }
             if case .loadingOutline = phase, result.items.isEmpty {
                 if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber) {
                     phase = .failed(.emptyPage)
@@ -2724,13 +2738,12 @@ final class ReaderModel {
                     pages.append(result)
                 }
                 phase = .reading
+                let needsTranslationRefresh = pageIndex == landingIndex
                 pageIndex = landingIndex
                 requestEntryLanding(for: landingIndex)
                 restoreCachedNeighbors()
                 trimPageSlots()
-                if isLocalPreview || isCuratedCollection || layeredSession != nil {
-                    scheduleTranslationsForCurrentPage()
-                }
+                if needsTranslationRefresh { scheduleTranslationsForCurrentPage() }
                 warmAdjacentVolumes()
                 shouldPrefetchNeighbor = true
             } else {
@@ -2776,6 +2789,9 @@ final class ReaderModel {
         guard jumpToHadithNumber != nil || !pages.contains(where: { !$0.isPlaceholder && !isLegacyPage($0) }) else { return false }
         guard let result = offlinePayload(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber),
               !result.items.isEmpty else { return false }
+        if case .loadingOutline = phase, let dailyTarget, !result.items.contains(where: dailyTarget.matches) {
+            return false
+        }
         usedOfflineForEntry = true
         let landingIndex = jumpToHadithNumber == nil ? index : max(0, result.page - 1)
         while pages.count < landingIndex { pages.append(emptyPage()) }
@@ -3606,7 +3622,10 @@ final class ReaderModel {
             })
         }
         let landingHadith = landingHadithNumber.flatMap { number in
-            page.items.first { $0.providerHadithId == number }
+            if let dailyTarget, dailyTarget.reference.providerHadithId == number {
+                return page.items.first(where: dailyTarget.matches)
+            }
+            return page.items.first { $0.providerHadithId == number }
         }
         let stableHadith = lastStableAnchor.flatMap { stable in
             page.items.first { $0.internalId == stable.internalId }
@@ -3718,10 +3737,21 @@ final class ReaderModel {
                 .semantic(providerHadithId: match.providerHadithId, normalizedOffset: guestPosition.normalizedOffset),
                 volumeId: volumeId, page: page
             )
+            verticalLanding?.canonicalId = match.canonicalId
             verticalLanding?.guestViewport = guestPosition.viewport
+        } else if let dailyTarget, dailyTarget.reference.providerHadithId == landingHadithNumber,
+            let match = items.first(where: dailyTarget.matches)
+        {
+            requestVerticalLanding(
+                .semantic(providerHadithId: match.providerHadithId, normalizedOffset: 0),
+                volumeId: volumeId, page: page
+            )
+            verticalLanding?.canonicalId = match.canonicalId
         } else if let position = restoredPosition,
             let match = items.first(where: {
-                $0.providerHadithId == position.anchor.providerHadithId || $0.layeredLegacyAnchor == position.anchor
+                $0.layeredLegacyAnchor == position.anchor
+                    || ($0.provider == position.anchor.provider && $0.collectionSlug == position.anchor.collectionSlug
+                        && $0.providerHadithId == position.anchor.providerHadithId)
             })
         {
             requestVerticalLanding(
@@ -3732,6 +3762,7 @@ final class ReaderModel {
                 volumeId: volumeId,
                 page: page
             )
+            verticalLanding?.canonicalId = match.canonicalId
         } else if let hadith = landingHadithNumber,
                   items.contains(where: { $0.providerHadithId == hadith }) {
             requestVerticalLanding(.semantic(providerHadithId: hadith, normalizedOffset: 0), volumeId: volumeId, page: page)

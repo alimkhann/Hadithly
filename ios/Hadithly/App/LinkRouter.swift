@@ -7,6 +7,8 @@ struct CanonicalHadithLink: Equatable, Identifiable {
 
     let collectionSlug: String
     let providerHadithId: String
+    var readerSource: ReaderTargetSource = .canonicalLink
+    var dailyTarget: DailyReaderTarget? = nil
 
     var id: String { "\(collectionSlug)/\(providerHadithId)" }
 
@@ -66,6 +68,11 @@ final class LinkRouter {
             pendingContinueRequest = UUID()
             return true
         }
+        if url.scheme == "com.hadithly.app", url.host == "daily" {
+            guard let link = Self.widgetLink(url) else { return false }
+            pendingLink = link
+            return true
+        }
         guard let link = CanonicalHadithLink.parse(url) else {
             return false
         }
@@ -85,21 +92,46 @@ final class LinkRouter {
         return true
     }
 
-    /// Daily pushes carry the same canonical identity fields as Android. They
-    /// are parsed through the canonical boundary before changing navigation.
     @discardableResult
     func handleNotification(_ userInfo: [AnyHashable: Any]) -> Bool {
         guard let slug = userInfo["collectionSlug"] as? String,
-              let hadithId = userInfo["providerHadithId"] as? String,
-              let link = Self.notificationLink(slug: slug, hadithId: hadithId)
+            let number = userInfo["providerHadithId"] as? String
+        else { return false }
+        let legacy = DailyReaderTarget.legacy(collectionSlug: slug, providerHadithId: number)
+        let provider = userInfo["provider"] as? String
+        let canonical = userInfo["canonicalId"] as? String
+        guard (provider == nil) == (canonical == nil),
+            let link = Self.dailyLink(
+                slug: slug, number: number,
+                provider: provider ?? legacy.reference.provider,
+                canonical: canonical ?? legacy.canonicalId, source: .notification)
         else { return false }
         pendingLink = link
         return true
     }
 
-    private static func notificationLink(slug: String, hadithId: String) -> CanonicalHadithLink? {
-        CanonicalHadithLink.parse(
-            URL(string: "https://\(CanonicalHadithLink.host)/hadith/\(slug)/\(hadithId)")!
-        )
+    private static func widgetLink(_ url: URL) -> CanonicalHadithLink? {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        let path = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
+        let query = parts.queryItems ?? []
+        guard path.count == 3, path[0].isEmpty, query.count == 2,
+            let provider = query.first(where: { $0.name == "provider" })?.value,
+            let canonical = query.first(where: { $0.name == "canonicalId" })?.value
+        else { return nil }
+        return dailyLink(slug: String(path[1]), number: String(path[2]), provider: provider, canonical: canonical, source: .widget)
     }
+
+    private static func dailyLink(
+        slug: String, number: String, provider: String, canonical: String, source: ReaderTargetSource
+    ) -> CanonicalHadithLink? {
+        guard var link = CanonicalHadithLink.parse(collectionSlug: slug, providerHadithId: number),
+            !provider.isEmpty, provider.utf8.count <= 64, !provider.contains(":"),
+            canonical == "\(provider):\(slug):\(number)"
+        else { return nil }
+        link.readerSource = source
+        link.dailyTarget = DailyReaderTarget(
+            canonicalId: canonical, reference: .init(provider: provider, collectionSlug: slug, providerHadithId: number))
+        return link
+    }
+
 }

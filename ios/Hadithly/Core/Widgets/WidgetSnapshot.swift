@@ -1,6 +1,35 @@
 import Foundation
 import WidgetKit
 
+struct DailyReaderTarget: Codable, Equatable {
+    struct Reference: Codable, Equatable {
+        var kind = "provider"
+        let provider: String
+        let collectionSlug: String
+        let providerHadithId: String
+    }
+
+    let canonicalId: String
+    let reference: Reference
+
+    static func legacy(collectionSlug: String, providerHadithId: String) -> Self {
+        .init(canonicalId: "sunnah_now:\(collectionSlug):\(providerHadithId)", reference: .init(
+            provider: "sunnah_now", collectionSlug: collectionSlug, providerHadithId: providerHadithId))
+    }
+
+    var widgetURL: URL? {
+        var parts = URLComponents()
+        parts.scheme = "com.hadithly.app"
+        parts.host = "daily"
+        parts.path = "/\(reference.collectionSlug)/\(reference.providerHadithId)"
+        parts.queryItems = [
+            .init(name: "provider", value: reference.provider),
+            .init(name: "canonicalId", value: canonicalId),
+        ]
+        return parts.url
+    }
+}
+
 /// The only data a widget may read. It is intentionally separate from Saved
 /// data: no account identifiers, notes, folders, or raw profile fields cross
 /// this boundary.
@@ -19,6 +48,7 @@ struct WidgetDailySnapshot: Codable, Equatable {
     let timezone: String
     let isOffline: Bool
     let updatedAt: Date
+    var readerTarget: DailyReaderTarget? = nil
 }
 
 // BEGIN GENERATED WIDGET COPY
@@ -70,6 +100,7 @@ struct DailyWidgetPayload: Codable, Equatable {
     let localDate: String
     let timezone: String
     let updatedAt: Double
+    var readerTarget: DailyReaderTarget? = nil
 
     func snapshot(isOffline: Bool = false) -> WidgetDailySnapshot {
         WidgetDailySnapshot(
@@ -86,7 +117,7 @@ struct DailyWidgetPayload: Codable, Equatable {
             localDate: localDate,
             timezone: timezone,
             isOffline: isOffline,
-            updatedAt: Date(timeIntervalSince1970: updatedAt / 1_000)
+            updatedAt: Date(timeIntervalSince1970: updatedAt / 1_000), readerTarget: readerTarget
         )
     }
 }
@@ -101,7 +132,7 @@ struct WidgetContinueSnapshot: Codable, Equatable {
 }
 
 /// The widget stores presentation only. The authoritative private position
-/// remains in UserLibraryModel and is resolved after the app opens.
+/// stays in the app’s library or authorized guest state and resolves on open.
 enum ContinueWidgetProgress: String, Codable, Equatable {
     case inProgress = "in_progress"
 
@@ -177,7 +208,7 @@ enum WidgetSnapshotStore {
             reference: snapshot.reference, text: snapshot.text, arabicText: snapshot.arabicText, locale: snapshot.locale,
             arabicVisible: snapshot.arabicVisible, translationVisible: snapshot.translationVisible,
             isAI: snapshot.isAI, sourceScope: snapshot.sourceScope, localDate: snapshot.localDate,
-            timezone: snapshot.timezone, isOffline: true, updatedAt: snapshot.updatedAt
+            timezone: snapshot.timezone, isOffline: true, updatedAt: snapshot.updatedAt, readerTarget: snapshot.readerTarget
         )
         saveDaily(snapshot)
         return true
