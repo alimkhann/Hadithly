@@ -156,11 +156,20 @@ and translation. The window holds at most 4 MiB of verified artifacts for
 24 hours or until either grant expires. A live denial invalidates it.
 Installed editions take precedence.
 
-For Android guests reading a passage without a legacy mapping, the Reader records
-one measured position per backend in no-backup storage. Today reopens it through
-the authorized online Reader after checking the guest session, exact Arabic
-manifest, passage index, display preferences and translation revision. This
-record stays separate from account import and sync.
+When a passage lacks a reviewed legacy mapping, each app can keep one
+guest position per backend. Both exclude it from backups, account import and
+sync. The
+[iOS Offline Store](../ios/Hadithly/Core/Offline/OfflineStore.swift) requires
+the matching installation. The
+[Android Offline Store](../android/app/src/main/kotlin/com/hadithly/app/core/offline/OfflineStore.kt)
+can also open the exact edition online. Both check the guest scope, Arabic
+manifest, canonical passage, shard index and selected translation revision.
+The position alone grants no access to text.
+
+Android restores a nonzero offset after the published text settles. A short
+passage can initially leave space below the footer. The Reader adds enough
+temporary padding to fill that space and reach the saved offset, then reduces
+it as neighboring passages join the page.
 
 Android Today, daily push and the Daily widget request the exact provider
 passage. A layered edition needs a reviewed alias. The displayed notification
