@@ -95,3 +95,54 @@ class ParityTests(unittest.TestCase):
                                ("sha256", "bad"), ("complete", False)):
                 entry["api"] = {**capture, key: value}
                 self.assertEqual(run().stdout, "")
+
+    def test_exact_type_drift_inside_grade_records(self):
+        row = {"sourceRecordId": "x", "language": {"ar": "passage"}}
+        result = compare([{**row, "grades": [{"authority": True, "scope": 1}]}],
+                         [{**row, "grades": [{"authority": 1, "scope": 1}]}])
+        self.assertEqual(result["changes"], {"conflict": {"grades": 1}})
+
+    def test_page_digest_detects_same_length_replacement_and_labels_legacy_receipts(self):
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            page = directory / "muslim-page-0001.json"
+            last = directory / "muslim-page-0002.json"
+            requests = {}
+            for index, path, body in ((1, page, b'[{"id":1}]'), (2, last, b'[]')):
+                path.write_bytes(body)
+                requests[path.name] = {"status": 200, "bytes": len(body),
+                                       "path": f"/book/muslim/hadith?page={index}&pageSize=100",
+                                       "sha256": hashlib.sha256(body).hexdigest()}
+
+            self.assertEqual(read_pages(directory, "muslim", requests)[1]["pagesBoundToReceiptSHA256"], 2)
+            page.write_bytes(b'[{"id":2}]')
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                read_pages(directory, "muslim", requests)
+            for receipt in requests.values():
+                del receipt["sha256"]
+            rows, evidence = read_pages(directory, "muslim", requests)
+            self.assertEqual(rows, [{"id": 2}])
+            self.assertEqual(evidence["apiReceiptVerification"], "path-status-size-only")
+
+    def test_can_require_fawaz_metadata_name_without_claiming_authoritative_scope(self):
+        import hashlib
+
+        from compare_source_editions import audit
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            path = directory / "edition.json"
+            data = {"metadata": {"sections": {}, "name": "Sahih Muslim"}, "hadiths": [
+                {"hadithnumber": 1, "reference": {"book": 1, "hadith": 1}, "text": "a"}]}
+            path.write_text(json.dumps(data))
+            identity = {"provider": "fawaz", "collection": "muslim", "edition": "ara-muslim"}
+            capture = {**identity, "revision": "revision", "complete": True, "path": path.name,
+                       "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+            pair = {**identity, "api": capture, "dump": capture}
+            self.assertEqual(audit(pair, directory)["scopeEvidence"], "manifest-attested")
+            report = audit({**pair, "fawazMetadataName": "Sahih Muslim"}, directory)
+            self.assertEqual(report["scopeEvidence"], "manifest-attested+fawaz-metadata-name")
+            with self.assertRaisesRegex(ValueError, "metadata"):
+                audit({**pair, "fawazMetadataName": "Sahih al-Bukhari"}, directory)

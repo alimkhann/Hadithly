@@ -17,9 +17,14 @@ python3 scripts/content/compare_source_editions.py --sunnah-now "$LIVE" "$ZIPS" 
 The capture directory contains `requests.jsonl` and `<slug>-page-0001.json`
 onward, including an empty terminal page. Each request receipt records
 `file`, `path` (for example `/book/bukhari/hadith?page=1&pageSize=100`),
-`status` and `bytes`. The page digest hashes the concatenated binary SHA-256
-digests in page order. The revision argument labels the capture, not today's
-API. Keep API captures, manifests and audit output private.
+`status` and `bytes`. When a receipt supplies a `sha256`, a mismatch fails the
+audit even if the new bytes are the same length. The page digest hashes the
+concatenated binary SHA-256 digests in page order. A digest in the report
+identifies the files read; it does not authenticate the historical capture.
+Legacy HAD-56 receipts bind path, status and length only. The report labels
+that case, partial coverage, and digest binding for every page separately.
+The revision argument labels the capture, not today's API. Keep API captures,
+manifests and audit output private.
 
 ## Other editions
 
@@ -29,7 +34,11 @@ language editions. Each side must independently declare the same identity.
 Use exact file digests, paths relative to the manifest and distinct revision
 labels as appropriate. Mark a snapshot complete only after checking source
 identity and pagination against the provider. The script cannot verify these
-attestations from unlabelled payloads.
+attestations from unlabelled payloads. The report calls scope
+`manifest-attested`, not publisher-verified. For Fawaz, set the pair-level
+`fawazMetadataName` when the expected upstream value is known and stable.
+The audit then requires that exact name on both sides. Several releases
+can share that name; it does not replace the separate edition attestation.
 
 ```json
 [
@@ -62,6 +71,9 @@ differences or unverified pairs, 2 means invalid input. Coverage counts
 nonempty fields per row. Null values, blank strings and empty lists count
 as absent. Nonblank text is exact, including diacritics. Arrays are compared
 intact, so grade order, authority or scope changes are visible as conflicts.
+Types must match as well: a boolean is not equivalent to the number 1.
+Field names and source record IDs appear in the private report. Use stable
+IDs and schema names only, not private text, keys or credentials.
 The report shows up to five source IDs per changed field and category.
 `$record` means the entire record is missing. Neither matching data nor a
 missing grade implies a scholarly judgment. The comparison covers passage
