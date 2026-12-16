@@ -250,6 +250,18 @@ def compare_revision(locale, baseline_directory, pin, candidate_path, candidate_
     }
 
 
+def read_observation(directory):
+    state = directory / "observation.json"
+    if directory.is_symlink() or state.is_symlink():
+        raise ValueError("Invalid publisher observation path")
+    if not state.exists():
+        return {}
+    observation = json.loads(state.read_bytes())
+    if observation["locale"] != directory.name or not valid_url(observation["url"], directory.name):
+        raise ValueError("Publisher observation does not match origin")
+    return observation
+
+
 def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory=None, minimum_interval=0,
          fetch=fetch_publisher_archive, before_fetch=None):
     if not valid_url(pin["url"], locale) or not re.fullmatch(r"[0-9a-f]{64}", pin["sha256"]):
@@ -269,11 +281,7 @@ def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory
 
 def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory, minimum_interval, fetch, before_fetch):
     state = directory / "observation.json"
-    if state.is_symlink():
-        raise ValueError("Publisher observations must stay inside the private output directory")
-    observation = json.loads(state.read_bytes()) if state.exists() else {}
-    if observation and observation.get("url") != pin["url"]:
-        raise ValueError("Publisher origin changed")
+    observation = read_observation(directory)
     now = int(time() if observed_at is None else observed_at)
     retry_after = observation.get("retryAfter", 0)
     next_check = observation.get("observedAt", 0) + minimum_interval if observation and minimum_interval else 0
@@ -299,8 +307,13 @@ def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory
     limit = max(2 * pin["bytes"], 1024 * 1024)
     base = {"locale": locale, "url": pin["url"], "pinSHA256": pin["sha256"], "observedAt": now}
     validators = previous.get("validators", {}) if previous_valid else {}
+    retained = {key: previous[key] for key in (
+        "sha256", "bytes", "archive", "validators", "databaseVerified", "editionColumnsVerified",
+        "superseded", "revisionDiff",
+    ) if key in previous}
     if before_fetch:
         before_fetch()
+        atomic_receipt(state, {**retained, **base, "status": "interrupted", "failures": observation.get("failures", 0)})
     try:
         if opener is None:
             receipt, candidate = fetch_with_deadline(pin["url"], locale, directory, validators, limit, fetch=fetch)
@@ -318,7 +331,7 @@ def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory
             kind, retry_at = error.kind, error.retry_at
         else:
             kind, retry_at = type(error).__name__, retry_deadline(error, failed_at)
-        result = {**previous, **base, "status": "unavailable", "failures": failures,
+        result = {**retained, **base, "status": "unavailable", "failures": failures,
                   "retryAfter": max(failed_at + 60 * 2 ** min(failures, 6), retry_at), "error": kind}
         atomic_receipt(state, result)
         return result

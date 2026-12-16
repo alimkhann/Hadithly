@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import re
 from fcntl import LOCK_EX, LOCK_NB, flock
 from functools import partial
 from pathlib import Path
@@ -11,6 +12,7 @@ from monitor_hadeethenc import (
     fetch_publisher_archive,
     graceful_termination,
     poll,
+    read_observation,
     release_pins,
 )
 
@@ -26,14 +28,9 @@ ACTIONS = {
 
 def publisher_deadline(root, prior):
     deadline = prior["nextRequestAt"] if prior is not None else 0
-    for locale, pin in release_pins().items():
-        path = root / locale / "observation.json"
-        if path.parent.is_symlink() or path.is_symlink():
-            raise ValueError("Invalid publisher observation path")
-        if path.exists():
-            observation = json.loads(path.read_bytes())
-            if observation["url"] != pin["url"] or observation["locale"] != locale:
-                raise ValueError("Publisher observation does not match pin")
+    for directory in root.iterdir():
+        if re.fullmatch(r"[a-z]{2,3}", directory.name):
+            observation = read_observation(directory)
             deadline = max(deadline, observation.get("retryAfter", 0))
     return deadline
 

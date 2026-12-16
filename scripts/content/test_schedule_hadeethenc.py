@@ -150,7 +150,8 @@ class ScheduleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, publisher(Path(temp)) as (server, pins):
             root = Path(temp)
             now = int(time()) - 10000
-            original = run_tick(server, root, now)
+            original = run_tick(server, root, now - 4000)
+            self.assertTrue(run_tick(server, root, now)["conditionalNotModified"])
             for status, body, short in [(429, b"", 0), (200, b"malformed", 0), (200, snapshot("Incomplete"), 50),
                                         (302, b"", 0), (0, b"", 0), (304, b"stale", 0)]:
                 now += 10000
@@ -158,10 +159,11 @@ class ScheduleTest(unittest.TestCase):
                 failed = run_tick(server, root, now)
                 self.assertEqual(failed["status"], "unavailable")
                 self.assertEqual(failed["sha256"], original["sha256"])
+                self.assertNotIn("conditionalNotModified", failed)
                 self.assertEqual(run_tick(server, root, now + 1)["status"], "not-due")
                 if status == 429:
                     self.assertGreaterEqual(failed["nextRequestAt"], now + 8000)
-            self.assertEqual(len(server.requests), 7)
+            self.assertEqual(len(server.requests), 8)
             self.assertTrue(all(path == "/ar" for path, _ in server.requests))
             self.assertEqual(len(list((root / "ar").glob("*.sqlite.zip"))), 1)
             server.status, server.body = 200, (root / "ar.sqlite.zip").read_bytes()
@@ -181,6 +183,31 @@ class ScheduleTest(unittest.TestCase):
             with patch("monitor_hadeethenc.fetch_with_deadline", side_effect=AssertionError("early request")):
                 result = schedule_hadeethenc.tick(root, {"en": pins["en"]}, 3600, observed_at=1000)
                 self.assertEqual(result, {"status": "not-due", "nextRequestAt": 8100})
+
+    def test_inventory_only_locale_honors_existing_publisher_deadline(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "de").mkdir()
+            (root / "de/observation.json").write_text(json.dumps({
+                "url": "https://hadeethenc.com/downloads/sqlite/de.sqlite.zip", "locale": "de",
+                "observedAt": 100, "retryAfter": 8100,
+            }))
+            with patch("monitor_hadeethenc.fetch_with_deadline", side_effect=AssertionError("early request")):
+                result = schedule_hadeethenc.tick(root, release_pins(), 3600, observed_at=1000)
+                self.assertEqual(result, {"status": "not-due", "nextRequestAt": 8100})
+
+    def test_interrupted_attempt_keeps_its_daily_interval_after_rotation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            pins = {key: release_pins()[key] for key in ("ar", "en")}
+            with patch("monitor_hadeethenc.fetch_with_deadline", side_effect=KeyboardInterrupt):
+                for now in (100, 1000):
+                    with self.assertRaises(KeyboardInterrupt):
+                        schedule_hadeethenc.tick(root, pins, 86400, observed_at=now)
+                self.assertEqual(json.loads((root / "schedule.json").read_bytes())["locale"], "en")
+            with patch("monitor_hadeethenc.fetch_with_deadline", side_effect=AssertionError("early request")):
+                result = schedule_hadeethenc.tick(root, pins, 86400, observed_at=1900)
+                self.assertEqual(result, {"status": "not-due", "nextRequestAt": 86500})
 
     def test_restart_after_interrupted_reservation_and_rotation(self):
         with tempfile.TemporaryDirectory() as temp, publisher(Path(temp)) as (server, pins):

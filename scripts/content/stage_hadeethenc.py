@@ -16,7 +16,13 @@ from ingest_layered import (
     require,
     verified_shards,
 )
-from monitor_hadeethenc import FETCH_FAILURES, compare_revision, release_pins, valid_url
+from monitor_hadeethenc import (
+    FETCH_FAILURES,
+    compare_revision,
+    read_observation,
+    release_pins,
+    valid_url,
+)
 
 
 def verify(directory, sources):
@@ -63,8 +69,7 @@ def stage(root, baseline, locale, snapshot, version):
     require(revision(version) > revision(pin["version"]),
             "Supply the reviewed publisher revision")
     directory = root / locale
-    require(not directory.is_symlink(), "Invalid observation directory")
-    observation = json.loads((directory / "observation.json").read_bytes())
+    observation = read_observation(directory)
     require(observation["status"] == "review-required" and observation["locale"] == locale
             and observation["url"] == pin["url"] and observation["pinSHA256"] == pin["sha256"]
             and observation["sha256"] == snapshot != pin["sha256"]
