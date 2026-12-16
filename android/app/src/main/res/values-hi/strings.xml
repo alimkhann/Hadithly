@@ -128,6 +128,9 @@
     <string name="unified_main_translation">Main translation</string>
     <string name="unified_published_source">Published source</string>
     <string name="unified_verified_translations">Available verified translations</string>
+    <string name="reader_opening_exact_passage">चुने गए संस्करण में यह हदीस उपलब्ध नहीं है</string>
+    <string name="daily_widget_passage_unavailable">आज की हदीस का यह कार्ड अब उपलब्ध नहीं है</string>
+    <string name="continue_passage_unavailable">इस संस्करण में वहाँ से पढ़ना जारी नहीं रख सकते जहाँ आपने पिछली बार छोड़ा था</string>
     <string name="unified_selected_unavailable">Selected edition unavailable</string>
     <string name="unified_fill_missing_translations">Fill missing translations</string>
     <string name="unified_fallback_policy">Only a verified translation of the same passage can fill missing text.</string>

@@ -119,16 +119,17 @@ class LibraryProjection(state: LibraryPartitionState, owner: LibrarySyncOwner, o
     }
 }
 
-private fun SyncPositionRowReaderTarget.asReaderEntryPassage(): ReaderEntryPassage = ReaderEntryPassage(
-    canonicalId,
-    ReaderEntryPassage.ProviderReference(
-        reference.kind,
-        when (reference.provider) {
-            SyncPositionRowReaderTargetReferenceProvider.SUNNAH_NOW -> "sunnah_now"
-            SyncPositionRowReaderTargetReferenceProvider.SUNNAH_COM -> "sunnah_com"
-            SyncPositionRowReaderTargetReferenceProvider.LOCAL_DUMP -> "local_dump"
-        },
-        reference.collectionSlug,
-        reference.providerHadithId
+private fun SyncPositionRowReaderTarget.asReaderEntryPassage(): ReaderEntryPassage =
+    ReaderEntryPassage(
+        canonicalId,
+        ReaderEntryPassage.ProviderReference(
+            reference.kind,
+            when (reference.provider) {
+                SyncPositionRowReaderTargetReferenceProvider.SUNNAH_NOW -> "sunnah_now"
+                SyncPositionRowReaderTargetReferenceProvider.SUNNAH_COM -> "sunnah_com"
+                SyncPositionRowReaderTargetReferenceProvider.LOCAL_DUMP -> "local_dump"
+            },
+            reference.collectionSlug,
+            reference.providerHadithId
+        )
     )
-)
