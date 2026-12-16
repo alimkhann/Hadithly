@@ -470,7 +470,7 @@ extension LayeredContentTests {
     }
 
     @MainActor
-    func testColdCanonicalLinkFindsProtectedInstallWithoutCatalog() async throws {
+    func testColdCanonicalLinkAndDailyRequireExactProtectedInstalledAliases() async throws {
         let url = try fixtureURL()
         let fixture = try XCTUnwrap(LayeredContentClient(localAPI: url))
         let slug = "synthetic-corpus"
@@ -539,6 +539,37 @@ extension LayeredContentTests {
         XCTAssertEqual(reader.phase, .reading)
         XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, exact.canonicalId)
         XCTAssertEqual(reader.currentPageHadiths.first?.layeredLegacyAnchor, exact.legacyAnchor)
+
+        func openDaily(_ provider: String) async throws -> ReaderModel {
+            let target = DailyReaderTarget(
+                canonicalId: "\(provider):\(slug):7",
+                reference: .init(provider: provider, collectionSlug: slug, providerHadithId: "7"))
+            let daily = ReaderModel(
+                convex: ConvexClientWithAuth(deploymentUrl: disconnected, authProvider: ClerkConvexAuthProvider()),
+                collectionSlug: slug, collectionName: slug, language: "ar", isSignedIn: { true },
+                openHadithNumber: "7", targetSource: .today)
+            daily.dailyTarget = target
+            daily.offlineStore = store
+            daily.offlineProbeBaseURL = URL(string: disconnected)
+            daily.start()
+            let deadline = ContinuousClock.now + .seconds(5)
+            while daily.phase == .loadingOutline, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            return daily
+        }
+
+        let daily = try await openDaily("sunnah_now")
+        defer { daily.stop() }
+        XCTAssertEqual(daily.phase, .reading)
+        XCTAssertEqual(daily.currentPageHadiths.first?.canonicalId, exact.canonicalId)
+        XCTAssertEqual(daily.currentPageHadiths.first?.layeredArabicIndexSHA256, exact.indexSHA256)
+        XCTAssertEqual(daily.currentPageHadiths.first?.layeredLegacyAnchor, exact.legacyAnchor)
+        let sameNumberWrongProvider = try await openDaily("other_provider")
+        defer { sameNumberWrongProvider.stop() }
+        XCTAssertEqual(sameNumberWrongProvider.phase, .failed(.page))
+        XCTAssertTrue(sameNumberWrongProvider.currentPageHadiths.isEmpty)
+
         let other = OfflineStore(rootURL: root, layeredHostedAPI: endpoint) {
             .init(
                 sessionID: "other-session", subject: "other-fixture", isCurrent: { true },

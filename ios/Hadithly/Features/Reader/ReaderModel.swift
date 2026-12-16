@@ -1240,8 +1240,8 @@ final class ReaderModel {
             return stable
         }
         let target = restoredPosition?.anchor.providerHadithId ?? landingHadithNumber
-        if let dailyTarget, dailyTarget.reference.providerHadithId == target {
-            return page.first(where: dailyTarget.matches) ?? page.first
+        if isDailyLandingNumber(target) {
+            return page.first(where: matchesDailyLanding) ?? page.first
         }
         return page.first(where: { $0.providerHadithId == target }) ?? page.first
     }
@@ -1831,8 +1831,9 @@ final class ReaderModel {
         closeCuratedReading()
     }
 
-    private func openLayeredOutline() async throws -> CollectionOutlineResult? {
-        guard dailyTarget == nil, let offlineStore else { return nil }
+    private func openLayeredOutline(dailyOffline: Bool = false) async throws -> CollectionOutlineResult? {
+        guard let offlineStore else { return nil }
+        if dailyTarget != nil && !dailyOffline { return nil }
         let binding = readingBinding
         let generation = readingBindingGeneration
         offlineStore.layeredAccountChanged()
@@ -1842,7 +1843,8 @@ final class ReaderModel {
         let canDiscoverRemotely =
             known || position?.provider == "layered"
             || offlineStore.permitsLocalLayeredDiscovery && hasTarget
-        let installedOnly = !canDiscoverRemotely && targetSource == .canonicalLink && openHadithNumber != nil
+        let installedOnly = dailyOffline
+            || (!canDiscoverRemotely && targetSource == .canonicalLink && openHadithNumber != nil)
         guard canDiscoverRemotely || installedOnly else { return nil }
         let session: LayeredReaderSession?
         let localResume = guestPosition
@@ -1879,7 +1881,12 @@ final class ReaderModel {
         }
         guard let candidate = session else { return nil }
         var landingTarget: LayeredPassageLocation?
-        if let localResume {
+        if let dailyTarget {
+            guard let anchor = dailyTarget.verifiedSourceAnchor, anchor.collectionSlug == collectionSlug,
+                let exact = try await candidate.installedReviewedLocation(anchor)
+            else { return nil }
+            landingTarget = exact
+        } else if let localResume {
             guard let exact = try await candidate.guestPositionLocation(localResume)
             else { throw PublishedReadingFailure.unverifiedMapping }
             landingTarget = exact
@@ -1942,17 +1949,19 @@ final class ReaderModel {
 #endif
             layeredSession = nil
             firstLayeredTarget = nil
-            let layeredOutline = localContent == nil ? try await openLayeredOutline() : nil
+            let dailyOffline = dailyTarget == nil ? false : await backendUnreachable()
+            let layeredOutline = localContent == nil ? try await openLayeredOutline(dailyOffline: dailyOffline) : nil
             if (activeReviewedLanding != nil || guestPosition != nil || openPosition?.anchor.provider == "layered")
                 && layeredOutline == nil
             {
                 throw PublishedReadingFailure.unverifiedMapping
             }
-            let unreachable = layeredOutline == nil ? await backendUnreachable() : false
+            let unreachable = layeredOutline == nil
+                ? (dailyTarget == nil ? await backendUnreachable() : dailyOffline) : false
             guard !Task.isCancelled else { return }
             if unreachable {
                 if !(await useOfflineOutline()) {
-                    phase = .failed(.connection)
+                    phase = .failed(dailyTarget == nil ? .connection : .page)
                 }
                 return
             }
@@ -2305,6 +2314,21 @@ final class ReaderModel {
                 phase = .failed(OpeningFailure.page.resolving(error))
             }
         }
+    }
+
+    private func matchesDailyLanding(_ hadith: ReaderHadith) -> Bool {
+        guard let dailyTarget else { return false }
+        if let proof = firstLayeredTarget, layeredSession != nil {
+            return hadith.provider == "layered" && hadith.canonicalId == proof.canonicalId
+                && hadith.layeredArabicIndexSHA256 == proof.indexSHA256
+                && hadith.layeredLegacyAnchor == dailyTarget.verifiedSourceAnchor
+        }
+        return dailyTarget.matches(hadith)
+    }
+
+    private func isDailyLandingNumber(_ number: String?) -> Bool {
+        guard let dailyTarget, let number else { return false }
+        return number == dailyTarget.reference.providerHadithId || number == firstLayeredTarget?.canonicalId
     }
 
     private func fetchReaderPage(_ index: Int, volumeId: String, targetHadithNumber: String? = nil) async throws -> ReaderPageResult {
@@ -2714,7 +2738,7 @@ final class ReaderModel {
                 result = try await fetchReaderPage(index, volumeId: volumeId, targetHadithNumber: jumpToHadithNumber)
             }
             guard generation == pageGeneration, !Task.isCancelled else { return }
-            if case .loadingOutline = phase, let dailyTarget, !result.items.contains(where: dailyTarget.matches) {
+            if case .loadingOutline = phase, dailyTarget != nil, !result.items.contains(where: matchesDailyLanding) {
                 if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber) {
                     phase = .failed(.page)
                 }
@@ -2789,7 +2813,7 @@ final class ReaderModel {
         guard jumpToHadithNumber != nil || !pages.contains(where: { !$0.isPlaceholder && !isLegacyPage($0) }) else { return false }
         guard let result = offlinePayload(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber),
               !result.items.isEmpty else { return false }
-        if case .loadingOutline = phase, let dailyTarget, !result.items.contains(where: dailyTarget.matches) {
+        if case .loadingOutline = phase, dailyTarget != nil, !result.items.contains(where: matchesDailyLanding) {
             return false
         }
         usedOfflineForEntry = true
@@ -3622,8 +3646,8 @@ final class ReaderModel {
             })
         }
         let landingHadith = landingHadithNumber.flatMap { number in
-            if let dailyTarget, dailyTarget.reference.providerHadithId == number {
-                return page.items.first(where: dailyTarget.matches)
+            if isDailyLandingNumber(number) {
+                return page.items.first(where: matchesDailyLanding)
             }
             return page.items.first { $0.providerHadithId == number }
         }
@@ -3739,8 +3763,8 @@ final class ReaderModel {
             )
             verticalLanding?.canonicalId = match.canonicalId
             verticalLanding?.guestViewport = guestPosition.viewport
-        } else if let dailyTarget, dailyTarget.reference.providerHadithId == landingHadithNumber,
-            let match = items.first(where: dailyTarget.matches)
+        } else if isDailyLandingNumber(landingHadithNumber),
+            let match = items.first(where: matchesDailyLanding)
         {
             requestVerticalLanding(
                 .semantic(providerHadithId: match.providerHadithId, normalizedOffset: 0),

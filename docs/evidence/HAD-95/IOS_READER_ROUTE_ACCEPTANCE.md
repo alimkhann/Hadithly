@@ -21,6 +21,11 @@ credentials. Screen captures and local position receipts stay private.
    Home Screen Daily widget and tapped simulated push must open the same
    provider, canonical ID and source details. Send the push with display
    locale Kazakh; it must not change the Reader language or edition.
+   Separately, install the exact reviewed alias and disable the local
+   transport before opening Daily. The mapped canonical row, index digest
+   and source reference must match. The same number with no reviewed alias
+   displays unavailable. Run `testColdCanonicalLinkAndDailyRequireExactProtectedInstalledAliases`
+   against the existing disposable layered fixture as a repeatable check.
 3. **Continue Today / widget, signed in.** Use authorized QA account A.
    Open a passage in a grouped page, scroll to roughly one-quarter passage
    height, immediately close and terminate. Reopen with Today Continue.

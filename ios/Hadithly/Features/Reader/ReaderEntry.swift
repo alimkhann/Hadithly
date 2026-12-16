@@ -74,6 +74,15 @@ struct ReaderOpenTarget: Identifiable, Equatable {
 }
 
 extension DailyReaderTarget {
+    var verifiedSourceAnchor: ReadingPositionAnchor? {
+        guard reference.kind == "provider",
+            canonicalId == "\(reference.provider):\(reference.collectionSlug):\(reference.providerHadithId)"
+        else { return nil }
+        return .init(
+            provider: reference.provider, collectionSlug: reference.collectionSlug,
+            providerHadithId: reference.providerHadithId)
+    }
+
     func matches(_ hadith: ReaderHadith) -> Bool {
         reference.kind == "provider" && reference.provider == hadith.provider
             && reference.collectionSlug == hadith.collectionSlug && reference.providerHadithId == hadith.providerHadithId
