@@ -640,30 +640,14 @@ final class OfflineStore {
     }
 
     func saveRecentLayeredWindow(_ window: RecentLayeredWindow) {
-        guard permitsLocalLayeredDiscovery, currentLibrarySession() == nil, let url = recentLayeredWindowURL,
-            window.capturedAt >= latestRecentCapture, let bytes = try? JSONEncoder().encode(window),
-            bytes.count <= RecentLayeredWindow.fileLimit
+        guard permitsLocalLayeredDiscovery, currentLibrarySession() == nil,
+            window.capturedAt >= latestRecentCapture, layeredInstallation?.writeRecentWindow(window) == true
         else { return }
-        do {
-            try LayeredInstallation.prepareRoot(url.deletingLastPathComponent(), fileManager: fileManager)
-            try bytes.write(to: url, options: [.atomic, .completeFileProtection])
-            latestRecentCapture = window.capturedAt
-        } catch {
-            // Keep the most recent valid window on disk if the new write stopped.
-        }
+        latestRecentCapture = window.capturedAt
     }
 
     func discardRecentLayeredWindow(capturedAt: Date) {
-        guard let url = recentLayeredWindowURL,
-            let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-            (1...RecentLayeredWindow.fileLimit).contains(size), let reader = try? FileHandle(forReadingFrom: url)
-        else { return }
-        defer { try? reader.close() }
-        guard let data = try? reader.read(upToCount: size + 1), data.count == size,
-            let current = try? JSONDecoder().decode(RecentLayeredWindow.self, from: data),
-            current.capturedAt == capturedAt
-        else { return }
-        try? fileManager.removeItem(at: url)
+        layeredInstallation?.discardRecentWindow { $0.capturedAt == capturedAt }
     }
 
     /// Guest-local cache, not an installed collection. Only an exact Continue route may use it,
@@ -690,7 +674,7 @@ final class OfflineStore {
         else { return nil }
         let now = Date()
         if window.deadline <= now.timeIntervalSince1970 * 1000 {
-            try? fileManager.removeItem(at: url)
+            discardRecentLayeredWindow(capturedAt: window.capturedAt)
             return nil
         }
         try window.validate(for: anchor, pageKey: pageKey, locale: locale, appVersion: appVersion, now: now)
@@ -711,11 +695,6 @@ final class OfflineStore {
                 } ?? false
             if deniedArabic { installation.markDenied(arabic) }
             if !deniedArabic, deniedTranslation, let translation { installation.markDenied(translation) }
-            // Compare the bytes before deleting so a newer window captured during the check survives.
-            if deniedArabic || deniedTranslation, let current = try? FileHandle(forReadingFrom: url) {
-                defer { try? current.close() }
-                if (try? current.read(upToCount: size + 1)) == bytes { try? fileManager.removeItem(at: url) }
-            }
             return nil
         } catch  where isLayeredNetworkUnavailable(error) {
             try Task.checkCancellation()
