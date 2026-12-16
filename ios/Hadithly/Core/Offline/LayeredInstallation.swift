@@ -34,7 +34,6 @@ actor LayeredInstallation {
     private let recentWindowLock = OSAllocatedUnfairLock(initialState: ())
     private nonisolated var recentWindowURL: URL { root.appendingPathComponent("recent-window-v1.json") }
 
-
     nonisolated func isDenied(_ digest: String) -> Bool {
         deniedDigests.withLock { $0.contains(digest) }
     }
