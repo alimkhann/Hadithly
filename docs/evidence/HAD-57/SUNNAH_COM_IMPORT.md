@@ -48,3 +48,26 @@ Bukhari edition for translated outlines.
 All outputs are local candidates with unverified license descriptors. Nothing
 here contacts the service, grants access, modifies existing content, or
 publishes a pack. Synthetic test records do not count toward coverage.
+
+## Acquire a private capture
+
+Run only with authorized API access and a budget that fits the provider's key
+quota. Set `SUNNAH_COM_API_KEY` in the environment via your approved secret
+store. Do not paste the key into the command or copy it into a capture.
+Start with Bukhari and Muslim:
+
+```sh
+python3.12 -B scripts/content/capture_sunnah_com.py "$PRIVATE_NEW_OUTPUT" \
+  --collection bukhari --collection muslim --max-pages 400 --max-records 22000
+```
+
+The request budget counts both catalogue and hadith pages across both
+collections; the record budget counts hadith rows. Those are ceilings, not a
+claim about current corpus size. Requests begin at least one second apart.
+The helper contacts only the official HTTPS host. It does not follow redirects,
+use proxy settings, retry, or leave an incomplete capture on a handled failure.
+Use `capture-receipt.json` for each collection's input hash. It records the
+fixed request URLs and SHA-256 of the raw responses, without storing headers or
+unknown fields. The separate catalogue file retains the validated pagination.
+That proves which book listing was captured, not that the provider serves every
+published book or that the capture is eligible for release.
