@@ -673,7 +673,9 @@ actor LayeredReaderSession {
         guard passage.provider == "layered", passage.layeredLegacyAnchor == nil,
             let volumeID = passage.volumeId,
             let indexDigest = passage.layeredArabicIndexSHA256,
-            let installed = try await installation.active(collection: passage.collectionSlug, locale: language),
+            let installed = try await installation.active(
+                collection: passage.collectionSlug, locale: visibleTranslationDigest == nil ? nil : language,
+                translationDigest: visibleTranslationDigest),
             installed.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256,
             installed.translation?.access.manifestSHA256 == visibleTranslationDigest
         else { return nil }

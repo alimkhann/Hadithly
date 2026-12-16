@@ -201,7 +201,7 @@ struct TodayView: View {
     private var guestContinue: GuestLayeredReadingPosition? {
         let store = environment.offline
         guard store.permitsLocalLayeredDiscovery, clerk?.session == nil, currentLibrarySession() == nil,
-            let receipt = store.guestLayeredPosition, receipt.language == preferences.translationLocale,
+            let receipt = store.readableGuestLayeredPosition, receipt.language == preferences.translationLocale,
             receipt.showsArabic == (preferences.arabicVisible || receipt.language == "ar"),
             (receipt.translation != nil) == (preferences.translationVisible && receipt.language != "ar")
         else { return nil }

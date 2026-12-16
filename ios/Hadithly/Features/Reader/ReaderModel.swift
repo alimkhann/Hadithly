@@ -1838,7 +1838,7 @@ final class ReaderModel {
         }
         do {
             session = try await offlineStore.openLayeredReader(
-                collectionSlug, locale: language, installedOnly: installedOnly || localResume != nil)
+                collectionSlug, locale: language, installedOnly: installedOnly || localResume != nil, guestPosition: localResume)
         } catch is URLError where !known {
             return nil
         }
@@ -3784,13 +3784,8 @@ final class ReaderModel {
         capturedAt: Double? = nil
     ) {
         guard let library else { return }
-        if !maySave(anchor) {
-            // Do not put an unmapped canonical id into the shared Saved/position contract.
-            if !coalescingScroll {
-                saveGuestLayeredPosition(anchor, page: page, rawOffset: rawPageOffset, normalizedOffset: normalizedOffset)
-            }
-            return
-        }
+        let sharedPosition = maySave(anchor)
+        guard sharedPosition || (!isSignedIn() && offlineStore?.permitsLocalLayeredDiscovery == true) else { return }
         if coalescingScroll {
             pendingScrollSave = (scope: library.actionScope, updatedAt: capturedAt ?? nextPositionUpdatedAt())
             if scrollProgressTask == nil {
@@ -3818,8 +3813,14 @@ final class ReaderModel {
             }
             return
         }
-        let layout = readingLayout(page.paginationVersion ?? 1)
         let updatedAt = capturedAt ?? nextPositionUpdatedAt()
+        if !sharedPosition {
+            // Do not put an unmapped canonical id into the shared Saved/position contract.
+            saveGuestLayeredPosition(
+                anchor, page: page, rawOffset: rawPageOffset, normalizedOffset: normalizedOffset, at: updatedAt)
+            return
+        }
+        let layout = readingLayout(page.paginationVersion ?? 1)
         let position = ReadingPosition(
             anchor: anchor.layeredLegacyAnchor
                 ?? .init(
@@ -3841,7 +3842,7 @@ final class ReaderModel {
     }
 
     private func saveGuestLayeredPosition(
-        _ anchor: ReaderHadith, page: ReaderPageResult, rawOffset: Double, normalizedOffset: Double
+        _ anchor: ReaderHadith, page: ReaderPageResult, rawOffset: Double, normalizedOffset: Double, at: Double
     ) {
         guard !isSignedIn(), readingBinding == nil, let store = offlineStore, store.permitsLocalLayeredDiscovery,
             let session = layeredSession, publishedProfile.comparison == nil, !publishedProfile.allowFallback
@@ -3856,7 +3857,6 @@ final class ReaderModel {
         } else { digest = nil }
         let locale = language
         let layout = readingLayout(page.paginationVersion ?? 1).signature
-        let at = nextPositionUpdatedAt()
         let generation = readingBindingGeneration
         let viewport: GuestLayeredViewport?
         if let snapshot = recentPosition(for: pageIndex)?.request.viewport,

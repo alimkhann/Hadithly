@@ -538,6 +538,23 @@ final class OfflineStore {
         return .init(translated: nil, total: total, downloaded: false)
     }
 
+    var readableGuestLayeredPosition: GuestLayeredReadingPosition? {
+        guard permitsLocalLayeredDiscovery, currentLibrarySession() == nil, let position = guestLayeredPosition,
+            let base = readableInstall(position.collection), let installer = layeredInstallation
+        else { return nil }
+        let pack = position.translation.flatMap { edition in
+            installedTranslationSlots(position.collection).first {
+                $0.isCompatible && $0.arabicDigest == position.arabic.manifestDigest
+                    && $0.current?.access.manifestSHA256 == edition.manifestDigest
+                    && !installer.isDenied(edition.manifestDigest)
+            }?.current
+        }
+        return position.matches(
+            .init(arabic: base.arabic, arabicContentSHA256: base.arabicContentSHA256,
+                  translation: pack, artifactPath: base.artifactPath), now: Date()
+        ) ? position : nil
+    }
+
     /// This receipt is outside the guest import/outbox and is never promoted to a shared position.
     func storeGuestLayeredPosition(_ position: GuestLayeredReadingPosition) {
         guard permitsLocalLayeredDiscovery, layeredScopeIsCurrent, currentLibrarySession() == nil,
@@ -559,21 +576,29 @@ final class OfflineStore {
     }
 
     func openLayeredReader(
-        _ slug: String, locale: String, installedOnly: Bool = false
+        _ slug: String, locale: String, installedOnly: Bool = false, guestPosition: GuestLayeredReadingPosition? = nil
     ) async throws -> LayeredReaderSession? {
         layeredAccountChanged()
         guard let layeredClient, let layeredInstallation else { return nil }
-        let installed = try await layeredInstallation.active(collection: slug, locale: locale)
+        let translationDigest = guestPosition?.translation?.manifestDigest
+        let installedLocale = guestPosition != nil && translationDigest == nil ? nil : locale
+        if let guestPosition {
+            guard currentLibrarySession() == nil, guestPosition == readableGuestLayeredPosition else { return nil }
+        }
+        let installed = try await layeredInstallation.active(
+            collection: slug, locale: installedLocale, translationDigest: translationDigest)
         if installedOnly, installed == nil { return nil }
         let authorized: LayeredSelection?
         var usingOfflineReceipt = false
         if let installed {
             do {
                 authorized = try await layeredInstallation.reauthorize(
-                    collection: slug, locale: locale, check: layeredClient.check
+                    collection: slug, locale: installedLocale, expectedArabic: guestPosition?.arabic.manifestDigest,
+                    translationDigest: translationDigest, check: layeredClient.check
                 )
             } catch  where isLayeredNetworkUnavailable(error) {
-                guard let retained = try await layeredInstallation.active(collection: slug, locale: locale),
+                guard let retained = try await layeredInstallation.active(
+                    collection: slug, locale: installedLocale, translationDigest: translationDigest),
                     retained.arabic.access.manifestSHA256 == installed.arabic.access.manifestSHA256
                 else { return nil }
                 authorized = retained
@@ -591,7 +616,10 @@ final class OfflineStore {
             selection = try await layeredClient.selection(collection: slug, locale: locale)
         }
         guard let selection else { return nil }
-        try selection.validate(collection: slug, locale: locale, appVersion: appVersion, now: Date())
+        if let guestPosition {
+            guard guestPosition.matches(selection, now: Date()), currentLibrarySession() == nil else { return nil }
+        }
+        try selection.validate(collection: slug, locale: installedLocale, appVersion: appVersion, now: Date())
         try await layeredClient.requireCurrentAccount()
         guard layeredClient.permits(selection.arabic.access) else { return nil }
         let source: LayeredReaderSession.Source
@@ -711,6 +739,10 @@ final class OfflineStore {
         do {
             try await layeredInstallation.remove(collection: slug)
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
+            if guestLayeredPosition?.collection == slug, currentLibrarySession() == nil {
+                if let guestLayeredPositionURL { try? fileManager.removeItem(at: guestLayeredPositionURL) }
+                guestLayeredPosition = nil
+            }
             await refreshRetainedLayeredCollections()
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             await updateLayeredInstallStatus(slug)
