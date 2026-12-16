@@ -53,7 +53,11 @@ that record from every pack. A missing translation leaves a gap in its pack.
 Only explicitly attributed Arabic grades enter the Arabic candidate, with
 their original wording and no inferred classification. English grades and
 grade labels without a named grader stay in evidence. Receipt counts distinguish
-null, blank, missing, and named grader fields. Each translation uses its own URN and only shares a canonical ID
+null, blank, missing, and named grader fields. The receipt also counts named
+assertions per locale and the passages where they fit the schema. Oversized
+grade labels or authorities stay verbatim in evidence only. If a passage
+exceeds the schema's assertion count, do not choose which named grades to
+silently keep. English coverage is evidence, not an Arabic grade transfer. Each translation uses its own URN and only shares a canonical ID
 with the Arabic entry from the same response record. Review the per-language
 alignment candidates before any use. Translated headings stay in evidence
 because the current release verifier accepts only the pinned Sunnah.now

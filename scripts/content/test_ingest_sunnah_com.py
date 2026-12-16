@@ -218,3 +218,23 @@ class SunnahComTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.run_import(data)
                 self.assertFalse(self.output.exists())
+
+    def test_oversized_and_excess_named_grades_remain_in_evidence_only(self):
+        data = response("abudawud")
+        oversized = {"grade": "ص" * 129, "graded_by": "Reviewer"}
+        eligible = {"grade": "Sahih", "graded_by": "Reviewer"}
+        data["pages"][0]["data"][0]["hadith"][1]["grades"] = [oversized, eligible]
+        data["pages"][1]["data"][0]["hadith"][1]["grades"] = [
+            {"grade": "Hasan", "graded_by": f"Reviewer {n}"} for n in range(17)
+        ]
+        result = self.run_import(data)
+        self.assertEqual([g["label"] for g in self.rows(result, "ar")[0]["grades"]], ["Sahih"])
+        self.assertEqual(self.rows(result, "ar")[1]["grades"], [])
+        self.assertEqual(result["namedGradeCoverage"]["ar"], {
+            "passagesWithNamedAssertions": 2,
+            "passagesWithUsableNamedAssertions": 1,
+            "assertionsOutsideSchemaBounds": 18,
+        })
+        rows = json.loads((self.output / "mapping-candidates.json").read_bytes())["rows"]
+        self.assertEqual(rows[0]["hadith"][1]["grades"][0], oversized)
+        self.assertEqual(len(rows[1]["hadith"][1]["grades"]), 17)

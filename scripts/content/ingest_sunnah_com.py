@@ -149,6 +149,25 @@ def grade_counts(rows):
     return counts
 
 
+def named_grades(grades):
+    named = [grade for grade in grades if present(grade.get("grade")) and present(grade.get("graded_by"))]
+    qualified = [grade for grade in named if fits(grade["grade"], 128) and fits(grade["graded_by"], 256)]
+    return named, qualified if len(qualified) <= 16 else []
+
+
+def named_grade_coverage(rows):
+    coverage = {}
+    for row in rows:
+        for item in row["hadith"]:
+            counts = coverage.setdefault(item["lang"], Counter())
+            named, qualified = named_grades(item["grades"])
+            counts["passagesWithNamedAssertions"] += bool(named)
+            counts["passagesWithUsableNamedAssertions"] += bool(qualified and item["readerTextSHA256"]
+                                                                and row["canonicalId"])
+            counts["assertionsOutsideSchemaBounds"] += len(named) - len(qualified)
+    return coverage
+
+
 def project(capture, name, url):
     slug = capture["collection"]
     volume = {"id": "edition", "outline": [{"kind": "volume", "id": "edition", "title": name}], "passages": []}
@@ -191,11 +210,8 @@ def project(capture, name, url):
                 **identity, "sourceRecordId": str(ar["urn"]), "bookId": book_id, "text": rendered["ar"][0],
                 "grades": [{"grade": "unknown", "authority": g["graded_by"], "label": g["grade"],
                             "sourceUrl": f"{url}/books/{quote(number, safe='')}/hadiths"}
-                           for g in ar.get("grades", []) if present(g.get("grade")) and present(g.get("graded_by"))],
+                           for g in named_grades(ar.get("grades", []))[1]],
             }
-            grades = passage["grades"]
-            require(len(grades) <= 16 and all(fits(g["label"], 128) and fits(g["authority"], 256) for g in grades),
-                    "Grade exceeds schema bounds")
             chapter, heading = record.get("chapterId"), reader_text(ar.get("chapterTitle"))[0]
             if not omission and present(chapter) and chapter != "None" and present(heading):
                 chapter_id = "chapter-" + digest(encode([number, chapter]))[:24]
@@ -266,6 +282,7 @@ def build(source, output, pin, name, min_app_version):
             "omittedOutlineMemberships": sum("chapterOmission" in row and row["canonicalId"] is not None
                                              for row in evidence),
             "gradeAssertionCounts": grade_counts(evidence),
+            "namedGradeCoverage": named_grade_coverage(evidence),
             "arabicRowsWithAttributedGrades": sum(bool(p["grades"]) for p in volume["passages"]),
         }
         (directory / "receipt.json").write_bytes(encode(receipt))
