@@ -802,7 +802,7 @@ actor LayeredReaderSession {
                 let headingID = passage.chapterId ?? passage.bookId
                 let firstHeadings = try await volumeHeadings(volume, expand: false)
                 let sections =
-                    firstHeadings.contains { $0.id == headingID }
+                    recentWindow != nil || firstHeadings.contains { $0.id == headingID }
                     ? firstHeadings : try await volumeHeadings(volume, expand: true)
                 let chapter = sections.first { $0.id == headingID }?.title
                 let identity: LayeredPassageLocation?
@@ -1067,7 +1067,9 @@ actor LayeredReaderSession {
         let narrowed = LayeredSelection(
             arabic: selection.arabic, arabicContentSHA256: selection.arabicContentSHA256,
             translation: pack, artifactPath: selection.artifactPath)
-        guard let receipts = RecentLayeredWindow.receipts(selection: narrowed, location: target) else { return nil }
+        let available = Dictionary(uniqueKeysWithValues: recentObjects.map { ($0.digest, $0.bytes) })
+        guard let receipts = RecentLayeredWindow.receipts(selection: narrowed, location: target, available: available)
+        else { return nil }
         var retained: [String: Data] = [:]
         for receipt in receipts {
             guard let object = recentObjects.first(where: { $0.digest == receipt.sha256 }) else { return nil }

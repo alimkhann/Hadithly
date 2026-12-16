@@ -911,7 +911,9 @@ struct RecentLayeredWindow: Codable, Sendable {
             selection.arabic.access.expiresAt, selection.translation?.access.expiresAt ?? .greatestFiniteMagnitude)
     }
 
-    static func receipts(selection: LayeredSelection, location: LayeredPassageLocation) -> [LayeredArtifact]? {
+    static func receipts(
+        selection: LayeredSelection, location: LayeredPassageLocation, available: [String: Data]
+    ) -> [LayeredArtifact]? {
         let manifest = selection.arabic.manifest
         guard manifest.shards.indices.contains(location.shard) else { return nil }
         let shard = manifest.shards[location.shard]
@@ -920,9 +922,22 @@ struct RecentLayeredWindow: Codable, Sendable {
         else { return nil }
         var result = [outline.object, shard.index, shard.pack]
         if let pack = selection.translation {
-            let translations = pack.manifest.shards.filter { $0.arabicIndexSHA256 == shard.index.sha256 }
-            guard translations.count <= 4 else { return nil }
-            result += translations.flatMap { [$0.index, $0.pack] }
+            let translations = pack.manifest.shards.filter {
+                $0.arabicIndexSHA256 == shard.index.sha256 && $0.volumeId == location.volumeId
+            }
+            var found = false
+            for translated in translations.prefix(4) {
+                guard let bytes = available[translated.index.sha256],
+                    let entries = try? LayeredContent.index(bytes, shard: translated)
+                else { return nil }
+                result.append(translated.index)
+                if entries.contains(where: { $0.canonicalId == location.canonicalId }) {
+                    result.append(translated.pack)
+                    found = true
+                    break
+                }
+            }
+            guard found else { return nil }
         }
         guard Set(result.map(\.sha256)).count == result.count,
             result.allSatisfy({ $0.isValid(limit: 2 * 1024 * 1024) }),
@@ -937,7 +952,7 @@ struct RecentLayeredWindow: Codable, Sendable {
             deadline > now.timeIntervalSince1970 * 1000,
             selection.arabic.access.protectedAccountSubject == nil,
             selection.translation?.access.protectedAccountSubject == nil,
-            let receipts = Self.receipts(selection: selection, location: location),
+            let receipts = Self.receipts(selection: selection, location: location, available: objects),
             objects.count == receipts.count
         else { throw LayeredContentError.expired }
         try selection.validate(collection: anchor.collectionSlug, locale: locale, appVersion: appVersion, now: now)
