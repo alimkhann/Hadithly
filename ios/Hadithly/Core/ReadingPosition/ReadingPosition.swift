@@ -10,6 +10,10 @@ struct ReadingPositionAnchor: Codable, Equatable, Sendable {
 struct ReadingPosition: Codable, Equatable, Sendable {
     static let currentSchemaVersion = 1.0
 
+    static func validLayoutSignature(_ value: String) -> Bool {
+        ReadingPositionValidation.validLayoutSignature(value)
+    }
+
     let schemaVersion: Double
     let anchor: ReadingPositionAnchor
     let contentVersion: String

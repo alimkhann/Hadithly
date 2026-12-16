@@ -861,7 +861,7 @@ struct GuestLayeredReadingPosition: Codable, Equatable, Sendable {
             && !language.isEmpty && language.utf8.count <= 64
             && (translation != nil || showsArabic)
             && rawOffset.isFinite && rawOffset >= 0 && (0...1).contains(normalizedOffset)
-            && ReadingPositionValidation.validLayoutSignature(layoutSignature)
+            && ReadingPosition.validLayoutSignature(layoutSignature)
             && updatedAt.isFinite && updatedAt > 0
     }
 
