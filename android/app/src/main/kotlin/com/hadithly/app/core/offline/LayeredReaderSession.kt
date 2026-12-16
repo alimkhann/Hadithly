@@ -8,6 +8,7 @@ import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
 import com.hadithly.app.core.data.ReaderTranslation
+import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.ReadingPositionAnchor
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -30,7 +31,10 @@ internal class LayeredReaderSession(
     private val installation: LayeredInstallation,
     private val client: LayeredContentClient,
     private val appVersion: String,
-    private val source: Source = Source.REMOTE
+    private val source: Source = Source.REMOTE,
+    recordsRecent: Boolean = false,
+    private val recent: RecentLayeredWindow? = null,
+    private val recentGuestIsCurrent: () -> Boolean = { true }
 ) {
     enum class Source { REMOTE, REAUTHORIZED_INSTALL, OFFLINE_RECEIPT }
     enum class Denial { SEARCH_TRANSLATION, TRANSLATION, ARABIC }
@@ -70,7 +74,8 @@ internal class LayeredReaderSession(
     val referenceEdition: LayeredEdition get() = selection.arabic.manifest.edition
     val referenceDigest: String get() = selection.arabic.access.manifestSHA256
 
-    fun isCurrentAccount(): Boolean = runCatching(client::requireCurrentAccount).isSuccess
+    fun isCurrentAccount(): Boolean = recentGuestIsCurrent() &&
+        runCatching(client::requireCurrentAccount).isSuccess
 
     private fun pinDefaultTranslation(layer: AuthorizedLayer) {
         defaultTranslationDigests.putIfAbsent(layer.manifest.locale, layer.access.manifestSHA256)
@@ -87,7 +92,55 @@ internal class LayeredReaderSession(
     @Volatile private var arabicRevoked = false
     private val hostedSearchDigests = ConcurrentHashMap<String, Set<String>>()
 
-    val deadline: Double get() = selection.arabic.access.expiresAt
+    private val captured = if (recordsRecent && source == Source.REMOTE &&
+        selection.arabic.access.protectedAccountSubject == null
+    ) {
+        RecentLayeredArtifacts()
+    } else {
+        null
+    }
+
+    val isRecent: Boolean get() = recent != null
+    val deadline: Double get() = recent?.deadline ?: selection.arabic.access.expiresAt
+
+    suspend fun saveRecent(
+        position: ReadingPosition,
+        row: ReaderHadith,
+        translationDigest: String?,
+        stillGuest: () -> Boolean
+    ) = withContext(Dispatchers.IO) {
+        val available = captured ?: return@withContext
+        if (!stillGuest() || row.layeredLegacyAnchor != position.anchor) return@withContext
+        try {
+            requireArabicAccess()
+            val location = installation.savedAlias(position.anchor, selection.arabic.access)
+                ?: return@withContext
+            if (location.canonicalId != row.canonicalId || location.savedHadithId != row._id ||
+                location.indexSHA256 != row.layeredArabicIndexSHA256
+            ) {
+                return@withContext
+            }
+            val pack = translationDigest?.let { digest ->
+                translationMutex.withLock { translationLayers[digest]?.takeIf(::allows) }
+                    ?: return@withContext
+            }
+            val window = RecentLayeredWindow.capture(
+                selection.copy(translation = pack),
+                location,
+                position.updatedAt.toLong().coerceAtMost(System.currentTimeMillis()),
+                available.snapshot()
+            )
+            val locale = pack?.manifest?.locale
+            window.validate(position, locale, appVersion, System.currentTimeMillis())
+            installation.saveRecent(window, stillGuest)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IOException) {
+            return@withContext
+        } catch (_: IllegalArgumentException) {
+            return@withContext
+        }
+    }
 
     data class TranslationChoices(
         val locales: List<String>,
@@ -180,7 +233,8 @@ internal class LayeredReaderSession(
             requestedTranslations[locale].orEmpty() +
                 listOfNotNull(defaultTranslationDigests[locale])
             )
-        val packs = rendered + listOfNotNull(installedPack)
+        val recentDigest = recent?.selection?.translation?.access?.manifestSHA256
+        val packs = rendered + listOfNotNull(installedPack, recentDigest)
         if (packs.isEmpty() &&
             !recheckAccess(locale, null, check, rendered, onTranslationDenial, onDenial)
         ) {
@@ -235,7 +289,7 @@ internal class LayeredReaderSession(
             recordAuthorization(collection, locale, base, pack, result)
         } else {
             installation.markDenied(denied)
-            val renderedDenied = denied in rendered
+            val renderedDenied = denied in rendered || recent?.uses(denied) == true
             val denial = when {
                 !arabicAllowed -> Denial.ARABIC
                 renderedDenied -> Denial.TRANSLATION
@@ -707,6 +761,9 @@ internal class LayeredReaderSession(
         } else {
             null
         }
+        if (recent != null) {
+            return recent.location.takeIf { legacy != null && it.legacyAnchor == legacy }
+        }
         suspend fun cached(): LayeredPassageLocation? =
             legacy?.let { installation.savedAlias(it, selection.arabic.access) }
                 ?: target["canonicalId"]?.let {
@@ -761,6 +818,9 @@ internal class LayeredReaderSession(
                         ?: (index in start until start + shard.count)
                 if (requested) {
                     val row = target?.row ?: index - start
+                    if (recent != null && !recent.contains(shardIndex, row, volume)) {
+                        throw IOException("Outside recent reading window")
+                    }
                     val loaded = loadShard(shard, selection.arabic.access, arabic = true)
                     val entry =
                         loaded.index.getOrNull(row)
@@ -774,13 +834,13 @@ internal class LayeredReaderSession(
                     )
                     val headingId = passage.chapterId ?: passage.bookId
                     val firstHeadings = volumeHeadings(volume, expand = false)
-                    val sections = if (firstHeadings.any { it.id == headingId }) {
+                    val sections = if (recent != null || firstHeadings.any { it.id == headingId }) {
                         firstHeadings
                     } else {
                         volumeHeadings(volume, expand = true)
                     }
                     val chapter = sections.firstOrNull { it.id == headingId }?.title
-                    val identity = target?.takeIf { it.savedHadithId != null }
+                    val identity = recent?.location ?: target?.takeIf { it.savedHadithId != null }
                         ?: reviewedIdentity(loaded, shardIndex, row, volume)
                     val number = start + row + 1
                     requireArabicAccess()
@@ -791,7 +851,7 @@ internal class LayeredReaderSession(
                         page = number.toDouble(),
                         pageSize = 1.0,
                         totalPages = count.toDouble(),
-                        hasMore = number < count,
+                        hasMore = recent == null && number < count,
                         contentVersion =
                         "cv1:layered:" + selection.arabicContentSHA256,
                         paginationVersion = 3.0,
@@ -1006,6 +1066,11 @@ internal class LayeredReaderSession(
             return LayerLookup.Unavailable(LayeredReadingTranslation.AccessUnavailable)
         }
         val base = selection.arabic.manifest
+        if (recent != null) {
+            return selection.translation?.takeIf {
+                it.manifest.locale == locale && it.access.manifestSHA256 == digest
+            }?.let(::ready) ?: LayerLookup.Unavailable(LayeredReadingTranslation.NotDownloaded)
+        }
         val installed = if (exactGuestReceipt && source != Source.OFFLINE_RECEIPT) {
             null
         } else {
@@ -1155,6 +1220,9 @@ internal class LayeredReaderSession(
 
     private fun requireArabicAccess() {
         client.requireCurrentAccount()
+        if (recent != null && (!recentGuestIsCurrent() || !installation.allowsRecent(recent))) {
+            throw IOException("Recent reading window expired")
+        }
         if (arabicRevoked || installation.isDenied(selection.arabic.access.manifestSHA256) ||
             !selection.arabic.access.allowsReading(System.currentTimeMillis())
         ) {
@@ -1174,12 +1242,15 @@ internal class LayeredReaderSession(
         ) {
             throw IOException("Layered access expired")
         }
-        return try {
+        if (recent != null) return recent.read(receipt)
+        val bytes = try {
             installation.readObject(receipt)
         } catch (_: IOException) {
             if (!networkAvailable || source == Source.OFFLINE_RECEIPT) throw NotDownloaded()
             client.artifact(receipt, selection.arabic.access, layer)
         }
+        if (layer.protectedAccountSubject == null) captured?.remember(receipt, bytes)
+        return bytes
     }
 
     private fun hadith(

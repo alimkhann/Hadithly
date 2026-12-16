@@ -7,6 +7,7 @@ import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
+import com.hadithly.app.core.data.ReadingPosition
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -607,6 +608,66 @@ class OfflineStore(
         )
     }
 
+    internal suspend fun openRecentLayeredReader(
+        position: ReadingPosition,
+        locale: String?,
+        preferredDigest: String?,
+        stillGuest: () -> Boolean = { true }
+    ): LayeredReaderSession? {
+        layeredAccountChanged()
+        val client = layeredGuestClient ?: return null
+        val installation = layeredInstallation ?: return null
+        fun guest() = permitsLocalLayeredDiscovery && layeredSession == null &&
+            currentLayeredSession() == null && client === layeredClient &&
+            installation === layeredInstallation && stillGuest()
+        val slug = position.anchor.collectionSlug
+        if (!guest() || installation.active(slug, null) != null) return null
+        val recent = installation.recentWindow() ?: return null
+        val base = recent.selection.arabic.access.manifestSHA256
+        val pack = recent.selection.translation?.access?.manifestSHA256
+        if (!guest() || preferredDigest != null && pack != preferredDigest) return null
+        try {
+            withContext(Dispatchers.IO) {
+                recent.validate(position, locale, appVersion, System.currentTimeMillis())
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
+        }
+        if (!guest()) return null
+        val access = try {
+            client.check(base, pack)
+        } catch (error: java.io.IOException) {
+            currentCoroutineContext().ensureActive()
+            if (!isLayeredNetworkUnavailable(error)) return null
+            if (!guest() || !installation.allowsRecent(recent)) return null
+            return LayeredReaderSession(
+                recent.selection,
+                installation,
+                client,
+                appVersion,
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT,
+                recent = recent,
+                recentGuestIsCurrent = stillGuest
+            )
+        }
+        if (guest()) {
+            val now = System.currentTimeMillis()
+            if (access?.arabic?.manifestSHA256 != base || !access.arabic.allowsReading(now)) {
+                installation.markDenied(base)
+            } else if (pack != null &&
+                (
+                    access.translation?.manifestSHA256 != pack ||
+                        !access.translation.allowsReading(now)
+                    )
+            ) {
+                installation.markDenied(pack)
+            }
+        }
+        return null
+    }
+
     internal suspend fun openLayeredReader(
         slug: String,
         locale: String,
@@ -651,7 +712,9 @@ class OfflineStore(
             installation,
             client,
             appVersion,
-            source = source
+            source = source,
+            recordsRecent = permitsLocalLayeredDiscovery && client === layeredGuestClient &&
+                layeredSession == null && currentLayeredSession() == null
         )
     }
 
