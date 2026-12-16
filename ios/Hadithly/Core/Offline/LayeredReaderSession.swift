@@ -666,7 +666,7 @@ actor LayeredReaderSession {
 
     func installedGuestPosition(
         for passage: ReaderHadith, language: String, showsArabic: Bool, visibleTranslationDigest: String?,
-        rawOffset: Double, normalizedOffset: Double, layoutSignature: String, at updatedAt: Double
+        rawOffset: Double, normalizedOffset: Double, layoutSignature: String, viewport: GuestLayeredViewport?, at updatedAt: Double
     ) async throws -> GuestLayeredReadingPosition? {
         try await requireArabicAccess()
         let canonicalID = passage.canonicalId
@@ -683,7 +683,7 @@ actor LayeredReaderSession {
             arabicContentDigest: installed.arabicContentSHA256, arabic: .init(installed.arabic),
             translation: installed.translation.map(GuestLayeredReadingPosition.Edition.init),
             language: language, showsArabic: showsArabic, rawOffset: rawOffset, normalizedOffset: normalizedOffset,
-            layoutSignature: layoutSignature, updatedAt: updatedAt
+            layoutSignature: layoutSignature, updatedAt: updatedAt, viewport: viewport
         )
         guard position.matches(installed, now: Date()),
             let location = try await installation.installedCanonicalLocation(

@@ -1509,6 +1509,7 @@ final class ReaderModel {
 
     private var passageWindow: ReaderPassageWindow?
     private var translationsSettled = false
+    var translationLayoutSettled: Bool { translationsSettled }
     private var scheduledChannels: ReaderPassageWindow.Channels?
 
     func refreshReadingChannels() {
@@ -1983,7 +1984,7 @@ final class ReaderModel {
             }
         } catch {
             guard !Task.isCancelled else { return }
-            if activeReviewedLanding != nil {
+            if activeReviewedLanding != nil || guestPosition != nil {
                 phase = .failed(.page)
                 return
             }
@@ -3650,6 +3651,7 @@ final class ReaderModel {
                 .semantic(providerHadithId: match.providerHadithId, normalizedOffset: guestPosition.normalizedOffset),
                 volumeId: volumeId, page: page
             )
+            verticalLanding?.guestViewport = guestPosition.viewport
         } else if let position = restoredPosition,
             let match = items.first(where: {
                 $0.providerHadithId == position.anchor.providerHadithId || $0.layeredLegacyAnchor == position.anchor
@@ -3856,10 +3858,18 @@ final class ReaderModel {
         let layout = readingLayout(page.paginationVersion ?? 1).signature
         let at = nextPositionUpdatedAt()
         let generation = readingBindingGeneration
+        let viewport: GuestLayeredViewport?
+        if let snapshot = recentPosition(for: pageIndex)?.request.viewport,
+            let fingerprint = snapshot.layout.fingerprint
+        {
+            viewport = GuestLayeredViewport(fingerprint: fingerprint, offsetY: snapshot.offsetY)
+        } else {
+            viewport = nil
+        }
         Task { [self] in
             guard let position = try? await session.installedGuestPosition(
                 for: anchor, language: locale, showsArabic: channels.arabic, visibleTranslationDigest: digest,
-                rawOffset: rawOffset, normalizedOffset: normalizedOffset, layoutSignature: layout, at: at),
+                rawOffset: rawOffset, normalizedOffset: normalizedOffset, layoutSignature: layout, viewport: viewport, at: at),
                 readingBindingGeneration == generation, !isSignedIn()
             else { return }
             store.storeGuestLayeredPosition(position)

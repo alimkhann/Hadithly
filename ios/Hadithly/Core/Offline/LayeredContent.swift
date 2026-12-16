@@ -849,6 +849,7 @@ struct GuestLayeredReadingPosition: Codable, Equatable, Sendable {
     let normalizedOffset: Double
     let layoutSignature: String
     let updatedAt: Double
+    var viewport: GuestLayeredViewport? = nil
 
     var isValid: Bool {
         [collection, canonicalID, volumeID, arabic.editionID].allSatisfy(LayeredContent.isID)
@@ -862,6 +863,7 @@ struct GuestLayeredReadingPosition: Codable, Equatable, Sendable {
             && (translation != nil || showsArabic)
             && rawOffset.isFinite && rawOffset >= 0 && (0...1).contains(normalizedOffset)
             && ReadingPosition.validLayoutSignature(layoutSignature)
+            && viewport?.isValid != false
             && updatedAt.isFinite && updatedAt > 0
     }
 
@@ -877,5 +879,15 @@ struct GuestLayeredReadingPosition: Codable, Equatable, Sendable {
 
     func matches(_ location: LayeredPassageLocation) -> Bool {
         location.canonicalId == canonicalID && location.volumeId == volumeID && location.indexSHA256 == indexDigest
+    }
+}
+
+
+struct GuestLayeredViewport: Codable, Equatable, Sendable {
+    let fingerprint: String
+    let offsetY: Double
+
+    var isValid: Bool {
+        LayeredContent.isDigest(fingerprint) && offsetY.isFinite && abs(offsetY) <= 1_000_000
     }
 }
