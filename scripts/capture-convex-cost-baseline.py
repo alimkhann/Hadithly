@@ -32,13 +32,16 @@ OBSERVED_FUNCTIONS = frozenset({
     "actions/daily:getDailyHadith", "actions/daily:getDailyWidgetPayload", "actions/daily:sendDueDailyPushes",
     "actions/hadithData:getCollectionOutline", "actions/hadithData:getReaderPage", "actions/hadithData:listBooks",
     "collections:getOutline", "collections:list", "hadiths:listByCollection", "hadiths:listByVolume",
-    "hadiths:listDailyCandidates", "hadiths:resolveCanonicalLink", "translations:getReaderDefaults",
+    "hadiths:listDailyCandidates", "hadiths:resolveCanonicalLink", "hadiths:search", "hadiths:searchEnglish",
+    "translations:getReaderDefaults",
     "layeredContent:authorizeLayeredArtifact", "layeredContent:getLayeredContents",
     "layeredContent:getLayeredInstalledAccess", "layeredContent:getLayeredManifest",
     "layeredContent:getLayeredReadingTranslation", "layeredContent:getLayeredSearchIndexes",
     "layeredContent:listLayeredCatalog", "layeredContent:listLayeredLocales",
     "library:listCollectionProgressSummaries", "library:listReadingProgressDetailed", "library:listSavedSnapshot",
-    "librarySync:positionsSnapshot", "librarySync:savedSnapshot", "offlineDumps:getOfflineManifests",
+    "librarySync:positionsSnapshot", "librarySync:savedSnapshot", "librarySync:savedHead",
+    "librarySync:savedFactsPage", "librarySync:savedReference", "librarySync:savedText",
+    "offlineDumps:getOfflineManifests",
 })
 
 

@@ -129,6 +129,22 @@ class CaptureCostBaselineTest(unittest.TestCase):
         self.assertNotIn("DO NOT COPY", json.dumps(output))
         self.assertNotIn(route, json.dumps(output))
 
+    def test_attributes_exact_search_and_paged_saved_functions(self):
+        names = ("hadiths:search", "hadiths:searchEnglish", "librarySync:savedHead",
+                 "librarySync:savedFactsPage", "librarySync:savedReference", "librarySync:savedText")
+        result, report = self.capture_retained_local_log([
+            {"kind": "Completion", "timestamp": 130, "identifier": name,
+             "cachedResult": True, "usageStats": {"databaseReadDocuments": 2}}
+            for name in (*names, "librarySync:savedFactsPage:fixture-private-suffix")
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        functions = report["sampledExecutionLogs"]["functions"]
+        self.assertEqual(set(functions), {*names, "other"})
+        self.assertTrue(all(functions[name]["databaseReadDocuments"] == 2 for name in names))
+        self.assertTrue(all(functions[name]["cachedResultEvents"] == 1 for name in names))
+        self.assertEqual(functions["other"]["completionEvents"], 1)
+        self.assertNotIn("fixture-private-suffix", json.dumps(report))
+
     def test_retained_local_log_rejects_live_log_flags(self):
         result, output = self.capture_retained_local_log([], ["--log-sample-seconds", "1"])
         self.assertNotEqual(result.returncode, 0)
