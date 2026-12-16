@@ -21,13 +21,20 @@ import com.hadithly.app.core.offline.LayeredReaderSession
 import com.hadithly.app.core.offline.LayeredReadingTranslation
 import com.hadithly.app.core.offline.LayeredSelection
 import com.hadithly.app.core.offline.OfflineCollectionStatus
+import com.hadithly.app.core.offline.OfflineEnqueueResult
 import com.hadithly.app.core.offline.OfflineStore
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.net.InetSocketAddress
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,6 +45,72 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LayeredContentTest {
+    @Test
+    fun wifiOnlyBlocksLayeredDownloadsWithoutAWifiConnection() = runBlocking {
+        val root = Files.createTempDirectory("layered-wifi").toFile()
+        val api = "http://127.0.0.1:65534"
+        val slug = "source-order"
+        try {
+            val store = OfflineStore(root, ioScope = this, layeredLocalApi = api)
+            assertEquals(
+                OfflineEnqueueResult.Blocked("Wi-Fi only"),
+                store.downloadLayered(slug, "en")
+            )
+            store.setWifiOnly(false)
+            val reopened = OfflineStore(root, ioScope = this, layeredLocalApi = api)
+            assertEquals(OfflineEnqueueResult.Started, reopened.downloadLayered(slug, "en"))
+            reopened.pauseLayered(slug)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun wifiOnlyStopsBeforeFetchingArtifactsWhenWifiDropsDuringSelection() = runBlocking {
+        val root = Files.createTempDirectory("layered-network-change").toFile()
+        val connected = AtomicBoolean(true)
+        val base = arabicManifest()
+        val slug = base.collectionId
+        val access = LayeredAccess("c".repeat(64), System.currentTimeMillis() + 60000.0)
+        val selection = LayeredSelection(
+            AuthorizedLayer(base, access),
+            "b".repeat(64),
+            artifactPath = "/content/layered/"
+        )
+        val value = LayeredContent.json.encodeToString(selection)
+        val response = """{"status":"success","value":$value}""".encodeToByteArray()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/query") { exchange ->
+            exchange.requestBody.close()
+            connected.set(false)
+            exchange.sendResponseHeaders(200, response.size.toLong())
+            exchange.responseBody.use { it.write(response) }
+        }
+        server.start()
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val store = coroutineScope {
+                val downloads = OfflineStore(
+                    root,
+                    ioScope = this,
+                    layeredLocalApi = "http://127.0.0.1:${server.address.port}",
+                    isWifiConnected = connected::get
+                )
+                assertEquals(OfflineEnqueueResult.Started, downloads.downloadLayered(slug, null))
+                downloads
+            }
+            assertEquals("Wi-Fi only", store.lastError)
+            assertEquals(OfflineCollectionStatus.NotInstalled, store.layeredStatus(slug))
+            store.setWifiOnly(false)
+            assertNull(store.lastError)
+        } finally {
+            Dispatchers.resetMain()
+            server.stop(0)
+            root.deleteRecursively()
+        }
+    }
+
     @Test
     fun translatedHeadingsAreASparseOrderedSubsetOfTheExactChapters() {
         val base = listOf(
