@@ -58,6 +58,7 @@ data class ReaderOpenTarget(
     val entryOrigin: ReaderEntryOrigin? = null,
     val guestPosition: GuestLayeredContinue? = null,
     val guestEpoch: Long? = null,
+    val savedHadithId: String? = null,
     val exactPassage: ReaderEntryPassage? = null
 ) {
     companion object {
@@ -143,6 +144,7 @@ data class ReaderOpenTarget(
             volumeId = hadith.volumeId,
             hadithNumber = hadith.hadithNumber,
             source = ReaderTargetSource.SAVED,
+            savedHadithId = hadith.hadithId,
             entryOrigin = origin
         )
 
@@ -208,6 +210,7 @@ internal fun ReaderEntry(
             onOpenReferenceEdition = onOpenReferenceEdition,
             openGuestPosition = target.guestPosition,
             openGuestEpoch = target.guestEpoch,
+            savedHadithId = target.savedHadithId,
             exactPassage = target.exactPassage
         )
     })

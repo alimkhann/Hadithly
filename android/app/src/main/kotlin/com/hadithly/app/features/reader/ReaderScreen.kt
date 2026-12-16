@@ -277,6 +277,7 @@ fun ReaderScreen(
     onOpenReferenceEdition: ((String, String) -> Unit)? = null,
     openGuestPosition: com.hadithly.app.core.offline.GuestLayeredContinue? = null,
     openGuestEpoch: Long? = null,
+    savedHadithId: String? = null,
     exactPassage: ReaderEntryPassage? = null
 ) {
     val app = com.hadithly.app.features.main.rememberApp()
@@ -299,6 +300,7 @@ fun ReaderScreen(
                 pageStore = app.readerPages.also { it.beginReading() },
                 openGuestPosition = openGuestPosition,
                 openGuestEpoch = openGuestEpoch,
+                savedHadithId = savedHadithId,
                 exactPassage = exactPassage
             )
         }

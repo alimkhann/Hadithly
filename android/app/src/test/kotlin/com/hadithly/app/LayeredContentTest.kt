@@ -21,13 +21,20 @@ import com.hadithly.app.core.offline.LayeredReaderSession
 import com.hadithly.app.core.offline.LayeredReadingTranslation
 import com.hadithly.app.core.offline.LayeredSelection
 import com.hadithly.app.core.offline.OfflineCollectionStatus
+import com.hadithly.app.core.offline.OfflineEnqueueResult
 import com.hadithly.app.core.offline.OfflineStore
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.net.InetSocketAddress
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,6 +45,72 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LayeredContentTest {
+    @Test
+    fun wifiOnlyBlocksLayeredDownloadsWithoutAWifiConnection() = runBlocking {
+        val root = Files.createTempDirectory("layered-wifi").toFile()
+        val api = "http://127.0.0.1:65534"
+        val slug = "source-order"
+        try {
+            val store = OfflineStore(root, ioScope = this, layeredLocalApi = api)
+            assertEquals(
+                OfflineEnqueueResult.Blocked("Wi-Fi only"),
+                store.downloadLayered(slug, "en")
+            )
+            store.setWifiOnly(false)
+            val reopened = OfflineStore(root, ioScope = this, layeredLocalApi = api)
+            assertEquals(OfflineEnqueueResult.Started, reopened.downloadLayered(slug, "en"))
+            reopened.pauseLayered(slug)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun wifiOnlyStopsBeforeFetchingArtifactsWhenWifiDropsDuringSelection() = runBlocking {
+        val root = Files.createTempDirectory("layered-network-change").toFile()
+        val connected = AtomicBoolean(true)
+        val base = arabicManifest()
+        val slug = base.collectionId
+        val access = LayeredAccess("c".repeat(64), System.currentTimeMillis() + 60000.0)
+        val selection = LayeredSelection(
+            AuthorizedLayer(base, access),
+            "b".repeat(64),
+            artifactPath = "/content/layered/"
+        )
+        val value = LayeredContent.json.encodeToString(selection)
+        val response = """{"status":"success","value":$value}""".encodeToByteArray()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/query") { exchange ->
+            exchange.requestBody.close()
+            connected.set(false)
+            exchange.sendResponseHeaders(200, response.size.toLong())
+            exchange.responseBody.use { it.write(response) }
+        }
+        server.start()
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val store = coroutineScope {
+                val downloads = OfflineStore(
+                    root,
+                    ioScope = this,
+                    layeredLocalApi = "http://127.0.0.1:${server.address.port}",
+                    isWifiConnected = connected::get
+                )
+                assertEquals(OfflineEnqueueResult.Started, downloads.downloadLayered(slug, null))
+                downloads
+            }
+            assertEquals("Wi-Fi only", store.lastError)
+            assertEquals(OfflineCollectionStatus.NotInstalled, store.layeredStatus(slug))
+            store.setWifiOnly(false)
+            assertNull(store.lastError)
+        } finally {
+            Dispatchers.resetMain()
+            server.stop(0)
+            root.deleteRecursively()
+        }
+    }
+
     @Test
     fun translatedHeadingsAreASparseOrderedSubsetOfTheExactChapters() {
         val base = listOf(
@@ -342,6 +415,51 @@ class LayeredContentTest {
         val access = LayeredAccess("c".repeat(64), System.currentTimeMillis() + 60000.0)
         val grant = access.copy(manifestSHA256 = "d".repeat(64))
         return GuestEdition(directory, objects, original, base, digest, translation, access, grant)
+    }
+
+    @Test
+    fun savedPassageRequiresTheReviewedIdEvenWhenProvidersShareANumber() = runBlocking {
+        val root = Files.createTempDirectory("saved-provider").toFile()
+        try {
+            val api = "http://127.0.0.1:65534"
+            val (directory, _, original, base, digest, _, access) = guestEdition(root, api)
+            val installation = LayeredInstallation(directory, "0.1.0")
+            val reader = LayeredReaderSession(
+                LayeredSelection(
+                    AuthorizedLayer(base, access),
+                    digest,
+                    artifactPath = "/content/layered/"
+                ),
+                installation,
+                checkNotNull(LayeredContentClient.local(api)),
+                "0.1.0",
+                LayeredReaderSession.Source.OFFLINE_RECEIPT
+            )
+            val anchor = ReadingPositionAnchor("sunnah_com", base.collectionId, "9")
+            val saved = LayeredPassageLocation(
+                "passage-a",
+                0,
+                0,
+                original.index.sha256,
+                "volume-1",
+                "saved",
+                anchor
+            )
+            val other = saved.copy(
+                legacyAnchor = anchor.copy(provider = "sunnah_now"),
+                savedHadithId = "different"
+            )
+            installation.saveAlias(other, access)
+            assertNull(reader.savedLocation("saved", "9"))
+            installation.saveAlias(saved, access)
+            assertEquals(saved, reader.savedLocation("saved", "9"))
+            assertEquals(other, reader.savedLocation("different", "9"))
+            assertNull(reader.savedLocation("saved", "10"))
+            installation.saveAlias(other.copy(savedHadithId = "saved"), access)
+            assertNull(reader.savedLocation("saved", "9"))
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test
