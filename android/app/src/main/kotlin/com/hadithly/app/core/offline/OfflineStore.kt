@@ -39,6 +39,8 @@ import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
+private const val ROLLBACK_UNAVAILABLE = "The previous edition is unavailable."
+
 @Serializable
 data class OfflineManifestsResponse(
     val bases: List<OfflineManifest> = emptyList(),
@@ -819,13 +821,14 @@ class OfflineStore(
             )
             if (!restored) throw java.io.IOException("Previous layered edition is unavailable")
             if (installation === layeredInstallation && layeredScopeIsCurrent) {
+                if (lastError == ROLLBACK_UNAVAILABLE) lastError = null
                 updateLayeredInstallStatus(slug)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             if (installation !== layeredInstallation || !layeredScopeIsCurrent) return
-            lastError = "The previous edition is unavailable."
+            lastError = ROLLBACK_UNAVAILABLE
             changed()
         }
     }
