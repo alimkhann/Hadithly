@@ -44,3 +44,16 @@ class SQLImportTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "hash mismatch"):
                 build(fake, output, "1.0.0")
             self.assertFalse(output.exists())
+
+    def test_archive_recovers_only_inert_wrappers_and_optional_paragraph_boundaries(self):
+        data = source(1)
+        data["arabicBabName"] = '<c_q1>قوله</c_q1> <c_q8>باب</c_q8>'
+        data["englishText"] = 'One</p><p>Two<p>Three'
+        volume, translations, evidence, _, _ = archive_projection([data])
+        self.assertEqual(translations["en"][0]["text"], "One\n\nTwo\n\nThree")
+        self.assertEqual(evidence[0]["hadith"][0]["chapterTitle"], data["arabicBabName"])
+        self.assertEqual(volume["outline"][2]["title"], "قوله باب")
+        for unsupported in ("<script>hidden</script>", "<p><i>misnested</p></i>"):
+            data["englishText"] = unsupported
+            with self.assertRaises(ValueError):
+                archive_projection([data])

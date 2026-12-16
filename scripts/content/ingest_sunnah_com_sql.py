@@ -10,6 +10,7 @@ from compare_sunnah_com_sql import GZIP_SHA256, sql_rows
 from ingest import digest, encode
 from ingest_layered import require
 from ingest_sunnah_com import project, write_candidate
+from sunnah_com_text import reader_text
 
 SLUG = "tirmidhi"
 NAME = "Jami at-Tirmidhi"
@@ -58,7 +59,8 @@ def archive_projection(rows):
                           "previous": i or None, "next": i + 2 if position + 100 < total else None})
         archive_rows.extend(publisher_rows)
     require(books, "Archive has no Tirmidhi records")
-    result = project({"collection": SLUG, "books": books, "pages": pages}, NAME, SOURCE_URL, namespace=NAMESPACE)
+    result = project({"collection": SLUG, "books": books, "pages": pages}, NAME, SOURCE_URL,
+                     namespace=NAMESPACE, render=lambda body: reader_text(body, legacy_archive=True))
     for row, original in zip(result[2], archive_rows, strict=True):
         row["sqlOurHadithNumber"] = original["ourHadithNumber"]
     return result
@@ -73,7 +75,8 @@ def build(source, output, min_app_version):
     return write_candidate(
         output, projection, SLUG, SOURCE_URL, GZIP_SHA256, NAME, min_app_version, 0,
         metadata={"dataset": "official-sql-2026-06-19", "apiParity": "unverified",
-                  "bookMetadataSource": "sql-passage-groups", "passageOrderBasis": ORDER_BASIS},
+                  "bookMetadataSource": "sql-passage-groups", "passageOrderBasis": ORDER_BASIS,
+                  "readerMarkupPolicy": "sql-inert-quran-spans-and-optional-paragraph-ends"},
         namespace=NAMESPACE, revision="sql-2026-06-19",
     )
 

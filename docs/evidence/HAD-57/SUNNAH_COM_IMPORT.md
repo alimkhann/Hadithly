@@ -138,8 +138,9 @@ archive inventory has no Malik collection. Do not retry it or substitute
 another collection or edition. Keep the existing reviewed Fawaz/Samt Malik
 variants separate as available on the local backend.
 
-If the Tirmidhi API recovery does not produce a complete receipt, the pinned
-official 2026-06-19 SQL export can be staged as a **different private edition**:
+The bounded Tirmidhi API recovery stopped on invalid pagination for book 25,
+page 2. It produced no complete receipt. The pinned official 2026-06-19 SQL
+export can be staged as a **different private edition**:
 
 ```sh
 python3.12 -B scripts/content/ingest_sunnah_com_sql.py "$PINNED_GZIP" "$PRIVATE_NEW_OUTPUT" \
@@ -150,7 +151,11 @@ The adapter parses, but does not execute, SQL. It preserves physical INSERT
 order only after verifying contiguous book groups and strict agreement within
 each book among the publisher's `ourHadithNumber`, Arabic URN, and English URN.
 The numbered book boundaries come from SQL and have no invented titles.
-The archive holds grade labels, not named graders; labels are evidence only.
+The archive renderer preserves visible Quran spans and text around surplus or
+omitted paragraph ends and an unclosed trailing bold wrapper. This narrowly
+scoped compatibility path does not relax API HTML validation or discard
+source fragment hashes. The archive holds grade labels, not named graders;
+labels are evidence only.
 The snapshot is pinned, reading IDs are namespaced `sunnah-com-sql`, and
 `apiParity` remains `unverified`. The archive candidate must not be mixed
 with, passed off as, or promoted over the live API edition.

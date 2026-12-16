@@ -34,8 +34,9 @@ def plain(parts):
 
 
 class PublisherFragment(HTMLParser):
-    def __init__(self):
+    def __init__(self, *, legacy_archive=False):
         super().__init__(convert_charrefs=False)
+        self.legacy_archive = legacy_archive
         self.parts, self.stack, self.references = [], [], []
         self.anchors = []
 
@@ -45,7 +46,11 @@ class PublisherFragment(HTMLParser):
             parts.append(value)
 
     def handle_starttag(self, tag, attrs):
-        require(tag in BLOCKS | INLINE | {"br"}, "Unsupported publisher HTML tag")
+        require(tag in BLOCKS | INLINE | {"br"} or
+                (self.legacy_archive and tag in {"c_q1", "c_q5", "c_q6", "c_q8"}),
+                "Unsupported publisher HTML tag")
+        if self.legacy_archive and tag == "p" and self.stack and self.stack[-1] == "p":
+            self.handle_endtag("p")
         if tag == "br":
             self.emit("\n")
             return
@@ -63,6 +68,9 @@ class PublisherFragment(HTMLParser):
             self.handle_endtag(tag)
 
     def handle_endtag(self, tag):
+        if self.legacy_archive and tag == "p" and not self.stack:
+            self.emit("\n\n")
+            return
         require(bool(self.stack) and self.stack[-1] == tag, "Unbalanced publisher HTML")
         self.stack.pop()
         if tag in BLOCKS:
@@ -92,14 +100,17 @@ class PublisherFragment(HTMLParser):
     handle_pi = handle_decl
 
 
-def reader_text(body):
+def reader_text(body, *, legacy_archive=False):
     if not isinstance(body, str) or not MARKUP.search(body):
         return body, []
     without_comments = re.sub(r"<!--.*?-->", "", body, flags=re.DOTALL)
     require(not re.search(r"<!|<(?:/?[a-zA-Z]|[!?])[^<>]*\Z", without_comments),
             "Malformed publisher HTML")
-    fragment = PublisherFragment()
+    fragment = PublisherFragment(legacy_archive=legacy_archive)
     fragment.feed(body)
     fragment.close()
+    if legacy_archive:
+        while fragment.stack and fragment.stack[-1] in {"p", "b"}:
+            fragment.handle_endtag(fragment.stack[-1])
     require(not fragment.stack and not fragment.anchors, "Incomplete publisher HTML")
     return plain(fragment.parts), fragment.references

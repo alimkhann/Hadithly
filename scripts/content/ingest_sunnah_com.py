@@ -149,11 +149,11 @@ def inspect_record(record, seen):
     return entries
 
 
-def chapter_omissions(rows):
+def chapter_omissions(rows, render=reader_text):
     titles, omitted, current = {}, {}, None
     for record in rows:
         ar = localized(record["hadith"]).get("ar", {})
-        chapter, title = record.get("chapterId"), reader_text(ar.get("chapterTitle"))[0]
+        chapter, title = record.get("chapterId"), render(ar.get("chapterTitle"))[0]
         if not (present(ar.get("body")) and present(chapter) and chapter != "None" and present(title)):
             continue
         require(titles.get(chapter, title) == title, "Conflicting Arabic chapter titles")
@@ -216,7 +216,7 @@ def grade_source(entries, include_english):
     return "en", list(unique.values())
 
 
-def project(capture, name, url, *, include_english_grades=False, namespace="sunnah-com"):
+def project(capture, name, url, *, include_english_grades=False, namespace="sunnah-com", render=reader_text):
     slug = capture["collection"]
     collection_scan = "collectionPages" in capture
     volume = {"id": "edition", "outline": [{"kind": "volume", "id": "edition", "title": name}], "passages": []}
@@ -225,20 +225,20 @@ def project(capture, name, url, *, include_english_grades=False, namespace="sunn
         number = book["bookNumber"]
         names = localized(book["book"])
         catalogue.append(book_evidence(book, names))
-        title = reader_text(names.get("ar", {}).get("name"))[0]
+        title = render(names.get("ar", {}).get("name"))[0]
         require(not present(title) or fits(title, 512), "Book title exceeds schema bounds")
         book_id = "book-" + digest(encode(number))[:24]
         volume["outline"].append({"kind": "book", "id": book_id, "title": title if present(title) else number})
         if not collection_scan and book.get("numberOfHadith") != len(rows):
             mismatches.append({"bookNumber": number, "catalogue": book.get("numberOfHadith"), "api": len(rows)})
-        chapters, omitted, last_english_urn = set(), chapter_omissions(rows), 0
+        chapters, omitted, last_english_urn = set(), chapter_omissions(rows, render), 0
         for record in rows:
             entries = inspect_record(record, seen)
             english_urn = entries.get("en", {}).get("urn")
             if english_urn is not None:
                 require(english_urn > last_english_urn, "Invalid English URN order within book")
                 last_english_urn = english_urn
-            rendered = {lang: reader_text(item.get("body")) for lang, item in entries.items()}
+            rendered = {lang: render(item.get("body")) for lang, item in entries.items()}
             for lang, (text, _) in rendered.items():
                 require(not present(entries[lang].get("body")) or present(text), "Publisher body has no readable text")
             ar = entries.get("ar", {})
@@ -266,7 +266,7 @@ def project(capture, name, url, *, include_english_grades=False, namespace="sunn
                             "sourceUrl": grade_url}
                            for g in source_grades],
             }
-            chapter, heading = record.get("chapterId"), reader_text(ar.get("chapterTitle"))[0]
+            chapter, heading = record.get("chapterId"), render(ar.get("chapterTitle"))[0]
             if not omission and present(chapter) and chapter != "None" and present(heading):
                 chapter_id = "chapter-" + digest(encode([number, chapter]))[:24]
                 passage["chapterId"] = chapter_id
