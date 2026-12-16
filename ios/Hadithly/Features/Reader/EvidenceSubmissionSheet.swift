@@ -339,6 +339,14 @@ struct EvidencePickerScope: Equatable {
     let draft: String
     let draftKey: String
     let generation: UUID
+
+    static func current(
+        session: LibrarySyncSession?, draftOwner: String?, draft: String,
+        draftKey: String, generation: UUID, permitsGuestFixture: Bool
+    ) -> Self? {
+        guard session?.subject == draftOwner, session != nil || permitsGuestFixture else { return nil }
+        return Self(session: session, draft: draft, draftKey: draftKey, generation: generation)
+    }
 }
 
 struct EvidencePicker {
@@ -526,7 +534,7 @@ struct TranslationSubmissionSheet: View {
                 allowsMultipleSelection: true, onCompletion: receiveFiles,
                 onCancellation: { _ = picker.finish(current: pickerScope, hasSelection: false) }
             )
-            .task(id: ownerLanguageKey) {
+            .task(id: localKey) {
                 pickerGeneration = UUID()
                 let requestedDraft = localKey
                 loadedDraftKey = nil
@@ -781,9 +789,10 @@ struct TranslationSubmissionSheet: View {
     private var pickerScope: EvidencePickerScope? {
         let key = localKey
         guard localReady, loadedDraftKey == key else { return nil }
-        let session = currentLibrarySession()
-        guard isSubmissionFixture || session != nil else { return nil }
-        return EvidencePickerScope(session: session, draft: key, draftKey: draftKey, generation: pickerGeneration)
+        return EvidencePickerScope.current(
+            session: currentLibrarySession(), draftOwner: Clerk.shared.user?.id, draft: key,
+            draftKey: draftKey, generation: pickerGeneration, permitsGuestFixture: isSubmissionFixture
+        )
     }
 
     private func pickFiles(replacing item: String? = nil) {

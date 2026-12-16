@@ -25,6 +25,24 @@ final class EvidenceLocalDraftTests: XCTestCase {
         XCTAssertNil(picker.finish(current: origin, hasSelection: true))
     }
 
+    func testFilePickerRequiresTheActiveSessionToOwnTheLoadedDraft() {
+        let a = LibrarySyncSession(id: "session-a", subject: "a")
+        let generation = UUID()
+        func scope(session: LibrarySyncSession?, owner: String?, fixture: Bool = false) -> EvidencePickerScope? {
+            EvidencePickerScope.current(
+                session: session, draftOwner: owner, draft: "draft", draftKey: "initial",
+                generation: generation, permitsGuestFixture: fixture
+            )
+        }
+        XCTAssertNil(scope(session: a, owner: "b"))
+        XCTAssertNil(scope(session: a, owner: nil))
+        XCTAssertNil(scope(session: nil, owner: "a"))
+        XCTAssertNil(scope(session: nil, owner: nil))
+        XCTAssertEqual(scope(session: a, owner: "a")?.session, a)
+        XCTAssertNotNil(scope(session: nil, owner: nil, fixture: true))
+        XCTAssertNil(scope(session: a, owner: "b", fixture: true))
+    }
+
     func testEvidenceProgressKeepsWholePercentTruncationInEveryLocale() {
         for tag in ["en", "ar", "ru", "kk", "ky", "uz", "tr", "id", "ur", "fr", "es-419", "pt-BR", "sw", "hi", "bn"] {
             let locale = Locale(identifier: tag)
