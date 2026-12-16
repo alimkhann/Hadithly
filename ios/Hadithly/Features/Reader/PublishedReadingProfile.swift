@@ -84,12 +84,14 @@ struct PublishedReadingProfile: Codable, Equatable {
 
 enum PublishedReadingFailure: Error, Equatable {
     case missingText, notDownloaded, offline, accessUnavailable, requestFailed, unverifiedMapping, unavailable
+    case wifiOnly
 
     var label: String {
         switch self {
         case .missingText: "This edition does not translate this passage."
         case .notDownloaded: "This translation is not downloaded on this device."
         case .offline: "Offline. This text could not be opened."
+        case .wifiOnly: "Wi-Fi only"
         case .accessUnavailable: "Access to this edition has expired or was withdrawn."
         case .requestFailed: "The translation could not be loaded."
         case .unverifiedMapping: "No verified translation for this passage and edition."
@@ -101,6 +103,7 @@ enum PublishedReadingFailure: Error, Equatable {
         switch error {
         case let failure as PublishedReadingFailure: self = failure
         case is VerifiedPublishedOmission: self = .missingText
+        case OfflineDownloadError.wifiOnly: self = .wifiOnly
         case LayeredContentError.expired, LayeredInstallation.Failure.denied, OfflineDownloadError.httpStatus(403):
             self = .accessUnavailable
         case _ where isLayeredNetworkUnavailable(error): self = .offline

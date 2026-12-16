@@ -42,6 +42,13 @@ final class LayeredContentTests: XCTestCase {
         store.pauseLayered("synthetic-work")
     }
 
+    func testReaderDownloadWiFiFailureKeepsTheLocalizedMessageKey() {
+        let failure = PublishedReadingFailure(OfflineDownloadError.wifiOnly)
+        XCTAssertEqual(failure, .wifiOnly)
+        XCTAssertEqual(failure.label, "Wi-Fi only")
+        XCTAssertEqual(PublishedReadingFailure(OfflineDownloadError.noData), .requestFailed)
+    }
+
     func testLayeredDownloadNetworkPolicyLeavesOnlineReadsUnchanged() throws {
         let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:65534"))
         let client = try XCTUnwrap(LayeredContentClient(localAPI: endpoint))

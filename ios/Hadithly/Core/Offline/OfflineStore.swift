@@ -841,16 +841,12 @@ final class OfflineStore {
         return monitor
     }()
 
-    private struct LayeredDownloadNeedsWiFi: LocalizedError {
-        var errorDescription: String? { String(localized: "Wi-Fi only") }
-    }
-
     private var layeredDownloadNeedsWiFi: Bool {
         registry.wifiOnly && layeredDownloadOnCellular()
     }
 
     private func permittedLayeredDownloadClient(_ client: LayeredContentClient) throws -> LayeredContentClient {
-        if layeredDownloadNeedsWiFi { throw LayeredDownloadNeedsWiFi() }
+        if layeredDownloadNeedsWiFi { throw OfflineDownloadError.wifiOnly }
         return client.forOfflineDownload(wifiOnly: registry.wifiOnly)
     }
 
@@ -927,7 +923,7 @@ final class OfflineStore {
                 return
             } catch {
                 guard layeredInstallation === self.layeredInstallation, layeredScopeIsCurrent else { return }
-                if error is LayeredDownloadNeedsWiFi || layeredDownloadNeedsWiFi
+                if (error as? OfflineDownloadError) == .wifiOnly || layeredDownloadNeedsWiFi
                     || (error as? URLError)?.networkUnavailableReason == .cellular
                 {
                     lastError = "Wi-Fi only"
@@ -957,12 +953,12 @@ final class OfflineStore {
         guard installer === layeredInstallation, layeredScopeIsCurrent, let client = layeredClient,
             client.permits(selection.arabic.access), selection.translation.map({ client.permits($0.access) }) != false
         else { throw LayeredInstallation.Failure.denied }
-        if layeredDownloadNeedsWiFi { throw LayeredDownloadNeedsWiFi() }
+        if layeredDownloadNeedsWiFi { throw OfflineDownloadError.wifiOnly }
         guard downloadLayered(slug, locale: locale, pinned: selection) == .started,
             let task = layeredRuns[slug]?.task
         else { throw LayeredInstallation.Failure.busy }
         await task.value
-        if lastError == "Wi-Fi only" { throw LayeredDownloadNeedsWiFi() }
+        if lastError == "Wi-Fi only" { throw OfflineDownloadError.wifiOnly }
         let retained = try await installer.active(
             collection: slug, locale: locale, translationDigest: selection.translation?.access.manifestSHA256)
         guard layeredScopeIsCurrent, installer === layeredInstallation,
