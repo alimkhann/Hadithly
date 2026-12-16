@@ -1850,7 +1850,8 @@ final class ReaderModel {
             {
                 session = try await offlineStore.openRecentLayeredReader(
                     anchor: saved.anchor, contentVersion: saved.contentVersion,
-                    locale: readingChannels.translation ? language : nil)
+                    locale: readingChannels.translation ? language : nil,
+                    preferred: readingChannels.translation ? publishedProfile.preferred[language] : nil)
             } else if error is URLError, !known {
                 return nil
             } else {

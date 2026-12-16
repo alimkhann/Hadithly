@@ -933,7 +933,7 @@ struct RecentLayeredWindow: Codable, Sendable {
 
     func validate(for anchor: ReadingPositionAnchor, locale: String?, appVersion: String, now: Date) throws {
         guard location.legacyAnchor == anchor, anchor.collectionSlug == selection.arabic.manifest.collectionId,
-            !now.timeIntervalSince1970.isNaN, capturedAt <= now,
+            now.timeIntervalSince1970.isFinite, capturedAt.timeIntervalSince1970.isFinite, capturedAt <= now,
             deadline > now.timeIntervalSince1970 * 1000,
             selection.arabic.access.protectedAccountSubject == nil,
             selection.translation?.access.protectedAccountSubject == nil,
