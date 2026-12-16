@@ -1,7 +1,14 @@
 import io
 import unittest
 
-from compare_sunnah_com_sql import COLUMNS, api_rows, compare, dump_rows, rendered, sql_rows
+from compare_sunnah_com_sql import (
+    COLUMNS,
+    api_rows,
+    compare,
+    dump_rows,
+    rendered,
+    sql_rows,
+)
 
 
 def statement(row, terminator=";"):

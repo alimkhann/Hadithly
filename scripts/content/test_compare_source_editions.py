@@ -156,7 +156,7 @@ class ParityTests(unittest.TestCase):
     def test_can_require_fawaz_metadata_name_without_claiming_authoritative_scope(self):
         import hashlib
 
-        from compare_source_editions import audit, audit
+        from compare_source_editions import audit
 
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
