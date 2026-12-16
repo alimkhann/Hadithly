@@ -11,7 +11,7 @@ enum ContinueWidgetRoute {
     enum Destination {
         case guest(GuestLayeredReadingPosition)
         case library(ProgressEntry, HadithRef)
-        case unavailable(SyncUnavailableReaderTarget)
+        case unavailable(SyncPositionsSnapshotUnavailableTargetsItem)
 
         var target: ReaderOpenTarget? {
             switch self {
@@ -24,7 +24,7 @@ enum ContinueWidgetRoute {
 
     static func destination(
         from entries: [ProgressEntry], guest: GuestLayeredReadingPosition?,
-        unavailable: [SyncUnavailableReaderTarget] = []
+        unavailable: [SyncPositionsSnapshotUnavailableTargetsItem] = []
     ) -> Destination? {
         let newest = entries.filter { $0.hadith != nil && $0.position != nil }
             .max { $0.updatedAt < $1.updatedAt }
@@ -43,7 +43,7 @@ enum ContinueWidgetRoute {
 
     static func target(
         from entries: [ProgressEntry], guest: GuestLayeredReadingPosition? = nil,
-        unavailable: [SyncUnavailableReaderTarget] = []
+        unavailable: [SyncPositionsSnapshotUnavailableTargetsItem] = []
     ) -> ReaderOpenTarget? {
         destination(from: entries, guest: guest, unavailable: unavailable)?.target
     }

@@ -282,8 +282,8 @@ data class SyncPositionRow(
     val hadithId: String,
     val updatedAt: Double,
     val position: ReadingPosition? = null,
+    val readerTarget: SyncPositionRowReaderTarget? = null,
     val hadith: SyncHadithSummary,
-    val readerTarget: ReaderEntryPassage? = null
 )
 
 @Serializable
@@ -295,17 +295,11 @@ data class SyncSavedSnapshot(
 )
 
 @Serializable
-data class SyncUnavailablePosition(
-    val readerTarget: ReaderEntryPassage,
-    val position: ReadingPosition
-)
-
-@Serializable
 data class SyncPositionsSnapshot(
     val ownerKey: String,
     val version: Double,
     val rows: List<SyncPositionRow>,
-    val unavailableTargets: List<SyncUnavailablePosition> = emptyList()
+    val unavailableTargets: List<SyncPositionsSnapshotUnavailableTargetsItem>? = null,
 )
 
 @Serializable
@@ -600,6 +594,18 @@ data class SyncAckReply(
 )
 
 @Serializable
+data class SyncPositionRowReaderTarget(
+    val canonicalId: String,
+    val reference: SyncPositionRowReaderTargetReference,
+)
+
+@Serializable
+data class SyncPositionsSnapshotUnavailableTargetsItem(
+    val readerTarget: SyncPositionRowReaderTarget,
+    val position: ReadingPosition,
+)
+
+@Serializable
 enum class SyncOutcomePageRequestPhase {
     @SerialName("delete") DELETE,
     @SerialName("restore") RESTORE,
@@ -662,6 +668,14 @@ enum class SyncOutcomeUnresolvedReason {
 }
 
 @Serializable
+data class SyncPositionRowReaderTargetReference(
+    val kind: String,
+    val provider: SyncPositionRowReaderTargetReferenceProvider,
+    val collectionSlug: String,
+    val providerHadithId: String,
+)
+
+@Serializable
 enum class SavedFactsReplyUnavailableReason {
     @SerialName("source_too_large") SOURCE_TOO_LARGE,
     @SerialName("page_too_large") PAGE_TOO_LARGE,
@@ -673,6 +687,13 @@ enum class SavedFactsReplyUnavailableReason {
 enum class SyncOutcomePageUnavailableReason {
     @SerialName("proof_unavailable") PROOF_UNAVAILABLE,
     @SerialName("detail_unavailable") DETAIL_UNAVAILABLE,
+}
+
+@Serializable
+enum class SyncPositionRowReaderTargetReferenceProvider {
+    @SerialName("sunnah_now") SUNNAH_NOW,
+    @SerialName("sunnah_com") SUNNAH_COM,
+    @SerialName("local_dump") LOCAL_DUMP,
 }
 
 object LibrarySyncIntentVectors {

@@ -21,7 +21,7 @@ class LibraryProjection(state: LibraryPartitionState, owner: LibrarySyncOwner, o
             value.bookmarkCreatedAt, value.favoriteCreatedAt, value.noteContent, value.folderId, value.hadith.reference(), value.noteCreatedAt, value.noteUpdatedAt) }.toMutableMap()
         val byFolder = state.savedSnapshot?.folders.orEmpty().associate { it._id to SavedFolder(it._id, it.name, it.createdAt) }.toMutableMap()
         val byCollection = state.positionsSnapshot?.rows.orEmpty().associate { row ->
-            val target = row.readerTarget
+            val target = row.readerTarget?.asReaderEntryPassage()
             val position = row.position
             val reference = row.hadith.reference().takeIf {
                 target == null || target.isValid() &&
@@ -118,3 +118,17 @@ class LibraryProjection(state: LibraryPartitionState, owner: LibrarySyncOwner, o
         progress = byCollection.values.sortedByDescending { it.updatedAt }
     }
 }
+
+private fun SyncPositionRowReaderTarget.asReaderEntryPassage(): ReaderEntryPassage = ReaderEntryPassage(
+    canonicalId,
+    ReaderEntryPassage.ProviderReference(
+        reference.kind,
+        when (reference.provider) {
+            SyncPositionRowReaderTargetReferenceProvider.SUNNAH_NOW -> "sunnah_now"
+            SyncPositionRowReaderTargetReferenceProvider.SUNNAH_COM -> "sunnah_com"
+            SyncPositionRowReaderTargetReferenceProvider.LOCAL_DUMP -> "local_dump"
+        },
+        reference.collectionSlug,
+        reference.providerHadithId
+    )
+)

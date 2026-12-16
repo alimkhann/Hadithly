@@ -113,7 +113,7 @@ final class UserLibraryModel {
     private(set) var favorites: [SavedEntry] = []
     private(set) var notes: [SavedEntry] = []
     private(set) var progress: [ProgressEntry] = []
-    private(set) var unavailableTargets: [SyncUnavailableReaderTarget] = []
+    private(set) var unavailableTargets: [SyncPositionsSnapshotUnavailableTargetsItem] = []
 
     private let reads: LibraryReadTransport?
     private let sync: LibrarySync?
@@ -716,7 +716,7 @@ struct LibraryProjection {
     let items: [SavedItemEntry]
     let folders: [SavedFolder]
     let progress: [ProgressEntry]
-    let unavailableTargets: [SyncUnavailableReaderTarget]
+    let unavailableTargets: [SyncPositionsSnapshotUnavailableTargetsItem]
 
     init(_ state: LibraryPartitionState, owner: LibrarySyncOwner, observed: LibrarySavedObservation) throws {
         positionsSnapshotVersion = state.positionsSnapshot?.version ?? -1
@@ -808,7 +808,7 @@ struct LibraryProjection {
             return position.updatedAt.isFinite && position.updatedAt > 0
                 && position.anchor.collectionSlug == reference.collectionSlug
                 && position.anchor.providerHadithId == reference.providerHadithId
-                && position.anchor.provider == reference.provider
+                && position.anchor.provider == reference.provider.rawValue
                 && reference.kind == "provider"
         }
         unavailableTargets = unavailable

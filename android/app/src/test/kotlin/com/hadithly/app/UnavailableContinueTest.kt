@@ -6,13 +6,15 @@ import com.hadithly.app.core.data.LibraryPartitionState
 import com.hadithly.app.core.data.LibraryProjection
 import com.hadithly.app.core.data.LibrarySavedObservation
 import com.hadithly.app.core.data.LibrarySyncOwner
-import com.hadithly.app.core.data.ReaderEntryPassage
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.SyncCommand
 import com.hadithly.app.core.data.SyncHadithSummary
 import com.hadithly.app.core.data.SyncPositionRow
+import com.hadithly.app.core.data.SyncPositionRowReaderTarget
+import com.hadithly.app.core.data.SyncPositionRowReaderTargetReference
+import com.hadithly.app.core.data.SyncPositionRowReaderTargetReferenceProvider
 import com.hadithly.app.core.data.SyncPositionsSnapshot
-import com.hadithly.app.core.data.SyncUnavailablePosition
+import com.hadithly.app.core.data.SyncPositionsSnapshotUnavailableTargetsItem
 import com.hadithly.app.core.data.latestContinueEntry
 import com.hadithly.app.features.widgets.continueWidgetTarget
 import kotlinx.serialization.json.Json
@@ -24,8 +26,16 @@ import org.junit.Test
 class UnavailableContinueTest {
     private val owner = LibrarySyncOwner("owner", "subject")
     private val saved = checkNotNull(ReadingPosition.legacy("bukhari", "9", "2", 2_000.0))
-    private val unavailable = SyncUnavailablePosition(
-        checkNotNull(ReaderEntryPassage.legacyDaily("bukhari", "9")),
+    private val unavailable = SyncPositionsSnapshotUnavailableTargetsItem(
+        SyncPositionRowReaderTarget(
+            "sunnah_now:bukhari:9",
+            SyncPositionRowReaderTargetReference(
+                "provider",
+                SyncPositionRowReaderTargetReferenceProvider.SUNNAH_NOW,
+                "bukhari",
+                "9"
+            )
+        ),
         saved
     )
     private val summary =
@@ -36,7 +46,7 @@ class UnavailableContinueTest {
         val snapshot = Json.decodeFromString<SyncPositionsSnapshot>(
             """{"ownerKey":"owner","version":1.0,"rows":[]}"""
         )
-        assertTrue(snapshot.unavailableTargets.isEmpty())
+        assertTrue(snapshot.unavailableTargets.orEmpty().isEmpty())
     }
 
     @Test
@@ -72,12 +82,12 @@ class UnavailableContinueTest {
         "other",
         at,
         ReadingPosition.legacy("muslim", "7", "1", at),
-        summary
+        hadith = summary
     )
 
     private fun project(
         ready: List<SyncPositionRow>,
-        missing: List<SyncUnavailablePosition> = emptyList(),
+        missing: List<SyncPositionsSnapshotUnavailableTargetsItem> = emptyList(),
         pending: List<LibraryLocalChange> = emptyList()
     ) = LibraryProjection(
         LibraryPartitionState(

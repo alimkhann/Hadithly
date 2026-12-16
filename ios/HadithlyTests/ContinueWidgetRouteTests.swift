@@ -33,6 +33,12 @@ final class ContinueWidgetRouteTests: XCTestCase {
         }
         XCTAssertEqual(ContinueWidgetRoute.target(from: [entry(number: "21", updatedAt: 1_000), entry(number: "57", updatedAt: 2_000)])?.position?.anchor.providerHadithId, "57")
     }
+    func testOlderPositionsSnapshotStillDecodesWithoutUnavailableTargets() throws {
+        let data = Data(#"{"ownerKey":"owner","version":1,"rows":[]}"#.utf8)
+        let snapshot = try JSONDecoder().decode(SyncPositionsSnapshot.self, from: data)
+        XCTAssertNil(snapshot.unavailableTargets)
+    }
+
     @MainActor
     func testUnavailableNewestPositionIsPreservedButNeverReplacedByAnOlderCard() throws {
         let store = GuestDataStore(inMemory: true)
@@ -46,13 +52,15 @@ final class ContinueWidgetRouteTests: XCTestCase {
             _id: "muslim-3", providerHadithId: "3", collectionSlug: "muslim", collectionName: "Muslim",
             volumeId: "1", arabicText: "نص", englishText: nil, referenceDisplay: "Muslim 3")
         let ready = SyncPositionRow(
-            collectionSlug: "muslim", hadithId: summary._id, updatedAt: 1_000, position: old, hadith: summary)
+            collectionSlug: "muslim", hadithId: summary._id, updatedAt: 1_000, position: old, readerTarget: nil, hadith: summary)
         let unavailablePosition = ReadingPosition(
             anchor: .init(provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId: "57"),
             contentVersion: "cv1:fixture", volumeId: "2", pageKey: "pg1:fixture", displayPageIndex: 0,
             rawPageOffset: 42, normalizedOffset: 0.25, layoutSignature: "ls1:fixture", updatedAt: 2_000)
-        let blocked = SyncUnavailableReaderTarget(
-            readerTarget: .legacy(collectionSlug: "bukhari", providerHadithId: "57"), position: unavailablePosition)
+        let blocked = SyncPositionsSnapshotUnavailableTargetsItem(
+            readerTarget: .init(canonicalId: "sunnah_now:bukhari:57", reference: .init(
+                kind: "provider", provider: .sunnahNow, collectionSlug: "bukhari", providerHadithId: "57")),
+            position: unavailablePosition)
         let snapshot = SyncPositionsSnapshot(
             ownerKey: first.key, version: 1, rows: [ready], unavailableTargets: [blocked])
         let decoded = try JSONDecoder().decode(SyncPositionsSnapshot.self, from: JSONEncoder().encode(snapshot))
@@ -63,7 +71,7 @@ final class ContinueWidgetRouteTests: XCTestCase {
         XCTAssertNil(ContinueWidgetRoute.target(from: a.progress, unavailable: a.unavailableTargets))
         XCTAssertTrue(b.unavailableTargets.isEmpty)
 
-        try store.cachePositionsSnapshot(.init(ownerKey: first.key, version: 2, rows: [ready]), owner: first)
+        try store.cachePositionsSnapshot(.init(ownerKey: first.key, version: 2, rows: [ready], unavailableTargets: nil), owner: first)
         let restored = try store.libraryProjection(first)
         XCTAssertTrue(restored.unavailableTargets.isEmpty)
         XCTAssertEqual(ContinueWidgetRoute.target(from: restored.progress)?.position, old)
@@ -71,7 +79,7 @@ final class ContinueWidgetRouteTests: XCTestCase {
         let newer = try XCTUnwrap(ReadingPosition.legacy(
             collectionSlug: "muslim", providerHadithId: "3", volumeId: "1", updatedAt: 3_000))
         let newest = SyncPositionRow(
-            collectionSlug: "muslim", hadithId: summary._id, updatedAt: 3_000, position: newer, hadith: summary)
+            collectionSlug: "muslim", hadithId: summary._id, updatedAt: 3_000, position: newer, readerTarget: nil, hadith: summary)
         try store.cachePositionsSnapshot(
             .init(ownerKey: first.key, version: 3, rows: [newest], unavailableTargets: [blocked]), owner: first)
         let resumed = try store.libraryProjection(first)
