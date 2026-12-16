@@ -370,11 +370,12 @@ struct TodayView: View {
     }
 
     private func continueReadingSection(cardWidth: CGFloat) -> some View {
-        ContinueReadingRail(
+        let renderedGuest = guestContinue
+        return ContinueReadingRail(
             entries: continueEntries, showsTitle: true, readerEntry: readerEntry.namespace, cardWidth: cardWidth
         ) { entry, hadith in
             readingRouteTask?.cancel()
-            if let local = guestContinue, local.collection == entry.collectionSlug, local.canonicalID == hadith.id,
+            if let local = renderedGuest, local.collection == entry.collectionSlug, local.canonicalID == hadith.id,
                 entry.position == nil
             {
                 readerEntry.open(.resumeGuest(local))
