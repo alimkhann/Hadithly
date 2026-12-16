@@ -755,6 +755,21 @@ final class ReaderR5UITests: XCTestCase {
         try assertReaderOrientationLock(pageTurn: "curl", lockBeforeClosing: true)
     }
 
+    private func tapReaderGutter(in app: XCUIApplication) throws {
+        let page = element("reader.page", in: app)
+        let frame = page.frame.intersection(app.frame)
+        let buttons = page.buttons.allElementsBoundByIndex.map(\.frame)
+        let neutralTap = try XCTUnwrap(
+            stride(from: 0.25 as CGFloat, through: 0.75, by: 0.05)
+                .map { CGPoint(x: frame.midX, y: frame.minY + $0 * frame.height) }
+                .first { point in !buttons.contains { $0.insetBy(dx: -4, dy: -4).contains(point) } },
+            "Expected a readable part of the page outside any button"
+        )
+        app.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: neutralTap.x - app.frame.minX, dy: neutralTap.y - app.frame.minY)
+        ).tap()
+    }
+
     private func assertReaderOrientationLock(pageTurn: String, lockBeforeClosing: Bool = false) throws {
         let device = XCUIDevice.shared
         device.orientation = .portrait
@@ -774,19 +789,7 @@ final class ReaderR5UITests: XCTestCase {
         func revealControls() throws {
             let menu = app.buttons["reader.menu"]
             if !menu.isHittable {
-                // Avoid both the interactive hadith headers and the native curl edge recognizers.
-                let page = element("reader.page", in: app)
-                let frame = page.frame.intersection(app.frame)
-                let buttons = page.buttons.allElementsBoundByIndex.map(\.frame)
-                let neutralTap = try XCTUnwrap(
-                    stride(from: 0.25 as CGFloat, through: 0.75, by: 0.05)
-                        .map { CGPoint(x: frame.midX, y: frame.minY + $0 * frame.height) }
-                        .first { point in !buttons.contains { $0.insetBy(dx: -4, dy: -4).contains(point) } },
-                    "Expected a readable part of the page outside any button"
-                )
-                app.coordinate(withNormalizedOffset: .zero).withOffset(
-                    CGVector(dx: neutralTap.x - app.frame.minX, dy: neutralTap.y - app.frame.minY)
-                ).tap()
+                try tapReaderGutter(in: app)
             }
             let hittable = NSPredicate { _, _ in menu.isHittable }
             XCTAssertEqual(
@@ -999,7 +1002,7 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertEqual(after.1, before.1, accuracy: 0.005)
     }
 
-    func testContinueRestoresPersistedSemanticPositionForShortAndTallRows() {
+    func testContinueRestoresPersistedSemanticPositionForShortAndTallRows() throws {
         func viewport(_ label: String) -> (provider: Substring, fraction: Double)? {
             let fields = label.split(separator: "|", omittingEmptySubsequences: false)
             guard fields.count == 5, fields.allSatisfy({ !$0.isEmpty }),
@@ -1030,7 +1033,7 @@ final class ReaderR5UITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [partialRow], timeout: 5), .completed, geometry.label)
             let close = app.buttons["reader.close"]
             if !close.exists || !close.isHittable {
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+                try tapReaderGutter(in: app)
             }
             XCTAssertTrue(close.waitForExistence(timeout: 5))
             close.tap()
