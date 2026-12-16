@@ -328,7 +328,18 @@ class GuestDataStore(context: Context) {
         withContext(Dispatchers.IO) { outcomeJournal.claimLocalGuest(owner) }
     }
     suspend fun freezeSyncFrame(owner: LibrarySyncOwner): SyncFrame? = accountWrite(owner) { _, state -> state.freeze() }
-    suspend fun enqueueSyncChange(change: LibraryLocalChange, owner: LibrarySyncOwner) = accountWrite(owner) { _, state -> state.pending = state.pending + change }
+    suspend fun enqueueSyncChange(change: LibraryLocalChange, owner: LibrarySyncOwner) = accountWrite(owner) { _, state ->
+        val position = change.accountPosition
+        if (position != null) {
+            val slug = position.anchor.collectionSlug
+            if (state.pending.any {
+                    val prior = it.accountPosition
+                    prior != null && prior.anchor.collectionSlug == slug && prior.updatedAt >= position.updatedAt
+                }) return@accountWrite
+            state.pending = state.pending.filterNot { it.accountPosition?.anchor?.collectionSlug == slug }
+        }
+        state.pending = state.pending + change
+    }
     private fun validateSyncOwner(owner: LibrarySyncOwner, replyOwner: String, cursor: SyncCursor? = null) {
         if (replyOwner != owner.key || cursor?.outstanding?.committedValue?.reply?.ownerKey?.let { it != owner.key } == true) throw LibrarySyncFailure.OwnerMismatch
     }

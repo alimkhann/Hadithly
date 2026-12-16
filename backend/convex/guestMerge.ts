@@ -1,5 +1,5 @@
 import { writeSavedMembership } from "./lib/savedMembership";
-import { librarySyncMark } from "./lib/librarySyncMarks";
+import { librarySyncMark, isDeletedFolderName } from "./lib/librarySyncMarks";
 import { advanceLibraryVersion } from "./lib/librarySyncVersions";
 import { mutation, type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
@@ -114,6 +114,7 @@ export const mergeGuestData = mutation({
     const folderIds = new Map<string, Id<"savedFolders">>();
     for (const incoming of args.savedFolders ?? []) {
       const name = normalizedFolderName(incoming.name);
+      if (await isDeletedFolderName(ctx, user._id, name.normalizedName, incoming.createdAt)) continue;
       const existing = await ctx.db.query("savedFolders")
         .withIndex("by_user_normalized_name", (q) => q.eq("userId", user._id).eq("normalizedName", name.normalizedName))
         .unique();

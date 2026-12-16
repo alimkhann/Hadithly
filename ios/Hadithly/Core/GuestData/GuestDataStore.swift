@@ -478,7 +478,17 @@ final class GuestDataStore {
         try withAccount(owner) { state, _ in try state.freeze() }
     }
     func enqueueSyncChange(_ change: LibraryLocalChange, owner: LibrarySyncOwner) throws {
-        try withAccount(owner) { state, _ in state.pending.append(change) }
+        try withAccount(owner) { state, _ in
+            if let position = change.accountPosition {
+                let slug = position.anchor.collectionSlug
+                if state.pending.contains(where: {
+                    guard let prior = $0.accountPosition else { return false }
+                    return prior.anchor.collectionSlug == slug && prior.updatedAt >= position.updatedAt
+                }) { return }
+                state.pending.removeAll { $0.accountPosition?.anchor.collectionSlug == slug }
+            }
+            state.pending.append(change)
+        }
     }
 
     private func validateSyncOwner(_ owner: LibrarySyncOwner, replyOwner: String, cursor: SyncCursor? = nil) throws {

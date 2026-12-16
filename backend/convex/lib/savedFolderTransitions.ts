@@ -2,7 +2,7 @@ import { bindLibraryFolderKey } from "./librarySyncFolders";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import { librarySyncMark, stampLibrarySyncMark } from "./librarySyncMarks";
+import { librarySyncMark, stampLibrarySyncMark, deleteFolderWithFence } from "./librarySyncMarks";
 import { advanceLibraryVersion } from "./librarySyncVersions";
 import { failHeldFolderFrame, publishHeldFolderOutcome } from "./librarySyncFrames";
 import { assertSavedFolderStable, touchSavedFolderMemberships } from "./savedMembership";
@@ -44,7 +44,7 @@ export async function commitPreparedFolderDeletion(ctx: MutationCtx, userId: Id<
   }
   if (!folder) throw new Error("SAVED_FOLDER_COMMIT_INVARIANT");
   await assertSavedFolderStable(ctx, folder);
-  await ctx.db.delete(folder._id);
+  await deleteFolderWithFence(ctx, folder, header.requestedAt);
   await stampLibrarySyncMark(ctx, userId, `folder:${folder._id}`, { id: header.operationId, at: header.requestedAt, command: { kind: "folder_delete" } }, header.requestedAt, { kind: "folder_manifest", manifestId: header._id });
   await ctx.db.patch(header._id, { state: { kind: "deleted", count: header.state.count }, updatedAt: Date.now(), expiresAt: Date.now() + FOLDER_HANDLE_RETENTION_MS });
   await advanceLibraryVersion(ctx, userId, "saved");

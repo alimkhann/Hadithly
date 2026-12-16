@@ -61,6 +61,10 @@ test("public manifest delete and compact Undo cover 501 members, page exact fact
   const legacy = committed(await f.a.mutation(api.librarySync.applyBatch, { capability: f.v1, frame: { ...f.frame, clientKey: "old-device" } }));
   expect(legacy.reply.receipts[0].outcome).toEqual({ kind: "unresolved", reason: "folder_too_large" });
   const { pending, result } = await f.deleted();
+  await f.a.mutation(api.guestMerge.mergeGuestData, {
+    bookmarks: [], notes: [], savedFolders: [{ localId: "offline", name: "Original folder", createdAt: 1_000 }],
+  });
+  expect((await f.a.query(api.library.listSavedSnapshot, {})).folders).toEqual([]);
   expect(new TextEncoder().encode(JSON.stringify(pending)).byteLength).toBeLessThan(2_048);
   expect(result.reply.receipts[0].outcome).toMatchObject({ kind: "folder_deleted_manifest", count: 501 });
   expect(new TextEncoder().encode(JSON.stringify(result)).byteLength).toBeLessThan(2_048);

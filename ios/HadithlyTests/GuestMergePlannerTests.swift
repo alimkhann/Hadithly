@@ -3444,6 +3444,38 @@ final class GuestMergePlannerTests: XCTestCase {
         XCTAssertThrowsError(try store.freezeSyncFrame(owner))
     }
 
+    @MainActor func testPendingPositionsKeepNewestPerCollectionWithoutChangingGuestOrFrozenOperations() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("positions.store")
+        let store = GuestDataStore(storeURL: url)
+        let owner = LibrarySyncOwner(key: "owner-a", subject: "subject-a")
+        try store.claimGuestForSync(owner)
+        func change(_ slug: String, _ at: Double, source: LibraryLocalSource = .account(nil)) throws -> LibraryLocalChange {
+            let position = try XCTUnwrap(ReadingPosition.legacy(
+                collectionSlug: slug, providerHadithId: String(Int(at)), volumeId: "1", updatedAt: at))
+            return .init(command: .positionPut(.init(position: position)), at: at, source: source)
+        }
+        try store.enqueueSyncChange(change("bukhari", 1), owner: owner)
+        let frame = try XCTUnwrap(store.freezeSyncFrame(owner))
+        let guest = try change("bukhari", 2, source: .position(.init(
+            collectionSlug: "bukhari", collectionName: "Bukhari", hadithId: "target", updatedAt: date(0.002))))
+        let other = try change("muslim", 3)
+        let latest = try change("bukhari", 50)
+        try store.enqueueSyncChange(guest, owner: owner)
+        try store.enqueueSyncChange(other, owner: owner)
+        for index in 4..<50 {
+            try store.enqueueSyncChange(change("bukhari", Double(index)), owner: owner)
+        }
+        try store.enqueueSyncChange(latest, owner: owner)
+        try store.enqueueSyncChange(change("bukhari", 49), owner: owner)
+        try store.enqueueSyncChange(change("bukhari", 50), owner: owner)
+        let reopened = GuestDataStore(storeURL: url)
+        XCTAssertEqual(try reopened.freezeSyncFrame(owner), frame)
+        XCTAssertEqual(try reopened.syncPartition(owner)?.pending, [guest, other, latest])
+    }
+
     @MainActor func testFrozenFrameIncludesOnlyOneFolderFanoutAndKeepsTheRestPending() throws {
         let store = GuestDataStore(inMemory: true)
         let owner = LibrarySyncOwner(key: "owner-a", subject: "subject-a")
