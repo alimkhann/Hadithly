@@ -119,6 +119,9 @@
     <string name="reader_opening_unreachable">Can\'t reach Hadithly</string>
     <string name="reader_opening_outline_failed">Couldn\'t load the collection contents</string>
     <string name="reader_opening_page_failed">Couldn\'t load the reading page</string>
+    <string name="reader_opening_exact_passage">This hadith isn\'t available in the selected edition</string>
+    <string name="daily_widget_passage_unavailable">This Daily Hadith card is no longer available</string>
+    <string name="continue_passage_unavailable">Your last reading position is unavailable in this edition</string>
     <string name="reader_opening_empty_outline">This collection has no volumes available</string>
     <string name="reader_opening_empty_page">There are no hadiths available on this page</string>
     <string name="reader_search_online">Online</string>

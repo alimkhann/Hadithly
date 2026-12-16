@@ -3,6 +3,7 @@ package com.hadithly.app.features.widgets
 import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -24,6 +25,7 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -40,7 +42,10 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.hadithly.app.HadithlyApplication
+import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.data.latestContinueEntry
+import com.hadithly.app.core.offline.GuestContinueAccess
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.ThemeColors
@@ -81,15 +86,13 @@ class DailyHadithWidget : GlanceAppWidget() {
             val locale = snapshot?.locale ?: fallbackLocale
             val alignment = if (LocaleFallback.isRTL(locale)) TextAlign.Right else TextAlign.Left
             val size = dailyWidgetSize(LocalSize.current)
-            val open = if (snapshot != null) {
+            val open = snapshot?.let(::dailyWidgetAction)?.let { action ->
                 GlanceModifier.clickable(
                     actionStartActivity(
-                        ComponentName(context, DailyWidgetEntryActivity::class.java)
+                        Intent(context, DailyWidgetEntryActivity::class.java).setAction(action)
                     )
                 )
-            } else {
-                GlanceModifier
-            }
+            } ?: GlanceModifier
             Column(
                 modifier = GlanceModifier.fillMaxSize()
                     .background(background)
@@ -230,7 +233,7 @@ class ContinueReadingWidget : GlanceAppWidget() {
             )
             val alignment = if (copy.isRightToLeft) TextAlign.Right else TextAlign.Left
             val size = continueWidgetSize(LocalSize.current)
-            val open = if (snapshot != null) {
+            val open = if (snapshot != null && !snapshot.unavailable) {
                 GlanceModifier.clickable(
                     actionStartActivity(
                         ComponentName(context, ContinueWidgetEntryActivity::class.java)
@@ -258,9 +261,16 @@ class ContinueReadingWidget : GlanceAppWidget() {
                     maxLines = 1
                 )
                 Spacer(GlanceModifier.defaultWeight())
-                if (snapshot == null) {
+                if (snapshot == null || snapshot.unavailable) {
+                    val message = when {
+                        locked -> copy.lockMessage
+                        snapshot?.unavailable == true -> context.getString(
+                            com.hadithly.app.R.string.continue_passage_unavailable
+                        )
+                        else -> copy.emptyMessage
+                    }
                     Text(
-                        if (locked) copy.lockMessage else copy.emptyMessage,
+                        message,
                         modifier = GlanceModifier.fillMaxWidth(),
                         style = TextStyle(color = foreground, textAlign = alignment)
                     )
@@ -355,10 +365,32 @@ internal fun continueWidgetSize(size: DpSize): ContinueWidgetSize = when {
     else -> ContinueWidgetSize.COMPACT
 }
 
-fun continueWidgetTarget(entries: List<ProgressEntry>) =
-    entries.filter { it.hadith != null && it.position != null }
-        .maxByOrNull { it.updatedAt }
-        ?.let { ReaderOpenTarget.resume(it) }
+fun continueWidgetTarget(entries: List<ProgressEntry>): ReaderOpenTarget? =
+    latestContinueEntry(entries)?.let { ReaderOpenTarget.resume(it) }
+
+internal fun continueWidgetTarget(
+    entries: List<ProgressEntry>,
+    guest: ReaderOpenTarget?
+): ReaderOpenTarget? {
+    val newest = latestContinueEntry(entries)
+    val guestAt = guest?.guestPosition?.updatedAt?.toDouble()
+    return if (guestAt != null && guestAt > (newest?.updatedAt ?: 0.0)) {
+        guest
+    } else {
+        newest?.let { ReaderOpenTarget.resume(it) }
+    }
+}
+
+internal fun HadithlyApplication.guestContinueWidgetTarget(
+    entry: GuestContinueAccess.Entry?
+): ReaderOpenTarget? {
+    val current = entry ?: return null
+    val position = guestContinue.targetFor(current) ?: return null
+    val collectionName = (offline.curatedCollections() + Collections.all).firstOrNull {
+        it.first == position.collectionId
+    }?.second ?: position.collectionId
+    return ReaderOpenTarget.guestResume(position, collectionName, current.epoch)
+}
 
 class ContinueReadingWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget = ContinueReadingWidget()

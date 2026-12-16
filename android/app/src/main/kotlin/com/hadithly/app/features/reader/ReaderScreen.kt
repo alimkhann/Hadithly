@@ -211,6 +211,7 @@ import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
+import com.hadithly.app.core.data.ReaderEntryPassage
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
 import com.hadithly.app.core.data.ReaderTargetSource
@@ -274,7 +275,8 @@ fun ReaderScreen(
     onOpenSaved: () -> Unit = {},
     onOpenReferenceEdition: ((String, String) -> Unit)? = null,
     openGuestPosition: com.hadithly.app.core.offline.GuestLayeredContinue? = null,
-    openGuestEpoch: Long? = null
+    openGuestEpoch: Long? = null,
+    exactPassage: ReaderEntryPassage? = null
 ) {
     val app = com.hadithly.app.features.main.rememberApp()
     val localExcerpt =
@@ -295,7 +297,8 @@ fun ReaderScreen(
                 targetSource = targetSource,
                 pageStore = app.readerPages.also { it.beginReading() },
                 openGuestPosition = openGuestPosition,
-                openGuestEpoch = openGuestEpoch
+                openGuestEpoch = openGuestEpoch,
+                exactPassage = exactPassage
             )
         }
     }
@@ -730,6 +733,7 @@ private fun ReaderOpeningView(
                 ReaderViewModel.OpeningFailure.Connection -> R.string.reader_opening_unreachable
                 ReaderViewModel.OpeningFailure.Outline -> R.string.reader_opening_outline_failed
                 ReaderViewModel.OpeningFailure.Page -> R.string.reader_opening_page_failed
+                ReaderViewModel.OpeningFailure.ExactPassage -> R.string.reader_opening_exact_passage
                 ReaderViewModel.OpeningFailure.EmptyOutline -> R.string.reader_opening_empty_outline
                 ReaderViewModel.OpeningFailure.EmptyPage -> R.string.reader_opening_empty_page
             }

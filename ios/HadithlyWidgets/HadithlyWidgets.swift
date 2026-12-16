@@ -57,8 +57,8 @@ private struct DailyWidgetView: View {
                     .font(.subheadline)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .accessibilityLabel(WidgetCopy.text(.dailyLocked, locale: locale))
-            } else if let snapshot = entry.snapshot {
-                Link(destination: canonicalURL(snapshot)) {
+            } else if let snapshot = entry.snapshot, let url = canonicalURL(snapshot) {
+                Link(destination: url) {
                     DailyWidgetReading(snapshot: snapshot, family: family)
                         .environment(\.locale, Locale(identifier: snapshot.locale))
                         .environment(\.layoutDirection, layoutDirection(for: snapshot.locale))
@@ -74,8 +74,12 @@ private struct DailyWidgetView: View {
         .containerBackground(.fill.tertiary, for: .widget)
     }
 
-    private func canonicalURL(_ snapshot: WidgetDailySnapshot) -> URL {
-        URL(string: "https://hadithly.app/hadith/\(snapshot.collectionSlug)/\(snapshot.providerHadithId)")!
+    private func canonicalURL(_ snapshot: WidgetDailySnapshot) -> URL? {
+        let target =
+            snapshot.readerTarget
+            ?? .legacy(
+                collectionSlug: snapshot.collectionSlug, providerHadithId: snapshot.providerHadithId)
+        return target.widgetURL
     }
 
     private func layoutDirection(for locale: String) -> LayoutDirection {
@@ -240,6 +244,10 @@ private struct ContinueWidgetView: View {
                     .font(.subheadline)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .accessibilityLabel(copy.localizedLockMessage)
+            } else if let snapshot = entry.snapshot, snapshot.isUnavailable == true {
+                Text(WidgetContinueSnapshot.unavailableMessage(locale: snapshot.locale))
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             } else if let snapshot = entry.snapshot {
                 Link(destination: URL(string: "com.hadithly.app://continue")!) {
                     ContinueWidgetReading(snapshot: snapshot, family: family)

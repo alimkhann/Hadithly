@@ -397,7 +397,7 @@ struct LibraryView: View {
         readerEntry.open(
             .collection(
                 slug: edition.slug, name: edition.name, progress: library.progress(for: edition.slug),
-                origin: .libraryCollection(coverSlug)
+                origin: .libraryCollection(coverSlug), guestPosition: GuestReaderEntry.position(in: environment)
             ))
     }
 

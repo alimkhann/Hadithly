@@ -470,7 +470,7 @@ extension LayeredContentTests {
     }
 
     @MainActor
-    func testColdCanonicalLinkFindsProtectedInstallWithoutCatalog() async throws {
+    func testColdCanonicalLinkAndDailyRequireExactProtectedInstalledAliases() async throws {
         let url = try fixtureURL()
         let fixture = try XCTUnwrap(LayeredContentClient(localAPI: url))
         let slug = "synthetic-corpus"
@@ -539,6 +539,37 @@ extension LayeredContentTests {
         XCTAssertEqual(reader.phase, .reading)
         XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, exact.canonicalId)
         XCTAssertEqual(reader.currentPageHadiths.first?.layeredLegacyAnchor, exact.legacyAnchor)
+
+        func openDaily(_ provider: String) async throws -> ReaderModel {
+            let target = DailyReaderTarget(
+                canonicalId: "\(provider):\(slug):7",
+                reference: .init(provider: provider, collectionSlug: slug, providerHadithId: "7"))
+            let daily = ReaderModel(
+                convex: ConvexClientWithAuth(deploymentUrl: disconnected, authProvider: ClerkConvexAuthProvider()),
+                collectionSlug: slug, collectionName: slug, language: "ar", isSignedIn: { true },
+                openHadithNumber: "7", targetSource: .today)
+            daily.dailyTarget = target
+            daily.offlineStore = store
+            daily.offlineProbeBaseURL = URL(string: disconnected)
+            daily.start()
+            let deadline = ContinuousClock.now + .seconds(5)
+            while daily.phase == .loadingOutline, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            return daily
+        }
+
+        let daily = try await openDaily("sunnah_now")
+        defer { daily.stop() }
+        XCTAssertEqual(daily.phase, .reading)
+        XCTAssertEqual(daily.currentPageHadiths.first?.canonicalId, exact.canonicalId)
+        XCTAssertEqual(daily.currentPageHadiths.first?.layeredArabicIndexSHA256, exact.indexSHA256)
+        XCTAssertEqual(daily.currentPageHadiths.first?.layeredLegacyAnchor, exact.legacyAnchor)
+        let sameNumberWrongProvider = try await openDaily("other_provider")
+        defer { sameNumberWrongProvider.stop() }
+        XCTAssertEqual(sameNumberWrongProvider.phase, .failed(.page))
+        XCTAssertTrue(sameNumberWrongProvider.currentPageHadiths.isEmpty)
+
         let other = OfflineStore(rootURL: root, layeredHostedAPI: endpoint) {
             .init(
                 sessionID: "other-session", subject: "other-fixture", isCurrent: { true },
@@ -916,6 +947,55 @@ final class GuestLayeredReadingPositionTests: XCTestCase {
         XCTAssertEqual(
             try JSONDecoder().decode(
                 GuestLayeredReadingPosition.self, from: JSONEncoder().encode(receipt)), receipt)
+    }
+
+    func testGuestWidgetAndCollectionRoutesCarryTheExactReceipt() throws {
+        let receipt = position(layer("ar", digest: "a"), layer("ru", digest: "b"))
+        let widget = try XCTUnwrap(ContinueWidgetRoute.target(from: [], guest: receipt))
+        XCTAssertEqual(widget.guestPosition, receipt)
+        let libraryOrigin = ReaderEntrySource.libraryCollection(receipt.collection)
+        let library = ReaderOpenTarget.collection(
+            slug: receipt.collection, name: receipt.collectionName, progress: nil, origin: libraryOrigin,
+            guestPosition: receipt)
+        XCTAssertEqual(library.guestPosition, receipt)
+        XCTAssertEqual(library.entrySource, libraryOrigin)
+        XCTAssertEqual(library.volumeId, receipt.volumeID)
+
+        let shelfOrigin = ReaderEntrySource.todayCollection(receipt.collection)
+        let shelf = ReaderOpenTarget.collection(
+            slug: receipt.collection, name: receipt.collectionName, progress: nil, origin: shelfOrigin,
+            guestPosition: receipt)
+        XCTAssertEqual(shelf.guestPosition, receipt)
+        XCTAssertEqual(shelf.entrySource, shelfOrigin)
+
+        let differentEdition = ReaderOpenTarget.collection(
+            slug: "another-edition", name: "Another edition", progress: nil, origin: libraryOrigin,
+            guestPosition: receipt)
+        XCTAssertEqual(differentEdition.slug, "another-edition")
+        XCTAssertNil(differentEdition.guestPosition)
+    }
+
+    func testNewerExactLibraryProgressBeatsAnOlderGuestReceipt() throws {
+        let receipt = position(layer("ar", digest: "a"), layer("ru", digest: "b"))
+        let liveDate = now.addingTimeInterval(10)
+        let newer = try XCTUnwrap(
+            ReadingPosition.legacy(
+                collectionSlug: receipt.collection, providerHadithId: "57", volumeId: "2",
+                updatedAt: liveDate.millisecondsSinceEpoch))
+        let progress = ProgressEntry(
+            collectionSlug: receipt.collection,
+            hadith: HadithRef(
+                hadithId: "new", collectionSlug: receipt.collection, collectionName: receipt.collectionName,
+                volumeId: "2", hadithNumber: "57", arabicText: "", englishText: nil, referenceDisplay: "57"),
+            position: newer, updatedAt: liveDate)
+        let widget = ContinueWidgetRoute.target(from: [progress], guest: receipt)
+        XCTAssertEqual(widget?.position, newer)
+        XCTAssertNil(widget?.guestPosition)
+        let library = ReaderOpenTarget.collection(
+            slug: receipt.collection, name: receipt.collectionName, progress: progress,
+            origin: .libraryCollection(receipt.collection), guestPosition: receipt)
+        XCTAssertEqual(library.position, newer)
+        XCTAssertNil(library.guestPosition)
     }
 
     @MainActor

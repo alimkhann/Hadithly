@@ -1,8 +1,12 @@
 package com.hadithly.app
 
+import com.hadithly.app.core.data.HadithRef
+import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.offline.OfflineStore.LayeredLibraryAvailability
 import com.hadithly.app.features.library.LibraryEditionSource
 import com.hadithly.app.features.library.libraryWorkCards
+import com.hadithly.app.features.library.recentEdition
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
@@ -48,6 +52,29 @@ class LibraryEditionsTest {
                 work.freshEdition(recent) { if (it == russian) count(7477, 7565) else null }.slug
             )
         }
+    }
+
+    @Test
+    fun aReceiptPinsItsOwnEditionAndCannotMoveToAnotherWork() {
+        val standard = "bukhari"
+        val fawaz = "fawaz-ara-bukhari"
+        val work = libraryWorkCards(listOf(standard to "Bukhari", fawaz to "Fawaz")).single()
+        fun entry(slug: String, at: Double, anchor: String = slug) = ProgressEntry(
+            slug,
+            HadithRef("row-$slug", slug, "Collection", "2", "9", "", "", ""),
+            ReadingPosition.legacy(anchor, "9", "2", at),
+            at
+        )
+        val selected = recentEdition(
+            work,
+            listOf(
+                entry(standard, 1_000.0),
+                entry(fawaz, 2_000.0),
+                entry("muslim", 3_000.0),
+                entry(standard, 4_000.0, "muslim")
+            )
+        )
+        assertEquals(fawaz, selected?.slug)
     }
 
     @Test

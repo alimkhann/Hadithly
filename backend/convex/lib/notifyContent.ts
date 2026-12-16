@@ -1,3 +1,5 @@
+import { providerReaderTarget } from "./readerRoute";
+import type { HadithProviderName } from "./contentPolicy";
 /**
  * N1 notification content: pure helpers for translated exact-target pushes.
  *
@@ -260,6 +262,7 @@ export function buildNotificationPayload(input: {
   referenceDisplay: string;
   translation: NotificationTranslation;
   hadithId: string;
+  provider: HadithProviderName;
   collectionSlug: string;
   providerHadithId: string;
   volumeId?: string | null;
@@ -274,6 +277,8 @@ export function buildNotificationPayload(input: {
     title,
     body,
     data: {
+      canonicalId: providerReaderTarget(input).canonicalId,
+      provider: input.provider,
       collectionSlug: input.collectionSlug,
       providerHadithId: input.providerHadithId,
       ...(input.volumeId ? { volumeId: input.volumeId } : {}),

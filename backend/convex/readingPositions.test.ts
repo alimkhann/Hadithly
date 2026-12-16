@@ -259,6 +259,22 @@ describe("ReadingPosition persistence and migration", () => {
     );
     expect(afterCacheReplacement[0].hadith?._id).toBe(replacementId);
     expect(afterCacheReplacement[0].position).toEqual(position());
+    await t.run(async (ctx) => {
+      const replacement = await ctx.db.get(replacementId);
+      if (!replacement) throw new Error("Missing fixture");
+      await ctx.db.patch(replacementId, { provider: "sunnah_com" });
+      const progress = await ctx.db.query("readingProgress").unique();
+      if (!progress) throw new Error("Missing progress");
+      await ctx.db.patch(progress._id, { hadithId: replacementId });
+    });
+    const snapshot = await asUser.query(api.librarySync.positionsSnapshot, {});
+    expect(snapshot.rows).toEqual([]);
+    expect(snapshot.unavailableTargets).toEqual([{
+      position: position(),
+      readerTarget: { canonicalId: "sunnah_now:bukhari:50", reference: {
+        kind: "provider", provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId: "50",
+      } },
+    }]);
   });
 
   test("guest merge accepts V1 and keeps the newer position per collection", async () => {
@@ -304,7 +320,7 @@ describe("ReadingPosition persistence and migration", () => {
     expect(rows[0].position).toEqual(position());
   });
 
-  test("a write whose anchor disappeared converges on the nearest provider hadith", async () => {
+  test("a write whose anchor disappeared does not move progress to a neighbor", async () => {
     const t = convexTest(schema, modules);
     await t.run(async (ctx) => {
       await ctx.db.insert("users", {
@@ -333,15 +349,8 @@ describe("ReadingPosition persistence and migration", () => {
       }
     });
     const asUser = t.withIdentity(identity("missing_anchor_writer"));
-    await asUser.mutation(api.library.saveReadingProgress, { position: position() });
-    const rows = await asUser.query(api.library.listReadingProgressDetailed, {});
-
-    expect(rows[0].position).toMatchObject({
-      anchor: { providerHadithId: "49" },
-      contentVersion: "legacy",
-      rawPageOffset: 0,
-      normalizedOffset: 0,
-      updatedAt: 2_000,
-    });
+    await expect(asUser.mutation(api.library.saveReadingProgress, { position: position() }))
+      .rejects.toThrow("POSITION_ANCHOR_NOT_FOUND");
+    expect(await asUser.query(api.library.listReadingProgressDetailed, {})).toEqual([]);
   });
 });

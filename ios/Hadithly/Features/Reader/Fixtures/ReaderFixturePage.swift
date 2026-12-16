@@ -1,10 +1,11 @@
 #if DEBUG
 enum ReaderFixturePage {
     static func contents(
-        _ number: String, more: Bool = false, narrator: String? = nil, volume: String = "1"
+        _ number: String, more: Bool = false, narrator: String? = nil, volume: String = "1",
+        provider: String = "sunnah_now"
     ) -> ReaderPageResult {
         let hadith = ReaderHadith(
-            _id: "fixture-" + number, provider: "sunnah_now", canonicalId: "sunnah_now:bukhari:" + number,
+            _id: "fixture-" + number, provider: provider, canonicalId: "\(provider):bukhari:\(number)",
             providerHadithId: number, collectionSlug: "bukhari", volumeId: volume, chapterId: nil,
             arabicText: "نص تجريبي %@", englishText: "Controlled original %@ text " + number, narrator: narrator,
             referenceDisplay: "Original %@ " + number, collectionName: "Original %@ مصدر", chapterName: nil,

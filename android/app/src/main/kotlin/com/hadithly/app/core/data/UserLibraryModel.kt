@@ -68,7 +68,13 @@ data class ProgressEntry(
     val hadith: HadithRef?,
     val position: ReadingPosition? = null,
     val updatedAt: Double,
-)
+) {
+    val isUnavailable get() = hadith == null && position != null
+}
+
+internal fun latestContinueEntry(entries: List<ProgressEntry>): ProgressEntry? =
+    entries.filter { it.position != null }
+        .maxWithOrNull(compareBy<ProgressEntry> { it.updatedAt }.thenBy { it.isUnavailable })
 
 interface LibraryReadTransport {
     fun savedSnapshot(): kotlinx.coroutines.flow.Flow<SyncSavedSnapshot>
@@ -216,7 +222,7 @@ class UserLibraryModel private constructor(
     }
 
     val continueReading: ProgressEntry?
-        get() = progress.value.filter { it.hadith != null }.maxByOrNull { it.updatedAt }
+        get() = latestContinueEntry(progress.value)
 
     fun progressFor(collectionSlug: String): ProgressEntry? =
         progress.value.firstOrNull { it.collectionSlug == collectionSlug }

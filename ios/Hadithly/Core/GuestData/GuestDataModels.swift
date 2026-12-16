@@ -854,6 +854,7 @@ struct SyncPositionRow: Codable, Equatable, Sendable {
     let hadithId: String
     let updatedAt: Double
     let position: ReadingPosition?
+    let readerTarget: SyncPositionRowReaderTarget?
     let hadith: SyncHadithSummary
 }
 
@@ -868,6 +869,7 @@ struct SyncPositionsSnapshot: Codable, Equatable, Sendable {
     let ownerKey: String
     let version: Double
     let rows: [SyncPositionRow]
+    let unavailableTargets: [SyncPositionsSnapshotUnavailableTargetsItem]?
 }
 
 struct SavedReadHead: Codable, Equatable, Sendable {
@@ -1289,6 +1291,16 @@ struct SyncOutcomeUnresolved: Codable, Equatable, Sendable {
     let reason: SyncOutcomeUnresolvedReason
 }
 
+struct SyncPositionRowReaderTarget: Codable, Equatable, Sendable {
+    let canonicalId: String
+    let reference: SyncPositionRowReaderTargetReference
+}
+
+struct SyncPositionsSnapshotUnavailableTargetsItem: Codable, Equatable, Sendable {
+    let readerTarget: SyncPositionRowReaderTarget
+    let position: ReadingPosition
+}
+
 struct SavedReferenceReplyAvailable: Codable, Equatable, Sendable {
     let ownerKey: String
     let hadithId: String
@@ -1491,6 +1503,13 @@ enum SyncOutcomeUnresolvedReason: String, Codable, Sendable {
     case folderRestoreUnavailable = "folder_restore_unavailable"
 }
 
+struct SyncPositionRowReaderTargetReference: Codable, Equatable, Sendable {
+    let kind: String
+    let provider: SyncPositionRowReaderTargetReferenceProvider
+    let collectionSlug: String
+    let providerHadithId: String
+}
+
 enum SavedFactsReplyUnavailableReason: String, Codable, Sendable {
     case sourceTooLarge = "source_too_large"
     case pageTooLarge = "page_too_large"
@@ -1515,6 +1534,12 @@ struct SyncCommandFacetRestoreValueNote: Codable, Equatable, Sendable {
     let content: String
     let createdAt: Double
     let updatedAt: Double
+}
+
+enum SyncPositionRowReaderTargetReferenceProvider: String, Codable, Sendable {
+    case sunnahNow = "sunnah_now"
+    case sunnahCom = "sunnah_com"
+    case localDump = "local_dump"
 }
 
 enum LibrarySyncIntentVectors {

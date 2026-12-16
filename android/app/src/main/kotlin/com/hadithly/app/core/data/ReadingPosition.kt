@@ -299,7 +299,8 @@ data class ResolvedReaderTarget(
 object ReaderTargetResolver {
     fun resolve(target: ReaderTarget): ResolvedReaderTarget {
         val position = target.position?.takeIf {
-            it.anchor.collectionSlug == target.collectionSlug
+            target.source == ReaderTargetSource.CONTINUE_READING &&
+                it.anchor.collectionSlug == target.collectionSlug
         }
         return ResolvedReaderTarget(
             source = target.source,

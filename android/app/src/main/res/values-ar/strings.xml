@@ -136,6 +136,9 @@
     <string name="unified_main_translation">Main translation</string>
     <string name="unified_published_source">Published source</string>
     <string name="unified_verified_translations">Available verified translations</string>
+    <string name="reader_opening_exact_passage">هذا الحديث غير متاح في الطبعة المختارة</string>
+    <string name="daily_widget_passage_unavailable">لم تعد بطاقة «الحديث اليومي» هذه متاحة</string>
+    <string name="continue_passage_unavailable">موضع توقّفك الأخير في القراءة غير متاح في هذه الطبعة</string>
     <string name="unified_selected_unavailable">Selected edition unavailable</string>
     <string name="unified_fill_missing_translations">Fill missing translations</string>
     <string name="unified_fallback_policy">Only a verified translation of the same passage can fill missing text.</string>

@@ -205,5 +205,11 @@ class ReadingPositionTest {
         )
         assertEquals("7", publicTarget.hadithNumber)
         assertEquals(null, publicTarget.position)
+
+        val sameCollectionDaily = ReaderTargetResolver.resolve(
+            ReaderTarget(ReaderTargetSource.TODAY, "bukhari", "7", position())
+        )
+        assertEquals("7", sameCollectionDaily.hadithNumber)
+        assertEquals(null, sameCollectionDaily.position)
     }
 }

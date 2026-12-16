@@ -45,6 +45,30 @@ struct ReaderEntryJourneyFixture: View {
                 target = .link(link)
             }
             .accessibilityIdentifier("reader.entry.link")
+            source("Daily card", "daily", .daily) {
+                let exact = DailyReaderTarget.legacy(collectionSlug: "bukhari", providerHadithId: "57")
+                return ReaderOpenTarget(
+                    slug: "bukhari", name: "Bukhari", volumeId: "1", hadithNumber: "57",
+                    source: .today, entrySource: .daily, dailyTarget: exact)
+            }
+            Button("Daily widget") {
+                let exact = DailyReaderTarget.legacy(collectionSlug: "bukhari", providerHadithId: "57")
+                let router = LinkRouter()
+                guard let url = exact.widgetURL, router.handle(url), let link = router.consumePending() else { return }
+                target = .link(link)
+            }
+            .accessibilityIdentifier("reader.entry.dailyWidget")
+            Button("Daily push, mismatched row") {
+                let router = LinkRouter()
+                guard
+                    router.handleNotification([
+                        "collectionSlug": "bukhari", "providerHadithId": "57", "provider": "sunnah_now",
+                        "canonicalId": "sunnah_now:bukhari:57", "locale": "kk",
+                    ]), let link = router.consumePending()
+                else { return }
+                target = .link(link)
+            }
+            .accessibilityIdentifier("reader.entry.dailyPushWrongProvider")
         }
         .readerEntryCover(item: $target, in: origin) { target in
             EntryDestination(target: target)
@@ -95,7 +119,11 @@ private struct EntryDestination: View {
                 return CollectionOutlineResult(
                     volumes: [.init(volumeId: "1", title: "Volume 1", hadithCount: 100)])
             }
+            reader.dailyTarget = target.dailyTarget
             reader.pageFetchForUITest = { _, volume, number in
+                if target.source == .notification {
+                    return ReaderFixturePage.contents(number ?? "1", volume: volume, provider: "other_provider")
+                }
                 if target.source == .canonicalLink {
                     let label = volume == "3" && number == "19955" ? "19955" : "15"
                     return ReaderFixturePage.contents(label, volume: volume)

@@ -6,6 +6,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.data.ReaderEntryPassage
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -30,6 +31,7 @@ data class DailyWidgetSnapshot(
     val timezone: String,
     val isOffline: Boolean,
     val updatedAt: Long,
+    val readerTarget: ReaderEntryPassage? = null
 )
 
 // BEGIN GENERATED WIDGET COPY
@@ -81,6 +83,7 @@ data class DailyWidgetPayload(
     val localDate: String,
     val timezone: String,
     val updatedAt: Double,
+    val readerTarget: ReaderEntryPassage? = null
 )
 
 @Serializable
@@ -91,6 +94,7 @@ data class ContinueWidgetSnapshot(
     val progressTotal: Int? = null,
     val locale: String,
     val updatedAt: Long,
+    val unavailable: Boolean = false
 )
 
 data class ContinueWidgetPresentation(
@@ -127,6 +131,7 @@ class WidgetSnapshotStore(context: Context) {
                 arabicVisible = it.arabicVisible, translationVisible = it.translationVisible, isAI = it.isAI,
                 sourceScope = it.sourceScope, localDate = it.localDate, timezone = it.timezone,
                 isOffline = false, updatedAt = it.updatedAt.toLong(),
+                readerTarget = it.readerTarget
             )
         }
         prefs.edit().apply {
@@ -146,20 +151,31 @@ class WidgetSnapshotStore(context: Context) {
 
     fun saveContinue(entry: ProgressEntry?, locale: String, progressFraction: Double? = null, progressOrdinal: Int? = null, progressTotal: Int? = null) {
         val hadith = entry?.hadith
-        val snapshot = if (entry != null && hadith != null) {
+        val snapshot = if (entry != null && (hadith != null || entry.isUnavailable)) {
             ContinueWidgetSnapshot(
-                reference = hadith.referenceDisplay,
+                reference = hadith?.referenceDisplay.orEmpty(),
                 progressFraction = progressFraction,
                 progressOrdinal = progressOrdinal,
                 progressTotal = progressTotal,
                 locale = locale,
                 updatedAt = entry.updatedAt.toLong(),
+                unavailable = entry.isUnavailable
             )
         } else null
         prefs.edit().apply {
             remove(LEGACY_CONTINUE)
             if (snapshot == null) remove(CONTINUE) else putString(CONTINUE, json.encodeToString(snapshot))
         }.apply()
+    }
+
+    fun saveGuestContinue(reference: String, locale: String, measuredAt: Long) {
+        val snapshot = ContinueWidgetSnapshot(
+            reference = reference,
+            locale = locale,
+            updatedAt = measuredAt
+        )
+        prefs.edit().remove(LEGACY_CONTINUE)
+            .putString(CONTINUE, json.encodeToString(snapshot)).apply()
     }
 
     fun daily(): DailyWidgetSnapshot? = read(DAILY)

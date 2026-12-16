@@ -179,6 +179,7 @@ struct ReaderVerticalLandingRequest: Equatable, Identifiable {
     let id: Int
     let page: ReaderVerticalLandingPage
     let landing: ReaderVerticalLanding
+    var canonicalId: String? = nil
     var viewport: ReaderViewportSnapshot? = nil
     var sessionGeneration: Int? = nil
     var guestViewport: GuestLayeredViewport? = nil
