@@ -11,6 +11,9 @@ from decimal import Decimal
 from html.parser import HTMLParser
 from pathlib import Path
 
+from capture_sunnah_com import ORIGIN
+from ingest_sunnah_com import checked_books, present
+
 COLUMNS = tuple("""collection bookNumber babID englishBabNumber arabicBabNumber hadithNumber
 ourHadithNumber arabicURN arabicBabName arabicText arabicgrade1 englishURN englishBabName
 englishText englishgrade1 last_updated xrefs""".split())
@@ -127,8 +130,8 @@ def api_rows(payload, slug):
     if payload["collection"] != slug:
         raise ValueError("Wrong API collection")
     result = {}
-    for page in payload["pages"]:
-        for row in page["data"]:
+    for _, rows in checked_books(payload):
+        for row in rows:
             if row["collection"] != slug:
                 raise ValueError("Wrong API passage collection")
             for language in row["hadith"]:
@@ -181,6 +184,9 @@ def compare(api, dump):
     result = {}
     for lang in sorted({key[0] for key in api.keys() | dump.keys()}):
         a = {key[1]: row for key, row in api.items() if key[0] == lang}
+        if lang not in {"ar", "en"}:
+            result[lang] = {"api": len(a), "status": "unsupported-by-dump-schema"}
+            continue
         d = {key[1]: row for key, row in dump.items() if key[0] == lang}
         common = a.keys() & d.keys()
         counts = Counter()
@@ -199,9 +205,14 @@ def compare(api, dump):
             )
             counts["apiAdditionalGradeLabels"] += max(0, len(api_grades) - 1)
             counts["apiRowsWithMultipleGrades"] += len(api_grades) > 1
-            counts["apiNamedGraderAssertionsNotRepresentedInDump"] += sum(bool(grader) for _, grader in api_grades)
+            counts["apiNamedGraderAssertionsNotRepresentedInDump"] += sum(
+                present(label) and present(grader) for label, grader in api_grades
+            )
             counts["apiNullGraders"] += sum(grader is None for _, grader in api_grades)
             counts["apiEmptyGraders"] += sum(grader == "" for _, grader in api_grades)
+            counts["apiWhitespaceOnlyGraders"] += sum(
+                isinstance(grader, str) and bool(grader) and not grader.strip() for _, grader in api_grades
+            )
         result[lang] = {
             "api": len(a), "dump": len(d), "matched": len(common),
             "missingAPI": len(d.keys() - a.keys()), "missingDump": len(a.keys() - d.keys()),
@@ -218,6 +229,8 @@ def run(dump_path, directories):
     for directory in directories:
         receipt_data = (directory / "capture-receipt.json").read_bytes()
         receipt = json.loads(receipt_data)
+        if receipt.get("source") != ORIGIN:
+            raise ValueError("Expected an official Sunnah.com capture receipt")
         for slug, item in receipt["collections"].items():
             if not re.fullmatch(r"[a-z0-9-]{1,80}", slug) or slug in captures:
                 raise ValueError("Invalid or duplicate capture collection")
@@ -225,7 +238,16 @@ def run(dump_path, directories):
             digest = hashlib.sha256(data).hexdigest()
             if digest != item["snapshotSHA256"]:
                 raise ValueError("API capture does not match complete receipt")
-            captures[slug] = (api_rows(json.loads(data), slug), digest, hashlib.sha256(receipt_data).hexdigest())
+            catalogue_data = (directory / (slug + "-catalogue-pages.json")).read_bytes()
+            if hashlib.sha256(catalogue_data).hexdigest() != item["catalogueSHA256"]:
+                raise ValueError("Capture differs from its book catalogue receipt")
+            catalogue = json.loads(catalogue_data)
+            payload = json.loads(data)
+            if item["books"] != len(payload["books"]) or [
+                book for page in catalogue for book in page["data"]
+            ] != payload["books"]:
+                raise ValueError("Book catalogue and passage capture have different identities")
+            captures[slug] = (api_rows(payload, slug), digest, hashlib.sha256(receipt_data).hexdigest())
     if not captures:
         raise ValueError("No complete API capture")
     with dump_path.open("rb") as file:
@@ -237,6 +259,8 @@ def run(dump_path, directories):
     return {
         "source": "Sunnah.com", "dumpSHA256": GZIP_SHA256, "dumpDate": "2026-06-19",
         "dumpGradeShape": "single label per language; no structured grader or assessment array",
+        "unmeasuredFields": ["xrefs", "standalone chapter catalogue metadata"],
+        "apiReceiptScope": "locally checksummed publisher-request receipt; not independently authenticated",
         "collections": {
             slug: {"apiSnapshotSHA256": capture[1], "apiReceiptSHA256": capture[2],
                    "languages": compare(capture[0], dumps[slug])}

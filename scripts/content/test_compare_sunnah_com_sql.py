@@ -1,5 +1,8 @@
 import io
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from compare_sunnah_com_sql import (
     COLUMNS,
@@ -7,6 +10,7 @@ from compare_sunnah_com_sql import (
     compare,
     dump_rows,
     rendered,
+    run,
     sql_rows,
 )
 
@@ -17,6 +21,14 @@ def statement(row, terminator=";"):
 
 
 SQL_ROW = r"""'bukhari','1',1.00,'2','1','0',1,100,'<b>Heading</b>','a,\'q\'\n\\','صحيح',200,'Heading','x &amp; y','Sahih',NULL,'it''s'"""
+
+
+def api_sample(languages):
+    return {"collection": "bukhari", "books": [{"bookNumber": "1"}], "pages": [{
+        "total": 1, "limit": 100, "previous": None, "next": None,
+        "data": [{"collection": "bukhari", "bookNumber": "1", "chapterId": "1", "hadithNumber": "0",
+                  "hadith": languages}],
+    }]}
 
 
 class SunnahComSqlTests(unittest.TestCase):
@@ -39,13 +51,12 @@ class SunnahComSqlTests(unittest.TestCase):
         common = {"chapterNumber": "2", "chapterTitle": "Heading", "body": "x & y",
                   "grades": [{"grade": "Sahih", "graded_by": "Named"},
                              {"grade": "Hasan", "graded_by": "Other"}]}
-        api = api_rows({"collection": "bukhari", "pages": [{"data": [{
-            "collection": "bukhari", "bookNumber": "1", "chapterId": "1", "hadithNumber": "0",
-            "hadith": [{**common, "lang": "en", "urn": 200}, {**common, "lang": "ur", "urn": 100}],
-        }]}]}, "bukhari")
+        api = api_rows(api_sample([
+            {**common, "lang": "en", "urn": 200}, {**common, "lang": "ur", "urn": 100},
+        ]), "bukhari")
         result = compare(api, dump)
         self.assertEqual(result["ar"]["missingAPI"], 1)
-        self.assertEqual(result["ur"]["missingDump"], 1)
+        self.assertEqual(result["ur"], {"api": 1, "status": "unsupported-by-dump-schema"})
         en = result["en"]["matchedFieldDifferences"]
         self.assertEqual(en["bodyRawDifferent"], 1)
         self.assertEqual(en["bodyRenderedDifferent"], 0)
@@ -65,3 +76,37 @@ class SunnahComSqlTests(unittest.TestCase):
         row = next(sql_rows(io.StringIO(statement(SQL_ROW))))
         with self.assertRaises(ValueError):
             dump_rows([row, row], ["bukhari"])
+
+    def test_api_snapshot_requires_full_page_chain_and_book_catalogue(self):
+        language = {"lang": "en", "urn": 200, "chapterNumber": "2",
+                    "chapterTitle": "Heading", "body": "x", "grades": []}
+        payload = api_sample([language])
+        payload["pages"][0].update(total=101, next=2)
+        with self.assertRaises(ValueError):
+            api_rows(payload, "bukhari")
+        payload = api_sample([language])
+        payload["books"].append({"bookNumber": "2"})
+        with self.assertRaises(ValueError):
+            api_rows(payload, "bukhari")
+
+    def test_receipt_requires_official_origin_and_blank_grader_is_not_attributed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            capture = Path(tmp)
+            (capture / "capture-receipt.json").write_text(json.dumps(
+                {"source": "https://example.com", "collections": {}}
+            ))
+            with self.assertRaisesRegex(ValueError, "official Sunnah.com"):
+                run(capture / "not-opened.gz", [capture])
+        language = {"lang": "en", "urn": 200, "chapterNumber": "2",
+                    "chapterTitle": "Heading", "body": "x", "grades": [
+                        {"grade": "Sahih", "graded_by": "  "},
+                        {"grade": "Hasan", "graded_by": ""},
+                        {"grade": "Unknown", "graded_by": None},
+                    ]}
+        api = api_rows(api_sample([language]), "bukhari")
+        dump = dump_rows(sql_rows(io.StringIO(statement(SQL_ROW))), ["bukhari"])["bukhari"]
+        en = compare(api, dump)["en"]["matchedFieldDifferences"]
+        self.assertEqual(en["apiNamedGraderAssertionsNotRepresentedInDump"], 0)
+        self.assertEqual(en["apiWhitespaceOnlyGraders"], 1)
+        self.assertEqual(en["apiEmptyGraders"], 1)
+        self.assertEqual(en["apiNullGraders"], 1)
