@@ -27,7 +27,44 @@ def fits(value, limit):
     return present(value) and len(value.encode("utf-16-le")) <= 2 * limit
 
 
+def valid_pagination(page):
+    return isinstance(page, dict) and (
+        type(page.get("total")) is int and page["total"] >= 0 and
+        type(page.get("limit")) is int and 1 <= page["limit"] <= 100 and
+        all(field in page and (page[field] is None or type(page[field]) is int)
+            for field in ("previous", "next"))
+    )
+
+
+def checked_scanned_books(capture):
+    require("books" not in capture and "pages" not in capture, "Ambiguous capture scope")
+    pages = capture["collectionPages"]
+    require(isinstance(pages, list) and pages and valid_pagination(pages[0]), "Missing valid collection pages")
+    total, limit = pages[0]["total"], pages[0]["limit"]
+    require(total > 0 and len(pages) == (total + limit - 1) // limit, "Incomplete collection scan")
+    books, last_english_urn = {}, 0
+    for index, page in enumerate(pages):
+        require(valid_pagination(page) and page["total"] == total and page["limit"] == limit
+                and page["previous"] == (index or None)
+                and page["next"] == (index + 2 if index + 1 < len(pages) else None)
+                and isinstance(page["data"], list) and len(page["data"]) == min(limit, total - index * limit),
+                "Incomplete or reordered collection response")
+        for row in page["data"]:
+            number = row["bookNumber"]
+            require(row["collection"] == capture["collection"] and fits(number, 128), "Collection scan row has wrong scope")
+            require(number == next(reversed(books), None) or number not in books, "Collection scan interleaves books")
+            en_urn = next((item.get("urn") for item in row["hadith"] if item["lang"] == "en"), None)
+            if en_urn is not None:
+                require(type(en_urn) is int and en_urn > last_english_urn, "Invalid English URN order across books")
+                last_english_urn = en_urn
+            books.setdefault(number, []).append(row)
+    yield from (({"bookNumber": number, "book": []}, rows) for number, rows in books.items())
+
+
 def checked_books(capture):
+    if "collectionPages" in capture:
+        yield from checked_scanned_books(capture)
+        return
     books, pages = capture["books"], capture["pages"]
     require(isinstance(books, list) and books and isinstance(pages, list), "Missing book catalogue or pages")
     cursor, seen = 0, set()
@@ -37,15 +74,14 @@ def checked_books(capture):
         seen.add(number)
         require(cursor < len(pages), "Missing book response")
         total, limit = pages[cursor]["total"], pages[cursor]["limit"]
-        require(type(total) is int and total >= 0 and type(limit) is int and 1 <= limit <= 100,
-                "Invalid pagination")
+        require(valid_pagination(pages[cursor]), "Invalid pagination")
         page_count = max(1, (total + limit - 1) // limit)
         require(cursor + page_count <= len(pages), "Missing response page")
         rows = []
         for index in range(page_count):
             page = pages[cursor]
             cursor += 1
-            require(page["total"] == total and page["limit"] == limit
+            require(valid_pagination(page) and page["total"] == total and page["limit"] == limit
                     and page["previous"] == (index or None)
                     and page["next"] == (index + 2 if index + 1 < page_count else None)
                     and isinstance(page["data"], list) and len(page["data"]) == min(limit, total - len(rows)),
@@ -113,11 +149,11 @@ def inspect_record(record, seen):
     return entries
 
 
-def chapter_omissions(rows):
+def chapter_omissions(rows, render=reader_text):
     titles, omitted, current = {}, {}, None
     for record in rows:
         ar = localized(record["hadith"]).get("ar", {})
-        chapter, title = record.get("chapterId"), reader_text(ar.get("chapterTitle"))[0]
+        chapter, title = record.get("chapterId"), render(ar.get("chapterTitle"))[0]
         if not (present(ar.get("body")) and present(chapter) and chapter != "None" and present(title)):
             continue
         require(titles.get(chapter, title) == title, "Conflicting Arabic chapter titles")
@@ -149,32 +185,64 @@ def grade_counts(rows):
     return counts
 
 
-def project(capture, name, url):
+def named_grades(grades):
+    named = [grade for grade in grades if present(grade.get("grade")) and present(grade.get("graded_by"))]
+    qualified = [grade for grade in named if fits(grade["grade"], 128) and fits(grade["graded_by"], 256)]
+    return named, qualified if len(qualified) <= 16 else []
+
+
+def named_grade_coverage(rows):
+    coverage = {}
+    for row in rows:
+        for item in row["hadith"]:
+            counts = coverage.setdefault(item["lang"], Counter())
+            named, qualified = named_grades(item["grades"])
+            counts["passagesWithNamedAssertions"] += bool(named)
+            counts["passagesWithUsableNamedAssertions"] += bool(qualified and item["readerTextSHA256"]
+                                                                and row["canonicalId"])
+            counts["assertionsOutsideSchemaBounds"] += len(named) - len(qualified)
+    return coverage
+
+
+def grade_source(entries, include_english):
+    ar = entries["ar"].get("grades", [])
+    if not include_english or any(present(grade.get("grade")) for grade in ar):
+        return "ar", named_grades(ar)[1]
+    en = entries.get("en", {})
+    if not present(en.get("body")):
+        return "ar", []
+    _, grades = named_grades(en.get("grades", []))
+    unique = {(g["graded_by"], g["grade"]): g for g in grades}
+    return "en", list(unique.values())
+
+
+def project(capture, name, url, *, include_english_grades=False, namespace="sunnah-com", render=reader_text):
     slug = capture["collection"]
+    collection_scan = "collectionPages" in capture
     volume = {"id": "edition", "outline": [{"kind": "volume", "id": "edition", "title": name}], "passages": []}
     translations, evidence, catalogue, mismatches, seen = {}, [], [], [], set()
     for book, rows in checked_books(capture):
         number = book["bookNumber"]
         names = localized(book["book"])
         catalogue.append(book_evidence(book, names))
-        title = reader_text(names.get("ar", {}).get("name"))[0]
+        title = render(names.get("ar", {}).get("name"))[0]
         require(not present(title) or fits(title, 512), "Book title exceeds schema bounds")
         book_id = "book-" + digest(encode(number))[:24]
         volume["outline"].append({"kind": "book", "id": book_id, "title": title if present(title) else number})
-        if book.get("numberOfHadith") != len(rows):
+        if not collection_scan and book.get("numberOfHadith") != len(rows):
             mismatches.append({"bookNumber": number, "catalogue": book.get("numberOfHadith"), "api": len(rows)})
-        chapters, omitted, last_english_urn = set(), chapter_omissions(rows), 0
+        chapters, omitted, last_english_urn = set(), chapter_omissions(rows, render), 0
         for record in rows:
             entries = inspect_record(record, seen)
             english_urn = entries.get("en", {}).get("urn")
             if english_urn is not None:
                 require(english_urn > last_english_urn, "Invalid English URN order within book")
                 last_english_urn = english_urn
-            rendered = {lang: reader_text(item.get("body")) for lang, item in entries.items()}
+            rendered = {lang: render(item.get("body")) for lang, item in entries.items()}
             for lang, (text, _) in rendered.items():
                 require(not present(entries[lang].get("body")) or present(text), "Publisher body has no readable text")
             ar = entries.get("ar", {})
-            canonical = f"sunnah-com-{slug}-{ar['urn']}" if present(ar.get("body")) else None
+            canonical = f"{namespace}-{slug}-{ar['urn']}" if present(ar.get("body")) else None
             evidence.append({
                 **allow_fields(record, bookNumber=(str,), chapterId=(str,), hadithNumber=(str,)),
                 "canonicalId": canonical, "position": len(evidence) + 1,
@@ -186,17 +254,19 @@ def project(capture, name, url):
             if not canonical:
                 continue
             identity = {"canonicalId": canonical,
-                        "printedNumbers": [{"scheme": "sunnah-com", "label": record["hadithNumber"]}]}
+                        "printedNumbers": [{"scheme": namespace, "label": record["hadithNumber"]}]}
+            source_locale, source_grades = grade_source(entries, include_english_grades)
+            if source_locale == "en" and source_grades:
+                evidence[-1]["gradeProjection"] = {"sourceLocale": "en", "sourceURN": english_urn}
+            grade_url = (f"https://api.sunnah.com/v1/hadiths?collection={slug}&bookNumber={quote(number, safe='')}"
+                         if collection_scan else f"{url}/books/{quote(number, safe='')}/hadiths")
             passage = {
                 **identity, "sourceRecordId": str(ar["urn"]), "bookId": book_id, "text": rendered["ar"][0],
                 "grades": [{"grade": "unknown", "authority": g["graded_by"], "label": g["grade"],
-                            "sourceUrl": f"{url}/books/{quote(number, safe='')}/hadiths"}
-                           for g in ar.get("grades", []) if present(g.get("grade")) and present(g.get("graded_by"))],
+                            "sourceUrl": grade_url}
+                           for g in source_grades],
             }
-            grades = passage["grades"]
-            require(len(grades) <= 16 and all(fits(g["label"], 128) and fits(g["authority"], 256) for g in grades),
-                    "Grade exceeds schema bounds")
-            chapter, heading = record.get("chapterId"), reader_text(ar.get("chapterTitle"))[0]
+            chapter, heading = record.get("chapterId"), render(ar.get("chapterTitle"))[0]
             if not omission and present(chapter) and chapter != "None" and present(heading):
                 chapter_id = "chapter-" + digest(encode([number, chapter]))[:24]
                 passage["chapterId"] = chapter_id
@@ -213,7 +283,7 @@ def project(capture, name, url):
     return volume, translations, evidence, catalogue, mismatches
 
 
-def build(source, output, pin, name, min_app_version):
+def build(source, output, pin, name, min_app_version, *, include_english_grades=False):
     require(fits(name, 512), "Invalid collection title")
     raw = source.read_bytes()
     require(digest(raw) == pin, "Capture hash mismatch")
@@ -221,13 +291,23 @@ def build(source, output, pin, name, min_app_version):
     slug = capture["collection"]
     require(isinstance(slug, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", slug), "Invalid collection")
     url = f"https://api.sunnah.com/v1/collections/{slug}"
-    volume, translations, evidence, catalogue, mismatches = project(capture, name, url)
+    projection = project(capture, name, url, include_english_grades=include_english_grades)
+    metadata = {"bookMetadataSource": "passage-groups"} if "collectionPages" in capture else {}
+    pages = len(capture.get("collectionPages", capture.get("pages", [])))
+    return write_candidate(output, projection, slug, url, pin, name, min_app_version, pages,
+                           metadata=metadata, include_english_grades=include_english_grades)
+
+
+def write_candidate(output, projection, slug, url, pin, name, min_app_version, pages, *,
+                    metadata=None, include_english_grades=False, namespace="sunnah-com", revision="v1"):
+    volume, translations, evidence, catalogue, mismatches = projection
+    source_metadata = metadata or {}
 
     def descriptor(lang):
-        edition = f"sunnah-com-{slug}-{lang.lower()}"
+        edition = f"{namespace}-{slug}-{lang.lower()}"
         return {
             "edition": {"editionId": edition, "publisher": "Sunnah.com", "sourceUrl": url,
-                        "revision": "v1-" + pin, "snapshotSHA256": pin},
+                        "revision": revision + "-" + pin, "snapshotSHA256": pin},
             "license": {"sourceKey": edition, "sourceName": "Sunnah.com", "sourceUrl": url,
                         "terms": {"kind": "unverified"}},
         }
@@ -253,19 +333,24 @@ def build(source, output, pin, name, min_app_version):
             (directory / f"{lang}-alignment-candidates.json").write_bytes(aliases)
             layers[lang] = {"manifestSHA256": digest(encode(pack)), "passages": pack["passageCount"],
                             "alignmentSHA256": digest(aliases)}
-        candidates = encode({"snapshotSHA256": pin, "arabicContentSHA256": content, "collection": slug,
+        candidates = encode({**source_metadata, "snapshotSHA256": pin, "arabicContentSHA256": content, "collection": slug,
                              "books": catalogue, "rows": evidence})
         (directory / "mapping-candidates.json").write_bytes(candidates)
         omitted_chapters = {(row["bookNumber"], row["chapterId"]): row["chapterOmission"]
                             for row in evidence if "chapterOmission" in row}
         receipt = {
             "collection": slug, "snapshotSHA256": pin, "mappingSHA256": digest(candidates), "layers": layers,
-            "catalogCompleteness": "unverified", "books": len(catalogue), "pages": len(capture["pages"]), "sourceRows": len(evidence),
+            "catalogCompleteness": "unverified", **source_metadata,
+            "books": len(catalogue), "pages": pages,
+            "sourceRows": len(evidence),
             "missingArabic": len(evidence) - arabic["passageCount"], "bookCountDifferences": mismatches,
             "omittedOutlineChapters": Counter(omitted_chapters.values()),
             "omittedOutlineMemberships": sum("chapterOmission" in row and row["canonicalId"] is not None
                                              for row in evidence),
             "gradeAssertionCounts": grade_counts(evidence),
+            "namedGradeCoverage": named_grade_coverage(evidence),
+            "sameRecordEnglishGradesEnabled": include_english_grades,
+            "rowsWithSameRecordEnglishGrades": sum("gradeProjection" in row for row in evidence),
             "arabicRowsWithAttributedGrades": sum(bool(p["grades"]) for p in volume["passages"]),
         }
         (directory / "receipt.json").write_bytes(encode(receipt))
@@ -279,5 +364,7 @@ if __name__ == "__main__":
     parser.add_argument("--sha256", required=True)
     parser.add_argument("--name", required=True)
     parser.add_argument("--min-app-version", required=True)
+    parser.add_argument("--include-same-record-english-grades", action="store_true")
     args = parser.parse_args()
-    print(encode(build(args.source, args.output, args.sha256, args.name, args.min_app_version)).decode())
+    print(encode(build(args.source, args.output, args.sha256, args.name, args.min_app_version,
+                       include_english_grades=args.include_same_record_english_grades)).decode())

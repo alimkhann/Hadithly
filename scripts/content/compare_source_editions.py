@@ -167,6 +167,7 @@ def audit(entry, directory):
                                       or not expected_name.strip()):
         raise ValueError("Invalid Fawaz metadata name check")
     sides = {}
+    edition_metadata = {}
     for side in ("api", "dump"):
         capture = entry[side]
         if "unavailable" in capture:
@@ -188,6 +189,12 @@ def audit(entry, directory):
         payload = json.loads(data, parse_float=Decimal)
         if expected_name is not None and payload["metadata"]["name"] != expected_name:
             raise ValueError("Fawaz metadata name mismatch")
+        if identity["provider"] == "fawaz":
+            metadata = payload["metadata"]
+            edition_metadata[side] = [{
+                "sourceRecordId": "edition",
+                **{key: metadata[key] for key in ("name", "sections", "section_details") if key in metadata},
+            }]
         sides[side] = normalize(identity["provider"], identity["collection"], payload)
         if capture["complete"] is not True:
             raise ValueError("Only complete snapshots can establish parity")
@@ -197,6 +204,8 @@ def audit(entry, directory):
         return {**result, "status": "not_compared"}
     if expected_name is not None:
         result["scopeEvidence"] = "manifest-attested+fawaz-metadata-name"
+    if edition_metadata:
+        result["metadataChanges"] = compare(**edition_metadata)["changes"]
     return {**result, "status": "compared", **compare(**sides)}
 
 
@@ -215,7 +224,7 @@ def main():
         captures, archives, revision = args.sunnah_now
         reports = list(sunnah_now(Path(captures), Path(archives), identifier(revision)))
     print(json.dumps(reports, indent=2, sort_keys=True))
-    return int(any(r["status"] != "compared" or r["changedRecords"] or r["commonOrderChanged"] for r in reports))
+    return int(any(r["status"] != "compared" or r["changedRecords"] or r["commonOrderChanged"] or r.get("metadataChanges") for r in reports))
 
 
 if __name__ == "__main__":
