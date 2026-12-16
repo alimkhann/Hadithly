@@ -1,8 +1,8 @@
 import Foundation
 import WidgetKit
 
-struct DailyReaderTarget: Codable, Equatable {
-    struct Reference: Codable, Equatable {
+struct DailyReaderTarget: Codable, Equatable, Sendable {
+    struct Reference: Codable, Equatable, Sendable {
         var kind = "provider"
         let provider: String
         let collectionSlug: String
@@ -129,6 +129,16 @@ struct WidgetContinueSnapshot: Codable, Equatable {
     let progressTotal: Int?
     let locale: String
     let updatedAt: Date
+    var isUnavailable: Bool? = nil
+
+    static func unavailableMessage(locale: String) -> String {
+        switch Locale(identifier: locale).language.languageCode?.identifier {
+        case "ar": "الحديث المحفوظ غير متاح الآن."
+        case "ru": "Последний прочитанный хадис пока недоступен."
+        case "kk": "Соңғы оқыған хадис қазір қолжетімсіз."
+        default: "Your last reading is unavailable right now."
+        }
+    }
 }
 
 /// The widget stores presentation only. The authoritative private position

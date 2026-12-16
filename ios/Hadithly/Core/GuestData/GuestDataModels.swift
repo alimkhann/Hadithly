@@ -864,10 +864,16 @@ struct SyncSavedSnapshot: Codable, Equatable, Sendable {
     let items: [SyncSavedItem]
 }
 
+struct SyncUnavailableReaderTarget: Codable, Equatable, Sendable {
+    let readerTarget: DailyReaderTarget
+    let position: ReadingPosition
+}
+
 struct SyncPositionsSnapshot: Codable, Equatable, Sendable {
     let ownerKey: String
     let version: Double
     let rows: [SyncPositionRow]
+    var unavailableTargets: [SyncUnavailableReaderTarget]? = nil
 }
 
 struct SavedReadHead: Codable, Equatable, Sendable {

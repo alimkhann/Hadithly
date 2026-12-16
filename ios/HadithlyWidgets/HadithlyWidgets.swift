@@ -242,6 +242,10 @@ private struct ContinueWidgetView: View {
                     .font(.subheadline)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .accessibilityLabel(copy.localizedLockMessage)
+            } else if let snapshot = entry.snapshot, snapshot.isUnavailable == true {
+                Text(WidgetContinueSnapshot.unavailableMessage(locale: snapshot.locale))
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             } else if let snapshot = entry.snapshot {
                 Link(destination: URL(string: "com.hadithly.app://continue")!) {
                     ContinueWidgetReading(snapshot: snapshot, family: family)

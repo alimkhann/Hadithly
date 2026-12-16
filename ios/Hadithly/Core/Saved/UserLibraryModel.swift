@@ -113,6 +113,7 @@ final class UserLibraryModel {
     private(set) var favorites: [SavedEntry] = []
     private(set) var notes: [SavedEntry] = []
     private(set) var progress: [ProgressEntry] = []
+    private(set) var unavailableTargets: [SyncUnavailableReaderTarget] = []
 
     private let reads: LibraryReadTransport?
     private let sync: LibrarySync?
@@ -225,6 +226,7 @@ final class UserLibraryModel {
             let value = try guestData.libraryProjection(owner)
             positionsSnapshotVersion = value.positionsSnapshotVersion
             savedItems = value.items; folders = value.folders; progress = value.progress
+            unavailableTargets = value.unavailableTargets
             bookmarks = value.items.compactMap { item in item.bookmarkCreatedAt.map { .init(rowId: item.hadithId, createdAt: $0, hadith: item.hadith) } }
             favorites = value.items.compactMap { item in item.favoriteCreatedAt.map { .init(rowId: item.hadithId, createdAt: $0, hadith: item.hadith) } }
             notes = value.items.compactMap { item in item.noteContent.map { .init(rowId: item.hadithId, createdAt: item.noteCreatedAt ?? item.createdAt, updatedAt: item.noteUpdatedAt ?? item.updatedAt, noteContent: $0, hadith: item.hadith) } }
@@ -572,7 +574,7 @@ final class UserLibraryModel {
         guestData.discardDecodedPartitions()
         epoch = UUID(); retryTask?.cancel(); retryTask = nil
         cancellables.removeAll(); subscriptionsActive = false
-        savedItems = []; folders = []; bookmarks = []; favorites = []; notes = []; progress = []
+        savedItems = []; folders = []; bookmarks = []; favorites = []; notes = []; progress = []; unavailableTargets = []
         undoActions = [:]; folderUndo = nil; guestFolderDeletion = nil; lastFolderDeletion = nil
     }
 
@@ -714,6 +716,7 @@ struct LibraryProjection {
     let items: [SavedItemEntry]
     let folders: [SavedFolder]
     let progress: [ProgressEntry]
+    let unavailableTargets: [SyncUnavailableReaderTarget]
 
     init(_ state: LibraryPartitionState, owner: LibrarySyncOwner, observed: LibrarySavedObservation) throws {
         positionsSnapshotVersion = state.positionsSnapshot?.version ?? -1
@@ -799,6 +802,20 @@ struct LibraryProjection {
         }
         items = byID.values.filter { $0.bookmarkCreatedAt != nil || $0.favoriteCreatedAt != nil || $0.noteContent != nil }.sorted { $0.sortDate > $1.sortDate }
         folders = byFolder.values.sorted { $0.createdAt < $1.createdAt }
-        progress = byCollection.values.sorted { $0.updatedAt > $1.updatedAt }
+        let unavailable = (state.positionsSnapshot?.unavailableTargets ?? []).filter { target in
+            let position = target.position
+            let reference = target.readerTarget.reference
+            return position.updatedAt.isFinite && position.updatedAt > 0
+                && position.anchor.collectionSlug == reference.collectionSlug
+                && position.anchor.providerHadithId == reference.providerHadithId
+                && position.anchor.provider == reference.provider
+                && reference.kind == "provider"
+        }
+        unavailableTargets = unavailable
+        let blocked = Dictionary(unavailable.map { ($0.position.anchor.collectionSlug, $0.position.updatedAt) },
+            uniquingKeysWith: max)
+        progress = byCollection.values.filter { entry in
+            entry.updatedAt.millisecondsSinceEpoch > (blocked[entry.collectionSlug] ?? 0)
+        }.sorted { $0.updatedAt > $1.updatedAt }
     }
 }

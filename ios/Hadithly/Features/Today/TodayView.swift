@@ -143,7 +143,18 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: portrait ? Theme.Spacing.xl : TabHeading.contentGap) {
                 header
                 layout {
-                    if continueEntries.contains(where: { $0.hadith != nil }) {
+                    if case .unavailable = ContinueWidgetRoute.destination(
+                        from: library.progress, guest: guestContinue, unavailable: library.unavailableTargets)
+                    {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                            sectionTitle("Continue reading")
+                            homeShell {
+                                Text(WidgetContinueSnapshot.unavailableMessage(locale: preferences.uiLocale))
+                                    .foregroundStyle(readerPalette.textSecondary)
+                                    .accessibilityIdentifier("today.continueUnavailable")
+                            }
+                        }
+                    } else if continueEntries.contains(where: { $0.hadith != nil }) {
                         continueReadingSection(cardWidth: portrait ? max(234, (width - Theme.Spacing.md) / 2) : 234)
                     }
                     dailySection.layoutValue(key: DailyPassageColumn.self, value: true)

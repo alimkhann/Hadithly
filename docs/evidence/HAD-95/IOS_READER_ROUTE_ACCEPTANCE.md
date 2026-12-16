@@ -29,7 +29,11 @@ credentials. Screen captures and local position receipts stay private.
    semantic offset, and leading rendered line. Allow at most 8 points at the
    same viewport/type size, or repeat under stable layout. Do not accept a
    neighbor with the same printed identifier or position zero. Account B
-   with independent or empty history must never see or reopen A's passage.
+   with independent or empty history must never see or reopen A's passage. With a
+   newer unresolved anchor and an older usable card, Today and the widget
+   must show unavailable, including a tap on a stale widget timeline. The
+   original unresolved position stays in A's partition. After a newer
+   authorized position exists, it becomes resumable.
 4. **Continue Today / widget, guest.** Use a separate, signed-out local
    profile with a downloaded, guest-authorized Arabic edition and exact
    selected translation. Repeat the nonzero-position close and cold open
