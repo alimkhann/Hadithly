@@ -168,7 +168,19 @@ def named_grade_coverage(rows):
     return coverage
 
 
-def project(capture, name, url):
+def grade_source(entries, include_english):
+    ar = entries["ar"].get("grades", [])
+    if not include_english or any(present(grade.get("grade")) for grade in ar):
+        return "ar", named_grades(ar)[1]
+    en = entries.get("en", {})
+    if not present(en.get("body")):
+        return "ar", []
+    _, grades = named_grades(en.get("grades", []))
+    unique = {(g["graded_by"], g["grade"]): g for g in grades}
+    return "en", list(unique.values())
+
+
+def project(capture, name, url, *, include_english_grades=False):
     slug = capture["collection"]
     volume = {"id": "edition", "outline": [{"kind": "volume", "id": "edition", "title": name}], "passages": []}
     translations, evidence, catalogue, mismatches, seen = {}, [], [], [], set()
@@ -206,11 +218,14 @@ def project(capture, name, url):
                 continue
             identity = {"canonicalId": canonical,
                         "printedNumbers": [{"scheme": "sunnah-com", "label": record["hadithNumber"]}]}
+            source_locale, source_grades = grade_source(entries, include_english_grades)
+            if source_locale == "en" and source_grades:
+                evidence[-1]["gradeProjection"] = {"sourceLocale": "en", "sourceURN": english_urn}
             passage = {
                 **identity, "sourceRecordId": str(ar["urn"]), "bookId": book_id, "text": rendered["ar"][0],
                 "grades": [{"grade": "unknown", "authority": g["graded_by"], "label": g["grade"],
                             "sourceUrl": f"{url}/books/{quote(number, safe='')}/hadiths"}
-                           for g in named_grades(ar.get("grades", []))[1]],
+                           for g in source_grades],
             }
             chapter, heading = record.get("chapterId"), reader_text(ar.get("chapterTitle"))[0]
             if not omission and present(chapter) and chapter != "None" and present(heading):
@@ -229,7 +244,7 @@ def project(capture, name, url):
     return volume, translations, evidence, catalogue, mismatches
 
 
-def build(source, output, pin, name, min_app_version):
+def build(source, output, pin, name, min_app_version, *, include_english_grades=False):
     require(fits(name, 512), "Invalid collection title")
     raw = source.read_bytes()
     require(digest(raw) == pin, "Capture hash mismatch")
@@ -237,7 +252,7 @@ def build(source, output, pin, name, min_app_version):
     slug = capture["collection"]
     require(isinstance(slug, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", slug), "Invalid collection")
     url = f"https://api.sunnah.com/v1/collections/{slug}"
-    volume, translations, evidence, catalogue, mismatches = project(capture, name, url)
+    volume, translations, evidence, catalogue, mismatches = project(capture, name, url, include_english_grades=include_english_grades)
 
     def descriptor(lang):
         edition = f"sunnah-com-{slug}-{lang.lower()}"
@@ -283,6 +298,8 @@ def build(source, output, pin, name, min_app_version):
                                              for row in evidence),
             "gradeAssertionCounts": grade_counts(evidence),
             "namedGradeCoverage": named_grade_coverage(evidence),
+            "sameRecordEnglishGradesEnabled": include_english_grades,
+            "rowsWithSameRecordEnglishGrades": sum("gradeProjection" in row for row in evidence),
             "arabicRowsWithAttributedGrades": sum(bool(p["grades"]) for p in volume["passages"]),
         }
         (directory / "receipt.json").write_bytes(encode(receipt))
@@ -296,5 +313,7 @@ if __name__ == "__main__":
     parser.add_argument("--sha256", required=True)
     parser.add_argument("--name", required=True)
     parser.add_argument("--min-app-version", required=True)
+    parser.add_argument("--include-same-record-english-grades", action="store_true")
     args = parser.parse_args()
-    print(encode(build(args.source, args.output, args.sha256, args.name, args.min_app_version)).decode())
+    print(encode(build(args.source, args.output, args.sha256, args.name, args.min_app_version,
+                       include_english_grades=args.include_same_record_english_grades)).decode())

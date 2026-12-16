@@ -35,9 +35,9 @@ class SunnahComTest(unittest.TestCase):
         self.source = Path(directory.name) / "capture.json"
         self.output = Path(directory.name) / "packs"
 
-    def run_import(self, data, pin=None):
+    def run_import(self, data, pin=None, **options):
         self.source.write_bytes(encode(data))
-        return build(self.source, self.output, pin or digest(self.source.read_bytes()), "Test collection", "1.0.0")
+        return build(self.source, self.output, pin or digest(self.source.read_bytes()), "Test collection", "1.0.0", **options)
 
     def rows(self, receipt, lang):
         directory = self.output / lang
@@ -249,3 +249,48 @@ class SunnahComTest(unittest.TestCase):
         references = evidence["rows"][0]["hadith"][0]["references"]
         self.assertEqual(references, [{"href": "#inner", "label": "inner"},
                                       {"href": "#outer", "label": "outer inner end"}])
+
+    def test_exact_same_official_record_can_supply_named_english_grade_when_enabled(self):
+        data = response("nasai")
+        en = data["pages"][0]["data"][0]["hadith"][0]
+        en["grades"] *= 2
+        receipt = self.run_import(data, include_english_grades=True)
+        self.assertEqual(receipt["rowsWithSameRecordEnglishGrades"], 2)
+        grades = self.rows(receipt, "ar")[0]["grades"]
+        self.assertEqual([(g["grade"], g["label"], g["authority"]) for g in grades],
+                         [("unknown", " Good ", "Reviewer")])
+        rows = json.loads((self.output / "mapping-candidates.json").read_bytes())["rows"]
+        self.assertEqual(rows[0]["gradeProjection"], {"sourceLocale": "en", "sourceURN": 101})
+
+    def test_english_grade_projection_requires_bodies_author_and_no_arabic_label(self):
+        data = response()
+        pages = data["pages"]
+        en1, ar1 = pages[0]["data"][0]["hadith"]
+        en2, ar2 = pages[1]["data"][0]["hadith"]
+        ar1["grades"] = [{"grade": "صحيح", "graded_by": ""}]
+        en2["grades"] = [{"grade": "Sahih", "graded_by": None}, {"grade": " ", "graded_by": "Grader"}]
+        result = self.run_import(data, include_english_grades=True)
+        self.assertEqual(result["rowsWithSameRecordEnglishGrades"], 0)
+        self.assertEqual([row["grades"] for row in self.rows(result, "ar")], [[], []])
+
+    def test_english_grade_never_matches_another_official_record(self):
+        data = response()
+        first, second = data["pages"]
+        first["data"][0]["hadith"].pop(1)
+        second["data"][0]["hadith"][0]["body"] = ""
+        result = self.run_import(data, include_english_grades=True)
+        self.assertEqual(result["rowsWithSameRecordEnglishGrades"], 0)
+        self.assertEqual(self.rows(result, "ar")[0]["grades"], [])
+
+    def test_existing_named_arabic_grade_wins_and_missing_english_urn_is_rejected(self):
+        data = response()
+        en, ar = data["pages"][0]["data"][0]["hadith"]
+        en["urn"] = None
+        with self.assertRaisesRegex(ValueError, "source URN"):
+            self.run_import(data, include_english_grades=True)
+        en["urn"] = 101
+        ar["grades"] = [{"grade": "حسن", "graded_by": "Arabic Reviewer"}]
+        receipt = self.run_import(data, include_english_grades=True)
+        grades = self.rows(receipt, "ar")[0]["grades"]
+        self.assertEqual([(g["label"], g["authority"]) for g in grades], [("حسن", "Arabic Reviewer")])
+        self.assertEqual(receipt["rowsWithSameRecordEnglishGrades"], 1)

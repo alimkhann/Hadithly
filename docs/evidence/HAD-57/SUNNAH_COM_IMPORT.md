@@ -57,7 +57,17 @@ null, blank, missing, and named grader fields. The receipt also counts named
 assertions per locale and the passages where they fit the schema. Oversized
 grade labels or authorities stay verbatim in evidence only. If a passage
 exceeds the schema's assertion count, do not choose which named grades to
-silently keep. English coverage is evidence, not an Arabic grade transfer. Each translation uses its own URN and only shares a canonical ID
+silently keep.
+
+English grade evidence does not enter the Arabic passage layer by default.
+For an explicit private review candidate, pass
+`--include-same-record-english-grades`. This uses bounded named English
+assertions only when the exact same official response row has valid Arabic and
+English identities and readable text, and its Arabic side has no grade label.
+Labels and graders are copied as written and not classified. The receipt counts
+these candidate passages separately and evidence records the assertion source
+locale and English URN. It does not join across source editions, replace an
+Arabic label, or change Daily selection rules. Each translation uses its own URN and only shares a canonical ID
 with the Arabic entry from the same response record. Review the per-language
 alignment candidates before any use. Translated headings stay in evidence
 because the current release verifier accepts only the pinned Sunnah.now
