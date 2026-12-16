@@ -1843,8 +1843,19 @@ final class ReaderModel {
             session = try await offlineStore.openLayeredReader(
                 collectionSlug, locale: language, installedOnly: installedOnly || localResume != nil,
                 guestPosition: localResume)
-        } catch is URLError where !known {
-            return nil
+        } catch {
+            if localResume == nil, targetSource == .continueReading, !isSignedIn(), binding == nil,
+                !publishedProfile.allowFallback, publishedProfile.comparison == nil,
+                let saved = openPosition, isLayeredNetworkUnavailable(error)
+            {
+                session = try await offlineStore.openRecentLayeredReader(
+                    anchor: saved.anchor, contentVersion: saved.contentVersion,
+                    locale: readingChannels.translation ? language : nil)
+            } else if error is URLError, !known {
+                return nil
+            } else {
+                throw error
+            }
         }
         guard let candidate = session else { return nil }
         var landingTarget: LayeredPassageLocation?
@@ -3868,6 +3879,34 @@ final class ReaderModel {
             updatedAt: updatedAt
         )
         library.saveProgress(position, ref: ref(for: anchor))
+        saveLocalRecentWindow(anchor)
+    }
+
+    private func saveLocalRecentWindow(_ passage: ReaderHadith) {
+        guard !isSignedIn(), readingBinding == nil, let store = offlineStore, store.permitsLocalLayeredDiscovery,
+            let session = layeredSession, let anchor = passage.layeredLegacyAnchor, let volume = passage.volumeId,
+            publishedProfile.comparison == nil, !publishedProfile.allowFallback
+        else { return }
+        let locale = readingChannels.translation ? language : nil
+        let digest: String?
+        if let locale {
+            guard case .available(let block)? = mainOutcomes[passage.internalId], block.locale == locale,
+                !fallbackPassages.contains(passage.internalId)
+            else { return }
+            digest = block.digest
+        } else {
+            digest = nil
+        }
+        let captured = Date()
+        let generation = readingBindingGeneration
+        Task { [self] in
+            guard let window = try? await session.captureRecentWindow(
+                anchor: anchor, canonicalID: passage.canonicalId, volume: volume,
+                locale: locale, translationDigest: digest, capturedAt: captured),
+                generation == readingBindingGeneration, !isSignedIn()
+            else { return }
+            store.saveRecentLayeredWindow(window)
+        }
     }
 
     private func saveGuestLayeredPosition(

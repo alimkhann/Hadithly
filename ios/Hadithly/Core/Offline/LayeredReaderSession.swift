@@ -25,6 +25,10 @@ actor LayeredReaderSession {
     private let client: LayeredContentClient
     private let appVersion: String
     private let source: Source
+    private let recentWindow: RecentLayeredWindow?
+    private let recordsRecentWindow: Bool
+    private var recentObjects: [(digest: String, bytes: Data)] = []
+    private var recentBytes = 0
     private var indexesByVolume: [String: [Int]]
     private var headings: [String: VolumeHeadings] = [:]
     private var firstHeadingLoads: [String: Task<[LayeredHeading], Error>] = [:]
@@ -44,7 +48,8 @@ actor LayeredReaderSession {
 
     init(
         selection: LayeredSelection, installation: LayeredInstallation, client: LayeredContentClient,
-        appVersion: String, source: Source = .remote
+        appVersion: String, source: Source = .remote,
+        recordsRecentWindow: Bool = false, recentWindow: RecentLayeredWindow? = nil
     ) {
         self.selection = selection
         let manifest = selection.arabic.manifest
@@ -61,6 +66,8 @@ actor LayeredReaderSession {
         self.client = client
         self.appVersion = appVersion
         self.source = source
+        self.recentWindow = recentWindow
+        self.recordsRecentWindow = recordsRecentWindow
         indexesByVolume = Dictionary(grouping: selection.arabic.manifest.shards.indices) {
             selection.arabic.manifest.shards[$0].volumeId
         }
@@ -709,6 +716,14 @@ actor LayeredReaderSession {
 
     func location(target: [String: String], volumeHint: String? = nil) async throws -> LayeredPassageLocation? {
         try await requireArabicAccess()
+        if let recentWindow {
+            let anchor = recentWindow.location.legacyAnchor
+            guard target["kind"] == "legacy", target["provider"] == anchor?.provider,
+                target["collectionSlug"] == anchor?.collectionSlug,
+                target["providerHadithId"] == anchor?.providerHadithId
+            else { return nil }
+            return recentWindow.location
+        }
         let local = target["canonicalId"].flatMap { headingLandings[$0] }
         let legacy: ReadingPositionAnchor?
         if target["kind"] == "legacy", let provider = target["provider"], let slug = target["collectionSlug"],
@@ -768,6 +783,11 @@ actor LayeredReaderSession {
             let requested = target.map { $0.shard == shardIndex } ?? (index >= start && index < start + shard.count)
             if requested {
                 let row = target?.row ?? index - start
+                if let recentWindow {
+                    let location = recentWindow.location
+                    guard location.shard == shardIndex, location.row == row, location.volumeId == volume
+                    else { throw OfflineDownloadError.noData }
+                }
                 let loaded = try await loadShard(shard, layer: selection.arabic.access, arabic: true)
                 guard loaded.index.indices.contains(row) else { throw LayeredContentError.invalidArtifact }
                 let entry = loaded.index[row]
@@ -798,7 +818,7 @@ actor LayeredReaderSession {
                         )
                     ],
                     page: pageNumber,
-                    pageSize: 1, totalPages: count, hasMore: pageNumber < count,
+                    pageSize: 1, totalPages: count, hasMore: recentWindow == nil && pageNumber < count,
                     contentVersion: "cv1:layered:" + selection.arabicContentSHA256, paginationVersion: 3,
                     pageKey: "pg1:layered:" + entry.sha256
                 )
@@ -985,8 +1005,10 @@ actor LayeredReaderSession {
 
     private func requireArabicAccess() async throws {
         try await client.requireCurrentAccount()
+        let now = Date()
         guard !arabicRevoked, !installation.isDenied(selection.arabic.access.manifestSHA256),
-            selection.arabic.access.allowsReading(at: Date())
+            recentWindow.map({ $0.deadline > now.timeIntervalSince1970 * 1000 }) != false,
+            selection.arabic.access.allowsReading(at: now)
         else {
             throw LayeredContentError.expired
         }
@@ -995,8 +1017,63 @@ actor LayeredReaderSession {
     private func object(_ receipt: LayeredArtifact, _ layer: LayeredAccess) async throws -> Data {
         try await requireArabicAccess()
         guard client.permits(layer), layer.allowsReading(at: Date()) else { throw LayeredContentError.expired }
+        if let recentWindow {
+            guard !installation.isDenied(layer.manifestSHA256), let bytes = recentWindow.objects[receipt.sha256]
+            else { throw OfflineDownloadError.noData }
+            try receipt.verify(bytes)
+            return bytes
+        }
         if let data = try? await installation.object(receipt) { return data }
-        return try await client.artifact(receipt, arabic: selection.arabic.access, layer: layer)
+        let data = try await client.artifact(receipt, arabic: selection.arabic.access, layer: layer)
+        if recordsRecentWindow, selection.arabic.access.protectedAccountSubject == nil,
+            layer.protectedAccountSubject == nil, !recentObjects.contains(where: { $0.digest == receipt.sha256 })
+        {
+            while let first = recentObjects.first, recentBytes + data.count > RecentLayeredWindow.maximumBytes {
+                recentBytes -= first.bytes.count
+                recentObjects.removeFirst()
+            }
+            if data.count <= RecentLayeredWindow.maximumBytes {
+                recentObjects.append((receipt.sha256, data))
+                recentBytes += data.count
+            }
+        }
+        return data
+    }
+
+    func captureRecentWindow(
+        anchor: ReadingPositionAnchor, canonicalID: String, volume: String, locale: String?,
+        translationDigest: String?, capturedAt: Date
+    ) async throws -> RecentLayeredWindow? {
+        guard recordsRecentWindow, source == .remote, recentWindow == nil,
+            anchor.collectionSlug == selection.arabic.manifest.collectionId,
+            selection.arabic.access.protectedAccountSubject == nil
+        else { return nil }
+        let address = [
+            "kind": "legacy", "provider": anchor.provider, "collectionSlug": anchor.collectionSlug,
+            "providerHadithId": anchor.providerHadithId,
+        ]
+        let target = if let cached = await installation.savedAlias(anchor, arabic: selection.arabic.access) {
+            Optional(cached)
+        } else {
+            try await location(target: address, volumeHint: volume)
+        }
+        guard let target, target.legacyAnchor == anchor, target.savedHadithId != nil,
+            target.canonicalId == canonicalID, target.volumeId == volume
+        else { return nil }
+        let pack = locale == nil ? nil : mainReadingLayer
+        guard pack?.access.manifestSHA256 == translationDigest, pack?.manifest.locale == locale else { return nil }
+        let narrowed = LayeredSelection(
+            arabic: selection.arabic, arabicContentSHA256: selection.arabicContentSHA256,
+            translation: pack, artifactPath: selection.artifactPath)
+        guard let receipts = RecentLayeredWindow.receipts(selection: narrowed, location: target) else { return nil }
+        var retained: [String: Data] = [:]
+        for receipt in receipts {
+            guard let object = recentObjects.first(where: { $0.digest == receipt.sha256 }) else { return nil }
+            retained[receipt.sha256] = object.bytes
+        }
+        let window = RecentLayeredWindow(selection: narrowed, location: target, capturedAt: capturedAt, objects: retained)
+        try window.validate(for: anchor, locale: locale, appVersion: appVersion, now: Date())
+        return window
     }
 
     private func hadith(

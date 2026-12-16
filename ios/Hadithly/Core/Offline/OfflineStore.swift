@@ -59,6 +59,10 @@ final class OfflineStore {
     private var layeredCatalogURL: URL?
     private let layeredLocalAPI: URL?
     private let guestLayeredPositionURL: URL?
+    private var recentLayeredWindowURL: URL? {
+        guestLayeredPositionURL?.deletingLastPathComponent().appendingPathComponent("recent-window-v1.json")
+    }
+    private var latestRecentCapture = Date.distantPast
     private(set) var guestLayeredPosition: GuestLayeredReadingPosition?
     private let layeredHostedAPI: URL?
     private let layeredHostedAccount: @MainActor () -> LayeredContentClient.Account?
@@ -632,7 +636,59 @@ final class OfflineStore {
         }
         return LayeredReaderSession(
             selection: selection, installation: layeredInstallation, client: layeredClient, appVersion: appVersion,
-            source: source)
+            source: source, recordsRecentWindow: permitsLocalLayeredDiscovery && currentLibrarySession() == nil)
+    }
+
+    func saveRecentLayeredWindow(_ window: RecentLayeredWindow) {
+        guard permitsLocalLayeredDiscovery, currentLibrarySession() == nil, let url = recentLayeredWindowURL,
+            window.capturedAt >= latestRecentCapture, let bytes = try? JSONEncoder().encode(window),
+            bytes.count <= RecentLayeredWindow.fileLimit
+        else { return }
+        do {
+            try LayeredInstallation.prepareRoot(url.deletingLastPathComponent(), fileManager: fileManager)
+            try bytes.write(to: url, options: [.atomic, .completeFileProtection])
+            latestRecentCapture = window.capturedAt
+        } catch {
+            // Keep the most recent valid window on disk if the new write stopped.
+        }
+    }
+
+    /// Guest-local cache, not an installed collection. Only an exact Continue route may use it,
+    /// and only while a live authorization check cannot reach the configured backend.
+    func openRecentLayeredReader(
+        anchor: ReadingPositionAnchor, contentVersion: String, locale: String?
+    ) async throws -> LayeredReaderSession? {
+        guard permitsLocalLayeredDiscovery, currentLibrarySession() == nil,
+            let client = layeredClient, let installation = layeredInstallation, let url = recentLayeredWindowURL,
+            let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            (1...RecentLayeredWindow.fileLimit).contains(size),
+            let reader = try? FileHandle(forReadingFrom: url)
+        else { return nil }
+        defer { try? reader.close() }
+        let bytes = try reader.read(upToCount: size + 1) ?? Data()
+        guard bytes.count == size, let window = try? JSONDecoder().decode(RecentLayeredWindow.self, from: bytes),
+            "cv1:layered:" + window.selection.arabicContentSHA256 == contentVersion
+        else { return nil }
+        try window.validate(for: anchor, locale: locale, appVersion: appVersion, now: Date())
+        let arabic = window.selection.arabic.access.manifestSHA256
+        let translation = window.selection.translation?.access.manifestSHA256
+        do {
+            let checked = try await client.check(arabicDigest: arabic, translationDigest: translation)
+            // A denial invalidates the temporary local copy. A reachable backend uses the regular Reader instead.
+            if checked?.arabic.manifestSHA256 != arabic || checked?.translation?.manifestSHA256 != translation {
+                try? fileManager.removeItem(at: url)
+            }
+            return nil
+        } catch where isLayeredNetworkUnavailable(error) {
+            try Task.checkCancellation()
+            guard currentLibrarySession() == nil, layeredInstallation === installation,
+                !installation.isDenied(arabic), translation.map({ !installation.isDenied($0) }) != false
+            else { return nil }
+            try window.validate(for: anchor, locale: locale, appVersion: appVersion, now: Date())
+            return LayeredReaderSession(
+                selection: window.selection, installation: installation, client: client,
+                appVersion: appVersion, source: .offlineReceipt, recentWindow: window)
+        }
     }
 
     private func refreshRetainedLayeredCollections() async {

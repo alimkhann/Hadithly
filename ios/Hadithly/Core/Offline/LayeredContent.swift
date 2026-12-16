@@ -893,3 +893,62 @@ struct GuestLayeredViewport: Codable, Equatable, Sendable {
         LayeredContent.isDigest(fingerprint) && offsetY.isFinite && abs(offsetY) <= 1_000_000
     }
 }
+
+/// A bounded snapshot of one already-read local guest window. This is not an installed collection.
+struct RecentLayeredWindow: Codable, Sendable {
+    static let maximumBytes = 4 * 1024 * 1024
+    static let fileLimit = 6 * 1024 * 1024
+    static let lifespan: TimeInterval = 24 * 60 * 60
+
+    let selection: LayeredSelection
+    let location: LayeredPassageLocation
+    let capturedAt: Date
+    let objects: [String: Data]
+
+    var deadline: Double {
+        min(
+            capturedAt.addingTimeInterval(Self.lifespan).timeIntervalSince1970 * 1000,
+            selection.arabic.access.expiresAt, selection.translation?.access.expiresAt ?? .greatestFiniteMagnitude)
+    }
+
+    static func receipts(selection: LayeredSelection, location: LayeredPassageLocation) -> [LayeredArtifact]? {
+        let manifest = selection.arabic.manifest
+        guard manifest.shards.indices.contains(location.shard) else { return nil }
+        let shard = manifest.shards[location.shard]
+        guard shard.volumeId == location.volumeId, shard.index.sha256 == location.indexSHA256,
+            let outline = manifest.outline?.first(where: { $0.volumeId == location.volumeId })
+        else { return nil }
+        var result = [outline.object, shard.index, shard.pack]
+        if let pack = selection.translation {
+            let translations = pack.manifest.shards.filter { $0.arabicIndexSHA256 == shard.index.sha256 }
+            guard translations.count <= 4 else { return nil }
+            result += translations.flatMap { [$0.index, $0.pack] }
+        }
+        guard Set(result.map(\.sha256)).count == result.count,
+            result.allSatisfy({ $0.isValid(limit: 2 * 1024 * 1024) }),
+            result.reduce(0, { $0 + $1.byteSize }) <= maximumBytes
+        else { return nil }
+        return result
+    }
+
+    func validate(for anchor: ReadingPositionAnchor, locale: String?, appVersion: String, now: Date) throws {
+        guard location.legacyAnchor == anchor, anchor.collectionSlug == selection.arabic.manifest.collectionId,
+            !now.timeIntervalSince1970.isNaN, capturedAt <= now,
+            deadline > now.timeIntervalSince1970 * 1000,
+            selection.arabic.access.protectedAccountSubject == nil,
+            selection.translation?.access.protectedAccountSubject == nil,
+            let receipts = Self.receipts(selection: selection, location: location),
+            objects.count == receipts.count
+        else { throw LayeredContentError.expired }
+        try selection.validate(collection: anchor.collectionSlug, locale: locale, appVersion: appVersion, now: now)
+        for receipt in receipts {
+            guard let data = objects[receipt.sha256] else { throw LayeredContentError.invalidArtifact }
+            try receipt.verify(data)
+        }
+        let shard = selection.arabic.manifest.shards[location.shard]
+        guard let bytes = objects[shard.index.sha256] else { throw LayeredContentError.invalidArtifact }
+        let index = try LayeredContent.index(bytes, shard: shard)
+        guard index.indices.contains(location.row), index[location.row].canonicalId == location.canonicalId
+        else { throw LayeredContentError.invalidArtifact }
+    }
+}
