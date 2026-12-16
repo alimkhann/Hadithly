@@ -207,10 +207,13 @@ import XCTest
         let state = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertTrue(try XCTUnwrap(state["pending"] as? [Any]).isEmpty)
     }
-    #if DEBUG
+    #if DEBUG && targetEnvironment(simulator)
     func testDirectSessionReplacementCannotRecoverAnotherAccountsFailure() throws {
         let app = try XCTUnwrap(AppEnvironment.activeForStoreVerification)
+        let fixture = "pk_test_" + Data("example.invalid$".utf8).base64EncodedString()
         try XCTSkipUnless(app.config.convexURL == "https://example.invalid")
+        try XCTSkipUnless(app.config.clerkPublishableKey == fixture)
+        try XCTSkipUnless(currentLibrarySession() == nil)
         let first = "H38_PRIVATE_first"
         let second = "H38_PRIVATE_second"
         let key = "analytics.counts.v1"

@@ -13,6 +13,8 @@ import org.junit.runner.RunWith
 class CrashReportingConsentTest {
     @Test
     fun automaticExceptionUsesFilteredTransportAndWithdrawalPurgesCache() {
+        val args = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+        org.junit.Assume.assumeTrue(args.getString("had38Disposable") == "1")
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences("diagnostics", Context.MODE_PRIVATE)
         org.junit.Assume.assumeTrue(

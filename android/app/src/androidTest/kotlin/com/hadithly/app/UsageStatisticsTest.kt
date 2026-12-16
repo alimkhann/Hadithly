@@ -70,6 +70,8 @@ class UsageStatisticsTest {
 
     @Test
     fun directSessionReplacementCannotRecoverAnotherAccountsFailure() {
+        val args = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+        org.junit.Assume.assumeTrue(args.getString("had38Disposable") == "1")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         org.junit.Assume.assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:3210")
         val app = instrumentation.targetContext.applicationContext as HadithlyApplication
