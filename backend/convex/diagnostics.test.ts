@@ -105,3 +105,48 @@ test("vendor outage performs one safe request and never recurses or retries", as
   const request = fetcher.mock.calls[0]; expect(request).toBeDefined();
   expect(await t.run(ctx => ctx.db.query("diagnosticsState").collect())).toHaveLength(0);
 });
+
+test("local sinks retain only operational failures and anonymous daily totals", async () => {
+  const t = setup();
+  const requests: string[] = [];
+  const logs: string[] = [];
+  const spies = (["info", "log", "warn", "error", "debug"] as const).map(level =>
+    vi.spyOn(console, level).mockImplementation((...values) => { logs.push(values.map(String).join(" ")); }));
+  vi.stubGlobal("fetch", async (_url: string, options: RequestInit) => {
+    requests.push(String(options.body));
+    return new Response("{}", { status: 200 });
+  });
+  vi.stubEnv("CONVEX_CLOUD_URL", "https://local.convex.cloud");
+  vi.stubEnv("DIAGNOSTICS_RELEASE", "hadithly@123456abcdef");
+  vi.stubEnv("DIAGNOSTICS_SENTRY_DSN", "https://" + "a".repeat(32) + "@o1.ingest.de.sentry.io/1");
+  vi.stubEnv("ANALYTICS_ENABLED", "1");
+  vi.stubEnv("ANALYTICS_POSTHOG_KEY", "test_project_key");
+  const submit = (data: unknown) => t.fetch("/analytics/summary", { method: "POST",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+  const summary = { platform: "ios", version: 1, hour: Math.floor(Date.now() / 3600000),
+    counters: [{ metric: "onboarding_completed.guest", count: 1 }] };
+  const batchId = (i: number) => `12345678-1234-4123-8123-${String(i).padStart(12, "0")}`;
+  try {
+    for (const field of ["hadith", "translation", "notes", "search", "readingHistory", "token", "accountId"]) {
+      expect((await submit({ ...summary, batchId: batchId(11), [field]: "H38_PRIVATE_" + field })).status).toBe(400);
+    }
+    for (let i = 0; i < 10; i++) expect((await submit({ ...summary, batchId: batchId(i) })).status).toBe(204);
+    await t.mutation(internal.diagnostics.recordFailure, { surface: "backend", operation: "generation",
+      failureReason: "provider_error", webRelease: "H38_PRIVATE_token" });
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(requests).toHaveLength(1);
+    const event = JSON.parse(requests[0].split("\n")[2]);
+    expect(event).toMatchObject({ release: "hadithly@123456abcdef", environment: "development",
+      tags: { operation: "generation", failure_reason: "provider_error" } });
+    expect(logs).toContain(JSON.stringify(event));
+    vi.setSystemTime(Date.parse("2026-10-15T00:00:00Z"));
+    await t.action(internal.actions.analytics.exportDaily, {});
+    expect(requests).toHaveLength(2);
+    expect(JSON.parse(requests[1]).batch).toMatchObject([{ event: "onboarding_completed",
+      properties: { count: 10, distinct_id: "aggregate:2026-10-13:ios:development" } }]);
+    expect([...requests, ...logs].join("\n")).not.toMatch(/H38_PRIVATE_|12345678-1234-4123|a{32}/);
+    expect(logs.join("\n")).not.toContain("test_project_key");
+  } finally {
+    spies.forEach(spy => spy.mockRestore());
+  }
+});

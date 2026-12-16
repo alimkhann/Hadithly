@@ -207,6 +207,48 @@ import XCTest
         let state = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertTrue(try XCTUnwrap(state["pending"] as? [Any]).isEmpty)
     }
+    func testWithdrawalDuringRetryAndAccountChangeDiscardPriorCounts() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AnalyticsProtocol.self]
+        let session = URLSession(configuration: config)
+        let endpoint = "https://test.convex.cloud"
+        let first = expectation(description: "first account failed")
+        let retry = expectation(description: "withdraw during backoff")
+        AnalyticsProtocol.status = 503
+        AnalyticsProtocol.receive = { _ in first.fulfill() }
+        defer {
+            AnalyticsProtocol.receive = nil
+            AnalyticsProtocol.status = 204
+            session.invalidateAndCancel()
+        }
+        var original: UsageStatistics?
+        original = UsageStatistics(
+            cloudURL: endpoint, defaults: defaults, session: session,
+            sleep: { _ in
+                original?.setSharing(false)
+                retry.fulfill()
+            }
+        )
+        original?.record(.restorationResultExact)
+        original?.flush()
+        await fulfillment(of: [first, retry], timeout: 3, enforceOrder: true)
+        original = nil
+        XCTAssertNil(defaults.data(forKey: "analytics.counts.v1"))
+        let next = UsageStatistics(cloudURL: endpoint, defaults: defaults, session: session)
+        XCTAssertFalse(next.sharing)
+        next.setSharing(true)
+        next.record(.restorationResultExact)
+        next.clearPending()
+        next.record(.readerOpenResultGuestOnline)
+        let stored = try XCTUnwrap(defaults.data(forKey: "analytics.counts.v1"))
+        XCTAssertFalse(String(decoding: stored, as: UTF8.self).contains("restoration_result.exact"))
+        AnalyticsProtocol.status = 204
+        let sent = expectation(description: "next account sent")
+        AnalyticsProtocol.receive = { _ in sent.fulfill() }
+        next.flush()
+        await fulfillment(of: [sent], timeout: 3)
+        await next.waitForCurrentUpload()
+    }
     func testActualSerializedRequestHasNoAuthCookieIdentityOrContent() async throws {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [AnalyticsProtocol.self]
         let captured = expectation(description: "summary sent")

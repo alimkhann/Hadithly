@@ -67,6 +67,52 @@ class UsageStatisticsTest {
             assertEquals(4, counts.length()); counts.keys().forEach { assertEquals(1, counts.getInt(it)) }
         } finally { scope.cancel(); prefs.edit().clear().commit() }
     }
+    @Test
+    fun withdrawalDuringRetryAndAccountChangeDiscardPriorCounts() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("la2-test-" + UUID.randomUUID(), 0)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val endpoint = "https://test.convex.cloud"
+        try {
+            val original = UsageStatistics(prefs, endpoint, scope, transport = { _, bytes ->
+                bodies.add(String(bytes))
+                503
+            })
+            original.record(AnalyticsMetric.restorationResultExact)
+            original.flush()
+            withTimeout(5000) {
+                while (JSONObject(prefs.getString("analytics.counts.v1", "{}")!!)
+                        .optJSONArray("queue")?.optJSONObject(0)?.optInt("attempts") != 2
+                ) {
+                    delay(20)
+                }
+            }
+            original.setSharing(false)
+            assertFalse(prefs.contains("analytics.counts.v1"))
+            val next = UsageStatistics(prefs, endpoint, scope, transport = { _, bytes ->
+                bodies.add(String(bytes))
+                204
+            })
+            assertFalse(next.sharing.value)
+            next.setSharing(true)
+            next.record(AnalyticsMetric.restorationResultExact)
+            next.clearPending()
+            next.record(AnalyticsMetric.readerOpenResultGuestOnline)
+            next.flush()
+            withTimeout(5000) {
+                while (bodies.size < 2) delay(20)
+            }
+            assertTrue(bodies.first().contains(AnalyticsMetric.restorationResultExact.wire))
+            assertFalse(bodies.last().contains(AnalyticsMetric.restorationResultExact.wire))
+            assertTrue(bodies.last().contains(AnalyticsMetric.readerOpenResultGuestOnline.wire))
+            assertEquals(2, bodies.size)
+        } finally {
+            scope.cancel()
+            prefs.edit().clear().commit()
+        }
+    }
+
     @Test fun actualSerializedSummaryAndOptOutHaveNoContentOrAccountBinding() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("la2-test-" + UUID.randomUUID(), 0)

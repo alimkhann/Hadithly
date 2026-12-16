@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 import Sentry
 
 enum DiagnosticFailure: String {
@@ -17,7 +18,10 @@ final class CrashReporting {
         self.defaults = defaults
         self.cache = cache ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("HadithlyDiagnostics")
     }
-    var hasConsent: Bool { defaults.bool(forKey: "diagnostics.consent") }
+    var hasConsent: Bool {
+        guard let choice = defaults.object(forKey: "diagnostics.consent") as? NSNumber else { return false }
+        return CFGetTypeID(choice) == CFBooleanGetTypeID() && choice.boolValue
+    }
 
     func startIfConsented(dsnOverride: String? = nil, session: URLSession? = nil) {
         guard hasConsent else { purge(); return }

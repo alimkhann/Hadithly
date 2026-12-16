@@ -17,6 +17,8 @@ class CrashReportingConsentTest {
         val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
         try {
             assertFalse(CrashReporting.readConsent(prefs))
+            assertTrue(prefs.edit().putString("consent", "true").commit())
+            assertFalse(CrashReporting.readConsent(prefs))
             assertTrue(prefs.edit().putBoolean("consent", true).commit())
             assertTrue(CrashReporting.readConsent(prefs))
             assertTrue(prefs.edit().putBoolean("consent", false).commit())

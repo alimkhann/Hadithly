@@ -20,7 +20,10 @@ class DiagnosticsTest {
             level = SentryLevel.FATAL
             user = User().apply { id = marker; email = marker }
             message = Message().apply { formatted = marker }
-            setExtra("note", marker); setTag("account", marker)
+            listOf("hadith", "translation", "notes", "search", "readingHistory", "token", "accountId").forEach {
+                setExtra(it, "H38_PRIVATE_$it")
+            }
+            setTag("account", marker)
             contexts["reading"] = mapOf("arabicText" to "نص الاختبار")
             exceptions = listOf(SentryException().apply {
                 type = marker; value = marker
@@ -34,6 +37,7 @@ class DiagnosticsTest {
         val safe = CrashReporting.redacted(event)
         val writer = StringWriter(); JsonSerializer(SentryOptions()).serialize(safe, writer)
         val body = writer.toString()
+        assertFalse(body.contains("H38_PRIVATE_"))
         assertFalse(body.contains(marker)); assertFalse(body.contains("نص الاختبار"))
         assertTrue(body.contains("Reader.kt")); assertTrue(body.contains("42"))
         assertEquals(event.release, safe.release); assertEquals("android", safe.getTag("surface"))
