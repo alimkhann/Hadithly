@@ -37,12 +37,12 @@ class PublisherFragment(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=False)
         self.parts, self.stack, self.references = [], [], []
-        self.anchor = None
+        self.anchors = []
 
     def emit(self, value):
         self.parts.append(value)
-        if self.anchor:
-            self.anchor[1].append(value)
+        for _, parts in self.anchors:
+            parts.append(value)
 
     def handle_starttag(self, tag, attrs):
         require(tag in BLOCKS | INLINE | {"br"}, "Unsupported publisher HTML tag")
@@ -52,8 +52,7 @@ class PublisherFragment(HTMLParser):
         if tag in BLOCKS and self.parts and not self.parts[-1].endswith("\n"):
             self.emit("\n\n")
         if tag == "a":
-            require(self.anchor is None, "Nested publisher links")
-            self.anchor = (dict(attrs).get("href"), [])
+            self.anchors.append((safe_reference(dict(attrs).get("href")), []))
         self.stack.append(tag)
 
     def handle_startendtag(self, tag, attrs):
@@ -69,9 +68,8 @@ class PublisherFragment(HTMLParser):
         if tag in BLOCKS:
             self.emit("\n\n")
         if tag == "a":
-            href, parts = self.anchor
-            self.references.append({"label": plain(parts), **safe_reference(href)})
-            self.anchor = None
+            reference, parts = self.anchors.pop()
+            self.references.append({"label": plain(parts), **reference})
 
     def handle_data(self, value):
         require(not re.search(r"<(?:/?[a-zA-Z]|[!?])", value), "Malformed publisher HTML")
@@ -103,5 +101,5 @@ def reader_text(body):
     fragment = PublisherFragment()
     fragment.feed(body)
     fragment.close()
-    require(not fragment.stack and fragment.anchor is None, "Incomplete publisher HTML")
+    require(not fragment.stack and not fragment.anchors, "Incomplete publisher HTML")
     return plain(fragment.parts), fragment.references

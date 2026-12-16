@@ -238,3 +238,14 @@ class SunnahComTest(unittest.TestCase):
         rows = json.loads((self.output / "mapping-candidates.json").read_bytes())["rows"]
         self.assertEqual(rows[0]["hadith"][1]["grades"][0], oversized)
         self.assertEqual(len(rows[1]["hadith"][1]["grades"]), 17)
+
+    def test_balanced_nested_publisher_links_keep_all_visible_labels(self):
+        data = response("nasai")
+        page = data["pages"][0]["data"][0]["hadith"]
+        page[0]["body"] = '<p>Start <a href="#outer">outer <a href="#inner">inner</a> end</a>.</p>'
+        result = self.run_import(data)
+        self.assertEqual(self.rows(result, "en")[0]["text"], "Start outer inner end.")
+        evidence = json.loads((self.output / "mapping-candidates.json").read_bytes())
+        references = evidence["rows"][0]["hadith"][0]["references"]
+        self.assertEqual(references, [{"href": "#inner", "label": "inner"},
+                                      {"href": "#outer", "label": "outer inner end"}])
