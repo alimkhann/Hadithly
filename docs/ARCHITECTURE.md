@@ -181,6 +181,20 @@ share the [schema 3 shard reader](../scripts/content/ingest_layered.py).
 It checks passage identities, nonempty text and indexed byte ranges against
 the immutable packs before either command publishes its output.
 
+The [Sunnah.now importer](../scripts/content/ingest_sunnah_now.py) prepares
+English, Urdu and Albanian from the same records as each Arabic edition.
+It records narrator byte lengths alongside each manifest. Original narrator
+lines stay in the translation. The [coverage command](../scripts/content/layered_coverage.py)
+counts verified members by volume and source group independently of access.
+
+Compatible signed-in clients request translated outlines with the existing
+manifest, reading and locale queries. The protected Bukhari English layer
+binds each title shard to the same account, source snapshot, Arabic volume
+and outline digest. Both installers verify ordered chapter IDs before commit
+and keep title objects with their translation during rollback. Reader and
+Contents use the displayed translation digest. Missing titles retain the
+original chapter and all positions continue to use the Arabic anchor.
+
 ## Where to start
 
 | Journey | Owners |

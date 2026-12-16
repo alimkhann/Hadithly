@@ -37,6 +37,9 @@ internal class LayeredContentClient private constructor(
         val token: suspend () -> String?
     )
 
+    private val supportsTitles = account != null &&
+        OfflineModels.appVersionSatisfiesMinimum(BuildConfig.VERSION_NAME, "0.1.1")
+
     private val transport = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)
@@ -57,6 +60,7 @@ internal class LayeredContentClient private constructor(
     ): LayeredSelection? = query<LayeredSelection?>("getLayeredManifest", 272 * 1024) {
         put("collectionId", collection)
         if (locale != null) put("locale", locale)
+        if (supportsTitles && locale == "en") put("translatedOutlineVersion", 1)
         if (expectedArabicDigest != null) put("expectedArabicContentSHA256", expectedArabicDigest)
     }.also { selection ->
         if (selection != null && (
@@ -78,6 +82,7 @@ internal class LayeredContentClient private constructor(
     ) {
         put("arabicManifestSHA256", base)
         put("locale", locale)
+        if (supportsTitles && locale == "en") put("translatedOutlineVersion", 1)
         if (expected != null) put("expectedTranslationManifestSHA256", expected)
     }.also { response ->
         if (response.translation?.access?.let(::permits) == false) throw denied()
@@ -100,6 +105,7 @@ internal class LayeredContentClient private constructor(
         query("listLayeredLocales", 96 * 1024) {
             put("arabicManifestSHA256", arabicDigest)
             put("includeAlternatives", true)
+            if (supportsTitles) put("translatedOutlineVersion", 1)
             if (after != null) put("after", after)
         }
 

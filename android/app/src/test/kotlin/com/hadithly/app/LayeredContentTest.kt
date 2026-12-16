@@ -9,6 +9,7 @@ import com.hadithly.app.core.offline.LayeredArtifact
 import com.hadithly.app.core.offline.LayeredCatalogPage
 import com.hadithly.app.core.offline.LayeredContent
 import com.hadithly.app.core.offline.LayeredContentClient
+import com.hadithly.app.core.offline.LayeredHeading
 import com.hadithly.app.core.offline.LayeredIndexEntry
 import com.hadithly.app.core.offline.LayeredInstallation
 import com.hadithly.app.core.offline.LayeredInstalledAccess
@@ -37,6 +38,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LayeredContentTest {
+    @Test
+    fun translatedHeadingsAreASparseOrderedSubsetOfTheExactChapters() {
+        val base = listOf(
+            LayeredHeading(LayeredHeading.Kind.BOOK, "book", "Book"),
+            LayeredHeading(LayeredHeading.Kind.CHAPTER, "first", "أ", "book"),
+            LayeredHeading(LayeredHeading.Kind.CHAPTER, "last", "ب", "book")
+        )
+        fun titles(vararg ids: String): Map<String, String> {
+            val bytes = ids.joinToString(",", "[", "]") {
+                """{"headingId":"$it","title":" Exact "}"""
+            }.encodeToByteArray()
+            val shard = LayeredManifest.TranslatedOutlineShard(
+                "v",
+                "a".repeat(64),
+                ids.size,
+                receipt(bytes)
+            )
+            return LayeredContent.chapterTitles(bytes, shard, base)
+        }
+        assertEquals(mapOf("last" to " Exact "), titles("last"))
+        assertThrows(IllegalArgumentException::class.java) { titles("first", "first") }
+        assertThrows(IllegalArgumentException::class.java) { titles("last", "first") }
+        assertThrows(IllegalArgumentException::class.java) { titles("book") }
+        assertThrows(IllegalArgumentException::class.java) { titles("foreign") }
+    }
+
     @Test
     fun readerKeepsLongPublisherAssessmentsWithoutNormalizingThem() {
         val label = "نص ".repeat(60)

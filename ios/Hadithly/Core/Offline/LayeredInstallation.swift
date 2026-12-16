@@ -588,6 +588,16 @@ actor LayeredInstallation {
             }
         }
         if let translation = selection.translation {
+            for title in translation.manifest.translatedOutline ?? [] {
+                guard let anchor = outline.first(where: title.matches) else {
+                    throw LayeredContentError.invalidManifest
+                }
+                let headings = try LayeredContent.headings(object(anchor.object), shard: anchor)
+                let bytes = try await ensureObject(
+                    title.object, base: base.access, layer: translation.access, fetch: fetch)
+                _ = try LayeredContent.chapterTitles(bytes, shard: title, headings: headings)
+                await verifyProgress(title.object)
+            }
             for shard in translation.manifest.shards {
                 _ = try await verifyShard(
                     shard, base: base.access, layer: translation.access, isArabic: false, fetch: fetch,
@@ -868,6 +878,7 @@ actor LayeredInstallation {
                 + manifests.flatMap { manifest in
                     manifest.shards.flatMap { [$0.index.sha256, $0.pack.sha256] }
                         + (manifest.outline?.map(\.object.sha256) ?? [])
+                        + (manifest.translatedOutline?.map(\.object.sha256) ?? [])
                 })
     }
 
@@ -1151,6 +1162,7 @@ actor LayeredInstallation {
 
     private func missingObjects(_ manifest: LayeredManifest) throws -> Set<LayeredArtifact> {
         var receipts = Set(manifest.outline?.map(\.object) ?? [])
+        receipts.formUnion(manifest.translatedOutline?.map(\.object) ?? [])
         for shard in manifest.shards {
             receipts.insert(shard.index)
             receipts.insert(shard.pack)

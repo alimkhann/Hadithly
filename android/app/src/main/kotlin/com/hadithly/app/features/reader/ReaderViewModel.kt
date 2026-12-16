@@ -287,6 +287,23 @@ class ReaderViewModel(
         }
     }
 
+    fun chapterTitleDigest(): String? {
+        val current = _state.value
+        val row = positionedHadith() ?: return null
+        val primary = current.publishedPassages[row.internalId]?.primary
+            as? LayeredReadingTranslation.Available ?: return null
+        return primary.option.takeIf {
+            current.language == it.locale && it.editionId == "sunnah-now-bukhari-en" &&
+                primary.expiresAt > System.currentTimeMillis()
+        }?.manifestDigest
+    }
+
+    suspend fun chapterTitles(volume: String, digest: String): Map<String, String> {
+        val session = layeredSession ?: return emptyMap()
+        val titles = session.chapterTitles(volume, digest)
+        return if (layeredSession === session && session.isCurrentAccount()) titles else emptyMap()
+    }
+
     suspend fun loadLayeredContents(volumeId: String) {
         val session = layeredSession ?: return
         val volume = _state.value.volumes.firstOrNull { it.volumeId == volumeId } ?: return

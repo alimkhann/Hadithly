@@ -26,7 +26,8 @@ sealed interface LayeredReadingTranslation {
     data class Available(
         val text: ReaderTranslation,
         val option: LayeredTranslationOption,
-        val expiresAt: Double
+        val expiresAt: Double,
+        val chapterTitle: String? = null
     ) : LayeredReadingTranslation
 
     data class MissingText(val option: LayeredTranslationOption) : LayeredReadingTranslation

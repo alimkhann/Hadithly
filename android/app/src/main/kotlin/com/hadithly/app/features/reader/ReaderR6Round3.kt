@@ -5,21 +5,14 @@ import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
 
-/**
- * R6 round 3 pure display rules. Every function is unit-pinned; the
- * composables resolve locale resources at the composition boundary and call
- * in here for the decision.
- */
-
-/**
- * The narration line for the visible layers. Arabic-only reading shows the
- * provider's Arabic narrator (`narratorAr`); every other mode keeps the
- * English narrator. Null (missing stays hidden) when the mode's line is
- * absent — callers fall back to hiding the narrator.
- */
-fun narratorForMode(hadith: ReaderHadith, arabicOnly: Boolean): String? =
-    if (arabicOnly) hadith.narratorAr?.takeIf { it.isNotBlank() }
-    else hadith.narrator?.takeIf { it.isNotBlank() }
+fun narratorForMode(hadith: ReaderHadith, arabicOnly: Boolean, locale: String): String? {
+    val narrator = when {
+        arabicOnly -> hadith.narratorAr
+        locale == "en" -> hadith.narrator
+        else -> null
+    }
+    return narrator?.takeIf(String::isNotBlank)
+}
 
 /**
  * Volume title for the visible layers. Arabic-only reading shows the

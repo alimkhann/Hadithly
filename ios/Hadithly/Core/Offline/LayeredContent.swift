@@ -91,6 +91,18 @@ struct LayeredManifest: Codable, Sendable {
     let outline: [OutlineShard]?
     let arabicContentSHA256: String?
     let passageOrder: String?
+    var translatedOutline: [TranslatedOutlineShard]? = nil
+
+    struct TranslatedOutlineShard: Codable, Sendable {
+        let volumeId: String
+        let arabicOutlineSHA256: String
+        let count: Int
+        let object: LayeredArtifact
+
+        func matches(_ base: OutlineShard) -> Bool {
+            volumeId == base.volumeId && arabicOutlineSHA256 == base.object.sha256
+        }
+    }
 
     func validate(collection: String, appVersion: String) throws {
         guard format == "hadithly-offline-manifest", schemaVersion == 3,
@@ -111,7 +123,7 @@ struct LayeredManifest: Codable, Sendable {
 
         let isBase = kind == "base"
         if isBase {
-            guard locale == "ar", arabicContentSHA256 == nil, let outline,
+            guard locale == "ar", arabicContentSHA256 == nil, translatedOutline == nil, let outline,
                 passageOrder == nil || passageOrder == "source",
                 (1...256).contains(outline.count),
                 outline.allSatisfy({
@@ -188,6 +200,28 @@ struct LayeredSelection: Codable, Sendable {
         else { throw LayeredContentError.invalidManifest }
         guard translation.access.allowsReading(at: now) else { throw LayeredContentError.expired }
 
+        if let titles = translation.manifest.translatedOutline {
+            let base = arabic.manifest.edition
+            let edition = translation.manifest.edition
+            guard locale == "en", collection == "bukhari",
+                let subject = arabic.access.protectedAccountSubject,
+                translation.access.protectedAccountSubject == subject,
+                base.editionId == "sunnah-now-bukhari-ar", base.publisher == "Sunnah.now",
+                base.revision == "v0.1.1", edition.editionId == "sunnah-now-bukhari-en",
+                base.sourceUrl == edition.sourceUrl, base.snapshotSHA256 == edition.snapshotSHA256,
+                base.revision == edition.revision, base.publisher == edition.publisher,
+                let outline = arabic.manifest.outline, (1...256).contains(titles.count)
+            else { throw LayeredContentError.invalidManifest }
+            var previous = -1
+            var objects = Set(translation.manifest.shards.flatMap { [$0.pack.sha256, $0.index.sha256] })
+            for title in titles {
+                guard let index = outline.firstIndex(where: title.matches), index > previous,
+                    (1...outline[index].count).contains(title.count), title.object.isValid(limit: 256 * 1024),
+                    objects.insert(title.object.sha256).inserted
+                else { throw LayeredContentError.invalidManifest }
+                previous = index
+            }
+        }
         let arabicIndexes = Dictionary(uniqueKeysWithValues: arabic.manifest.shards.map { ($0.index.sha256, $0) })
         var translatedCounts: [String: Int] = [:]
         for shard in translation.manifest.shards {
@@ -376,6 +410,28 @@ enum LayeredContent {
             row.chapterId.map(isID) != false
         else { throw LayeredContentError.invalidArtifact }
         return row
+    }
+
+    static func chapterTitles(
+        _ bytes: Data, shard: LayeredManifest.TranslatedOutlineShard, headings: [LayeredHeading]
+    ) throws -> [String: String] {
+        struct ChapterTitle: Decodable {
+            let headingId: String
+            let title: String
+        }
+        try shard.object.verify(bytes)
+        let titles = try JSONDecoder().decode([ChapterTitle].self, from: bytes)
+        guard titles.count == shard.count else { throw LayeredContentError.invalidArtifact }
+        var remaining = headings[...]
+        var result: [String: String] = [:]
+        for row in titles {
+            guard label(row.title, limit: 512),
+                let index = remaining.firstIndex(where: { $0.kind == .chapter && $0.id == row.headingId })
+            else { throw LayeredContentError.invalidArtifact }
+            remaining = remaining[(index + 1)...]
+            result[row.headingId] = row.title
+        }
+        return result
     }
 
     static func headings(_ bytes: Data, shard: LayeredManifest.OutlineShard) throws -> [LayeredHeading] {
@@ -624,12 +680,19 @@ struct LayeredContentClient: Sendable {
         return page
     }
 
+    private var supportsTitles: Bool {
+        guard account != nil, let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        else { return false }
+        return OfflineModels.appVersion(version, satisfiesMinimum: "0.1.1")
+    }
+
     func selection(
         collection: String, locale: String?, expectedArabicDigest: String? = nil, timeout: TimeInterval? = nil
     ) async throws -> LayeredSelection? {
         var arguments = argumentsForVersion
         arguments["collectionId"] = collection
         if let locale { arguments["locale"] = locale }
+        if supportsTitles && locale == "en" { arguments["translatedOutlineVersion"] = 1 }
         if let expectedArabicDigest { arguments["expectedArabicContentSHA256"] = expectedArabicDigest }
         let selection: LayeredSelection? = try await query(
             "getLayeredManifest", arguments: arguments, limit: 272 * 1024, timeout: timeout)
@@ -652,6 +715,7 @@ struct LayeredContentClient: Sendable {
         var args = argumentsForVersion
         args["arabicManifestSHA256"] = arabic.access.manifestSHA256
         args["locale"] = locale
+        if supportsTitles && locale == "en" { args["translatedOutlineVersion"] = 1 }
         if let expectedDigest { args["expectedTranslationManifestSHA256"] = expectedDigest }
         let response: Response = try await query("getLayeredReadingTranslation", arguments: args, limit: 140 * 1024)
         if response.status == "accessUnavailable" { throw PublishedReadingFailure.accessUnavailable }
@@ -713,6 +777,7 @@ struct LayeredContentClient: Sendable {
         var arguments = argumentsForVersion
         arguments["arabicManifestSHA256"] = arabicDigest
         if let after { arguments["after"] = after }
+        if supportsTitles { arguments["translatedOutlineVersion"] = 1 }
         if includeAlternatives {
             arguments["includeAlternatives"] = true
             do {

@@ -488,6 +488,12 @@ fun ReaderScreen(
                         val layered = viewModel.isLayeredReading
                         ContentsSheet(
                             volumes = state.volumes,
+                            titleDigest = if (preferences.translationVisible) {
+                                viewModel.chapterTitleDigest()
+                            } else {
+                                null
+                            },
+                            loadTitles = viewModel::chapterTitles,
                             source = if (layered) {
                                 viewModel.currentPageHadiths().firstOrNull()
                             } else {
@@ -2756,12 +2762,21 @@ private fun ReaderPage(
     ) {
         Column {
             if (opensChapter) {
-                val chapterName = hadith.chapterName.orEmpty()
-                val arabicTitleFor = ReaderChapterBoundaries.arabicTitleFor(
-                    volumeChapters,
-                    chapterName,
-                    hadith.chapterId
-                )
+                val primary = publication?.primary as? LayeredReadingTranslation.Available
+                val localized = primary?.takeIf {
+                    !arabicOnly && it.option.locale == state.language &&
+                        it.expiresAt > System.currentTimeMillis()
+                }?.chapterTitle
+                val chapterName = localized ?: hadith.chapterName.orEmpty()
+                val arabicTitleFor = if (localized != null) {
+                    hadith.chapterName
+                } else {
+                    ReaderChapterBoundaries.arabicTitleFor(
+                        volumeChapters,
+                        chapterName,
+                        hadith.chapterId
+                    )
+                }
                 ReaderChapterHeader(
                     title = chapterTitleForDisplay(
                         chapterName,
@@ -4069,12 +4084,10 @@ internal fun HadithBlock(
             onDismiss = { menuExpanded = false },
         )
 
-        // Item 2: Arabic-only reading shows the provider's Arabic narrator
-        // line (narratorAr, RTL) between the header and the Arabic; a
-        // missing line stays hidden. Mixed/translation-only keep the
-        // English narrator at the translation's leading edge.
         val arabicOnly = showsArabic && !showsTranslation
-        val narratorText = narratorForMode(hadith, arabicOnly)
+        val displayLocale = publishedPassage?.locale
+            ?: searchSelection?.locale?.takeUnless { it == "ar" } ?: language
+        val narratorText = narratorForMode(hadith, arabicOnly, displayLocale)
         if (arabicOnly) {
             NarratorLine(narratorText, preferences, arabicAligned = true)
         }
@@ -4083,16 +4096,8 @@ internal fun HadithBlock(
             ReaderArabicText(hadith.arabicText, arabicFontSize, preferences.arabicFont, preferences.typography.arabicSpacing, preferences.typography.arabicMargin, preferences.typography.arabicJustified, preferences.typography.arabicWordSpacing)
         }
 
-        // Translation-only and mixed modes retain the narrator at the
-        // translation's leading edge. Arabic-only mode placed it above the
-        // Arabic block, under the source header, in the Arabic direction.
-        if (!arabicOnly) {
-            NarratorLine(narratorText, preferences, arabicAligned = false)
-        }
-
         if (showsTranslation) {
-            val displayLocale = publishedPassage?.locale
-                ?: searchSelection?.locale?.takeUnless { it == "ar" } ?: language
+            NarratorLine(narratorText, preferences, arabicAligned = false)
             CompositionLocalProvider(
                 LocalLayoutDirection provides if (LocaleFallback.isRTL(displayLocale)) {
                     LayoutDirection.Rtl
@@ -5587,6 +5592,8 @@ internal fun ContentsSheet(
     onSelectChapter: (String, com.hadithly.app.core.data.OutlineChapter) -> Unit,
     onJumpToReference: (String) -> Boolean,
     onDismiss: () -> Unit,
+    titleDigest: String? = null,
+    loadTitles: (suspend (String, String) -> Map<String, String>)? = null,
     loadVolumeContents: (suspend (String) -> Unit)? = null,
     loadVolumeTitle: (suspend (String) -> Unit)? = null,
     onJumpToLayeredReference: (suspend (String) -> Boolean)? = null,
@@ -5603,6 +5610,13 @@ internal fun ContentsSheet(
     val numbers = remember(locale) { java.text.NumberFormat.getIntegerInstance(locale) }
     var jumpInput by remember { mutableStateOf("") }
     var jumpError by remember { mutableStateOf<String?>(null) }
+    var titles by remember(expandedVolumeId, titleDigest) {
+        mutableStateOf(emptyMap<String, String>())
+    }
+    LaunchedEffect(expandedVolumeId, titleDigest) {
+        val volume = expandedVolumeId ?: return@LaunchedEffect
+        if (titleDigest != null && loadTitles != null) titles = loadTitles(volume, titleDigest)
+    }
     LaunchedEffect(expandedVolumeId, loadVolumeContents != null) {
         expandedVolumeId?.let { loadVolumeContents?.invoke(it) }
     }
@@ -5855,7 +5869,10 @@ internal fun ContentsSheet(
                     },
                     contentType = { "chapter" }
                 ) { index ->
-                    val chapter = chapters[index]
+                    val original = chapters[index]
+                    val chapter = titles[original.chapterId]?.let {
+                        original.copy(title = it, arabicTitle = original.title)
+                    } ?: original
                     CompositionLocalProvider(LocalLayoutDirection provides rowDirection) {
                         val chapterIdentity =
                             chapter.chapterId.takeIf { chapter.isLayeredHeading }
