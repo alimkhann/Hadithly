@@ -3,6 +3,7 @@ package com.hadithly.app.features.widgets
 import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -24,6 +25,7 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -84,15 +86,13 @@ class DailyHadithWidget : GlanceAppWidget() {
             val locale = snapshot?.locale ?: fallbackLocale
             val alignment = if (LocaleFallback.isRTL(locale)) TextAlign.Right else TextAlign.Left
             val size = dailyWidgetSize(LocalSize.current)
-            val open = if (snapshot != null) {
+            val open = snapshot?.let(::dailyWidgetAction)?.let { action ->
                 GlanceModifier.clickable(
                     actionStartActivity(
-                        ComponentName(context, DailyWidgetEntryActivity::class.java)
+                        Intent(context, DailyWidgetEntryActivity::class.java).setAction(action)
                     )
                 )
-            } else {
-                GlanceModifier
-            }
+            } ?: GlanceModifier
             Column(
                 modifier = GlanceModifier.fillMaxSize()
                     .background(background)
