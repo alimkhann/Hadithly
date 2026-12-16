@@ -980,10 +980,9 @@ internal class LayeredReaderSession(
         networkAvailable: Boolean,
         exactGuestReceipt: Boolean
     ): LayerLookup {
-        if (
-            exactGuestReceipt &&
-            (expected == null || source != Source.OFFLINE_RECEIPT && (!networkAvailable || source != Source.REMOTE))
-        ) {
+        val exactTransport = source == Source.OFFLINE_RECEIPT ||
+            (source == Source.REMOTE && networkAvailable)
+        if (exactGuestReceipt && (expected == null || !exactTransport)) {
             return LayerLookup.Unavailable(LayeredReadingTranslation.AccessUnavailable)
         }
         val digest = expected ?: defaultTranslationDigests[locale]

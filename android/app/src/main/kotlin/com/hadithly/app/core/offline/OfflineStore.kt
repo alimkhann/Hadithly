@@ -532,25 +532,42 @@ class OfflineStore(
         if (layeredSession != null) return null
         val client = layeredClient ?: return null
         val installation = layeredInstallation ?: return null
-        val remote = if (offlineOnly) {
-            null
-        } else {
+        val locale = target.translation?.locale
+        val digest = target.translation?.manifestSHA256
+        val installed = installation.active(target.collectionId, locale, digest)?.takeIf {
+            target.matchesBase(
+                it.arabic.manifest.collectionId,
+                it.arabic.manifest.edition.editionId,
+                it.arabic.access,
+                System.currentTimeMillis()
+            )
+        }
+        val local = if (!offlineOnly && installed != null) {
             try {
-                client.selection(
+                installation.reauthorize(
                     target.collectionId,
-                    locale = null,
-                    expectedArabicDigest = target.arabicContentSHA256
+                    locale,
+                    expectedArabic = target.manifestSHA256,
+                    translationDigest = digest,
+                    check = client::check
                 ) ?: return null
             } catch (error: java.io.IOException) {
                 if (!isLayeredNetworkUnavailable(error)) throw error
-                null
+                installed
             }
+        } else {
+            installed
         }
-        val selection = remote ?: installation.active(
-            target.collectionId,
-            target.translation?.locale,
-            target.translation?.manifestSHA256
-        ) ?: return null
+        val remote = if (offlineOnly || local != null) {
+            null
+        } else {
+            client.selection(
+                target.collectionId,
+                locale = null,
+                expectedArabicDigest = target.arabicContentSHA256
+            )
+        }
+        val selection = remote ?: local ?: return null
         client.requireCurrentAccount()
         if (client !== layeredClient || !layeredScopeIsCurrent ||
             selection.arabicContentSHA256 != target.arabicContentSHA256 ||
