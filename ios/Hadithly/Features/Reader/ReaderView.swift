@@ -2096,7 +2096,6 @@ struct ReaderPageView: View {
 #if DEBUG
     @State private var debugViewport = ""
     @State private var debugContinueViewport = ""
-    @State private var debugGuestLanding = ""
 #endif
     @State private var appliedLandingToken: Int?
     @State private var appliedLandingLayout: ReaderViewportLayout?
@@ -2338,12 +2337,6 @@ struct ReaderPageView: View {
                        landing.page == activePage,
                        appliedLandingToken != landing.id || appliedLandingLayout != layout {
                         if let saved = landing.guestViewport, model.translationLayoutSettled {
-#if DEBUG
-                            if ProcessInfo.processInfo.environment["PAGING_CONTINUE"] == "1" {
-                                let line = "\(saved.offsetY)|\(saved.fingerprint == layout.fingerprint)|\(liveAnchorFrames.scrollView?.contentOffset.y ?? 0)"
-                                DispatchQueue.main.async { debugGuestLanding = line }
-                            }
-#endif
                             if saved.fingerprint == layout.fingerprint {
                                 guard !frames.isEmpty, let scroll = liveAnchorFrames.scrollView,
                                       scroll.contentSize.height > 0, liveAnchorFrames.scrollState != nil else { return }
@@ -2445,8 +2438,7 @@ struct ReaderPageView: View {
                         if diagnostic != debugViewport { DispatchQueue.main.async { debugViewport = diagnostic } }
                     }
                     if ProcessInfo.processInfo.environment["PAGING_CONTINUE"] == "1" {
-                        let lastOffset = liveAnchorFrames.scrollView?.contentOffset.y ?? 0
-                        let diagnostic = "\(hadiths[leading.0].providerHadithId)|\(leading.1.minY)|\(leading.1.height)|\(readingHeight)|\(topContentInset)|\(lastOffset)"
+                        let diagnostic = "\(hadiths[leading.0].providerHadithId)|\(leading.1.minY)|\(leading.1.height)|\(readingHeight)|\(topContentInset)"
                         if diagnostic != debugContinueViewport { DispatchQueue.main.async { debugContinueViewport = diagnostic } }
                     }
 #endif
@@ -2621,7 +2613,6 @@ struct ReaderPageView: View {
             }
             if ProcessInfo.processInfo.environment["PAGING_CONTINUE"] == "1", isActive {
                 Text(debugContinueViewport).font(.caption2).accessibilityIdentifier("paging.continueViewport").allowsHitTesting(false)
-                Text(debugGuestLanding).font(.caption2).accessibilityIdentifier("paging.guestLanding").allowsHitTesting(false)
             }
         }
 #endif
