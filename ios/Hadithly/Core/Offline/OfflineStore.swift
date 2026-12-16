@@ -656,7 +656,8 @@ final class OfflineStore {
     /// Guest-local cache, not an installed collection. Only an exact Continue route may use it,
     /// and only while a live authorization check cannot reach the configured backend.
     func openRecentLayeredReader(
-        anchor: ReadingPositionAnchor, contentVersion: String, locale: String?, preferred: PublishedLayerChoice?
+        anchor: ReadingPositionAnchor, contentVersion: String, pageKey: String, locale: String?,
+        preferred: PublishedLayerChoice?
     ) async throws -> LayeredReaderSession? {
         guard permitsLocalLayeredDiscovery, currentLibrarySession() == nil,
             let client = layeredClient, let installation = layeredInstallation, let url = recentLayeredWindowURL,
@@ -679,7 +680,7 @@ final class OfflineStore {
             try? fileManager.removeItem(at: url)
             return nil
         }
-        try window.validate(for: anchor, locale: locale, appVersion: appVersion, now: now)
+        try window.validate(for: anchor, pageKey: pageKey, locale: locale, appVersion: appVersion, now: now)
         let arabic = window.selection.arabic.access.manifestSHA256
         let translation = window.selection.translation?.access.manifestSHA256
         do {
@@ -705,7 +706,7 @@ final class OfflineStore {
             guard currentLibrarySession() == nil, layeredInstallation === installation,
                 !installation.isDenied(arabic), translation.map({ !installation.isDenied($0) }) != false
             else { return nil }
-            try window.validate(for: anchor, locale: locale, appVersion: appVersion, now: Date())
+            try window.validate(for: anchor, pageKey: pageKey, locale: locale, appVersion: appVersion, now: Date())
             return LayeredReaderSession(
                 selection: window.selection, installation: installation, client: client,
                 appVersion: appVersion, source: .offlineReceipt, recentWindow: window)

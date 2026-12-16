@@ -1844,7 +1844,7 @@ final class ReaderModel {
             !publishedProfile.allowFallback, publishedProfile.comparison == nil, let saved = openPosition
         {
             recent = try? await offlineStore.openRecentLayeredReader(
-                anchor: saved.anchor, contentVersion: saved.contentVersion,
+                anchor: saved.anchor, contentVersion: saved.contentVersion, pageKey: saved.pageKey,
                 locale: readingChannels.translation ? language : nil,
                 preferred: readingChannels.translation ? publishedProfile.preferred[language] : nil)
             try Task.checkCancellation()

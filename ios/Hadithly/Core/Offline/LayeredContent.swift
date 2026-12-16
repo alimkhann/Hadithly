@@ -946,8 +946,11 @@ struct RecentLayeredWindow: Codable, Sendable {
         return result
     }
 
-    func validate(for anchor: ReadingPositionAnchor, locale: String?, appVersion: String, now: Date) throws {
+    func validate(
+        for anchor: ReadingPositionAnchor, pageKey: String? = nil, locale: String?, appVersion: String, now: Date
+    ) throws {
         guard location.legacyAnchor == anchor, anchor.collectionSlug == selection.arabic.manifest.collectionId,
+            selection.translation?.manifest.locale == locale,
             now.timeIntervalSince1970.isFinite, capturedAt.timeIntervalSince1970.isFinite, capturedAt <= now,
             deadline > now.timeIntervalSince1970 * 1000,
             selection.arabic.access.protectedAccountSubject == nil,
@@ -963,7 +966,8 @@ struct RecentLayeredWindow: Codable, Sendable {
         let shard = selection.arabic.manifest.shards[location.shard]
         guard let bytes = objects[shard.index.sha256] else { throw LayeredContentError.invalidArtifact }
         let index = try LayeredContent.index(bytes, shard: shard)
-        guard index.indices.contains(location.row), index[location.row].canonicalId == location.canonicalId
+        guard index.indices.contains(location.row), index[location.row].canonicalId == location.canonicalId,
+            pageKey.map({ $0 == "pg1:layered:" + index[location.row].sha256 }) != false
         else { throw LayeredContentError.invalidArtifact }
     }
 }
