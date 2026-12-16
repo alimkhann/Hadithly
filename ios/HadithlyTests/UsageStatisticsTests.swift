@@ -244,30 +244,39 @@ import XCTest
         XCTAssertFalse(String(decoding: stored, as: UTF8.self).contains("restoration_result.exact"))
         AnalyticsProtocol.status = 204
         let sent = expectation(description: "next account sent")
-        AnalyticsProtocol.receive = { _ in sent.fulfill() }
+        AnalyticsProtocol.receive = { request in
+            Self.assertOnlyGuestCounter(request)
+            sent.fulfill()
+        }
         next.flush()
         await fulfillment(of: [sent], timeout: 3)
         await next.waitForCurrentUpload()
     }
+    private nonisolated static func assertOnlyGuestCounter(_ request: URLRequest) {
+        var bytes = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream, bytes.isEmpty {
+            stream.open()
+            defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                bytes.append(buffer, count: count)
+            }
+        }
+        do {
+            let summary = try JSONDecoder().decode(AnalyticsSummary.self, from: bytes)
+            XCTAssertEqual(summary.counters, [AnalyticsCounter(metric: .readerOpenResultGuestOnline, count: 1)])
+        } catch { XCTFail("Invalid serialized analytics summary") }
+    }
+
     func testActualSerializedRequestHasNoAuthCookieIdentityOrContent() async throws {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [AnalyticsProtocol.self]
         let captured = expectation(description: "summary sent")
         AnalyticsProtocol.receive = { request in
             XCTAssertNil(request.value(forHTTPHeaderField: "Authorization")); XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
             XCTAssertEqual(request.url?.path, "/analytics/summary")
-            var bytes = request.httpBody ?? Data()
-            if let stream = request.httpBodyStream, bytes.isEmpty {
-                stream.open(); defer { stream.close() }
-                var buffer = [UInt8](repeating: 0, count: 4096)
-                while stream.hasBytesAvailable {
-                    let count = stream.read(&buffer, maxLength: buffer.count)
-                    if count <= 0 { break }; bytes.append(buffer, count: count)
-                }
-            }
-            do {
-                let summary = try JSONDecoder().decode(AnalyticsSummary.self, from: bytes)
-                XCTAssertEqual(summary.counters, [AnalyticsCounter(metric: .readerOpenResultGuestOnline, count: 1)])
-            } catch { XCTFail("Invalid serialized analytics summary") }
+            Self.assertOnlyGuestCounter(request)
             captured.fulfill()
         }
         let store = UsageStatistics(cloudURL: "https://test.convex.cloud", defaults: defaults, session: URLSession(configuration: config))

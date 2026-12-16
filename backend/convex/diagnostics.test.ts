@@ -1,4 +1,6 @@
 /// <reference types="vite/client" />
+import { inspect } from "node:util";
+import { DIAGNOSTICS_RELEASE } from "./lib/diagnosticsRelease";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import schema from "./schema";
@@ -111,13 +113,16 @@ test("local sinks retain only operational failures and anonymous daily totals", 
   const requests: string[] = [];
   const logs: string[] = [];
   const spies = (["info", "log", "warn", "error", "debug"] as const).map(level =>
-    vi.spyOn(console, level).mockImplementation((...values) => { logs.push(values.map(String).join(" ")); }));
+    vi.spyOn(console, level).mockImplementation((...values) => {
+      logs.push(values.map(value => typeof value === "string" ? value :
+        inspect(value, { depth: null, maxArrayLength: null, maxStringLength: null })).join(" "));
+    }));
   vi.stubGlobal("fetch", async (_url: string, options: RequestInit) => {
     requests.push(String(options.body));
     return new Response("{}", { status: 200 });
   });
   vi.stubEnv("CONVEX_CLOUD_URL", "https://local.convex.cloud");
-  vi.stubEnv("DIAGNOSTICS_RELEASE", "hadithly@123456abcdef");
+  vi.stubEnv("DIAGNOSTICS_RELEASE", undefined);
   vi.stubEnv("DIAGNOSTICS_SENTRY_DSN", "https://" + "a".repeat(32) + "@o1.ingest.de.sentry.io/1");
   vi.stubEnv("ANALYTICS_ENABLED", "1");
   vi.stubEnv("ANALYTICS_POSTHOG_KEY", "test_project_key");
@@ -127,6 +132,8 @@ test("local sinks retain only operational failures and anonymous daily totals", 
     counters: [{ metric: "onboarding_completed.guest", count: 1 }] };
   const batchId = (i: number) => `12345678-1234-4123-8123-${String(i).padStart(12, "0")}`;
   try {
+    console.debug({ nested: [{ token: "H38_PRIVATE_control" }] });
+    expect(logs.pop()).toContain("H38_PRIVATE_control");
     for (const field of ["hadith", "translation", "notes", "search", "readingHistory", "token", "accountId"]) {
       expect((await submit({ ...summary, batchId: batchId(11), [field]: "H38_PRIVATE_" + field })).status).toBe(400);
     }
@@ -136,7 +143,7 @@ test("local sinks retain only operational failures and anonymous daily totals", 
     await t.finishAllScheduledFunctions(() => vi.runAllTimers());
     expect(requests).toHaveLength(1);
     const event = JSON.parse(requests[0].split("\n")[2]);
-    expect(event).toMatchObject({ release: "hadithly@123456abcdef", environment: "development",
+    expect(event).toMatchObject({ release: DIAGNOSTICS_RELEASE, environment: "development",
       tags: { operation: "generation", failure_reason: "provider_error" } });
     expect(logs).toContain(JSON.stringify(event));
     vi.setSystemTime(Date.parse("2026-10-15T00:00:00Z"));
