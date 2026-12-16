@@ -240,6 +240,13 @@ struct TodayView: View {
             withAnimation(reducedMotion ? nil : .easeOut(duration: InterfaceMotion.step)) { undoNotice = notice }
         }
         .appTabTitle("Today")
+        .task(id: environment.offline.guestLayeredPosition?.collection) {
+            let store = environment.offline
+            guard store.permitsLocalLayeredDiscovery, clerk?.session == nil,
+                let receipt = store.guestLayeredPosition
+            else { return }
+            await store.updateLayeredInstallStatus(receipt.collection)
+        }
         .task(id: "\(preferences.translationLocale)|\(preferences.arabicVisible)|\(preferences.translationVisible)") {
             if AppMode.isPrivatePreview {
                 isLoadingDaily = false
