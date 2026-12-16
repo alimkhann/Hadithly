@@ -1,6 +1,7 @@
 package com.hadithly.app
 
 import com.hadithly.app.core.offline.AuthorizedLayer
+import com.hadithly.app.core.offline.GuestLayeredContinue
 import com.hadithly.app.core.offline.LayeredAccess
 import com.hadithly.app.core.offline.LayeredArtifact
 import com.hadithly.app.core.offline.LayeredCatalogPage
@@ -9,6 +10,7 @@ import com.hadithly.app.core.offline.LayeredIndexEntry
 import com.hadithly.app.core.offline.LayeredManifest
 import com.hadithly.app.core.offline.LayeredPassage
 import com.hadithly.app.core.offline.LayeredPassageGrade
+import com.hadithly.app.core.offline.LayeredReadingTranslation
 import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineStore
 import java.io.File
@@ -17,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -240,6 +243,100 @@ class LayeredContentTest {
             assertEquals(3, retained.arabicCount)
             assertEquals(2, retained.translatedCount)
             assertTrue(retained.availableOffline)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun guestContinueReopensOnlyTheExactInstalledPassageAndTranslation() = runBlocking {
+        val root = Files.createTempDirectory("guest-continue").toFile()
+        try {
+            val api = "http://127.0.0.1:65534"
+            val directory = File(root, "layered/" + LayeredContent.digest(api.encodeToByteArray()))
+            val objects = File(directory, "objects").apply { mkdirs() }
+            fun install(bytes: ByteArray) = receipt(bytes).also {
+                File(objects, it.sha256).writeBytes(bytes)
+            }
+
+            fun shard(row: String, arabicIndex: String? = null) = LayeredManifest.PassageShard(
+                "volume-1",
+                1,
+                install(indexData(listOf(row))),
+                install("[$row]".encodeToByteArray()),
+                firstPosition = if (arabicIndex == null) 1 else null,
+                arabicIndexSHA256 = arabicIndex
+            )
+
+            val original = shard(
+                """{"canonicalId":"passage-a","sourceRecordId":"a","text":"نص","bookId":"book","grades":[],"printedNumbers":[]}"""
+            )
+            val heading = install(
+                """[{"kind":"volume","id":"volume-1","title":"Volume"}]""".encodeToByteArray()
+            )
+            val base = arabicManifest().copy(
+                passageCount = 1,
+                shards = listOf(original),
+                outline = listOf(LayeredManifest.OutlineShard("volume-1", 1, heading))
+            )
+            val digest = "b".repeat(64)
+            val translation = base.copy(
+                kind = "pack",
+                locale = "en",
+                outline = null,
+                passageOrder = null,
+                arabicContentSHA256 = digest,
+                shards = listOf(
+                    shard(
+                        """{"canonicalId":"passage-a","sourceRecordId":"t","text":"Exact","printedNumbers":[]}""",
+                        original.index.sha256
+                    )
+                )
+            )
+            val access = LayeredAccess("c".repeat(64), System.currentTimeMillis() + 60000.0)
+            val grant = access.copy(manifestSHA256 = "d".repeat(64))
+            fun activate(arabic: LayeredAccess = access, pack: LayeredAccess = grant) {
+                val source = LayeredContent.json.encodeToString(AuthorizedLayer(base, arabic))
+                val text = LayeredContent.json.encodeToString(AuthorizedLayer(translation, pack))
+                File(directory, "${base.collectionId}.json").writeText(
+                    """{"active":{"arabic":$source,"arabicContentSHA256":"$digest",""" +
+                        """"defaults":{"en":"en:sample"},"translations":{"en:sample":$text}}}"""
+                )
+            }
+
+            activate()
+            val store = OfflineStore(root, layeredLocalApi = api)
+            val pin = GuestLayeredContinue.GuestPublishedTranslation(
+                "en", "sample", "1", grant.manifestSHA256, missingText = false
+            )
+            val target = GuestLayeredContinue(
+                base.collectionId, "sample", access.manifestSHA256, "passage-a", "volume-1",
+                original.index.sha256, 0.43, 100, digest, "en", true, pin
+            )
+            val session = checkNotNull(store.openGuestContinueReader(target))
+            val location = checkNotNull(session.guestContinueLocation(target))
+            val row = session.page(location.volumeId, 0, location).items.single()
+            assertEquals("نص", row.arabicText)
+            val result = session.readingTranslation(
+                row, "en", pin.manifestSHA256, networkAvailable = false, exactGuestReceipt = true
+            )
+            assertTrue(pin.matches(result))
+            assertEquals("Exact", (result as LayeredReadingTranslation.Available).text.translation)
+            assertEquals(
+                target,
+                session.guestContinuePosition(row, "en", true, result, 0.43, 100, null, false)
+            )
+            assertNull(session.guestContinueLocation(target.copy(indexSHA256 = "0".repeat(64))))
+            assertNull(store.openGuestContinueReader(target.copy(arabicContentSHA256 = "1".repeat(64))))
+            assertNull(store.openGuestContinueReader(target.copy(translation = pin.copy(revision = "2"))))
+            activate(pack = grant.copy(manifestSHA256 = "e".repeat(64)))
+            assertNull(store.openGuestContinueReader(target))
+            activate(pack = grant.copy(protectedAccountSubject = "another-reader"))
+            assertNull(store.openGuestContinueReader(target))
+            activate(pack = grant.copy(expiresAt = 1.0))
+            assertNull(store.openGuestContinueReader(target))
+            activate(arabic = access.copy(expiresAt = 1.0))
+            assertNull(store.openGuestContinueReader(target))
         } finally {
             root.deleteRecursively()
         }

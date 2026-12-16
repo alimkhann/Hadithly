@@ -525,21 +525,37 @@ class OfflineStore(
         get() = layeredHostedApi != null || layeredDevelopmentAccountApi != null
 
     internal suspend fun openGuestContinueReader(
-        target: GuestLayeredContinue
+        target: GuestLayeredContinue,
+        offlineOnly: Boolean = false
     ): LayeredReaderSession? {
         layeredAccountChanged()
+        if (layeredSession != null) return null
         val client = layeredClient ?: return null
         val installation = layeredInstallation ?: return null
-        val selection = client.selection(
+        val remote = if (offlineOnly) {
+            null
+        } else {
+            try {
+                client.selection(
+                    target.collectionId,
+                    locale = null,
+                    expectedArabicDigest = target.arabicContentSHA256
+                ) ?: return null
+            } catch (error: java.io.IOException) {
+                if (!isLayeredNetworkUnavailable(error)) throw error
+                null
+            }
+        }
+        val selection = remote ?: installation.active(
             target.collectionId,
-            locale = null,
-            expectedArabicDigest = target.arabicContentSHA256
+            target.translation?.locale,
+            target.translation?.manifestSHA256
         ) ?: return null
         client.requireCurrentAccount()
-        if (selection.translation != null ||
+        if (client !== layeredClient || !layeredScopeIsCurrent ||
             selection.arabicContentSHA256 != target.arabicContentSHA256 ||
             !target.matchesBase(
-                target.collectionId,
+                selection.arabic.manifest.collectionId,
                 selection.arabic.manifest.edition.editionId,
                 selection.arabic.access,
                 System.currentTimeMillis()
@@ -547,8 +563,29 @@ class OfflineStore(
         ) {
             return null
         }
-        selection.validate(target.collectionId, null, appVersion, System.currentTimeMillis())
-        return LayeredReaderSession(selection, installation, client, appVersion)
+        if (remote == null && target.translation != null) {
+            val layer = selection.translation ?: return null
+            if (layer.access.protectedAccountSubject != null ||
+                layer.manifest.edition.editionId != target.translation.editionId ||
+                layer.manifest.edition.revision != target.translation.revision
+            ) {
+                return null
+            }
+        }
+        if (remote?.translation != null) return null
+        val base = selection.copy(translation = null)
+        base.validate(target.collectionId, null, appVersion, System.currentTimeMillis())
+        return LayeredReaderSession(
+            base,
+            installation,
+            client,
+            appVersion,
+            source = if (remote == null) {
+                LayeredReaderSession.Source.OFFLINE_RECEIPT
+            } else {
+                LayeredReaderSession.Source.REMOTE
+            }
+        )
     }
 
     internal suspend fun openLayeredReader(

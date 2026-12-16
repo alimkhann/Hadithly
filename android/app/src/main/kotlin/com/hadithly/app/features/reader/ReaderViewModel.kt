@@ -1620,9 +1620,7 @@ class ReaderViewModel(
             if (!Clerk.isInitialized.value) {
                 withTimeoutOrNull(2_000) { Clerk.isInitialized.first { it } }
             }
-            if (!isKnownGuest() || !hasDefaultNetwork() ||
-                guest.collectionId != collectionSlug
-            ) {
+            if (!isKnownGuest() || guest.collectionId != collectionSlug) {
                 return null
             }
         }
@@ -1657,7 +1655,7 @@ class ReaderViewModel(
             if (guest != null && !guestDisplayMatches(guest, language, profile)) return null
             val candidate = try {
                 if (guest != null) {
-                    offlineStore.openGuestContinueReader(guest)
+                    offlineStore.openGuestContinueReader(guest, offlineOnly = !hasDefaultNetwork())
                 } else {
                     offlineStore.openLayeredReader(
                         collectionSlug,
@@ -3524,7 +3522,7 @@ class ReaderViewModel(
         offset: Double,
         viewport: ReaderViewportSnapshot?
     ) {
-        if (viewport == null || !hasDefaultNetwork() || !isLiveLayeredSession() ||
+        if (viewport == null || !isLiveLayeredSession() ||
             readingProfileSubject != null || !Clerk.isInitialized.value || Clerk.session != null
         ) {
             return

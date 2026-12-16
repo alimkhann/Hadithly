@@ -626,8 +626,7 @@ internal class LayeredReaderSession(
         preferredDigest: String?,
         filledFromAlternative: Boolean
     ): GuestLayeredContinue? = translationMutex.withLock {
-        if (source == Source.OFFLINE_RECEIPT ||
-            selection.arabic.access.protectedAccountSubject != null ||
+        if (selection.arabic.access.protectedAccountSubject != null ||
             row.layeredLegacyAnchor != null || runCatching(::requireArabicAccess).isFailure
         ) {
             return@withLock null
@@ -667,8 +666,7 @@ internal class LayeredReaderSession(
 
     suspend fun guestContinueLocation(target: GuestLayeredContinue): LayeredPassageLocation? {
         requireArabicAccess()
-        if (source != Source.REMOTE ||
-            selection.arabicContentSHA256 != target.arabicContentSHA256 ||
+        if (selection.arabicContentSHA256 != target.arabicContentSHA256 ||
             !target.matchesBase(
                 referenceCollectionId,
                 referenceEdition.editionId,
@@ -678,10 +676,20 @@ internal class LayeredReaderSession(
         ) {
             return null
         }
-        return location(
-            mapOf("canonicalId" to target.canonicalId),
-            allowInstalledFallback = false
-        )?.takeIf(target::matchesLocation)
+        val location = when (source) {
+            Source.OFFLINE_RECEIPT -> installation.installedCanonicalLocation(
+                target.canonicalId,
+                selection.arabic,
+                target.volumeId
+            )
+            Source.REMOTE -> location(
+                mapOf("canonicalId" to target.canonicalId),
+                allowInstalledFallback = false
+            )
+            Source.REAUTHORIZED_INSTALL -> null
+        }
+        requireArabicAccess()
+        return location?.takeIf(target::matchesLocation)
     }
 
     suspend fun location(
@@ -972,8 +980,8 @@ internal class LayeredReaderSession(
         networkAvailable: Boolean,
         exactGuestReceipt: Boolean
     ): LayerLookup {
-        if (exactGuestReceipt &&
-            (expected == null || !networkAvailable || source != Source.REMOTE)
+        if (exactGuestReceipt && (expected == null ||
+                source != Source.OFFLINE_RECEIPT && (!networkAvailable || source != Source.REMOTE))
         ) {
             return LayerLookup.Unavailable(LayeredReadingTranslation.AccessUnavailable)
         }
@@ -998,11 +1006,12 @@ internal class LayeredReaderSession(
             return LayerLookup.Unavailable(LayeredReadingTranslation.AccessUnavailable)
         }
         val base = selection.arabic.manifest
-        val installed = if (exactGuestReceipt) {
+        val installed = if (exactGuestReceipt && source != Source.OFFLINE_RECEIPT) {
             null
         } else {
             installation.active(base.collectionId, locale, digest)?.takeIf {
-                it.arabic.access.manifestSHA256 == referenceDigest
+                it.arabic.access.manifestSHA256 == referenceDigest &&
+                    (!exactGuestReceipt || it.translation?.access?.protectedAccountSubject == null)
             }?.translation
         }
         if (!networkAvailable || source == Source.OFFLINE_RECEIPT) {
