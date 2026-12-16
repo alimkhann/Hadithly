@@ -728,7 +728,7 @@ final class ReaderModel {
             do {
                 try await session.refreshAccess(locale: locale) { [weak self] denial in
                     guard let self, !Task.isCancelled, layeredSession === session else { return }
-                    if (denial == .arabic || denial == .translation), let date = session.recentCaptureDate {
+                    if denial == .arabic || denial == .translation, let date = session.recentCaptureDate {
                         offlineStore?.discardRecentLayeredWindow(capturedAt: date)
                     }
                     if denial == .arabic {
@@ -3927,9 +3927,10 @@ final class ReaderModel {
         let captured = Date()
         let generation = readingBindingGeneration
         Task { [self] in
-            guard let window = try? await session.captureRecentWindow(
-                anchor: anchor, canonicalID: passage.canonicalId, volume: volume,
-                locale: locale, translationDigest: digest, capturedAt: captured),
+            guard
+                let window = try? await session.captureRecentWindow(
+                    anchor: anchor, canonicalID: passage.canonicalId, volume: volume,
+                    locale: locale, translationDigest: digest, capturedAt: captured),
                 generation == readingBindingGeneration, !isSignedIn()
             else { return }
             store.saveRecentLayeredWindow(window)

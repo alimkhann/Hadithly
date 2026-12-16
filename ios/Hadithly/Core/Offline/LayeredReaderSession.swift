@@ -1055,11 +1055,12 @@ actor LayeredReaderSession {
             "kind": "legacy", "provider": anchor.provider, "collectionSlug": anchor.collectionSlug,
             "providerHadithId": anchor.providerHadithId,
         ]
-        let target = if let cached = await installation.savedAlias(anchor, arabic: selection.arabic.access) {
-            Optional(cached)
-        } else {
-            try await location(target: address, volumeHint: volume)
-        }
+        let target =
+            if let cached = await installation.savedAlias(anchor, arabic: selection.arabic.access) {
+                Optional(cached)
+            } else {
+                try await location(target: address, volumeHint: volume)
+            }
         guard let target, target.legacyAnchor == anchor, target.savedHadithId != nil,
             target.canonicalId == canonicalID, target.volumeId == volume
         else { return nil }
@@ -1076,7 +1077,8 @@ actor LayeredReaderSession {
             guard let object = recentObjects.first(where: { $0.digest == receipt.sha256 }) else { return nil }
             retained[receipt.sha256] = object.bytes
         }
-        let window = RecentLayeredWindow(selection: narrowed, location: target, capturedAt: capturedAt, objects: retained)
+        let window = RecentLayeredWindow(
+            selection: narrowed, location: target, capturedAt: capturedAt, objects: retained)
         try window.validate(for: anchor, locale: locale, appVersion: appVersion, now: Date())
         return window
     }

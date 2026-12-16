@@ -701,20 +701,23 @@ final class OfflineStore {
             try Task.checkCancellation()
             guard currentLibrarySession() == nil, layeredInstallation === installation else { return nil }
             let checkedAt = Date()
-            let deniedArabic = checked?.arabic.manifestSHA256 != arabic
+            let deniedArabic =
+                checked?.arabic.manifestSHA256 != arabic
                 || checked?.arabic.allowsReading(at: checkedAt) != true
-            let deniedTranslation = translation.map { digest in
-                checked?.translation?.manifestSHA256 != digest || checked?.translation?.allowsReading(at: checkedAt) != true
-            } ?? false
+            let deniedTranslation =
+                translation.map { digest in
+                    checked?.translation?.manifestSHA256 != digest
+                        || checked?.translation?.allowsReading(at: checkedAt) != true
+                } ?? false
             if deniedArabic { installation.markDenied(arabic) }
             if !deniedArabic, deniedTranslation, let translation { installation.markDenied(translation) }
             // Compare the bytes before deleting so a newer window captured during the check survives.
-            if (deniedArabic || deniedTranslation), let current = try? FileHandle(forReadingFrom: url) {
+            if deniedArabic || deniedTranslation, let current = try? FileHandle(forReadingFrom: url) {
                 defer { try? current.close() }
                 if (try? current.read(upToCount: size + 1)) == bytes { try? fileManager.removeItem(at: url) }
             }
             return nil
-        } catch where isLayeredNetworkUnavailable(error) {
+        } catch  where isLayeredNetworkUnavailable(error) {
             try Task.checkCancellation()
             guard currentLibrarySession() == nil, layeredInstallation === installation,
                 !installation.isDenied(arabic), translation.map({ !installation.isDenied($0) }) != false
