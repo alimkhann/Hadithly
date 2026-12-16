@@ -728,6 +728,9 @@ final class ReaderModel {
             do {
                 try await session.refreshAccess(locale: locale) { [weak self] denial in
                     guard let self, !Task.isCancelled, layeredSession === session else { return }
+                    if (denial == .arabic || denial == .translation), let date = session.recentCaptureDate {
+                        offlineStore?.discardRecentLayeredWindow(capturedAt: date)
+                    }
                     if denial == .arabic {
                         closeCuratedReading()
                     } else if language == locale {
@@ -745,10 +748,18 @@ final class ReaderModel {
                         where Task.isCancelled || isLayeredNetworkUnavailable(error)
                     { return } catch LayeredContentError.expired {
                         guard !Task.isCancelled, layeredSession === session else { return }
+                        if let date = session.recentCaptureDate {
+                            offlineStore?.discardRecentLayeredWindow(capturedAt: date)
+                        }
                         closeCuratedReading()
                         return
                     } catch {
                         guard !Task.isCancelled, layeredSession === session else { return }
+                        if let date = session.recentCaptureDate,
+                            error as? PublishedReadingFailure == .accessUnavailable
+                        {
+                            offlineStore?.discardRecentLayeredWindow(capturedAt: date)
+                        }
                         for (key, outcome) in mainOutcomes {
                             if case .available(let current) = outcome, current.digest == block.digest {
                                 mainOutcomes[key] = .unavailable(.init(error))
@@ -1905,6 +1916,9 @@ final class ReaderModel {
                 do { try await Task.sleep(for: .seconds(delay)) } catch { return }
                 guard let self, layeredSession === candidate else { return }
                 if Date.now.timeIntervalSince1970 * 1_000 >= deadline || !candidate.isRecentWindow {
+                    if let date = candidate.recentCaptureDate {
+                        offlineStore.discardRecentLayeredWindow(capturedAt: date)
+                    }
                     closeCuratedReading()
                     return
                 }

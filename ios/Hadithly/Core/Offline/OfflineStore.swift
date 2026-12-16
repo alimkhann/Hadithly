@@ -653,6 +653,19 @@ final class OfflineStore {
         }
     }
 
+    func discardRecentLayeredWindow(capturedAt: Date) {
+        guard let url = recentLayeredWindowURL,
+            let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            (1...RecentLayeredWindow.fileLimit).contains(size), let reader = try? FileHandle(forReadingFrom: url)
+        else { return }
+        defer { try? reader.close() }
+        guard let data = try? reader.read(upToCount: size + 1), data.count == size,
+            let current = try? JSONDecoder().decode(RecentLayeredWindow.self, from: data),
+            current.capturedAt == capturedAt
+        else { return }
+        try? fileManager.removeItem(at: url)
+    }
+
     /// Guest-local cache, not an installed collection. Only an exact Continue route may use it,
     /// and only while a live authorization check cannot reach the configured backend.
     func openRecentLayeredReader(
@@ -694,7 +707,7 @@ final class OfflineStore {
                 checked?.translation?.manifestSHA256 != digest || checked?.translation?.allowsReading(at: checkedAt) != true
             } ?? false
             if deniedArabic { installation.markDenied(arabic) }
-            if deniedTranslation, let translation { installation.markDenied(translation) }
+            if !deniedArabic, deniedTranslation, let translation { installation.markDenied(translation) }
             // Compare the bytes before deleting so a newer window captured during the check survives.
             if (deniedArabic || deniedTranslation), let current = try? FileHandle(forReadingFrom: url) {
                 defer { try? current.close() }
