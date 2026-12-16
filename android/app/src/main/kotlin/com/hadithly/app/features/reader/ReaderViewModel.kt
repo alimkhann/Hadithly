@@ -1625,7 +1625,7 @@ class ReaderViewModel(
             targetSource != ReaderTargetSource.SAVED
 
     private val accountBoundEntryPosition: ReadingPosition?
-        get() = openPosition.takeIf {
+        get() = openPosition?.takeIf {
             !layerRebound && targetSource == ReaderTargetSource.CONTINUE_READING &&
                 it.anchor.collectionSlug == collectionSlug
         }
