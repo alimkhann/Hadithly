@@ -130,3 +130,27 @@ pagination, without logging the response or credentials. If authorized, a
 separate run with `--page-size 25` can distinguish a smaller response from
 the original failure. Keep explicit request and record ceilings; the helper
 does not automatically switch endpoints or retry.
+
+### Observed fallback outcomes
+
+The publisher's Malik collection scan returned HTTP 403, and the pinned SQL
+archive inventory has no Malik collection. Do not retry it or substitute
+another collection or edition. Keep the existing reviewed Fawaz/Samt Malik
+variants separate as available on the local backend.
+
+If the Tirmidhi API recovery does not produce a complete receipt, the pinned
+official 2026-06-19 SQL export can be staged as a **different private edition**:
+
+```sh
+python3.12 -B scripts/content/ingest_sunnah_com_sql.py "$PINNED_GZIP" "$PRIVATE_NEW_OUTPUT" \
+  --min-app-version 0.1.1
+```
+
+The adapter parses, but does not execute, SQL. It preserves physical INSERT
+order only after verifying contiguous book groups and strict agreement within
+each book among the publisher's `ourHadithNumber`, Arabic URN, and English URN.
+The numbered book boundaries come from SQL and have no invented titles.
+The archive holds grade labels, not named graders; labels are evidence only.
+The snapshot is pinned, reading IDs are namespaced `sunnah-com-sql`, and
+`apiParity` remains `unverified`. The archive candidate must not be mixed
+with, passed off as, or promoted over the live API edition.

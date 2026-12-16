@@ -216,7 +216,7 @@ def grade_source(entries, include_english):
     return "en", list(unique.values())
 
 
-def project(capture, name, url, *, include_english_grades=False):
+def project(capture, name, url, *, include_english_grades=False, namespace="sunnah-com"):
     slug = capture["collection"]
     collection_scan = "collectionPages" in capture
     volume = {"id": "edition", "outline": [{"kind": "volume", "id": "edition", "title": name}], "passages": []}
@@ -242,7 +242,7 @@ def project(capture, name, url, *, include_english_grades=False):
             for lang, (text, _) in rendered.items():
                 require(not present(entries[lang].get("body")) or present(text), "Publisher body has no readable text")
             ar = entries.get("ar", {})
-            canonical = f"sunnah-com-{slug}-{ar['urn']}" if present(ar.get("body")) else None
+            canonical = f"{namespace}-{slug}-{ar['urn']}" if present(ar.get("body")) else None
             evidence.append({
                 **allow_fields(record, bookNumber=(str,), chapterId=(str,), hadithNumber=(str,)),
                 "canonicalId": canonical, "position": len(evidence) + 1,
@@ -254,7 +254,7 @@ def project(capture, name, url, *, include_english_grades=False):
             if not canonical:
                 continue
             identity = {"canonicalId": canonical,
-                        "printedNumbers": [{"scheme": "sunnah-com", "label": record["hadithNumber"]}]}
+                        "printedNumbers": [{"scheme": namespace, "label": record["hadithNumber"]}]}
             source_locale, source_grades = grade_source(entries, include_english_grades)
             if source_locale == "en" and source_grades:
                 evidence[-1]["gradeProjection"] = {"sourceLocale": "en", "sourceURN": english_urn}
@@ -291,13 +291,23 @@ def build(source, output, pin, name, min_app_version, *, include_english_grades=
     slug = capture["collection"]
     require(isinstance(slug, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", slug), "Invalid collection")
     url = f"https://api.sunnah.com/v1/collections/{slug}"
-    volume, translations, evidence, catalogue, mismatches = project(capture, name, url, include_english_grades=include_english_grades)
+    projection = project(capture, name, url, include_english_grades=include_english_grades)
+    metadata = {"bookMetadataSource": "passage-groups"} if "collectionPages" in capture else {}
+    pages = len(capture.get("collectionPages", capture.get("pages", [])))
+    return write_candidate(output, projection, slug, url, pin, name, min_app_version, pages,
+                           metadata=metadata, include_english_grades=include_english_grades)
+
+
+def write_candidate(output, projection, slug, url, pin, name, min_app_version, pages, *,
+                    metadata=None, include_english_grades=False, namespace="sunnah-com", revision="v1"):
+    volume, translations, evidence, catalogue, mismatches = projection
+    source_metadata = metadata or {}
 
     def descriptor(lang):
-        edition = f"sunnah-com-{slug}-{lang.lower()}"
+        edition = f"{namespace}-{slug}-{lang.lower()}"
         return {
             "edition": {"editionId": edition, "publisher": "Sunnah.com", "sourceUrl": url,
-                        "revision": "v1-" + pin, "snapshotSHA256": pin},
+                        "revision": revision + "-" + pin, "snapshotSHA256": pin},
             "license": {"sourceKey": edition, "sourceName": "Sunnah.com", "sourceUrl": url,
                         "terms": {"kind": "unverified"}},
         }
@@ -323,7 +333,6 @@ def build(source, output, pin, name, min_app_version, *, include_english_grades=
             (directory / f"{lang}-alignment-candidates.json").write_bytes(aliases)
             layers[lang] = {"manifestSHA256": digest(encode(pack)), "passages": pack["passageCount"],
                             "alignmentSHA256": digest(aliases)}
-        source_metadata = {"bookMetadataSource": "passage-groups"} if "collectionPages" in capture else {}
         candidates = encode({**source_metadata, "snapshotSHA256": pin, "arabicContentSHA256": content, "collection": slug,
                              "books": catalogue, "rows": evidence})
         (directory / "mapping-candidates.json").write_bytes(candidates)
@@ -332,7 +341,7 @@ def build(source, output, pin, name, min_app_version, *, include_english_grades=
         receipt = {
             "collection": slug, "snapshotSHA256": pin, "mappingSHA256": digest(candidates), "layers": layers,
             "catalogCompleteness": "unverified", **source_metadata,
-            "books": len(catalogue), "pages": len(capture.get("collectionPages", capture.get("pages", []))),
+            "books": len(catalogue), "pages": pages,
             "sourceRows": len(evidence),
             "missingArabic": len(evidence) - arabic["passageCount"], "bookCountDifferences": mismatches,
             "omittedOutlineChapters": Counter(omitted_chapters.values()),
