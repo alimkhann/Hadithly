@@ -42,6 +42,7 @@ import androidx.glance.unit.ColorProvider
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.data.latestContinueEntry
 import com.hadithly.app.core.offline.GuestContinueAccess
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.theme.Spacing
@@ -232,7 +233,7 @@ class ContinueReadingWidget : GlanceAppWidget() {
             )
             val alignment = if (copy.isRightToLeft) TextAlign.Right else TextAlign.Left
             val size = continueWidgetSize(LocalSize.current)
-            val open = if (snapshot != null) {
+            val open = if (snapshot != null && !snapshot.unavailable) {
                 GlanceModifier.clickable(
                     actionStartActivity(
                         ComponentName(context, ContinueWidgetEntryActivity::class.java)
@@ -260,9 +261,16 @@ class ContinueReadingWidget : GlanceAppWidget() {
                     maxLines = 1
                 )
                 Spacer(GlanceModifier.defaultWeight())
-                if (snapshot == null) {
+                if (snapshot == null || snapshot.unavailable) {
+                    val message = when {
+                        locked -> copy.lockMessage
+                        snapshot?.unavailable == true -> context.getString(
+                            com.hadithly.app.R.string.continue_passage_unavailable
+                        )
+                        else -> copy.emptyMessage
+                    }
                     Text(
-                        if (locked) copy.lockMessage else copy.emptyMessage,
+                        message,
                         modifier = GlanceModifier.fillMaxWidth(),
                         style = TextStyle(color = foreground, textAlign = alignment)
                     )
@@ -358,16 +366,13 @@ internal fun continueWidgetSize(size: DpSize): ContinueWidgetSize = when {
 }
 
 fun continueWidgetTarget(entries: List<ProgressEntry>): ReaderOpenTarget? =
-    continueWidgetEntry(entries)?.let { ReaderOpenTarget.resume(it) }
-
-private fun continueWidgetEntry(entries: List<ProgressEntry>): ProgressEntry? =
-    entries.filter { it.hadith != null && it.position != null }.maxByOrNull { it.updatedAt }
+    latestContinueEntry(entries)?.let { ReaderOpenTarget.resume(it) }
 
 internal fun continueWidgetTarget(
     entries: List<ProgressEntry>,
     guest: ReaderOpenTarget?
 ): ReaderOpenTarget? {
-    val newest = continueWidgetEntry(entries)
+    val newest = latestContinueEntry(entries)
     val guestAt = guest?.guestPosition?.updatedAt?.toDouble()
     return if (guestAt != null && guestAt > (newest?.updatedAt ?: 0.0)) {
         guest

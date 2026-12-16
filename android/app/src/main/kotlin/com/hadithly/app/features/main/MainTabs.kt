@@ -3,21 +3,14 @@ package com.hadithly.app.features.main
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.withFrameNanos
-import com.hadithly.app.core.session.currentLibrarySession
-import androidx.compose.ui.unit.dp
-import com.hadithly.app.features.saved.SavedUndoBanner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,20 +20,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.clerk.api.Clerk
 import com.hadithly.app.HadithlyApplication
+import com.hadithly.app.R
+import com.hadithly.app.core.data.latestContinueEntry
+import com.hadithly.app.core.session.currentLibrarySession
 import com.hadithly.app.features.library.LibraryScreen
 import com.hadithly.app.features.library.freshCollection
 import com.hadithly.app.features.library.libraryWorkIdentity
-import com.hadithly.app.features.reader.ReaderEntryOrigin
 import com.hadithly.app.features.reader.ReaderEntry
+import com.hadithly.app.features.reader.ReaderEntryOrigin
 import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.matchesReaderDisplay
 import com.hadithly.app.features.reader.readerEntryBackdrop
-import com.hadithly.app.features.settings.SettingsScreen
 import com.hadithly.app.features.saved.SavedFilter
 import com.hadithly.app.features.saved.SavedScreen
+import com.hadithly.app.features.saved.SavedUndoBanner
+import com.hadithly.app.features.settings.SettingsScreen
 import com.hadithly.app.features.today.TodayScreen
 import com.hadithly.app.features.widgets.continueWidgetTarget
 import com.hadithly.app.features.widgets.guestContinueWidgetTarget
@@ -123,12 +127,15 @@ fun MainTabs(
         ) {
             return@LaunchedEffect
         }
-        continueWidgetTarget(
-            app.library.progress.value,
-            app.guestContinueWidgetTarget(widgetGuest)
-        )?.let {
-            readerTarget = it
+        val entries = app.library.progress.value
+        val guestTarget = app.guestContinueWidgetTarget(widgetGuest)
+        val target = continueWidgetTarget(entries, guestTarget)
+        if (target != null) {
+            readerTarget = target
             consumedContinueRequest = continueWidgetRequest
+        } else if (latestContinueEntry(entries)?.isUnavailable == true) {
+            consumedContinueRequest = continueWidgetRequest
+            Toast.makeText(app, R.string.continue_passage_unavailable, Toast.LENGTH_LONG).show()
         }
     }
 

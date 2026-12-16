@@ -20,7 +20,30 @@ class LibraryProjection(state: LibraryPartitionState, owner: LibrarySyncOwner, o
         val byId = state.savedSnapshot?.items.orEmpty().associate { value -> value.hadithId to SavedItemEntry(value.hadithId, value.createdAt, value.updatedAt,
             value.bookmarkCreatedAt, value.favoriteCreatedAt, value.noteContent, value.folderId, value.hadith.reference(), value.noteCreatedAt, value.noteUpdatedAt) }.toMutableMap()
         val byFolder = state.savedSnapshot?.folders.orEmpty().associate { it._id to SavedFolder(it._id, it.name, it.createdAt) }.toMutableMap()
-        val byCollection = state.positionsSnapshot?.rows.orEmpty().associate { it.collectionSlug to ProgressEntry(it.collectionSlug, it.hadith.reference(), it.position, it.updatedAt) }.toMutableMap()
+        val byCollection = state.positionsSnapshot?.rows.orEmpty().associate { row ->
+            val target = row.readerTarget
+            val position = row.position
+            val reference = row.hadith.reference().takeIf {
+                target == null || target.isValid() &&
+                    target.reference.anchor == position?.anchor &&
+                    target.reference.collectionSlug == it.collectionSlug &&
+                    target.reference.providerHadithId == it.hadithNumber
+            }
+            row.collectionSlug to
+                ProgressEntry(row.collectionSlug, reference, position, row.updatedAt)
+        }.toMutableMap()
+        state.positionsSnapshot?.unavailableTargets.orEmpty().forEach { unavailable ->
+            val position = unavailable.position
+            val slug = position.anchor.collectionSlug
+            if (position.updatedAt >= (byCollection[slug]?.updatedAt ?: -1.0)) {
+                byCollection[slug] = ProgressEntry(slug, null, position, position.updatedAt)
+            }
+        }
+        fun projectPosition(entry: ProgressEntry) {
+            val current = byCollection[entry.collectionSlug]
+            if (current?.isUnavailable == true && current.updatedAt >= entry.updatedAt) return
+            byCollection[entry.collectionSlug] = entry
+        }
         fun folderId(value: SyncFolderReference): String? = when (value) {
             SyncFolderReference.None -> null
             is SyncFolderReference.Server -> value.id
@@ -71,10 +94,22 @@ class LibraryProjection(state: LibraryPartitionState, owner: LibrarySyncOwner, o
                         is SyncCommandFacetRestoreValue.Note -> item.copy(noteContent = value.content, noteCreatedAt = value.createdAt, noteUpdatedAt = at, updatedAt = maxOf(item.updatedAt, at))
                     }
                 }
-                is SyncCommand.PositionPut -> byCollection[command.position.anchor.collectionSlug] = ProgressEntry(command.position.anchor.collectionSlug, change.source.reference, command.position, command.position.updatedAt)
+                is SyncCommand.PositionPut -> {
+                    val position = command.position
+                    projectPosition(
+                        ProgressEntry(
+                            position.anchor.collectionSlug,
+                            change.source.reference,
+                            position,
+                            position.updatedAt
+                        )
+                    )
+                }
                 is SyncCommand.LegacyPositionPut -> change.source.reference?.let { source ->
                     val position = if (outcome is SyncOutcome.ResolvedPosition) outcome.position else (change.source as? LibraryLocalSource.Position)?.value?.readingPosition
-                    byCollection[source.collectionSlug] = ProgressEntry(source.collectionSlug, source, position, command.updatedAt)
+                    projectPosition(
+                        ProgressEntry(source.collectionSlug, source, position, command.updatedAt)
+                    )
                 }
             }
         }

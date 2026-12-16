@@ -283,6 +283,7 @@ data class SyncPositionRow(
     val updatedAt: Double,
     val position: ReadingPosition? = null,
     val hadith: SyncHadithSummary,
+    val readerTarget: ReaderEntryPassage? = null
 )
 
 @Serializable
@@ -294,10 +295,17 @@ data class SyncSavedSnapshot(
 )
 
 @Serializable
+data class SyncUnavailablePosition(
+    val readerTarget: ReaderEntryPassage,
+    val position: ReadingPosition
+)
+
+@Serializable
 data class SyncPositionsSnapshot(
     val ownerKey: String,
     val version: Double,
     val rows: List<SyncPositionRow>,
+    val unavailableTargets: List<SyncUnavailablePosition> = emptyList()
 )
 
 @Serializable

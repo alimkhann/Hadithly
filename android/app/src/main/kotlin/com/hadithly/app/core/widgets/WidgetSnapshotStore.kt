@@ -94,6 +94,7 @@ data class ContinueWidgetSnapshot(
     val progressTotal: Int? = null,
     val locale: String,
     val updatedAt: Long,
+    val unavailable: Boolean = false
 )
 
 data class ContinueWidgetPresentation(
@@ -150,14 +151,15 @@ class WidgetSnapshotStore(context: Context) {
 
     fun saveContinue(entry: ProgressEntry?, locale: String, progressFraction: Double? = null, progressOrdinal: Int? = null, progressTotal: Int? = null) {
         val hadith = entry?.hadith
-        val snapshot = if (entry != null && hadith != null) {
+        val snapshot = if (entry != null && (hadith != null || entry.isUnavailable)) {
             ContinueWidgetSnapshot(
-                reference = hadith.referenceDisplay,
+                reference = hadith?.referenceDisplay.orEmpty(),
                 progressFraction = progressFraction,
                 progressOrdinal = progressOrdinal,
                 progressTotal = progressTotal,
                 locale = locale,
                 updatedAt = entry.updatedAt.toLong(),
+                unavailable = entry.isUnavailable
             )
         } else null
         prefs.edit().apply {

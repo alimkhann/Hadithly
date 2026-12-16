@@ -73,9 +73,11 @@ import com.hadithly.app.R
 import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.DailyHadith
 import com.hadithly.app.core.data.HadithRef
+import com.hadithly.app.core.data.ReaderEntryPassage
 import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.UserLibraryModel
+import com.hadithly.app.core.data.latestContinueEntry
 import com.hadithly.app.core.links.CanonicalHadithUrl
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.preferences.ReaderPreferences
@@ -253,9 +255,10 @@ fun TodayScreen(
         }
         val readingOwner = app.library.actionScope
         val entries = continueReadingEntries(progress)
+        val latest = latestContinueEntry(progress)
         val guest = guestProgress?.takeIf {
             !wadiFixture && previewState == null &&
-                it.position.updatedAt.toDouble() > (entries.firstOrNull()?.updatedAt ?: 0.0) &&
+                it.position.updatedAt.toDouble() > (latest?.updatedAt ?: 0.0) &&
                 app.guestContinue.targetFor(it) != null
         }
         val collectionName = remember(guest, catalogRevision) {
@@ -264,7 +267,8 @@ fun TodayScreen(
                     ?: Collections.all.firstOrNull { it.first == collection }?.second
             }
         }
-        if (entries.isNotEmpty() || collectionName != null) {
+        val positionUnavailable = latest?.isUnavailable == true && guest == null
+        if (entries.isNotEmpty() || collectionName != null || positionUnavailable) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 SectionTitleRow(
                     nativeText("Continue reading"),
@@ -304,14 +308,25 @@ fun TodayScreen(
                         )
                     }
                 }
-                ContinueReadingRail(
-                    entries.filterNot {
-                        collectionName != null && it.collectionSlug == guest?.position?.collectionId
-                    },
-                    onOpen = {
-                        if (app.library.isActionCurrent(readingOwner)) onOpenTarget(it)
-                    }
-                )
+                if (positionUnavailable) {
+                    Text(
+                        stringResource(R.string.continue_passage_unavailable),
+                        style = ChromeType.body,
+                        color = homeColors.textSecondary,
+                        modifier = Modifier.padding(horizontal = Spacing.lg)
+                            .testTag("today.continueUnavailable")
+                    )
+                } else {
+                    ContinueReadingRail(
+                        entries.filterNot {
+                            collectionName != null &&
+                                it.collectionSlug == guest?.position?.collectionId
+                        },
+                        onOpen = {
+                            if (app.library.isActionCurrent(readingOwner)) onOpenTarget(it)
+                        }
+                    )
+                }
             }
         }
         val dailyPresentation = when {

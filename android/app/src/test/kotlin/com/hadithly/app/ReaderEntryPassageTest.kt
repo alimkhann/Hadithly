@@ -8,6 +8,7 @@ import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.ReadingPositionAnchor
 import com.hadithly.app.core.data.matchesEntryPage
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -42,6 +43,18 @@ class ReaderEntryPassageTest {
         assertTrue(expected.matches(original))
         assertFalse(expected.matches(original.copy(provider = "sunnah_com")))
         assertFalse(expected.matches(original.copy(canonicalId = "other", providerHadithId = "8")))
+    }
+
+    @Test
+    fun mismatchedCanonicalIdentityCannotUseAnOtherwiseReviewedLayeredAlias() {
+        val mismatched = expected.copy(canonicalId = "sunnah_now:bukhari:8")
+        val reviewed = original.copy(
+            provider = "layered",
+            canonicalId = "sunnah-now-bukhari-9",
+            layeredLegacyAnchor = expected.reference.anchor
+        )
+        assertNull(ReaderEntryPassage.daily("bukhari", "9", "sunnah_now", mismatched.canonicalId))
+        assertFalse(mismatched.matches(reviewed))
     }
 
     @Test

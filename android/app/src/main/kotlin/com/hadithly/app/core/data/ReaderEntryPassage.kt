@@ -21,14 +21,16 @@ data class ReaderEntryPassage(val canonicalId: String, val reference: ProviderRe
             CanonicalHadithLink.isValidProviderHadithId(providerHadithId, collectionSlug)
     }
 
-    fun matches(row: ReaderHadith): Boolean =
-        row.collectionSlug == reference.collectionSlug && if (row.provider == "layered") {
-            row.layeredLegacyAnchor == reference.anchor
-        } else {
-            row.provider == reference.provider &&
-                row.providerHadithId == reference.providerHadithId &&
-                row.canonicalId == canonicalId
-        }
+    fun isValid() = reference.isValid() && canonicalId.length <= 128 &&
+        canonicalId ==
+        "${reference.provider}:${reference.collectionSlug}:${reference.providerHadithId}"
+
+    fun matches(row: ReaderHadith): Boolean {
+        if (!isValid() || row.collectionSlug != reference.collectionSlug) return false
+        if (row.provider == "layered") return row.layeredLegacyAnchor == reference.anchor
+        return row.provider == reference.provider &&
+            row.providerHadithId == reference.providerHadithId && row.canonicalId == canonicalId
+    }
 
     companion object {
         internal fun daily(
@@ -38,8 +40,7 @@ data class ReaderEntryPassage(val canonicalId: String, val reference: ProviderRe
             canonicalId: String
         ): ReaderEntryPassage? {
             val ref = ProviderReference("provider", provider, collectionSlug, providerHadithId)
-            if (!ref.isValid() || canonicalId.isBlank() || canonicalId.length > 128) return null
-            return ReaderEntryPassage(canonicalId, ref)
+            return ReaderEntryPassage(canonicalId, ref).takeIf { it.isValid() }
         }
 
         internal fun legacyDaily(collectionSlug: String, number: String) =

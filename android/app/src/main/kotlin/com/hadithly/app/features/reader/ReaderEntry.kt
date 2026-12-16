@@ -113,7 +113,7 @@ data class ReaderOpenTarget(
             origin: ReaderEntryOrigin? = null
         ): ReaderOpenTarget? {
             val reference = passage.reference
-            if (!reference.isValid() || passage.canonicalId.isBlank()) return null
+            if (!passage.isValid()) return null
             return ReaderOpenTarget(
                 slug = reference.collectionSlug,
                 name = name,
