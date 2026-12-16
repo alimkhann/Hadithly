@@ -239,9 +239,20 @@ actor LayeredReaderSession {
             else { throw PublishedReadingFailure.accessUnavailable }
             throw VerifiedPublishedOmission(digest: layer.access.manifestSHA256)
         }
+        var title: String?
+        if let id = hadith.chapterId, layer.manifest.translatedOutline != nil {
+            titleLayer = layer
+            title = await chapterTitles(volume: volume, digest: layer.access.manifestSHA256)[id]
+            try Task.checkCancellation()
+            try await requireArabicAccess()
+            guard client.permits(layer.access), layer.access.allowsReading(at: .now),
+                !installation.isDenied(layer.access.manifestSHA256)
+            else { throw PublishedReadingFailure.accessUnavailable }
+        }
         return PublishedReadingBlock(
             text: text, locale: locale, digest: layer.access.manifestSHA256,
-            expiresAt: min(deadline, layer.access.expiresAt), sourceReference: text.layeredSourceReference ?? "")
+            expiresAt: min(deadline, layer.access.expiresAt), sourceReference: text.layeredSourceReference ?? "",
+            chapterTitle: title)
     }
 
     func readPrimary(
@@ -487,6 +498,42 @@ actor LayeredReaderSession {
         }
         headings[volume] = VolumeHeadings(rows: rows, complete: requested == shards.count)
         return rows
+    }
+
+    private var titleLayer: AuthorizedLayer?
+    private var titlesByObject: [String: [String: String]] = [:]
+
+    func chapterTitles(volume: String, digest: String) async -> [String: String] {
+        guard let layer = titleLayer, layer.access.manifestSHA256 == digest,
+            let titles = layer.manifest.translatedOutline, client.permits(layer.access),
+            layer.access.allowsReading(at: .now), !installation.isDenied(digest)
+        else { return [:] }
+        do {
+            try await requireArabicAccess()
+            var result: [String: String] = [:]
+            for title in titles where title.volumeId == volume {
+                guard let anchor = selection.arabic.manifest.outline?.first(where: title.matches) else { return [:] }
+                let key = digest + title.object.sha256
+                if let cached = titlesByObject[key] {
+                    result.merge(cached) { first, _ in first }
+                    continue
+                }
+                let original = try await object(anchor.object, selection.arabic.access)
+                let bytes = try await object(title.object, layer.access)
+                let headings = try LayeredContent.headings(original, shard: anchor)
+                let rows = try LayeredContent.chapterTitles(bytes, shard: title, headings: headings)
+                if titlesByObject.count >= 4 { titlesByObject.removeAll() }
+                titlesByObject[key] = rows
+                result.merge(rows) { first, _ in first }
+            }
+            try await requireArabicAccess()
+            guard titleLayer?.access.manifestSHA256 == digest, client.permits(layer.access),
+                layer.access.allowsReading(at: .now), !installation.isDenied(digest), !Task.isCancelled
+            else { return [:] }
+            return result
+        } catch {
+            return [:]
+        }
     }
 
     func contents(volume: String) async throws -> [OutlineChapter] {

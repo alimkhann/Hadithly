@@ -2489,23 +2489,22 @@ struct ReaderPageView: View {
                             ForEach(Array(hadiths.enumerated()), id: \.element.internalId) { index, hadith in
                                 if chapterOpenings.contains(index) {
                                     VStack(spacing: Theme.Spacing.md) {
+                                        let localized =
+                                            preferences.translationVisible
+                                            ? model.titleSource(for: hadith)?.chapterTitle : nil
+                                        let arabic =
+                                            localized != nil
+                                            ? hadith.chapterName
+                                            : ReaderChapterLine.arabicTitle(
+                                                forChapterId: hadith.chapterId, in: model.volumes,
+                                                volumeId: context.volume.volumeId)
                                         ReaderChapterHeader(
                                             title: ReaderChapterLine.displayTitle(
-                                                title: hadith.chapterName ?? "",
-                                                arabicTitle: ReaderChapterLine.arabicTitle(
-                                                    forChapterId: hadith.chapterId,
-                                                    in: model.volumes,
-                                                    volumeId: context.volume.volumeId
-                                                ),
-                                                arabicVisible: true,
-                                                translationVisible: model.language != "ar"
+                                                title: localized ?? hadith.chapterName ?? "", arabicTitle: arabic,
+                                                arabicVisible: true, translationVisible: model.language != "ar"
                                             ),
-                                            arabicTitle: ReaderChapterLine.arabicTitle(
-                                                forChapterId: hadith.chapterId,
-                                                in: model.volumes,
-                                                volumeId: context.volume.volumeId
-                                            ),
-                                            arabicVisible: true,
+                                            arabicTitle: arabic,
+                                            arabicVisible: preferences.arabicVisible,
                                             palette: palette,
                                             typeScale: preferences.headingTypeScale,
                                             arabicTypeScale: preferences.arabicTypeScale

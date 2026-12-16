@@ -115,6 +115,7 @@ struct PublishedReadingBlock {
     let digest: String
     let expiresAt: Double
     let sourceReference: String
+    var chapterTitle: String? = nil
 }
 
 enum PublishedReadingOutcome {

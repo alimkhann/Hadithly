@@ -795,6 +795,19 @@ final class ReaderModel {
             volumeId: volumeId, title: title, hadithCount: volume.hadithCount, chapters: volume.chapters)
     }
 
+    func titleSource(for row: ReaderHadith?) -> PublishedReadingBlock? {
+        guard language == "en", let row, case .available(let block)? = mainOutcomes[row.internalId],
+            block.locale == language, block.expiresAt > Date.now.timeIntervalSince1970 * 1000
+        else { return nil }
+        return block
+    }
+
+    func chapterTitles(volume: String, digest: String) async -> [String: String] {
+        guard let session = layeredSession else { return [:] }
+        let titles = await session.chapterTitles(volume: volume, digest: digest)
+        return session === layeredSession ? titles : [:]
+    }
+
     func loadLayeredContents(_ volumeId: String) async {
         guard let session = layeredSession, let volume = volumes.first(where: { $0.volumeId == volumeId }),
             volume.chapters == nil
