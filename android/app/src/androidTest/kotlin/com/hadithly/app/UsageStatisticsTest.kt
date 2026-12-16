@@ -78,24 +78,37 @@ class UsageStatisticsTest {
         val refresh = first.copy(id = "a2")
         val second = first.copy(id = "b", subject = "H38_PRIVATE_second")
         instrumentation.runOnMainSync {
+            val sharing = app.analytics.sharing.value
+            val key = "analytics.counts.v1"
             try {
                 app.session.sessionChanged(first)
                 app.analytics.setSharing(true)
                 app.analytics.record(AnalyticsMetric.translationResultFailed)
                 app.session.sessionChanged(refresh)
-                assertTrue(prefs.getString("analytics.counts.v1", "")!!.contains("translation"))
+                val retained = prefs.getString(key, null) ?: error("Missing retained counters")
+                assertTrue(retained.contains(AnalyticsMetric.translationResultFailed.wire))
                 app.session.sessionChanged(second)
+                assertFalse(prefs.contains(key))
                 app.analytics.record(AnalyticsMetric.translationResultCache)
-                val state = prefs.getString("analytics.counts.v1", "")!!
+                app.session.sessionChanged(second.copy(id = "b2"))
+                val state = prefs.getString(key, null) ?: error("Missing new counters")
                 assertTrue(state.contains(AnalyticsMetric.translationResultCache.wire))
                 assertFalse(state.contains("translation_recovered"))
                 assertFalse(state.contains(AnalyticsMetric.translationResultFailed.wire))
                 assertFalse(state.contains("H38_PRIVATE_"))
+                app.session.sessionChanged(null)
+                assertFalse(prefs.contains(key))
+                app.analytics.setSharing(false)
+                app.session.sessionChanged(first)
+                app.session.sessionChanged(second)
+                app.analytics.record(AnalyticsMetric.translationResultCache)
+                assertFalse(app.analytics.sharing.value)
+                assertFalse(prefs.contains(key))
             } finally {
                 app.session.sessionChanged(null)
+                app.analytics.setSharing(sharing)
             }
         }
-        assertFalse(prefs.contains("analytics.counts.v1"))
     }
 
     @Test

@@ -46,8 +46,12 @@ object CrashReporting {
 
     private fun start(transport: io.sentry.ITransportFactory? = null) {
         val appContext = context ?: return
-        val dsn =
-            if (transport == null) BuildConfig.DIAGNOSTICS_DSN else "https://local@127.0.0.1/1"
+        val dsn = if (transport == null) {
+            BuildConfig.DIAGNOSTICS_DSN
+        } else {
+            check(BuildConfig.DEBUG && BuildConfig.DIAGNOSTICS_DSN.isEmpty())
+            "https://local@127.0.0.1/1"
+        }
         if (running || !dsn.startsWith("https://")) return
         cache()?.walkBottomUp()?.filter { it.isFile && System.currentTimeMillis() - it.lastModified() > 7L * 86400000 }?.forEach { it.delete() }
         SentryAndroid.init(appContext) { options ->

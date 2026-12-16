@@ -73,6 +73,10 @@ class SessionManager(
 
     internal fun sessionChanged(current: LibrarySyncSession?) {
         if (current == observedSession) return
+        if (current != null && current.subject != observedSession?.subject) {
+            val app = context.applicationContext as com.hadithly.app.HadithlyApplication
+            app.analytics.clearPending()
+        }
         completing?.cancel()
         completing = null
         _notificationSyncFailed.value = false

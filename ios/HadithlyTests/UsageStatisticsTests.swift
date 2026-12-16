@@ -214,16 +214,19 @@ import XCTest
         let first = "H38_PRIVATE_first"
         let second = "H38_PRIVATE_second"
         let key = "analytics.counts.v1"
+        let sharing = app.analytics.sharing
+        defer { app.analytics.setSharing(sharing) }
         app.accountSessionChanged(from: nil, to: first)
-        XCTAssertTrue(app.analytics.sharing)
-        app.analytics.clearPending()
-        defer { app.analytics.clearPending() }
+        app.analytics.setSharing(true)
         app.analytics.record(.translationResultFailed)
         app.accountSessionChanged(from: first, to: first)
         let retained = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
-        XCTAssertTrue(String(decoding: retained, as: UTF8.self).contains("translation"))
+        let retainedState = String(decoding: retained, as: UTF8.self)
+        XCTAssertTrue(retainedState.contains(AnalyticsMetric.translationResultFailed.rawValue))
         app.accountSessionChanged(from: first, to: second)
+        XCTAssertNil(UserDefaults.standard.data(forKey: key))
         app.analytics.record(.translationResultCache)
+        app.accountSessionChanged(from: second, to: second)
         let data = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
         let state = String(decoding: data, as: UTF8.self)
         XCTAssertTrue(state.contains(AnalyticsMetric.translationResultCache.rawValue))
@@ -231,6 +234,12 @@ import XCTest
         XCTAssertFalse(state.contains(AnalyticsMetric.translationResultFailed.rawValue))
         XCTAssertFalse(state.contains("H38_PRIVATE_"))
         app.handleSignOut()
+        XCTAssertNil(UserDefaults.standard.data(forKey: key))
+        app.analytics.setSharing(false)
+        app.accountSessionChanged(from: nil, to: first)
+        app.accountSessionChanged(from: first, to: second)
+        app.analytics.record(.translationResultCache)
+        XCTAssertFalse(app.analytics.sharing)
         XCTAssertNil(UserDefaults.standard.data(forKey: key))
     }
     #endif
