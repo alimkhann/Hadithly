@@ -43,5 +43,5 @@ export async function authorizeAccountDeletion(ctx: MutationCtx, authorization: 
 export async function markAccountDeleting(ctx: MutationCtx, subjectDigest: string) {
   const marker = await ctx.db.query("accountDeletionMarkers").withIndex("by_subject", q => q.eq("subjectDigest", subjectDigest)).unique();
   if (!marker) await ctx.db.insert("accountDeletionMarkers", { subjectDigest, requestedAt: Date.now() });
-  for (const row of await ctx.db.query("accountDeletionAuthorizations").withIndex("by_subject", q => q.eq("subjectDigest", subjectDigest)).collect()) await ctx.db.delete(row._id);
+  for await (const row of ctx.db.query("accountDeletionAuthorizations").withIndex("by_subject", q => q.eq("subjectDigest", subjectDigest))) await ctx.db.delete(row._id);
 }

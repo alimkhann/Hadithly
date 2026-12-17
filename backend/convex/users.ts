@@ -379,10 +379,7 @@ export const deleteCurrentUser = mutation({
       .withIndex("by_clerk_id", (q) => q.eq("clerkId", identity.clerkId))
       .unique();
 
-    if (!user) return { subject: identity.clerkId, deleted: false };
-
-    await eraseCurrentAccount(ctx, user);
-    return { subject: identity.clerkId, deleted: true };
+    return { subject: identity.clerkId, deleted: await eraseCurrentAccount(ctx, user) };
   },
 });
 
@@ -423,99 +420,103 @@ export const reconcileLocalRecoveryRecord = internalMutation({
   },
 });
 
-async function eraseCurrentAccount(ctx: MutationCtx, user: Doc<"users">) {
-  const [
-    bookmarks,
-    favorites,
-    notes,
-    savedItems,
-    savedFolders,
-    readingProgress,
-    pushTokens,
-    submissions,
-    contributedTranslations,
-    generatedTranslations,
-    reports,
-    auditRows,
-  ] = await Promise.all([
-    ctx.db.query("bookmarks").withIndex("by_user", (q) => q.eq("userId", user._id)).collect(),
-    ctx.db.query("favorites").withIndex("by_user", (q) => q.eq("userId", user._id)).collect(),
-    ctx.db.query("notes").withIndex("by_user_hadith", (q) => q.eq("userId", user._id)).collect(),
-    ctx.db.query("savedItems").withIndex("by_user", (q) => q.eq("userId", user._id)).collect(),
-    ctx.db.query("savedFolders").withIndex("by_user", (q) => q.eq("userId", user._id)).collect(),
-    ctx.db.query("readingProgress").withIndex("by_user_collection", (q) => q.eq("userId", user._id)).collect(),
-    ctx.db.query("pushTokens").withIndex("by_user", (q) => q.eq("userId", user._id)).collect(),
-    ctx.db.query("communitySubmissions").withIndex("by_submitted_by", (q) => q.eq("submittedBy", user._id)).collect(),
-    ctx.db.query("translations").withIndex("by_contributor_user", (q) => q.eq("contributorUserId", user._id)).collect(),
-    ctx.db.query("translations").withIndex("by_generated_user", (q) => q.eq("generatedByUserId", user._id)).collect(),
-    ctx.db.query("translationReports").withIndex("by_reporter", (q) => q.eq("reporterUserId", user._id)).collect(),
-    ctx.db.query("adminAuditLog").withIndex("by_actor", (q) => q.eq("actorUserId", user._id)).collect(),
-  ]);
+async function eraseCurrentAccount(ctx: MutationCtx, user: Doc<"users"> | null) {
+  if (user) {
+    const [
+      bookmarks,
+      favorites,
+      notes,
+      savedItems,
+      savedFolders,
+      readingProgress,
+      pushTokens,
+      submissions,
+      contributedTranslations,
+      generatedTranslations,
+      reports,
+      auditRows,
+    ] = await Promise.all([
+      ctx.db.query("bookmarks").withIndex("by_user", (q) => q.eq("userId", user._id)).collect(),
+      ctx.db.query("favorites").withIndex("by_user", (q) => q.eq("userId", user._id)).collect(),
+      ctx.db.query("notes").withIndex("by_user_hadith", (q) => q.eq("userId", user._id)).collect(),
+      ctx.db.query("savedItems").withIndex("by_user", (q) => q.eq("userId", user._id)).collect(),
+      ctx.db.query("savedFolders").withIndex("by_user", (q) => q.eq("userId", user._id)).collect(),
+      ctx.db.query("readingProgress").withIndex("by_user_collection", (q) => q.eq("userId", user._id)).collect(),
+      ctx.db.query("pushTokens").withIndex("by_user", (q) => q.eq("userId", user._id)).collect(),
+      ctx.db.query("communitySubmissions").withIndex("by_submitted_by", (q) => q.eq("submittedBy", user._id)).collect(),
+      ctx.db.query("translations").withIndex("by_contributor_user", (q) => q.eq("contributorUserId", user._id)).collect(),
+      ctx.db.query("translations").withIndex("by_generated_user", (q) => q.eq("generatedByUserId", user._id)).collect(),
+      ctx.db.query("translationReports").withIndex("by_reporter", (q) => q.eq("reporterUserId", user._id)).collect(),
+      ctx.db.query("adminAuditLog").withIndex("by_actor", (q) => q.eq("actorUserId", user._id)).collect(),
+    ]);
 
-  for (const table of ["librarySyncBindings", "librarySyncStreams", "librarySyncRetirements", "librarySyncMarks", "librarySyncFolderKeys", "librarySyncVersions"] as const) {
-    const rows = await ctx.db.query(table).withIndex("by_user", q => q.eq("userId", user._id)).collect();
-    for (const row of rows) await ctx.db.delete(row._id);
-  }
-
-  for (const translation of contributedTranslations) await deleteContribution(ctx, translation);
-  for (const submission of submissions) {
-    await deleteEvidenceForSubmission(ctx, submission._id);
-  }
-
-  for (const row of [
-    ...bookmarks,
-    ...favorites,
-    ...notes,
-    ...savedItems,
-    ...savedFolders,
-    ...readingProgress,
-    ...pushTokens,
-    ...submissions,
-    ...reports,
-  ]) {
-    await ctx.db.delete(row._id);
-  }
-
-  for await (const report of ctx.db.query("v2TranslationReports").withIndex("by_reporter_revision", q => q.eq("reporterUserId", user._id))) {
-    await deleteV2Report(ctx, report);
-  }
-
-  const contributedIds = new Set(contributedTranslations.map((row) => row._id.toString()));
-  for (const translation of generatedTranslations) {
-    if (!contributedIds.has(translation._id.toString())) {
-      await ctx.db.patch(translation._id, { generatedByUserId: undefined });
+    for (const table of ["librarySyncBindings", "librarySyncStreams", "librarySyncRetirements", "librarySyncMarks", "librarySyncFolderKeys", "librarySyncVersions"] as const) {
+      const rows = await ctx.db.query(table).withIndex("by_user", q => q.eq("userId", user._id)).collect();
+      for (const row of rows) await ctx.db.delete(row._id);
     }
-  }
-  for (const auditRow of auditRows) {
-    await ctx.db.patch(auditRow._id, { actorUserId: undefined });
-  }
-  for (const row of await ctx.db.query("evidenceAuditActors").withIndex("by_user", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
-  for (const row of await ctx.db.query("aiUsageCharges").withIndex("by_user_time", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
-  // Keep the global lease and immutable success facts. A late completion can
-  // still cache public content, but cannot charge a deleted/recreated account.
-  for await (const row of ctx.db.query("aiGenerationJobs").withIndex("by_user_status", q => q.eq("userId", user._id))) await ctx.db.patch(row._id, {
-    userId: undefined,
-    ...(row.v2 ? { v2: { ...row.v2, result: undefined,
-      ...("schemaVersion" in row.v2 ? { accountDigest: undefined } : {}) } } : {}),
-  });
-  for (const row of await ctx.db.query("generationChallenges").withIndex("by_user_time", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
-  for (const row of await ctx.db.query("generationCredentials").withIndex("by_user", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
-  for (const row of await ctx.db.query("subscriptionWebhookTargets").withIndex("by_user", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
-  for (const row of await ctx.db.query("aiRateLimits").withIndex("by_user", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
-  for (const kind of ["submission", "report", "appeal"] as const) {
-    const rows = await ctx.db.query("evidenceRequestEvents").withIndex("by_user_kind_time", q => q.eq("userId", user._id).eq("kind", kind)).collect();
-    for (const row of rows) await ctx.db.delete(row._id);
-  }
-  await ctx.scheduler.runAfter(0, internal.evidenceCases.reassessPublished, { paginationOpts: { cursor: null, numItems: 25 } });
-  for (const submission of submissions) {
-    const rows = await ctx.db.query("evidenceReviewSpendEvents").withIndex("by_submission_time", q => q.eq("submissionId", submission._id)).collect();
-    for (const row of rows) await ctx.db.delete(row._id);
-  }
 
-  await scheduleExpiry(ctx, user);
-  await ctx.db.delete(user._id);
-  await ctx.scheduler.runAfter(0, internal.librarySync.eraseFolderManifestOwner, { userId: user._id });
-  await ctx.scheduler.runAfter(0, internal.layeredTranslation.eraseProcessingOwner, { userId: user._id });
+    for (const translation of contributedTranslations) await deleteContribution(ctx, translation);
+    for (const submission of submissions) {
+      await deleteEvidenceForSubmission(ctx, submission._id);
+    }
+
+    for (const row of [
+      ...bookmarks,
+      ...favorites,
+      ...notes,
+      ...savedItems,
+      ...savedFolders,
+      ...readingProgress,
+      ...pushTokens,
+      ...submissions,
+      ...reports,
+    ]) {
+      await ctx.db.delete(row._id);
+    }
+
+    for await (const report of ctx.db.query("v2TranslationReports").withIndex("by_reporter_revision", q => q.eq("reporterUserId", user._id))) {
+      await deleteV2Report(ctx, report);
+    }
+
+    const contributedIds = new Set(contributedTranslations.map((row) => row._id.toString()));
+    for (const translation of generatedTranslations) {
+      if (!contributedIds.has(translation._id.toString())) {
+        await ctx.db.patch(translation._id, { generatedByUserId: undefined });
+      }
+    }
+    for (const auditRow of auditRows) {
+      await ctx.db.patch(auditRow._id, { actorUserId: undefined });
+    }
+    for (const row of await ctx.db.query("evidenceAuditActors").withIndex("by_user", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
+    for (const row of await ctx.db.query("aiUsageCharges").withIndex("by_user_time", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
+    // Keep the global lease and immutable success facts. A late completion can
+    // still cache public content, but cannot charge a deleted/recreated account.
+    for await (const row of ctx.db.query("aiGenerationJobs").withIndex("by_user_status", q => q.eq("userId", user._id))) await ctx.db.patch(row._id, {
+      userId: undefined,
+      ...(row.v2 ? { v2: { ...row.v2, result: undefined,
+        ...("schemaVersion" in row.v2 ? { accountDigest: undefined } : {}) } } : {}),
+    });
+    for (const row of await ctx.db.query("generationChallenges").withIndex("by_user_time", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
+    for (const row of await ctx.db.query("generationCredentials").withIndex("by_user", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
+    for (const row of await ctx.db.query("subscriptionWebhookTargets").withIndex("by_user", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
+    for (const row of await ctx.db.query("aiRateLimits").withIndex("by_user", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
+    for (const kind of ["submission", "report", "appeal"] as const) {
+      const rows = await ctx.db.query("evidenceRequestEvents").withIndex("by_user_kind_time", q => q.eq("userId", user._id).eq("kind", kind)).collect();
+      for (const row of rows) await ctx.db.delete(row._id);
+    }
+    await ctx.scheduler.runAfter(0, internal.evidenceCases.reassessPublished, { paginationOpts: { cursor: null, numItems: 25 } });
+    for (const submission of submissions) {
+      const rows = await ctx.db.query("evidenceReviewSpendEvents").withIndex("by_submission_time", q => q.eq("submissionId", submission._id)).collect();
+      for (const row of rows) await ctx.db.delete(row._id);
+    }
+
+    await scheduleExpiry(ctx, user);
+    await ctx.db.delete(user._id);
+    await ctx.scheduler.runAfter(0, internal.librarySync.eraseFolderManifestOwner, { userId: user._id });
+    await ctx.scheduler.runAfter(0, internal.layeredTranslation.eraseProcessingOwner, { userId: user._id });
+    return true;
+  }
+  return false;
 }
 
 /** Bounded retention for unused preparation grants; erasure deny markers are retained. */
