@@ -1,11 +1,14 @@
 package com.hadithly.app
 
+import com.hadithly.app.core.data.AuthenticityClaim
+import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.offline.ContentReleaseEdition
 import com.hadithly.app.core.offline.DevelopmentContentChunk
 import com.hadithly.app.core.offline.DevelopmentContentIndex
 import com.hadithly.app.core.offline.DevelopmentContentLocale
 import com.hadithly.app.core.offline.DevelopmentPackRecord
 import com.hadithly.app.core.offline.InstalledContentAccess
+import com.hadithly.app.core.offline.InstalledTranslationOverlay
 import com.hadithly.app.core.offline.OfflineAuthenticity
 import com.hadithly.app.core.offline.OfflineBaseDump
 import com.hadithly.app.core.offline.OfflineCollectionRecord
@@ -24,6 +27,7 @@ import com.hadithly.app.core.offline.OfflineModels
 import com.hadithly.app.core.offline.OfflinePackEntry
 import com.hadithly.app.core.offline.OfflineRegistry
 import com.hadithly.app.core.offline.OfflineStore
+import com.hadithly.app.core.offline.OfflineTranslationOverlayResponse
 import com.hadithly.app.core.offline.OfflineTranslationPack
 import com.hadithly.app.core.offline.PublishedContentCatalog
 import com.hadithly.app.core.offline.PublishedContentCollection
@@ -121,6 +125,164 @@ class OfflineStoreTest {
         assertEquals(installed, store.publishedReaderManifest(slug))
         response = null
         assertNull(store.publishedReaderManifest(slug))
+    }
+
+    @Test fun sharedOverlayReplacementAndWithdrawalSurviveReopen() = runBlocking {
+        val slug = "synthetic-overlay"
+        val id = "abcdef12-3456-7890-abcd-1234567890ab"
+        val arabic = "نص تجريبي"
+        val digest = "d".repeat(64)
+        val base = "od2:$digest"
+        val deadline = System.currentTimeMillis() + 180_000
+        val origin = "https://example.invalid"
+        val root = Files.createTempDirectory("shared-overlay").toFile().also(tempDirs::add)
+        val directory = File(root, "$slug/base/${OfflineModels.directoryName(base)}").apply {
+            mkdirs()
+        }
+        val manifest = OfflineManifest(
+            format = OfflineDumps.MANIFEST_FORMAT,
+            schemaVersion = 2.0,
+            kind = "base",
+            collectionSlug = slug,
+            contentVersion = base,
+            byteSize = 100.0,
+            sha256 = digest,
+            minAppVersion = "0.1.0",
+            generatedAt = 1.0,
+            license = license.copy(terms = license.terms.copy(permitsRedistribution = true)),
+            downloadUrl = "$origin/pack-$digest.json",
+            compatiblePacks = emptyList(),
+            index = DevelopmentContentIndex(digest, 30.0, 1.0, "$origin/index-$digest.json"),
+            locales = listOf(DevelopmentContentLocale("ar", "v1", 1.0)),
+            offlineAccessUntil = deadline.toDouble(),
+            editions = listOf(ContentReleaseEdition("ar", "ar", "v1", digest, 1.0)),
+            chunks = listOf(
+                DevelopmentContentChunk(
+                    "1",
+                    id,
+                    30.0,
+                    digest,
+                    "$origin/chunk-$digest.json",
+                    packRecord = DevelopmentPackRecord(1, 30, digest)
+                )
+            )
+        )
+        File(
+            directory,
+            "manifest.json"
+        ).writeText(Json.encodeToString(OfflineManifest.serializer(), manifest))
+        File(root, "registry.json").writeText(
+            Json.encodeToString(
+                OfflineRegistry.serializer(),
+                OfflineRegistry(
+                    collections = mapOf(slug to OfflineCollectionRecord(activeBase = base))
+                )
+            )
+        )
+        val original = ReaderHadith(
+            _id = id,
+            provider = "local_dump",
+            canonicalId = id,
+            providerHadithId = "1",
+            collectionSlug = slug,
+            arabicText = arabic,
+            referenceDisplay = "Fixture 1",
+            collectionName = "Fixture",
+            authenticity = AuthenticityClaim(
+                kind = "unverified",
+                claimScope = "none",
+                sourceLabel = "Fixture",
+                sourceName = "Fixture",
+                sourceUrl = origin,
+                verificationMethod = "unavailable"
+            )
+        )
+
+        fun ready(
+            revision: String,
+            kind: String,
+            content: String
+        ): OfflineTranslationOverlayResponse {
+            val payload = Json.encodeToString(
+                InstalledTranslationOverlay.serializer(),
+                InstalledTranslationOverlay(
+                    1,
+                    slug,
+                    base,
+                    "ru",
+                    (deadline - 60_000).toDouble(),
+                    listOf(
+                        InstalledTranslationOverlay.Translation(
+                            id,
+                            revision,
+                            OfflineDumps.sha256Hex(arabic.encodeToByteArray()),
+                            kind,
+                            content
+                        )
+                    )
+                )
+            )
+            return OfflineTranslationOverlayResponse(
+                "ready",
+                OfflineDumps.sha256Hex(payload.encodeToByteArray()),
+                payload
+            )
+        }
+
+        val knownVersions = mutableListOf<String?>()
+        val replies = ArrayDeque<OfflineTranslationOverlayResponse>()
+        val provider = PublishedContentProvider(
+            catalog = { PublishedContentCatalog(emptyList(), null) },
+            manifest = { null },
+            installedAccess = { _, _ -> flowOf(null) },
+            translationOverlay = { _, _, _, known ->
+                knownVersions.add(known)
+                replies.removeFirstOrNull() ?: throw java.io.IOException("Fixture offline")
+            }
+        )
+        fun open(): OfflineStore = OfflineStore(root = root, publishedContentProvider = provider)
+
+        suspend fun current(store: OfflineStore) = store.installedSharedTranslations(
+            requireNotNull(store.installedCuratedManifest(slug)),
+            "ru",
+            listOf(original)
+        )[id]?.translation
+
+        val store = open()
+        val initial = ready("first", "gemini_ai", "Первый текст.")
+        val corrected = ready("second", "community", "Исправленный текст.")
+        replies.addAll(listOf(initial, OfflineTranslationOverlayResponse("unchanged")))
+        assertEquals("ready", store.syncTranslationOverlay(slug, "ru"))
+        assertEquals("first", current(open())?.revisionId)
+        assertEquals("unchanged", store.syncTranslationOverlay(slug, "ru"))
+        val disconnected = runCatching {
+            store.syncTranslationOverlay(slug, "ru")
+        }.exceptionOrNull()
+        assertTrue(disconnected is java.io.IOException)
+        assertEquals("first", current(open())?.revisionId)
+
+        replies.add(OfflineTranslationOverlayResponse("changed"))
+        val interrupted = runCatching { store.syncTranslationOverlay(slug, "ru") }.exceptionOrNull()
+        assertTrue(interrupted is java.io.IOException)
+        assertNull(current(open()))
+        replies.addAll(listOf(corrected, OfflineTranslationOverlayResponse("absent")))
+        assertEquals("ready", store.syncTranslationOverlay(slug, "ru"))
+        assertEquals("Исправленный текст.", current(open())?.content)
+        assertEquals("community", current(open())?.kind)
+        assertEquals("absent", open().syncTranslationOverlay(slug, "ru"))
+        assertNull(current(open()))
+        assertEquals(
+            listOf(
+                null,
+                initial.version,
+                initial.version,
+                initial.version,
+                null,
+                null,
+                corrected.version
+            ),
+            knownVersions
+        )
     }
 
     private val tempDirs = mutableListOf<File>()
