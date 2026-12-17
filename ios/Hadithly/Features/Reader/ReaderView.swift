@@ -3052,20 +3052,11 @@ struct HadithBlock: View {
     }
 
     private var showsOriginal: Bool {
-        language == "ar" || preferences.arabicVisible || showsArabicFallback
-            || model.arabicSearchPassage == hadith.canonicalId
+        model.showsArabicText(for: hadith, language: language, preferences: preferences, outcome: displayedMain)
     }
 
     private var showsSelectedText: Bool {
         language != "ar" && (preferences.translationVisible || model.showsSearchTranslation(hadith.canonicalId))
-    }
-
-    private var showsArabicFallback: Bool {
-        guard hadith.provider == "layered", preferences.translationVisible, !hadith.arabicText.isEmpty,
-            case .unavailable(let reason) = displayedMain
-        else { return false }
-        if case .result = model.openedTranslation(for: hadith) { return false }
-        return reason == .missingText || reason == .unavailable
     }
 
     private var rowContents: some View {

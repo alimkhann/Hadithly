@@ -2433,6 +2433,10 @@ final class ReaderModel {
         translationAllowances[id] = allowance
     }
 
+    func seedMainOutcomeForUITest(id: String, outcome: PublishedReadingOutcome?) {
+        mainOutcomes[id] = outcome
+    }
+
     func seedPagesForUITest(_ pages: [ReaderPageResult]) { self.pages = pages }
 
     func notifyPreparedPagesForUITest() { preparedPageRevision += 1 }

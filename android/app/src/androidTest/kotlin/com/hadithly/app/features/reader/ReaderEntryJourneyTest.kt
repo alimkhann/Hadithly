@@ -17,9 +17,14 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -305,10 +310,20 @@ class ReaderEntryJourneyTest {
                         compose.onNodeWithText("en-us-x-iob-local").performClick()
                         start.performClick()
                         compose.waitUntil(20_000) { playing.isDisplayed() && skip.isDisplayed() }
+                        val dockActions = compose.onAllNodes(
+                            hasAnyAncestor(hasTestTag("reader.speech.compact")) and hasClickAction()
+                        )
+                        expand.assertHeightIsAtLeast(48.dp).assert(
+                            SemanticsMatcher("labeled expand action") { node ->
+                                node.config[SemanticsActions.OnClick].label == "Show reader controls"
+                            }
+                        )
                         expand.assertTextContains("Bukhari – 2")
+                        assertEquals(4, dockActions.fetchSemanticsNodes().size)
                         compose.waitUntil(45_000) { playing.isDisplayed() && english.isDisplayed() }
                         skip.assertDoesNotExist()
                         expand.assertTextContains("Bukhari – 2")
+                        assertEquals(3, dockActions.fetchSemanticsNodes().size)
                         compose.waitUntil(45_000) { player.fetchSemanticsNodes().isEmpty() }
                         expand.assertDoesNotExist()
                         playing.assertDoesNotExist()

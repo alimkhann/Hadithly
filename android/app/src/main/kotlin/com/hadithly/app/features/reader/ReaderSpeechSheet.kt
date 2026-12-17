@@ -246,27 +246,29 @@ internal fun ReaderSpeechSheet(
         } while (speaker.state == State.Playing)
     }
     if (active && !expanded) {
-        Row(
-            Modifier.fillMaxWidth().wadiGlass(ChromeShapes.pill, strength = 1.28f)
-                .heightIn(min = 52.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Timeline(tracks, index, progress, reference, { expanded = true }, { play(1) },
-                Modifier.weight(1f).padding(start = Spacing.md))
-            Transport(speaker)
-            IconButton(onClick = ::close) {
-                Icon(
-                    Icons.Filled.Close,
-                    stringResource(R.string.speech_close),
-                    tint = colors.textPrimary
+        Box(Modifier.fillMaxWidth().testTag("reader.speech.compact")) {
+            Row(
+                Modifier.fillMaxWidth().wadiGlass(ChromeShapes.pill, strength = 1.28f)
+                    .heightIn(min = 52.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Timeline(
+                    tracks, index, progress, reference, { expanded = true }, { play(1) },
+                    Modifier.weight(1f).padding(start = Spacing.md)
                 )
+                Transport(speaker)
+                IconButton(onClick = ::close) {
+                    Icon(
+                        Icons.Filled.Close,
+                        stringResource(R.string.speech_close),
+                        tint = colors.textPrimary
+                    )
+                }
             }
-        }
-        Box(
-            Modifier.fillMaxWidth().height(Spacing.sm).clickable { expanded = true },
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            Spacer(Modifier.size(32.dp, 4.dp).background(colors.textSecondary, ChromeShapes.pill))
+            Spacer(
+                Modifier.align(Alignment.TopCenter).padding(top = 4.dp).size(32.dp, 4.dp)
+                    .background(colors.textSecondary, ChromeShapes.pill)
+            )
         }
     }
     if (!expanded) return
@@ -385,6 +387,7 @@ private fun Timeline(
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         tracks.forEachIndexed { position, item ->
             val skip = position == 1 && current == 0
+            val expandReference = compact && position == 0
             val code = item.locale.take(2).uppercase(java.util.Locale.ROOT)
             val locale = java.util.Locale.forLanguageTag(item.locale)
             val name = if (!compact) locale.getDisplayName(locale) else if (position == 0) reference.orEmpty() else code
@@ -395,12 +398,21 @@ private fun Timeline(
             }
             val tag = when {
                 skip -> "reader.speech.translation"
-                compact && position == 0 -> "reader.speech.expand"
+                expandReference -> "reader.speech.expand"
                 else -> "reader.speech.segment.$position"
             }
             Column(
                 segment.heightIn(min = 48.dp).testTag(tag)
-                    .then(if (skip || compact) Modifier.clickable(onClickLabel = action, onClick = if (skip) translate else expand) else Modifier),
+                    .then(
+                        if (skip || expandReference) {
+                            Modifier.clickable(
+                                onClickLabel = action,
+                                onClick = if (skip) translate else expand
+                            )
+                        } else {
+                            Modifier
+                        }
+                    ),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.CenterVertically)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (position == 0) Arrangement.Start else Arrangement.End,

@@ -112,7 +112,27 @@ private final class ReaderSpeaker: NSObject, ObservableObject, AVSpeechSynthesiz
     }
 }
 
+func readerSpeechSegmentFill(_ position: Int, current: Int, progress: Double) -> Double {
+    position < current ? 1 : position == current ? progress : 0
+}
+
 extension ReaderModel {
+    func showsArabicText(
+        for hadith: ReaderHadith,
+        language: String,
+        preferences: ReaderPreferences,
+        outcome: PublishedReadingOutcome?
+    ) -> Bool {
+        if language == "ar" || preferences.arabicVisible || arabicSearchPassage == hadith.canonicalId {
+            return true
+        }
+        guard hadith.provider == "layered", preferences.translationVisible, !hadith.arabicText.isEmpty,
+            case .unavailable(let reason) = outcome
+        else { return false }
+        if case .result = openedTranslation(for: hadith) { return false }
+        return reason == .missingText || reason == .unavailable
+    }
+
     func speechTracks(for hadith: ReaderHadith, preferences: ReaderPreferences) -> [SpeechTrack] {
         let activeTranslation: ReaderTranslation?
         if case .loaded(let value) = translations[hadith.internalId] {
@@ -120,7 +140,8 @@ extension ReaderModel {
         } else {
             activeTranslation = nil
         }
-        let showsOriginal = language == "ar" || preferences.arabicVisible || arabicSearchPassage == hadith.canonicalId
+        let showsOriginal = showsArabicText(
+            for: hadith, language: language, preferences: preferences, outcome: mainOutcomes[hadith.internalId])
         let showsSelectedText =
             language != "ar" && (preferences.translationVisible || showsSearchTranslation(hadith.canonicalId))
         var tracks = [SpeechTrack]()
@@ -348,6 +369,7 @@ struct ReaderSpeechDock: View {
                 .contentShape(Rectangle())
             }
             .accessibilityLabel(Text(verbatim: reference) + Text(verbatim: ", ") + Text("Show reader controls"))
+            .accessibilityValue(segmentPercent(0))
             .accessibilityIdentifier("reader.speech.expand")
             if bilingual { translationSegment(compact: true).frame(width: 44).padding(.leading, Theme.Spacing.xs) }
             if active { toggle }
@@ -391,8 +413,16 @@ struct ReaderSpeechDock: View {
         .labelStyle(.iconOnly)
     }
 
+    private func segmentFill(_ position: Int) -> Double {
+        readerSpeechSegmentFill(position, current: index, progress: speaker.progress)
+    }
+
+    private func segmentPercent(_ position: Int) -> String {
+        segmentFill(position).formatted(.percent.precision(.fractionLength(0)))
+    }
+
     private func rail(_ position: Int) -> some View {
-        let fill = position < index ? 1 : position == index ? speaker.progress : 0
+        let fill = segmentFill(position)
         return GeometryReader { proxy in
             Capsule().fill(palette.textSecondary.opacity(0.32))
                 .overlay(alignment: .leading) {
@@ -426,7 +456,9 @@ struct ReaderSpeechDock: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .accessibilityLabel(index == 0 ? Text("Skip to translation") : Text(verbatim: language))
+        .accessibilityLabel(Text(verbatim: language))
+        .accessibilityHint(index == 0 ? Text("Skip to translation") : Text(""))
+        .accessibilityValue(segmentPercent(1))
         .accessibilityIdentifier(index == 0 ? "reader.speech.translation" : "reader.speech.translated")
         .disabled(index == 1 && !compact)
     }
@@ -440,7 +472,7 @@ struct ReaderSpeechDock: View {
                     rail(0)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityValue(speaker.progress.formatted(.percent.precision(.fractionLength(0))))
+                .accessibilityValue(segmentPercent(0))
             }
             if bilingual { translationSegment(compact: false) }
         }

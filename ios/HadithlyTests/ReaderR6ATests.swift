@@ -41,6 +41,41 @@ final class ReaderR6ATests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testSpeechIncludesVisibleArabicFallbackForExactLayeredPassage() {
+        let client = ConvexClientWithAuth(
+            deploymentUrl: "https://example.invalid", authProvider: ClerkConvexAuthProvider())
+        let model = ReaderModel(
+            convex: client, collectionSlug: "bukhari", collectionName: "Test",
+            language: "en", isSignedIn: { false })
+        defer { model.stop() }
+        let row = hadith(provider: "layered", arabicEditionDigest: String(repeating: "a", count: 64))
+        var prefs = ReaderPreferences()
+        prefs.arabicVisible = false
+        prefs.translationVisible = true
+
+        XCTAssertTrue(model.speechTracks(for: row, preferences: prefs).isEmpty)
+        model.seedMainOutcomeForUITest(id: row.internalId, outcome: .unavailable(.offline))
+        XCTAssertTrue(model.speechTracks(for: row, preferences: prefs).isEmpty)
+        model.seedMainOutcomeForUITest(id: row.internalId, outcome: .unavailable(.missingText))
+        XCTAssertEqual(
+            model.speechTracks(for: row, preferences: prefs),
+            [
+                SpeechTrack(
+                    passage: row.internalId, locale: "ar", edition: String(repeating: "a", count: 64),
+                    label: row.collectionName, text: row.arabicText)
+            ])
+        prefs.translationVisible = false
+        XCTAssertTrue(model.speechTracks(for: row, preferences: prefs).isEmpty)
+    }
+
+    func testSpeechProgressBelongsToItsSegment() {
+        XCTAssertEqual(readerSpeechSegmentFill(0, current: 0, progress: 0.4), 0.4)
+        XCTAssertEqual(readerSpeechSegmentFill(1, current: 0, progress: 0.4), 0)
+        XCTAssertEqual(readerSpeechSegmentFill(0, current: 1, progress: 0.25), 1)
+        XCTAssertEqual(readerSpeechSegmentFill(1, current: 1, progress: 0.25), 0.25)
+    }
+
     func testSpeechVoiceOrderPrefersQualityThenIdentifier() {
         let candidates = [
             (AVSpeechSynthesisVoiceQuality.default.rawValue, "a-default"),
@@ -77,12 +112,14 @@ final class ReaderR6ATests: XCTestCase {
         claimScope: String = "collection",
         sourceName: String = "Sunnah.now",
         sourceUrl: String = "https://sunnah.now/bukhari/about",
-        narrator: String? = nil
+        narrator: String? = nil,
+        provider: String = "sunnah_now",
+        arabicEditionDigest: String? = nil
     ) -> ReaderHadith {
         ReaderHadith(
             _id: "fixture-\(providerHadithId)",
-            provider: "sunnah_now",
-            canonicalId: "sunnah_now:\(collectionSlug):\(providerHadithId)",
+            provider: provider,
+            canonicalId: "\(provider):\(collectionSlug):\(providerHadithId)",
             providerHadithId: providerHadithId,
             collectionSlug: collectionSlug,
             volumeId: "2",
@@ -101,7 +138,8 @@ final class ReaderR6ATests: XCTestCase {
                 sourceName: sourceName,
                 sourceUrl: sourceUrl,
                 verificationMethod: "test"
-            )
+            ),
+            layeredArabicIndexSHA256: arabicEditionDigest
         )
     }
 
