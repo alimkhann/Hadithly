@@ -321,6 +321,11 @@ internal class LayeredInstallation(
                         append(translated.lexical(text, limit), translation)
                     }
                     if (results.size < limit) append(arabic.lexical(text, limit), base)
+                    if (results.isEmpty()) {
+                        LayeredSearchIndex.arabicTopic(text)?.let {
+                            append(arabic.lexical(it, limit), base)
+                        }
+                    }
                 }
             }
         }
