@@ -33,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -173,11 +172,6 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
             Icons.Filled.BookmarkBorder,
             "tabs.saved"
         ),
-        RootDestination(
-            stringResource(R.string.app_settings),
-            Icons.Filled.Settings,
-            "tabs.settings"
-        )
     )
     val largeText = LocalDensity.current.fontScale > 1.5f
     val actualSelection by rememberUpdatedState(selected)
@@ -202,13 +196,13 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
         val singleRow = if (largeText) {
             maxWidth >= 720.dp && maxHeight < 480.dp
         } else {
-            maxWidth >= 192.dp // Four full 48dp touch targets, even in split screen.
+            maxWidth >= 144.dp // Three full 48dp touch targets, even in split screen.
         }
-        val columns = if (singleRow) 4 else 2
+        val columns = if (singleRow) destinations.size else 2
         Surface(
             modifier = Modifier.widthIn(
                 max = 840.dp
-            ).fillMaxWidth().wadiGlass(CircleShape, 1.22f).testTag("tabs.bar"),
+            ).fillMaxWidth().wadiGlass(CircleShape, 1.22f, translucentFallback = true).testTag("tabs.bar"),
             shape = RoundedCornerShape(DockCornerRadius),
             color = Color.Transparent
         ) {
@@ -229,7 +223,7 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
                         Modifier
                             .selectableGroup()
                             .rootTabDrag(
-                                columns,
+                                singleRow,
                                 DockCornerRadius,
                                 { actualSelection },
                                 { preview = it },

@@ -196,7 +196,8 @@ class DevelopmentContentJourneyTest {
         )
         val app = compose.activity.application as HadithlyApplication
         prepare(app)
-        compose.onNodeWithTag("tabs.settings").performClick()
+        compose.onNodeWithTag("tabs.today").performClick()
+        compose.onNodeWithTag("today.settings").performClick()
         val offlineStorage = "settings.row.offlineStorage"
         reveal(offlineStorage)
         compose.onNodeWithTag(offlineStorage).performScrollTo().performClick()
@@ -303,7 +304,8 @@ class DevelopmentContentJourneyTest {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         openReaderMenu()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithTag("tabs.settings").performClick()
+        compose.onNodeWithTag("tabs.today").performClick()
+        compose.onNodeWithTag("today.settings").performClick()
         val storage = "settings.row.offlineStorage"
         reveal(storage)
         compose.onNodeWithTag(storage).performScrollTo().performClick()
@@ -363,7 +365,8 @@ class DevelopmentContentJourneyTest {
         assertEdition(firstFawazNawawi, "Rowad Translation Center")
         openReaderMenu()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithTag("tabs.settings").performClick()
+        compose.onNodeWithTag("tabs.today").performClick()
+        compose.onNodeWithTag("today.settings").performClick()
         val storage = "settings.row.offlineStorage"
         reveal(storage)
         compose.onNodeWithTag(storage).performScrollTo().performClick()
@@ -417,7 +420,8 @@ class DevelopmentContentJourneyTest {
         assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18754")
         val app = compose.activity.application as HadithlyApplication
         prepare(app)
-        compose.onNodeWithTag("tabs.settings").performClick()
+        compose.onNodeWithTag("tabs.today").performClick()
+        compose.onNodeWithTag("today.settings").performClick()
         val offlineStorage = "settings.row.offlineStorage"
         reveal(offlineStorage)
         compose.onNodeWithTag(offlineStorage).performScrollTo().performClick()
@@ -1090,7 +1094,8 @@ class DevelopmentContentJourneyTest {
         profile: Boolean = false
     ) {
         prepare(app)
-        compose.onNodeWithTag("tabs.settings").performClick()
+        compose.onNodeWithTag("tabs.today").performClick()
+        compose.onNodeWithTag("today.settings").performClick()
         reveal("settings.row.offlineStorage")
         compose.onNodeWithTag("settings.row.offlineStorage").performScrollTo().performClick()
         val active = app.offline.recordFor(slug).activeBase

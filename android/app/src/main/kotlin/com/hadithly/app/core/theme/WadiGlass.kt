@@ -252,7 +252,11 @@ internal fun WadiBackdrop(
 }
 
 @Composable
-internal fun Modifier.wadiGlass(shape: Shape = ChromeShapes.panel, strength: Float = 1f): Modifier {
+internal fun Modifier.wadiGlass(
+    shape: Shape = ChromeShapes.panel,
+    strength: Float = 1f,
+    translucentFallback: Boolean = false,
+): Modifier {
     val field = LocalLightField.current
     val viewport = LocalWindowInfo.current.containerSize
     val colors = LocalHadithlyColors.current
@@ -280,7 +284,14 @@ internal fun Modifier.wadiGlass(shape: Shape = ChromeShapes.panel, strength: Flo
         )
     }
     val inner = clip(shape)
-    if (field == null) return inner.background(colors.surface)
+    if (field == null) {
+        val context = LocalContext.current
+        val highContrast = remember(context) {
+            Settings.Secure.getInt(context.contentResolver, "high_text_contrast_enabled", 0) == 1
+        }
+        val alpha = if (translucentFallback && !highContrast) .86f else 1f
+        return inner.background(colors.surface.copy(alpha = alpha))
+    }
     val baseLayer = if (LocalReaderGlass.current) {
         inner
     } else {

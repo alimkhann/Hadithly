@@ -1301,13 +1301,13 @@ class NativeFinishingTest {
                 }
             }
         }
-        for (tag in listOf("today", "library", "saved", "settings")) {
+        for (tag in listOf("today", "library", "saved")) {
             compose.onNodeWithTag("tabs.$tag").performClick().assertIsSelected()
         }
         capture("bottom-navigation")
         compose.runOnIdle { large = true }
         compose.onNodeWithTag("tabs.today").performClick().assertIsSelected()
-        compose.onNodeWithTag("tabs.settings").performClick().assertIsSelected()
+        compose.onNodeWithTag("tabs.saved").performClick().assertIsSelected()
         capture("bottom-navigation-large-rtl")
     }
 
@@ -1317,16 +1317,17 @@ class NativeFinishingTest {
         try {
             app.settings.setOnboardingCompleted(true)
             compose.setContent { LocalizedPreview(ReaderTheme.LIGHT) { com.hadithly.app.RootApp() } }
-            compose.waitUntil(10_000) { compose.onAllNodesWithTag("tabs.settings").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag("tabs.settings").performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("today.settings").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("today.settings").performClick()
             compose.onNodeWithTag("settings.signin").performClick()
             compose.onNodeWithText("Continue with Google").assertIsDisplayed()
             compose.onNodeWithTag("signin.screen.methods").assertIsDisplayed()
-            compose.onNodeWithTag("tabs.settings").assertDoesNotExist()
+            compose.onNodeWithTag("tabs.today").assertDoesNotExist()
             capture("settings-inline-sign-in")
             compose.onNodeWithTag("signin.close").performClick()
-            compose.onNodeWithTag("tabs.settings").assertIsSelected()
             compose.onNodeWithTag("settings.signin").assertIsDisplayed()
+            compose.onNodeWithTag("settings.root.back").assertIsDisplayed().performClick()
+            compose.onNodeWithTag("tabs.today").assertIsSelected()
         } finally { app.settings.setOnboardingCompleted(previous) }
     }
 

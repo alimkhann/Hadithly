@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -19,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -33,6 +35,7 @@ import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.R
 import com.hadithly.app.core.data.latestContinueEntry
 import com.hadithly.app.core.session.currentLibrarySession
+import com.hadithly.app.core.theme.WadiBackdrop
 import com.hadithly.app.features.library.LibraryLayout
 import com.hadithly.app.features.library.LibraryScreen
 import com.hadithly.app.features.library.freshCollection
@@ -75,6 +78,9 @@ fun MainTabs(
     val widgetSession by Clerk.sessionFlow.collectAsState()
     val promptPending by app.settings.onboardingNotificationPromptPending.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    val rootState = rememberSaveableStateHolder()
+    val visibleTab = tab.takeIf { it in 0..2 } ?: 0
     var libraryLayout by rememberSaveable { mutableStateOf(LibraryLayout.GRID) }
     var savedFilter by rememberSaveable { mutableStateOf(SavedFilter.All) }
     var readerTarget by remember { mutableStateOf<ReaderOpenTarget?>(null) }
@@ -148,7 +154,7 @@ fun MainTabs(
             (continueWidgetRequest != null && continueWidgetRequest != consumedContinueRequest)
     }
 
-    val todayVisible = resumed && tab == 0 && readerTarget == null && !signInVisible
+    val todayVisible = resumed && visibleTab == 0 && !settingsOpen && readerTarget == null && !signInVisible
     val promptReady = shouldRequestOnboardingNotifications(
         promptPending,
         todayVisible,
@@ -157,7 +163,7 @@ fun MainTabs(
     LaunchedEffect(promptReady) {
         if (!promptReady) return@LaunchedEffect
         withFrameNanos { }
-        val stillVisible = resumed && tab == 0 && readerTarget == null && !signInVisible
+        val stillVisible = resumed && visibleTab == 0 && !settingsOpen && readerTarget == null && !signInVisible
         if (!shouldRequestOnboardingNotifications(
                 app.settings.onboardingNotificationPromptPending.value,
                 stillVisible,
@@ -219,36 +225,48 @@ fun MainTabs(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        RootTabScaffold(
-            selected = tab,
-            onSelect = { tab = it },
-            modifier = Modifier.readerEntryBackdrop(readerTarget != null),
-            aboveDock = {
-                SavedUndoBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    if (settingsOpen) {
+        Box(Modifier.fillMaxSize()) {
+            WadiBackdrop()
+            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                SettingsScreen(onClose = { settingsOpen = false }, onShowSignIn = onShowSignIn)
             }
-        ) {
-            when (tab) {
-                0 -> TodayScreen(
-                    onOpenTarget = { readerTarget = it },
-                    onOpenShelf = { openCollection(it.slug, it.name, it.entryOrigin) }
-                )
-                1 -> LibraryScreen(
-                    layout = libraryLayout,
-                    onLayoutChange = { libraryLayout = it },
-                    onChoosingEdition = { opening?.cancel() },
-                    onOpenCollection = { slug, name, origin -> openCollection(slug, name, origin) },
-                    onOpenEdition = { slug, name, origin ->
-                        openCollection(slug, name, origin, explicitEdition = true)
+        }
+    } else {
+        rootState.SaveableStateProvider("root-tabs") {
+            Box(Modifier.fillMaxSize()) {
+                RootTabScaffold(
+                    selected = visibleTab,
+                    onSelect = { tab = it },
+                    modifier = Modifier.readerEntryBackdrop(readerTarget != null),
+                    aboveDock = {
+                        SavedUndoBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }
-                )
-                2 -> SavedScreen(
-                    filter = savedFilter,
-                    onFilterSelect = { savedFilter = it },
-                    filterBelowHeading = false,
-                    onOpenTarget = { readerTarget = it }
-                )
-                else -> SettingsScreen(onShowSignIn = onShowSignIn)
+                ) {
+                    when (visibleTab) {
+                        0 -> TodayScreen(
+                            onOpenTarget = { readerTarget = it },
+                            onOpenShelf = { openCollection(it.slug, it.name, it.entryOrigin) },
+                            onOpenSettings = { settingsOpen = true }
+                        )
+                        1 -> LibraryScreen(
+                            layout = libraryLayout,
+                            onLayoutChange = { libraryLayout = it },
+                            onChoosingEdition = { opening?.cancel() },
+                            onOpenCollection = { slug, name, origin -> openCollection(slug, name, origin) },
+                            onOpenEdition = { slug, name, origin ->
+                                openCollection(slug, name, origin, explicitEdition = true)
+                            }
+                        )
+                        2 -> SavedScreen(
+                            filter = savedFilter,
+                            onFilterSelect = { savedFilter = it },
+                            filterBelowHeading = false,
+                            onOpenTarget = { readerTarget = it }
+                        )
+                        else -> Unit
+                    }
+                }
             }
         }
     }
@@ -257,6 +275,7 @@ fun MainTabs(
         ReaderEntry(target, onClose = { readerTarget = null }, onOpenSaved = {
             readerTarget = null
             tab = 2
+            settingsOpen = false
         }, onOpenReferenceEdition = { slug, name ->
             readerTarget = ReaderOpenTarget(slug, name)
         })

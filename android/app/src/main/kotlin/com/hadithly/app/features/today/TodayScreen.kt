@@ -133,7 +133,8 @@ internal fun todayGreeting(name: String?): String {
 fun TodayScreen(
     onOpenTarget: (ReaderOpenTarget) -> Unit,
     previewState: String? = null,
-    onOpenShelf: (ReaderOpenTarget) -> Unit = onOpenTarget
+    onOpenShelf: (ReaderOpenTarget) -> Unit = onOpenTarget,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     val app = rememberApp()
     val homeColors = LocalHadithlyColors.current
@@ -236,7 +237,14 @@ fun TodayScreen(
             verticalArrangement = Arrangement.spacedBy(Spacing.lg),
             modifier = Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg)
         ) {
-            RootTabHeading(stringResource(R.string.app_today))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                RootTabHeading(stringResource(R.string.app_today), Modifier.weight(1f))
+                if (onOpenSettings != null) TodaySettingsButton(onOpenSettings)
+            }
             val name = Clerk.user?.username?.takeIf { it.isNotBlank() }
                 ?: Clerk.user?.firstName?.takeIf { it.isNotBlank() }
             val locale = LocalConfiguration.current.locales[0]

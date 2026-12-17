@@ -43,8 +43,8 @@ class RootParityCaptureTest {
                             Box(Modifier.fillMaxSize().statusBarsPadding()) {
                                 key(screen) {
                                     when (screen) {
-                                        "today-ready" -> TodayScreen({}, previewState = "ready")
-                                        "today-empty" -> TodayScreen({}, previewState = "empty")
+                                        "today-ready" -> TodayScreen({}, previewState = "ready", onOpenSettings = {})
+                                        "today-empty" -> TodayScreen({}, previewState = "empty", onOpenSettings = {})
                                         else -> LibraryContent(
                                             progress = emptyList(), summaries = emptyMap(), loading = false,
                                             layout = when (screen) {
