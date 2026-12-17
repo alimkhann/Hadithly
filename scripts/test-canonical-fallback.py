@@ -172,6 +172,31 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
 
+        def exact_source():
+            def resolve(route):
+                args = route.request.post_data_json["args"]
+                provider = args.get("provider", "sunnah_now")
+                texts = {"sunnah_now": "Default passage", "sunnah_com": "Shared passage"}
+                if provider not in texts:
+                    return resolver_mock({"status": "not_found"})(route)
+                result = dict(LICENSED_HADITH, canonicalId=f"{provider}:bukhari:713",
+                              providerHadithId="713", referenceDisplay="Bukhari 713",
+                              sourceName=provider, text=dict(LICENSED_HADITH["text"],
+                                                            providerEnglish=texts[provider]))
+                resolver_mock(result)(route)
+
+            url = f"{BASE}/hadith/bukhari/713?provider="
+            page = with_page(browser, url + "sunnah_com", resolve)
+            actual = page.locator("#canonical-translation").inner_text()
+            assert actual == "Shared passage", actual
+            assert "sunnah_com" in page.locator("#canonical-meta").inner_text()
+            assert page.locator("#canonical-open-app").get_attribute("href") == url + "sunnah_com"
+            missing = with_page(browser, url + "local_dump", resolve)
+            expect_visible(missing, "#canonical-notfound")
+            hidden(missing, "#canonical-resolved")
+
+        check("same number, exact source", exact_source)
+
         def licensed_text():
             page = with_page(
                 browser,
