@@ -125,7 +125,8 @@ internal fun SavedScreen(
     filter: SavedFilter,
     onFilterSelect: (SavedFilter) -> Unit,
     filterBelowHeading: Boolean,
-    onOpenTarget: (ReaderOpenTarget) -> Unit
+    onOpenTarget: (ReaderOpenTarget) -> Unit,
+    onOpenLibrary: (() -> Unit)? = null
 ) {
     val app = rememberApp()
     val writeScope = rememberCoroutineScope()
@@ -185,7 +186,7 @@ internal fun SavedScreen(
             createScope = actionScope
             showCreateFolder = true
         }
-    ) {
+    ) { viewportHeight ->
         if (folders.isNotEmpty()) {
             item(key = "saved-folders", contentType = "folders") {
                 Row(
@@ -307,12 +308,16 @@ internal fun SavedScreen(
             }
             visible.isEmpty() -> {
                 item(key = "saved-empty") {
-                    SavedEmptyState(
-                        filter.ordinal,
-                        folderId != null,
-                        Icons.Filled.Bookmark,
-                        Modifier.padding(top = Spacing.lg).wadiGlass()
-                    )
+                    if (filter == SavedFilter.All && folderId == null && onOpenLibrary != null) {
+                        EmptySavedLibraryCard(viewportHeight, folders.isNotEmpty(), onOpenLibrary)
+                    } else {
+                        SavedEmptyState(
+                            filter.ordinal,
+                            folderId != null,
+                            Icons.Filled.Bookmark,
+                            Modifier.padding(top = Spacing.lg).wadiGlass()
+                        )
+                    }
                 }
             }
             else -> items(visible, key = {
@@ -381,9 +386,10 @@ internal fun SavedScrollableContent(
     onCreateFolder: () -> Unit,
     state: LazyListState = rememberLazyListState(),
     filterBelowHeading: Boolean = false,
-    content: LazyListScope.() -> Unit
+    content: LazyListScope.(Dp) -> Unit
 ) {
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val viewportHeight = maxHeight
         LazyColumn(
             state = state,
             modifier = Modifier.fillMaxSize().testTag("saved.list"),
@@ -409,7 +415,7 @@ internal fun SavedScrollableContent(
                     SavedFilterAccessory(filter, onFilterSelect)
                 }
             }
-            content()
+            content(viewportHeight)
         }
         if (filterBelowHeading) {
             SavedFolderAction(

@@ -149,7 +149,9 @@ class RootTabScaffoldTest {
         val dock = bounds("tabs.bar")
         with(compose.density) {
             assertEquals(62.dp.toPx(), dock.height, 1.5f)
-            assertEquals(20.dp.toPx(), dock.left - bounds("tabs.viewport").left, 1.5f)
+            val viewport = bounds("tabs.viewport")
+            assertEquals(minOf(280.dp.toPx(), viewport.width - 40.dp.toPx()), dock.width, 1.5f)
+            assertEquals(viewport.center.x, dock.center.x, 1.5f)
         }
         val y = (dock.top + dock.height * 0.46f).toInt()
         val lightUnderlay = Color(image.getPixel((dock.left + dock.width * 0.07f).toInt(), y))

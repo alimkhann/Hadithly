@@ -274,7 +274,8 @@ internal fun MainTabs(
                             filter = savedFilter,
                             onFilterSelect = { savedFilter = it },
                             filterBelowHeading = false,
-                            onOpenTarget = { readerTarget = it }
+                            onOpenTarget = { readerTarget = it },
+                            onOpenLibrary = { tab = 1 }
                         )
                         else -> Unit
                     }
