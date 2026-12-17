@@ -1804,12 +1804,22 @@ private fun Modifier.readerGlassPress(
     motionAllowed: Boolean,
 ): Modifier {
     val pressed by interaction.collectIsPressedAsState()
+    val tint = LocalHadithlyColors.current.textPrimary.copy(alpha = .08f)
     val scale by animateFloatAsState(
         targetValue = if (pressed && motionAllowed) .93f else 1f,
         animationSpec = if (motionAllowed) tween(if (pressed) 105 else 180) else snap(),
         label = "readerGlassPress",
     )
-    return graphicsLayer { scaleX = scale; scaleY = scale }
+    val moving = if (motionAllowed) graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    } else {
+        this
+    }
+    return moving.drawWithContent {
+        drawContent()
+        if (pressed) drawRoundRect(tint, cornerRadius = CornerRadius(size.minDimension / 2))
+    }
 }
 
 /** Observe per-frame scroll only in the HUD, outside the pager's composition scope. */

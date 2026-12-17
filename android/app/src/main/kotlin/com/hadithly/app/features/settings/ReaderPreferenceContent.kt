@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -867,15 +868,26 @@ internal fun PreferenceDisclosure(
     value: String,
     expanded: Boolean,
     tag: String,
+    inlineValue: Boolean = false,
     onClick: () -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     val state = nativeText(if (expanded) "Expanded" else "Collapsed")
     ListItem(
         headlineContent = { Text(nativeText(title), color = colors.textPrimary, fontWeight = FontWeight.Medium) },
-        supportingContent = { Text(value, color = colors.textSecondary) },
+        supportingContent = if (inlineValue) null else {
+            { Text(value, color = colors.textSecondary) }
+        },
         trailingContent = {
-            Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null, tint = colors.textSecondary)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                if (inlineValue) {
+                    Text(value, color = colors.textSecondary, textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 140.dp))
+                }
+                Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null, tint = colors.textSecondary)
+            }
         },
         colors = ListItemDefaults.colors(
             containerColor = androidx.compose.ui.graphics.Color.Transparent

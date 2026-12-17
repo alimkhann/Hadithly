@@ -57,7 +57,10 @@ internal fun ReadingLanguageChoices(
         publishedLanguageLabel(language),
         expanded,
         "$prefix.translationLanguages",
-        onToggle
+        inlineValue = prefix == "reader" &&
+            androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.3f &&
+            androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 340,
+        onClick = onToggle,
     )
     if (expanded) {
         availableLocales.forEach { code ->

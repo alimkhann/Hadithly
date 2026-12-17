@@ -103,6 +103,10 @@ class ReaderParityCaptureTest {
             compose.onNodeWithTag("reader.settings.title").assertIsDisplayed()
             compose.onNodeWithTag("reader.settings.close").assertIsDisplayed()
             capture(app.cacheDir, "paper-settings")
+            val language = compose.onNodeWithTag("reader.translationLanguages")
+            language.assertIsDisplayed().performClick()
+            compose.onNodeWithTag("reader.language.en").assertIsDisplayed()
+            language.performClick()
             compose.onNodeWithTag("reader.settings.close").performClick()
             menu.assertIsDisplayed()
         } finally {
