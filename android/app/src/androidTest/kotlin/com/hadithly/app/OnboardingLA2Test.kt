@@ -79,7 +79,16 @@ class OnboardingLA2Test {
     }
 
     @Test fun unavailableReadingLanguageCanRecoverWithoutChangingAppLanguage() {
-        assumeTrue(BuildConfig.AUTOMATION)
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        val automation = target.classLoader.loadClass("com.hadithly.app.BuildConfig")
+            .getField("AUTOMATION").getBoolean(null)
+        if (InstrumentationRegistry.getArguments().getString("requireWadiFixtures") == "1") {
+            assertTrue(
+                "Install the automation APK before running the requested Wadi fixture",
+                automation
+            )
+        }
+        assumeTrue(automation)
         val activity = compose.activity
         val app = activity.application as HadithlyApplication
         val prefs = activity.getSharedPreferences("onboarding", 0)
