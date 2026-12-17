@@ -583,6 +583,8 @@ class ReaderViewModel(
         val isLoadingPage: Boolean = false,
         val pageIndex: Int = 0,
         val chromeVisible: Boolean = true,
+        val speechPassage: String? = null,
+        val speechHighlight: String? = null,
         val language: String = "en",
         val translations: Map<String, TranslationUiState> = emptyMap(),
         val curatedTranslations: Map<String, CuratedTranslationState> = emptyMap(),
@@ -1491,6 +1493,16 @@ class ReaderViewModel(
                 target = ReaderPagePills.Target.Page(previous)
             )
         )
+    }
+
+    internal fun selectSpeech(id: String?) {
+        _state.update {
+            it.copy(speechPassage = id, speechHighlight = null, chromeVisible = true)
+        }
+    }
+
+    internal fun highlightSpeech(id: String?) {
+        _state.update { it.copy(speechHighlight = if (id == it.speechPassage) id else null) }
     }
 
     fun toggleChrome() = _state.update { it.copy(chromeVisible = !it.chromeVisible) }

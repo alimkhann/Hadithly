@@ -1,3 +1,6 @@
+import AVFoundation
+import ClerkConvex
+import ConvexMobile
 import SwiftUI
 import XCTest
 @testable import Hadithly
@@ -8,6 +11,48 @@ import XCTest
 /// per-block action set, and position-reanchor survival across the density
 /// restyle. All pure logic; no network, no layout.
 final class ReaderR6ATests: XCTestCase {
+    @MainActor
+    func testSpeechChannelsForEveryReaderLanguage() {
+        let client = ConvexClientWithAuth(deploymentUrl: "https://example.invalid", authProvider: ClerkConvexAuthProvider())
+        let row = hadith()
+        for language in SupportedLanguages.all {
+            let locale = language.code
+            let model = ReaderModel(convex: client, collectionSlug: "bukhari", collectionName: "Test",
+                language: locale, isSignedIn: { false })
+            defer { model.stop() }
+            let text = "  Exact " + locale + "\n"
+            let translation = ReaderTranslation(translationId: locale, translation: text, confidence: nil, riskFlags: [],
+                glossaryNotes: [], source: "official", sourceLabel: "Test", aiModel: nil, groundingUsed: false,
+                citations: [], sourceReferenceUrl: nil, cached: true)
+            model.seedQ1TranslationForUITest(id: row.internalId, state: .loaded(translation), allowance: nil)
+            var prefs = ReaderPreferences()
+            prefs.arabicVisible = true
+            prefs.translationVisible = false
+            XCTAssertEqual(model.speechTracks(for: row, preferences: prefs).map(\.locale), ["ar"])
+            prefs.translationVisible = true
+            let both = model.speechTracks(for: row, preferences: prefs)
+            XCTAssertEqual(both.map(\.locale), locale == "ar" ? ["ar"] : ["ar", locale])
+            if locale != "ar" {
+                prefs.arabicVisible = false
+                let only = model.speechTracks(for: row, preferences: prefs)
+                XCTAssertEqual(only.map(\.text), [text])
+                XCTAssertEqual(only.map(\.edition), [locale])
+            }
+        }
+    }
+
+    func testSpeechVoiceOrderPrefersQualityThenIdentifier() {
+        let candidates = [
+            (AVSpeechSynthesisVoiceQuality.default.rawValue, "a-default"),
+            (AVSpeechSynthesisVoiceQuality.premium.rawValue, "b-premium"),
+            (AVSpeechSynthesisVoiceQuality.enhanced.rawValue, "a-enhanced"),
+            (AVSpeechSynthesisVoiceQuality.premium.rawValue, "a-premium"),
+        ]
+        XCTAssertEqual(
+            candidates.sorted(by: SpeechTrack.voicePrecedes).map { $0.1 },
+            ["a-premium", "b-premium", "a-enhanced", "a-default"])
+    }
+
     func testSpeechPreservesSourceAndReadsTheArabicHonorific() {
         let source = "  رَسُولُ اللَّهِ ﷺ\n"
         let track = SpeechTrack(passage: "second", locale: "ar", edition: "source", label: "Arabic", text: source)

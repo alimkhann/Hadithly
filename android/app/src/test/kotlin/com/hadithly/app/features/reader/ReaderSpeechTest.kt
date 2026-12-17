@@ -15,6 +15,33 @@ class ReaderSpeechTest {
     }
 
     @Test
+    fun shortAndChunkedPassagesKeepTheirEnglishAndArabicEndings() {
+        val endings = listOf("the yellow lantern", "المصباح الأصفر")
+        for (ending in endings) {
+            assertEquals(listOf(ending), ending.speechChunks(99))
+            val long = ("$ending. ").repeat(50) + ending
+            val chunks = long.speechChunks(99)
+            assertTrue(chunks.size > 1)
+            assertEquals(long, chunks.joinToString(""))
+            assertTrue(chunks.last().endsWith(ending))
+        }
+    }
+
+    @Test
+    fun defaultVoiceOrderUsesQualityThenLatencyThenName() {
+        data class Candidate(val name: String, val quality: Int, val latency: Int)
+        val names = listOf(
+            Candidate("a-default", 300, 100),
+            Candidate("b-premium", 500, 300),
+            Candidate("a-premium", 500, 300),
+            Candidate("z-premium-fast", 500, 200)
+        ).sortedWith(
+            speechVoiceOrder(quality = { it.quality }, latency = { it.latency }, name = { it.name })
+        ).map { it.name }
+        assertEquals(listOf("z-premium-fast", "a-premium", "b-premium", "a-default"), names)
+    }
+
+    @Test
     fun honorificExpansionIsLimitedToArabicSpeech() {
         val source = "  رَسُولُ اللَّهِ ﷺ\n"
         val track = SpeechTrack("second", "ar", "edition", "label", source)

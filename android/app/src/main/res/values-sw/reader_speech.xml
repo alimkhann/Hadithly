@@ -9,4 +9,9 @@
     <string name="speech_missing">Hakuna sauti ya lugha hii bila intaneti. Angalia mipangilio ya matamshi.</string>
     <string name="speech_failed">Imeshindwa kucheza. Angalia sauti na kifaa cha kutoa sauti.</string>
     <string name="speech_preparing">Inaandaa sauti…</string>
+    <string name="speech_previous">Hadithi iliyotangulia</string>
+    <string name="speech_next">Hadithi inayofuata</string>
+    <string name="speech_skip">Nenda kwenye tafsiri</string>
+    <string name="speech_close">Funga kichezaji</string>
+    <string name="speech_untranslated">Tafsiri ya hadithi hii haipatikani</string>
 </resources>

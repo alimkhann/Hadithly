@@ -9,4 +9,9 @@
     <string name="speech_missing">Бұл тілде офлайн дауыс жоқ. Сөйлеу баптауларын тексеріңіз.</string>
     <string name="speech_failed">Ойнату мүмкін емес. Дауыс пен дыбыс шығысын тексеріңіз.</string>
     <string name="speech_preparing">Дауыс дайындалуда…</string>
+    <string name="speech_previous">Алдыңғы хадис</string>
+    <string name="speech_next">Келесі хадис</string>
+    <string name="speech_skip">Аудармаға өту</string>
+    <string name="speech_close">Ойнатқышты жабу</string>
+    <string name="speech_untranslated">Бұл хадистің аудармасы қолжетімсіз</string>
 </resources>

@@ -9,4 +9,9 @@
     <string name="speech_missing">Tidak ada suara offline untuk bahasa ini. Periksa setelan ucapan.</string>
     <string name="speech_failed">Tidak dapat memutar. Periksa suara dan keluaran audio.</string>
     <string name="speech_preparing">Menyiapkan suara…</string>
+    <string name="speech_previous">Hadis sebelumnya</string>
+    <string name="speech_next">Hadis berikutnya</string>
+    <string name="speech_skip">Lewati ke terjemahan</string>
+    <string name="speech_close">Tutup pemutar</string>
+    <string name="speech_untranslated">Terjemahan hadis ini tidak tersedia</string>
 </resources>

@@ -92,7 +92,19 @@ internal fun speechTracks(
                 )
             )
         }
-    } else if (row.provider != "layered" && language == "en" && loaded?.source != "official") {
+    } else if (row.provider != "layered" && loaded?.source == "official") {
+        if (loaded.translation.isNotBlank()) {
+            add(
+                SpeechTrack(
+                    row.internalId,
+                    language,
+                    loaded.translationId,
+                    loaded.sourceLabel,
+                    loaded.translation
+                )
+            )
+        }
+    } else if (row.provider != "layered" && language == "en") {
         row.englishText?.takeIf { it.isNotBlank() }?.let {
             add(SpeechTrack(row.internalId, language, row.provider, row.collectionName, it))
         }
@@ -114,8 +126,14 @@ internal fun String.speechChunks(limit: Int): List<String> = buildList {
     }
 }
 
+internal fun <T> speechVoiceOrder(
+    quality: (T) -> Int,
+    latency: (T) -> Int,
+    name: (T) -> String
+): Comparator<T> = compareByDescending(quality).thenBy(latency).thenBy(name)
+
 internal class ReaderSpeaker(private val context: Context) {
-    enum class State { Loading, Idle, Preparing, Playing, Paused, Failed }
+    enum class State { Loading, Idle, Preparing, Playing, Paused, Finished, Failed }
 
     var state by mutableStateOf(State.Loading)
         private set
@@ -168,7 +186,9 @@ internal class ReaderSpeaker(private val context: Context) {
             handler.post {
                 val tts = engine ?: return@post
                 if (status == TextToSpeech.SUCCESS) {
-                    voices = installed(tts).sortedBy { it.name }
+                    voices = installed(tts).sortedWith(
+                        speechVoiceOrder(quality = { it.quality }, latency = { it.latency }, name = { it.name })
+                    )
                     state = State.Idle
                 } else {
                     state = State.Failed
@@ -207,7 +227,7 @@ internal class ReaderSpeaker(private val context: Context) {
 
         fun next() {
             if (session != request) return
-            if (!chunks.hasNext()) return stop()
+            if (!chunks.hasNext()) return stop(State.Finished)
             if (track.expires <= System.currentTimeMillis() || tts.voice != voice ||
                 voice !in installed(tts)
             ) {

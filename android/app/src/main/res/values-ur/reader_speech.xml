@@ -9,4 +9,9 @@
     <string name="speech_missing">اس زبان کے لیے آف لائن آواز نہیں ہے۔ گفتار کی ترتیبات دیکھیں۔</string>
     <string name="speech_failed">آواز نہیں چل سکی۔ آواز اور آڈیو آؤٹ پٹ چیک کریں۔</string>
     <string name="speech_preparing">آواز تیار ہو رہی ہے…</string>
+    <string name="speech_previous">پچھلی حدیث</string>
+    <string name="speech_next">اگلی حدیث</string>
+    <string name="speech_skip">ترجمے پر جائیں</string>
+    <string name="speech_close">پلیئر بند کریں</string>
+    <string name="speech_untranslated">اس حدیث کا ترجمہ دستیاب نہیں</string>
 </resources>

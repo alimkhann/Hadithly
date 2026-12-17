@@ -5,6 +5,7 @@ import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
 import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.data.ReadingPositionAnchor
+import com.hadithly.app.core.data.SupportedLanguages
 import com.hadithly.app.core.offline.LayeredEdition
 import com.hadithly.app.core.offline.LayeredReadingTranslation
 import com.hadithly.app.core.offline.LayeredTranslationOption
@@ -181,6 +182,23 @@ class ReaderPassageWindowTest {
         turns.clear()
         assertNull(turns.returningTo(page(1)))
         assertFalse(turns.accepts(restored, saved))
+    }
+
+    @Test
+    fun speechFollowsVisibleChannelsForEveryReaderLanguage() {
+        val row = page(2).items.single().copy(provider = "sunnah_now")
+        for ((locale, _) in SupportedLanguages.all) {
+            val text = ReaderTranslation(locale, "  Exact $locale\n", source = "official", sourceLabel = "Test")
+            val original = speechTracks(row, true, false, locale, text, null)
+            assertEquals(listOf("ar"), original.map { it.locale })
+            val both = speechTracks(row, true, true, locale, text, null)
+            assertEquals(if (locale == "ar") listOf("ar") else listOf("ar", locale), both.map { it.locale })
+            if (locale != "ar") {
+                val only = speechTracks(row, false, true, locale, text, null).single()
+                assertEquals(text.translation, only.text)
+                assertEquals(locale, only.edition)
+            }
+        }
     }
 
     @Test

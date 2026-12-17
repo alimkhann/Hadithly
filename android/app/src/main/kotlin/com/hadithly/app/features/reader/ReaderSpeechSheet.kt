@@ -1,11 +1,16 @@
 package com.hadithly.app.features.reader
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -18,7 +23,9 @@ import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +61,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hadithly.app.R
+import com.hadithly.app.core.data.ReaderHadith
+import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.ChromeOpacity
 import com.hadithly.app.core.theme.ChromeShapes
@@ -64,7 +74,88 @@ import com.hadithly.app.features.reader.ReaderSpeaker.State
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun ReaderSpeechSheet(reference: String, tracks: List<SpeechTrack>, dismiss: () -> Unit) {
+internal fun ReaderSpeechDock(
+    model: ReaderViewModel,
+    state: ReaderViewModel.ReaderState,
+    preferences: ReaderPreferences,
+    page: ReaderViewModel.PreparedPage?,
+    previous: ReaderViewModel.PreparedPage?,
+    next: ReaderViewModel.PreparedPage?
+) {
+    val rows = page?.window?.rows ?: page?.page?.items.orEmpty()
+    val index = rows.indexOfFirst { it.internalId == state.speechPassage }
+    val row = rows.getOrNull(index)
+    if (row == null) {
+        LaunchedEffect(state.speechPassage) { model.selectSpeech(null) }
+        return
+    }
+    val search = state.searchSelection?.takeIf { it.canonicalId == row.canonicalId }
+    val tracks = speechTracks(
+        row,
+        publishedArabicVisible(
+            row.provider == "layered",
+            state.language,
+            preferences.arabicVisible
+        ) ||
+            search?.locale == "ar",
+        preferences.translationVisible || (search != null && search.locale != "ar"),
+        state.language,
+        (state.translations[row.internalId] as? TranslationUiState.Loaded)?.translation,
+        state.publishedPassages[row.internalId]
+    )
+    val original = remember(row.internalId) {
+        listOf(
+            state.selectedVolumeId,
+            state.pageIndex,
+            state.language,
+            state.readingProfile,
+            tracks
+        )
+    }
+    if (original !=
+        listOf(
+            state.selectedVolumeId,
+            state.pageIndex,
+            state.language,
+            state.readingProfile,
+            tracks
+        )
+    ) {
+        LaunchedEffect(row.internalId) { model.selectSpeech(null) }
+        return
+    }
+    val before =
+        rows.getOrNull(index - 1) ?: (previous?.window?.rows ?: previous?.page?.items)?.lastOrNull()
+    val after =
+        rows.getOrNull(index + 1) ?: (next?.window?.rows ?: next?.page?.items)?.firstOrNull()
+    fun move(target: ReaderHadith, neighbor: ReaderViewModel.PreparedPage?) {
+        if (target in rows || neighbor != null && model.commitPreparedNeighbor(neighbor)) {
+            model.selectSpeech(target.internalId)
+        } else {
+            model.selectSpeech(null)
+        }
+    }
+    ReaderSpeechSheet(
+        row.readingReference,
+        tracks,
+        translationExpected = preferences.translationVisible && state.language != "ar",
+        previous = before?.let { { move(it, previous) } },
+        next = after?.let { { move(it, next) } },
+        highlight = model::highlightSpeech
+    ) { model.selectSpeech(null) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ReaderSpeechSheet(
+    reference: String,
+    tracks: List<SpeechTrack>,
+    translationExpected: Boolean = false,
+    previous: (() -> Unit)? = null,
+    next: (() -> Unit)? = null,
+    highlight: (String?) -> Unit = {},
+    dismiss: () -> Unit
+) {
     val session by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
     val account = Triple(session?.id, session?.user?.id, session?.status)
     val initial = remember { account }
@@ -72,185 +163,260 @@ internal fun ReaderSpeechSheet(reference: String, tracks: List<SpeechTrack>, dis
         LaunchedEffect(account) { dismiss() }
         return
     }
-    SpeechDialog(reference, tracks, dismiss)
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SpeechDialog(reference: String, tracks: List<SpeechTrack>, dismiss: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val speaker = remember { ReaderSpeaker(context) }
+    var expanded by remember { mutableStateOf(true) }
+    var speed by remember { mutableStateOf(1f) }
+    var index by remember(tracks) { mutableStateOf(0) }
+    val choices = remember { mutableStateMapOf<String, String>() }
+    var advance by remember { mutableStateOf(false) }
+    val colors = LocalHadithlyColors.current
+    val track = tracks.getOrNull(index)
+    val active = speaker.state in setOf(State.Playing, State.Paused, State.Preparing)
+    fun matching(item: SpeechTrack) =
+        speaker.voices.filter { item.matches(it.locale.toLanguageTag()) }
+    fun selected(item: SpeechTrack) =
+        matching(item).singleOrNull { it.name == choices[item.locale] }
+    fun close() {
+        speaker.stop()
+        highlight(null)
+        dismiss()
+    }
+    fun play(position: Int) {
+        val item = tracks.getOrNull(position) ?: return
+        speaker.stop()
+        index = position
+        val voice = selected(item)
+        if (voice == null) {
+            expanded = true
+            highlight(null)
+            return
+        }
+        speaker.play(item, voice, speed)
+        expanded = speaker.state != State.Preparing
+    }
+    fun step(action: (() -> Unit)?) {
+        advance = speaker.state == State.Playing
+        speaker.stop()
+        highlight(null)
+        expanded = true
+        action?.invoke()
+    }
     DisposableEffect(speaker) {
         speaker.open()
         onDispose { speaker.close() }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
-        speaker.stop()
-        dismiss()
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { close() }
+    LaunchedEffect(tracks, speaker.voices) {
+        for (item in tracks) {
+            matching(item).firstOrNull()?.let { choices.putIfAbsent(item.locale, it.name) }
+        }
+        if (advance && tracks.isNotEmpty() && tracks.all { selected(it) != null }) {
+            play(0)
+        }
+        advance = false
     }
-    var track by remember { mutableStateOf(tracks.first()) }
-    var expanded by remember { mutableStateOf(false) }
-    var speed by remember { mutableStateOf(1f) }
-    var voiceName by remember(track) { mutableStateOf("") }
-    val voices = speaker.voices.filter { track.matches(it.locale.toLanguageTag()) }
-    val voice = voices.singleOrNull { it.name == voiceName }
-    val active = speaker.state in setOf(State.Playing, State.Paused, State.Preparing)
-    LaunchedEffect(track) {
-        if (track.expires.isFinite()) {
-            delay(track.expires.toLong() - System.currentTimeMillis())
-            speaker.stop()
-            dismiss()
+    LaunchedEffect(tracks) {
+        val expiry = tracks.minOfOrNull { it.expires } ?: return@LaunchedEffect
+        if (expiry.isFinite()) {
+            delay(expiry.toLong() - System.currentTimeMillis())
+            close()
         }
     }
-    val compact = active && !expanded
-    val colors = LocalHadithlyColors.current
+    LaunchedEffect(speaker.state, tracks) {
+        when (speaker.state) {
+            State.Finished -> if (index + 1 < tracks.size) play(index + 1) else close()
+            State.Playing, State.Paused -> highlight(track?.passage)
+            State.Failed -> {
+                highlight(null)
+                expanded = true
+            }
+            State.Idle -> {
+                highlight(null)
+                if (!expanded) close()
+            }
+            else -> Unit
+        }
+    }
+    var progress by remember(tracks, index) { mutableStateOf(0f) }
+    LaunchedEffect(speaker.state, tracks, index) {
+        do {
+            progress = speaker.progress()
+            delay(250)
+        } while (speaker.state == State.Playing)
+    }
+    if (active && !expanded) {
+        Row(
+            Modifier.fillMaxWidth().wadiGlass(ChromeShapes.pill, strength = 1.28f)
+                .heightIn(min = 52.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Timeline(tracks, index, progress, reference, { expanded = true }, { play(1) },
+                Modifier.weight(1f).padding(start = Spacing.md))
+            Transport(speaker)
+            IconButton(onClick = ::close) {
+                Icon(
+                    Icons.Filled.Close,
+                    stringResource(R.string.speech_close),
+                    tint = colors.textPrimary
+                )
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth().height(Spacing.sm).clickable { expanded = true },
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Spacer(Modifier.size(32.dp, 4.dp).background(colors.textSecondary, ChromeShapes.pill))
+        }
+    }
+    if (!expanded) return
     ModalBottomSheet(
-        onDismissRequest = dismiss,
+        onDismissRequest = { if (active) expanded = false else close() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Color.Transparent,
         dragHandle = null,
-        scrimColor = if (compact) {
-            Color.Transparent
-        } else {
-            MaterialTheme.colorScheme.scrim.copy(
-                alpha = 0.32f
-            )
-        },
         contentColor = colors.textPrimary
     ) {
-        val shape = if (compact) ChromeShapes.pill else ChromeShapes.panel
         Column(
             Modifier.padding(Spacing.md).fillMaxWidth()
-                .background(colors.background.copy(alpha = ChromeOpacity.GLASS_CONTROL), shape)
-                .wadiGlass(shape, strength = 1.28f)
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    horizontal = Spacing.lg,
-                    vertical = if (compact) Spacing.xs else Spacing.md
-                ),
+                .background(
+                    colors.background.copy(alpha = ChromeOpacity.GLASS_CONTROL),
+                    ChromeShapes.panel
+                )
+                .wadiGlass(ChromeShapes.panel, strength = 1.28f)
+                .verticalScroll(rememberScrollState()).padding(Spacing.lg),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (active) {
-                    val action = if (expanded) {
-                        nativeText("Hide reader controls")
-                    } else {
-                        nativeText("Show reader controls")
-                    }
-                    TextButton(
-                        onClick = { expanded = !expanded },
-                        modifier = Modifier.weight(1f).testTag("reader.speech.expand")
-                            .semantics { onClick(label = action, action = null) }
-                    ) {
-                        Text(reference, Modifier.weight(1f), color = colors.textPrimary)
-                        val arrow = if (expanded) {
-                            Icons.Filled.KeyboardArrowDown
-                        } else {
-                            Icons.Filled.KeyboardArrowUp
-                        }
-                        Icon(arrow, contentDescription = null, tint = colors.textPrimary)
-                    }
-                } else {
-                    Text(reference, Modifier.weight(1f), style = ChromeType.title)
+                val collapse = nativeText("Hide reader controls")
+                Text(
+                    reference,
+                    Modifier.weight(1f).clickable(enabled = active, onClickLabel = collapse) {
+                        expanded = false
+                    },
+                    style = ChromeType.title
+                )
+                IconButton(onClick = ::close, modifier = Modifier.wadiGlass(ChromeShapes.pill)) {
+                    Icon(Icons.Filled.Close, stringResource(R.string.speech_close))
                 }
-                if (compact) {
+            }
+            Timeline(tracks, index, progress, null, {}, { play(1) }, Modifier.fillMaxWidth())
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { step(previous) }, enabled = previous != null) {
+                    Icon(Icons.Filled.SkipPrevious, stringResource(R.string.speech_previous))
+                }
+                if (active) {
                     Transport(speaker)
                 } else {
                     IconButton(
-                        onClick = dismiss,
-                        modifier = Modifier.wadiGlass(ChromeShapes.pill)
+                        onClick = { play(index) },
+                        enabled = track != null && selected(track) != null,
+                        modifier = Modifier.size(56.dp).wadiGlass(ChromeShapes.pill)
                     ) {
-                        Icon(Icons.Filled.Close, nativeText("Done"))
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            stringResource(R.string.speech_play),
+                            Modifier.size(32.dp)
+                        )
                     }
+                }
+                IconButton(onClick = { step(next) }, enabled = next != null) {
+                    Icon(Icons.Filled.SkipNext, stringResource(R.string.speech_next))
                 }
             }
-            if (!compact) {
-                var progress by remember { mutableStateOf(0f) }
-                LaunchedEffect(speaker.state) {
-                    progress = speaker.progress()
-                    while (speaker.state == State.Playing) {
-                        delay(250)
-                        progress = speaker.progress()
-                    }
-                }
-                LinearProgressIndicator(
-                    progress = { progress },
-                    color = colors.textPrimary,
-                    trackColor = colors.divider,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(
-                        Spacing.xl,
-                        Alignment.CenterHorizontally
-                    )
-                ) {
-                    if (active) {
-                        Transport(speaker)
-                    } else {
-                        IconButton(
-                            onClick = {
-                                expanded = false
-                                voice?.let { speaker.play(track, it, speed) }
-                            },
-                            enabled = voice != null,
-                            modifier = Modifier.size(56.dp).wadiGlass(ChromeShapes.pill)
-                        ) {
-                            Icon(
-                                Icons.Filled.PlayArrow,
-                                stringResource(R.string.speech_play),
-                                Modifier.size(32.dp)
-                            )
-                        }
-                    }
-                }
-                if (voices.isNotEmpty()) {
-                    SpeechChoice(
-                        voice?.name ?: stringResource(R.string.speech_choose),
-                        !active,
-                        voices,
-                        { it.name },
-                        voiceRow = true
-                    ) { voiceName = it.name }
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                ) {
-                    SpeechChoice(
-                        track.locale + " · " + track.label,
-                        !active,
-                        tracks,
-                        { it.locale + " · " + it.label },
-                        modifier = Modifier.weight(1f)
-                    ) { track = it }
-                    SpeechChoice(
-                        stringResource(R.string.speech_speed) + " · $speed×",
-                        !active,
-                        listOf(0.75f, 1f, 1.25f, 1.5f),
-                        {
-                            "$it×"
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { speed = it }
-                }
+            if (tracks.isEmpty() || translationExpected && tracks.all { it.locale == "ar" }) {
+                Text(stringResource(R.string.speech_untranslated))
+            }
+            for (item in tracks) {
+                val voices = matching(item)
                 val status = when {
                     speaker.state == State.Loading -> nativeText("Loading…")
-                    speaker.state == State.Failed -> stringResource(R.string.speech_failed)
                     voices.isEmpty() -> stringResource(R.string.speech_missing)
-                    else -> null
+                    else -> selected(item)?.name ?: stringResource(R.string.speech_choose)
                 }
-                if (status != null) {
-                    Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                SpeechChoice(
+                    item.locale + " · " + item.label + "\n" + status,
+                    !active && voices.isNotEmpty(),
+                    voices,
+                    { it.name },
+                    modifier = Modifier.testTag("reader.voice." + item.locale),
+                    voiceRow = true
+                ) { choices[item.locale] = it.name }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                SpeechChoice(
+                    stringResource(R.string.speech_speed) + " · $speed×",
+                    !active,
+                    listOf(0.75f, 1f, 1.25f, 1.5f),
+                    {
+                        "$it×"
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { speed = it }
+            }
+            if (speaker.state == State.Failed) Text(stringResource(R.string.speech_failed))
+            Text(
+                stringResource(R.string.speech_disclaimer),
+                Modifier.fillMaxWidth(),
+                color = colors.textSecondary,
+                style = ChromeType.caption,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun Timeline(
+    tracks: List<SpeechTrack>,
+    current: Int,
+    progress: Float,
+    reference: String?,
+    expand: () -> Unit,
+    translate: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalHadithlyColors.current
+    val compact = reference != null
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        tracks.forEachIndexed { position, item ->
+            val skip = position == 1 && current == 0
+            val code = item.locale.take(2).uppercase(java.util.Locale.ROOT)
+            val locale = java.util.Locale.forLanguageTag(item.locale)
+            val name = if (!compact) locale.getDisplayName(locale) else if (position == 0) reference.orEmpty() else code
+            val action = if (skip) stringResource(R.string.speech_skip) else nativeText("Show reader controls")
+            val segment = when {
+                compact && position == 1 -> Modifier.width(48.dp)
+                else -> Modifier.weight(1f)
+            }
+            val tag = when {
+                skip -> "reader.speech.translation"
+                compact && position == 0 -> "reader.speech.expand"
+                else -> "reader.speech.segment.$position"
+            }
+            Column(
+                segment.heightIn(min = 48.dp).testTag(tag)
+                    .then(if (skip || compact) Modifier.clickable(onClickLabel = action, onClick = if (skip) translate else expand) else Modifier),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.CenterVertically)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (position == 0) Arrangement.Start else Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, maxLines = 1, style = ChromeType.caption,
+                        color = if (skip) colors.interactive else colors.textPrimary)
+                    if (skip) Icon(Icons.Filled.SkipNext, null, Modifier.size(14.dp), tint = colors.interactive)
                 }
-                Text(
-                    stringResource(R.string.speech_disclaimer),
-                    modifier = Modifier.fillMaxWidth(),
-                    color = colors.textSecondary,
-                    style = ChromeType.caption,
-                    textAlign = TextAlign.Center
-                )
+                val fill = when {
+                    position < current -> 1f
+                    position == current -> progress
+                    else -> 0f
+                }
+                Box(Modifier.fillMaxWidth().height(3.dp).background(colors.divider, ChromeShapes.pill)) {
+                    if (fill > 0f) Spacer(Modifier.fillMaxWidth(fill).height(3.dp).background(colors.textPrimary, ChromeShapes.pill))
+                }
             }
         }
     }
@@ -258,21 +424,15 @@ private fun SpeechDialog(reference: String, tracks: List<SpeechTrack>, dismiss: 
 
 @Composable
 private fun Transport(speaker: ReaderSpeaker) {
-    if (speaker.state == State.Preparing) {
-        Text(stringResource(R.string.speech_preparing))
-    } else {
-        IconButton(onClick = speaker::toggle) {
-            val paused = speaker.state == State.Paused
-            val icon = if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause
-            Icon(
-                icon,
-                if (paused) nativeText("Resume") else nativeText("Pause"),
-                Modifier.size(28.dp)
-            )
-        }
-    }
-    IconButton(onClick = { speaker.stop() }) {
-        Icon(Icons.Filled.Stop, stringResource(R.string.speech_stop), Modifier.size(28.dp))
+    val colors = LocalHadithlyColors.current
+    val paused = speaker.state == State.Paused
+    IconButton(onClick = speaker::toggle, enabled = speaker.state != State.Preparing) {
+        Icon(
+            if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+            if (paused) nativeText("Resume") else nativeText("Pause"),
+            Modifier.size(28.dp),
+            tint = colors.textPrimary
+        )
     }
 }
 

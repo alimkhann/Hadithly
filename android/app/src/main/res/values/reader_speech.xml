@@ -9,4 +9,9 @@
     <string name="speech_missing">No offline voice for this language. Check speech settings.</string>
     <string name="speech_failed">Playback unavailable. Check the voice and audio output.</string>
     <string name="speech_preparing">Preparing speech…</string>
+    <string name="speech_previous">Previous hadith</string>
+    <string name="speech_next">Next hadith</string>
+    <string name="speech_skip">Skip to translation</string>
+    <string name="speech_close">Close player</string>
+    <string name="speech_untranslated">Translation unavailable for this passage</string>
 </resources>

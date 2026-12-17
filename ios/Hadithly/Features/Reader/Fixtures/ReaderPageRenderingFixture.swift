@@ -277,7 +277,7 @@ struct ReaderPageRenderingFixture: View {
             arabicText: long
                 ? "أَوَّلُ مَا بُدِئَ بِهِ رَسُولُ اللَّهِ ﷺ مِنَ الْوَحْيِ الرُّؤْيَا الصَّالِحَةُ فِي النَّوْمِ، فَكَانَ لاَ يَرَى رُؤْيَا إِلاَّ جَاءَتْ مِثْلَ فَلَقِ الصُّبْحِ."
                 : "سَمِعْتُ رَسُولَ اللَّهِ ﷺ يَقُولُ: إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ، وَإِنَّمَا لِكُلِّ امْرِئٍ مَا نَوَى، فَمَنْ كَانَتْ هِجْرَتُهُ إِلَى دُنْيَا يُصِيبُهَا، أَوْ إِلَى امْرَأَةٍ يَنْكِحُهَا، فَهِجْرَتُهُ إِلَى مَا هَاجَرَ إِلَيْهِ.",
-            englishText: nil, narrator: long ? "Narrated by Aisha" : "Narrated by Umar ibn al-Khattab",
+            englishText: ProcessInfo.processInfo.environment["SPEECH_FIXTURE"] == "group" ? "The beginning of revelation was in the form of true dreams." : nil, narrator: long ? "Narrated by Aisha" : "Narrated by Umar ibn al-Khattab",
             referenceDisplay: "Sahih al-Bukhari · Hadith " + number, collectionName: "Sahih al-Bukhari",
             chapterName: nil,
             authenticity: .init(
@@ -506,9 +506,9 @@ struct ReaderPageRenderingFixture: View {
             palette.background.ignoresSafeArea()
             if NativeFinishingFixtureView.readerScreen != nil {
                 ReaderView.fixture(model: model)
-            } else if inkFixture != nil || ProcessInfo.processInfo.environment["PAGING_RENDER"] == "interactive" {
+            } else if inkFixture != nil || ProcessInfo.processInfo.environment["SPEECH_FIXTURE"] != nil || ProcessInfo.processInfo.environment["PAGING_RENDER"] == "interactive" {
                 if productionFixtureReady {
-                    ReaderView.fixture(model: model, preferences: inkFixture == nil ? nil : preferences)
+                    ReaderView.fixture(model: model, preferences: inkFixture == nil && ProcessInfo.processInfo.environment["SPEECH_FIXTURE"] == nil ? nil : preferences)
                 } else {
                     Color.clear.task {
                         model.seedPagesForUITest(cachedPages(for: selectedVolumeId))

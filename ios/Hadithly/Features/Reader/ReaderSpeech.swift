@@ -1,7 +1,7 @@
 import AVFoundation
 import SwiftUI
 
-struct SpeechTrack: Equatable {
+struct SpeechTrack: Hashable {
     let passage: String
     let locale: String
     let edition: String
@@ -23,13 +23,19 @@ struct SpeechTrack: Equatable {
         AVSpeechSynthesisVoice.speechVoices().filter {
             $0.identifier.hasPrefix("com.apple.") && matches($0.language)
                 && !$0.voiceTraits.contains(.isPersonalVoice)
-        }.sorted { $0.identifier < $1.identifier }
+        }.sorted {
+            Self.voicePrecedes(($0.quality.rawValue, $0.identifier), ($1.quality.rawValue, $1.identifier))
+        }
+    }
+
+    static func voicePrecedes(_ lhs: (quality: Int, id: String), _ rhs: (quality: Int, id: String)) -> Bool {
+        lhs.quality == rhs.quality ? lhs.id < rhs.id : lhs.quality > rhs.quality
     }
 }
 
 @MainActor
 private final class ReaderSpeaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
-    enum State { case idle, playing, paused, unavailable }
+    enum State { case idle, playing, paused, finished, unavailable }
     @Published private(set) var state = State.idle
     @Published private(set) var progress = 0.0
     private let synth = AVSpeechSynthesizer()
@@ -94,7 +100,7 @@ private final class ReaderSpeaker: NSObject, ObservableObject, AVSpeechSynthesiz
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         let id = ObjectIdentifier(utterance)
         Task { @MainActor in
-            if let current, ObjectIdentifier(current) == id { stop() }
+            if let current, ObjectIdentifier(current) == id { stop(.finished) }
         }
     }
 
@@ -106,148 +112,405 @@ private final class ReaderSpeaker: NSObject, ObservableObject, AVSpeechSynthesiz
     }
 }
 
-struct ReaderSpeechSheet: View {
-    let reference: String
-    let tracks: [SpeechTrack]
+extension ReaderModel {
+    func speechTracks(for hadith: ReaderHadith, preferences: ReaderPreferences) -> [SpeechTrack] {
+        let activeTranslation: ReaderTranslation?
+        if case .loaded(let value) = translations[hadith.internalId] {
+            activeTranslation = value
+        } else {
+            activeTranslation = nil
+        }
+        let showsOriginal = language == "ar" || preferences.arabicVisible || arabicSearchPassage == hadith.canonicalId
+        let showsSelectedText =
+            language != "ar" && (preferences.translationVisible || showsSearchTranslation(hadith.canonicalId))
+        var tracks = [SpeechTrack]()
+        if showsOriginal {
+            tracks.append(
+                SpeechTrack(
+                    passage: hadith.internalId, locale: "ar",
+                    edition: hadith.layeredArabicIndexSHA256 ?? hadith.provider,
+                    label: hadith.layeredArabicEdition?.publisher ?? hadith.collectionName, text: hadith.arabicText))
+        }
+        if showsSelectedText {
+            if let block = displayedTranslation(for: hadith),
+                block.text.translationId == activeTranslation?.translationId,
+                block.text.translation.utf8.elementsEqual((activeTranslation?.translation ?? "").utf8)
+            {
+                tracks.append(
+                    SpeechTrack(
+                        passage: hadith.internalId, locale: block.locale,
+                        edition: block.digest, label: block.text.sourceLabel, text: block.text.translation,
+                        expires: block.expiresAt))
+            } else if hadith.provider != "layered", !isLocalPreview,
+                let edition = hadith.sourceEditions?[language]?.first, edition.rights.display,
+                edition.rights.offline, let text = edition.text
+            {
+                tracks.append(
+                    SpeechTrack(
+                        passage: hadith.internalId, locale: language,
+                        edition: edition.source.snapshotSHA256, label: edition.source.label, text: text))
+            } else if hadith.provider != "layered", !isLocalPreview, language == "en",
+                activeTranslation?.source != "official",
+                hadith.sourceEditions == nil, let english = hadith.englishText
+            {
+                tracks.append(
+                    SpeechTrack(
+                        passage: hadith.internalId, locale: language,
+                        edition: hadith.provider, label: hadith.collectionName, text: english))
+            } else if hadith.provider != "layered", hadith.sourceEditions == nil,
+                let activeTranslation, activeTranslation.source == "official"
+            {
+                tracks.append(
+                    SpeechTrack(
+                        passage: hadith.internalId, locale: language,
+                        edition: activeTranslation.translationId, label: activeTranslation.sourceLabel,
+                        text: activeTranslation.translation))
+            }
+        }
+        return tracks.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+}
+
+struct ReaderSpeechDock: View {
+    let model: ReaderModel
+    let preferences: ReaderPreferences
     @Environment(\.readerPalette) private var palette
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var size
     @StateObject private var speaker = ReaderSpeaker()
-    @State private var selection = ""
-    @State private var voiceID = ""
-    @State private var expanded = false
+    @State private var expanded = true
     @State private var rate: Float = 1
+    @State private var choices: [String: String] = [:]
+    @State private var index = 0
+    @State private var queue: [SpeechTrack] = []
+    @State private var advancing = false
+
+    private var row: ReaderHadith? {
+        model.currentPageHadiths.first { $0.internalId == model.speechPassage }
+    }
+
+    private var tracks: [SpeechTrack] {
+        row.map { model.speechTracks(for: $0, preferences: preferences) } ?? []
+    }
+
+    private var reference: String { row.map(ReaderSourceLabel.headerText(for:)) ?? "" }
+    private var active: Bool { speaker.state == .playing || speaker.state == .paused }
+    private var bilingual: Bool { queue.count == 2 }
 
     var body: some View {
-        VStack {
-            if !typeSize.isAccessibilitySize && !expanded && active {
-                HStack {
-                    Button {
-                        expanded = true
-                    } label: {
-                        HStack {
-                            Text(verbatim: reference).font(.headline)
-                            Spacer()
-                            Image(systemName: "chevron.up").accessibilityHidden(true)
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(Text(verbatim: reference) + Text(verbatim: ", ") + Text("Show reader controls"))
-                    .accessibilityIdentifier("reader.speech.expand")
-                    Button {
-                        speaker.toggle()
-                    } label: {
-                        if speaker.state == .playing {
-                            Label("Pause", systemImage: "pause.fill").frame(width: 44, height: 44)
-                        } else {
-                            Label("Resume", systemImage: "play.fill").frame(width: 44, height: 44)
-                        }
-                    }
-                    Button {
-                        speaker.stop()
-                    } label: {
-                        Label("Stop", systemImage: "stop.fill").frame(width: 44, height: 44)
-                    }
+        ZStack {
+            if !expanded { compact }
+        }
+        .sheet(isPresented: $expanded, onDismiss: { if !active { close() } }) {
+            panel
+                .presentationDetents(
+                    size.isAccessibilitySize ? [.large] : [.height(bilingual ? 420 : 352), .large]
+                )
+                .presentationDragIndicator(.visible)
+        }
+        .onAppear { load() }
+        .onChange(of: model.speechPassage) { _, new in
+            if new != nil, new != queue.first?.passage { load() }
+        }
+        .onChange(of: tracks) { _, updated in
+            if updated != queue {
+                if updated.first?.passage == model.speechPassage && updated.first?.passage != queue.first?.passage {
+                    load()
+                } else {
+                    close()
                 }
-                .padding(.horizontal)
-                .labelStyle(.iconOnly)
-                .buttonStyle(.plain)
-                .padding(.vertical, Theme.Spacing.xs)
-                .readerControlSurface(in: Capsule())
-                .padding(.horizontal, Theme.Spacing.sm)
-                .presentationBackground(.clear)
-                .presentationDetents([.height(72)])
-                .presentationDragIndicator(.hidden)
-            } else {
-                setup
-                    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(336), .large])
-                    .presentationDragIndicator(.visible)
             }
         }
-        .task(id: selection) {
-            guard let track = tracks.first(where: { $0.locale == selection }) ?? tracks.first, track.expires.isFinite
-            else { return }
-            while track.expires > Date.now.timeIntervalSince1970 * 1000 {
-                do {
-                    try await Task.sleep(
-                        for: .seconds(min(3600, track.expires / 1000 - Date.now.timeIntervalSince1970)))
-                } catch { return }
+        .onChange(of: speaker.state) { _, state in
+            if state == .finished {
+                if index + 1 < queue.count { start(index + 1) } else { close() }
+            } else if state == .unavailable {
+                model.speechHighlight = nil
+                expanded = true
+            } else if state == .idle && !expanded && !advancing {
+                close()
             }
+        }
+        .onChange(of: model.readingBindingGeneration) { close() }
+        .onChange(of: model.publishedProfile) { close() }
+        .onChange(of: model.language) { close() }
+        .onChange(of: phase) { if phase != .active { close() } }
+        .onDisappear {
             speaker.stop()
-            dismiss()
+            model.speechHighlight = nil
         }
-        .onChange(of: active) { if !active { expanded = false } }
-        .onDisappear { speaker.stop() }
-        .onChange(of: tracks) {
-            speaker.stop()
-            dismiss()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification))
-        { _ in
-            guard !voiceID.isEmpty else { return }
-            speaker.stop(.unavailable)
-            voiceID = ""
-        }
-        .onChange(of: phase) { if phase != .active { speaker.stop() } }
+        .onReceive(
+            NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)
+        ) { _ in close() }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
-            speaker.stop()
+            close()
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { note in
             if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
                 == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
             {
-                speaker.stop()
+                close()
             }
+        }
+        .task(id: queue) {
+            guard let expiry = queue.map(\.expires).min(), expiry.isFinite else { return }
+            while expiry > Date.now.timeIntervalSince1970 * 1000 {
+                do {
+                    try await Task.sleep(for: .seconds(min(3600, expiry / 1000 - Date.now.timeIntervalSince1970)))
+                } catch { return }
+            }
+            close()
         }
     }
 
-    private var active: Bool { speaker.state == .playing || speaker.state == .paused }
+    private func load() {
+        speaker.stop()
+        model.speechHighlight = nil
+        queue = tracks
+        index = 0
+        for track in queue where choices[track.locale] == nil {
+            choices[track.locale] = track.voices.first?.identifier
+        }
+        if advancing && !queue.isEmpty && queue.allSatisfy({ voice($0) != nil }) {
+            start(0)
+        } else {
+            expanded = true
+        }
+        advancing = false
+    }
 
-    private var setup: some View {
+    private func voice(_ track: SpeechTrack) -> AVSpeechSynthesisVoice? {
+        track.voices.first { $0.identifier == choices[track.locale] }
+    }
+
+    private func start(_ position: Int) {
+        guard queue.indices.contains(position), queue == tracks, phase == .active else {
+            close()
+            return
+        }
+        speaker.stop()
+        index = position
+        let track = queue[position]
+        guard let id = choices[track.locale], voice(track) != nil else {
+            model.speechHighlight = nil
+            expanded = true
+            return
+        }
+        speaker.play(track, voiceID: id, rate: rate)
+        model.speechHighlight = active ? track.passage : nil
+        if active { expanded = false }
+    }
+
+    private func close() {
+        advancing = false
+        speaker.stop()
+        model.speechHighlight = nil
+        model.speechPassage = nil
+    }
+
+    private func neighbor(_ delta: Int) -> ReaderHadith? {
+        let rows = model.currentPageHadiths
+        guard let current = rows.firstIndex(where: { $0.internalId == model.speechPassage }) else { return nil }
+        if rows.indices.contains(current + delta) { return rows[current + delta] }
+        let page = model.renderedNeighbor(delta < 0 ? .previous : .next)?.payload
+        return delta < 0 ? page?.items.last : page?.items.first
+    }
+
+    private func move(_ delta: Int) {
+        guard let target = neighbor(delta) else { return }
+        advancing = speaker.state == .playing
+        speaker.stop()
+        if !model.currentPageHadiths.contains(target) {
+            guard let page = model.renderedNeighbor(delta < 0 ? .previous : .next),
+                model.commitRenderedPage(page), model.currentPageHadiths.contains(target)
+            else {
+                close()
+                return
+            }
+        }
+        model.speechPassage = target.internalId
+    }
+
+    private var compact: some View {
+        HStack(spacing: 0) {
+            Button {
+                expanded = true
+            } label: {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Text(verbatim: reference)
+                        .font(Theme.Typography.captionLabel)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    rail(0)
+                }
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(Text(verbatim: reference) + Text(verbatim: ", ") + Text("Show reader controls"))
+            .accessibilityIdentifier("reader.speech.expand")
+            if bilingual { translationSegment(compact: true).frame(width: 44).padding(.leading, Theme.Spacing.xs) }
+            if active { toggle }
+            closeButton
+        }
+        .padding(.leading, Theme.Spacing.lg)
+        .padding(.trailing, Theme.Spacing.xs)
+        .overlay(alignment: .top) {
+            Capsule().fill(palette.textSecondary).frame(width: 32, height: 4).padding(.top, 5).allowsHitTesting(false)
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.plain)
+        .foregroundStyle(palette.textPrimary)
+        .readerControlSurface(in: Capsule())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 12).onEnded { gesture in
+                if gesture.translation.height < -12 { expanded = true }
+            }
+        )
+        .accessibilityHidden(expanded)
+    }
+
+    private var closeButton: some View {
+        Button(action: close) {
+            Label("Close player", systemImage: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+        }.labelStyle(.iconOnly)
+    }
+
+    private var toggle: some View {
+        Button {
+            speaker.toggle()
+        } label: {
+            Group {
+                if speaker.state == .paused {
+                    Label("Resume", systemImage: "play.fill")
+                } else {
+                    Label("Pause", systemImage: "pause.fill")
+                }
+            }.frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .labelStyle(.iconOnly)
+    }
+
+    private func rail(_ position: Int) -> some View {
+        let fill = position < index ? 1 : position == index ? speaker.progress : 0
+        return GeometryReader { proxy in
+            Capsule().fill(palette.textSecondary.opacity(0.32))
+                .overlay(alignment: .leading) {
+                    Capsule().fill(palette.textPrimary)
+                        .frame(width: max(position == index ? 4 : 0, proxy.size.width * fill))
+                }
+        }
+        .frame(height: 3)
+        .accessibilityHidden(true)
+    }
+
+    private func translationSegment(compact: Bool) -> some View {
+        let item = queue[1]
+        let language = SupportedLanguages.language(for: item.locale).name
+        let title = compact ? String(item.locale.prefix(2)).uppercased() : language
+        return Button {
+            if index == 0 { start(1) } else if compact { expanded = true }
+        } label: {
+            VStack(spacing: Theme.Spacing.xs) {
+                HStack(spacing: Theme.Spacing.xs) {
+                    Text(verbatim: title).lineLimit(1).minimumScaleFactor(0.75)
+                    if index == 0 {
+                        Image(systemName: "forward.end.fill").font(.caption2)
+                    }
+                }
+                .font(Theme.Typography.captionLabel)
+                .foregroundStyle(index == 1 ? palette.textPrimary : palette.interactive)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                rail(1)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(index == 0 ? Text("Skip to translation") : Text(verbatim: language))
+        .accessibilityIdentifier(index == 0 ? "reader.speech.translation" : "reader.speech.translated")
+        .disabled(index == 1 && !compact)
+    }
+
+    private var timeline: some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            if let first = queue.first {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Text(verbatim: SupportedLanguages.language(for: first.locale).name)
+                        .font(Theme.Typography.captionLabel)
+                    rail(0)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(speaker.progress.formatted(.percent.precision(.fractionLength(0))))
+            }
+            if bilingual { translationSegment(compact: false) }
+        }
+    }
+
+    private var panel: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.md) {
                 HStack {
-                    if active && !typeSize.isAccessibilitySize {
+                    if active {
                         Button {
                             expanded = false
                         } label: {
-                            HStack {
-                                Text(verbatim: reference)
-                                Image(systemName: "chevron.down").font(.caption)
-                            }
-                            .frame(minHeight: 44)
-                        }
-                        .accessibilityLabel(
-                            Text(verbatim: reference) + Text(verbatim: ", ") + Text("Hide reader controls")
-                        )
-                        .accessibilityIdentifier("reader.speech.collapse")
+                            Text(verbatim: reference).frame(minHeight: 44)
+                        }.accessibilityHint("Hide reader controls")
                     } else {
                         Text(verbatim: reference)
                     }
                     Spacer()
-                    Button {
-                        speaker.stop()
-                        dismiss()
-                    } label: {
-                        Label("Done", systemImage: "xmark")
-                            .labelStyle(.iconOnly)
-                            .frame(width: 44, height: 44)
-                            .readerControlSurface(in: Circle())
-                    }
+                    closeButton.readerControlSurface(in: Circle())
                 }
                 .font(.headline)
-                ProgressView(value: speaker.progress)
-                    .tint(palette.textPrimary)
-                    .accessibilityLabel("Read aloud")
-                if let track = tracks.first(where: { $0.locale == selection }) ?? tracks.first {
-                    controls(track)
+                timeline
+                HStack(spacing: Theme.Spacing.xl) {
+                    Button {
+                        move(-1)
+                    } label: {
+                        Label("Previous hadith", systemImage: "backward.end.fill").frame(width: 48, height: 48)
+                    }.disabled(neighbor(-1) == nil)
+                    if active {
+                        toggle
+                    } else {
+                        Button {
+                            start(index)
+                        } label: {
+                            Label("Play", systemImage: "play.fill").frame(width: 56, height: 56).readerControlSurface(
+                                in: Circle())
+                        }.disabled(!queue.indices.contains(index) || voice(queue[index]) == nil)
+                    }
+                    Button {
+                        move(1)
+                    } label: {
+                        Label("Next hadith", systemImage: "forward.end.fill").frame(width: 48, height: 48)
+                    }.disabled(neighbor(1) == nil)
+                }.font(.title).labelStyle(.iconOnly)
+                if queue.isEmpty
+                    || (preferences.translationVisible && model.language != "ar"
+                        && queue.allSatisfy({ $0.locale == "ar" }))
+                {
+                    Text("Translation unavailable for this passage")
                 }
-                Text("Synthetic speech. Pronunciation may be inaccurate.")
-                    .font(.footnote)
-                    .foregroundStyle(palette.textSecondary)
-                    .multilineTextAlignment(.center)
+                ForEach(queue, id: \.locale) { track in voiceRow(track) }
+                HStack {
+                    Menu {
+                        Picker("Speed", selection: $rate) {
+                            ForEach([Float(0.75), 1, 1.25, 1.5], id: \.self) { value in
+                                Text(verbatim: value.formatted() + "×").tag(value)
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text("Speed")
+                            Text(verbatim: rate.formatted() + "×")
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 48).readerControlSurface(in: Theme.Shape.control)
+                    }.disabled(active)
+                }
+                if speaker.state == .unavailable { Text("Playback unavailable. Check the voice and audio output.") }
+                Text("Synthetic speech. Pronunciation may be inaccurate.").font(.footnote).foregroundStyle(
+                    palette.textSecondary)
             }
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.vertical, Theme.Spacing.md)
@@ -256,110 +519,36 @@ struct ReaderSpeechSheet: View {
         .foregroundStyle(palette.textPrimary)
     }
 
-    @ViewBuilder private func controls(_ track: SpeechTrack) -> some View {
+    private func voiceRow(_ track: SpeechTrack) -> some View {
         let voices = track.voices
-        let selected = voices.first { $0.identifier == voiceID }
-        HStack(spacing: Theme.Spacing.xl) {
-            if active {
+        let language = SupportedLanguages.language(for: track.locale).name
+        return Menu {
+            ForEach(voices, id: \.identifier) { option in
                 Button {
-                    speaker.toggle()
+                    choices[track.locale] = option.identifier
                 } label: {
-                    if speaker.state == .paused {
-                        Label("Resume", systemImage: "play.fill")
-                    } else {
-                        Label("Pause", systemImage: "pause.fill")
-                    }
-                }
-                .frame(minWidth: 52, minHeight: 52)
-                Button {
-                    speaker.stop()
-                } label: {
-                    Label("Stop", systemImage: "stop.fill")
-                }
-                .frame(minWidth: 52, minHeight: 52)
-            } else {
-                Button {
-                    speaker.play(track, voiceID: voiceID, rate: rate)
-                } label: {
-                    Label("Play", systemImage: "play.fill")
-                        .frame(width: 56, height: 56)
-                        .readerControlSurface(in: Circle())
-                }
-                .disabled(selected == nil || phase != .active)
-            }
-        }
-        .font(.title)
-        .labelStyle(.iconOnly)
-        if voices.isEmpty {
-            Text("No offline voice for this language. Check speech settings.")
-        } else {
-            Menu {
-                Picker("Voice", selection: $voiceID) {
-                    ForEach(voices, id: \.identifier) { voice in
-                        Text(verbatim: voice.name + " · " + voice.language).tag(voice.identifier)
-                    }
-                }
-            } label: {
-                HStack {
-                    Image(systemName: "waveform")
-                    if let selected {
-                        Text(verbatim: selected.name + " · " + selected.language)
-                    } else {
-                        Text("Choose a voice")
-                    }
-                    Spacer()
-                    if !active { Image(systemName: "chevron.forward").font(.caption) }
-                }
-                .padding(.horizontal, Theme.Spacing.lg)
-                .frame(minHeight: 52)
-                .readerControlSurface(in: Theme.Shape.control)
-            }
-            .accessibilityIdentifier("reader.voice")
-            .disabled(active)
-        }
-        ViewThatFits(in: .horizontal) {
-            HStack { choices(track) }
-            VStack { choices(track) }
-        }
-        .disabled(active)
-        if speaker.state == .unavailable { Text("Playback unavailable. Check the voice and audio output.") }
-    }
-
-    @ViewBuilder private func choices(_ track: SpeechTrack) -> some View {
-        Menu {
-            ForEach(tracks, id: \.locale) { item in
-                Button {
-                    if selection != item.locale {
-                        selection = item.locale
-                        voiceID = ""
-                        speaker.stop()
-                    }
-                } label: {
-                    Text(verbatim: SupportedLanguages.language(for: item.locale).name + " · " + item.label)
-                }
-            }
-        } label: {
-            VStack(spacing: Theme.Spacing.xs) {
-                Label(SupportedLanguages.language(for: track.locale).name, systemImage: "globe")
-                Text(verbatim: track.label).font(.caption)
-            }
-            .padding(.horizontal, Theme.Spacing.sm)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .readerControlSurface(in: Theme.Shape.control)
-        }
-        Menu {
-            Picker("Speed", selection: $rate) {
-                ForEach([Float(0.75), 1, 1.25, 1.5], id: \.self) { value in
-                    Text(verbatim: value.formatted() + "×").tag(value)
+                    Text(verbatim: option.name + " · " + option.language)
                 }
             }
         } label: {
             HStack {
-                Text("Speed")
-                Text(verbatim: rate.formatted() + "×")
+                Image(systemName: queue.indices.contains(index) && track == queue[index] ? "waveform" : "globe")
+                VStack(alignment: .leading) {
+                    Text(verbatim: language + " · " + track.label).font(.caption)
+                    if let current = voice(track) {
+                        Text(verbatim: current.name + " · " + current.language)
+                    } else {
+                        Text("No offline voice for this language. Check speech settings.")
+                    }
+                }
+                Spacer()
+                if !active && !voices.isEmpty { Image(systemName: "chevron.forward").font(.caption) }
             }
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .padding(.horizontal, Theme.Spacing.lg)
+            .frame(minHeight: 52)
             .readerControlSurface(in: Theme.Shape.control)
         }
+        .disabled(active || voices.isEmpty)
+        .accessibilityIdentifier("reader.voice." + track.locale)
     }
 }
