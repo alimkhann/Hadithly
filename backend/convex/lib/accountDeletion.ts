@@ -36,8 +36,12 @@ export async function authorizeAccountDeletion(ctx: MutationCtx, authorization: 
   const grant = await ctx.db.query("accountDeletionAuthorizations").withIndex("by_digest", q => q.eq("digest", digest)).unique();
   if (!grant || grant.subjectDigest !== subjectDigest) throw new Error("ACCOUNT_DELETION_OWNER_MISMATCH");
   if (grant.validUntil <= Date.now()) throw new Error("ACCOUNT_DELETION_AUTHORIZATION_EXPIRED");
+  await markAccountDeleting(ctx, subjectDigest);
+  return identity;
+}
+
+export async function markAccountDeleting(ctx: MutationCtx, subjectDigest: string) {
   const marker = await ctx.db.query("accountDeletionMarkers").withIndex("by_subject", q => q.eq("subjectDigest", subjectDigest)).unique();
   if (!marker) await ctx.db.insert("accountDeletionMarkers", { subjectDigest, requestedAt: Date.now() });
   for (const row of await ctx.db.query("accountDeletionAuthorizations").withIndex("by_subject", q => q.eq("subjectDigest", subjectDigest)).collect()) await ctx.db.delete(row._id);
-  return identity;
 }

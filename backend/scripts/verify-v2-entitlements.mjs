@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { bytesReceipt, digest, importVerifiedFixtureZip } from "./fixtures/fixture-zip.mjs";
+import { createRecoveryJournal, reconcileQuarantinedRestore } from "./fixtures/recovery-journal.mjs";
 
 const exec = promisify(execFile);
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -117,6 +118,34 @@ const originServer = createServer((req, res) => {
 let daemon;
 let startupOutput = "";
 let stage = "snapshot";
+async function startFixture() {
+  startupOutput = "";
+  daemon = spawn(process.execPath, [cliScript, "dev", "--typecheck", "disable", "--tail-logs", "disable",
+    "--local-cloud-port", String(port), "--local-site-port", String(port + 1)],
+  { cwd: backend, env: childEnvironment, stdio: ["ignore", "pipe", "pipe"], detached: true });
+  for (const pipe of [daemon.stdout, daemon.stderr]) pipe.setEncoding("utf8").on("data", chunk => {
+    startupOutput = (startupOutput + chunk).slice(-48_000);
+  });
+  await waitFor(() => {
+    if (daemon.exitCode !== null) throw new Error("Anonymous local deployment exited");
+    return /Convex functions ready/.test(startupOutput);
+  }, "Local deployment startup timed out", 55);
+}
+
+async function stopFixture() {
+  if (!daemon?.pid || daemon.exitCode !== null) return;
+  const closed = once(daemon, "close");
+  try { process.kill(-daemon.pid, "SIGTERM"); } catch (error) { if (error.code !== "ESRCH") throw error; }
+  const stopped = await Promise.race([closed.then(() => true), delay(3_000).then(() => false)]);
+  if (!stopped) {
+    try { process.kill(-daemon.pid, "SIGKILL"); } catch (error) { if (error.code !== "ESRCH") throw error; }
+    await closed;
+  }
+  for (const local of [port, port + 1]) {
+    await assert.rejects(fetch("http://127.0.0.1:" + local, { signal: AbortSignal.timeout(1_000) }));
+  }
+}
+
 try {
   const { stdout: headOutput } = await runLocal("git", ["rev-parse", "HEAD"], repository);
   const head = headOutput.trim();
@@ -172,16 +201,7 @@ try {
     await symlink(binaries, join(cache, "binaries"), "dir");
   }
   childEnvironment.HOME = fixtureHome;
-  daemon = spawn(process.execPath, [cliScript, "dev", "--typecheck", "disable", "--tail-logs", "disable",
-    "--local-cloud-port", String(port), "--local-site-port", String(port + 1)],
-  { cwd: backend, env: childEnvironment, stdio: ["ignore", "pipe", "pipe"], detached: true });
-  for (const pipe of [daemon.stdout, daemon.stderr]) pipe.setEncoding("utf8").on("data", chunk => {
-    startupOutput = (startupOutput + chunk).slice(-48_000);
-  });
-  await waitFor(() => {
-    if (daemon.exitCode !== null) throw new Error("Anonymous local deployment exited");
-    return /Convex functions ready/.test(startupOutput);
-  }, "Local deployment startup timed out", 55);
+  await startFixture();
   stage = "confirm fixture URL";
   const dotenv = await readFile(join(backend, ".env.local"), "utf8");
   assert(dotenv.split(/\r?\n/).includes("CONVEX_URL=" + loopback), "Convex URL is outside the fixture");
@@ -400,73 +420,165 @@ try {
   assert.equal(reservations.filter(item => item.freePool && item.settled).length, 5);
   assert.equal(reservations.filter(item => !item.freePool && item.settled).length, 2);
   const backup = join(scratch, "paid.zip");
+  const state = join(backend, ".convex/local/default");
   const requireFixture = async () => {
-    const config = JSON.parse(await readFile(join(backend, ".convex/local/default/config.json"), "utf8"));
+    assert((await realpath(state)).startsWith(await realpath(backend) + "/"));
+    const config = JSON.parse(await readFile(join(state, "config.json"), "utf8"));
     assert.equal(config.deploymentName, "anonymous-agent");
     assert.equal(config.cloudProjectId, undefined);
     assert.equal(config.ports.cloud, port);
     assert((await readFile(join(backend, ".env.local"), "utf8")) === dotenv, "Fixture deployment selection changed");
     assert.equal(daemon.exitCode, null);
-    const account = await rpc("query", "users:getCurrentUser", {}, free);
-    assert.equal(account?.clerkId, subjects[0]);
   };
-  let snapshotReceipt;
+  const source = { sourceName: "Synthetic recovery fixture", sourceUrl: "https://example.invalid" };
+  const [savedHadith] = await internal("hadiths:upsertPage", { items: [{
+    provider: "local_dump", canonicalId: "local_dump:bukhari:1", providerHadithId: "1", collectionSlug: "bukhari",
+    arabicText: "Synthetic fixture", referenceDisplay: "Fixture 1", collectionName: "Synthetic",
+    authenticity: { ...source, kind: "unverified", claimScope: "none", sourceLabel: "Fixture", verificationMethod: "unavailable" },
+    licenseRecord: { ...source, sourceKey: "synthetic-had39", terms: { kind: "unverified" } },
+  }] });
+  for (const [i, token] of [free, pro].entries()) {
+    await rpc("mutation", "library:upsertSavedNote", { hadithId: savedHadith, content: "Synthetic private note " + i }, token);
+    await rpc("mutation", "library:saveReadingProgress", { hadithId: savedHadith, collectionSlug: "bukhari" }, token);
+  }
+  let snapshotReceipt, journal;
+  const path = join(scratch, "independent-recovery-journal");
+  const record = (kind, action) => journal
+    ? journal.record({ kind, userId: proAccount._id, subjectDigest: digest(subjects[1]) }, action)
+    : action();
   if (recovery) {
     stage = "isolated paid snapshot";
     await requireFixture();
     await cli(["export", "--path", backup]);
     snapshotReceipt = bytesReceipt(await readFile(backup));
+    journal = await createRecoveryJournal(path, snapshotReceipt.sha256);
   }
   const expiry = event("EXPIRATION");
-  const replayExpiryAndDeletion = async () => {
-    const jobs = (await getRows("aiGenerationJobs")).filter(row => row.userId === proAccount._id);
-    assert.equal(jobs.length, 2);
-    assert(jobs.every(job => job.v2?.result?.content === "Synthetic fixture draft."));
-    await deliver(expiry, { ...paid, expires_date: past }, "free");
-    const downgraded = await allowance(pro);
-    assert.equal(downgraded.limit, 5);
-    assert.equal(downgraded.remaining, 0);
-    assert.equal(downgraded.used, 100);
-    for (const expected of [true, false]) {
-      const { authorization } = await rpc("mutation", "users:prepareAccountDeletion", {}, deviceB);
-      await rpc("mutation", "users:deleteCurrentUser", { authorization }, free, true);
-      const result = await rpc("mutation", "users:deleteCurrentUser", { authorization }, pro);
-      assert.equal(result.deleted, expected);
-    }
-    await rpc("mutation", "users:ensureCurrentUser", {}, deviceB, true);
-    assert.equal(await rpc("query", "users:getCurrentUser", {}, pro), null);
+  const freeAccount = (await getRows("users")).find(row => row.clerkId === subjects[0]);
+  const controlCharges = (await getRows("aiUsageCharges", 120)).filter(row => row.userId === freeAccount._id);
+  const readPrivateRows = async () => Object.fromEntries(await Promise.all(
+    ["savedItems", "notes", "readingProgress"].map(async table => [table, await getRows(table)]),
+  ));
+  const privateRows = await readPrivateRows();
+  for (const rows of Object.values(privateRows)) assert.equal(rows.length, 2);
+  const controlPrivateRows = Object.fromEntries(Object.entries(privateRows).map(([table, rows]) =>
+    [table, rows.filter(row => row.userId === freeAccount._id)]));
+  const checkErasure = async jobs => {
     const charges = await getRows("aiUsageCharges", 120);
     assert.equal(charges.length, 5);
-    assert(charges.every(row => row.userId !== proAccount._id));
+    assert.deepEqual(charges, controlCharges);
     const after = await getRows("aiGenerationJobs");
     for (const job of jobs) {
       const retained = after.find(row => row._id === job._id);
-      assert.equal(retained?.userId, undefined);
-      assert.equal(retained?.v2?.result, undefined);
+      assert(retained);
+      assert.equal(retained.userId, undefined);
+      assert.equal(retained.v2?.result, undefined);
     }
     assert.deepEqual(await getRows("subscriptionWebhookTargets"), []);
+    assert.deepEqual((await getRows("accountDeletionMarkers")).map(row => row.subjectDigest), [digest(subjects[1])]);
+    assert.deepEqual(await getRows("users"), [freeAccount]);
+    assert.deepEqual(await readPrivateRows(), controlPrivateRows);
+    return true;
+  };
+  const revokeAndDelete = async () => {
+    const jobs = (await getRows("aiGenerationJobs")).filter(row => row.userId === proAccount._id);
+    assert.equal(jobs.length, 2);
+    assert(jobs.every(job => job.v2?.result?.content === "Synthetic fixture draft."));
+    await record("revoke", async () => {
+      await deliver(expiry, { ...paid, expires_date: past }, "free");
+      const downgraded = await allowance(pro);
+      assert.equal(downgraded.limit, 5);
+      assert.equal(downgraded.remaining, 0);
+      assert.equal(downgraded.used, 100);
+    });
+    const { authorization } = await rpc("mutation", "users:prepareAccountDeletion", {}, deviceB);
+    await rpc("mutation", "users:deleteCurrentUser", { authorization }, free, true);
+    await record("erase", async () => {
+      const result = await rpc("mutation", "users:deleteCurrentUser", { authorization }, pro);
+      assert.equal(result.deleted, true);
+    });
+    const retry = await rpc("mutation", "users:prepareAccountDeletion", {}, deviceB);
+    assert.equal((await rpc("mutation", "users:deleteCurrentUser", { authorization: retry.authorization }, pro)).deleted, false);
+    await rpc("mutation", "users:ensureCurrentUser", {}, deviceB, true);
+    assert.equal(await rpc("query", "users:getCurrentUser", {}, pro), null);
+    await checkErasure(jobs);
     const calls = subscriberCalls;
     assert.equal(await rpc("action", "actions/subscriptions:refresh", {}, pro), false);
     assert.equal(subscriberCalls, calls);
     assert.equal((await allowance(free)).used, 5);
-    const [marker] = await getRows("accountDeletionMarkers");
-    assert.equal(marker.subjectDigest, digest(subjects[1]));
+    return jobs;
   };
   stage = "expiry, deletion and lost response";
-  await replayExpiryAndDeletion();
+  const jobs = await revokeAndDelete();
   let restoreReceipt;
   if (recovery) {
-    stage = "isolated account restore";
-    await requireFixture();
+    const trustedSeal = await journal.seal();
     const start = Date.now();
-    await importVerifiedFixtureZip(backup, snapshotReceipt, path => cli(["import", "--replace-all", "--yes", path]));
-    assert.equal((await status(deviceB)).subscriptionTier, "pro");
-    assert.equal((await allowance(pro)).used, 100);
+    stage = "remove original disposable database";
+    await requireFixture();
+    await stopFixture();
+    await rm(state, { recursive: true });
+    await assert.rejects(stat(state), { code: "ENOENT" });
+    assert.deepEqual(bytesReceipt(await readFile(path)), { sha256: trustedSeal.sha256, byteSize: trustedSeal.byteSize });
+
+    stage = "quarantined fixture restore";
+    const authPath = join(backend, "convex/auth.config.ts");
+    await writeFile(authPath, "export default { providers: [] };\n");
+    await startFixture();
+    await requireFixture();
+    assert.deepEqual(await getRows("users"), []);
+    await importVerifiedFixtureZip(backup, snapshotReceipt, file => cli(["import", "--replace-all", "--yes", file]));
+    const before = (await getRows("users")).find(row => row._id === proAccount._id);
+    assert.equal(before?.subscriptionTier, "pro");
+    assert.deepEqual(await readPrivateRows(), privateRows);
     assert.deepEqual(await getRows("accountDeletionMarkers"), []);
-    stage = "post-snapshot expiry and erasure replay";
-    await replayExpiryAndDeletion();
-    restoreReceipt = { restoredStalePro: true, expiryReconciled: true, erasureReplayed: true,
-      erasedPrivateResults: 2, retainedOtherUserCharges: 5, restoreAndReplayMs: Date.now() - start, snapshot: snapshotReceipt, productionRestoreTested: false };
+    await rpc("mutation", "quotas:readTranslationAllowance", { expectedAccountId: subjects[0] }, free, true);
+    const calls = subscriberCalls;
+    const apply = op => internal("users:reconcileLocalRecoveryRecord", op);
+    await assert.rejects(apply({ kind: "erase", userId: proAccount._id, subjectDigest: digest(subjects[1]) }));
+    await cli(["env", "set", "HADITHLY_LOCAL_RECOVERY", "isolated-fixture"]);
+    await assert.rejects(apply({ kind: "erase", userId: freeAccount._id, subjectDigest: digest(subjects[1]) }));
+
+    stage = "reconcile without deleted-user credentials";
+    let releaseCount = 0;
+    const options = {
+      path, trustedSeal, snapshotSha256: snapshotReceipt.sha256, apply,
+      verify: () => checkErasure(jobs),
+      reopen: async () => { releaseCount++; },
+    };
+    await assert.rejects(reconcileQuarantinedRestore({ ...options, apply: async op => {
+      if (op.kind === "erase") throw new Error("Interrupted replay");
+      assert.equal(await apply(op), "applied");
+      const revoked = (await getRows("users")).find(row => row._id === proAccount._id);
+      assert.equal(revoked?.subscriptionTier, "free");
+      assert.deepEqual(revoked?.subscriptionPurchases, []);
+    } }), /Interrupted replay/);
+    assert.equal(releaseCount, 0);
+    await rpc("mutation", "quotas:readTranslationAllowance", { expectedAccountId: subjects[0] }, free, true);
+    await reconcileQuarantinedRestore(options);
+    const final = { users: await getRows("users"), markers: await getRows("accountDeletionMarkers"), charges: await getRows("aiUsageCharges", 120) };
+    await reconcileQuarantinedRestore(options);
+    assert.deepEqual({ users: await getRows("users"), markers: await getRows("accountDeletionMarkers"), charges: await getRows("aiUsageCharges", 120) }, final);
+    assert.equal(releaseCount, 2);
+    assert.equal(subscriberCalls, calls);
+
+    stage = "reopen reconciled fixture";
+    await cli(["env", "remove", "HADITHLY_LOCAL_RECOVERY"]);
+    await stopFixture();
+    await writeFile(authPath, tokens.configuration);
+    await startFixture();
+    await requireFixture();
+    assert.equal(await rpc("query", "users:getCurrentUser", {}, pro), null);
+    await rpc("mutation", "users:ensureCurrentUser", {}, deviceB, true);
+    await rpc("mutation", "quotas:readTranslationAllowance", { expectedAccountId: subjects[1] }, pro, true);
+    assert.equal(await rpc("action", "actions/subscriptions:refresh", {}, pro), false);
+    assert.equal(subscriberCalls, calls);
+    assert.equal((await allowance(free)).used, 5);
+    restoreReceipt = { originalStateRemoved: true, independentRecords: trustedSeal.count,
+      restoredStalePro: true, authenticatedTrafficQuarantined: true, interruptionStayedClosed: true,
+      expiryReconciled: true, erasureReplayedWithoutUserCredentials: true, idempotent: true,
+      erasedPrivateResults: 2, retainedOtherUserCharges: 5, savedNotesAndProgressReconciled: true, restoreAndReplayMs: Date.now() - start,
+      snapshot: snapshotReceipt, productionRestoreTested: false };
   }
   console.log(JSON.stringify({ commit: head, restoreReceipt, subscriberCalls, expiryWithoutWebhook: true, crossSessionRestore: true, deletionReplay: true,
     webhookPhases: ["paid", "replay", "cancelled", "grace", "expired", "renewed", "delayed expiry", "refunded", "restored", "expired"], deployment: "disposable loopback", signedFixtureIdentities: 2,
@@ -482,15 +594,8 @@ try {
   console.error(stage + ": " + message + (localReason && errorType ? " (" + errorType + ")" : ""));
   process.exitCode = 1;
 } finally {
-  if (daemon?.pid && daemon.exitCode === null) {
-    const closed = once(daemon, "close");
-    try { process.kill(-daemon.pid, "SIGTERM"); } catch (error) { if (error.code !== "ESRCH") throw error; }
-    const stopped = await Promise.race([closed.then(() => true), delay(3_000).then(() => false)]);
-    if (!stopped) {
-      try { process.kill(-daemon.pid, "SIGKILL"); } catch (error) { if (error.code !== "ESRCH") throw error; }
-      await closed;
-    }
+  try { await stopFixture(); } finally {
+    originServer.close();
+    await rm(scratch, { recursive: true, force: true });
   }
-  originServer.close();
-  await rm(scratch, { recursive: true, force: true });
 }
