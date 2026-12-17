@@ -117,6 +117,8 @@ class LibraryAdaptiveGridTest {
         toggle.assertIsDisplayed().performClick()
         compose.onNodeWithTag("library.grid").assertDoesNotExist()
         toggle.performClick()
+        compose.onNodeWithTag("library.shelf").assertIsDisplayed()
+        toggle.performClick()
         compose.onNodeWithTag("library.grid").assertIsDisplayed()
     }
 
@@ -182,14 +184,14 @@ class LibraryAdaptiveGridTest {
             ) {
                 LocalizedPreview(ReaderTheme.DARK, locale) {
                     layoutDensity = LocalDensity.current
-                    var showsGrid by remember { mutableStateOf(true) }
+                    var layout by remember { mutableStateOf(LibraryLayout.GRID) }
                     Box(Modifier.fillMaxSize().testTag("test.library.viewport")) {
                         LibraryContent(
                             progress = emptyList(),
                             summaries = emptyMap(),
                             loading = false,
-                            showsGrid = showsGrid,
-                            onShowsGridChange = { showsGrid = it },
+                            layout = layout,
+                            onLayoutChange = { layout = it },
                             onOpenCollection = { slug, _, _ -> openedSlug = slug }
                         )
                     }

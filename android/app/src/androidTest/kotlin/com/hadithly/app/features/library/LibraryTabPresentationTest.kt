@@ -14,7 +14,7 @@ import org.junit.Test
 class LibraryTabPresentationTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun listAndGridModesSurviveSwitchingTabs() {
+    @Test fun libraryModesSurviveSwitchingTabs() {
         val app = compose.activity.application as HadithlyApplication
         val wasOnboarded = app.settings.onboardingCompleted.value
         val originalLocale = app.preferences.preferences.value.uiLocale
@@ -30,14 +30,17 @@ class LibraryTabPresentationTest {
             library.performClick().assertIsSelected()
             compose.onNodeWithContentDescription("Show Library list").assertIsDisplayed()
             toggle.performClick()
-            compose.onNodeWithContentDescription("Show Library grid").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Show bookshelf").assertIsDisplayed()
             saved.performClick().assertIsSelected()
             library.performClick().assertIsSelected()
-            compose.onNodeWithContentDescription("Show Library grid").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Show bookshelf").assertIsDisplayed()
 
             toggle.performClick()
+            compose.onNodeWithTag("library.shelf").assertIsDisplayed()
             saved.performClick().assertIsSelected()
             library.performClick().assertIsSelected()
+            compose.onNodeWithTag("library.shelf").assertIsDisplayed()
+            toggle.performClick()
             compose.onNodeWithContentDescription("Show Library list").assertIsDisplayed()
         } finally {
             compose.runOnIdle {

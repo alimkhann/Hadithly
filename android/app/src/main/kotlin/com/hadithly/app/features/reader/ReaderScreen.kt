@@ -37,12 +37,12 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -101,6 +101,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.HourglassEmpty
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Note
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Schedule
@@ -151,7 +152,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -450,6 +453,7 @@ fun ReaderScreen(
                             ::closeReader
                         )
                         is ReaderViewModel.Phase.Reading -> ReadingView(
+                            collectionName = collectionName,
                             viewModel = viewModel,
                             state = state,
                             arabicFontSize = preferences.arabicFontSize,
@@ -823,6 +827,7 @@ internal object ReaderCurlPrototype {
 
 @Composable
 private fun ReadingView(
+    collectionName: String,
     viewModel: ReaderViewModel,
     state: ReaderViewModel.ReaderState,
     arabicFontSize: Float,
@@ -1605,9 +1610,14 @@ private fun ReadingView(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    ReaderChromeCircle(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClose)
+                    val backIcon = if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
+                        Icons.Filled.ChevronRight
+                    } else {
+                        Icons.Filled.ChevronLeft
+                    }
+                    ReaderChromeCircle(backIcon, "Back", onClose)
                     ReaderChromeCircle(
-                        if (readerMenuExpanded) Icons.Filled.Close else Icons.AutoMirrored.Filled.List,
+                        if (readerMenuExpanded) Icons.Filled.Close else Icons.Filled.Menu,
                         if (readerMenuExpanded) "Close reader menu" else "Open reader menu"
                     ) {
                         ReaderHaptics.perform(androidView, ReaderHapticKind.MENU_OPEN_CLOSE)
@@ -1658,6 +1668,7 @@ private fun ReadingView(
                 val searchRevision by viewModel.layeredSearchRevision.collectAsStateWithLifecycle()
                 androidx.compose.runtime.key(searchRevision) {
                     ReaderSearchSheet(
+                        collectionName = collectionName,
                         onDismiss = { showSearch = false },
                         search = { query -> viewModel.searchEnglish(query) },
                         layeredCoverage = viewModel::searchCoverage.takeIf {
@@ -1771,21 +1782,53 @@ internal fun ReaderChromeCircle(
 ) {
     val colors = LocalHadithlyColors.current
     val accessibleLabel = nativeText(label)
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = colors.surfaceElevated.copy(alpha = ChromeOpacity.GLASS),
-        contentColor = colors.textPrimary,
-        shadowElevation = ChromeElevation.floating,
-        border = androidx.compose.foundation.BorderStroke(
-            .5.dp,
-            colors.divider.copy(alpha = ChromeOpacity.GLASS_BORDER)
-        ),
-        modifier = Modifier.size(52.dp).semantics { contentDescription = accessibleLabel }
+    val interaction = remember { MutableInteractionSource() }
+    val motionAllowed = com.hadithly.app.core.theme.rememberMotionAllowed()
+    Box(
+        modifier = Modifier.size(52.dp)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .semantics { contentDescription = accessibleLabel },
+        contentAlignment = Alignment.Center
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, null, modifier = Modifier.size(24.dp))
+        Box(
+            modifier = Modifier.matchParentSize().readerGlassPress(interaction, motionAllowed)
+                .wadiGlass(CircleShape, strength = .68f),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, null, tint = colors.textPrimary, modifier = Modifier.size(21.dp))
         }
+    }
+}
+
+@Composable
+private fun Modifier.readerGlassPress(
+    interaction: MutableInteractionSource,
+    motionAllowed: Boolean
+): Modifier {
+    val pressed by interaction.collectIsPressedAsState()
+    val tint = LocalHadithlyColors.current.textPrimary.copy(alpha = .08f)
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && motionAllowed) .93f else 1f,
+        animationSpec = if (motionAllowed) tween(if (pressed) 105 else 180) else snap(),
+        label = "readerGlassPress"
+    )
+    val moving = if (motionAllowed) {
+        graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+    } else {
+        this
+    }
+    return moving.drawWithContent {
+        drawContent()
+        if (pressed) drawRoundRect(tint, cornerRadius = CornerRadius(size.minDimension / 2))
     }
 }
 
@@ -3465,58 +3508,54 @@ private fun ReaderProgressPill(
     interactive: Boolean = true
 ) {
     val colors = LocalHadithlyColors.current
-    // Round 7: the fill animates to its new fraction on page switch
-    // instead of jumping (~250ms; snapped on Reduce Motion).
-    val animatedFraction by animateFloatAsState(
-        targetValue = fraction.toFloat().coerceIn(0.02f, 1f),
+    val progress by animateFloatAsState(
+        targetValue = fraction.toFloat().coerceIn(0f, 1f),
         animationSpec = if (reduceMotion) snap() else tween(250),
         label = "readerPillFill"
     )
+    val interaction = remember { MutableInteractionSource() }
+    val touch = if (onClick != null && interactive) {
+        Modifier.clickable(
+            interactionSource = interaction,
+            indication = null,
+            role = Role.Button,
+            onClick = onClick
+        )
+    } else {
+        Modifier
+    }
+    val fill = colors.textSecondary.copy(alpha = .35f)
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier
-            .width(IntrinsicSize.Max)
-            .heightIn(min = if (onClick != null) 44.dp else 32.dp)
-            .clip(ChromeShapes.pill)
-            .background(colors.surface.copy(alpha = 0.84f))
-            .border(
-                androidx.compose.foundation.BorderStroke(
-                    0.5.dp,
-                    colors.divider.copy(alpha = ChromeOpacity.GLASS_BORDER)
-                ),
-                ChromeShapes.pill
-            )
-            .then(
-                if (onClick != null &&
-                    interactive
-                ) {
-                    Modifier.clickable(onClick = onClick)
-                } else {
-                    Modifier
-                }
-            )
-            .testTag(testTag)
+        modifier = modifier.heightIn(min = if (onClick != null) 48.dp else 30.dp)
+            .then(touch).testTag(testTag)
             .semantics(mergeDescendants = true) { contentDescription = accessibilityLabel }
     ) {
-        // Round 8: the fill occupies the FULL pill height — no top/bottom
-        // inset, only a small horizontal inset — clipped to the pill
-        // capsule, so low fills stay a rounded nub and never show square
-        // corners. The fill fraction still animates (see above).
-        Box(Modifier.matchParentSize()) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxHeight()
-                    .padding(horizontal = 3.dp)
-                    .fillMaxWidth(animatedFraction)
-                    .clip(ChromeShapes.pill)
-                    .background(colors.textSecondary.copy(alpha = 0.22f))
-            )
-        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-            modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.CenterHorizontally),
+            modifier = Modifier.sizeIn(minWidth = 104.dp, minHeight = 30.dp)
+                .readerGlassPress(interaction, !reduceMotion)
+                .wadiGlass(ChromeShapes.pill, strength = .68f)
+                .drawBehind {
+                    val width = size.width * progress
+                    val start = if (layoutDirection ==
+                        LayoutDirection.Rtl
+                    ) {
+                        size.width - width
+                    } else {
+                        0f
+                    }
+                    if (width > 0f) {
+                        drawRoundRect(
+                            fill,
+                            Offset(start, 0f),
+                            Size(width, size.height),
+                            CornerRadius(size.height / 2)
+                        )
+                    }
+                }
+                .padding(horizontal = Spacing.lg, vertical = Spacing.xs)
         ) {
             Text(
                 text = number,
@@ -3524,11 +3563,7 @@ private fun ReaderProgressPill(
                 fontWeight = FontWeight.Bold,
                 color = colors.textPrimary
             )
-            Text(
-                text = suffix,
-                style = ChromeType.caption,
-                color = colors.textSecondary
-            )
+            Text(text = suffix, style = ChromeType.caption, color = colors.textPrimary)
         }
     }
 }
@@ -5550,35 +5585,63 @@ internal fun ReaderSheetHeader(
     onEdit: (() -> Unit)? = null
 ) {
     val colors = LocalHadithlyColors.current
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+    val enlargedText = LocalDensity.current.fontScale >= 1.3f
+    val heading: @Composable (Modifier) -> Unit = { modifier ->
+        Text(
+            nativeText(title),
+            style = ChromeType.section,
+            textAlign = TextAlign.Center,
+            color = colors.textPrimary,
+            modifier = modifier.testTag("reader.sheet.title")
+        )
+    }
+    Column(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stacked = enlargedText || maxWidth < 290.dp
+            val actionWidth = if (stacked) maxWidth / 2 else 76.dp
+            Column {
+                if (stacked) heading(Modifier.fillMaxWidth().padding(vertical = Spacing.xs))
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.width(actionWidth), contentAlignment = Alignment.CenterStart) {
+                        if (onEdit != null) ReaderSheetAction("EDIT", "reader.saved.edit", onEdit)
+                    }
+                    if (!stacked) heading(Modifier.weight(1f))
+                    Box(Modifier.width(actionWidth), contentAlignment = Alignment.CenterEnd) {
+                        if (onDismiss != null) ReaderSheetAction("Done", closeTag, onDismiss)
+                    }
+                }
+            }
+        }
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                subtitle,
+                style = ChromeType.caption,
+                color = colors.textSecondary,
+                modifier = Modifier.padding(vertical = Spacing.sm)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReaderSheetAction(label: String, tag: String, onClick: () -> Unit) {
+    val colors = LocalHadithlyColors.current
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 48.dp).testTag(tag),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp)
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(nativeText(title), style = ChromeType.title, color = colors.textPrimary)
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    subtitle,
-                    style = ChromeType.caption,
-                    color = colors.textSecondary
-                )
-            }
-        }
-        if (onEdit !=
-            null
-        ) {
-            TextButton(onClick = onEdit, modifier = Modifier.testTag("reader.saved.edit")) {
-                Text(nativeText("EDIT"), color = colors.textPrimary)
-            }
-        }
-        if (onDismiss !=
-            null
-        ) {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag(closeTag)) {
-                Text(nativeText("Done"), color = colors.textPrimary)
-            }
-        }
+        Text(
+            nativeText(label),
+            style = ChromeType.label,
+            color = colors.textPrimary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.wadiGlass(ChromeShapes.pill, translucentFallback = true)
+                .padding(horizontal = Spacing.sm, vertical = Spacing.xs)
+        )
     }
 }
 
@@ -6362,7 +6425,8 @@ internal fun ReaderSearchSheet(
     search: suspend (String) -> List<EnglishSearchResult>,
     onNavigate: suspend (EnglishSearchResult) -> Unit,
     onDismiss: (() -> Unit)? = null,
-    layeredCoverage: (suspend () -> LayeredReaderSession.SearchCoverage)? = null
+    layeredCoverage: (suspend () -> LayeredReaderSession.SearchCoverage)? = null,
+    collectionName: String = ""
 ) {
     val colors = LocalHadithlyColors.current
     var query by remember { mutableStateOf("") }
@@ -6426,41 +6490,67 @@ internal fun ReaderSearchSheet(
             .padding(Spacing.xl)
             .testTag("reader.search.sheet")
     ) {
-        ReaderSheetHeader("Search", onDismiss, "reader.search.close")
-        androidx.compose.material3.TextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = {
-                Text(
-                    nativeText(
-                        when {
-                            !searchesLayered -> "Search English text"
-                            coverage?.online?.isNotEmpty() == true ||
-                                coverage?.onlineUnavailable == true -> "Search this collection"
-                            else -> "Search downloaded text"
-                        }
-                    ),
-                    color = colors.textSecondary
-                )
-            },
-            shape = ChromeShapes.panel,
-            leadingIcon = {
-                Icon(Icons.Filled.Search, contentDescription = null, tint = colors.textSecondary)
-            },
-            singleLine = true,
-            colors = androidx.compose.material3.TextFieldDefaults.colors(
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                focusedTextColor = colors.textPrimary,
-                unfocusedTextColor = colors.textPrimary,
-                cursorColor = colors.interactive,
-                focusedContainerColor = colors.surfaceElevated,
-                unfocusedContainerColor = colors.surfaceElevated
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("reader.search.field")
-        )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
+            androidx.compose.material3.TextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = {
+                    Text(
+                        nativeText(
+                            when {
+                                !searchesLayered -> "Search English text"
+                                coverage?.online?.isNotEmpty() == true ||
+                                    coverage?.onlineUnavailable == true -> "Search this collection"
+                                else -> "Search downloaded text"
+                            }
+                        ),
+                        color = colors.textSecondary
+                    )
+                },
+                shape = ChromeShapes.pill,
+                leadingIcon = {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = colors.textSecondary
+                    )
+                },
+                singleLine = true,
+                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    focusedTextColor = colors.textPrimary,
+                    unfocusedTextColor = colors.textPrimary,
+                    cursorColor = colors.interactive,
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .wadiGlass(ChromeShapes.pill, translucentFallback = true)
+                    .testTag("reader.search.field")
+            )
+            if (onDismiss != null) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(48.dp).testTag("reader.search.close")
+                        .wadiGlass(ChromeShapes.pill, translucentFallback = true)
+                ) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = nativeText("Close"),
+                        tint = colors.textPrimary
+                    )
+                }
+            }
+        }
+        if (collectionName.isNotBlank()) {
+            Text(collectionName, style = ChromeType.caption, color = colors.textSecondary)
+        }
         val displayLocale = LocalConfiguration.current.locales[0]
         coverage?.let { supported ->
             for ((title, locales) in listOf(
@@ -6704,7 +6794,13 @@ internal fun ReaderSavedSheet(
     Column(
         Modifier.fillMaxWidth().fillMaxHeight().padding(Spacing.xl).testTag("reader.saved.sheet")
     ) {
-        ReaderSheetHeader("Bookmarks & Notes", onDismiss, "reader.saved.close", onEdit = onEdit)
+        ReaderSheetHeader(
+            "Bookmarks & Notes",
+            onDismiss,
+            "reader.saved.close",
+            subtitle = nativeText("Your private saved reading"),
+            onEdit = onEdit
+        )
         if (folders.isNotEmpty()) {
             Box {
                 TextButton(onClick = { folderMenuOpen = true }) {

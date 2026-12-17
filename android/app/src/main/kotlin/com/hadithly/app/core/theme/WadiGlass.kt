@@ -1,5 +1,6 @@
 package com.hadithly.app.core.theme
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -35,6 +36,7 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -67,8 +69,8 @@ internal val LocalAppScenery = staticCompositionLocalOf { Scenery() }
 internal val LocalReaderScenery = staticCompositionLocalOf { Scenery() }
 internal val LocalEditScenery = staticCompositionLocalOf<(Boolean, Scenery) -> Unit> { { _, _ -> } }
 
-private class LightField(val photo: ImageBitmap, val frost: ImageBitmap) {
-    val refraction = if (android.os.Build.VERSION.SDK_INT >= 33) {
+private class LightField(val photo: ImageBitmap, val frost: ImageBitmap, allowRefraction: Boolean) {
+    val refraction = if (allowRefraction && android.os.Build.VERSION.SDK_INT >= 33) {
         runCatching { GlassLens(photo, frost) }.getOrNull()
     } else {
         null
@@ -183,8 +185,12 @@ internal fun ProvideScenery(value: Scenery, content: @Composable () -> Unit) {
     val highContrast = remember(context) {
         Settings.Secure.getInt(context.contentResolver, "high_text_contrast_enabled", 0) == 1
     }
+    val lowRam = remember(context) {
+        context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
+    }
+    val allowRefraction = !lowRam && LocalView.current.isHardwareAccelerated
     val photo = value.scene.photo.takeIf { !highContrast && value.visible }
-    val field by produceState<LightField?>(null, photo, context) {
+    val field by produceState<LightField?>(null, photo, context, allowRefraction) {
         this.value = if (photo == null) {
             null
         } else {
@@ -195,7 +201,7 @@ internal fun ProvideScenery(value: Scenery, content: @Composable () -> Unit) {
                     small =
                         Bitmap.createScaledBitmap(small, small.width / 2, small.height / 2, true)
                 }
-                LightField(source.asImageBitmap(), small.asImageBitmap())
+                LightField(source.asImageBitmap(), small.asImageBitmap(), allowRefraction)
             }
         }
     }
@@ -246,7 +252,11 @@ internal fun WadiBackdrop(
 }
 
 @Composable
-internal fun Modifier.wadiGlass(shape: Shape = ChromeShapes.panel, strength: Float = 1f): Modifier {
+internal fun Modifier.wadiGlass(
+    shape: Shape = ChromeShapes.panel,
+    strength: Float = 1f,
+    translucentFallback: Boolean = false
+): Modifier {
     val field = LocalLightField.current
     val viewport = LocalWindowInfo.current.containerSize
     val colors = LocalHadithlyColors.current
@@ -274,7 +284,14 @@ internal fun Modifier.wadiGlass(shape: Shape = ChromeShapes.panel, strength: Flo
         )
     }
     val inner = clip(shape)
-    if (field == null) return inner.background(colors.surface)
+    if (field == null) {
+        val context = LocalContext.current
+        val highContrast = remember(context) {
+            Settings.Secure.getInt(context.contentResolver, "high_text_contrast_enabled", 0) == 1
+        }
+        val alpha = if (translucentFallback && !highContrast) .86f else 1f
+        return inner.background(colors.surface.copy(alpha = alpha))
+    }
     val baseLayer = if (LocalReaderGlass.current) {
         inner
     } else {

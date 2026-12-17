@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -158,16 +159,40 @@ internal fun ReaderPreferenceContent(
         androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 480 &&
         (panel != "Arabic type" || (draft ?: preferences).arabicFontSize <= 34f)
     Column(modifier.testTag("$prefix.settings.sheet").fillMaxWidth()) {
-        if (onDismiss != null || panel != null) {
+        if (prefix == "reader" && panel == null && onDismiss != null) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .padding(horizontal = Spacing.xl)
+            ) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                        .size(48.dp).wadiGlass(CircleShape, strength = .78f)
+                        .testTag("$prefix.settings.close")
+                ) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = nativeText("Done"),
+                        tint = colors.textPrimary
+                    )
+                }
+                Text(
+                    nativeText("Settings"),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(
+                        horizontal = 56.dp
+                    ).testTag("$prefix.settings.title")
+                )
+            }
+            Spacer(Modifier.height(Spacing.sm))
+        } else if (onDismiss != null || panel != null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xl)
             ) {
-                if (prefix == "reader" && panel == null && onDismiss != null) {
-                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("$prefix.settings.close")) {
-                        Icon(Icons.Filled.Close, contentDescription = nativeText("Done"), tint = colors.textPrimary)
-                    }
-                }
                 if (customizing) {
                     TextButton(onClick = { back() }, modifier = Modifier.testTag("$prefix.customize.cancel")) {
                         Text(nativeText("Cancel"), color = colors.textPrimary)
@@ -849,15 +874,39 @@ internal fun PreferenceDisclosure(
     value: String,
     expanded: Boolean,
     tag: String,
+    inlineValue: Boolean = false,
     onClick: () -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     val state = nativeText(if (expanded) "Expanded" else "Collapsed")
     ListItem(
-        headlineContent = { Text(nativeText(title), color = colors.textPrimary, fontWeight = FontWeight.Medium) },
-        supportingContent = { Text(value, color = colors.textSecondary) },
+        headlineContent = {
+            Text(nativeText(title), color = colors.textPrimary, fontWeight = FontWeight.Medium)
+        },
+        supportingContent = if (inlineValue) {
+            null
+        } else {
+            { Text(value, color = colors.textSecondary) }
+        },
         trailingContent = {
-            Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null, tint = colors.textSecondary)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+            ) {
+                if (inlineValue) {
+                    Text(
+                        value,
+                        color = colors.textSecondary,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.widthIn(max = 140.dp)
+                    )
+                }
+                Icon(
+                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    tint = colors.textSecondary
+                )
+            }
         },
         colors = ListItemDefaults.colors(
             containerColor = androidx.compose.ui.graphics.Color.Transparent

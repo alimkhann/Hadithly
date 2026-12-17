@@ -75,7 +75,7 @@ class FirstReadingLiveTest {
                 }
                 compose.onNodeWithTag("onboarding.scenery").assertIsDisplayed()
                 compose.onNodeWithTag("onboarding.back").performClick()
-                compose.onNodeWithTag("onboarding.dial").assertIsDisplayed()
+                compose.onNodeWithTag("onboarding.language.search").assertIsDisplayed()
                 repeat(2) { compose.onNodeWithTag("onboarding.continue").performClick() }
                 compose.waitUntil(20_000) {
                     compose.onAllNodesWithTag(

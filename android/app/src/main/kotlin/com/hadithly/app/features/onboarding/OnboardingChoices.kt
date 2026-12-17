@@ -1,11 +1,14 @@
 package com.hadithly.app.features.onboarding
 
+import android.app.ActivityManager
 import android.content.res.Resources
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +35,7 @@ import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -43,9 +47,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,9 +69,13 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -254,13 +264,17 @@ internal fun orderedLanguages(): List<Pair<String, String>> {
 
 @Composable
 fun LanguagePickerScreen(selection: String, onSelect: (String) -> Unit) {
+    val useDial = rememberMotionAllowed() && !rememberTouchExploration() &&
+        LocalDensity.current.fontScale < 1.3f
     SearchableLanguages("onboarding.language", 24.dp, onSelect) { options, searching, choose ->
-        if (!searching) {
+        if (!searching && useDial && options.isNotEmpty()) {
             LanguageDial(options, selection, choose)
         } else {
             val colors = LocalHadithlyColors.current
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().selectableGroup().testTag(
+                    "onboarding.language.list"
+                ),
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -297,18 +311,45 @@ fun LanguagePickerScreen(selection: String, onSelect: (String) -> Unit) {
 }
 
 @Composable
-private fun LanguageDial(
+private fun rememberTouchExploration(): Boolean {
+    val context = LocalContext.current
+    val manager = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
+    var enabled by remember(manager) { mutableStateOf(manager?.isTouchExplorationEnabled == true) }
+    DisposableEffect(manager) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { enabled = it }
+        manager?.addTouchExplorationStateChangeListener(listener)
+        onDispose { manager?.removeTouchExplorationStateChangeListener(listener) }
+    }
+    return enabled
+}
+
+@Composable
+internal fun LanguageDial(
     options: List<Pair<String, String>>,
     selection: String,
     onSelect: (String) -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     val scope = rememberCoroutineScope()
-    val motion = rememberMotionAllowed()
     val initial = remember { options.indexOfFirst { it.first == selection }.coerceAtLeast(0) }
     val pager = rememberPagerState(initialPage = options.size + initial) { options.size * 3 }
     val select by rememberUpdatedState(onSelect)
     val current by rememberUpdatedState(selection)
+    var pointerReleased by remember(pager) { mutableStateOf(true) }
+    val view = LocalView.current
+    val lowRam = remember(view) {
+        view.context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
+    }
+    val density = LocalDensity.current.density
+    val blurLevels = remember(density, view, lowRam) {
+        if (android.os.Build.VERSION.SDK_INT >= 31 && !lowRam && view.isHardwareAccelerated) {
+            listOf(1f, 2.5f, 4f).map { radius ->
+                BlurEffect(radius * density, radius * density, TileMode.Decal)
+            }
+        } else {
+            emptyList()
+        }
+    }
     LaunchedEffect(selection) {
         val index = options.indexOfFirst { it.first == selection }
         if (index >= 0 && !pager.isScrollInProgress && pager.currentPage % options.size != index) {
@@ -316,8 +357,21 @@ private fun LanguageDial(
         }
     }
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.drop(1).collect { page ->
+        snapshotFlow {
+            pager.isScrollInProgress to pager.settledPage
+        }.drop(1).collect { (scrolling, page) ->
+            if (scrolling) return@collect
             val position = page % options.size
+            if (!pointerReleased) {
+                pointerReleased = true
+                val selectedIndex = options.indexOfFirst { it.first == current }
+                if (selectedIndex >= 0 &&
+                    selectedIndex != position
+                ) {
+                    pager.scrollToPage(options.size + selectedIndex)
+                }
+                return@collect
+            }
             if (current != options[position].first) select(options[position].first)
             if (page < options.size ||
                 page >= options.size * 2
@@ -348,7 +402,21 @@ private fun LanguageDial(
                         2
                     ).coerceAtLeast(0.dp)
             ),
-            modifier = Modifier.fillMaxSize().graphicsLayer {
+            modifier = Modifier.fillMaxSize().pointerInput(pager) {
+                awaitEachGesture {
+                    val down =
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    pointerReleased = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.changedToUpIgnoreConsumed()) {
+                            pointerReleased = !change.isConsumed
+                            break
+                        }
+                    }
+                }
+            }.graphicsLayer {
                 compositingStrategy =
                     CompositingStrategy.Offscreen
             }
@@ -366,22 +434,17 @@ private fun LanguageDial(
                     scaleX = (1f - .081f * delta).coerceAtLeast(.62f)
                     scaleY = scaleX
                     alpha = (1f - .145f * delta).coerceAtLeast(.08f)
-                    if (android.os.Build.VERSION.SDK_INT >= 31) {
-                        val blur = ((delta - 2.25f) * 1.6f).coerceIn(0f, 4f) * density
-                        renderEffect =
-                            if (blur > .25f) BlurEffect(blur, blur, TileMode.Decal) else null
+                    val blurIndex = when {
+                        delta < 2.6f -> -1
+                        delta < 3.3f -> 0
+                        delta < 4.2f -> 1
+                        else -> 2
                     }
+                    renderEffect = blurLevels.getOrNull(blurIndex)
                 }.wadiGlass(CircleShape, .79f).background(fill)
                     .selectable(active, role = Role.RadioButton, onClick = {
-                        scope.launch {
-                            if (motion) {
-                                pager.animateScrollToPage(
-                                    page
-                                )
-                            } else {
-                                pager.scrollToPage(page)
-                            }
-                        }
+                        pointerReleased = true
+                        scope.launch { pager.animateScrollToPage(page) }
                     }).testTag("onboarding.language.$code").padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
@@ -407,7 +470,7 @@ private fun LanguageDial(
 }
 
 @Composable
-internal fun SceneryPicker(theme: ReaderTheme, setTheme: (ReaderTheme) -> Unit) {
+internal fun SceneryPicker(theme: ReaderTheme? = null, setTheme: ((ReaderTheme) -> Unit)? = null) {
     val scene = LocalWadiScene.current
     val select = LocalWadiSelect.current
     val scope = rememberCoroutineScope()
@@ -467,33 +530,45 @@ internal fun SceneryPicker(theme: ReaderTheme, setTheme: (ReaderTheme) -> Unit) 
                     Text(item.title, color = colors.textPrimary, style = ChromeType.section)
                 }
             }
-            Spacer(Modifier.height(18.dp))
-            Row(
-                Modifier.fillMaxWidth().padding(
-                    horizontal = 24.dp
-                ).wadiGlass(CircleShape).padding(2.dp)
-            ) {
-                for ((mode, name) in listOf(
-                    ReaderTheme.LIGHT to "Light",
-                    ReaderTheme.DARK to "Dark"
-                )) {
-                    val active = theme == mode
-                    Box(
-                        Modifier.weight(
-                            1f
-                        ).heightIn(
-                            min = 38.dp
-                        ).clip(
-                            CircleShape
-                        ).background(
-                            if (active) colors.textPrimary.copy(alpha = .25f) else Color.Transparent
-                        )
-                            .selectable(active, role = Role.RadioButton, onClick = {
-                                setTheme(mode)
-                            }),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(nativeText(name), color = colors.textPrimary, style = ChromeType.label)
+            if (theme != null && setTheme != null) {
+                Spacer(Modifier.height(18.dp))
+                Row(
+                    Modifier.fillMaxWidth().padding(
+                        horizontal = 24.dp
+                    ).wadiGlass(CircleShape).padding(2.dp)
+                ) {
+                    for ((mode, name) in listOf(
+                        ReaderTheme.LIGHT to "Light",
+                        ReaderTheme.DARK to "Dark"
+                    )) {
+                        val active = theme == mode
+                        Box(
+                            Modifier.weight(
+                                1f
+                            ).heightIn(
+                                min = 38.dp
+                            ).clip(
+                                CircleShape
+                            ).background(
+                                if (active) {
+                                    colors.textPrimary.copy(
+                                        alpha = .25f
+                                    )
+                                } else {
+                                    Color.Transparent
+                                }
+                            )
+                                .selectable(active, role = Role.RadioButton, onClick = {
+                                    setTheme(mode)
+                                }),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                nativeText(name),
+                                color = colors.textPrimary,
+                                style = ChromeType.label
+                            )
+                        }
                     }
                 }
             }

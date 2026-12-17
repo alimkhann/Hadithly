@@ -3,7 +3,6 @@ package com.hadithly.app.features.settings
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -30,7 +29,9 @@ class SettingsScrollRestorationTest {
     @Test fun nestedBackPreservesRootScroll() {
         val app = prepareGuest()
         val row = compose.onNodeWithTag("settings.row.privacyAndData")
-        compose.onNodeWithTag("tabs.settings").performClick().assertIsSelected()
+        compose.onNodeWithTag("tabs.settings").assertDoesNotExist()
+        compose.onNodeWithTag("today.settings").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("tabs.today").assertDoesNotExist()
         val viewport = compose.onNode(hasScrollAction())
         viewport.performTouchInput {
             swipe(
@@ -50,6 +51,8 @@ class SettingsScrollRestorationTest {
         capture("settings-after-back")
         val returned = row.fetchSemanticsNode().boundsInRoot
         assertTrue("Privacy row moved from y=$y to y=${returned.top}", abs(returned.top - y) <= 3f)
+        compose.onNodeWithTag("settings.root.back").performScrollTo().performClick()
+        compose.onNodeWithTag("today.settings").assertIsDisplayed()
         assertFalse(app.isSignedIn())
     }
 
