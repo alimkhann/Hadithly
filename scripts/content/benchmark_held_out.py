@@ -84,6 +84,8 @@ class Case(NamedTuple):
 
 
 def cases():
+    checked(ROOT / "testdata/search-topics.json",
+            "a5ccacf70f8bffac4990a0e5c6feddb98ca01bc5b1c7fae173fe361fd2279e70")
     data = checked(ROOT / "testdata/nawawi-retrieval-v1.tsv",
                    "9971baff6a86df6aa9bb9b83be16361b1e9678690059680f549a12db13d10aa5")
     rows = list(csv.reader(data.decode().splitlines(), delimiter="\t"))
@@ -212,6 +214,7 @@ def run(folder, root, model, paired):
         print("first FTS4 ms", 1000 * (perf_counter() - start))
         evaluate("FTS4", test, ids, lambda q: lexical(db, translation, q, False))
         evaluate("topics", test, ids, lambda q: lexical(db, translation, q, True))
+        print("lexical peak KiB", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
         if model == "lexical":
             return
         start = perf_counter()

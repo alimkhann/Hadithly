@@ -25,6 +25,9 @@ disjoint. The six existing topic examples are excluded as targets.
 
 The local QA run uses the HAD-41 Fawaz snapshot and the exact Arabic and
 English Nawawi manifests from the HAD-78 reviewed membership inventory.
+The [private evidence note](https://linear.app/hadithly/issue/HAD-70#comment-04cb31bd-6305-4ef3-bd35-fc8db20851c6)
+identifies the retained inventory, its hash and both entries. The original
+alignment file was unavailable.
 The English reconstruction must reproduce the reviewed manifest digest,
 including all 42 canonical mappings, before indexing. Each model gets a
 fresh process. The in-memory keys bind manifest, canonical ID and text digest.
@@ -64,7 +67,7 @@ All methods passed both printed reference controls.
 | Packs | Method | Precision@1 | Recall@1 | Recall@5 | MRR@5 | False hits | Warm p50 / p95 ms |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Arabic | FTS4 | 1 | .05 | .05 | .05 | 0 | .04 / .07 |
-| Arabic | Topics | 1 | .05 | .05 | .05 | 0 | .04 / .09 |
+| Arabic | Topics | 1 | .05 | .05 | .05 | 0 | .04 / .08 |
 | Arabic | E5 raw | .188 | .30 | .40 | .327 | 12 | 5.81 / 8.81 |
 | Arabic | E5 calibrated | .333 | .25 | .30 | .267 | 3 | 5.41 / 7.45 |
 | Arabic | E5 hybrid | .333 | .25 | .30 | .267 | 3 | 5.82 / 9.22 |
