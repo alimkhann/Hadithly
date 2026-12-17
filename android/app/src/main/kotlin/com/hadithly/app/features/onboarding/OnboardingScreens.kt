@@ -328,10 +328,7 @@ fun OnboardingFlow(
                                         selectedLanguage,
                                         onSelectLanguage
                                     )
-                                    Chapter.Theme -> SceneryPicker(
-                                        preferences.appTheme,
-                                        app.preferences::setTheme
-                                    )
+                                    Chapter.Theme -> SceneryPicker()
                                     Chapter.Account -> Column(
                                         Modifier.padding(horizontal = 24.dp)
                                             .verticalScroll(rememberScrollState()),

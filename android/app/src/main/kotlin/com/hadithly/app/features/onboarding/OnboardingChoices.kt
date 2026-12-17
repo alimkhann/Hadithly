@@ -459,7 +459,10 @@ internal fun LanguageDial(
 }
 
 @Composable
-internal fun SceneryPicker(theme: ReaderTheme, setTheme: (ReaderTheme) -> Unit) {
+internal fun SceneryPicker(
+    theme: ReaderTheme? = null,
+    setTheme: ((ReaderTheme) -> Unit)? = null
+) {
     val scene = LocalWadiScene.current
     val select = LocalWadiSelect.current
     val scope = rememberCoroutineScope()
@@ -519,33 +522,35 @@ internal fun SceneryPicker(theme: ReaderTheme, setTheme: (ReaderTheme) -> Unit) 
                     Text(item.title, color = colors.textPrimary, style = ChromeType.section)
                 }
             }
-            Spacer(Modifier.height(18.dp))
-            Row(
-                Modifier.fillMaxWidth().padding(
-                    horizontal = 24.dp
-                ).wadiGlass(CircleShape).padding(2.dp)
-            ) {
-                for ((mode, name) in listOf(
-                    ReaderTheme.LIGHT to "Light",
-                    ReaderTheme.DARK to "Dark"
-                )) {
-                    val active = theme == mode
-                    Box(
-                        Modifier.weight(
-                            1f
-                        ).heightIn(
-                            min = 38.dp
-                        ).clip(
-                            CircleShape
-                        ).background(
-                            if (active) colors.textPrimary.copy(alpha = .25f) else Color.Transparent
-                        )
-                            .selectable(active, role = Role.RadioButton, onClick = {
-                                setTheme(mode)
-                            }),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(nativeText(name), color = colors.textPrimary, style = ChromeType.label)
+            if (theme != null && setTheme != null) {
+                Spacer(Modifier.height(18.dp))
+                Row(
+                    Modifier.fillMaxWidth().padding(
+                        horizontal = 24.dp
+                    ).wadiGlass(CircleShape).padding(2.dp)
+                ) {
+                    for ((mode, name) in listOf(
+                        ReaderTheme.LIGHT to "Light",
+                        ReaderTheme.DARK to "Dark"
+                    )) {
+                        val active = theme == mode
+                        Box(
+                            Modifier.weight(
+                                1f
+                            ).heightIn(
+                                min = 38.dp
+                            ).clip(
+                                CircleShape
+                            ).background(
+                                if (active) colors.textPrimary.copy(alpha = .25f) else Color.Transparent
+                            )
+                                .selectable(active, role = Role.RadioButton, onClick = {
+                                    setTheme(mode)
+                                }),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(nativeText(name), color = colors.textPrimary, style = ChromeType.label)
+                        }
                     }
                 }
             }

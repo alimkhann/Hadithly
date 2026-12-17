@@ -1209,6 +1209,44 @@ class NativeFinishingTest {
         }
     }
 
+    @Test fun onboardingThemeShowsSceneryWithoutModeSwitch() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val preferences = context.getSharedPreferences("onboarding", 0)
+        val savedChapter = preferences.getString("chapter", null)
+        preferences.edit().putString("chapter", "Theme").commit()
+        try {
+            compose.setContent {
+                LocalizedPreview(ReaderTheme.DARK) {
+                    ProvideScenery(Scenery(WadiScene.WADI_RUM, true, 0f)) {
+                        OnboardingFlow("en", {}, {})
+                    }
+                }
+            }
+            compose.onNodeWithTag("onboarding.scenery").assertIsDisplayed()
+            compose.onNodeWithTag("onboarding.theme.WADI_RUM").assertIsSelected()
+            compose.onNodeWithTag("onboarding.continue").assertIsDisplayed()
+            compose.onNodeWithText("Light").assertDoesNotExist()
+            compose.onNodeWithText("Dark").assertDoesNotExist()
+            capture("parity-theme-after")
+        } finally {
+            preferences.edit().putString("chapter", savedChapter).commit()
+        }
+    }
+
+    @Test fun settingsSceneryKeepsLightAndDarkSelection() {
+        var theme by mutableStateOf(ReaderTheme.DARK)
+        compose.setContent {
+            LocalizedPreview(theme) {
+                ProvideScenery(Scenery(WadiScene.WADI_RUM, true, 0f)) {
+                    com.hadithly.app.features.onboarding.SceneryPicker(theme) { theme = it }
+                }
+            }
+        }
+        compose.onNodeWithText("Dark").assertIsSelected()
+        compose.onNodeWithText("Light").performClick().assertIsSelected()
+        compose.onNodeWithText("Dark").performClick().assertIsSelected()
+    }
+
     @Test fun firstInstallAndAccountRoutes() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("onboarding", 0)
