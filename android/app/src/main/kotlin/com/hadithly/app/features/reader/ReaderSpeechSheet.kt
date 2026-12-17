@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
@@ -101,10 +101,12 @@ private fun SpeechDialog(reference: String, tracks: List<SpeechTrack>, dismiss: 
                         modifier = Modifier.weight(1f).testTag("reader.speech.expand")
                     ) {
                         Text(reference, Modifier.weight(1f))
-                        Icon(
-                            if (expanded) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
-                            contentDescription = null,
-                        )
+                        val chevron = if (expanded) {
+                            Icons.Filled.KeyboardArrowDown
+                        } else {
+                            Icons.Filled.KeyboardArrowUp
+                        }
+                        Icon(chevron, contentDescription = null)
                     }
                 } else {
                     Text(reference, Modifier.weight(1f))
@@ -115,14 +117,16 @@ private fun SpeechDialog(reference: String, tracks: List<SpeechTrack>, dismiss: 
                     } else {
                         IconButton(onClick = speaker::toggle) {
                             val paused = speaker.state == State.Paused
-                            Icon(
-                                if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                                contentDescription = if (paused) nativeText("Resume") else nativeText("Pause"),
-                            )
+                            val icon = if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause
+                            val label = if (paused) nativeText("Resume") else nativeText("Pause")
+                            Icon(icon, contentDescription = label)
                         }
                     }
                     IconButton(onClick = { speaker.stop() }) {
-                        Icon(Icons.Filled.Stop, contentDescription = stringResource(R.string.speech_stop))
+                        Icon(
+                            Icons.Filled.Stop,
+                            contentDescription = stringResource(R.string.speech_stop)
+                        )
                     }
                 } else {
                     TextButton(onClick = dismiss) { Text(nativeText("Done")) }

@@ -238,7 +238,9 @@ class ReaderEntryJourneyTest {
                     compose.onAllNodes(voice).onFirst().performClick()
                     Thread.sleep(2000)
                     compose.onNodeWithText("Play").performClick()
-                    compose.waitUntil(10000) { compose.onNodeWithContentDescription("Pause").isDisplayed() }
+                    compose.waitUntil(10000) {
+                        compose.onNodeWithContentDescription("Pause").isDisplayed()
+                    }
                     Thread.sleep(1200)
                     compose.onNodeWithContentDescription("Pause").performClick()
                     Thread.sleep(1000)
@@ -249,7 +251,9 @@ class ReaderEntryJourneyTest {
                     Thread.sleep(1300)
                     compose.onNodeWithContentDescription("Stop").performClick()
                     compose.onNodeWithText("Play").performClick()
-                    compose.waitUntil(10000) { compose.onNodeWithContentDescription("Pause").isDisplayed() }
+                    compose.waitUntil(10000) {
+                        compose.onNodeWithContentDescription("Pause").isDisplayed()
+                    }
                     val audio = app.getSystemService(AudioManager::class.java)
                     val interrupt = AudioFocusRequest.Builder(
                         AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
