@@ -2,12 +2,15 @@ package com.hadithly.app.features.saved
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -37,24 +41,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.R
+import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.QuietDestination
 import com.hadithly.app.core.theme.QuietNavigationBar
 import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.quietNavigationUsesTwoColumns
+import com.hadithly.app.features.library.CollectionCover
 internal fun savedEmptyMessage(filterIndex: Int): String = listOf(
     "Hold a hadith while reading to bookmark it, favorite it, or add a note.",
     "Hold a hadith and choose Bookmark to keep your place here.",
@@ -67,13 +78,11 @@ internal fun SavedEmptyState(
     filterIndex: Int,
     isFolder: Boolean,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    modifier: Modifier = Modifier,
-    onOpenLibrary: (() -> Unit)? = null
+    modifier: Modifier = Modifier
 ) {
     val title = if (isFolder) "This folder is empty" else listOf("Nothing saved yet", "No bookmarks yet", "No favorites yet", "No notes yet")[filterIndex]
     val message = if (isFolder) "Move saved hadiths into this folder from their menu." else savedEmptyMessage(filterIndex)
     val large = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
-    val colors = LocalHadithlyColors.current
     androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
         val content = if (large && constraints.hasBoundedHeight) Modifier.verticalScroll(rememberScrollState()) else Modifier
         com.hadithly.app.core.theme.QuietEmptyState(
@@ -81,24 +90,94 @@ internal fun SavedEmptyState(
             message,
             icon,
             content,
-            artwork = if (filterIndex == 0 && !isFolder) R.drawable.entry_saved else null,
-            action = if (onOpenLibrary == null) {
-                null
-            } else {
-                {
-                    FilledTonalButton(
-                        onClick = onOpenLibrary,
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = colors.interactiveSoft,
-                            contentColor = colors.textPrimary
-                        ),
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("saved.openLibrary")
-                    ) {
-                        Text(stringResource(R.string.app_library))
-                    }
-                }
-            }
+            artwork = if (filterIndex == 0 && !isFolder) R.drawable.entry_saved else null
         )
+    }
+}
+
+@Composable
+internal fun EmptySavedLibraryCard(
+    viewportHeight: Dp,
+    hasFolders: Boolean,
+    onOpenLibrary: () -> Unit
+) {
+    val colors = LocalHadithlyColors.current
+    val showCovers = LocalDensity.current.fontScale < 1.3f
+    val centerHeight = if (hasFolders) viewportHeight * 0.50f else viewportHeight * 0.70f
+    Box(
+        modifier = Modifier.fillMaxWidth().heightIn(min = centerHeight),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth()
+                .background(colors.surfaceElevated, ChromeShapes.panel)
+                .border(
+                    0.5.dp,
+                    colors.textPrimary.copy(alpha = 0.13f),
+                    ChromeShapes.panel
+                )
+                .padding(Spacing.xl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+        ) {
+            if (showCovers) {
+                Row(
+                    modifier = Modifier.padding(bottom = Spacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    CollectionCover(2, Modifier.height(88.dp).widthIn(max = 64.dp))
+                    CollectionCover(1, Modifier.height(112.dp).widthIn(max = 80.dp))
+                    CollectionCover(4, Modifier.height(88.dp).widthIn(max = 64.dp))
+                }
+            } else {
+                Icon(
+                    Icons.Filled.Bookmark,
+                    contentDescription = null,
+                    modifier = Modifier.size(30.dp),
+                    tint = colors.textPrimary
+                )
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
+                Text(
+                    nativeText("Nothing saved yet"),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    color = colors.textPrimary
+                )
+                Text(
+                    nativeText(savedEmptyMessage(0)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    lineHeight = 21.sp,
+                    textAlign = TextAlign.Center,
+                    color = colors.textPrimary.copy(alpha = 0.84f)
+                )
+            }
+            FilledTonalButton(
+                onClick = onOpenLibrary,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("saved.openLibrary"),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = colors.interactiveSoft,
+                    contentColor = colors.textPrimary
+                )
+            ) {
+                Icon(
+                    ImageVector.vectorResource(R.drawable.ic_tab_library),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    stringResource(R.string.app_library),
+                    modifier = Modifier.padding(start = Spacing.sm),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
     }
 }
 
