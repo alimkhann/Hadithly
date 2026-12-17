@@ -88,6 +88,20 @@ final class ReaderR6ATests: XCTestCase {
             ["a-premium", "b-premium", "a-enhanced", "a-default"])
     }
 
+    func testLatinAmericanSpanishUsesOnlyExactOrMexicanVoices() {
+        let spanish = SpeechTrack(passage: "passage", locale: "es-419", edition: "edition",
+                                  label: "publisher", text: "  La paz.\n")
+        let tags = ["ES-mx", "es-ES", "es-AR", "es", "pt-BR"]
+        XCTAssertEqual(spanish.matchingVoices(tags, language: { $0 }), ["ES-mx"])
+        XCTAssertEqual(spanish.matchingVoices(tags + ["es-419"], language: { $0 }), ["es-419", "ES-mx"])
+        XCTAssertEqual(spanish.locale, "es-419")
+        XCTAssertEqual(spanish.edition, "edition")
+        XCTAssertEqual(spanish.spokenText, "  La paz.\n")
+        let portuguese = SpeechTrack(passage: "passage", locale: "pt-BR", edition: "edition",
+                                     label: "publisher", text: "Paz.")
+        XCTAssertEqual(portuguese.matchingVoices(tags + ["pt", "pt-PT"], language: { $0 }), ["pt-BR"])
+    }
+
     func testSpeechPreservesSourceAndReadsTheArabicHonorific() {
         let source = "  رَسُولُ اللَّهِ ﷺ\n"
         let track = SpeechTrack(passage: "second", locale: "ar", edition: "source", label: "Arabic", text: source)

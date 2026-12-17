@@ -40,7 +40,13 @@ internal data class SpeechTrack(
         }
 
     fun matches(tag: String) = tag.equals(locale, true) ||
-        ('-' !in locale && tag.startsWith("$locale-", true))
+        ('-' !in locale && tag.startsWith("$locale-", true)) || isSpanishVoiceFallback(tag)
+
+    fun <T> matchingVoices(voices: List<T>, tag: (T) -> String): List<T> =
+        voices.filter { matches(tag(it)) }.sortedBy { isSpanishVoiceFallback(tag(it)) }
+
+    private fun isSpanishVoiceFallback(tag: String) =
+        locale.equals("es-419", true) && tag.equals("es-MX", true)
 }
 
 internal fun speechTracks(

@@ -51,6 +51,19 @@ class ReaderSpeechTest {
     }
 
     @Test
+    fun latinAmericanSpanishUsesOnlyExactOrMexicanVoices() {
+        val spanish = SpeechTrack("passage", "es-419", "edition", "publisher", "  La paz.\n")
+        val tags = listOf("ES-mx", "es-ES", "es-AR", "es", "pt-BR")
+        assertEquals(listOf("ES-mx"), spanish.matchingVoices(tags) { it })
+        assertEquals(listOf("es-419", "ES-mx"), spanish.matchingVoices(tags + "es-419") { it })
+        assertEquals("es-419", spanish.locale)
+        assertEquals("edition", spanish.edition)
+        assertEquals("  La paz.\n", spanish.spokenText)
+        val portuguese = spanish.copy(locale = "pt-BR")
+        assertEquals(listOf("pt-BR"), portuguese.matchingVoices(tags + listOf("pt", "pt-PT")) { it })
+    }
+
+    @Test
     fun explicitRegionRejectsOtherVoices() {
         val track = SpeechTrack("second", "en-GB", "edition", "publisher", "original")
         assertTrue(track.matches("en-GB"))

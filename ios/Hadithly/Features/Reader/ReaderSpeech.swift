@@ -17,13 +17,28 @@ struct SpeechTrack: Hashable {
         let tag = locale.lowercased()
         let candidate = language.lowercased()
         return candidate == tag || (!tag.contains("-") && candidate.hasPrefix(tag + "-"))
+            || isSpanishVoiceFallback(candidate)
+    }
+
+    func matchingVoices<T>(
+        _ voices: [T], language: (T) -> String, orderedBy: (T, T) -> Bool = { _, _ in false }
+    ) -> [T] {
+        voices.filter { matches(language($0)) }.sorted {
+            let left = isSpanishVoiceFallback(language($0))
+            let right = isSpanishVoiceFallback(language($1))
+            return left == right ? orderedBy($0, $1) : !left
+        }
+    }
+
+    private func isSpanishVoiceFallback(_ language: String) -> Bool {
+        locale.lowercased() == "es-419" && language.lowercased() == "es-mx"
     }
 
     var voices: [AVSpeechSynthesisVoice] {
-        AVSpeechSynthesisVoice.speechVoices().filter {
-            $0.identifier.hasPrefix("com.apple.") && matches($0.language)
-                && !$0.voiceTraits.contains(.isPersonalVoice)
-        }.sorted {
+        let eligible = AVSpeechSynthesisVoice.speechVoices().filter {
+            $0.identifier.hasPrefix("com.apple.") && !$0.voiceTraits.contains(.isPersonalVoice)
+        }
+        return matchingVoices(eligible, language: \.language) {
             Self.voicePrecedes(($0.quality.rawValue, $0.identifier), ($1.quality.rawValue, $1.identifier))
         }
     }

@@ -1,5 +1,6 @@
 package com.hadithly.app.features.reader
 
+import android.speech.tts.Voice
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -174,7 +175,7 @@ internal fun ReaderSpeechSheet(
     val track = tracks.getOrNull(index)
     val active = speaker.state in setOf(State.Playing, State.Paused, State.Preparing)
     fun matching(item: SpeechTrack) =
-        speaker.voices.filter { item.matches(it.locale.toLanguageTag()) }
+        item.matchingVoices(speaker.voices) { it.locale.toLanguageTag() }
     fun selected(item: SpeechTrack) =
         matching(item).singleOrNull { it.name == choices[item.locale] }
     fun close() {
@@ -335,16 +336,19 @@ internal fun ReaderSpeechSheet(
             }
             for (item in tracks) {
                 val voices = matching(item)
+                val title: (Voice) -> String = {
+                    if (item.locale.equals("es-419", true)) "${it.name} · ${it.locale.toLanguageTag()}" else it.name
+                }
                 val status = when {
                     speaker.state == State.Loading -> nativeText("Loading…")
                     voices.isEmpty() -> stringResource(R.string.speech_missing)
-                    else -> selected(item)?.name ?: stringResource(R.string.speech_choose)
+                    else -> selected(item)?.let(title) ?: stringResource(R.string.speech_choose)
                 }
                 SpeechChoice(
                     item.locale + " · " + item.label + "\n" + status,
                     !active && voices.isNotEmpty(),
                     voices,
-                    { it.name },
+                    title,
                     modifier = Modifier.testTag("reader.voice." + item.locale),
                     voiceRow = true
                 ) { choices[item.locale] = it.name }
