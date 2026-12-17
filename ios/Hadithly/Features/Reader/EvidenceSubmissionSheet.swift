@@ -334,6 +334,42 @@ enum EvidenceLocalDrafts {
     }
 }
 
+struct EvidencePickerScope: Equatable {
+    let session: LibrarySyncSession?
+    let draft: String
+    let draftKey: String
+    let generation: UUID
+
+    static func current(
+        session: LibrarySyncSession?, draftOwner: String?, draft: String,
+        draftKey: String, generation: UUID, permitsGuestFixture: Bool
+    ) -> Self? {
+        guard session?.subject == draftOwner, session != nil || permitsGuestFixture else { return nil }
+        return Self(session: session, draft: draft, draftKey: draftKey, generation: generation)
+    }
+}
+
+struct EvidencePicker {
+    struct Request {
+        let scope: EvidencePickerScope
+        let replacement: String?
+    }
+
+    private var pending: Request?
+
+    mutating func begin(_ scope: EvidencePickerScope, replacing: String?) -> Bool {
+        guard pending == nil else { return false }
+        pending = Request(scope: scope, replacement: replacing)
+        return true
+    }
+
+    mutating func finish(current: EvidencePickerScope?, hasSelection: Bool) -> Request? {
+        defer { pending = nil }
+        guard hasSelection, let pending, pending.scope == current else { return nil }
+        return pending
+    }
+}
+
 enum EvidenceClientPolicy {
     static let maxFileBytes = 10_000_000
 
@@ -433,7 +469,9 @@ struct TranslationSubmissionSheet: View {
     @State private var localCreatedAt = Date().timeIntervalSince1970 * 1_000
     @State private var legacySubmissionId: String?
     @State private var isPickingFile = false
-    @State private var replacingItemKey: String?
+    @State private var picker = EvidencePicker()
+    @State private var pickerGeneration = UUID()
+    @State private var loadedDraftKey: String?
     @State private var isSubmitting = false
     @State private var progress = 0.0
     @State private var errorMessage: String?
@@ -491,9 +529,17 @@ struct TranslationSubmissionSheet: View {
                     Button("Done") { activeUpload?.cancel(); dismiss() }
                 }
             }
-            .fileImporter(isPresented: $isPickingFile, allowedContentTypes: [.jpeg, .png, .webP, .pdf], allowsMultipleSelection: true, onCompletion: receiveFiles)
-            .task(id: ownerLanguageKey) {
+            .fileImporter(
+                isPresented: $isPickingFile, allowedContentTypes: [.jpeg, .png, .webP, .pdf],
+                allowsMultipleSelection: true, onCompletion: receiveFiles,
+                onCancellation: { _ = picker.finish(current: pickerScope, hasSelection: false) }
+            )
+            .task(id: localKey) {
+                pickerGeneration = UUID()
+                let requestedDraft = localKey
+                loadedDraftKey = nil
                 if isSubmissionFixture {
+                    loadedDraftKey = requestedDraft
                     localReady = true
                     return
                 }
@@ -513,7 +559,8 @@ struct TranslationSubmissionSheet: View {
                 let restored = await restoreDraft()
                 guard !Task.isCancelled else { return }
                 if !restored { await loadLegacyProposal() }
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, localKey == requestedDraft else { return }
+                loadedDraftKey = requestedDraft
                 localReady = true
                 persistLocal()
             }
@@ -584,7 +631,9 @@ struct TranslationSubmissionSheet: View {
                 .padding(.horizontal, Theme.Spacing.md)
                 .background(palette.surface, in: Theme.Shape.control)
 
-                Button { isPickingFile = true } label: {
+                Button {
+                    pickFiles()
+                } label: {
                     Label("Add image or PDF", systemImage: "paperclip")
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
@@ -617,8 +666,7 @@ struct TranslationSubmissionSheet: View {
                                 .font(.caption).foregroundStyle(palette.textSecondary)
                             if item.kind == "file" && item.state != "quarantined_unscanned" && evidence.first(where: { $0.id == item.clientItemKey })?.fileURL.map({ !FileManager.default.fileExists(atPath: $0.path) }) != false {
                                 Button("Select again") {
-                                    replacingItemKey = item.clientItemKey
-                                    isPickingFile = true
+                                    pickFiles(replacing: item.clientItemKey)
                                 }
                                 .frame(minHeight: 44)
                             }
@@ -740,13 +788,31 @@ struct TranslationSubmissionSheet: View {
         errorMessage = nil
     }
 
+    private var pickerScope: EvidencePickerScope? {
+        let key = localKey
+        guard localReady, loadedDraftKey == key else { return nil }
+        return EvidencePickerScope.current(
+            session: currentLibrarySession(), draftOwner: Clerk.shared.user?.id, draft: key,
+            draftKey: draftKey, generation: pickerGeneration, permitsGuestFixture: isSubmissionFixture
+        )
+    }
+
+    private func pickFiles(replacing item: String? = nil) {
+        guard let scope = pickerScope, picker.begin(scope, replacing: item) else { return }
+        isPickingFile = true
+    }
+
     private func receiveFiles(_ result: Result<[URL], Error>) {
+        guard let request = picker.finish(current: pickerScope, hasSelection: true) else { return }
+        let origin = request.scope
+        let replacingItemKey = request.replacement
         do {
             let urls = try result.get()
             guard (replacingItemKey != nil && urls.count == 1) || (replacingItemKey == nil && evidence.count + urls.count <= 3) else { throw NSError(domain: "Evidence", code: 1, userInfo: [NSLocalizedDescriptionKey: "Choose no more than three evidence items."]) }
             let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "EvidenceDrafts", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             for url in urls {
+                guard origin == pickerScope else { return }
                 let access = url.startAccessingSecurityScopedResource()
                 defer { if access { url.stopAccessingSecurityScopedResource() } }
                 let bytes = (try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0
@@ -771,13 +837,16 @@ struct TranslationSubmissionSheet: View {
                     try? FileManager.default.removeItem(at: copy)
                     throw error
                 }
+                guard origin == pickerScope else {
+                    try? FileManager.default.removeItem(at: copy)
+                    return
+                }
                 if let oldCopy { try? FileManager.default.removeItem(at: oldCopy) }
                 evidence.removeAll { $0.id == id }
                 evidence.append(EvidenceChoice(id: id, kind: "file", label: url.lastPathComponent, url: nil, fileURL: copy, mime: mime, size: bytes, sha256: hash))
             }
-            replacingItemKey = nil
             errorMessage = nil
-        } catch { errorMessage = error.localizedDescription }
+        } catch { if origin == pickerScope { errorMessage = error.localizedDescription } }
     }
 
     private func remove(_ item: EvidenceChoice) {

@@ -49,6 +49,32 @@ data class EvidenceSubmitResult(val status: String)
 @Serializable
 data class LegacyEvidenceProposal(val submissionId: String, val proposedContent: String)
 
+internal data class EvidencePickerScope(
+    val sessionId: String?,
+    val subject: String?,
+    val draft: String,
+    val draftKey: String,
+    val generation: String
+)
+
+internal class EvidencePicker {
+    data class Request(val scope: EvidencePickerScope, val replacement: String?)
+
+    private var pending: Request? = null
+
+    fun begin(scope: EvidencePickerScope, replacement: String?): Boolean {
+        if (pending != null) return false
+        pending = Request(scope, replacement)
+        return true
+    }
+
+    fun finish(current: EvidencePickerScope?, hasSelection: Boolean): Request? {
+        val request = pending
+        pending = null
+        return request?.takeIf { hasSelection && it.scope == current }
+    }
+}
+
 object EvidenceClientPolicy {
     const val MAX_FILE_BYTES = 10_000_000L
 
