@@ -453,6 +453,7 @@ fun ReaderScreen(
                             ::closeReader
                         )
                         is ReaderViewModel.Phase.Reading -> ReadingView(
+                            collectionName = collectionName,
                             viewModel = viewModel,
                             state = state,
                             arabicFontSize = preferences.arabicFontSize,
@@ -826,6 +827,7 @@ internal object ReaderCurlPrototype {
 
 @Composable
 private fun ReadingView(
+    collectionName: String,
     viewModel: ReaderViewModel,
     state: ReaderViewModel.ReaderState,
     arabicFontSize: Float,
@@ -1666,6 +1668,7 @@ private fun ReadingView(
                 val searchRevision by viewModel.layeredSearchRevision.collectAsStateWithLifecycle()
                 androidx.compose.runtime.key(searchRevision) {
                     ReaderSearchSheet(
+                        collectionName = collectionName,
                         onDismiss = { showSearch = false },
                         search = { query -> viewModel.searchEnglish(query) },
                         layeredCoverage = viewModel::searchCoverage.takeIf {
@@ -5535,35 +5538,63 @@ internal fun ReaderSheetHeader(
     onEdit: (() -> Unit)? = null
 ) {
     val colors = LocalHadithlyColors.current
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+    val enlargedText = LocalDensity.current.fontScale >= 1.3f
+    val heading: @Composable (Modifier) -> Unit = { modifier ->
+        Text(
+            nativeText(title),
+            style = ChromeType.section,
+            textAlign = TextAlign.Center,
+            color = colors.textPrimary,
+            modifier = modifier.testTag("reader.sheet.title")
+        )
+    }
+    Column(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stacked = enlargedText || maxWidth < 290.dp
+            val actionWidth = if (stacked) maxWidth / 2 else 76.dp
+            Column {
+                if (stacked) heading(Modifier.fillMaxWidth().padding(vertical = Spacing.xs))
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.width(actionWidth), contentAlignment = Alignment.CenterStart) {
+                        if (onEdit != null) ReaderSheetAction("EDIT", "reader.saved.edit", onEdit)
+                    }
+                    if (!stacked) heading(Modifier.weight(1f))
+                    Box(Modifier.width(actionWidth), contentAlignment = Alignment.CenterEnd) {
+                        if (onDismiss != null) ReaderSheetAction("Done", closeTag, onDismiss)
+                    }
+                }
+            }
+        }
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                subtitle,
+                style = ChromeType.caption,
+                color = colors.textSecondary,
+                modifier = Modifier.padding(vertical = Spacing.sm)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReaderSheetAction(label: String, tag: String, onClick: () -> Unit) {
+    val colors = LocalHadithlyColors.current
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 48.dp).testTag(tag),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp)
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(nativeText(title), style = ChromeType.title, color = colors.textPrimary)
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    subtitle,
-                    style = ChromeType.caption,
-                    color = colors.textSecondary
-                )
-            }
-        }
-        if (onEdit !=
-            null
-        ) {
-            TextButton(onClick = onEdit, modifier = Modifier.testTag("reader.saved.edit")) {
-                Text(nativeText("EDIT"), color = colors.textPrimary)
-            }
-        }
-        if (onDismiss !=
-            null
-        ) {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag(closeTag)) {
-                Text(nativeText("Done"), color = colors.textPrimary)
-            }
-        }
+        Text(
+            nativeText(label),
+            style = ChromeType.label,
+            color = colors.textPrimary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.wadiGlass(ChromeShapes.pill, translucentFallback = true)
+                .padding(horizontal = Spacing.sm, vertical = Spacing.xs)
+        )
     }
 }
 
@@ -6347,7 +6378,8 @@ internal fun ReaderSearchSheet(
     search: suspend (String) -> List<EnglishSearchResult>,
     onNavigate: suspend (EnglishSearchResult) -> Unit,
     onDismiss: (() -> Unit)? = null,
-    layeredCoverage: (suspend () -> LayeredReaderSession.SearchCoverage)? = null
+    layeredCoverage: (suspend () -> LayeredReaderSession.SearchCoverage)? = null,
+    collectionName: String = ""
 ) {
     val colors = LocalHadithlyColors.current
     var query by remember { mutableStateOf("") }
@@ -6411,41 +6443,59 @@ internal fun ReaderSearchSheet(
             .padding(Spacing.xl)
             .testTag("reader.search.sheet")
     ) {
-        ReaderSheetHeader("Search", onDismiss, "reader.search.close")
-        androidx.compose.material3.TextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = {
-                Text(
-                    nativeText(
-                        when {
-                            !searchesLayered -> "Search English text"
-                            coverage?.online?.isNotEmpty() == true ||
-                                coverage?.onlineUnavailable == true -> "Search this collection"
-                            else -> "Search downloaded text"
-                        }
-                    ),
-                    color = colors.textSecondary
-                )
-            },
-            shape = ChromeShapes.panel,
-            leadingIcon = {
-                Icon(Icons.Filled.Search, contentDescription = null, tint = colors.textSecondary)
-            },
-            singleLine = true,
-            colors = androidx.compose.material3.TextFieldDefaults.colors(
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                focusedTextColor = colors.textPrimary,
-                unfocusedTextColor = colors.textPrimary,
-                cursorColor = colors.interactive,
-                focusedContainerColor = colors.surfaceElevated,
-                unfocusedContainerColor = colors.surfaceElevated
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("reader.search.field")
-        )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
+            androidx.compose.material3.TextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = {
+                    Text(
+                        nativeText(
+                            when {
+                                !searchesLayered -> "Search English text"
+                                coverage?.online?.isNotEmpty() == true ||
+                                    coverage?.onlineUnavailable == true -> "Search this collection"
+                                else -> "Search downloaded text"
+                            }
+                        ),
+                        color = colors.textSecondary
+                    )
+                },
+                shape = ChromeShapes.pill,
+                leadingIcon = {
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = colors.textSecondary)
+                },
+                singleLine = true,
+                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    focusedTextColor = colors.textPrimary,
+                    unfocusedTextColor = colors.textPrimary,
+                    cursorColor = colors.interactive,
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                .wadiGlass(ChromeShapes.pill, translucentFallback = true)
+                    .testTag("reader.search.field")
+            )
+            if (onDismiss != null) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(48.dp).testTag("reader.search.close")
+                        .wadiGlass(ChromeShapes.pill, translucentFallback = true)
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = nativeText("Close"), tint = colors.textPrimary)
+                }
+            }
+        }
+        if (collectionName.isNotBlank()) {
+            Text(collectionName, style = ChromeType.caption, color = colors.textSecondary)
+        }
         val displayLocale = LocalConfiguration.current.locales[0]
         coverage?.let { supported ->
             for ((title, locales) in listOf(
@@ -6689,7 +6739,10 @@ internal fun ReaderSavedSheet(
     Column(
         Modifier.fillMaxWidth().fillMaxHeight().padding(Spacing.xl).testTag("reader.saved.sheet")
     ) {
-        ReaderSheetHeader("Bookmarks & Notes", onDismiss, "reader.saved.close", onEdit = onEdit)
+        ReaderSheetHeader(
+            "Bookmarks & Notes", onDismiss, "reader.saved.close",
+            subtitle = nativeText("Your private saved reading"), onEdit = onEdit
+        )
         if (folders.isNotEmpty()) {
             Box {
                 TextButton(onClick = { folderMenuOpen = true }) {
