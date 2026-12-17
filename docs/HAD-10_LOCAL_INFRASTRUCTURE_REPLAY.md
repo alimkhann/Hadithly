@@ -66,6 +66,41 @@ network egress, and it does not replace the native layered outline benchmarks.
 The native and prior infrastructure baselines use different datasets and
 boundaries; they cannot establish a regression or improvement against this run.
 
+## Full-source standalone replay on Mac
+
+December 17, 2026. Backend source matched main at
+`3e8317b3cbaad4b1b0734d24f1f145b4caae685b`. The pinned
+`precompiled-2026-11-30-e48d3c8` ARM64 macOS binary ran a new loopback
+SQLite instance. The full backend deployed with synthetic auth and empty crons.
+Seed writes were paced after the first attempt hit the 4 MiB/s write limit.
+The measurements used Node 22.23.5, 7,277 synthetic passages in 91 volumes,
+1,000 Saved records and 34 layered artifacts. These are first-after-seed and
+20 serial warm HTTP calls, not native or production latency.
+
+| Loopback request | First ms | Warm p50 / p95 ms | First response |
+| --- | ---: | ---: | ---: |
+| Reader Node action | 37.44 | 4.29 / 7.02 | 12,028 JSON bytes |
+| Daily Node action | 248.25 | 1.82 / 2.59 | 1,930 JSON bytes |
+| English search | 7.90 | 0.45 / 0.64 | 26,421 JSON bytes |
+| Signed legacy Saved snapshot | 101.87 | 6.56 / 7.29 | 1,299,600 JSON bytes |
+| Signed paged Saved, first response | 4.08 | 0.33 / 0.40 | 670 JSON bytes |
+| Layered pack, full then conditional | 24.66 | 7.09 / 9.05 | 448,839 body bytes |
+
+The paged Saved result measures one bounded response, not every page. Reported
+database read I/O across 21 calls was 1,598,103 bytes for the legacy snapshot
+and 696 for the bounded page. The pack verified its bytes and digest, and the
+20 exact-ETag requests returned 304 with zero body bytes. The trace still
+reported 9,425,619 storage-read bytes across the full and conditional requests.
+Counters on Node actions do not include database reads attributed to their
+inner queries. None of these counters is an invoice or a production budget.
+
+A 1,140,851-byte snapshot with 35 storage files restored both the exact Saved
+checksum and synthetic storage marker after deliberate loss. Restart preserved
+the marker, the loss changed the Saved checksum, and both loopback ports refused
+connections after shutdown. This passed the standalone replay only. The ARM64
+OCI wrapper, native release timings, and hosted provider acceptance were not
+tested by this run.
+
 ## What the numbers could cost
 
 Illustration only, using [Convex Starter pricing](https://www.convex.dev/pricing)
