@@ -230,25 +230,36 @@ or storage migration. The first production encrypted off-device copy is still op
 
 ### Rehearse deletion and revocation after a restore
 
-Run `node backend/scripts/verify-v2-entitlements.mjs 34570 --recovery`
+Run `HADITHLY_FIXTURE_CONVEX_BINARY=/absolute/path/to/convex-local-backend node backend/scripts/verify-v2-entitlements.mjs 34570 --recovery`
 from a committed checkout with the locked backend dependencies. The runner
-uses the next port for webhooks. It verifies the disposable deployment and
-fixture owner before exporting or replacing data.
+uses the next port for webhooks. It uses a new standalone Convex backend on
+loopback, two synthetic accounts, loopback billing, and disabled periodic jobs.
 
-The snapshot contains an active Pro account with 100 charges and a separate
-Free account with five. The runner expires Pro and deletes the account, then
-imports the older ZIP. At this point the deleted account can read stale Pro
-state. Keep the restored service isolated. Replay the later expiration against
-the current fixture subscriber, verify the exhausted Free allowance, then replay
-erasure twice. Check that the account cannot return and the other owner still
-has five charges. The runner removes the temporary ZIP and database.
+The fixture coordinator is the only writer for the selected post-snapshot
+revocation and erasure. It flushes a sequenced intent to a sibling file outside
+the database before invoking the ordinary webhook or signed deletion. It flushes
+the acknowledgement only after that call and its readback succeed. An interrupted
+or uncertain operation prevents sealing. The coordinator retains the expected
+snapshot digest, record count and journal digest separately as the integrity
+anchor. Replay refuses missing, mismatched, incomplete, duplicate or reordered
+records before changing restored state.
 
-This drill uses signed fixture sessions and the known sequence of events.
-A real recovery requires an independent, durable record of later deletions,
-revocations and license changes. A deleted Clerk session may no longer exist.
-Keep production recovery blocked until the operator can apply those records
-without relying on a deleted person's credentials and verify all surviving
-accounts against current subscriber state.
+The runner stops the original backend and removes its disposable state before
+importing the older verified ZIP into a fresh one. The restored backend has no
+auth provider while reconciliation is pending. A fixture-only internal
+mutation checks both restored row ID and subject digest. It clears stale access
+and reuses account erasure without the deleted account's credentials. The
+runner interrupts replay once and checks the gate, then applies the sealed
+records twice, checks the erased account and the unaffected control, and only
+then restores signed fixture access. No production data or provider is used.
+
+This is local proof, not a production recovery procedure. The separate journal
+is on the same host. It covers only the fixture coordinator's two selected
+writes; it isn't a complete log of app, billing and license changes. Production
+still needs independent durable capture at every authorized ingress, a trusted
+seal and custody, encrypted off-device storage, operator authorization and a
+timed isolated recovery with current subscriber and license reconciliation.
+Do not reopen production from the fixture evidence.
 
 ## Budget operation
 

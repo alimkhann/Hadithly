@@ -216,7 +216,7 @@ development HTTP tests do not close those external gates. Stop before L1.
 
 ## Isolated v2 entitlement rehearsal
 
-From a verified checkout with the locked backend dependencies installed, run `node backend/scripts/verify-v2-entitlements.mjs`. It uses ports 3270 and 3271 by default. Pass the first port as an argument to use another unused pair.
+From a verified checkout with the locked backend dependencies installed, run `HADITHLY_FIXTURE_CONVEX_BINARY=/absolute/path/to/convex-local-backend node backend/scripts/verify-v2-entitlements.mjs`. It uses ports 3270 and 3271 by default. Pass the first port as an argument to use another unused pair.
 
 The runner archives the committed backend into a temporary directory and starts a fresh anonymous Convex instance. Only the copy receives an ephemeral RSA issuer, a checksummed synthetic source fixture, and an inert model transport. It verifies that the deployment uses isolated local state and is empty before seeding two disposable identities. The ordinary HTTP clients authenticate with signed tokens. A trusted operator fixture substitutes for platform attestation when admitting new jobs. The real subscription projection, allowance, job, ownership and cost-accounting functions handle the exercise. [Convex custom JWT configuration](https://docs.convex.dev/auth/advanced/custom-jwt) · [Local deployments](https://docs.convex.dev/cli/local-deployments)
 

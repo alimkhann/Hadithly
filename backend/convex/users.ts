@@ -1,13 +1,16 @@
 import { scheduleExpiry } from "./subscriptions";
 import { subscriptionAccess } from "./lib/revenueCat";
-import { requireAccountNotDeleting, prepareAccountDeletion as prepareDeletion, authorizeAccountDeletion } from "./lib/accountDeletion";
+import { requireAccountNotDeleting, prepareAccountDeletion as prepareDeletion, authorizeAccountDeletion, markAccountDeleting } from "./lib/accountDeletion";
 import { syncDeletionAuthorization, syncDeletionResult, type SyncDeletionResult } from "./lib/librarySyncPolicy";
 import { requireLibraryBinding } from "./lib/librarySyncIdentity";
 import { effectiveSavedMembership } from "./lib/savedMembership";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
+import { isLocalContentBackend } from "./lib/developmentContent";
+import { textDigest } from "./lib/evidenceReviewPolicy";
 import { requireIdentity } from "./lib/identity";
 import { deleteEvidenceForSubmission } from "./evidence";
 import { deleteV2Report } from "./v2ReportReviews";
@@ -376,8 +379,49 @@ export const deleteCurrentUser = mutation({
       .withIndex("by_clerk_id", (q) => q.eq("clerkId", identity.clerkId))
       .unique();
 
-    if (!user) return { subject: identity.clerkId, deleted: false };
+    return { subject: identity.clerkId, deleted: await eraseCurrentAccount(ctx, user) };
+  },
+});
 
+export const reconcileLocalRecoveryRecord = internalMutation({
+  args: {
+    kind: v.union(v.literal("revoke"), v.literal("erase")),
+    userId: v.id("users"),
+    subjectDigest: v.string(),
+  },
+  returns: v.union(v.literal("applied"), v.literal("already_erased")),
+  handler: async (ctx, { kind, userId, subjectDigest }) => {
+    if (!isLocalContentBackend(process.env.CONVEX_CLOUD_URL) ||
+        process.env.HADITHLY_LOCAL_RECOVERY !== "isolated-fixture" ||
+        !/^[0-9a-f]{64}$/.test(subjectDigest)) throw new Error("LOCAL_RECOVERY_DISABLED");
+
+    const user = await ctx.db.get(userId);
+    if (!user) {
+      const marker = await ctx.db.query("accountDeletionMarkers")
+        .withIndex("by_subject", q => q.eq("subjectDigest", subjectDigest)).unique();
+      if (!marker) throw new Error("RECOVERY_OWNER_NOT_FOUND");
+      return "already_erased";
+    }
+    if (await textDigest(user.clerkId) !== subjectDigest) throw new Error("RECOVERY_OWNER_MISMATCH");
+    if (kind === "erase") {
+      await markAccountDeleting(ctx, subjectDigest);
+      await eraseCurrentAccount(ctx, user);
+      return "applied";
+    }
+    if (user.subscriptionTier !== "free" || user.subscriptionPurchases?.length ||
+        user.entitlementExpiresAt !== undefined || user.subscriptionExpiryJob) {
+      await ctx.db.patch(userId, {
+        subscriptionTier: "free", subscriptionPurchases: [],
+        entitlementExpiresAt: undefined, subscriptionExpiryJob: await scheduleExpiry(ctx, user),
+        subscriptionRefreshRevision: (user.subscriptionRefreshRevision ?? 0) + 1,
+      });
+    }
+    return "applied";
+  },
+});
+
+async function eraseCurrentAccount(ctx: MutationCtx, user: Doc<"users"> | null) {
+  if (user) {
     const [
       bookmarks,
       favorites,
@@ -470,9 +514,10 @@ export const deleteCurrentUser = mutation({
     await ctx.db.delete(user._id);
     await ctx.scheduler.runAfter(0, internal.librarySync.eraseFolderManifestOwner, { userId: user._id });
     await ctx.scheduler.runAfter(0, internal.layeredTranslation.eraseProcessingOwner, { userId: user._id });
-    return { subject: identity.clerkId, deleted: true };
-  },
-});
+    return true;
+  }
+  return false;
+}
 
 /** Bounded retention for unused preparation grants; erasure deny markers are retained. */
 export const pruneExpiredDeletionAuthorizations = internalMutation({
