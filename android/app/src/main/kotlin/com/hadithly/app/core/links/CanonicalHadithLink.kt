@@ -1,17 +1,12 @@
 package com.hadithly.app.core.links
 
 import com.hadithly.app.core.data.Collections
+import com.hadithly.app.core.data.ReadingPositionAnchor
 
-/**
- * The canonical hadith link contract at the Android boundary. Mirrors
- * `backend/convex/lib/canonicalLinks.ts`:
- * `https://hadithly.app/hadith/{collectionSlug}/{providerHadithId}`.
- * A link from another host, scheme, or shape is not Hadithly's link and
- * must never move the reader.
- */
 data class CanonicalHadithLink(
     val collectionSlug: String,
     val providerHadithId: String,
+    val provider: String? = null
 ) {
     /** Display name from the seven-collection catalog; falls back to the slug. */
     val collectionName: String =
@@ -45,6 +40,7 @@ data class CanonicalHadithLink(
             host: String?,
             path: String?,
             encodedPath: String? = path,
+            encodedQuery: String? = null
         ): CanonicalHadithLink? {
             if (scheme != "https" || host != HOST || path != encodedPath) return null
             if (path == null || !path.startsWith(PATH_PREFIX)) return null
@@ -53,11 +49,27 @@ data class CanonicalHadithLink(
             val segments = normalizedPath
                 .removePrefix(PATH_PREFIX)
                 .split("/")
-            if (segments.size != 2) return null
-            val (slug, id) = segments
+            if (segments.size !in 2..3) return null
+            var provider = segments.first().takeIf { segments.size == 3 }
+            if (provider != null && provider !in ReadingPositionAnchor.providers) return null
+            val (slug, id) = segments.takeLast(2)
             if (!COLLECTION_SLUG.matches(slug)) return null
             if (!isValidProviderHadithId(id, slug)) return null
-            return CanonicalHadithLink(slug, id)
+            try {
+                for (pair in encodedQuery.orEmpty().split('&')) {
+                    if (java.net.URLDecoder.decode(pair.substringBefore('='), "UTF-8") !=
+                        "provider"
+                    ) {
+                        continue
+                    }
+                    if (provider != null) return null
+                    provider = java.net.URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
+                    if (provider !in ReadingPositionAnchor.providers) return null
+                }
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
+            return CanonicalHadithLink(slug, id, provider)
         }
     }
 }

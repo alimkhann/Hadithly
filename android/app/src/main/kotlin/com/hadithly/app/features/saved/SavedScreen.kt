@@ -341,11 +341,11 @@ internal fun SavedScreen(
                             val clip = ClipData.newPlainText(ref.referenceDisplay, text)
                             clipboard.setPrimaryClip(clip)
                         },
-                        onShare = { ref ->
+                        onShare = { url ->
                             val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
                                 .putExtra(
                                     Intent.EXTRA_TEXT,
-                                    "https://hadithly.app/hadith/${ref.collectionSlug}/${ref.hadithNumber}"
+                                    url
                                 )
                             context.startActivity(Intent.createChooser(intent, null))
                         },

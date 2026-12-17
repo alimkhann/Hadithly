@@ -73,6 +73,16 @@ describe("canonical path parsing", () => {
     expect(parseCanonicalLink("not a url")).toBeNull();
   });
 
+  test("source paths and previously qualified URLs carry the same exact address", () => {
+    const url = formatCanonicalHadithUrl("bukhari", "713", { provider: "sunnah_com" });
+    expect(url).toBe("https://hadithly.app/hadith/sunnah_com/bukhari/713");
+    const route = { collectionSlug: "bukhari", providerHadithId: "713", provider: "sunnah_com" };
+    expect(parseCanonicalLink(url)).toEqual(route);
+    expect(parseCanonicalLink("https://hadithly.app/hadith/bukhari/713?provider=sunnah_com")).toEqual(route);
+    expect(parseCanonicalLink(url + "?provider=sunnah_now")).toBeNull();
+    expect(parseCanonicalLink("https://hadithly.app/hadith/bukhari/713?provider=")).toBeNull();
+  });
+
   test("canonicalizes the locale parameter and leaves it null-safe", () => {
     expect(canonicalLocaleParam(undefined)).toEqual({ requested: false, locale: null });
     expect(canonicalLocaleParam("")).toEqual({ requested: false, locale: null });
@@ -98,7 +108,12 @@ describe("resolveCanonicalLink query", () => {
     return convexTest(schema, modules);
   }
 
-  async function seedLicensedHadith(t: ReturnType<typeof setup>) {
+  async function seedLicensedHadith(
+    t: ReturnType<typeof setup>,
+    provider: "sunnah_now" | "sunnah_com" = "sunnah_now",
+    number = "57",
+    englishText = "A provider English rendering.",
+  ) {
     const verifiedLicense = await t.run(async (ctx) =>
       await ctx.db.insert("licenseRecords", {
         sourceKey: "licensed_source",
@@ -119,15 +134,15 @@ describe("resolveCanonicalLink query", () => {
     );
     const hadithId = await t.run(async (ctx) =>
       await ctx.db.insert("hadiths", {
-        provider: "sunnah_now" as const,
-        canonicalId: "sunnah_now:bukhari:57",
-        providerHadithId: "57",
+        provider,
+        canonicalId: `${provider}:bukhari:${number}`,
+        providerHadithId: number,
         collectionSlug: "bukhari",
         volumeId: "1",
         arabicText: "نَحْوُ نَصٍّ عَرَبِيٍّ",
-        englishText: "A provider English rendering.",
+        englishText,
         narrator: "Umar ibn al-Khattab",
-        referenceDisplay: "Bukhari · Hadith 57",
+        referenceDisplay: `Bukhari · Hadith ${number}`,
         collectionName: "Sahih al-Bukhari",
         bookName: "Book of Faith",
         authenticity: {
@@ -146,6 +161,28 @@ describe("resolveCanonicalLink query", () => {
     );
     return { hadithId };
   }
+
+  test("an explicit source never falls through to another copy of Bukhari 713", async () => {
+    const t = setup();
+    await seedLicensedHadith(t, "sunnah_now", "713", "Default passage");
+    const shared = await seedLicensedHadith(t, "sunnah_com", "713", "Shared passage");
+    const route = { collectionSlug: "bukhari", providerHadithId: "713" };
+    const resolve = api.hadiths.resolveCanonicalLink;
+    await expect(t.query(resolve, route)).resolves.toMatchObject({
+      text: { providerEnglish: "Default passage" },
+    });
+    const exact = { ...route, provider: "sunnah_com" as const };
+    await expect(t.query(resolve, exact)).resolves.toMatchObject({
+      canonicalId: "sunnah_com:bukhari:713",
+      text: { providerEnglish: "Shared passage" },
+    });
+    await t.run(ctx => ctx.db.patch(shared.hadithId, { licenseRecordId: undefined }));
+    await expect(t.query(resolve, exact)).resolves.toMatchObject({
+      canonicalId: "sunnah_com:bukhari:713", text: { visible: false },
+    });
+    await t.run(ctx => ctx.db.delete(shared.hadithId));
+    await expect(t.query(resolve, exact)).resolves.toMatchObject({ status: "not_found" });
+  });
 
   test("resolves a licensed hadith with visible text", async () => {
     const t = setup();

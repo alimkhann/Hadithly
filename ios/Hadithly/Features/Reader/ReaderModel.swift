@@ -2338,6 +2338,11 @@ final class ReaderModel {
         }
     }
 
+    private func hasUniqueLanding(in items: [ReaderHadith]) -> Bool {
+        guard let match = items.first(where: matchesDailyLanding) else { return false }
+        return items.filter { $0.providerHadithId == match.providerHadithId }.count == 1
+    }
+
     private func matchesDailyLanding(_ hadith: ReaderHadith) -> Bool {
         guard let dailyTarget else { return false }
         if let proof = firstLayeredTarget, layeredSession != nil {
@@ -2760,7 +2765,7 @@ final class ReaderModel {
                 result = try await fetchReaderPage(index, volumeId: volumeId, targetHadithNumber: jumpToHadithNumber)
             }
             guard generation == pageGeneration, !Task.isCancelled else { return }
-            if case .loadingOutline = phase, dailyTarget != nil, !result.items.contains(where: matchesDailyLanding) {
+            if case .loadingOutline = phase, dailyTarget != nil, !hasUniqueLanding(in: result.items) {
                 if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber) {
                     phase = .failed(.page)
                 }
@@ -2835,7 +2840,7 @@ final class ReaderModel {
         guard jumpToHadithNumber != nil || !pages.contains(where: { !$0.isPlaceholder && !isLegacyPage($0) }) else { return false }
         guard let result = offlinePayload(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber),
               !result.items.isEmpty else { return false }
-        if case .loadingOutline = phase, dailyTarget != nil, !result.items.contains(where: matchesDailyLanding) {
+        if case .loadingOutline = phase, dailyTarget != nil, !hasUniqueLanding(in: result.items) {
             return false
         }
         usedOfflineForEntry = true
@@ -3589,7 +3594,8 @@ final class ReaderModel {
             hadithNumber: hadith.layeredLegacyAnchor?.providerHadithId ?? hadith.providerHadithId,
             arabicText: hadith.arabicText,
             englishText: hadith.englishText,
-            referenceDisplay: hadith.referenceDisplay
+            referenceDisplay: hadith.referenceDisplay,
+            provider: hadith.shareAnchor?.provider
         )
     }
 

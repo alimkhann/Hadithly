@@ -108,7 +108,7 @@ final class GuestDataStore {
             collectionName: draft.collectionName,
             referenceDisplay: draft.referenceDisplay,
             volumeId: draft.volumeId,
-            hadithNumber: draft.hadithNumber
+            hadithNumber: draft.hadithNumber, provider: draft.provider, collectionSlug: draft.collectionSlug
         )
         context.insert(model)
         saveGuestChanges()
@@ -136,7 +136,7 @@ final class GuestDataStore {
                 collectionName: $0.collectionName,
                 referenceDisplay: $0.referenceDisplay,
                 volumeId: $0.volumeId,
-                hadithNumber: $0.hadithNumber
+                hadithNumber: $0.hadithNumber, provider: $0.provider, collectionSlug: $0.collectionSlug
             )
         }
     }
@@ -151,7 +151,7 @@ final class GuestDataStore {
                 collectionName: draft.collectionName,
                 referenceDisplay: draft.referenceDisplay,
                 volumeId: draft.volumeId,
-                hadithNumber: draft.hadithNumber
+                hadithNumber: draft.hadithNumber, provider: draft.provider, collectionSlug: draft.collectionSlug
             )
         )
         saveGuestChanges()
@@ -179,15 +179,22 @@ final class GuestDataStore {
                 collectionName: $0.collectionName,
                 referenceDisplay: $0.referenceDisplay,
                 volumeId: $0.volumeId,
-                hadithNumber: $0.hadithNumber
+                hadithNumber: $0.hadithNumber, provider: $0.provider, collectionSlug: $0.collectionSlug
             )
         }
     }
 
     // MARK: - Notes
 
-    func addNote(hadithId: String, content: String, createdAt: Date = .now, updatedAt: Date = .now) {
-        context.insert(GuestNote(hadithId: hadithId, content: content, createdAt: createdAt, updatedAt: updatedAt))
+    func addNote(
+        hadithId: String, content: String, createdAt: Date = .now, updatedAt: Date = .now, reference: HadithRef? = nil
+    ) {
+        context.insert(
+            GuestNote(
+                hadithId: hadithId, content: content, createdAt: createdAt, updatedAt: updatedAt,
+                collectionName: reference?.collectionName, referenceDisplay: reference?.referenceDisplay,
+                volumeId: reference?.volumeId, hadithNumber: reference?.hadithNumber,
+                provider: reference?.provider, collectionSlug: reference?.collectionSlug))
         saveGuestChanges()
         refreshCount()
     }
@@ -199,7 +206,9 @@ final class GuestDataStore {
         collectionName: String?,
         referenceDisplay: String?,
         volumeId: String?,
-        hadithNumber: String?
+        hadithNumber: String?,
+        provider: String? = nil,
+        collectionSlug: String? = nil
     ) {
         let now = Date.now
         if let existing = fetchNotes().first(where: { $0.hadithId == hadithId }) {
@@ -208,7 +217,13 @@ final class GuestDataStore {
             existing.collectionName = existing.collectionName ?? collectionName
             existing.referenceDisplay = existing.referenceDisplay ?? referenceDisplay
             existing.volumeId = existing.volumeId ?? volumeId
-            existing.hadithNumber = existing.hadithNumber ?? hadithNumber
+            if let provider, let collectionSlug, let hadithNumber {
+                existing.provider = provider
+                existing.collectionSlug = collectionSlug
+                existing.hadithNumber = hadithNumber
+            } else if existing.hadithNumber == nil {
+                existing.hadithNumber = hadithNumber
+            }
         } else {
             context.insert(
                 GuestNote(
@@ -219,7 +234,7 @@ final class GuestDataStore {
                     collectionName: collectionName,
                     referenceDisplay: referenceDisplay,
                     volumeId: volumeId,
-                    hadithNumber: hadithNumber
+                    hadithNumber: hadithNumber, provider: provider, collectionSlug: collectionSlug
                 )
             )
         }
@@ -293,7 +308,7 @@ final class GuestDataStore {
                 collectionName: $0.collectionName,
                 referenceDisplay: $0.referenceDisplay,
                 volumeId: $0.volumeId,
-                hadithNumber: $0.hadithNumber
+                hadithNumber: $0.hadithNumber, provider: $0.provider, collectionSlug: $0.collectionSlug
             )
         }
     }
@@ -433,15 +448,24 @@ final class GuestDataStore {
             state.append(.folder(draft), command: command, at: row.createdAt.millisecondsSinceEpoch)
         }
         for row in bookmarks {
-            let draft = GuestBookmarkDraft(hadithId: row.hadithId, createdAt: row.createdAt, collectionName: row.collectionName, referenceDisplay: row.referenceDisplay, volumeId: row.volumeId, hadithNumber: row.hadithNumber)
+            let draft = GuestBookmarkDraft(
+                hadithId: row.hadithId, createdAt: row.createdAt, collectionName: row.collectionName,
+                referenceDisplay: row.referenceDisplay, volumeId: row.volumeId, hadithNumber: row.hadithNumber,
+                provider: row.provider, collectionSlug: row.collectionSlug)
             state.append(.bookmark(draft), command: .bookmarkAdd(.init(hadithId: row.hadithId, createdAt: row.createdAt.millisecondsSinceEpoch)), at: row.createdAt.millisecondsSinceEpoch)
         }
         for row in favorites {
-            let draft = GuestFavoriteDraft(hadithId: row.hadithId, createdAt: row.createdAt, collectionName: row.collectionName, referenceDisplay: row.referenceDisplay, volumeId: row.volumeId, hadithNumber: row.hadithNumber)
+            let draft = GuestFavoriteDraft(
+                hadithId: row.hadithId, createdAt: row.createdAt, collectionName: row.collectionName,
+                referenceDisplay: row.referenceDisplay, volumeId: row.volumeId, hadithNumber: row.hadithNumber,
+                provider: row.provider, collectionSlug: row.collectionSlug)
             state.append(.favorite(draft), command: .favoriteAdd(.init(hadithId: row.hadithId, createdAt: row.createdAt.millisecondsSinceEpoch)), at: row.createdAt.millisecondsSinceEpoch)
         }
         for row in notes {
-            let draft = GuestNoteDraft(hadithId: row.hadithId, content: row.content, createdAt: row.createdAt, updatedAt: row.updatedAt, collectionName: row.collectionName, referenceDisplay: row.referenceDisplay, volumeId: row.volumeId, hadithNumber: row.hadithNumber)
+            let draft = GuestNoteDraft(
+                hadithId: row.hadithId, content: row.content, createdAt: row.createdAt, updatedAt: row.updatedAt,
+                collectionName: row.collectionName, referenceDisplay: row.referenceDisplay, volumeId: row.volumeId,
+                hadithNumber: row.hadithNumber, provider: row.provider, collectionSlug: row.collectionSlug)
             let command: SyncCommand? = !row.content.isEmpty && row.content.utf8.count <= LibrarySyncLimits.noteBytes
                 ? .notePut(.init(hadithId: row.hadithId, content: row.content, createdAt: row.createdAt.millisecondsSinceEpoch, updatedAt: row.updatedAt.millisecondsSinceEpoch)) : nil
             state.append(.note(draft), command: command, at: row.updatedAt.millisecondsSinceEpoch)

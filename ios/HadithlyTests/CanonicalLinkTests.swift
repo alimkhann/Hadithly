@@ -5,6 +5,25 @@ import XCTest
 /// `backend/convex/lib/canonicalLinks.ts` and the Android parser so all
 /// three surfaces accept and reject the same links.
 final class CanonicalLinkTests: XCTestCase {
+    func testRejectsAmbiguousAndUnsupportedProviders() throws {
+        for query in ["provider", "provider=", "provider=unknown", "provider=sunnah_now&provider=sunnah_com"] {
+            let url = try XCTUnwrap(URL(string: "https://hadithly.app/hadith/bukhari/713?\(query)"))
+            XCTAssertNil(CanonicalHadithLink.parse(url))
+        }
+    }
+
+    func testQualifiedPathsAndExistingQueriesAgree() throws {
+        let path = try XCTUnwrap(URL(string: "https://hadithly.app/hadith/sunnah_com/muslim/0"))
+        let query = try XCTUnwrap(URL(string: "https://hadithly.app/hadith/muslim/0?provider=sunnah_com"))
+        let parsed = try XCTUnwrap(CanonicalHadithLink.parse(path))
+        XCTAssertEqual(parsed.dailyTarget?.canonicalId, "sunnah_com:muslim:0")
+        XCTAssertEqual(parsed, CanonicalHadithLink.parse(query))
+        XCTAssertNil(
+            CanonicalHadithLink.parse(try XCTUnwrap(URL(string: path.absoluteString + "?provider=sunnah_now"))))
+        XCTAssertNil(
+            CanonicalHadithLink.parse(try XCTUnwrap(URL(string: "https://hadithly.app/hadith/unknown/muslim/0"))))
+    }
+
     func testParsesCanonicalLink() {
         let link = CanonicalHadithLink.parse(URL(string: "https://hadithly.app/hadith/bukhari/57")!)
         XCTAssertEqual(link?.collectionSlug, "bukhari")

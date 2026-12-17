@@ -49,7 +49,7 @@ async function cachedTarget(ctx: QueryCtx, request: TargetRequest) {
 }
 
 function reference(hadith: Doc<"hadiths">): Infer<typeof savedHadithReference> {
-  return { _id: hadith._id, providerHadithId: hadith.providerHadithId, collectionSlug: hadith.collectionSlug,
+  return { _id: hadith._id, provider: hadith.provider, providerHadithId: hadith.providerHadithId, collectionSlug: hadith.collectionSlug,
     collectionName: hadith.collectionName, referenceDisplay: hadith.referenceDisplay,
     ...(hadith.volumeId === undefined ? {} : { volumeId: hadith.volumeId }) };
 }

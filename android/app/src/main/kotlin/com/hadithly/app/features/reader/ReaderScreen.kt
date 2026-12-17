@@ -222,6 +222,7 @@ import com.hadithly.app.core.data.SavedEntry
 import com.hadithly.app.core.data.SavedItemEntry
 import com.hadithly.app.core.data.TranslationFailure
 import com.hadithly.app.core.data.UserLibraryModel
+import com.hadithly.app.core.links.CanonicalHadithUrl
 import com.hadithly.app.core.offline.LayeredReaderSession
 import com.hadithly.app.core.offline.LayeredReadingTranslation
 import com.hadithly.app.core.offline.LayeredTranslationOption
@@ -282,7 +283,8 @@ fun ReaderScreen(
 ) {
     val app = com.hadithly.app.features.main.rememberApp()
     val localExcerpt =
-        openGuestPosition == null && com.hadithly.app.core.theme.LocalWadiFixtures.current &&
+        exactPassage == null && openGuestPosition == null &&
+            com.hadithly.app.core.theme.LocalWadiFixtures.current &&
             collectionSlug == "bukhari" && (openHadithNumber == null || openHadithNumber == "1")
     val viewModel: ReaderViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
         key = "reader-$instanceKey",
@@ -3965,14 +3967,8 @@ internal fun HadithBlock(
         }
     }
 
-    fun doShare() {
-        val anchor = hadith.layeredLegacyAnchor
-        if (hadith.provider == "layered" && anchor == null) return
-        val url = hadith.sourceEditions?.get("ar")?.firstOrNull()?.source?.url
-            ?: com.hadithly.app.core.links.CanonicalHadithUrl.build(
-                anchor?.collectionSlug ?: hadith.collectionSlug,
-                anchor?.providerHadithId ?: hadith.providerHadithId
-            )
+    val shareUrl = CanonicalHadithUrl.share(savedRef)
+    fun doShare(url: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, url)
@@ -4029,7 +4025,7 @@ internal fun HadithBlock(
             },
             onEditNote = onEditNote,
             onCopy = { doCopy() },
-            onShare = { doShare() },
+            onShare = shareUrl?.let { { doShare(it) } },
             onReport = onReport,
             onSuggest = onSuggest.takeIf { editions == null },
             onSuggestShared = if (shared != null && onSuggestShared != null) {
@@ -4683,7 +4679,7 @@ internal fun hadithMenuActions(
     onToggleFavorite: () -> Unit,
     onEditNote: () -> Unit,
     onCopy: () -> Unit,
-    onShare: () -> Unit,
+    onShare: (() -> Unit)?,
     onReport: (ReaderTranslation) -> Unit,
     onSuggest: ((ReaderTranslation?) -> Unit)?,
     onReportShared: (() -> Unit)? = null,
@@ -4708,7 +4704,11 @@ internal fun hadithMenuActions(
         ) { onEditNote() },
     )
     add(HadithMenuAction(testTag = "reader.copy", label = "Copy") { onCopy() })
-    add(HadithMenuAction(testTag = "reader.share", label = "Share") { onShare() })
+    if (onShare !=
+        null
+    ) {
+        add(HadithMenuAction(testTag = "reader.share", label = "Share", onInvoke = onShare))
+    }
     val report = onReportShared ?: loadedTranslation?.let { { onReport(it) } }
     if (report != null) {
         add(
@@ -6757,7 +6757,7 @@ internal fun ReaderSavedSheet(
                                     )
                                 )
                             }
-                        }, { ref ->
+                        }, { url ->
                             context.startActivity(
                                 Intent.createChooser(
                                     Intent(
@@ -6766,7 +6766,7 @@ internal fun ReaderSavedSheet(
                                         "text/plain"
                                     ).putExtra(
                                         Intent.EXTRA_TEXT,
-                                        "https://hadithly.app/hadith/${ref.collectionSlug}/${ref.hadithNumber}"
+                                        url
                                     ),
                                     null
                                 )

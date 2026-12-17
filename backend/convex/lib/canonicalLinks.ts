@@ -1,13 +1,4 @@
-/**
- * Canonical hadith link contracts (F3).
- *
- * The canonical URL is `https://hadithly.app/hadith/{collectionSlug}/{providerHadithId}`
- * with optional `?locale=<BCP 47>&pos=v<contentVersion>` query parameters.
- * Parsing and validation live here as pure functions; every surface that
- * touches an inbound link (web fallback, iOS Universal Links, Android App
- * Links) validates at its own boundary before any backend data is touched.
- */
-
+import type { HadithProviderName } from "./contentPolicy";
 import { canonicalizeLocaleTag } from "./preferences";
 
 export const CANONICAL_LINK_HOST = "hadithly.app";
@@ -63,43 +54,48 @@ export function parseCanonicalHadithPath(
   return { collectionSlug, providerHadithId };
 }
 
-/**
- * Parses a full canonical URL and validates the host. Used by the native
- * link routers, which must never act on a link from another host.
- */
+function isProvider(value: string): value is HadithProviderName {
+  return value === "sunnah_now" || value === "sunnah_com" || value === "local_dump";
+}
+
 export function parseCanonicalLink(
   url: string,
-): ParsedCanonicalHadithPath {
+): (NonNullable<ParsedCanonicalHadithPath> & { provider?: HadithProviderName }) | null {
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
     return null;
   }
-  if (parsed.protocol !== "https:") return null;
-  if (parsed.hostname !== CANONICAL_LINK_HOST) return null;
-  if (parsed.pathname.includes("%")) return null;
-  return parseCanonicalHadithPath(parsed.pathname);
+  if (parsed.protocol !== "https:" || parsed.hostname !== CANONICAL_LINK_HOST) return null;
+  const providers = parsed.searchParams.getAll("provider");
+  let path = parsed.pathname;
+  if (!path.startsWith(CANONICAL_LINK_PATH_PREFIX)) return null;
+  const first = path.slice(CANONICAL_LINK_PATH_PREFIX.length).split("/")[0];
+  if (isProvider(first)) {
+    providers.push(first);
+    path = CANONICAL_LINK_PATH_PREFIX + path.slice(CANONICAL_LINK_PATH_PREFIX.length + first.length + 1);
+  }
+  const route = parseCanonicalHadithPath(path);
+  if (!route || providers.length === 0) return route;
+  if (providers.length !== 1 || !isProvider(providers[0])) return null;
+  return { ...route, provider: providers[0] };
 }
 
-/**
- * Builds the shareable canonical URL for one hadith:
- * `https://hadithly.app/hadith/{collectionSlug}/{providerHadithId}`.
- * R5 share sheets and copy text use only this URL — never a deep link with
- * private position data. Optional locale/position parameters follow the F3
- * contract and are validated before they are attached. Throws on a malformed
- * slug or hadith id so construction bugs fail fast in tests, not in shares.
- */
 export function formatCanonicalHadithUrl(
   collectionSlug: string,
   providerHadithId: string,
-  params?: { locale?: string; positionVersion?: number },
+  params?: { provider: HadithProviderName } | { provider?: never; locale?: string; positionVersion?: number },
 ): string {
   if (!COLLECTION_SLUG_PATTERN.test(collectionSlug)) {
     throw new Error(`Invalid collection slug for canonical URL: ${collectionSlug}`);
   }
   if (!validReference(collectionSlug, providerHadithId)) {
     throw new Error(`Invalid provider hadith id for canonical URL: ${providerHadithId}`);
+  }
+  if (params?.provider !== undefined) {
+    if (!isProvider(params.provider)) throw new Error("Invalid canonical provider");
+    return `https://${CANONICAL_LINK_HOST}${CANONICAL_LINK_PATH_PREFIX}${params.provider}/${collectionSlug}/${providerHadithId}`;
   }
   const base =
     `https://${CANONICAL_LINK_HOST}${CANONICAL_LINK_PATH_PREFIX}` +

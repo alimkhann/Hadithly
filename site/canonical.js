@@ -1,6 +1,7 @@
 (function () {
   "use strict";
 
+  var PROVIDERS = ["sunnah_now", "sunnah_com", "local_dump"];
   var PREFIX = "/hadith/";
   var COLLECTION_SLUG_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
   var PROVIDER_HADITH_ID_PATTERN = /^[1-9][0-9]{0,11}(\.[0-9]{1,12})*$/;
@@ -20,11 +21,13 @@
     if (trimmed.indexOf(PREFIX) !== 0) return null;
     var rest = trimmed.slice(PREFIX.length);
     var segments = rest.split("/");
+    var provider = segments.length === 3 ? segments.shift() : null;
+    if (provider !== null && !PROVIDERS.includes(provider)) return null;
     if (segments.length !== 2) return null;
     if (!COLLECTION_SLUG_PATTERN.test(segments[0])) return null;
     if (!(segments[0] === "muslim" && segments[1] === "0") &&
         !PROVIDER_HADITH_ID_PATTERN.test(segments[1])) return null;
-    return { collectionSlug: segments[0], providerHadithId: segments[1] };
+    return { provider: provider, collectionSlug: segments[0], providerHadithId: segments[1] };
   }
 
   function setElementText(id, text) {
@@ -102,6 +105,7 @@
       collectionSlug: route.collectionSlug,
       providerHadithId: route.providerHadithId,
     };
+    if (route.provider) args.provider = route.provider;
     var locale = params.get("locale");
     if (locale) args.locale = locale;
     var pos = params.get("pos");
@@ -129,10 +133,19 @@
     }
 
     var params = new URLSearchParams(window.location.search);
+    var providers = params.getAll("provider");
+    if (providers.length) {
+      if (route.provider || providers.length !== 1 || !PROVIDERS.includes(providers[0])) {
+        showInvalid();
+        return;
+      }
+      route.provider = providers[0];
+    }
     fetchResult(route, params).then(function (payload) {
       var result = payload && payload.value;
       if (!result) throw new Error("empty resolver result");
-      if (result.status === "not_found") {
+      var expected = route.provider && [route.provider, route.collectionSlug, route.providerHadithId].join(":");
+      if (result.status === "not_found" || (expected && result.canonicalId !== expected)) {
         showNotFound();
       } else {
         renderResolved(result);

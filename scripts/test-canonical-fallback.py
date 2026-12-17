@@ -172,6 +172,44 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
 
+        def exact_source():
+            def resolve(route):
+                args = route.request.post_data_json["args"]
+                assert args["collectionSlug"] == "bukhari" and args["providerHadithId"] == "713"
+                provider = args.get("provider", "sunnah_now")
+                texts = {"sunnah_now": "Default passage", "sunnah_com": "Shared passage"}
+                if provider not in texts:
+                    return resolver_mock({"status": "not_found"})(route)
+                result = dict(LICENSED_HADITH, canonicalId=f"{provider}:bukhari:713",
+                              providerHadithId="713", referenceDisplay="Bukhari 713",
+                              sourceName=provider, text=dict(LICENSED_HADITH["text"],
+                                                            providerEnglish=texts[provider]))
+                resolver_mock(result)(route)
+
+            url = f"{BASE}/hadith/bukhari/713?provider="
+            shared = f"{BASE}/hadith/sunnah_com/bukhari/713"
+            page = with_page(browser, shared, resolve)
+            actual = page.locator("#canonical-translation").inner_text()
+            assert actual == "Shared passage", actual
+            assert "sunnah_com" in page.locator("#canonical-meta").inner_text()
+            assert page.locator("#canonical-open-app").get_attribute("href") == shared
+            query = with_page(browser, url + "sunnah_com", resolve)
+            assert query.locator("#canonical-translation").inner_text() == "Shared passage"
+            dual = with_page(browser, shared + "?provider=sunnah_now", resolve)
+            expect_visible(dual, "#canonical-invalid")
+            missing = with_page(browser, f"{BASE}/hadith/local_dump/bukhari/713", resolve)
+            expect_visible(missing, "#canonical-notfound")
+            hidden(missing, "#canonical-resolved")
+            wrong = with_page(browser, url + "sunnah_com", resolver_mock(LICENSED_HADITH))
+            expect_visible(wrong, "#canonical-notfound")
+            hidden(wrong, "#canonical-resolved")
+            for invalid in ["", "unknown", "sunnah_now&provider=sunnah_com"]:
+                page = with_page(browser, url + invalid, resolver_mock(LICENSED_HADITH))
+                expect_visible(page, "#canonical-invalid")
+                hidden(page, "#canonical-resolved")
+
+        check("same number, exact source", exact_source)
+
         def licensed_text():
             page = with_page(
                 browser,
@@ -257,7 +295,7 @@ def main():
             payload["text"] = {"visible": False, "translationRequested": False}
             page = with_page(
                 browser,
-                f"{BASE}/hadith/bukhari/57",
+                f"{BASE}/hadith/bukhari/57?provider=sunnah_now",
                 resolver_mock(payload),
             )
             expect_visible(page, "#canonical-unlicensed")

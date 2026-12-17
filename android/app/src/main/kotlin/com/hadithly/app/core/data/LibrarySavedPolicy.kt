@@ -263,7 +263,16 @@ class LibrarySavedReadContext internal constructor(internal val write: LibraryWr
     val owner: LibrarySyncOwner get() = write.owner
 }
 data class LibrarySavedInvalidation(val version: Double)
-data class LibrarySavedReferenceValue(val hadithID: String, val providerHadithID: String, val collectionSlug: String, val collectionName: String, val volumeID: String?, val referenceDisplay: String)
+data class LibrarySavedReferenceValue(
+    val hadithID: String,
+    val providerHadithID: String,
+    val collectionSlug: String,
+    val collectionName: String,
+    val volumeID: String?,
+    val referenceDisplay: String,
+    val provider: String? = null
+)
+
 @ConsistentCopyVisibility
 data class LibrarySavedCompleteText internal constructor(val reference: HadithRef)
 sealed interface LibrarySavedReferenceState {
@@ -290,7 +299,15 @@ object LibrarySavedReadPolicy {
     }
     private fun referenceValue(value: SavedHadithReference, target: String): LibrarySavedReferenceValue {
         if (value._id != target || value.collectionSlug.isEmpty() || value.providerHadithId.isEmpty()) throw LibrarySyncFailure.InvalidReceipt
-        return LibrarySavedReferenceValue(target, value.providerHadithId, value.collectionSlug, value.collectionName, value.volumeId, value.referenceDisplay)
+        return LibrarySavedReferenceValue(
+            target,
+            value.providerHadithId,
+            value.collectionSlug,
+            value.collectionName,
+            value.volumeId,
+            value.referenceDisplay,
+            value.provider
+        )
     }
     fun reference(reply: SavedReferenceReply, owner: LibrarySyncOwner, target: String): LibrarySavedReferenceState {
         size(reply, LibrarySyncLimits.savedReferenceBytes)
@@ -309,8 +326,12 @@ object LibrarySavedReadPolicy {
         return when (reply) {
             is SavedTextReply.Available -> {
                 identity(reply.ownerKey, reply.hadithId, owner, target); val row = reply.hadith
-                val metadata = referenceValue(SavedHadithReference(row._id, row.providerHadithId, row.collectionSlug, row.collectionName, row.volumeId, row.referenceDisplay), target)
-                LibrarySavedTextState.Available(LibrarySavedCompleteText(HadithRef(metadata.hadithID, metadata.collectionSlug, metadata.collectionName, metadata.volumeID, metadata.providerHadithID, row.arabicText, row.englishText, metadata.referenceDisplay)))
+                if (row._id != target || row.collectionSlug.isEmpty() ||
+                    row.providerHadithId.isEmpty()
+                ) {
+                    throw LibrarySyncFailure.InvalidReceipt
+                }
+                LibrarySavedTextState.Available(LibrarySavedCompleteText(row.reference()))
             }
             is SavedTextReply.Missing -> { identity(reply.ownerKey, reply.hadithId, owner, target); LibrarySavedTextState.Missing }
             is SavedTextReply.Unavailable -> {
