@@ -394,60 +394,106 @@ fun TranslationSubmissionSheet(
     fun currentPickerScope(): EvidencePickerScope? {
         val session = currentLibrarySession() ?: return null
         if (!evidenceReady || session.subject != latestEvidenceSubject) return null
-        return EvidencePickerScope(session.id, session.subject, latestEvidenceKey, draftKey, latestPickerGeneration)
+        return EvidencePickerScope(
+            session.id,
+            session.subject,
+            latestEvidenceKey,
+            draftKey,
+            latestPickerGeneration
+        )
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        val (origin, replacement) = pickerRequest.finish(currentPickerScope(), hasSelection = uri != null)
-            ?: return@rememberLauncherForActivityResult
-        if (uri == null || (choices.size >= 3 && replacement == null)) return@rememberLauncherForActivityResult
-        val displayName = "Evidence file ${choices.size + 1}"
-        scope.launch {
-            var stagedFile: File? = null
-            try {
-                if (currentPickerScope() != origin) return@launch
-                val choice = withContext(Dispatchers.IO) {
-                    if (currentPickerScope() != origin) return@withContext null
-                    val mime = context.contentResolver.getType(uri) ?: kotlin.error("Choose a JPEG, PNG, WebP, or PDF.")
-                    require(mime in setOf("image/jpeg", "image/png", "image/webp", "application/pdf")) { "Choose a JPEG, PNG, WebP, or PDF." }
-                    val id = replacement ?: UUID.randomUUID().toString()
-                    val directory = File(context.filesDir, "evidenceDrafts").apply { mkdirs() }
-                    val copy = File(directory, UUID.randomUUID().toString()).also { stagedFile = it }
-                    var total = 0L
-                    val digest = MessageDigest.getInstance("SHA-256")
-                    if (currentPickerScope() != origin) return@withContext null
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        copy.outputStream().use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                total += count
-                                require(total <= EvidenceClientPolicy.MAX_FILE_BYTES) { "Each file must be 10 MB or smaller." }
-                                output.write(buffer, 0, count)
-                                digest.update(buffer, 0, count)
-                            }
+    val picker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            val (origin, replacement) = pickerRequest.finish(
+                currentPickerScope(),
+                hasSelection =
+                uri != null
+            )
+                ?: return@rememberLauncherForActivityResult
+            if (uri == null ||
+                (choices.size >= 3 && replacement == null)
+            ) {
+                return@rememberLauncherForActivityResult
+            }
+            val displayName = "Evidence file ${choices.size + 1}"
+            scope.launch {
+                var stagedFile: File? = null
+                try {
+                    if (currentPickerScope() != origin) return@launch
+                    val choice = withContext(Dispatchers.IO) {
+                        if (currentPickerScope() != origin) return@withContext null
+                        val mime =
+                            context.contentResolver.getType(uri)
+                                ?: kotlin.error("Choose a JPEG, PNG, WebP, or PDF.")
+                        require(
+                            mime in
+                                setOf("image/jpeg", "image/png", "image/webp", "application/pdf")
+                        ) {
+                            "Choose a JPEG, PNG, WebP, or PDF."
                         }
-                    } ?: kotlin.error("Could not open the selected file.")
-                    require(EvidenceClientPolicy.acceptsFileSize(total)) { "The selected file is empty." }
-                    val sha256 = digest.digest().joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }
-                    LocalEvidenceChoice(id, "file", displayName, filePath = copy.absolutePath, mime = mime, size = total, sha256 = sha256)
-                } ?: return@launch
-                if (currentPickerScope() != origin || (choices.size >= 3 && replacement == null)) return@launch
-                choices.firstOrNull { it.id == choice.id }?.filePath?.let(::File)?.delete()
-                choices.removeAll { it.id == choice.id }
-                choices.add(choice)
-                stagedFile = null
-                error = null
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                if (currentPickerScope() == origin) error = failure.message ?: "Could not add this file."
-            } finally {
-                stagedFile?.delete()
+                        val id = replacement ?: UUID.randomUUID().toString()
+                        val directory = File(context.filesDir, "evidenceDrafts").apply { mkdirs() }
+                        val copy = File(directory, UUID.randomUUID().toString()).also {
+                            stagedFile = it
+                        }
+                        var total = 0L
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        if (currentPickerScope() != origin) return@withContext null
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            copy.outputStream().use { output ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    total += count
+                                    require(total <= EvidenceClientPolicy.MAX_FILE_BYTES) {
+                                        "Each file must be 10 MB or smaller."
+                                    }
+                                    output.write(buffer, 0, count)
+                                    digest.update(buffer, 0, count)
+                                }
+                            }
+                        } ?: kotlin.error("Could not open the selected file.")
+                        require(EvidenceClientPolicy.acceptsFileSize(total)) {
+                            "The selected file is empty."
+                        }
+                        val sha256 = digest.digest().joinToString("") { byte ->
+                            (byte.toInt() and 0xff).toString(16).padStart(2, '0')
+                        }
+                        LocalEvidenceChoice(
+                            id,
+                            "file",
+                            displayName,
+                            filePath = copy.absolutePath,
+                            mime = mime,
+                            size = total,
+                            sha256 = sha256
+                        )
+                    } ?: return@launch
+                    if (currentPickerScope() != origin ||
+                        (choices.size >= 3 && replacement == null)
+                    ) {
+                        return@launch
+                    }
+                    choices.firstOrNull { it.id == choice.id }?.filePath?.let(::File)?.delete()
+                    choices.removeAll { it.id == choice.id }
+                    choices.add(choice)
+                    stagedFile = null
+                    error = null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    if (currentPickerScope() ==
+                        origin
+                    ) {
+                        error = failure.message ?: "Could not add this file."
+                    }
+                } finally {
+                    stagedFile?.delete()
+                }
             }
         }
-    }
 
     fun pickFile(replacement: String? = null) {
         val origin = currentPickerScope() ?: return
@@ -665,9 +711,20 @@ fun TranslationSubmissionSheet(
                 )
                 draft?.items?.forEach { item ->
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        EvidenceItemStatusLine(item.displayName ?: item.url, item.state, Modifier.weight(1f))
-                        if (item.kind == "file" && item.state != "quarantined_unscanned" && choices.firstOrNull { it.id == item.clientItemKey }?.filePath?.let { File(it).isFile } != true) {
-                            TextButton(onClick = { pickFile(item.clientItemKey) }) { Text(nativeText("Select again")) }
+                        EvidenceItemStatusLine(
+                            item.displayName ?: item.url,
+                            item.state,
+                            Modifier.weight(1f)
+                        )
+                        if (item.kind == "file" && item.state != "quarantined_unscanned" &&
+                            choices.firstOrNull {
+                                it.id == item.clientItemKey
+                            }?.filePath?.let { File(it).isFile } !=
+                            true
+                        ) {
+                            TextButton(onClick = {
+                                pickFile(item.clientItemKey)
+                            }) { Text(nativeText("Select again")) }
                         }
                     }
                 }

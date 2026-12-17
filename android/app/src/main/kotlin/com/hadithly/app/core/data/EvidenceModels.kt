@@ -54,7 +54,7 @@ internal data class EvidencePickerScope(
     val subject: String?,
     val draft: String,
     val draftKey: String,
-    val generation: String,
+    val generation: String
 )
 
 internal class EvidencePicker {

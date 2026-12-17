@@ -631,7 +631,9 @@ struct TranslationSubmissionSheet: View {
                 .padding(.horizontal, Theme.Spacing.md)
                 .background(palette.surface, in: Theme.Shape.control)
 
-                Button { pickFiles() } label: {
+                Button {
+                    pickFiles()
+                } label: {
                     Label("Add image or PDF", systemImage: "paperclip")
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())

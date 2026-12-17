@@ -25,7 +25,10 @@ class EvidenceClientPolicyTest {
         assertTrue(picker.begin(first, null))
         assertNull(picker.finish(first, hasSelection = false))
         assertTrue(picker.begin(first, "item-a"))
-        assertEquals(EvidencePicker.Request(first, "item-a"), picker.finish(first, hasSelection = true))
+        assertEquals(
+            EvidencePicker.Request(first, "item-a"),
+            picker.finish(first, hasSelection = true)
+        )
         assertNull(picker.finish(first, hasSelection = true))
     }
 

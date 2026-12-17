@@ -10,7 +10,8 @@ final class EvidenceLocalDraftTests: XCTestCase {
         let origin = EvidencePickerScope(session: a, draft: "draft-a", draftKey: "initial", generation: generation)
         let other = EvidencePickerScope(session: b, draft: "draft-b", draftKey: "initial", generation: UUID())
         let returned = EvidencePickerScope(session: a, draft: "draft-a", draftKey: "initial", generation: UUID())
-        let replacement = EvidencePickerScope(session: a, draft: "draft-a", draftKey: "replacement", generation: generation)
+        let replacement = EvidencePickerScope(
+            session: a, draft: "draft-a", draftKey: "replacement", generation: generation)
         let staleScopes: [EvidencePickerScope?] = [other, returned, replacement, nil]
         for scope in staleScopes {
             XCTAssertTrue(picker.begin(origin, replacing: "item-a"))
