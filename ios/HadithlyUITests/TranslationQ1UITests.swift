@@ -26,6 +26,16 @@ final class TranslationQ1UITests: XCTestCase {
         return app
     }
 
+    func testCachedTranslationShowsOnlyRetainedSources() {
+        let app = launch("sources")
+        let sources = app.buttons["reader.translationSources"].firstMatch
+        XCTAssertTrue(sources.waitForExistence(timeout: 10))
+        capture("cached-sources", app)
+        sources.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["reader.sourceSheet"].firstMatch.waitForExistence(timeout: 5))
+        capture("translation-source-sheet", app)
+    }
+
     func testInkReadingRecording() {
         for (fixture, arabic, number, prefix) in [
             ("short", true, "1", "I heard the Messenger"), ("long", false, "3", "Aisha related"),

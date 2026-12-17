@@ -258,3 +258,13 @@ original chapter and all positions continue to use the Arabic anchor.
 When a patch changes ownership, a route, or a data read, update the affected
 row and diagram in the same commit. Keep proposed changes in their session
 notes until the code is in place.
+
+### Reader translation checks
+
+The legacy Reader action and v2 worker share output checks in
+[translationSafety](../backend/convex/lib/translationSafety.ts). The Reader
+requires one complete response with no risk flags and only offered citation
+IDs. Completion rechecks permissions. The q1-v3 prompt applies to new jobs.
+Display also accepts the previous q1-v2 digest for the same inputs and live
+grants. The [local replay and source lookup](HAD-43_TRANSLATION_VERIFICATION.md)
+run separately from Reader requests and cannot publish.

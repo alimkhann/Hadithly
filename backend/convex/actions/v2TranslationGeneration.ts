@@ -1,4 +1,5 @@
 "use node";
+import { usableTranslation } from "../lib/translationSafety";
 import { ConvexError, v, type Infer } from "convex/values";
 import { internal } from "../_generated/api";
 import { action, internalAction } from "../_generated/server";
@@ -49,23 +50,6 @@ export const start = action({
     return admission;
   },
 });
-
-function comparableText(text: string) {
-  return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-}
-
-function usableTranslation(text: string, original: string, comparison?: string) {
-  if (new TextEncoder().encode(text).byteLength > 24_000 || injectionSuspected(text) ||
-    /[\u202a-\u202e\ud800-\udfff]|\p{Cc}/u.test(text.replace(/[\n\r\t]/g, ""))) return false;
-  const visible = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
-  if (!/\p{L}/u.test(visible) || /https?:|www\.|reference\s*:\s*\d|(?:END_)?UNTRUSTED_\w+_DATA/i.test(visible)) return false;
-  const normalized = comparableText(visible);
-  return [original, comparison].every(source => {
-    if (!source) return true;
-    const witness = comparableText(source);
-    return normalized !== witness && (witness.length < 20 || !normalized.includes(witness));
-  });
-}
 
 export const run = internalAction({
   args: { jobId: v.id("aiGenerationJobs"), attempt: v.number() },

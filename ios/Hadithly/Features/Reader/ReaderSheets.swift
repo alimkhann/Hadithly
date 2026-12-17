@@ -1762,7 +1762,7 @@ struct ReaderStoredTranslationView: View {
 }
 
 struct ReaderInkText: View {
-    fileprivate static let duration = 0.72
+    fileprivate static let duration = 0.42
     struct Request {
         let requested: Bool
         let active: Bool
@@ -1798,7 +1798,7 @@ struct ReaderInkText: View {
                 }
                 .textRenderer(InkRenderer(time: elapsed, phraseCount: phrases.count))
             } else if phrases != nil {
-                let remaining = pow(1 - min(1, elapsed / 0.34), 3)
+                let remaining = pow(1 - min(1, elapsed / 0.24), 3)
                 readerWordSpacedText(text, tracking: tracking, wordSpacing: wordSpacing)
                     .opacity(1 - remaining)
                     .blur(radius: 2 * remaining)
@@ -1815,7 +1815,7 @@ struct ReaderInkText: View {
             else if #available(iOS 18, *) {
                 withAnimation(.linear(duration: Self.duration)) { time = Self.duration }
             } else {
-                withAnimation(.easeOut(duration: 0.34)) { time = Self.duration }
+                withAnimation(.easeOut(duration: 0.24)) { time = Self.duration }
             }
         }
     }
@@ -1859,7 +1859,7 @@ private struct InkRenderer: TextRenderer {
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         let lastGroup = max(1, phraseCount > 0 ? phraseCount - 1 : layout.count - 1)
-        let step = min(0.048, 0.38 / Double(lastGroup))
+        let step = min(0.032, 0.18 / Double(lastGroup))
         for (lineIndex, line) in layout.enumerated() {
             if time >= ReaderInkText.duration {
                 context.draw(line)
@@ -1867,7 +1867,7 @@ private struct InkRenderer: TextRenderer {
             }
             for run in line {
                 let index = phraseCount > 0 ? run[InkPhrase.self]?.index ?? lineIndex : lineIndex
-                let progress = min(1, (time - Double(index) * step) / 0.34)
+                let progress = min(1, (time - Double(index) * step) / 0.24)
                 guard progress > 0 else { continue }
                 if progress >= 1 {
                     context.draw(run)

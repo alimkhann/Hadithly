@@ -3593,6 +3593,25 @@ struct HadithBlock: View {
                             )
                         )
                         .id(translation.translation)
+                        if translation.source == "gemini_ai" {
+                            HStack(spacing: Theme.Spacing.sm) {
+                                Text("AI translation")
+                                    .foregroundStyle(palette.textSecondary)
+                                if translation.groundingUsed && !translation.citations.isEmpty {
+                                    Button {
+                                        showingSource = true
+                                    } label: {
+                                        HStack {
+                                            Text("Sources")
+                                            Text(translation.citations.count, format: .number).monospacedDigit()
+                                        }
+                                        .frame(minHeight: 44)
+                                    }
+                                    .accessibilityIdentifier("reader.translationSources")
+                                }
+                            }
+                            .font(.caption)
+                        }
                         if !translation.glossaryNotes.isEmpty { glossaryNotes(translation.glossaryNotes) }
                     }
                     .transition(.opacity)
