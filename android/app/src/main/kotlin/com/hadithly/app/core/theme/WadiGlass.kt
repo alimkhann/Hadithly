@@ -213,6 +213,17 @@ internal fun ProvideScenery(value: Scenery, content: @Composable () -> Unit) {
 }
 
 @Composable
+internal fun ProvideFlatBackdrop(enabled: Boolean, content: @Composable () -> Unit) {
+    val field = LocalLightField.current
+    val scenery = LocalScenery.current
+    CompositionLocalProvider(
+        LocalLightField provides if (enabled) null else field,
+        LocalScenery provides if (enabled) scenery.copy(visible = false, dim = 0f) else scenery,
+        content = content
+    )
+}
+
+@Composable
 internal fun WadiBackdrop(
     modifier: Modifier = Modifier,
     library: Boolean = false,

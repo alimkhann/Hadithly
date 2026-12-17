@@ -32,6 +32,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
@@ -68,6 +69,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.R
+import com.hadithly.app.core.theme.ProvideFlatBackdrop
 import com.hadithly.app.core.theme.WadiBackdrop
 import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.core.theme.ChromeType
@@ -128,30 +130,32 @@ internal fun RootTabScaffold(
     aboveDock: @Composable () -> Unit = {},
     content: @Composable () -> Unit
 ) {
-    WadiBackdrop(library = selected == 1)
-    Scaffold(
-        modifier = modifier,
-        containerColor = Color.Transparent,
-        bottomBar = {
-            Box {
-                Column {
-                    aboveDock()
-                    HadithlyBottomNavigation(selected, onSelect)
+    ProvideFlatBackdrop(enabled = selected == 2) {
+        WadiBackdrop(library = selected == 1)
+        Scaffold(
+            modifier = modifier,
+            containerColor = Color.Transparent,
+            bottomBar = {
+                Box {
+                    Column {
+                        aboveDock()
+                        HadithlyBottomNavigation(selected, onSelect)
+                    }
                 }
             }
-        }
-    ) { measuredDock ->
-        val viewportPadding = remember(measuredDock) { TabViewportPadding(measuredDock) }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(viewportPadding)
-                .consumeWindowInsets(viewportPadding)
-                .imePadding()
-                .testTag("tabs.viewport")
-        ) {
-            CompositionLocalProvider(LocalTabDock provides measuredDock) {
-                content()
+        ) { measuredDock ->
+            val viewportPadding = remember(measuredDock) { TabViewportPadding(measuredDock) }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(viewportPadding)
+                    .consumeWindowInsets(viewportPadding)
+                    .imePadding()
+                    .testTag("tabs.viewport")
+            ) {
+                CompositionLocalProvider(LocalTabDock provides measuredDock) {
+                    content()
+                }
             }
         }
     }
@@ -170,7 +174,8 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
         RootDestination(
             stringResource(R.string.app_saved),
             Icons.Filled.BookmarkBorder,
-            "tabs.saved"
+            "tabs.saved",
+            activeIcon = Icons.Filled.Bookmark
         ),
     )
     val largeText = LocalDensity.current.fontScale > 1.5f
@@ -201,11 +206,17 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
         val columns = if (singleRow) destinations.size else 2
         Surface(
             modifier = Modifier.widthIn(
-                max = 840.dp
+                max = if (largeText) 840.dp else 280.dp
             ).fillMaxWidth().wadiGlass(
                 CircleShape,
                 1.22f,
                 translucentFallback = true
+            ).then(
+                if (selected == 2) {
+                    Modifier.border(1.dp, colors.divider, CircleShape)
+                } else {
+                    Modifier
+                }
             ).testTag("tabs.bar"),
             shape = RoundedCornerShape(DockCornerRadius),
             color = Color.Transparent
@@ -373,7 +384,7 @@ private fun RootTabCell(
         }
         val icon: @Composable () -> Unit = {
             Icon(
-                destination.icon,
+                destination.activeIcon.takeIf { selected } ?: destination.icon,
                 contentDescription = null,
                 modifier = Modifier.size(27.dp).testTag("${destination.tag}.icon"),
                 tint = tint
@@ -411,4 +422,9 @@ private fun RootTabCell(
     }
 }
 
-private data class RootDestination(val title: String, val icon: ImageVector, val tag: String)
+private data class RootDestination(
+    val title: String,
+    val icon: ImageVector,
+    val tag: String,
+    val activeIcon: ImageVector? = null
+)
