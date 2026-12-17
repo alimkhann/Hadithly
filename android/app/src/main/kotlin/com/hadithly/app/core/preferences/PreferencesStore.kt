@@ -116,13 +116,6 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
 
     // Mutations
 
-    /** Onboarding "Choose your language": writes both locales at once. */
-    fun applyOnboardingLanguage(code: String) {
-        val canonical = LocaleFallback.canonicalizeLocaleTag(code) ?: return
-        update { it.copy(uiLocale = canonical, translationLocale = canonical) }
-        writeLegacyLanguage(canonical)
-    }
-
     fun setUILocale(code: String) {
         val canonical = LocaleFallback.canonicalizeLocaleTag(code) ?: return
         update { it.copy(uiLocale = canonical) }

@@ -203,8 +203,13 @@ fun OnboardingFlow(
     }
     BackHandler(enabled = step != Chapter.Welcome && opened == null, onBack = ::back)
     val fixtures = LocalWadiFixtures.current
+    val readingSelection = FirstReadingSelection(
+        preferences.translationLocale,
+        preferences.arabicVisible,
+        preferences.translationVisible
+    )
     val reading = if (step == Chapter.Theme || step == Chapter.Reading) {
-        rememberFirstReading(preferences.translationLocale) { app.firstReadingSource(it, fixtures) }
+        rememberFirstReading(readingSelection.locale) { app.firstReadingSource(it, fixtures) }
     } else {
         null
     }
@@ -286,7 +291,7 @@ fun OnboardingFlow(
                     WelcomeScreen()
                 } else {
                     val title = when (current) {
-                        Chapter.Language -> stringResource(R.string.la2_language)
+                        Chapter.Language -> stringResource(R.string.settings_app_language)
                         Chapter.Theme -> nativeText("Choose a theme")
                         Chapter.Reading -> nativeText("First reading")
                         Chapter.Goal -> nativeText("Choose your reading days")
@@ -342,7 +347,7 @@ fun OnboardingFlow(
                                         AccountBooks()
                                     }
                                     else -> if (compact) {
-                                        IntroCard(current, reading, { advance(Chapter.Language) }, {
+                                        IntroCard(current, reading, readingSelection, {
                                             opened =
                                                 it
                                         })
@@ -366,7 +371,7 @@ fun OnboardingFlow(
                                 ).padding(vertical = 110.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                IntroCard(current, reading, { advance(Chapter.Language) }, {
+                                IntroCard(current, reading, readingSelection, {
                                     opened =
                                         it
                                 })
@@ -455,12 +460,12 @@ fun OnboardingFlow(
 private fun IntroCard(
     chapter: Chapter,
     reading: ReadingState?,
-    choose: () -> Unit,
+    selection: FirstReadingSelection,
     open: (ReaderOpenTarget) -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     when (chapter) {
-        Chapter.Reading -> reading?.let { ReadingPreview(it, choose, open) }
+        Chapter.Reading -> reading?.let { ReadingPreview(it, selection, open) }
         Chapter.Goal -> ReadingGoal()
         Chapter.Reminder -> Row(
             Modifier.fillMaxWidth().padding(

@@ -208,7 +208,7 @@ fun RootApp(
     } else {
         OnboardingFlow(
             selectedLanguage = preferences.uiLocale,
-            onSelectLanguage = { app.preferences.applyOnboardingLanguage(it) },
+            onSelectLanguage = app.preferences::setUILocale,
             onComplete = { app.settings.finishOnboarding(promptPending = false) }
         )
     }
