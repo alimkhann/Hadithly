@@ -563,6 +563,28 @@ describe("N1 cron loop", () => {
     expect(queries).toHaveBeenCalledTimes(2);
   });
 
+  test("Daily push titles use one number without changing either platform's route", async () => {
+    const t = convexTest(schema, modules);
+    const user = t.withIdentity(identity("notify_reference"));
+    await user.mutation(api.users.ensureCurrentUser, { preferredLanguage: "en" });
+    await user.mutation(api.library.setDailyNotification, { enabled: true, dailyTime: "08:00" });
+    for (const platform of ["ios", "android"] as const) {
+      await user.mutation(api.library.savePushToken, {
+        token: platform, platform, timezone: "Asia/Almaty", translationLocale: "en",
+      });
+    }
+    const hadithId = await seedHadith(t, { referenceDisplay: "Sahih al-Bukhari · 57 / 57 / 1" });
+    await persistToday(t, "Asia/Almaty", hadithId);
+    const senders = recordingSenders();
+    const apns = vi.spyOn(senders, "sendApns");
+    const fcm = vi.spyOn(senders, "sendFcm");
+    await runDuePushes(stubIo(t), NOW, senders, { hasApns: true, hasFcm: true });
+    const route = { hadithId, collectionSlug: "bukhari", providerHadithId: "57", volumeId: "2" };
+    const title = "Sahih al-Bukhari · 57";
+    expect(apns.mock.calls[0]?.[1]).toMatchObject({ alert: { title }, custom: route });
+    expect(fcm.mock.calls[0]?.[1]).toMatchObject({ title, data: route });
+  });
+
   test("sends English to a due device and never duplicates the local date", async () => {
     const t = convexTest(schema, modules);
     const asUser = t.withIdentity(identity("notify_loop_en"));

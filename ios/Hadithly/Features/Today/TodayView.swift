@@ -25,6 +25,7 @@ struct DailyHadith: Codable, Identifiable, Equatable {
     let referenceDisplay: String
     let authenticity: ReaderAuthenticity
     var readerTarget: DailyReaderTarget? = nil
+    var readingReference: String? = nil
 
     var id: String { _id }
     var ref: HadithRef {
@@ -639,8 +640,8 @@ private struct DailyHadithCard: View {
                         )
                         .frame(width: 8, height: 8)
                         .accessibilityHidden(true)
-                    Text(hadith.referenceDisplay).font(Theme.Typography.captionLabel).foregroundStyle(
-                        palette.textPrimary)
+                    Text(hadith.readingReference ?? hadith.collectionName).font(Theme.Typography.captionLabel)
+                        .foregroundStyle(palette.textPrimary)
                     Spacer(minLength: 0)
                     if offline {
                         Text("Offline").font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)

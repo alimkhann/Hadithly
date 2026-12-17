@@ -56,6 +56,26 @@ class DailyPreviewLayoutTest {
         compose.onNodeWithText(label).assertDoesNotExist()
     }
 
+    @Test
+    fun cardUsesOnlyTheVerifiedReadingReference() {
+        val detailed = "Prepared example · 57 / 57 / 1"
+        val compact = "Prepared example · 57"
+        val reading = mutableStateOf(
+            fixture("نص قصير.", "Short translation.").copy(
+                referenceDisplay = detailed,
+                readingReference = compact
+            )
+        )
+        compose.setContent { PreviewHost(reading.value, ReaderPreferences()) }
+
+        compose.onNodeWithText(compact).assertExists()
+        compose.onNodeWithText(detailed).assertDoesNotExist()
+
+        compose.runOnIdle { reading.value = reading.value.copy(readingReference = null) }
+        compose.onNodeWithText("Prepared example").assertExists()
+        compose.onNodeWithText(detailed).assertDoesNotExist()
+    }
+
     @Test fun hiddenLongLanguageDoesNotCreateDisclosure() {
         val reading = mutableStateOf(fixture("كلمة ".repeat(160), "Short translation."))
         val preferences = mutableStateOf(ReaderPreferences(arabicVisible = false))
