@@ -12,7 +12,7 @@ from time import perf_counter
 from ingest import digest, encode
 from ingest_fawaz import arabic_projection
 from ingest_layered import build_arabic, require
-from ingest_layered_search import build, search
+from ingest_layered_search import build, search, search_text
 
 CASES = [
     ("reference", "1", 1), ("reference", "32", 32),
@@ -34,14 +34,8 @@ CASES = [
     ("negative", "99999", None),
 ]
 
-TOPICS = {
-    "الأعمال بالنيات": ("النوايا", "niyyah", "intention", "intentions", "намерение", "намерения"),
-    "لا تغضب": ("ضبط الغضب", "la taghdab", "control your anger", "do not get angry", "не гневайся"),
-    "لا ضرر ولا ضرار": ("la darar wa la dirar", "do no harm"),
-    "بني الإسلام على خمس": ("five pillars of islam", "пять столпов ислама"),
-    "فليقل خيرا أو ليصمت": ("speak good or remain silent", "говори благое или молчи"),
-    "فليكرم جاره": ("إكرام الجار", "honor your neighbor"),
-}
+ROOT = Path(__file__).resolve().parents[2]
+TOPICS = json.loads((ROOT / "testdata/search-topics.json").read_bytes())
 ALIASES = {alias: phrase for phrase, aliases in TOPICS.items() for alias in aliases}
 
 
@@ -52,7 +46,7 @@ def checked(path, expected):
 
 
 def corpus(folder, root):
-    audit = Path(__file__).resolve().parents[2] / "docs/evidence/HAD-41/coverage.json"
+    audit = ROOT / "docs/evidence/HAD-41/coverage.json"
     pins = json.loads(audit.read_bytes())["source_artifacts"]
     pin = next(item for item in pins if item["file"] == "ara-nawawi.min.json")
     path = folder / "editions" / pin["file"]
@@ -130,7 +124,14 @@ def run(folder, root, lexical_only):
         lexical("لا تغضب")
         print("FTS4 first query ms", (perf_counter() - start) * 1000)
         measure("FTS4", lexical, ids)
-        measure("topics", lambda q: lexical(q) or (lexical(ALIASES[q]) if q in ALIASES else []), ids)
+        def topics(query):
+            hits = lexical(query)
+            if hits:
+                return hits
+            phrase = ALIASES.get(search_text(query.strip(), "ar"))
+            return lexical(phrase) if phrase else []
+
+        measure("topics", topics, ids)
         if lexical_only:
             return
         start = perf_counter()

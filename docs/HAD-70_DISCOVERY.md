@@ -53,15 +53,15 @@ three warm repetitions. Times are Linux ARM64 container observations in ms.
 
 | Method | Recall@1 | Recall@5 | MRR@5 | False hits / 7 | Warm median | Warm p95 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| FTS4 | .20 | .20 | .20 | 0 | .020 | .157 |
-| FTS4 with topics | .72 | .72 | .72 | 0 | .033 | .112 |
-| MiniLM | .16 | .32 | .223 | 6 | 3.47 | 9.70 |
-| Hybrid | .24 | .36 | .29 | 6 | 3.66 | 9.68 |
-| Hybrid at 0.5 | .20 | .20 | .20 | 0 | 2.97 | 6.90 |
+| FTS4 | .20 | .20 | .20 | 0 | .018 | .044 |
+| FTS4 with topics | .72 | .72 | .72 | 0 | .032 | .141 |
+| MiniLM | .16 | .32 | .223 | 6 | 2.22 | 3.25 |
+| Hybrid | .24 | .36 | .29 | 6 | 2.11 | 3.14 |
+| Hybrid at 0.5 | .20 | .20 | .20 | 0 | 2.23 | 3.73 |
 
-The portable index took 93 ms and 65,536 bytes. Its first lookup took
-0.59 ms. Model load and first encoding took 2.59 s. Encoding the 42 passages
-once took 2.56 s on one CPU thread and added 64,512 bytes of in-memory vectors
+The portable index took 44 ms and 65,536 bytes. Its first lookup took
+0.18 ms. Model load and first encoding took 1.52 s. Encoding the 42 passages
+once took 1.50 s on one CPU thread and added 64,512 bytes of in-memory vectors
 plus 135,391,039 bytes for weights and tokenizer. No vectors persist.
 The experiment uses fixed public test queries and no network at runtime.
 Hosted costs and device inference remain unmeasured.

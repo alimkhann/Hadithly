@@ -19,6 +19,18 @@ final class LayeredSearchTests: XCTestCase {
         XCTAssertEqual(sqlite3_exec(database, legacySchema, nil, nil, nil), SQLITE_OK)
     }
 
+    func testInstalledTopicsMatchBenchmark() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("testdata/search-topics.json"))
+        let topics = try JSONDecoder().decode([String: [String]].self, from: data)
+        for (phrase, aliases) in topics {
+            for alias in aliases {
+                XCTAssertEqual(LayeredSearchIndex.arabicTopic(" " + alias.uppercased() + " "), phrase)
+            }
+        }
+    }
+
     func testArabicMarksAndCJKSearchTerms() {
         XCTAssertEqual(LayeredSearchIndex.terms("السَّلَامُ عَلَيْكُمْ"), "السلام عليكم")
         XCTAssertEqual(LayeredSearchIndex.terms("慈悲・ＡＢＣ"), "慈 悲 abc")
