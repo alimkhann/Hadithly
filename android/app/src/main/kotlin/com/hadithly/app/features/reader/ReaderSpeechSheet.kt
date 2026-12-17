@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -247,35 +248,13 @@ internal fun ReaderSpeechSheet(
         } while (speaker.state == State.Playing)
     }
     if (active && !expanded) {
-        Box(Modifier.fillMaxWidth().testTag("reader.speech.compact")) {
-            Row(
-                Modifier.fillMaxWidth().wadiGlass(ChromeShapes.pill, strength = 1.28f)
-                    .heightIn(min = 52.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Timeline(
-                    tracks,
-                    index,
-                    progress,
-                    reference,
-                    { expanded = true },
-                    { play(1) },
-                    Modifier.weight(1f).padding(start = Spacing.md)
-                )
-                Transport(speaker)
-                IconButton(onClick = ::close) {
-                    Icon(
-                        Icons.Filled.Close,
-                        stringResource(R.string.speech_close),
-                        tint = colors.textPrimary
-                    )
-                }
-            }
-            Spacer(
-                Modifier.align(Alignment.TopCenter).padding(top = 4.dp).size(32.dp, 4.dp)
-                    .background(colors.textSecondary, ChromeShapes.pill)
-            )
-        }
+        ReaderSpeechCompactDock(
+            reference, tracks, index, progress, speaker.state,
+            expand = { expanded = true },
+            translate = { play(1) },
+            toggle = speaker::toggle,
+            close = ::close
+        )
     }
     if (!expanded) return
     ModalBottomSheet(
@@ -318,7 +297,7 @@ internal fun ReaderSpeechSheet(
                     Icon(Icons.Filled.SkipPrevious, stringResource(R.string.speech_previous))
                 }
                 if (active) {
-                    Transport(speaker)
+                    Transport(speaker.state, speaker::toggle)
                 } else {
                     IconButton(
                         onClick = { play(index) },
@@ -389,6 +368,72 @@ internal fun ReaderSpeechSheet(
     }
 }
 
+private val SpeechTouchTarget = 48.dp
+
+@Composable
+internal fun ReaderSpeechCompactDock(
+    reference: String,
+    tracks: List<SpeechTrack>,
+    index: Int,
+    progress: Float,
+    state: State,
+    expand: () -> Unit,
+    translate: () -> Unit,
+    toggle: () -> Unit,
+    close: () -> Unit
+) {
+    val colors = LocalHadithlyColors.current
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("reader.speech.compact")) {
+        val segmentWidth =
+            if (tracks.size > 1) SpeechTouchTarget + Spacing.xs else 0.dp
+        val inlineWidth = SpeechTouchTarget * 3 + Spacing.md + segmentWidth
+        val surface = Modifier.fillMaxWidth().wadiGlass(ChromeShapes.pill, strength = 1.28f)
+        val buttons: @Composable () -> Unit = {
+            Transport(state, toggle, Modifier.width(SpeechTouchTarget))
+            IconButton(onClick = close, modifier = Modifier.width(SpeechTouchTarget)) {
+                Icon(
+                    Icons.Filled.Close,
+                    stringResource(R.string.speech_close),
+                    tint = colors.textPrimary
+                )
+            }
+        }
+        if (maxWidth < inlineWidth) {
+            Column(surface.padding(top = Spacing.sm)) {
+                Timeline(
+                    tracks,
+                    index,
+                    progress,
+                    reference,
+                    expand,
+                    translate,
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.xs)
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    buttons()
+                }
+            }
+        } else {
+            Row(surface.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                Timeline(
+                    tracks,
+                    index,
+                    progress,
+                    reference,
+                    expand,
+                    translate,
+                    Modifier.weight(1f).padding(start = Spacing.md)
+                )
+                buttons()
+            }
+        }
+        Spacer(
+            Modifier.align(Alignment.TopCenter).padding(top = 4.dp).size(32.dp, 4.dp)
+                .background(colors.textSecondary, ChromeShapes.pill)
+        )
+    }
+}
+
 @Composable
 private fun Timeline(
     tracks: List<SpeechTrack>,
@@ -424,7 +469,7 @@ private fun Timeline(
                 nativeText("Show reader controls")
             }
             val segment = when {
-                compact && position == 1 -> Modifier.width(48.dp)
+                compact && position == 1 -> Modifier.width(SpeechTouchTarget)
                 else -> Modifier.weight(1f)
             }
             val tag = when {
@@ -433,7 +478,7 @@ private fun Timeline(
                 else -> "reader.speech.segment.$position"
             }
             Column(
-                segment.heightIn(min = 48.dp).testTag(tag)
+                segment.heightIn(min = SpeechTouchTarget).testTag(tag)
                     .then(
                         if (skip || expandReference) {
                             Modifier.clickable(
@@ -498,10 +543,10 @@ private fun Timeline(
 }
 
 @Composable
-private fun Transport(speaker: ReaderSpeaker) {
+private fun Transport(state: State, toggle: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalHadithlyColors.current
-    val paused = speaker.state == State.Paused
-    IconButton(onClick = speaker::toggle, enabled = speaker.state != State.Preparing) {
+    val paused = state == State.Paused
+    IconButton(onClick = toggle, modifier = modifier, enabled = state != State.Preparing) {
         Icon(
             if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
             if (paused) nativeText("Resume") else nativeText("Pause"),

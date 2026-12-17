@@ -7,14 +7,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
@@ -23,6 +27,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -38,6 +43,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
@@ -67,6 +74,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -85,6 +93,57 @@ class ReaderEntryJourneyTest {
     @Test
     fun speechFinishesArabicThenEnglishAndClosesNaturally() =
         journey(speech = true, naturalCompletion = true)
+
+    @Test
+    fun compactSpeechReflowsWithoutLosingActionsAtNarrowWidth() {
+        val width = mutableStateOf(152.dp)
+        val calls = mutableListOf<String>()
+        val tracks = listOf(
+            SpeechTrack("row", "ar", "ar-edition", "Publisher", "النص"),
+            SpeechTrack("row", "en", "en-edition", "Publisher", "Translation")
+        )
+        compose.setContent {
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(
+                LocalDensity provides Density(density, 2f),
+                LocalLayoutDirection provides LayoutDirection.Rtl
+            ) {
+                Box(Modifier.width(width.value)) {
+                    ReaderSpeechCompactDock(
+                        "Bukhari – 2", tracks, 0, 0.25f, ReaderSpeaker.State.Playing,
+                        expand = { calls += "expand" },
+                        translate = { calls += "skip" },
+                        toggle = { calls += "pause" },
+                        close = { calls += "close" }
+                    )
+                }
+            }
+        }
+
+        val expand = compose.onNodeWithTag("reader.speech.expand")
+        val skip = compose.onNodeWithTag("reader.speech.translation")
+        val pause = compose.onNodeWithContentDescription("Pause")
+        val close = compose.onNodeWithContentDescription("Close player")
+        val controls = listOf(expand, skip, pause, close)
+        val actions = compose.onAllNodes(
+            hasAnyAncestor(hasTestTag("reader.speech.compact")) and hasClickAction()
+        )
+        val minimum = with(compose.density) { 48.dp.roundToPx() }
+        val narrow = controls.map { it.fetchSemanticsNode().boundsInRoot }
+        for (bounds in narrow) {
+            assertTrue(bounds.width >= minimum && bounds.height >= minimum)
+        }
+        assertTrue(narrow[0].left >= narrow[1].right)
+        assertTrue(narrow.take(2).maxOf { it.bottom } <= narrow.drop(2).minOf { it.top })
+        assertEquals(4, actions.fetchSemanticsNodes().size)
+        controls.forEach { it.performTouchInput { click() } }
+        compose.runOnIdle { assertEquals(listOf("expand", "skip", "pause", "close"), calls) }
+
+        compose.runOnIdle { width.value = 240.dp }
+        val wide = controls.map { it.fetchSemanticsNode().boundsInRoot }
+        assertTrue(wide.maxOf { it.top } < wide.minOf { it.bottom })
+        assertEquals(4, actions.fetchSemanticsNodes().size)
+    }
 
     @Test
     fun speechHighlightPaintsBothGuttersWithoutMovingThePassage() {
