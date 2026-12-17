@@ -1977,7 +1977,14 @@ class ReaderViewModel(
         restoredPosition = target.position
         landingHadithNumber = target.hadithNumber
         val targetVolume = target.hadithNumber?.let { number ->
-            offlineStore.offlineHadith("sunnah_now:$collectionSlug:$number", collectionSlug, null)?.let { it.volumeId ?: "1" }
+            offlineStore.offlineHadith(
+                exactPassage?.canonicalId ?: "sunnah_now:$collectionSlug:$number",
+                collectionSlug,
+                null
+            )?.let {
+                it.volumeId
+                    ?: "1"
+            }
         }
         val requested = outline.volumes.firstOrNull {
             canResumeLayeredEntry && it.volumeId == openVolumeId
@@ -2417,7 +2424,7 @@ class ReaderViewModel(
 
     private fun matchesEntryPage(result: ReaderPageResult, target: String?): Boolean {
         val passage = exactPassage
-        if (passage != null) return result.items.any(passage::matches)
+        if (passage != null) return passage.matchesLanding(result, target)
         val saved = accountBoundEntryPosition
         if (saved != null) {
             return saved.matchesEntryPage(result)
@@ -4018,7 +4025,12 @@ internal fun ReaderHadith.savedReference(volumeId: String? = this.volumeId): Had
         hadithNumber = layeredLegacyAnchor?.providerHadithId ?: providerHadithId,
         arabicText = arabicText,
         englishText = englishText,
-        referenceDisplay = referenceDisplay
+        referenceDisplay = referenceDisplay,
+        provider = if (provider == "layered") {
+            layeredLegacyAnchor?.provider
+        } else {
+            provider.takeIf { canonicalId == "$provider:$collectionSlug:$providerHadithId" }
+        }
     )
 }
 

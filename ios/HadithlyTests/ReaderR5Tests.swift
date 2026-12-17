@@ -1,3 +1,5 @@
+import ClerkConvex
+import ConvexMobile
 import XCTest
 @testable import Hadithly
 
@@ -9,13 +11,13 @@ final class ReaderR5Tests: XCTestCase {
     // MARK: - Canonical URL builder
 
     func testCanonicalURLBuilderProducesCleanURL() {
-        let url = ReaderShare.canonicalURL(collectionSlug: "bukhari", providerHadithId: "57")
-        XCTAssertEqual(url?.absoluteString, "https://hadithly.app/hadith/bukhari/57")
+        let url = ReaderShare.canonicalURL(collectionSlug: "bukhari", providerHadithId: "57", provider: "sunnah_now")
+        XCTAssertEqual(url?.absoluteString, "https://hadithly.app/hadith/sunnah_now/bukhari/57")
     }
 
     func testCanonicalURLBuilderRoundTripsThroughParser() {
-        for (slug, number) in [("bukhari", "57"), ("muslim", "4.5"), ("sunan-nasai", "1000")] {
-            let url = ReaderShare.canonicalURL(collectionSlug: slug, providerHadithId: number)
+        for (slug, number) in [("bukhari", "57"), ("muslim", "4.5"), ("muslim", "0"), ("sunan-nasai", "1000")] {
+            let url = ReaderShare.canonicalURL(collectionSlug: slug, providerHadithId: number, provider: "sunnah_now")
             XCTAssertNotNil(url, "\(slug)/\(number)")
             let parsed = url.flatMap { CanonicalHadithLink.parse($0) }
             XCTAssertEqual(parsed?.collectionSlug, slug)
@@ -24,30 +26,109 @@ final class ReaderR5Tests: XCTestCase {
     }
 
     func testCanonicalURLBuilderRejectsMalformedInput() {
-        XCTAssertNil(ReaderShare.canonicalURL(collectionSlug: "Bukhari", providerHadithId: "57"))
-        XCTAssertNil(ReaderShare.canonicalURL(collectionSlug: "", providerHadithId: "57"))
-        XCTAssertNil(ReaderShare.canonicalURL(collectionSlug: "bukhari", providerHadithId: "0"))
-        XCTAssertNil(ReaderShare.canonicalURL(collectionSlug: "bukhari", providerHadithId: ".5"))
-        XCTAssertNil(ReaderShare.canonicalURL(collectionSlug: "bukhari", providerHadithId: "57."))
-        XCTAssertNil(ReaderShare.canonicalURL(collectionSlug: "bukhari", providerHadithId: "abc"))
-        XCTAssertNil(ReaderShare.canonicalURL(collectionSlug: "bukhari", providerHadithId: ""))
+        XCTAssertNil(
+            ReaderShare.canonicalURL(collectionSlug: "Bukhari", providerHadithId: "57", provider: "sunnah_now"))
+        XCTAssertNil(ReaderShare.canonicalURL(collectionSlug: "", providerHadithId: "57", provider: "sunnah_now"))
+        XCTAssertNil(ReaderShare.canonicalURL(collectionSlug: "bukhari", providerHadithId: "0", provider: "sunnah_now"))
+        XCTAssertNil(
+            ReaderShare.canonicalURL(collectionSlug: "bukhari", providerHadithId: ".5", provider: "sunnah_now"))
+        XCTAssertNil(
+            ReaderShare.canonicalURL(collectionSlug: "bukhari", providerHadithId: "57.", provider: "sunnah_now"))
+        XCTAssertNil(
+            ReaderShare.canonicalURL(collectionSlug: "bukhari", providerHadithId: "abc", provider: "sunnah_now"))
+        XCTAssertNil(ReaderShare.canonicalURL(collectionSlug: "bukhari", providerHadithId: "", provider: "sunnah_now"))
     }
 
     // MARK: - Copy formatter
 
-    private func hadith() -> ReaderHadith {
+    @MainActor
+    func testShareRetainsExactSourceThroughGuestSavedAndPendingRoute() throws {
+        let library = UserLibraryModel(guestData: GuestDataStore(inMemory: true))
+        let second = hadith(provider: "sunnah_com", number: "713", text: "Another provider")
+        let url = try XCTUnwrap(ReaderShare.canonicalURL(for: second))
+        XCTAssertEqual(url.absoluteString, "https://hadithly.app/hadith/sunnah_com/bukhari/713")
+        let ref = HadithRef(
+            hadithId: second._id, collectionSlug: second.collectionSlug, collectionName: "Custom edition",
+            volumeId: second.volumeId, hadithNumber: second.providerHadithId, arabicText: second.arabicText,
+            englishText: second.englishText, referenceDisplay: second.referenceDisplay, provider: second.provider)
+        XCTAssertTrue(library.saveNote(ref, content: "Private note"))
+        let saved = try XCTUnwrap(library.savedItems.first?.hadith)
+        XCTAssertEqual(ReaderShare.canonicalURL(for: saved), url)
+        let first = hadith(number: "713")
+        XCTAssertEqual(saved.previewCanonicalId, second.canonicalId)
+        XCTAssertNil(saved.previewSource(in: [first]))
+        XCTAssertEqual(saved.previewSource(in: [first, second]), second)
+        var unknown = saved
+        unknown.provider = nil
+        XCTAssertNil(ReaderShare.canonicalURL(for: unknown))
+    }
+
+    @MainActor
+    func testColdAndWarmRouterOpenOnlyTheRequestedProvider() async throws {
+        let first = hadith(number: "713")
+        let second = hadith(provider: "sunnah_com", number: "713", text: "Another provider")
+        let router = LinkRouter()
+        for (source, returned) in [
+            (second, [second]), (first, [first]), (second, [first]), (second, [first, second]),
+            (second, [second, first]),
+        ] {
+            XCTAssertTrue(router.handle(try XCTUnwrap(ReaderShare.canonicalURL(for: source))))
+            let route = ReaderOpenTarget.link(try XCTUnwrap(router.consumePending()))
+            let target = try XCTUnwrap(route.dailyTarget)
+            XCTAssertEqual(route.source, .canonicalLink)
+            XCTAssertEqual(target.canonicalId, source.canonicalId)
+            let reader = ReaderModel(
+                convex: ConvexClientWithAuth(
+                    deploymentUrl: "https://example.invalid", authProvider: ClerkConvexAuthProvider()),
+                collectionSlug: route.slug, collectionName: route.name, language: "ar", isSignedIn: { false },
+                openHadithNumber: route.hadithNumber, targetSource: route.source)
+            defer { reader.stop() }
+            reader.dailyTarget = target
+            reader.outlineFetchForUITest = {
+                CollectionOutlineResult(volumes: [.init(volumeId: "2", title: "Volume 2", hadithCount: 713)])
+            }
+            reader.pageFetchForUITest = { _, _, number in
+                XCTAssertEqual(number, "713")
+                return ReaderPageResult(
+                    items: returned, page: 1, pageSize: returned.count, totalPages: 1, hasMore: false,
+                    contentVersion: "cv1:shared", paginationVersion: 1, pageKey: "pg1:shared")
+            }
+            reader.start()
+            let deadline = ContinuousClock.now + .seconds(5)
+            while reader.phase == .loadingOutline, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            if returned == [source] {
+                XCTAssertEqual(reader.phase, .reading)
+                XCTAssertEqual(reader.currentPageHadiths.first?.englishText, source.englishText)
+            } else {
+                XCTAssertEqual(reader.phase, .failed(.page))
+                XCTAssertTrue(reader.currentPageHadiths.isEmpty)
+            }
+        }
+    }
+
+    func testMismatchedAndUnmappedRowsHaveNoShareLink() {
+        XCTAssertNil(ReaderShare.canonicalURL(for: hadith(provider: "sunnah_com", canonical: "sunnah_now:bukhari:57")))
+        XCTAssertNil(ReaderShare.canonicalURL(for: hadith(provider: "layered")))
+    }
+
+    private func hadith(
+        provider: String = "sunnah_now", number: String = "57", text: String = "Deeds are by intentions.",
+        canonical: String? = nil
+    ) -> ReaderHadith {
         ReaderHadith(
-            _id: "abc123",
-            provider: "sunnah_now",
-            canonicalId: "sunnah_now:bukhari:57",
-            providerHadithId: "57",
+            _id: provider,
+            provider: provider,
+            canonicalId: canonical ?? "\(provider):bukhari:\(number)",
+            providerHadithId: number,
             collectionSlug: "bukhari",
             volumeId: "2",
             chapterId: nil,
             arabicText: "نَصّ الحديث",
-            englishText: "Deeds are by intentions.",
+            englishText: text,
             narrator: nil,
-            referenceDisplay: "Sahih al-Bukhari · Hadith 57",
+            referenceDisplay: "Sahih al-Bukhari · Hadith \(number)",
             collectionName: "Sahih al-Bukhari",
             chapterName: nil,
             authenticity: ReaderAuthenticity(

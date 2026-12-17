@@ -1,12 +1,84 @@
 package com.hadithly.app.core.data
 
-private fun SyncHadithSummary.reference() = HadithRef(_id, collectionSlug, collectionName, volumeId, providerHadithId, arabicText, englishText, referenceDisplay)
+internal fun GuestBookmarkDraft.toRef() = HadithRef(
+    hadithId = hadithId,
+    collectionSlug = collectionSlug ?: Collections.slugForName(collectionName),
+    collectionName = collectionName ?: "Saved hadith",
+    volumeId = volumeId,
+    hadithNumber = hadithNumber,
+    arabicText = arabicText,
+    englishText = englishText,
+    referenceDisplay = referenceDisplay ?: "",
+    provider = provider.takeIf { collectionSlug != null }
+)
+
+internal fun GuestFavoriteDraft.toRef() = HadithRef(
+    hadithId = hadithId,
+    collectionSlug = collectionSlug ?: Collections.slugForName(collectionName),
+    collectionName = collectionName ?: "Saved hadith",
+    volumeId = volumeId,
+    hadithNumber = hadithNumber,
+    arabicText = arabicText,
+    englishText = englishText,
+    referenceDisplay = referenceDisplay ?: "",
+    provider = provider.takeIf { collectionSlug != null }
+)
+
+internal fun GuestNoteDraft.toRef() = HadithRef(
+    hadithId = hadithId,
+    collectionSlug = collectionSlug ?: Collections.slugForName(collectionName),
+    collectionName = collectionName ?: "Saved hadith",
+    volumeId = volumeId,
+    hadithNumber = hadithNumber,
+    arabicText = arabicText,
+    englishText = englishText,
+    referenceDisplay = referenceDisplay ?: "",
+    provider = provider.takeIf { collectionSlug != null }
+)
+
+internal fun HadithRef.toBookmark(createdAt: Double) = GuestBookmarkDraft(
+    hadithId,
+    createdAt,
+    collectionName,
+    referenceDisplay,
+    volumeId,
+    hadithNumber,
+    collectionSlug,
+    arabicText,
+    englishText,
+    provider
+)
+
+internal fun HadithRef.toFavorite(createdAt: Double) = GuestFavoriteDraft(
+    hadithId,
+    createdAt,
+    collectionName,
+    referenceDisplay,
+    volumeId,
+    hadithNumber,
+    collectionSlug,
+    arabicText,
+    englishText,
+    provider
+)
+
+internal fun SyncHadithSummary.reference() = HadithRef(
+    _id,
+    collectionSlug,
+    collectionName,
+    volumeId,
+    providerHadithId,
+    arabicText,
+    englishText,
+    referenceDisplay,
+    provider
+)
 
 val LibraryLocalSource.reference: HadithRef? get() = when (this) {
     is LibraryLocalSource.Account -> reference
-    is LibraryLocalSource.Bookmark -> value.let { HadithRef(it.hadithId, it.collectionSlug ?: Collections.slugForName(it.collectionName), it.collectionName ?: "Saved hadith", it.volumeId, it.hadithNumber, it.arabicText, it.englishText, it.referenceDisplay ?: "") }
-    is LibraryLocalSource.Favorite -> value.let { HadithRef(it.hadithId, it.collectionSlug ?: Collections.slugForName(it.collectionName), it.collectionName ?: "Saved hadith", it.volumeId, it.hadithNumber, it.arabicText, it.englishText, it.referenceDisplay ?: "") }
-    is LibraryLocalSource.Note -> value.let { HadithRef(it.hadithId, it.collectionSlug ?: Collections.slugForName(it.collectionName), it.collectionName ?: "Saved hadith", it.volumeId, it.hadithNumber, it.arabicText, it.englishText, it.referenceDisplay ?: "") }
+    is LibraryLocalSource.Bookmark -> value.toRef()
+    is LibraryLocalSource.Favorite -> value.toRef()
+    is LibraryLocalSource.Note -> value.toRef()
     is LibraryLocalSource.Position -> value.let { HadithRef(it.hadithId, it.collectionSlug, it.collectionName, it.volumeId, it.hadithNumber, it.arabicText, it.englishText, it.referenceDisplay ?: "") }
     is LibraryLocalSource.Folder, is LibraryLocalSource.Membership -> null
 }

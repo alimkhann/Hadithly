@@ -1,5 +1,7 @@
 package com.hadithly.app
 
+import com.hadithly.app.core.links.CanonicalHadithLink
+import com.hadithly.app.core.links.CanonicalHadithUrl
 import com.hadithly.app.core.offline.LayeredContentClient
 import com.hadithly.app.core.offline.LayeredInstallation
 import com.hadithly.app.core.offline.LayeredInstalledAccess
@@ -7,9 +9,12 @@ import com.hadithly.app.core.offline.LayeredReaderSession
 import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.isLayeredNetworkUnavailable
+import com.hadithly.app.features.reader.ReaderOpenTarget
+import com.hadithly.app.features.reader.savedReference
 import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.net.InetSocketAddress
+import java.net.URI
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -132,6 +137,54 @@ class LayeredNativeJourneyTest {
                     volumeHint = volume
                 )
             )
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun sharedPassageReopensOnlyWithTheInstalledReviewedAlias() = runBlocking {
+        val origin = System.getenv("HAD66_NATIVE_TEST_URL")
+        assumeTrue("Requires the isolated schema 3 fixture", origin != null)
+        val client = checkNotNull(LayeredContentClient.local(checkNotNull(origin)))
+        val root = Files.createTempDirectory("had96-share").toFile()
+        try {
+            val slug = "synthetic-corpus"
+            val selection = checkNotNull(client.selection(slug, "ar"))
+            LayeredInstallation(root, "0.1.0").install(
+                selection,
+                "ar",
+                client::artifact,
+                client::check,
+                client::reviewedAliases
+            )
+            val reopened = LayeredInstallation(root, "0.1.0")
+            val local = LayeredReaderSession(
+                checkNotNull(reopened.active(slug, "ar")),
+                reopened,
+                checkNotNull(LayeredContentClient.local("http://127.0.0.1:65534")),
+                "0.1.0",
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT
+            )
+            local.outline()
+            val firstOffline = local.page("volume-1", 0)
+            val offlineOrdinary = local.page("volume-2", 0).items.single()
+            assertNull(CanonicalHadithUrl.share(firstOffline.items.single().savedReference()))
+            val saved = offlineOrdinary.savedReference()
+            val share = URI(checkNotNull(CanonicalHadithUrl.share(saved)))
+            assertEquals("/hadith/sunnah_now/$slug/7", share.path)
+            val link = checkNotNull(CanonicalHadithLink.parse(share.scheme, share.host, share.path))
+            val exact = checkNotNull(ReaderOpenTarget.link(link).exactPassage)
+            val page = local.page("volume-2", 0)
+            assertTrue(exact.matchesLanding(page, offlineOrdinary.canonicalId))
+            val address = mapOf(
+                "kind" to "legacy",
+                "provider" to exact.reference.provider,
+                "collectionSlug" to exact.reference.collectionSlug,
+                "providerHadithId" to exact.reference.providerHadithId
+            )
+            assertEquals(offlineOrdinary.canonicalId, local.location(address)?.canonicalId)
+            assertNull(local.location(address + ("provider" to "sunnah_com")))
         } finally {
             root.deleteRecursively()
         }

@@ -181,8 +181,12 @@ class ConvexRepository internal constructor(
                     getCollectionOutline(ref.collectionSlug).volumes
                 )
                 ?: error("Saved hadith is unavailable")
+        val expected = ref.provider?.let { "$it:${ref.collectionSlug}:$number" }
         val hadith = getReaderPage(ref.collectionSlug, volume, 0, number).items
-            .firstOrNull { it.providerHadithId == number } ?: error("Saved hadith is unavailable")
+            .singleOrNull {
+                it.providerHadithId == number && it.collectionSlug == ref.collectionSlug &&
+                    (expected == null || it.provider == ref.provider && it.canonicalId == expected)
+            } ?: error("Saved hadith is unavailable")
         return ref.copy(arabicText = hadith.arabicText, englishText = hadith.englishText)
     }
 
@@ -217,8 +221,11 @@ class ConvexRepository internal constructor(
 
     suspend fun savedPreviewTranslation(ref: HadithRef, language: String): ReaderTranslation? {
         val number = ref.hadithNumber ?: return null
-        val id = "sunnah_now:${ref.collectionSlug}:$number"
-        return storedReaderTranslations(listOf(id), language).firstOrNull()?.translation?.readerTranslation()
+        val provider = ref.provider ?: "sunnah_now"
+        if (provider !in ReadingPositionAnchor.providers) return null
+        val id = "$provider:${ref.collectionSlug}:$number"
+        return storedReaderTranslations(listOf(id), language)
+            .firstOrNull { it.hadithInternalId == id }?.translation?.readerTranslation()
     }
 
     suspend fun storedReaderTranslations(hadithInternalIds: List<String>, language: String): List<ReaderDefaultTranslation> =

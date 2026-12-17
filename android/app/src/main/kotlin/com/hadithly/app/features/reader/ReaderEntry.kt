@@ -152,7 +152,18 @@ data class ReaderOpenTarget(
             slug = link.collectionSlug,
             name = link.collectionName,
             hadithNumber = link.providerHadithId,
-            source = ReaderTargetSource.CANONICAL_LINK
+            source = ReaderTargetSource.CANONICAL_LINK,
+            exactPassage = link.provider?.let { provider ->
+                ReaderEntryPassage(
+                    "$provider:${link.collectionSlug}:${link.providerHadithId}",
+                    ReaderEntryPassage.ProviderReference(
+                        "provider",
+                        provider,
+                        link.collectionSlug,
+                        link.providerHadithId
+                    )
+                )
+            }
         )
     }
 }

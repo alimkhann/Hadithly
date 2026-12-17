@@ -386,8 +386,8 @@ export const acknowledge = mutation({
   },
 });
 
-function cleanSummary(value: { _id: string; providerHadithId: string; collectionSlug: string; collectionName: string; volumeId: string | null; arabicText: string; englishText: string | null; referenceDisplay: string }): SyncHadithSummary {
-  return { _id: value._id, providerHadithId: value.providerHadithId, collectionSlug: value.collectionSlug, collectionName: value.collectionName,
+function cleanSummary(value: { _id: string; provider: string; providerHadithId: string; collectionSlug: string; collectionName: string; volumeId: string | null; arabicText: string; englishText: string | null; referenceDisplay: string }): SyncHadithSummary {
+  return { _id: value._id, provider: value.provider, providerHadithId: value.providerHadithId, collectionSlug: value.collectionSlug, collectionName: value.collectionName,
     ...(value.volumeId === null ? {} : { volumeId: value.volumeId }), arabicText: value.arabicText,
     ...(value.englishText === null ? {} : { englishText: value.englishText }), referenceDisplay: value.referenceDisplay };
 }

@@ -2,6 +2,28 @@ import UIKit
 import XCTest
 
 final class ReaderEntryUITests: XCTestCase {
+    func testSharedSourceOnLaunchAndMissingSavedSourceWhileRunning() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ReaderEntryJourneyFixture", "-IsolatedReaderFixture", "-OpenSharedPassage"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1"]
+        app.launch()
+        defer { app.terminate() }
+
+        let page = app.descendants(matching: .any)["reader.page"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 12))
+        let shared = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Shared source text 713"))
+        XCTAssertTrue(shared.firstMatch.waitForExistence(timeout: 5))
+        let close = app.buttons["reader.close"]
+        if !close.isHittable { page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap() }
+        close.tap()
+        let saved = app.buttons["reader.entry.shared"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 8))
+        saved.tap()
+        XCTAssertTrue(app.staticTexts["reader.opening.error"].waitForExistence(timeout: 10))
+        XCTAssertFalse(page.exists)
+    }
+
     func testEntryTargetsLandAndReturnToTheirSource() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -597,15 +597,19 @@ extension LayeredContentTests {
         XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, exact.canonicalId)
         XCTAssertEqual(reader.currentPageHadiths.first?.layeredLegacyAnchor, exact.legacyAnchor)
 
-        func openDaily(_ provider: String) async throws -> ReaderModel {
+        let shared = try XCTUnwrap(ReaderShare.canonicalURL(for: XCTUnwrap(reader.currentPageHadiths.first)))
+        XCTAssertEqual(shared.absoluteString, "https://hadithly.app/hadith/sunnah_now/\(slug)/7")
+
+        func openDaily(_ provider: String, sharedURL: URL? = nil) async throws -> ReaderModel {
             let target = DailyReaderTarget(
                 canonicalId: "\(provider):\(slug):7",
                 reference: .init(provider: provider, collectionSlug: slug, providerHadithId: "7"))
+            let link = try sharedURL.map { try XCTUnwrap(CanonicalHadithLink.parse($0)) }
             let daily = ReaderModel(
                 convex: ConvexClientWithAuth(deploymentUrl: disconnected, authProvider: ClerkConvexAuthProvider()),
                 collectionSlug: slug, collectionName: slug, language: "ar", isSignedIn: { true },
-                openHadithNumber: "7", targetSource: .today)
-            daily.dailyTarget = target
+                openHadithNumber: "7", targetSource: link?.readerSource ?? .today)
+            daily.dailyTarget = link == nil ? target : link?.dailyTarget
             daily.offlineStore = store
             daily.offlineProbeBaseURL = URL(string: disconnected)
             daily.start()
@@ -615,6 +619,15 @@ extension LayeredContentTests {
             }
             return daily
         }
+
+        let fromShare = try await openDaily("sunnah_now", sharedURL: shared)
+        defer { fromShare.stop() }
+        XCTAssertEqual(fromShare.currentPageHadiths.first?.canonicalId, exact.canonicalId)
+        let wrongURL = try XCTUnwrap(URL(string: "https://hadithly.app/hadith/sunnah_com/\(slug)/7"))
+        let missing = try await openDaily("sunnah_com", sharedURL: wrongURL)
+        defer { missing.stop() }
+        XCTAssertEqual(missing.phase, .failed(.page))
+        XCTAssertTrue(missing.currentPageHadiths.isEmpty)
 
         let daily = try await openDaily("sunnah_now")
         defer { daily.stop() }

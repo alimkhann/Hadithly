@@ -30,6 +30,7 @@ data class HadithRef(
     val arabicText: String,
     val englishText: String?,
     val referenceDisplay: String,
+    val provider: String? = null
 )
 
 /** One row of the Saved tab. */
@@ -238,8 +239,13 @@ class UserLibraryModel private constructor(
         return if (isSignedIn()) ownedWrite(ref, command = { at -> if (isBookmarked(ref.hadithId)) SyncCommand.BookmarkRemove(ref.hadithId) else SyncCommand.BookmarkAdd(ref.hadithId, at) }, queued = { change, context ->
             if (change.operation.command is SyncCommand.BookmarkRemove) recordAccountUndo(key, change, context) else undoActions.remove(key)
         }) else launchGuestOperation {
-            if (guestData.isBookmarked(ref.hadithId)) { guestData.removeBookmark(ref.hadithId); recordGuestUndo(key) }
-            else { guestData.addBookmark(GuestBookmarkDraft(ref.hadithId, nowMillis(), ref.collectionName, ref.referenceDisplay, ref.volumeId, ref.hadithNumber, ref.collectionSlug, ref.arabicText, ref.englishText)); undoActions.remove(key) }
+            if (guestData.isBookmarked(ref.hadithId)) {
+                guestData.removeBookmark(ref.hadithId)
+                recordGuestUndo(key)
+            } else {
+                guestData.addBookmark(ref.toBookmark(nowMillis()))
+                undoActions.remove(key)
+            }
             loadGuestData()
         }
     }
@@ -249,8 +255,13 @@ class UserLibraryModel private constructor(
         return if (isSignedIn()) ownedWrite(ref, command = { at -> if (isFavorite(ref.hadithId)) SyncCommand.FavoriteRemove(ref.hadithId) else SyncCommand.FavoriteAdd(ref.hadithId, at) }, queued = { change, context ->
             if (change.operation.command is SyncCommand.FavoriteRemove) recordAccountUndo(key, change, context) else undoActions.remove(key)
         }) else launchGuestOperation {
-            if (guestData.isFavorite(ref.hadithId)) { guestData.removeFavorite(ref.hadithId); recordGuestUndo(key) }
-            else { guestData.addFavorite(GuestFavoriteDraft(ref.hadithId, nowMillis(), ref.collectionName, ref.referenceDisplay, ref.volumeId, ref.hadithNumber, ref.collectionSlug, ref.arabicText, ref.englishText)); undoActions.remove(key) }
+            if (guestData.isFavorite(ref.hadithId)) {
+                guestData.removeFavorite(ref.hadithId)
+                recordGuestUndo(key)
+            } else {
+                guestData.addFavorite(ref.toFavorite(nowMillis()))
+                undoActions.remove(key)
+            }
             loadGuestData()
         }
     }
@@ -269,8 +280,27 @@ class UserLibraryModel private constructor(
     }
 
     fun saveNote(ref: HadithRef, content: String): Deferred<Boolean> {
-        return if (isSignedIn()) ownedWrite(ref, command = { at -> SyncCommand.NotePut(ref.hadithId, content, _notes.value.firstOrNull { it.hadith?.hadithId == ref.hadithId }?.createdAt ?: at, at) })
-        else launchGuestOperation { guestData.saveNote(ref.hadithId, content, ref.collectionName, ref.referenceDisplay, ref.volumeId, ref.hadithNumber, ref.collectionSlug, ref.arabicText, ref.englishText); loadGuestData() }
+        if (isSignedIn()) {
+            return ownedWrite(ref, command = { at ->
+                val created = _notes.value.firstOrNull { it.hadith?.hadithId == ref.hadithId }
+                SyncCommand.NotePut(ref.hadithId, content, created?.createdAt ?: at, at)
+            })
+        }
+        return launchGuestOperation {
+            guestData.saveNote(
+                ref.hadithId,
+                content,
+                ref.collectionName,
+                ref.referenceDisplay,
+                ref.volumeId,
+                ref.hadithNumber,
+                ref.collectionSlug,
+                ref.arabicText,
+                ref.englishText,
+                ref.provider
+            )
+            loadGuestData()
+        }
     }
     fun deleteNote(ref: HadithRef, capturedScope: String): Deferred<Boolean> {
         if (!isActionCurrent(capturedScope) || _notes.value.none { it.hadith?.hadithId == ref.hadithId }) return CompletableDeferred(false)
@@ -305,13 +335,28 @@ class UserLibraryModel private constructor(
         }
     }
     fun restoreBookmark(ref: HadithRef, createdAt: Double) = restoreFacet(ref, "bookmark:${ref.hadithId}", SyncCommandFacetRestoreValue.Bookmark(createdAt)) {
-        guestData.addBookmark(GuestBookmarkDraft(ref.hadithId, createdAt, ref.collectionName, ref.referenceDisplay, ref.volumeId, ref.hadithNumber, ref.collectionSlug, ref.arabicText, ref.englishText))
+        guestData.addBookmark(ref.toBookmark(createdAt))
     }
     fun restoreFavorite(ref: HadithRef, createdAt: Double) = restoreFacet(ref, "favorite:${ref.hadithId}", SyncCommandFacetRestoreValue.Favorite(createdAt)) {
-        guestData.addFavorite(GuestFavoriteDraft(ref.hadithId, createdAt, ref.collectionName, ref.referenceDisplay, ref.volumeId, ref.hadithNumber, ref.collectionSlug, ref.arabicText, ref.englishText))
+        guestData.addFavorite(ref.toFavorite(createdAt))
     }
     fun restoreNote(ref: HadithRef, content: String, createdAt: Double, updatedAt: Double) = restoreFacet(ref, "note:${ref.hadithId}", SyncCommandFacetRestoreValue.Note(content, createdAt, updatedAt)) {
-        guestData.restoreNote(GuestNoteDraft(ref.hadithId, content, createdAt, updatedAt, ref.collectionName, ref.referenceDisplay, ref.volumeId, ref.hadithNumber, ref.collectionSlug, ref.arabicText, ref.englishText))
+        guestData.restoreNote(
+            GuestNoteDraft(
+                ref.hadithId,
+                content,
+                createdAt,
+                updatedAt,
+                ref.collectionName,
+                ref.referenceDisplay,
+                ref.volumeId,
+                ref.hadithNumber,
+                ref.collectionSlug,
+                ref.arabicText,
+                ref.englishText,
+                ref.provider
+            )
+        )
     }
     fun noteContentFor(hadithId: String): String? = _notes.value.firstOrNull { it.hadith?.hadithId == hadithId }?.noteContent
     fun saveProgress(position: ReadingPosition, ref: HadithRef) {
@@ -427,39 +472,6 @@ class UserLibraryModel private constructor(
         } }
         _savedItems.value = entries.values.sortedByDescending { it.sortDate }
     }
-
-    private fun GuestBookmarkDraft.toRef() = HadithRef(
-        hadithId = hadithId,
-        collectionSlug = collectionSlug ?: Collections.slugForName(collectionName),
-        collectionName = collectionName ?: "Saved hadith",
-        volumeId = volumeId,
-        hadithNumber = hadithNumber,
-        arabicText = arabicText,
-        englishText = englishText,
-        referenceDisplay = referenceDisplay ?: "",
-    )
-
-    private fun GuestFavoriteDraft.toRef() = HadithRef(
-        hadithId = hadithId,
-        collectionSlug = collectionSlug ?: Collections.slugForName(collectionName),
-        collectionName = collectionName ?: "Saved hadith",
-        volumeId = volumeId,
-        hadithNumber = hadithNumber,
-        arabicText = arabicText,
-        englishText = englishText,
-        referenceDisplay = referenceDisplay ?: "",
-    )
-
-    private fun GuestNoteDraft.toRef() = HadithRef(
-        hadithId = hadithId,
-        collectionSlug = collectionSlug ?: Collections.slugForName(collectionName),
-        collectionName = collectionName ?: "Saved hadith",
-        volumeId = volumeId,
-        hadithNumber = hadithNumber,
-        arabicText = arabicText,
-        englishText = englishText,
-        referenceDisplay = referenceDisplay ?: "",
-    )
 
     private fun GuestReadingProgressDraft.toRef() = HadithRef(
         hadithId = hadithId,
