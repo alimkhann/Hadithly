@@ -60,13 +60,18 @@ struct SpeechTrack: Hashable {
     static var nativeVoiceTags: Set<String> { Set(nativeVoices.map(\.language)) }
 
     var voices: [AVSpeechSynthesisVoice] {
-        matchingVoices(Self.nativeVoices, language: \.language) {
-            Self.voicePrecedes(($0.quality.rawValue, $0.identifier), ($1.quality.rawValue, $1.identifier))
+        matchingVoices(Self.nativeVoices, language: \.language) { lhs, rhs in
+            Self.voicePrecedes(
+                (lhs.voiceTraits.contains(.isNoveltyVoice), lhs.quality.rawValue, lhs.identifier),
+                (rhs.voiceTraits.contains(.isNoveltyVoice), rhs.quality.rawValue, rhs.identifier))
         }
     }
 
-    static func voicePrecedes(_ lhs: (quality: Int, id: String), _ rhs: (quality: Int, id: String)) -> Bool {
-        lhs.quality == rhs.quality ? lhs.id < rhs.id : lhs.quality > rhs.quality
+    static func voicePrecedes(
+        _ lhs: (isNovelty: Bool, quality: Int, id: String), _ rhs: (isNovelty: Bool, quality: Int, id: String)
+    ) -> Bool {
+        if lhs.isNovelty != rhs.isNovelty { return !lhs.isNovelty }
+        return lhs.quality == rhs.quality ? lhs.id < rhs.id : lhs.quality > rhs.quality
     }
 }
 

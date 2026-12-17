@@ -94,16 +94,18 @@ final class ReaderR6ATests: XCTestCase {
         XCTAssertEqual(readerSpeechSegmentFill(1, current: 1, progress: 0.25), 0.25)
     }
 
-    func testSpeechVoiceOrderPrefersQualityThenIdentifier() {
-        let candidates = [
-            (AVSpeechSynthesisVoiceQuality.default.rawValue, "a-default"),
-            (AVSpeechSynthesisVoiceQuality.premium.rawValue, "b-premium"),
-            (AVSpeechSynthesisVoiceQuality.enhanced.rawValue, "a-enhanced"),
-            (AVSpeechSynthesisVoiceQuality.premium.rawValue, "a-premium"),
+    func testSpeechVoiceOrderPrefersOrdinaryThenQualityThenIdentifier() {
+        let candidates: [(isNovelty: Bool, quality: Int, id: String)] = [
+            (true, AVSpeechSynthesisVoiceQuality.premium.rawValue, "a-novelty"),
+            (false, AVSpeechSynthesisVoiceQuality.default.rawValue, "a-default"),
+            (false, AVSpeechSynthesisVoiceQuality.premium.rawValue, "b-premium"),
+            (false, AVSpeechSynthesisVoiceQuality.enhanced.rawValue, "a-enhanced"),
+            (false, AVSpeechSynthesisVoiceQuality.premium.rawValue, "a-premium"),
+            (true, AVSpeechSynthesisVoiceQuality.default.rawValue, "b-novelty"),
         ]
         XCTAssertEqual(
-            candidates.sorted(by: SpeechTrack.voicePrecedes).map { $0.1 },
-            ["a-premium", "b-premium", "a-enhanced", "a-default"])
+            candidates.sorted(by: SpeechTrack.voicePrecedes).map(\.id),
+            ["a-premium", "b-premium", "a-enhanced", "a-default", "a-novelty", "b-novelty"])
     }
 
     func testLatinAmericanSpanishUsesOnlyExactOrMexicanVoices() {
@@ -113,6 +115,17 @@ final class ReaderR6ATests: XCTestCase {
         let tags = ["ES-mx", "es-ES", "es-AR", "es", "pt-BR"]
         XCTAssertEqual(spanish.matchingVoices(tags, language: { $0 }), ["ES-mx"])
         XCTAssertEqual(spanish.matchingVoices(tags + ["es-419"], language: { $0 }), ["es-419", "ES-mx"])
+        let candidates: [(locale: String, isNovelty: Bool, id: String)] = [
+            ("es-ES", false, "excluded"),
+            ("es-MX", false, "mexican-ordinary"),
+            ("es-419", true, "exact-novelty"),
+            ("es-419", false, "exact-ordinary"),
+            ("es-MX", true, "mexican-novelty"),
+        ]
+        let ordered = spanish.matchingVoices(candidates, language: \.locale) { lhs, rhs in
+            SpeechTrack.voicePrecedes((lhs.isNovelty, 1, lhs.id), (rhs.isNovelty, 1, rhs.id))
+        }
+        XCTAssertEqual(ordered.map(\.id), ["exact-ordinary", "exact-novelty", "mexican-ordinary", "mexican-novelty"])
         XCTAssertEqual(spanish.locale, "es-419")
         XCTAssertEqual(spanish.edition, "edition")
         XCTAssertEqual(spanish.spokenText, "  La paz.\n")
