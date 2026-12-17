@@ -48,6 +48,7 @@ final class ReadingActivity {
     private(set) var isBound = false
     @ObservationIgnored private var account: String?
     @ObservationIgnored private var file: URL
+    @ObservationIgnored private var pendingOptOuts: [URL: ReadingLedger] = [:]
     private let now: () -> ReadingMoment
     private let root: URL
     private static let storage = DispatchQueue(label: "app.hadithly.private-reading", qos: .utility)
@@ -93,8 +94,15 @@ final class ReadingActivity {
     }
 
     func setTracking(_ enabled: Bool) {
-        guard isBound, enabled != ledger.trackingEnabled, !storageUnavailable || !enabled else { return }
+        guard isBound else { return }
         let stamp = now()
+        if let pendingOptOut = pendingOptOuts[file] {
+            guard !enabled else { return }
+            ledger = pendingOptOut
+            persist(stamp, change: .consent)
+            return
+        }
+        guard enabled != ledger.trackingEnabled, !storageUnavailable || !enabled else { return }
         sample(stamp)
         ledger.trackingEnabled = enabled
         if !enabled { ledger.changeGoal(nil, on: stamp.day(at: stamp.wall)) }
@@ -146,6 +154,7 @@ final class ReadingActivity {
         generation += 1
         lastSample = nil
         storageUnavailable = !erase(file)
+        if !storageUnavailable { pendingOptOuts.removeValue(forKey: file) }
         ledger = ReadingLedger()
         refresh(now())
         return !storageUnavailable
@@ -157,7 +166,10 @@ final class ReadingActivity {
         if isBound && self.account == account {
             return reset()
         }
-        return erase(root.appendingPathComponent(Self.key(account)))
+        let destination = root.appendingPathComponent(Self.key(account))
+        guard erase(destination) else { return false }
+        pendingOptOuts.removeValue(forKey: destination)
+        return true
     }
 
     private nonisolated static func invalidate(_ destination: URL) throws {
@@ -203,6 +215,12 @@ final class ReadingActivity {
     }
 
     private func load() {
+        if pendingOptOuts[file] != nil {
+            ledger = ReadingLedger()
+            storageUnavailable = true
+            refresh(now())
+            return
+        }
         do {
             ledger = try Self.storage.sync {
                 let data: Data
@@ -228,11 +246,12 @@ final class ReadingActivity {
     private func persist(_ stamp: ReadingMoment, change: Change = .checkpoint) {
         let destination = file
         let snapshot = ledger
+        let revoking = change == .consent && !snapshot.trackingEnabled
         generation += 1
         let revision = generation
         let write: @Sendable () throws -> Void = {
             if change == .consent {
-                if !snapshot.trackingEnabled { try Self.invalidate(destination) }
+                if revoking { try Self.invalidate(destination) }
                 var directory = destination.deletingLastPathComponent()
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 var flags = URLResourceValues()
@@ -248,8 +267,10 @@ final class ReadingActivity {
         if change != .checkpoint {
             do {
                 try Self.storage.sync(execute: write)
+                if revoking { pendingOptOuts.removeValue(forKey: destination) }
                 storageUnavailable = false
             } catch {
+                if revoking { pendingOptOuts[destination] = snapshot }
                 lastSample = nil
                 if change == .goal {
                     load()

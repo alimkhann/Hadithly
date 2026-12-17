@@ -44,6 +44,7 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
     private var ledger = ReadingLedger()
     private var account: String? = null
     private var file = File(root, "guest")
+    private val pendingOptOuts = mutableMapOf<File, ReadingLedger>()
     private var visible = false
     private var lastSample: ReadingMoment? = null
     private var idleAt = 0L
@@ -89,8 +90,16 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
     }
 
     fun setTracking(enabled: Boolean) {
-        if (!isBound || enabled == ledger.trackingEnabled || (storageUnavailable && enabled)) return
+        if (!isBound) return
         val stamp = now()
+        pendingOptOuts[file]?.let { pendingOptOut ->
+            if (!enabled) {
+                ledger = pendingOptOut
+                persist(stamp, Change.CONSENT)
+            }
+            return
+        }
+        if (enabled == ledger.trackingEnabled || (storageUnavailable && enabled)) return
         sample(stamp)
         ledger.trackingEnabled = enabled
         if (!enabled) ledger.changeGoal(null, stamp.day)
@@ -140,6 +149,7 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
         if (!isBound) return false
         lastSample = null
         storageUnavailable = !erase(file)
+        if (!storageUnavailable) pendingOptOuts.remove(file)
         ledger = ReadingLedger()
         progress = ledger.progress(now().day)
         pending = null
@@ -151,7 +161,10 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
         if (isBound && this.account == account) {
             return reset()
         }
-        return erase(accountFile(account))
+        val destination = accountFile(account)
+        if (!erase(destination)) return false
+        pendingOptOuts.remove(destination)
+        return true
     }
 
     private fun marker(destination: File) = File(destination.path + ".committed")
@@ -187,6 +200,13 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
 
     private fun load() {
         val source = file
+        if (source in pendingOptOuts) {
+            pending = null
+            ledger = ReadingLedger()
+            storageUnavailable = true
+            progress = ledger.progress(now().day)
+            return
+        }
         val result = runCatching {
             storage.submit<ReadingLedger> {
                 if (source.exists()) {
@@ -236,6 +256,15 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
         }
         if (change != Change.CHECKPOINT) {
             storageUnavailable = runCatching { write.get() }.isFailure
+            if (revoking) {
+                if (storageUnavailable) {
+                    pendingOptOuts[destination] = ledger
+                } else {
+                    pendingOptOuts.remove(
+                        destination
+                    )
+                }
+            }
             if (storageUnavailable) {
                 lastSample = null
                 if (change == Change.GOAL) {

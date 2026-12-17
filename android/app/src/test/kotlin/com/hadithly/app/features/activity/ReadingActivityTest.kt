@@ -1,5 +1,7 @@
 package com.hadithly.app.features.activity
 
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.serialization.json.Json
@@ -157,6 +159,51 @@ class ReadingActivityTest {
         assertTrue(blocked.delete())
         reader.setTracking(false)
 
+        val reopened = ReadingActivity(folder.root) { now }
+        reopened.bind(null)
+        assertFalse(reopened.storageUnavailable)
+        assertFalse(reopened.progress.trackingEnabled)
+        assertEquals(null, reopened.progress.goal)
+        assertEquals(15_000L, reopened.progress.totalMillis)
+    }
+
+    @Test fun failedRevocationDoesNotResumeBeforeExplicitRetry() {
+        var now = ReadingMoment(0, 0, ZoneOffset.UTC)
+        val reader = ReadingActivity(folder.root) { now }
+        reader.bind(null)
+        reader.setGoal(ReadingGoal(5, 127))
+        reader.readerVisible(true)
+        now = now.advance(15_000)
+        reader.unbind()
+        reader.bind(null)
+        val root = folder.root.toPath()
+        val marker = root.resolve("guest.committed")
+        val rootPermissions = Files.getPosixFilePermissions(root)
+        val markerPermissions = Files.getPosixFilePermissions(marker)
+        try {
+            Files.setPosixFilePermissions(marker, PosixFilePermissions.fromString("r--------"))
+            Files.setPosixFilePermissions(root, PosixFilePermissions.fromString("r-x------"))
+            reader.setTracking(false)
+            assertTrue(reader.storageUnavailable)
+            assertFalse(reader.progress.trackingEnabled)
+        } finally {
+            Files.setPosixFilePermissions(root, rootPermissions)
+            Files.setPosixFilePermissions(marker, markerPermissions)
+        }
+
+        reader.unbind()
+        reader.bind(null)
+        assertTrue(reader.storageUnavailable)
+        assertFalse(reader.progress.trackingEnabled)
+        reader.readerVisible(true)
+        reader.interact()
+        now = now.advance(30_000)
+        reader.checkpoint()
+        assertFalse(reader.progress.trackingEnabled)
+        assertTrue(reader.progress.totalMillis <= 15_000L)
+
+        reader.setTracking(false)
+        assertFalse(reader.storageUnavailable)
         val reopened = ReadingActivity(folder.root) { now }
         reopened.bind(null)
         assertFalse(reopened.storageUnavailable)
