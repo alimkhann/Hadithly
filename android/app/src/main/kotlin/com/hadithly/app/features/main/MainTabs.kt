@@ -33,6 +33,7 @@ import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.R
 import com.hadithly.app.core.data.latestContinueEntry
 import com.hadithly.app.core.session.currentLibrarySession
+import com.hadithly.app.features.library.LibraryLayout
 import com.hadithly.app.features.library.LibraryScreen
 import com.hadithly.app.features.library.freshCollection
 import com.hadithly.app.features.library.libraryWorkIdentity
@@ -74,7 +75,7 @@ fun MainTabs(
     val widgetSession by Clerk.sessionFlow.collectAsState()
     val promptPending by app.settings.onboardingNotificationPromptPending.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var libraryShowsGrid by rememberSaveable { mutableStateOf(true) }
+    var libraryLayout by rememberSaveable { mutableStateOf(LibraryLayout.GRID) }
     var savedFilter by rememberSaveable { mutableStateOf(SavedFilter.All) }
     var readerTarget by remember { mutableStateOf<ReaderOpenTarget?>(null) }
     var consumedCanonicalTarget by remember { mutableStateOf<Long?>(null) }
@@ -233,8 +234,8 @@ fun MainTabs(
                     onOpenShelf = { openCollection(it.slug, it.name, it.entryOrigin) }
                 )
                 1 -> LibraryScreen(
-                    showsGrid = libraryShowsGrid,
-                    onShowsGridChange = { libraryShowsGrid = it },
+                    layout = libraryLayout,
+                    onLayoutChange = { libraryLayout = it },
                     onChoosingEdition = { opening?.cancel() },
                     onOpenCollection = { slug, name, origin -> openCollection(slug, name, origin) },
                     onOpenEdition = { slug, name, origin ->

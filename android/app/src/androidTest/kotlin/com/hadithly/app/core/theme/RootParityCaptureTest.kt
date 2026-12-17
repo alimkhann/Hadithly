@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.features.library.LibraryContent
+import com.hadithly.app.features.library.LibraryLayout
 import com.hadithly.app.features.today.TodayScreen
 import java.io.File
 import org.junit.Assert.assertTrue
@@ -46,7 +47,12 @@ class RootParityCaptureTest {
                                         "today-empty" -> TodayScreen({}, previewState = "empty")
                                         else -> LibraryContent(
                                             progress = emptyList(), summaries = emptyMap(), loading = false,
-                                            showsGrid = screen == "library-grid", onShowsGridChange = {},
+                                            layout = when (screen) {
+                                                "library-grid" -> LibraryLayout.GRID
+                                                "library-shelf" -> LibraryLayout.SHELF
+                                                else -> LibraryLayout.LIST
+                                            },
+                                            onLayoutChange = {},
                                             onOpenCollection = { _, _, _ -> },
                                         )
                                     }
@@ -60,6 +66,7 @@ class RootParityCaptureTest {
         for ((screen, probe) in listOf(
             "today-ready" to "today.dailyCard", "today-empty" to null,
             "library-grid" to "library.collection.bukhari", "library-list" to "library.collection.bukhari",
+            "library-shelf" to "library.shelf",
         )) {
             compose.runOnUiThread { current.value = screen }
             compose.waitForIdle()

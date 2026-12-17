@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -76,11 +77,21 @@ import com.hadithly.app.features.reader.ReaderEntryOrigin
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+internal enum class LibraryLayout {
+    GRID, LIST, SHELF;
+
+    fun next(allowsShelf: Boolean) = when (this) {
+        GRID -> LIST
+        LIST -> if (allowsShelf) SHELF else GRID
+        SHELF -> GRID
+    }
+}
+
 /** Collection browsing only. H2 owns authoritative progress summaries. */
 @Composable
-fun LibraryScreen(
-    showsGrid: Boolean,
-    onShowsGridChange: (Boolean) -> Unit,
+internal fun LibraryScreen(
+    layout: LibraryLayout,
+    onLayoutChange: (LibraryLayout) -> Unit,
     onChoosingEdition: () -> Unit = {},
     onOpenEdition: ((String, String, ReaderEntryOrigin?) -> Unit)? = null,
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
@@ -138,8 +149,8 @@ fun LibraryScreen(
         progress,
         summaries,
         loading,
-        showsGrid,
-        onShowsGridChange,
+        layout,
+        onLayoutChange,
         curatedCollections = curated,
         preferredEditions = works.associate { work ->
             val profile = profiles.getValue(work.tag)
@@ -197,8 +208,8 @@ internal fun LibraryContent(
     progress: List<com.hadithly.app.core.data.ProgressEntry>,
     summaries: Map<String, CollectionProgressSummary>,
     loading: Boolean,
-    showsGrid: Boolean,
-    onShowsGridChange: (Boolean) -> Unit,
+    layout: LibraryLayout,
+    onLayoutChange: (LibraryLayout) -> Unit,
     curatedCollections: List<Pair<String, String>> = emptyList(),
     preferredEditions: Map<String, String> = emptyMap(),
     availability: Map<String, LayeredLibraryAvailability> = emptyMap(),
@@ -231,7 +242,7 @@ internal fun LibraryContent(
     val colors = LocalHadithlyColors.current
     // The heading gap is 16dp in both modes; grid book rows remain 24dp apart.
     val gridRowExtraGap = Spacing.xl - Spacing.lg
-    val endPadding = if (showsGrid) {
+    val endPadding = if (layout == LibraryLayout.GRID) {
         LibraryGridEndPadding - gridRowExtraGap
     } else {
         LibraryGridEndPadding
@@ -247,9 +258,8 @@ internal fun LibraryContent(
 
     val density = LocalDensity.current
     val largeText = density.fontScale >= 1.3f
-    var shelf by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
-        if (shelf) {
+        if (layout == LibraryLayout.SHELF) {
             Column(
                 Modifier.fillMaxSize().padding(
                     mainTabContentPadding()
@@ -269,13 +279,10 @@ internal fun LibraryContent(
                             onLayeredContinuation
                         )
                     },
-                    unavailable = {
-                        shelf = false
-                        onShowsGridChange(true)
-                    }
+                    unavailable = { onLayoutChange(LibraryLayout.GRID) }
                 )
             }
-        } else if (showsGrid) {
+        } else if (layout == LibraryLayout.GRID) {
             BoxWithConstraints(
                 Modifier.align(Alignment.TopCenter)
                     .widthIn(max = if (largeText) 800.dp else 1088.dp)
@@ -294,7 +301,7 @@ internal fun LibraryContent(
                 val dockReserve = (listPadding.calculateBottomPadding() - endPadding)
                     .coerceAtLeast(0.dp)
                 val headingLineHeight = ChromeType.rootHeading.lineHeight
-                val titleHeight = with(density) { headingLineHeight.toDp() }.coerceAtLeast(44.dp)
+                val titleHeight = with(density) { headingLineHeight.toDp() }.coerceAtLeast(48.dp)
                 val artRoom = maxHeight - dockReserve - captionRoom - titleHeight - Spacing.lg * 2
                 val coverWidth = if (wide) {
                     (artRoom * LIBRARY_COVER_ASPECT).coerceIn(48.dp, coverLimit)
@@ -393,33 +400,9 @@ internal fun LibraryContent(
             }
         }
 
-        Row(
-            Modifier.align(Alignment.TopEnd).padding(top = Spacing.lg, end = Spacing.lg),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
-        ) {
-            IconButton(
-                onClick = { shelf = !shelf },
-                modifier = Modifier.size(48.dp).testTag("library.shelfToggle")
-            ) {
-                Box(
-                    Modifier.size(44.dp).wadiGlass(CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Filled.ViewCarousel,
-                        nativeText(if (shelf) "Close shelf" else "Show bookshelf"),
-                        tint = colors.textPrimary
-                    )
-                }
-            }
-            LibraryLayoutToggle(
-                showsGrid = showsGrid,
-                onClick = {
-                    shelf = false
-                    onShowsGridChange(!showsGrid)
-                },
-                modifier = Modifier
-            )
+        val next = layout.next(allowsShelf = collections.isNotEmpty())
+        Box(Modifier.align(Alignment.TopEnd).padding(top = Spacing.lg, end = Spacing.lg)) {
+            LibraryLayoutToggle(next = next, onClick = { onLayoutChange(next) })
         }
     }
     if (selectedWork != null) {
@@ -520,19 +503,27 @@ private fun LibraryEditionChooser(
 private fun LibraryHeading(modifier: Modifier = Modifier) {
     RootTabHeading(
         stringResource(R.string.app_library),
-        modifier.fillMaxWidth().padding(end = 108.dp).testTag("library.heading")
+        modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 56.dp).testTag("library.heading")
     )
 }
 
 @Composable
-private fun LibraryLayoutToggle(showsGrid: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun LibraryLayoutToggle(next: LibraryLayout, onClick: () -> Unit) {
     val colors = LocalHadithlyColors.current
-    val label = nativeText(if (showsGrid) "Show Library list" else "Show Library grid")
-    val icon = if (showsGrid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView
+    val label = nativeText(when (next) {
+        LibraryLayout.GRID -> "Show Library grid"
+        LibraryLayout.LIST -> "Show Library list"
+        LibraryLayout.SHELF -> "Show bookshelf"
+    })
+    val icon = when (next) {
+        LibraryLayout.GRID -> Icons.Filled.GridView
+        LibraryLayout.LIST -> Icons.AutoMirrored.Filled.ViewList
+        LibraryLayout.SHELF -> Icons.Filled.ViewCarousel
+    }
 
     IconButton(
         onClick = onClick,
-        modifier = modifier.size(48.dp).testTag("library.layoutToggle").semantics {
+        modifier = Modifier.size(48.dp).testTag("library.layoutToggle").semantics {
             contentDescription = label
         }
     ) {
