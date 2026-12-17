@@ -1,6 +1,23 @@
 import AVFoundation
 import SwiftUI
 
+private struct ReaderSpeechVoiceTagsKey: EnvironmentKey {
+    static let defaultValue: Set<String> = []
+}
+
+extension EnvironmentValues {
+    var readerSpeechVoiceTags: Set<String> {
+        get { self[ReaderSpeechVoiceTagsKey.self] }
+        set { self[ReaderSpeechVoiceTagsKey.self] = newValue }
+    }
+}
+
+extension Array where Element == SpeechTrack {
+    func playable(with voiceTags: Set<String>) -> [SpeechTrack] {
+        filter { track in voiceTags.contains(where: track.matches) }
+    }
+}
+
 struct SpeechTrack: Hashable {
     let passage: String
     let locale: String
@@ -34,11 +51,16 @@ struct SpeechTrack: Hashable {
         locale.lowercased() == "es-419" && language.lowercased() == "es-mx"
     }
 
-    var voices: [AVSpeechSynthesisVoice] {
-        let eligible = AVSpeechSynthesisVoice.speechVoices().filter {
+    private static var nativeVoices: [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices().filter {
             $0.identifier.hasPrefix("com.apple.") && !$0.voiceTraits.contains(.isPersonalVoice)
         }
-        return matchingVoices(eligible, language: \.language) {
+    }
+
+    static var nativeVoiceTags: Set<String> { Set(nativeVoices.map(\.language)) }
+
+    var voices: [AVSpeechSynthesisVoice] {
+        matchingVoices(Self.nativeVoices, language: \.language) {
             Self.voicePrecedes(($0.quality.rawValue, $0.identifier), ($1.quality.rawValue, $1.identifier))
         }
     }
@@ -212,6 +234,7 @@ struct ReaderSpeechDock: View {
     let model: ReaderModel
     let preferences: ReaderPreferences
     @Environment(\.readerPalette) private var palette
+    @Environment(\.readerSpeechVoiceTags) private var voiceTags
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var size
     @StateObject private var speaker = ReaderSpeaker()
@@ -226,9 +249,11 @@ struct ReaderSpeechDock: View {
         model.currentPageHadiths.first { $0.internalId == model.speechPassage }
     }
 
-    private var tracks: [SpeechTrack] {
+    private var sourceTracks: [SpeechTrack] {
         row.map { model.speechTracks(for: $0, preferences: preferences) } ?? []
     }
+
+    private var tracks: [SpeechTrack] { sourceTracks.playable(with: voiceTags) }
 
     private var reference: String { row.map(ReaderSourceLabel.headerText(for:)) ?? "" }
     private var active: Bool { speaker.state == .playing || speaker.state == .paused }
@@ -304,6 +329,10 @@ struct ReaderSpeechDock: View {
         speaker.stop()
         model.speechHighlight = nil
         queue = tracks
+        guard !queue.isEmpty else {
+            close()
+            return
+        }
         index = 0
         for track in queue where choices[track.locale] == nil {
             choices[track.locale] = track.voices.first?.identifier
@@ -535,7 +564,7 @@ struct ReaderSpeechDock: View {
                 }.font(.title).labelStyle(.iconOnly)
                 if queue.isEmpty
                     || (preferences.translationVisible && model.language != "ar"
-                        && queue.allSatisfy({ $0.locale == "ar" }))
+                        && sourceTracks.allSatisfy({ $0.locale == "ar" }))
                 {
                     Text("Translation unavailable for this passage")
                 }

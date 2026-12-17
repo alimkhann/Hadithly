@@ -515,7 +515,8 @@ struct ReaderPageRenderingFixture: View {
                     ReaderView.fixture(
                         model: model,
                         preferences: inkFixture == nil && ProcessInfo.processInfo.environment["SPEECH_FIXTURE"] == nil
-                            ? nil : preferences)
+                            ? nil : preferences,
+                        speechLanguages: ProcessInfo.processInfo.environment["SPEECH_FIXTURE"] == "ky" ? ["ar"] : nil)
                 } else {
                     Color.clear.task {
                         model.seedPagesForUITest(cachedPages(for: selectedVolumeId))

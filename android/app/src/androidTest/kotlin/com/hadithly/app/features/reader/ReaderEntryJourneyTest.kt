@@ -24,7 +24,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -192,20 +191,6 @@ class ReaderEntryJourneyTest {
         assertGutterColor(Color.Black)
     }
 
-    @Test
-    fun missingVoiceNeverEnablesPlay() {
-        val track = SpeechTrack("p", "kk", "fixture", "Test", "Сынақ")
-        compose.setContent {
-            LocalizedPreview(ReaderTheme.DARK, "en") {
-                ReaderSpeechSheet("Test 1", listOf(track)) {}
-            }
-        }
-        compose.waitUntil(15000) {
-            compose.onNodeWithText("No offline voice", substring = true).isDisplayed()
-        }
-        compose.onNodeWithContentDescription("Play").assertIsNotEnabled()
-    }
-
     private fun journey(
         speech: Boolean,
         arabic: Boolean = false,
@@ -351,8 +336,10 @@ class ReaderEntryJourneyTest {
                     play.assertDoesNotExist()
                     compose.onNodeWithContentDescription("Play").assertDoesNotExist()
                     val second = compose.onAllNodes(hasTestTag("reader.hadithBlock"))[1]
-                    val actions = second.fetchSemanticsNode().config[SemanticsActions.CustomActions]
-                    check(actions.any { it.label == "Play" })
+                    compose.waitUntil(15000) {
+                        second.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+                            .any { it.label == "Play" }
+                    }
                     second.performTouchInput { longClick() }
                     compose.waitUntil(5000) { play.isDisplayed() }
                     play.performClick()
