@@ -299,6 +299,7 @@ internal class ReaderSpeaker(private val context: Context) {
     }
 
     fun stop(next: State = State.Idle) {
+        total = 0
         request++
         handler.removeCallbacksAndMessages(null)
         engine?.stop()

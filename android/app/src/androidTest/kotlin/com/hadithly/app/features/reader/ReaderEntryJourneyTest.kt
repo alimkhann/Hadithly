@@ -74,7 +74,7 @@ class ReaderEntryJourneyTest {
         compose.waitUntil(15000) {
             compose.onNodeWithText("No offline voice", substring = true).isDisplayed()
         }
-        compose.onNodeWithText("Play").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Play").assertIsNotEnabled()
     }
 
     private fun journey(speech: Boolean, arabic: Boolean = false) {
@@ -216,7 +216,7 @@ class ReaderEntryJourneyTest {
                 if (speech) {
                     val play = compose.onNode(hasTestTag("reader.speech"))
                     play.assertDoesNotExist()
-                    compose.onNodeWithText("Play").assertDoesNotExist()
+                    compose.onNodeWithContentDescription("Play").assertDoesNotExist()
                     val second = compose.onAllNodes(hasTestTag("reader.hadithBlock"))[1]
                     val actions = second.fetchSemanticsNode().config[SemanticsActions.CustomActions]
                     check(actions.any { it.label == "Play" })
@@ -237,7 +237,7 @@ class ReaderEntryJourneyTest {
                     val voice = hasText(prefix, substring = true, ignoreCase = true)
                     compose.onAllNodes(voice).onFirst().performClick()
                     Thread.sleep(2000)
-                    compose.onNodeWithText("Play").performClick()
+                    compose.onNodeWithContentDescription("Play").performClick()
                     compose.waitUntil(10000) {
                         compose.onNodeWithContentDescription("Pause").isDisplayed()
                     }
@@ -250,7 +250,7 @@ class ReaderEntryJourneyTest {
                     compose.onNodeWithContentDescription("Resume").performClick()
                     Thread.sleep(1300)
                     compose.onNodeWithContentDescription("Stop").performClick()
-                    compose.onNodeWithText("Play").performClick()
+                    compose.onNodeWithContentDescription("Play").performClick()
                     compose.waitUntil(10000) {
                         compose.onNodeWithContentDescription("Pause").isDisplayed()
                     }
@@ -263,11 +263,13 @@ class ReaderEntryJourneyTest {
                             AudioManager.AUDIOFOCUS_REQUEST_GRANTED
                     )
                     try {
-                        compose.waitUntil(5000) { compose.onNodeWithText("Play").isDisplayed() }
+                        compose.waitUntil(5000) {
+                            compose.onNodeWithContentDescription("Play").isDisplayed()
+                        }
                     } finally {
                         audio.abandonAudioFocusRequest(interrupt)
                     }
-                    compose.onNodeWithText("Done").performClick()
+                    compose.onNodeWithContentDescription("Done").performClick()
                     compose.onNodeWithContentDescription("Back").performClick()
                     compose.waitUntil(6000) { source.isDisplayed() }
                     compose.onNodeWithText("Resume collection").performClick()
