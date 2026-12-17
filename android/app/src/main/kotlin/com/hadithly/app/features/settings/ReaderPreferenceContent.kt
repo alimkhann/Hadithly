@@ -158,16 +158,34 @@ internal fun ReaderPreferenceContent(
         androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 480 &&
         (panel != "Arabic type" || (draft ?: preferences).arabicFontSize <= 34f)
     Column(modifier.testTag("$prefix.settings.sheet").fillMaxWidth()) {
-        if (onDismiss != null || panel != null) {
+        if (prefix == "reader" && panel == null && onDismiss != null) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .padding(horizontal = Spacing.xl),
+            ) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                        .size(48.dp).wadiGlass(CircleShape, strength = .78f)
+                        .testTag("$prefix.settings.close"),
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = nativeText("Done"), tint = colors.textPrimary)
+                }
+                Text(
+                    nativeText("Settings"),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 56.dp).testTag("$prefix.settings.title"),
+                )
+            }
+            Spacer(Modifier.height(Spacing.sm))
+        } else if (onDismiss != null || panel != null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xl)
             ) {
-                if (prefix == "reader" && panel == null && onDismiss != null) {
-                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("$prefix.settings.close")) {
-                        Icon(Icons.Filled.Close, contentDescription = nativeText("Done"), tint = colors.textPrimary)
-                    }
-                }
                 if (customizing) {
                     TextButton(onClick = { back() }, modifier = Modifier.testTag("$prefix.customize.cancel")) {
                         Text(nativeText("Cancel"), color = colors.textPrimary)

@@ -37,12 +37,12 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -94,6 +94,7 @@ import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
@@ -151,6 +152,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1605,9 +1608,14 @@ private fun ReadingView(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    ReaderChromeCircle(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClose)
+                    val backIcon = if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
+                        Icons.Filled.ChevronRight
+                    } else {
+                        Icons.Filled.ChevronLeft
+                    }
+                    ReaderChromeCircle(backIcon, "Back", onClose)
                     ReaderChromeCircle(
-                        if (readerMenuExpanded) Icons.Filled.Close else Icons.AutoMirrored.Filled.List,
+                        if (readerMenuExpanded) Icons.Filled.Close else Icons.Filled.Menu,
                         if (readerMenuExpanded) "Close reader menu" else "Open reader menu"
                     ) {
                         ReaderHaptics.perform(androidView, ReaderHapticKind.MENU_OPEN_CLOSE)
@@ -1771,22 +1779,37 @@ internal fun ReaderChromeCircle(
 ) {
     val colors = LocalHadithlyColors.current
     val accessibleLabel = nativeText(label)
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = colors.surfaceElevated.copy(alpha = ChromeOpacity.GLASS),
-        contentColor = colors.textPrimary,
-        shadowElevation = ChromeElevation.floating,
-        border = androidx.compose.foundation.BorderStroke(
-            .5.dp,
-            colors.divider.copy(alpha = ChromeOpacity.GLASS_BORDER)
-        ),
-        modifier = Modifier.size(52.dp).semantics { contentDescription = accessibleLabel }
+    val interaction = remember { MutableInteractionSource() }
+    val motionAllowed = com.hadithly.app.core.theme.rememberMotionAllowed()
+    Box(
+        modifier = Modifier.size(52.dp)
+            .clip(CircleShape)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = accessibleLabel },
+        contentAlignment = Alignment.Center
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, null, modifier = Modifier.size(24.dp))
+        Box(
+            modifier = Modifier.matchParentSize().readerGlassPress(interaction, motionAllowed)
+                .wadiGlass(CircleShape, strength = .68f),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, null, tint = colors.textPrimary, modifier = Modifier.size(21.dp))
         }
     }
+}
+
+@Composable
+private fun Modifier.readerGlassPress(
+    interaction: MutableInteractionSource,
+    motionAllowed: Boolean,
+): Modifier {
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && motionAllowed) .93f else 1f,
+        animationSpec = if (motionAllowed) tween(if (pressed) 105 else 180) else snap(),
+        label = "readerGlassPress",
+    )
+    return graphicsLayer { scaleX = scale; scaleY = scale }
 }
 
 /** Observe per-frame scroll only in the HUD, outside the pager's composition scope. */
@@ -3464,70 +3487,46 @@ private fun ReaderProgressPill(
     interactive: Boolean = true
 ) {
     val colors = LocalHadithlyColors.current
-    // Round 7: the fill animates to its new fraction on page switch
-    // instead of jumping (~250ms; snapped on Reduce Motion).
-    val animatedFraction by animateFloatAsState(
-        targetValue = fraction.toFloat().coerceIn(0.02f, 1f),
+    val progress by animateFloatAsState(
+        targetValue = fraction.toFloat().coerceIn(0f, 1f),
         animationSpec = if (reduceMotion) snap() else tween(250),
-        label = "readerPillFill"
+        label = "readerPillFill",
     )
+    val interaction = remember { MutableInteractionSource() }
+    val touch = if (onClick != null && interactive) {
+        Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+    } else {
+        Modifier
+    }
+    val fill = colors.textSecondary.copy(alpha = .35f)
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier
-            .width(IntrinsicSize.Max)
-            .heightIn(min = if (onClick != null) 44.dp else 32.dp)
-            .clip(ChromeShapes.pill)
-            .background(colors.surface.copy(alpha = 0.84f))
-            .border(
-                androidx.compose.foundation.BorderStroke(
-                    0.5.dp,
-                    colors.divider.copy(alpha = ChromeOpacity.GLASS_BORDER)
-                ),
-                ChromeShapes.pill
-            )
-            .then(
-                if (onClick != null &&
-                    interactive
-                ) {
-                    Modifier.clickable(onClick = onClick)
-                } else {
-                    Modifier
-                }
-            )
-            .testTag(testTag)
-            .semantics(mergeDescendants = true) { contentDescription = accessibilityLabel }
+        modifier = modifier.heightIn(min = if (onClick != null) 48.dp else 30.dp)
+            .then(touch).testTag(testTag)
+            .semantics(mergeDescendants = true) { contentDescription = accessibilityLabel },
     ) {
-        // Round 8: the fill occupies the FULL pill height — no top/bottom
-        // inset, only a small horizontal inset — clipped to the pill
-        // capsule, so low fills stay a rounded nub and never show square
-        // corners. The fill fraction still animates (see above).
-        Box(Modifier.matchParentSize()) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxHeight()
-                    .padding(horizontal = 3.dp)
-                    .fillMaxWidth(animatedFraction)
-                    .clip(ChromeShapes.pill)
-                    .background(colors.textSecondary.copy(alpha = 0.22f))
-            )
-        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-            modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.CenterHorizontally),
+            modifier = Modifier.sizeIn(minWidth = 104.dp, minHeight = 30.dp)
+                .readerGlassPress(interaction, !reduceMotion)
+                .wadiGlass(ChromeShapes.pill, strength = .68f)
+                .drawBehind {
+                    val width = size.width * progress
+                    val start = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+                    if (width > 0f) {
+                        drawRoundRect(fill, Offset(start, 0f), Size(width, size.height), CornerRadius(size.height / 2))
+                    }
+                }
+                .padding(horizontal = Spacing.lg, vertical = Spacing.xs),
         ) {
             Text(
                 text = number,
                 style = ChromeType.tabular,
                 fontWeight = FontWeight.Bold,
-                color = colors.textPrimary
+                color = colors.textPrimary,
             )
-            Text(
-                text = suffix,
-                style = ChromeType.caption,
-                color = colors.textSecondary
-            )
+            Text(text = suffix, style = ChromeType.caption, color = colors.textPrimary)
         }
     }
 }
