@@ -1,0 +1,51 @@
+split	locale	kind	target	query
+dev	ar	question	2	من جاء بثياب بيضاء وشعر أسود يسأل عن الإحسان؟
+dev	ar	question	11	ماذا أترك إذا ساورني الشك؟
+dev	ar	near	0	كم كان عمر الرجل الذي جاء بثياب بيضاء؟
+dev	ar	absent	0	ما عدد ركعات صلاة الفجر؟
+dev	en	question	17	What should be sharpened before slaughtering an animal?
+dev	en	question	21	What should I do after declaring my belief in God?
+dev	en	near	0	Which metal is recommended for the slaughtering knife?
+dev	en	absent	0	How long was the Battle of Badr?
+dev	ru	question	12	В чём признак хорошего исповедания ислама в отношении чужих дел?
+dev	ru	question	20	Какое изречение о стыде осталось от прежних пророков?
+dev	ru	near	0	Сколько пророков передали слова о стыде?
+dev	ru	absent	0	Какие дни недели отводятся для поста в Шаввале?
+dev	kk	question	19	Балаға кімнен жәрдем сұрау керектігі қалай түсіндірілді?
+dev	kk	question	22	Парыз намаздарды оқып, Рамазанда ораза ұстап, халалды халал, харамды харам деп танып, бұған ештеңе қоспасам, жәннатқа кіремін бе?
+dev	kk	near	0	Көмек сұрау жайлы өсиетті естіген бала сол кезде неше жаста еді?
+dev	kk	absent	0	Құбыла қай жылы өзгерді?
+test	ar	question	33	على من يقع عبء الإثبات عند النزاع؟
+test	ar	question	26	هل في رفع متاع شخص على دابته صدقة؟
+test	ar	negation	39	ما الذي لا يؤاخذ به من نسي أو أكره؟
+test	ar	lexical	24	حرمت الظلم على نفسي
+test	ar	question	4	متى يرسل الملك لكتابة الرزق والأجل في الرحم؟
+test	ar	near	0	ما اسم الملك الذي يكتب الأجل والرزق؟
+test	ar	contradiction	0	أين قيل إن المدعي لا يحتاج إلى بينة وأن الدليل على المنكر؟
+test	ar	absent	0	كم عدد أبواب المسجد النبوي اليوم؟
+test	ar	reference	34	34
+test	en	question	36	What does easing the burden of someone in financial distress bring?
+test	en	question	27	What makes a person uneasy inside and reluctant to let others find out?
+test	en	negation	9	What if I cannot carry out the whole of a command?
+test	en	transliteration	42	ya ibn adam innaka ma daawtani
+test	en	question	31	What should I give up so that other people will love me?
+test	en	near	0	How many days must a creditor give a struggling debtor?
+test	en	contradiction	0	Which passage says that concealing someone's faults is never rewarded?
+test	en	absent	0	How many pages are in the first printed edition?
+test	en	reference	0	98765
+test	ru	question	34	Как поступить при виде дурного, если не можешь исправить его ни рукой, ни словом?
+test	ru	question	37	Как записывается доброе дело, которое человек задумал, но не совершил?
+test	ru	negation	5	Будет ли принято то, что внесли в религию, хотя оно к ней не относится?
+test	ru	transliteration	30	инна ллаха тааля фарада фараид
+test	ru	question	10	Почему мольба запылённого путника может остаться без ответа?
+test	ru	near	0	В какой город направлялся запылённый путник?
+test	ru	contradiction	0	Где сказано, что за одно доброе дело никогда не дают больше одной награды?
+test	ru	absent	0	Как узнать время захода солнца в Алматы сегодня?
+test	kk	question	18	Жаман істің ізін өшіру үшін оның артынан қандай іс жасау керек?
+test	kk	question	38	Аллаға жақындау үшін ең алдымен қандай амалдар жасау керек?
+test	kk	question	35	Бір мұсылман екінші мұсылманның саудасына қалай араласпауы керек?
+test	kk	negation	6	Күмәнді істерге бармаған адам нені қорғайды?
+test	kk	question	28	Қоштасу сөзіндей насихатты естігенде жүректер мен көздерде қандай өзгеріс болды?
+test	kk	near	0	Қоштасу өсиетін тыңдағандардың саны қанша еді?
+test	kk	contradiction	0	Жақсылық жасау бұрынғы жамандықты ешқашан өшірмейді деп қай хадисте айтылған?
+test	kk	absent	0	Алматыдан Меккеге ұшақпен қанша сағатта жетуге болады?
