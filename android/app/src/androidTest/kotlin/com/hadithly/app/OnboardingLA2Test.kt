@@ -34,18 +34,28 @@ class OnboardingLA2Test {
             compose.onNodeWithTag("onboarding.dial").assertDoesNotExist()
             assertEquals("en", app.preferences.preferences.value.uiLocale)
             compose.onNodeWithTag("onboarding.language.kk").performClick()
-            compose.onNodeWithTag("onboarding.dial").assertIsDisplayed()
+            compose.onNodeWithTag("onboarding.language.search").assertIsDisplayed()
             assertEquals("kk", app.preferences.preferences.value.uiLocale)
             compose.onNodeWithTag("onboarding.language.search").performTextInput("en")
             compose.onNodeWithTag("onboarding.language.en").performClick()
             val options = orderedLanguages()
+            val usesDial = compose.onNodeWithTag("onboarding.dial").isDisplayed()
+            val picker = compose.onNodeWithTag(
+                if (usesDial) "onboarding.dial" else "onboarding.language.list"
+            )
+            val start = if (usesDial) options.size else 0
             for (name in listOf("العربية", "اردو")) {
                 val target = options.indexOfFirst { it.second == name }
-                compose.onNodeWithTag("onboarding.dial").performScrollToIndex(options.size + target)
+                picker.performScrollToIndex(start + target)
                 compose.onNodeWithText(name).performClick()
-                assertTrue(compose.onNodeWithTag("onboarding.back").fetchSemanticsNode().boundsInRoot.center.x > center)
-                compose.onNodeWithTag("onboarding.dial").performScrollToIndex(
-                    options.size + options.indexOfFirst {
+                assertTrue(
+                    compose.onNodeWithTag(
+                        "onboarding.back"
+                    ).fetchSemanticsNode().boundsInRoot.center.x >
+                        center
+                )
+                picker.performScrollToIndex(
+                    start + options.indexOfFirst {
                         it.first == "en"
                     }
                 )

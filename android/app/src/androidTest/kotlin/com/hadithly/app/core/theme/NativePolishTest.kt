@@ -24,6 +24,7 @@ import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.features.library.CollectionTitle
 import com.hadithly.app.features.library.LibraryContent
+import com.hadithly.app.features.library.LibraryLayout
 import com.hadithly.app.features.settings.ReaderPreferenceContent
 import org.junit.Assert.*
 import org.junit.Rule
@@ -217,7 +218,7 @@ class NativePolishTest {
 
     @Test fun libraryGridKeepsLargeTitlesReadableInBothDirections() {
         var direction by mutableStateOf(LayoutDirection.Ltr)
-        var showsGrid by mutableStateOf(true)
+        var layout by mutableStateOf(LibraryLayout.GRID)
         var opened = ""
         compose.setContent {
             HadithlyTheme(ReaderTheme.LIGHT) {
@@ -226,8 +227,8 @@ class NativePolishTest {
                         progress = emptyList(),
                         summaries = emptyMap(),
                         loading = false,
-                        showsGrid = showsGrid,
-                        onShowsGridChange = { showsGrid = it }
+                        layout = layout,
+                        onLayoutChange = { layout = it }
                     ) { slug, _, _ ->
                         opened = slug
                     }

@@ -22,7 +22,7 @@ internal class RootDockHitTargets(count: Int) {
     fun Modifier.recordTab(index: Int): Modifier = onPlaced { cells[index] = it }
 
     fun Modifier.rootTabDrag(
-        columns: Int,
+        singleRow: Boolean,
         cornerRadius: Dp,
         selected: () -> Int,
         onPreview: (Int?) -> Unit,
@@ -31,7 +31,7 @@ internal class RootDockHitTargets(count: Int) {
         onCommit: (Int) -> Unit
     ): Modifier = onPlaced {
         dock = it
-    }.pointerInput(this@RootDockHitTargets, columns, cornerRadius) {
+    }.pointerInput(this@RootDockHitTargets, singleRow, cornerRadius) {
         val radiusPx = cornerRadius.toPx()
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -73,20 +73,20 @@ internal class RootDockHitTargets(count: Int) {
                     if (!claimed && delta.getDistance() > viewConfiguration.touchSlop) {
                         claimed = true
                         // One row is horizontally scrubbed; two rows also allow vertical moves.
-                        dragging = columns == 2 || abs(delta.x) >= abs(delta.y)
+                        dragging = !singleRow || abs(delta.x) >= abs(delta.y)
                     }
                     if (claimed) {
                         // Cancel the child press before its Material tap finishes.
                         change.consume()
                         if (dragging) {
                             onPreview(tabAt(change.position, radiusPx))
-                            if (columns == 4) onTrack(change.position.x + grabOffset)
+                            if (singleRow) onTrack(change.position.x + grabOffset)
                         }
                     }
                 }
             } finally {
                 if (dragging) {
-                    if (columns == 4) onRelease(releaseTab, releaseVelocity)
+                    if (singleRow) onRelease(releaseTab, releaseVelocity)
                     onPreview(null)
                 }
             }

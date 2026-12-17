@@ -464,6 +464,7 @@ class ReaderR6Round3Test {
     fun searchFlowShowsLabeledResultsAndNavigates() {
         var navigated: EnglishSearchResult? = null
         var queries = 0
+        var closed = false
         compose.setContent {
             HadithlyTheme {
                 ReaderSearchSheet(
@@ -473,11 +474,15 @@ class ReaderR6Round3Test {
                         searchHits
                     },
                     onNavigate = { navigated = it },
+                    onDismiss = { closed = true },
+                    collectionName = "Sahih al-Bukhari"
                 )
             }
         }
 
         compose.onNodeWithTag("reader.search.sheet").assertIsDisplayed()
+        compose.onNodeWithText("Sahih al-Bukhari", substring = false).assertIsDisplayed()
+        compose.onNodeWithTag("reader.search.close").assertContentDescriptionEquals("Close")
         compose.onNodeWithTag("reader.search.field").performTextInput("mercy")
         // The sheet debounces 350 ms; advance the test clock past it.
         compose.mainClock.advanceTimeBy(1000)
@@ -493,6 +498,8 @@ class ReaderR6Round3Test {
 
         compose.onNodeWithTag("reader.search.result.sunnah_now:bukhari:58").performClick()
         compose.runOnIdle { assertEquals("58", navigated?.providerHadithId) }
+        compose.onNodeWithTag("reader.search.close").performClick()
+        compose.runOnIdle { assertTrue(closed) }
     }
 
     @Test
@@ -562,6 +569,66 @@ class ReaderR6Round3Test {
     }
 
     // Sheet tags
+
+    @Test
+    fun sheetActionsStayBalancedAndAccessibleInRtl() {
+        var largeText by androidx.compose.runtime.mutableStateOf(false)
+        var edited = false
+        var dismissed = false
+        compose.setContent {
+            HadithlyTheme {
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalLayoutDirection provides
+                        androidx.compose.ui.unit.LayoutDirection.Rtl,
+                    androidx.compose.ui.platform.LocalDensity provides
+                        androidx.compose.ui.unit.Density(density.density, if (largeText) 2f else 1f)
+                ) {
+                    ReaderSheetHeader(
+                        "Bookmarks & Notes",
+                        onDismiss = { dismissed = true },
+                        onEdit = { edited = true }
+                    )
+                }
+            }
+        }
+
+        val heading = compose.onNodeWithTag("reader.sheet.title")
+        val edit = compose.onNodeWithTag("reader.saved.edit")
+        val done = compose.onNodeWithTag("reader.sheet.close")
+        val titleBounds = heading.fetchSemanticsNode().boundsInRoot
+        assertTrue(edit.fetchSemanticsNode().boundsInRoot.left >= titleBounds.right)
+        assertTrue(done.fetchSemanticsNode().boundsInRoot.right <= titleBounds.left)
+        assertEquals(
+            compose.onRoot().fetchSemanticsNode().boundsInRoot.center.x,
+            titleBounds.center.x,
+            1f
+        )
+
+        compose.runOnIdle { largeText = true }
+        heading.assertIsDisplayed()
+        edit.assertIsDisplayed().performClick()
+        done.assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertTrue(edited)
+            assertTrue(dismissed)
+        }
+    }
+
+    @Test
+    fun sourceSheetShowsProvenanceAndCloses() {
+        var dismissed = false
+        compose.setContent {
+            HadithlyTheme {
+                HadithSourceSheet(hadith(), onDismiss = { dismissed = true })
+            }
+        }
+        compose.onNodeWithTag("reader.sourceSheet").assertIsDisplayed()
+        compose.onNodeWithTag("reader.sheet.title").assertTextEquals("Bukhari – 57")
+        compose.onNodeWithText("Sunnah.now", substring = false).assertIsDisplayed()
+        compose.onNodeWithTag("reader.sourceSheet.close").performClick()
+        compose.runOnIdle { assertTrue(dismissed) }
+    }
 
     @Test
     fun contentsSheetKeepsTagsAndClose() {

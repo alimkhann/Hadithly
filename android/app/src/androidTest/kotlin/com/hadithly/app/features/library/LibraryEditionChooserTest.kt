@@ -23,14 +23,15 @@ class LibraryEditionChooserTest {
         val layered = mutableStateOf<String?>(null)
         val catalog = mutableStateOf(emptyList<Pair<String, String>>())
         val requested = CopyOnWriteArrayList<String>()
+        val layout = mutableStateOf(LibraryLayout.LIST)
         compose.setContent {
             LocalizedPreview(ReaderTheme.DARK, "en") {
                 LibraryContent(
                     progress = emptyList(),
                     summaries = emptyMap(),
                     loading = false,
-                    showsGrid = false,
-                    onShowsGridChange = {},
+                    layout = layout.value,
+                    onLayoutChange = { layout.value = it },
                     curatedCollections = catalog.value,
                     publishedCursor = published.value,
                     onPublishedContinuation = {
@@ -48,7 +49,7 @@ class LibraryEditionChooserTest {
                 )
             }
         }
-        compose.onNodeWithTag("library.shelfToggle").performClick()
+        compose.onNodeWithTag("library.layoutToggle").performClick()
         compose.onNodeWithTag("library.shelf").assertIsDisplayed()
         compose.runOnIdle {
             published.value = "page-one"
@@ -74,8 +75,8 @@ class LibraryEditionChooserTest {
                     progress = emptyList(),
                     summaries = emptyMap(),
                     loading = false,
-                    showsGrid = false,
-                    onShowsGridChange = {},
+                    layout = LibraryLayout.LIST,
+                    onLayoutChange = {},
                     curatedCollections = catalog.value,
                     publishedCursor = cursor.value,
                     onPublishedContinuation = {

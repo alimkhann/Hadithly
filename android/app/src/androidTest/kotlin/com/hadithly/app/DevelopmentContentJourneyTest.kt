@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
@@ -196,7 +197,8 @@ class DevelopmentContentJourneyTest {
         )
         val app = compose.activity.application as HadithlyApplication
         prepare(app)
-        compose.onNodeWithTag("tabs.settings").performClick()
+        compose.onNodeWithTag("tabs.today").performClick()
+        compose.onNodeWithTag("today.settings").performClick()
         val offlineStorage = "settings.row.offlineStorage"
         reveal(offlineStorage)
         compose.onNodeWithTag(offlineStorage).performScrollTo().performClick()
@@ -303,7 +305,8 @@ class DevelopmentContentJourneyTest {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         openReaderMenu()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithTag("tabs.settings").performClick()
+        compose.onNodeWithTag("tabs.today").performClick()
+        compose.onNodeWithTag("today.settings").performClick()
         val storage = "settings.row.offlineStorage"
         reveal(storage)
         compose.onNodeWithTag(storage).performScrollTo().performClick()
@@ -363,7 +366,8 @@ class DevelopmentContentJourneyTest {
         assertEdition(firstFawazNawawi, "Rowad Translation Center")
         openReaderMenu()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithTag("tabs.settings").performClick()
+        compose.onNodeWithTag("tabs.today").performClick()
+        compose.onNodeWithTag("today.settings").performClick()
         val storage = "settings.row.offlineStorage"
         reveal(storage)
         compose.onNodeWithTag(storage).performScrollTo().performClick()
@@ -417,7 +421,8 @@ class DevelopmentContentJourneyTest {
         assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18754")
         val app = compose.activity.application as HadithlyApplication
         prepare(app)
-        compose.onNodeWithTag("tabs.settings").performClick()
+        compose.onNodeWithTag("tabs.today").performClick()
+        compose.onNodeWithTag("today.settings").performClick()
         val offlineStorage = "settings.row.offlineStorage"
         reveal(offlineStorage)
         compose.onNodeWithTag(offlineStorage).performScrollTo().performClick()
@@ -427,6 +432,7 @@ class DevelopmentContentJourneyTest {
             compose.onNodeWithTag(translation).performScrollTo().performClick()
             compose.waitUntil(75_000) { app.offline.hasLayeredTranslation("bukhari", "en") }
         }
+        leaveOfflineStorage()
         compose.onNodeWithTag("tabs.library").performClick()
         openLibraryCollection(app, "bukhari")
         waitFor("reader.arabic")
@@ -1090,7 +1096,8 @@ class DevelopmentContentJourneyTest {
         profile: Boolean = false
     ) {
         prepare(app)
-        compose.onNodeWithTag("tabs.settings").performClick()
+        compose.onNodeWithTag("tabs.today").performClick()
+        compose.onNodeWithTag("today.settings").performClick()
         reveal("settings.row.offlineStorage")
         compose.onNodeWithTag("settings.row.offlineStorage").performScrollTo().performClick()
         val active = app.offline.recordFor(slug).activeBase
@@ -1111,6 +1118,12 @@ class DevelopmentContentJourneyTest {
                 app.offline.recordFor(slug).activeBase
             )
         }
+        leaveOfflineStorage()
+    }
+
+    private fun leaveOfflineStorage() {
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("settings.root.back").performScrollTo().performClick()
     }
 
     private fun openReader(

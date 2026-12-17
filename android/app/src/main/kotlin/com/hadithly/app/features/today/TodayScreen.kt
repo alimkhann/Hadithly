@@ -13,7 +13,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.MenuBook
@@ -36,9 +35,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -59,6 +56,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -92,7 +90,6 @@ import com.hadithly.app.core.theme.QuietEmptyState
 import com.hadithly.app.core.theme.ReaderPalettes
 import com.hadithly.app.core.theme.SkeletonKind
 import com.hadithly.app.core.theme.Spacing
-import com.hadithly.app.core.theme.insetPanel
 import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.core.widgets.WidgetSnapshotStore
 import com.hadithly.app.features.library.ContinueReadingRail
@@ -111,7 +108,6 @@ import com.hadithly.app.features.widgets.refreshDailyWidgets
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -137,7 +133,8 @@ internal fun todayGreeting(name: String?): String {
 fun TodayScreen(
     onOpenTarget: (ReaderOpenTarget) -> Unit,
     previewState: String? = null,
-    onOpenShelf: (ReaderOpenTarget) -> Unit = onOpenTarget
+    onOpenShelf: (ReaderOpenTarget) -> Unit = onOpenTarget,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     val app = rememberApp()
     val homeColors = LocalHadithlyColors.current
@@ -240,12 +237,22 @@ fun TodayScreen(
             verticalArrangement = Arrangement.spacedBy(Spacing.lg),
             modifier = Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg)
         ) {
-            RootTabHeading(stringResource(R.string.app_today))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
+                RootTabHeading(stringResource(R.string.app_today), Modifier.weight(1f))
+                if (onOpenSettings != null) TodaySettingsButton(onOpenSettings)
+            }
             val name = Clerk.user?.username?.takeIf { it.isNotBlank() }
                 ?: Clerk.user?.firstName?.takeIf { it.isNotBlank() }
             val locale = LocalConfiguration.current.locales[0]
             val date = LocalDate.now().format(
-                DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
+                DateTimeFormatter.ofPattern(
+                    android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEMMMd"),
+                    locale
+                )
             )
             Text(
                 listOf(todayGreeting(name), date).joinToString(" · "),
@@ -538,59 +545,41 @@ internal fun DailyCard(
     Box {
         val inner: @Composable () -> Unit = {
             Column(
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                modifier = Modifier.fillMaxWidth().padding(Spacing.lg)
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg)
+                    .padding(top = Spacing.xs, bottom = Spacing.lg)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                            .combinedClickable(onClick = { sourceSheet = true })
-                            .testTag("today.authenticity")
-                    ) {
-                        Box(
-                            Modifier.size(8.dp).background(
-                                gradeDotColor(
-                                    ReaderGrade.from(hadith.authenticity.normalizedGrade),
-                                    colors.surface
-                                ),
-                                CircleShape
-                            )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(onClick = { sourceSheet = true }, role = Role.Button)
+                        .testTag("today.authenticity")
+                ) {
+                    Box(
+                        Modifier.size(8.dp).background(
+                            gradeDotColor(
+                                ReaderGrade.from(hadith.authenticity.normalizedGrade),
+                                colors.surface
+                            ),
+                            CircleShape
                         )
+                    )
+                    Text(
+                        hadith.referenceDisplay,
+                        style = ChromeType.caption,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (offline) {
                         Text(
-                            hadith.referenceDisplay,
+                            nativeText("Offline"),
                             style = ChromeType.caption,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.textPrimary,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Icon(
-                            Icons.AutoMirrored.Filled.NavigateNext,
-                            null,
-                            Modifier.size(16.dp),
-                            tint = colors.textSecondary
-                        )
-                        if (offline) {
-                            Text(
-                                nativeText("Offline"),
-                                style = ChromeType.caption,
-                                color = colors.textSecondary
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = ::requestBookmark,
-                        modifier = Modifier.testTag("today.bookmark")
-                    ) {
-                        Icon(
-                            if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                            contentDescription = actionLabels[1],
-                            tint = if (bookmarked) colors.bookmark else colors.textPrimary
+                            color = colors.textSecondary
                         )
                     }
                 }
-                HorizontalDivider(color = colors.divider)
                 com.hadithly.app.core.theme.HadithReadingText(
                     arabicText = hadith.arabicText,
                     translation = hadith.translation?.text,
@@ -617,32 +606,17 @@ internal fun DailyCard(
                         color = colors.textSecondary
                     )
                 }
-                HorizontalDivider(color = colors.divider)
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End)
-                ) {
-                    if (expanded || hasPreviewOverflow) {
-                        TextButton(
-                            onClick = { expanded = !expanded },
-                            modifier = Modifier.testTag("today.expand")
-                        ) {
-                            Text(
-                                nativeText(if (expanded) "Show less" else "Read more"),
-                                color = colors.interactive
-                            )
-                        }
-                    }
+                if (expanded || hasPreviewOverflow) {
                     TextButton(
-                        onClick = { open() },
-                        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
-                            contentColor = colors.interactive,
-                            containerColor = colors.interactiveSoft
-                        ),
-                        modifier = Modifier.testTag("today.openReader")
+                        onClick = { expanded = !expanded },
+                        contentPadding = PaddingValues(),
+                        modifier = Modifier.testTag("today.expand")
                     ) {
-                        Text(nativeText("Open in reader"))
-                        Icon(Icons.AutoMirrored.Filled.NavigateNext, null)
+                        Text(
+                            nativeText(if (expanded) "Show less" else "Read more"),
+                            style = ChromeType.caption,
+                            color = colors.interactive
+                        )
                     }
                 }
             }
@@ -652,7 +626,7 @@ internal fun DailyCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(origin.modifier)
-                .insetPanel()
+                .wadiGlass()
                 .animateContentSize(
                     if (motionAllowed) {
                         tween(com.hadithly.app.core.theme.InterfaceMotion.STEP)

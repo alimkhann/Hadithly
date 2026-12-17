@@ -158,16 +158,19 @@ import kotlinx.serialization.json.Json
  * (matching the manual tab navigation) with system-back support.
  */
 @Composable
-fun SettingsScreen(onShowSignIn: () -> Unit) {
+fun SettingsScreen(onClose: (() -> Unit)? = null, onShowSignIn: () -> Unit) {
     var route by remember { mutableStateOf<SettingsDestination?>(null) }
     val rootScrollState = rememberScrollState()
-    BackHandler(enabled = route != null) { route = null }
+    BackHandler(enabled = route != null || onClose != null) {
+        if (route != null) route = null else onClose?.invoke()
+    }
     val destination = route
     if (destination == null) {
         SettingsRoot(
             scrollState = rootScrollState,
             onOpen = { route = it },
-            onShowSignIn = onShowSignIn
+            onShowSignIn = onShowSignIn,
+            onClose = onClose
         )
     } else {
         SettingsDestinationScreen(destination = destination, onBack = { route = null }, onShowSignIn = onShowSignIn)
@@ -214,7 +217,8 @@ private fun SettingsDestinationScreen(
 private fun SettingsRoot(
     scrollState: ScrollState,
     onOpen: (SettingsDestination) -> Unit,
-    onShowSignIn: () -> Unit
+    onShowSignIn: () -> Unit,
+    onClose: (() -> Unit)? = null
 ) {
     val app = rememberApp()
     val colors = LocalHadithlyColors.current
@@ -233,7 +237,23 @@ private fun SettingsRoot(
             .verticalScroll(scrollState)
             .padding(mainTabContentPadding(PaddingValues(Spacing.lg)))
     ) {
-        RootTabHeading(stringResource(R.string.app_settings), Modifier.padding(bottom = Spacing.xs))
+        if (onClose == null) {
+            RootTabHeading(
+                stringResource(R.string.app_settings),
+                Modifier.padding(bottom = Spacing.xs)
+            )
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose, modifier = Modifier.testTag("settings.root.back")) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        nativeText("Back"),
+                        tint = colors.textPrimary
+                    )
+                }
+                RootTabHeading(stringResource(R.string.app_settings), Modifier.weight(1f))
+            }
+        }
         if (signedIn) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

@@ -166,13 +166,13 @@ class RootTabScaffoldTest {
         assertPillEncloses("tabs.library")
 
         val minimumTarget = with(compose.density) { 48.dp.toPx() }
-        for (tag in listOf("tabs.today", "tabs.library", "tabs.saved", "tabs.settings")) {
+        for (tag in listOf("tabs.today", "tabs.library", "tabs.saved")) {
             val target = bounds(tag)
             assertTrue("$tag width", target.width + 1 >= minimumTarget)
             assertTrue("$tag height", target.height + 1 >= minimumTarget)
         }
         compose.onNode(hasTestTag("tabs.library")).assertIsSelected()
-        compose.onNode(hasTestTag("tabs.settings")).performClick().assertIsSelected()
+        compose.onNode(hasTestTag("tabs.saved")).performClick().assertIsSelected()
         compose.onNode(hasTestTag("tabs.library")).assertIsNotSelected()
     }
 
@@ -216,10 +216,10 @@ class RootTabScaffoldTest {
         setRtlLargeDock(commits)
         val dock = bounds("tabs.bar")
         val today = bounds("tabs.today")
-        val settings = bounds("tabs.settings")
+        val saved = bounds("tabs.saved")
         assertTrue(
             "Fixture actually wraps to two measured rows",
-            settings.center.y > today.center.y
+            saved.center.y > today.center.y
         )
         val group = SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup)
         val groups = compose.onAllNodes(
@@ -227,7 +227,7 @@ class RootTabScaffoldTest {
             useUnmergedTree = true
         ).fetchSemanticsNodes()
         assertEquals(1, groups.size)
-        for (tag in listOf("today", "library", "saved", "settings")) {
+        for (tag in listOf("today", "library", "saved")) {
             compose.onNode(hasTestTag("tabs.$tag"))
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
         }
@@ -235,23 +235,23 @@ class RootTabScaffoldTest {
         val root = compose.onRoot()
         root.performTouchInput {
             down(today.center)
-            moveTo(settings.center)
+            moveTo(saved.center)
         }
         compose.onNode(hasTestTag("tabs.today")).assertIsSelected()
-        compose.onNode(hasTestTag("tabs.settings")).assertIsNotSelected()
-        assertPillEncloses("tabs.settings")
+        compose.onNode(hasTestTag("tabs.saved")).assertIsNotSelected()
+        assertPillEncloses("tabs.saved")
         compose.runOnIdle { assertTrue("Preview must not navigate", commits.isEmpty()) }
 
         root.performTouchInput { up() }
-        compose.onNode(hasTestTag("tabs.settings")).assertIsSelected()
-        compose.runOnIdle { assertEquals(listOf(3), commits) }
-        assertTrue("The measured target remained inside the dock", dock.contains(settings.center))
+        compose.onNode(hasTestTag("tabs.saved")).assertIsSelected()
+        compose.runOnIdle { assertEquals(listOf(2), commits) }
+        assertTrue("The measured target remained inside the dock", dock.contains(saved.center))
 
         // A regular physical tap still goes through selectable, not the scrub recognizer.
-        val savedCenter = bounds("tabs.saved").center
-        root.performTouchInput { click(savedCenter) }
-        compose.onNode(hasTestTag("tabs.saved")).assertIsSelected()
-        compose.runOnIdle { assertEquals(listOf(3, 2), commits) }
+        val libraryCenter = bounds("tabs.library").center
+        root.performTouchInput { click(libraryCenter) }
+        compose.onNode(hasTestTag("tabs.library")).assertIsSelected()
+        compose.runOnIdle { assertEquals(listOf(2, 1), commits) }
     }
 
     @Test
@@ -261,7 +261,7 @@ class RootTabScaffoldTest {
         val root = compose.onRoot()
         val dock = bounds("tabs.bar")
         val from = bounds("tabs.today").center
-        val over = bounds("tabs.settings").center
+        val over = bounds("tabs.saved").center
         val outside = Offset(dock.center.x, dock.top - 16f)
         root.performTouchInput {
             down(from)
@@ -277,7 +277,7 @@ class RootTabScaffoldTest {
             down(from)
             moveTo(over)
         }
-        assertPillEncloses("tabs.settings")
+        assertPillEncloses("tabs.saved")
         root.performTouchInput { cancel() }
         compose.onNode(hasTestTag("tabs.today")).assertIsSelected()
         assertPillEncloses("tabs.today")
@@ -304,7 +304,7 @@ class RootTabScaffoldTest {
             }
         }
 
-        val tags = listOf("tabs.today", "tabs.library", "tabs.saved", "tabs.settings")
+        val tags = listOf("tabs.today", "tabs.library", "tabs.saved")
         val before = tags.map(::bounds)
         assertTrue(before.zipWithNext().all { (start, end) -> start.left > end.left })
         assertTrue(before.all { it.center.y == before.first().center.y })
@@ -320,10 +320,10 @@ class RootTabScaffoldTest {
 
         val root = compose.onRoot()
         root.performTouchInput { click(before.last().center) }
-        compose.onNode(hasTestTag("tabs.settings")).assertIsSelected()
-        assertPillEncloses("tabs.settings", layoutDensity)
+        compose.onNode(hasTestTag("tabs.saved")).assertIsSelected()
+        assertPillEncloses("tabs.saved", layoutDensity)
         assertEquals(before, tags.map(::bounds))
-        compose.runOnIdle { assertEquals(listOf(3), commits) }
+        compose.runOnIdle { assertEquals(listOf(2), commits) }
     }
 
     private fun setRtlLargeDock(commits: MutableList<Int>) {
