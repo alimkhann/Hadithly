@@ -157,11 +157,18 @@ struct LayeredSearchIndex {
     func exact(_ text: String, limit: Int, referencesOnly: Bool = false) throws -> [Hit] {
         guard text.utf8.count <= Self.maxQueryBytes else { return [] }
         let label = referencesOnly ? text.trimmingCharacters(in: .whitespacesAndNewlines) : Self.key(text)
-        return try hits(
-            """
-            SELECT id, shard, row, reference, preview FROM aliases
-            JOIN passages USING (ordinal) WHERE printed = ? AND label = ? ORDER BY ordinal LIMIT ?
-            """, [.integer(referencesOnly ? 1 : 0), .text(label), .integer(limit)])
+        func lookup(_ label: String) throws -> [Hit] {
+            try hits(
+                """
+                SELECT id, shard, row, reference, preview FROM aliases
+                JOIN passages USING (ordinal) WHERE printed = ? AND label = ? ORDER BY ordinal LIMIT ?
+                """, [.integer(referencesOnly ? 1 : 0), .text(label), .integer(limit)])
+        }
+        let literal = try lookup(label)
+        if referencesOnly, literal.isEmpty, let ascii = Self.asciiPrintedLabel(label) {
+            return try lookup(ascii)
+        }
+        return literal
     }
 
     func lexical(_ text: String, limit: Int) throws -> [Hit] {
@@ -189,10 +196,17 @@ struct LayeredSearchIndex {
             : normalized.split(
                 separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
         let label = explicit.count == 2 ? String(explicit[1]) : normalized
-        let aliases = try portableRows(
-            "SELECT \(resultColumns) FROM passages id JOIN aliases a USING(ordinal) WHERE a.label=? "
-                + (explicit.count == 2 ? "AND a.scheme=? " : "") + "GROUP BY id.ordinal ORDER BY id.ordinal LIMIT ?",
-            [.text(label)] + (explicit.count == 2 ? [.text(String(explicit[0]))] : []) + [.integer(limit)])
+        func lookup(_ label: String) throws -> [(id: String, reference: String)] {
+            try portableRows(
+                "SELECT \(resultColumns) FROM passages id JOIN aliases a USING(ordinal) WHERE a.label=? "
+                    + (explicit.count == 2 ? "AND a.scheme=? " : "")
+                    + "GROUP BY id.ordinal ORDER BY id.ordinal LIMIT ?",
+                [.text(label)] + (explicit.count == 2 ? [.text(String(explicit[0]))] : []) + [.integer(limit)])
+        }
+        let aliases = try lookup(label)
+        if referencesOnly, locale == "ar", aliases.isEmpty, let ascii = Self.asciiPrintedLabel(label) {
+            return try lookup(ascii)
+        }
         if referencesOnly || !aliases.isEmpty { return aliases }
         let language = locale.split(separator: "-").first ?? ""
         let cjk = language == "ja" || language == "zh"
@@ -212,6 +226,20 @@ struct LayeredSearchIndex {
             "SELECT \(resultColumns) FROM lexical JOIN passages id ON id.ordinal=lexical.docid "
                 + "WHERE \(column) MATCH ? ORDER BY id.ordinal LIMIT ?",
             [.text("\"\(expression)\""), .integer(limit)])
+    }
+
+    private static func asciiPrintedLabel(_ label: String) -> String? {
+        let ascii = String(
+            String.UnicodeScalarView(
+                label.unicodeScalars.map { scalar in
+                    switch scalar.value {
+                    case 0x0660...0x0669: Unicode.Scalar(scalar.value - 0x0660 + 0x30) ?? scalar
+                    case 0x06F0...0x06F9: Unicode.Scalar(scalar.value - 0x06F0 + 0x30) ?? scalar
+                    default: scalar
+                    }
+                }))
+        guard ascii != label, ascii.wholeMatch(of: #/[0-9]+(?:\.[0-9]+)*[A-Za-z]?/#) != nil else { return nil }
+        return ascii
     }
 
     private static func portableCJK(_ scalar: Unicode.Scalar) -> Bool {

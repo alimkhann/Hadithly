@@ -121,15 +121,18 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
 
     fun exact(text: String, limit: Int, referencesOnly: Boolean = false): List<Hit> {
         if (text.toByteArray().size > MAX_QUERY_BYTES) return emptyList()
-        return hits(
+        val label = if (referencesOnly) text.trim() else key(text)
+        fun lookup(label: String) = hits(
             "SELECT id, shard, row, reference, preview FROM aliases " +
                 "JOIN passages USING (ordinal) WHERE printed = ? AND label = ? ORDER BY ordinal LIMIT ?",
-            arrayOf(
-                if (referencesOnly) "1" else "0",
-                if (referencesOnly) text.trim() else key(text),
-                limit.toString()
-            )
+            arrayOf(if (referencesOnly) "1" else "0", label, limit.toString())
         )
+        val literal = lookup(label)
+        return if (referencesOnly && literal.isEmpty()) {
+            asciiPrintedLabel(label)?.let { lookup(it) } ?: literal
+        } else {
+            literal
+        }
     }
 
     fun lexical(text: String, limit: Int): List<Hit> {
@@ -165,13 +168,25 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
         val fields = "id.canonicalId, id.ordinal"
         val explicit = if (referencesOnly) listOf(normalized) else normalized.split(':', limit = 2)
         val scoped = explicit.size == 2
-        val args = (if (scoped) listOf(explicit[1], explicit[0]) else explicit) + limit.toString()
-        val aliases = portableRows(
+        val label = if (scoped) explicit[1] else normalized
+        fun lookup(label: String) = portableRows(
             "SELECT $fields FROM passages id JOIN aliases a USING(ordinal) WHERE a.label=? " +
                 (if (scoped) "AND a.scheme=? " else "") +
                 "GROUP BY id.ordinal ORDER BY id.ordinal LIMIT ?",
-            args.toTypedArray()
+            if (scoped) {
+                arrayOf(
+                    label,
+                    explicit[0],
+                    limit.toString()
+                )
+            } else {
+                arrayOf(label, limit.toString())
+            }
         )
+        val aliases = lookup(label)
+        if (referencesOnly && locale == "ar" && aliases.isEmpty()) {
+            asciiPrintedLabel(label)?.let { return lookup(it) }
+        }
         if (referencesOnly || aliases.isNotEmpty()) return aliases
         val language = locale.substringBefore('-')
         val cjk = language == "ja" || language == "zh"
@@ -255,6 +270,22 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
         private const val INSTALLED_VERSION = 4
         const val MAX_QUERY_BYTES = 1024
         private val spaces = Regex(" +")
+        private val printedLabel = Regex("[0-9]+(?:\\.[0-9]+)*[A-Za-z]?")
+
+        private fun asciiPrintedLabel(label: String): String? {
+            val ascii = buildString(label.length) {
+                for (char in label) {
+                    append(
+                        when (char) {
+                            in '\u0660'..'\u0669' -> '0' + (char - '\u0660')
+                            in '\u06F0'..'\u06F9' -> '0' + (char - '\u06F0')
+                            else -> char
+                        }
+                    )
+                }
+            }
+            return ascii.takeIf { it != label && printedLabel.matches(it) }
+        }
 
         private fun portableCjk(code: Int): Boolean =
             code in 0x3041..0x30FF || code in 0x3400..0x9FFF || code in 0x20000..0x2FA1F
