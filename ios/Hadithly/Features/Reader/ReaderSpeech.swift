@@ -31,6 +31,7 @@ struct SpeechTrack: Equatable {
 private final class ReaderSpeaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     enum State { case idle, playing, paused, unavailable }
     @Published private(set) var state = State.idle
+    @Published private(set) var progress = 0.0
     private let synth = AVSpeechSynthesizer()
     private var current: AVSpeechUtterance?
     private let session = AVAudioSession.sharedInstance()
@@ -74,7 +75,20 @@ private final class ReaderSpeaker: NSObject, ObservableObject, AVSpeechSynthesiz
             synth.stopSpeaking(at: .immediate)
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
         }
+        progress = 0
         state = next
+    }
+
+    nonisolated func speechSynthesizer(
+        _ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange,
+        utterance: AVSpeechUtterance
+    ) {
+        let id = ObjectIdentifier(utterance)
+        let length = utterance.speechString.utf16.count
+        Task { @MainActor in
+            guard let current, ObjectIdentifier(current) == id, range.location < length else { return }
+            progress = Double(range.location) / Double(length)
+        }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
@@ -101,17 +115,25 @@ struct ReaderSpeechSheet: View {
     @StateObject private var speaker = ReaderSpeaker()
     @State private var selection = ""
     @State private var voiceID = ""
+    @State private var expanded = false
     @State private var rate: Float = 1
 
     var body: some View {
         VStack {
-            if !typeSize.isAccessibilitySize && (speaker.state == .playing || speaker.state == .paused) {
+            if !typeSize.isAccessibilitySize && !expanded && active {
                 HStack {
-                    VStack(alignment: .leading) {
-                        Text(verbatim: reference).font(.headline)
-                        Text("Read aloud").font(.caption)
+                    Button {
+                        expanded = true
+                    } label: {
+                        HStack {
+                            Text(verbatim: reference).font(.headline)
+                            Spacer()
+                            Image(systemName: "chevron.up").accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    Spacer()
+                    .accessibilityIdentifier("reader.speech.expand")
                     Button {
                         speaker.toggle()
                     } label: {
@@ -148,6 +170,7 @@ struct ReaderSpeechSheet: View {
             speaker.stop()
             dismiss()
         }
+        .onChange(of: active) { if !active { expanded = false } }
         .onDisappear { speaker.stop() }
         .onChange(of: tracks) {
             speaker.stop()
@@ -172,11 +195,28 @@ struct ReaderSpeechSheet: View {
         }
     }
 
+    private var active: Bool { speaker.state == .playing || speaker.state == .paused }
+
     private var setup: some View {
         NavigationStack {
             Form {
                 Section {
-                    Text(verbatim: reference)
+                    if active {
+                        Button {
+                            expanded = false
+                        } label: {
+                            HStack {
+                                Text(verbatim: reference)
+                                Spacer()
+                                Image(systemName: "chevron.down")
+                            }
+                        }
+                        .accessibilityIdentifier("reader.speech.collapse")
+                        .disabled(typeSize.isAccessibilitySize)
+                        ProgressView(value: speaker.progress).accessibilityLabel("Read aloud")
+                    } else {
+                        Text(verbatim: reference)
+                    }
                     Text("Synthetic speech. Pronunciation may be inaccurate.").font(.footnote)
                 }
                 if let track = tracks.first(where: { $0.locale == selection }) ?? tracks.first {
@@ -195,7 +235,6 @@ struct ReaderSpeechSheet: View {
     }
 
     @ViewBuilder private func controls(_ track: SpeechTrack) -> some View {
-        let active = speaker.state == .playing || speaker.state == .paused
         let voices = track.voices
         Section {
             Picker(

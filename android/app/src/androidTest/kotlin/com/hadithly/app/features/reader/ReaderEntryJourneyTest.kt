@@ -9,16 +9,20 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
 import com.hadithly.app.HadithlyApplication
@@ -64,10 +68,9 @@ class ReaderEntryJourneyTest {
         val track = SpeechTrack("p", "kk", "fixture", "Test", "Сынақ")
         compose.setContent {
             LocalizedPreview(ReaderTheme.DARK, "en") {
-                ReaderSpeechButton("Test 1", listOf(track), 0, "kk")
+                ReaderSpeechSheet("Test 1", listOf(track)) {}
             }
         }
-        compose.onNode(hasTestTag("reader.speech")).performClick()
         compose.waitUntil(15000) {
             compose.onNodeWithText("No offline voice", substring = true).isDisplayed()
         }
@@ -165,7 +168,15 @@ class ReaderEntryJourneyTest {
                                                 }
                                                 page(label, volume)
                                             } else {
-                                                page(number ?: "1")
+                                                val first = page(number ?: "1")
+                                                if (speech && (number == null || number == "1")) {
+                                                    first.copy(
+                                                        items = first.items + page("2").items,
+                                                        pageSize = 2.0
+                                                    )
+                                                } else {
+                                                    first
+                                                }
                                             }
                                         },
                                         translationReads = ReaderTranslationReads(
@@ -203,7 +214,15 @@ class ReaderEntryJourneyTest {
                 )
                 compose.waitUntil(6_000) { label.isDisplayed() }
                 if (speech) {
-                    compose.onNode(hasTestTag("reader.speech")).performClick()
+                    val play = compose.onNode(hasTestTag("reader.speech"))
+                    play.assertDoesNotExist()
+                    compose.onNodeWithText("Play").assertDoesNotExist()
+                    val second = compose.onAllNodes(hasTestTag("reader.hadithBlock"))[1]
+                    val actions = second.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+                    check(actions.any { it.label == "Play" })
+                    second.performTouchInput { longClick() }
+                    compose.waitUntil(5000) { play.isDisplayed() }
+                    play.performClick()
                     compose.waitUntil(30000) {
                         compose.onNodeWithText("No offline", substring = true).isDisplayed() ||
                             compose.onNodeWithText("Choose a voice").isDisplayed()
@@ -219,15 +238,18 @@ class ReaderEntryJourneyTest {
                     compose.onAllNodes(voice).onFirst().performClick()
                     Thread.sleep(2000)
                     compose.onNodeWithText("Play").performClick()
-                    compose.waitUntil(10000) { compose.onNodeWithText("Pause").isDisplayed() }
+                    compose.waitUntil(10000) { compose.onNodeWithContentDescription("Pause").isDisplayed() }
                     Thread.sleep(1200)
-                    compose.onNodeWithText("Pause").performClick()
+                    compose.onNodeWithContentDescription("Pause").performClick()
                     Thread.sleep(1000)
-                    compose.onNodeWithText("Resume").performClick()
+                    val expand = compose.onNode(hasTestTag("reader.speech.expand"))
+                    expand.assertTextContains("Bukhari – 2")
+                    expand.performClick()
+                    compose.onNodeWithContentDescription("Resume").performClick()
                     Thread.sleep(1300)
-                    compose.onNodeWithText("Stop").performClick()
+                    compose.onNodeWithContentDescription("Stop").performClick()
                     compose.onNodeWithText("Play").performClick()
-                    compose.waitUntil(10000) { compose.onNodeWithText("Pause").isDisplayed() }
+                    compose.waitUntil(10000) { compose.onNodeWithContentDescription("Pause").isDisplayed() }
                     val audio = app.getSystemService(AudioManager::class.java)
                     val interrupt = AudioFocusRequest.Builder(
                         AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
@@ -247,11 +269,12 @@ class ReaderEntryJourneyTest {
                     compose.onNodeWithText("Resume collection").performClick()
                     compose.waitUntil(6000) {
                         compose.onNodeWithContentDescription(
-                            "Read aloud, Bukhari – 57",
+                            "Bukhari – 57",
                             substring = true
                         ).isDisplayed()
                     }
-                    check(!compose.onNodeWithText("Pause").isDisplayed())
+                    play.assertDoesNotExist()
+                    compose.onNodeWithContentDescription("Pause").assertDoesNotExist()
                     return
                 }
                 compose.onNodeWithContentDescription("Back").performClick()
