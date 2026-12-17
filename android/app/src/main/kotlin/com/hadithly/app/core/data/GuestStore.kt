@@ -27,6 +27,7 @@ data class GuestBookmarkDraft(
     val collectionSlug: String? = null,
     val arabicText: String = "",
     val englishText: String? = null,
+    val provider: String? = null
 )
 
 @Serializable
@@ -40,6 +41,7 @@ data class GuestFavoriteDraft(
     val collectionSlug: String? = null,
     val arabicText: String = "",
     val englishText: String? = null,
+    val provider: String? = null
 )
 
 @Serializable
@@ -55,6 +57,7 @@ data class GuestNoteDraft(
     val collectionSlug: String? = null,
     val arabicText: String = "",
     val englishText: String? = null,
+    val provider: String? = null
 )
 
 @Serializable
@@ -228,6 +231,7 @@ class GuestDataStore(context: Context) {
         collectionSlug: String?,
         arabicText: String,
         englishText: String?,
+        provider: String? = null
     ) {
         val now = nowMillis()
         writeLocked { store ->
@@ -245,6 +249,7 @@ class GuestDataStore(context: Context) {
                     collectionSlug = collectionSlug,
                     arabicText = arabicText,
                     englishText = englishText,
+                    provider = provider
                 )
             store.copy(notes = store.notes.filterNot { it.hadithId == hadithId } + next)
         }

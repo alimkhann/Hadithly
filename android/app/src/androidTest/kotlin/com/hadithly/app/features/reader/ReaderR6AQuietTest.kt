@@ -3,7 +3,14 @@ package com.hadithly.app.features.reader
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import android.content.ContextWrapper
+import android.content.Intent
 import android.provider.Settings
+import androidx.compose.ui.platform.LocalContext
+import com.hadithly.app.core.data.SavedItemEntry
+import com.hadithly.app.core.data.toBookmark
+import com.hadithly.app.core.data.toRef
+import com.hadithly.app.features.saved.SharedSavedItemRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateOf
@@ -915,6 +922,72 @@ class ReaderR6AQuietTest {
         )) {
             compose.onNodeWithTag(tag).assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun readerAndSavedShareOnlyTheExactPublicUrl() {
+        val shared = hadith("9").copy(
+            provider = "sunnah_com",
+            canonicalId = "sunnah_com:bukhari:9",
+            arabicText = "نص مختلف"
+        )
+        val item = SavedItemEntry(
+            shared._id,
+            1.0,
+            2.0,
+            bookmarkCreatedAt = 1.0,
+            noteContent = "Private note",
+            hadith = shared.savedReference().toBookmark(1.0).toRef()
+        )
+        val expected = "https://hadithly.app/hadith/sunnah_com/bukhari/9"
+        var showSaved by mutableStateOf(false)
+        var savedUrl: String? = null
+        lateinit var chooser: Intent
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.setContent {
+            if (showSaved) {
+                HadithlyTheme {
+                    SharedSavedItemRow(
+                        item,
+                        emptyList(),
+                        false,
+                        onOpen = {},
+                        onRemove = { _, _, _ -> },
+                        onMove = {},
+                        onCopy = {},
+                        onShare = { savedUrl = it },
+                        onSuggestTranslation = {}
+                    )
+                }
+            } else {
+                val base = LocalContext.current
+                val capture = object : ContextWrapper(base) {
+                    override fun startActivity(intent: Intent) {
+                        chooser = intent
+                    }
+                }
+                CompositionLocalProvider(LocalContext provides capture) {
+                    block(hadith = shared)
+                }
+            }
+        }
+        compose.onNodeWithTag("reader.hadithBlock").performTouchInput {
+            down(0, center)
+            move()
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis)
+            up(0)
+        }
+        compose.onNodeWithTag("reader.share").performClick()
+        compose.runOnIdle {
+            assertEquals(Intent.ACTION_CHOOSER, chooser.action)
+            val send = requireNotNull(chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))
+            assertEquals(Intent.ACTION_SEND, send.action)
+            assertEquals(expected, send.getStringExtra(Intent.EXTRA_TEXT))
+            showSaved = true
+        }
+        compose.onNodeWithTag("saved.actions.${shared._id}").performClick()
+        compose.onNodeWithText(app.getString(com.hadithly.app.R.string.saved_share)).performClick()
+        compose.runOnIdle { assertEquals(expected, savedUrl) }
     }
 
     @Test

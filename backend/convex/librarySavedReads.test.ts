@@ -36,9 +36,9 @@ test.each([-1, 0.5, Number.MAX_SAFE_INTEGER + 1])("head refuses invalid private 
 test("metadata excludes passages and private notes while full text preserves the exact owned target", async () => {
   const f = await fixture(); await f.a.mutation(api.library.upsertSavedNote, { hadithId: f.hadithId, content: "Private note never belongs in public hydration" });
   const reference = await f.a.query(api.librarySync.savedReference, f.request), text = await f.a.query(api.librarySync.savedText, f.request);
-  expect(reference).toEqual({ kind: "available", ownerKey: f.userId, hadithId: f.hadithId, reference: { _id: f.hadithId, providerHadithId: "1", collectionSlug: "bukhari", volumeId: "1", collectionName: "Bukhari", referenceDisplay: "Bukhari 1" } });
+  expect(reference).toEqual({ kind: "available", ownerKey: f.userId, hadithId: f.hadithId, reference: { _id: f.hadithId, provider: "sunnah_now", providerHadithId: "1", collectionSlug: "bukhari", volumeId: "1", collectionName: "Bukhari", referenceDisplay: "Bukhari 1" } });
   if (text.kind !== "available") throw new Error("Expected full cached text");
-  expect(text.hadith).toMatchObject({ _id: f.hadithId, arabicText: "  إِنَّمَا\n", englishText: 'Actions "by intentions".\n' });
+  expect(text.hadith).toMatchObject({ _id: f.hadithId, provider: "sunnah_now", arabicText: "  إِنَّمَا\n", englishText: 'Actions "by intentions".\n' });
   expect(JSON.stringify(reference)).not.toMatch(/arabicText|englishText|Private note|version|capability/); expect(JSON.stringify(text)).not.toMatch(/Private note|version|capability/);
   await f.a.run(async ctx => {
     const queries = vi.spyOn(ctx.db, "query"), gets = vi.spyOn(ctx.db, "get");

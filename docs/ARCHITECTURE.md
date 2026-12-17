@@ -49,7 +49,12 @@ Daily feed and widget responses add `readerTarget` with the canonical ID and
 exact provider passage reference. Push carries the same identity in flat
 `canonicalId` and `provider` fields. The notification or widget locale describes
 the displayed text; it does not change the Reader's selected translation.
-Provider-qualified canonical links resolve that provider or return `not_found`.
+Reader and Saved share `/hadith/{provider}/{collectionSlug}/{providerHadithId}`.
+The additional segment keeps older two-segment parsers from opening a different
+provider. Only a reviewed legacy anchor can supply this address for a layered
+passage. Saved metadata carries the provider separately from private facts.
+The apps and web fallback also accept one `provider` query parameter on the
+old path. Qualified requests resolve that provider or stay unavailable.
 Existing unqualified public links retain their documented compatibility behavior.
 
 Continue prefers the stored semantic position over any stale cache row ID. Sync
@@ -258,3 +263,13 @@ original chapter and all positions continue to use the Arabic anchor.
 When a patch changes ownership, a route, or a data read, update the affected
 row and diagram in the same commit. Keep proposed changes in their session
 notes until the code is in place.
+
+### Reader translation checks
+
+The legacy Reader action and v2 worker share output checks in
+[translationSafety](../backend/convex/lib/translationSafety.ts). The Reader
+requires one complete response with no risk flags and only offered citation
+IDs. Completion rechecks permissions. The q1-v3 prompt applies to new jobs.
+Display also accepts the previous q1-v2 digest for the same inputs and live
+grants. The [local replay and source lookup](HAD-43_TRANSLATION_VERIFICATION.md)
+run separately from Reader requests and cannot publish.

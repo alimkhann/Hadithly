@@ -28,9 +28,10 @@ struct DailyHadith: Codable, Identifiable, Equatable {
 
     var id: String { _id }
     var ref: HadithRef {
-        HadithRef(hadithId: _id, collectionSlug: collectionSlug, collectionName: collectionName,
-                  volumeId: volumeId, hadithNumber: providerHadithId, arabicText: arabicText,
-                  englishText: englishText, referenceDisplay: referenceDisplay)
+        HadithRef(
+            hadithId: _id, collectionSlug: collectionSlug, collectionName: collectionName,
+            volumeId: volumeId, hadithNumber: providerHadithId, arabicText: arabicText,
+            englishText: englishText, referenceDisplay: referenceDisplay, provider: provider)
     }
     var readerHadith: ReaderHadith {
         ReaderHadith(_id: _id, provider: provider, canonicalId: canonicalId, providerHadithId: providerHadithId,
@@ -686,7 +687,9 @@ private struct DailyHadithCard: View {
         Button(action: requestFavorite) { Label(LocalizedStringKey(isFavorited ? "Remove favorite" : "Add to favorites"), systemImage: isFavorited ? "heart.fill" : "heart") }
         Button(action: onNote) { Label(LocalizedStringKey(hasNote ? "Edit note" : "Add note"), systemImage: "square.and.pencil") }
         Button(action: onCopy) { Label("Copy", systemImage: "doc.on.doc") }
-        if let url = ReaderShare.canonicalURL(collectionSlug: hadith.collectionSlug, providerHadithId: hadith.providerHadithId) { ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") } }
+        if let url = ReaderShare.canonicalURL(for: hadith.ref) {
+            ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+        }
         Divider()
         Button(action: onSuggest) { Label("Suggest a translation", systemImage: "text.bubble") }
     }

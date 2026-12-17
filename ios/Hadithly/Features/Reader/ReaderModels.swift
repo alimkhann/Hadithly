@@ -480,34 +480,31 @@ func savedFolderFilterTitle(_ name: String?, locale: Locale) -> String {
     name ?? AppLocalization.string("All folders", locale: locale)
 }
 
-/// R5 share/copy helpers. The canonical URL contract is
-/// `https://hadithly.app/hadith/{collectionSlug}/{providerHadithId}` (F3);
-/// validation reuses `CanonicalHadithLink.parse` so the builder and the
-/// inbound parser can never disagree.
+extension ReaderHadith {
+    var shareAnchor: ReadingPositionAnchor? {
+        if provider == "layered" { return layeredLegacyAnchor }
+        guard canonicalId == "\(provider):\(collectionSlug):\(providerHadithId)" else { return nil }
+        return .init(provider: provider, collectionSlug: collectionSlug, providerHadithId: providerHadithId)
+    }
+}
+
 enum ReaderShare {
-    /// Builds the shareable canonical URL, or nil when the slug or hadith
-    /// id is malformed. Share sheets use only this URL — never a deep link
-    /// with private position data.
-    static func canonicalURL(collectionSlug: String, providerHadithId: String) -> URL? {
-        guard CanonicalHadithLink.parse(
-            collectionSlug: collectionSlug,
-            providerHadithId: providerHadithId
-        ) != nil else { return nil }
-        return URL(string: "https://hadithly.app/hadith/\(collectionSlug)/\(providerHadithId)")
+    static func canonicalURL(collectionSlug: String, providerHadithId: String, provider: String) -> URL? {
+        guard SyncPositionRowReaderTargetReferenceProvider(rawValue: provider) != nil,
+            CanonicalHadithLink.parse(collectionSlug: collectionSlug, providerHadithId: providerHadithId) != nil
+        else { return nil }
+        return URL(string: "https://hadithly.app/hadith/\(provider)/\(collectionSlug)/\(providerHadithId)")
+    }
+
+    static func canonicalURL(for ref: HadithRef) -> URL? {
+        guard let provider = ref.provider, let number = ref.hadithNumber else { return nil }
+        return canonicalURL(collectionSlug: ref.collectionSlug, providerHadithId: number, provider: provider)
     }
 
     static func canonicalURL(for hadith: ReaderHadith) -> URL? {
-        if hadith.provider == "layered" {
-            guard let anchor = hadith.layeredLegacyAnchor else { return nil }
-            return canonicalURL(collectionSlug: anchor.collectionSlug, providerHadithId: anchor.providerHadithId)
-        }
-        if let source = hadith.sourceEditions?["ar"]?.first?.source {
-            return URL(string: source.url)
-        }
+        guard let anchor = hadith.shareAnchor else { return nil }
         return canonicalURL(
-            collectionSlug: hadith.collectionSlug,
-            providerHadithId: hadith.providerHadithId
-        )
+            collectionSlug: anchor.collectionSlug, providerHadithId: anchor.providerHadithId, provider: anchor.provider)
     }
 
     /// Validates a jump-to-reference / hadith-number field against the same

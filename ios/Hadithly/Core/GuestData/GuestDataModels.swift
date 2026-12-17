@@ -14,6 +14,8 @@ final class GuestBookmark {
     var referenceDisplay: String?
     var volumeId: String?
     var hadithNumber: String?
+    var provider: String?
+    var collectionSlug: String?
 
     init(
         hadithId: String,
@@ -21,7 +23,9 @@ final class GuestBookmark {
         collectionName: String? = nil,
         referenceDisplay: String? = nil,
         volumeId: String? = nil,
-        hadithNumber: String? = nil
+        hadithNumber: String? = nil,
+        provider: String? = nil,
+        collectionSlug: String? = nil
     ) {
         self.hadithId = hadithId
         self.createdAt = createdAt
@@ -29,6 +33,8 @@ final class GuestBookmark {
         self.referenceDisplay = referenceDisplay
         self.volumeId = volumeId
         self.hadithNumber = hadithNumber
+        self.provider = provider
+        self.collectionSlug = collectionSlug
     }
 }
 
@@ -44,6 +50,8 @@ final class GuestNote {
     var referenceDisplay: String?
     var volumeId: String?
     var hadithNumber: String?
+    var provider: String?
+    var collectionSlug: String?
 
     init(
         hadithId: String,
@@ -53,7 +61,9 @@ final class GuestNote {
         collectionName: String? = nil,
         referenceDisplay: String? = nil,
         volumeId: String? = nil,
-        hadithNumber: String? = nil
+        hadithNumber: String? = nil,
+        provider: String? = nil,
+        collectionSlug: String? = nil
     ) {
         self.hadithId = hadithId
         self.content = content
@@ -63,6 +73,8 @@ final class GuestNote {
         self.referenceDisplay = referenceDisplay
         self.volumeId = volumeId
         self.hadithNumber = hadithNumber
+        self.provider = provider
+        self.collectionSlug = collectionSlug
     }
 }
 
@@ -75,6 +87,8 @@ final class GuestFavorite {
     var referenceDisplay: String?
     var volumeId: String?
     var hadithNumber: String?
+    var provider: String?
+    var collectionSlug: String?
 
     init(
         hadithId: String,
@@ -82,7 +96,9 @@ final class GuestFavorite {
         collectionName: String? = nil,
         referenceDisplay: String? = nil,
         volumeId: String? = nil,
-        hadithNumber: String? = nil
+        hadithNumber: String? = nil,
+        provider: String? = nil,
+        collectionSlug: String? = nil
     ) {
         self.hadithId = hadithId
         self.createdAt = createdAt
@@ -90,6 +106,8 @@ final class GuestFavorite {
         self.referenceDisplay = referenceDisplay
         self.volumeId = volumeId
         self.hadithNumber = hadithNumber
+        self.provider = provider
+        self.collectionSlug = collectionSlug
     }
 }
 
@@ -166,6 +184,8 @@ struct GuestBookmarkDraft: Codable, Equatable, Sendable {
     var referenceDisplay: String?
     var volumeId: String?
     var hadithNumber: String?
+    var provider: String?
+    var collectionSlug: String?
 
     init(
         hadithId: String,
@@ -173,7 +193,9 @@ struct GuestBookmarkDraft: Codable, Equatable, Sendable {
         collectionName: String? = nil,
         referenceDisplay: String? = nil,
         volumeId: String? = nil,
-        hadithNumber: String? = nil
+        hadithNumber: String? = nil,
+        provider: String? = nil,
+        collectionSlug: String? = nil
     ) {
         self.hadithId = hadithId
         self.createdAt = createdAt
@@ -181,6 +203,8 @@ struct GuestBookmarkDraft: Codable, Equatable, Sendable {
         self.referenceDisplay = referenceDisplay
         self.volumeId = volumeId
         self.hadithNumber = hadithNumber
+        self.provider = provider
+        self.collectionSlug = collectionSlug
     }
 }
 
@@ -193,6 +217,8 @@ struct GuestNoteDraft: Codable, Equatable, Sendable {
     var referenceDisplay: String?
     var volumeId: String?
     var hadithNumber: String?
+    var provider: String?
+    var collectionSlug: String?
 
     init(
         hadithId: String,
@@ -202,7 +228,9 @@ struct GuestNoteDraft: Codable, Equatable, Sendable {
         collectionName: String? = nil,
         referenceDisplay: String? = nil,
         volumeId: String? = nil,
-        hadithNumber: String? = nil
+        hadithNumber: String? = nil,
+        provider: String? = nil,
+        collectionSlug: String? = nil
     ) {
         self.hadithId = hadithId
         self.content = content
@@ -212,6 +240,8 @@ struct GuestNoteDraft: Codable, Equatable, Sendable {
         self.referenceDisplay = referenceDisplay
         self.volumeId = volumeId
         self.hadithNumber = hadithNumber
+        self.provider = provider
+        self.collectionSlug = collectionSlug
     }
 }
 
@@ -222,6 +252,8 @@ struct GuestFavoriteDraft: Codable, Equatable, Sendable {
     var referenceDisplay: String?
     var volumeId: String?
     var hadithNumber: String?
+    var provider: String?
+    var collectionSlug: String?
 
     init(
         hadithId: String,
@@ -229,7 +261,9 @@ struct GuestFavoriteDraft: Codable, Equatable, Sendable {
         collectionName: String? = nil,
         referenceDisplay: String? = nil,
         volumeId: String? = nil,
-        hadithNumber: String? = nil
+        hadithNumber: String? = nil,
+        provider: String? = nil,
+        collectionSlug: String? = nil
     ) {
         self.hadithId = hadithId
         self.createdAt = createdAt
@@ -237,6 +271,8 @@ struct GuestFavoriteDraft: Codable, Equatable, Sendable {
         self.referenceDisplay = referenceDisplay
         self.volumeId = volumeId
         self.hadithNumber = hadithNumber
+        self.provider = provider
+        self.collectionSlug = collectionSlug
     }
 }
 
@@ -828,6 +864,7 @@ struct SyncHadithSummary: Codable, Equatable, Sendable {
     let arabicText: String
     let englishText: String?
     let referenceDisplay: String
+    let provider: String?
 }
 
 struct SyncSavedItem: Codable, Equatable, Sendable {
@@ -884,6 +921,7 @@ struct SavedHadithReference: Codable, Equatable, Sendable {
     let collectionName: String
     let volumeId: String?
     let referenceDisplay: String
+    let provider: String?
 }
 
 enum SavedReferenceReply: Codable, Equatable, Sendable {
@@ -1558,6 +1596,6 @@ enum LibrarySavedParityVector {
 
 enum LibrarySavedReadsParityVector {
     static let headJSON = "{\"ownerKey\":\"10000;users\",\"version\":1}"
-    static let referenceJSON = "{\"hadithId\":\"10002;hadiths\",\"kind\":\"available\",\"ownerKey\":\"10000;users\",\"reference\":{\"_id\":\"10002;hadiths\",\"collectionName\":\"Bukhari\",\"collectionSlug\":\"bukhari\",\"providerHadithId\":\"1\",\"referenceDisplay\":\"Bukhari 1\",\"volumeId\":\"1\"}}"
-    static let textJSON = "{\"hadith\":{\"_id\":\"10002;hadiths\",\"arabicText\":\"  إِنَّمَا\\n\",\"collectionName\":\"Bukhari\",\"collectionSlug\":\"bukhari\",\"englishText\":\"Actions \\\"by intentions\\\".\\n\",\"providerHadithId\":\"1\",\"referenceDisplay\":\"Bukhari 1\",\"volumeId\":\"1\"},\"hadithId\":\"10002;hadiths\",\"kind\":\"available\",\"ownerKey\":\"10000;users\"}"
+    static let referenceJSON = "{\"hadithId\":\"10002;hadiths\",\"kind\":\"available\",\"ownerKey\":\"10000;users\",\"reference\":{\"_id\":\"10002;hadiths\",\"collectionName\":\"Bukhari\",\"collectionSlug\":\"bukhari\",\"provider\":\"sunnah_now\",\"providerHadithId\":\"1\",\"referenceDisplay\":\"Bukhari 1\",\"volumeId\":\"1\"}}"
+    static let textJSON = "{\"hadith\":{\"_id\":\"10002;hadiths\",\"arabicText\":\"  إِنَّمَا\\n\",\"collectionName\":\"Bukhari\",\"collectionSlug\":\"bukhari\",\"englishText\":\"Actions \\\"by intentions\\\".\\n\",\"provider\":\"sunnah_now\",\"providerHadithId\":\"1\",\"referenceDisplay\":\"Bukhari 1\",\"volumeId\":\"1\"},\"hadithId\":\"10002;hadiths\",\"kind\":\"available\",\"ownerKey\":\"10000;users\"}"
 }

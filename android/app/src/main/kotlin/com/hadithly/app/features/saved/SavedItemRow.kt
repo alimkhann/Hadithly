@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.R
 import com.hadithly.app.core.data.*
+import com.hadithly.app.core.links.CanonicalHadithUrl
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.preferences.ReaderAppearance
 import com.hadithly.app.core.preferences.ReaderPreferences
@@ -68,7 +69,7 @@ fun SharedSavedItemRow(
     onRemove: (SavedFacet, SavedItemEntry, HadithRef) -> Unit,
     onMove: (String?) -> Unit,
     onCopy: (HadithRef) -> Unit,
-    onShare: (HadithRef) -> Unit,
+    onShare: (String) -> Unit,
     onSuggestTranslation: (HadithRef) -> Unit,
     loadPreview: suspend (HadithRef) -> HadithRef = { it },
     preferences: ReaderPreferences = ReaderPreferences(),
@@ -230,7 +231,15 @@ fun SharedSavedItemRow(
             if (item.favoriteCreatedAt != null) DropdownMenuItem(text = { Text(stringResource(R.string.saved_remove_favorite)) }, onClick = { onRemove(SavedFacet.FAVORITE, item, ref); menuOpen = false })
             if (item.noteContent != null) DropdownMenuItem(text = { Text(stringResource(R.string.saved_delete_note)) }, onClick = { onRemove(SavedFacet.NOTE, item, ref); menuOpen = false })
             DropdownMenuItem(text = { Text(stringResource(R.string.saved_copy)) }, onClick = { onCopy(ref); menuOpen = false })
-            DropdownMenuItem(text = { Text(stringResource(R.string.saved_share)) }, onClick = { onShare(ref); menuOpen = false })
+            CanonicalHadithUrl.share(ref)?.let { url ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.saved_share)) },
+                    onClick = {
+                        onShare(url)
+                        menuOpen = false
+                    }
+                )
+            }
             DropdownMenuItem(text = { Text(stringResource(R.string.saved_suggest_translation)) }, onClick = { onSuggestTranslation(ref); menuOpen = false })
         }
     }

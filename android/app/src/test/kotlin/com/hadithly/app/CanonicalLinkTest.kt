@@ -14,6 +14,46 @@ import org.junit.Test
 class CanonicalLinkTest {
 
     @Test
+    fun qualifiedPathAcceptsMuslimIntroductionAndRejectsAmbiguousSources() {
+        val path = "/hadith/sunnah_com/muslim/0"
+        assertEquals(
+            CanonicalHadithLink("muslim", "0", "sunnah_com"),
+            CanonicalHadithLink.parse("https", "hadithly.app", path)
+        )
+        assertNull(
+            CanonicalHadithLink.parse(
+                "https",
+                "hadithly.app",
+                path,
+                encodedQuery = "provider=sunnah_now"
+            )
+        )
+        assertNull(CanonicalHadithLink.parse("https", "hadithly.app", "/hadith/unknown/bukhari/9"))
+    }
+
+    @Test
+    fun rejectsInvalidAndRepeatedProvidersWithoutDroppingToLegacy() {
+        fun parse(query: String) = CanonicalHadithLink.parse(
+            "https",
+            "hadithly.app",
+            "/hadith/bukhari/9",
+            encodedQuery = query
+        )
+        for (query in listOf(
+            "provider",
+            "provider=",
+            "provider=unknown",
+            "provider=%",
+            "provider=sunnah_now&%70rovider=sunnah_com",
+            "provider=sunnah_now&provider=sunnah_now"
+        )) {
+            assertNull(query, parse(query))
+        }
+        assertEquals("local_dump", parse("locale=ar&%70rovider=local%5Fdump")?.provider)
+        assertNull(parse("locale=ar&pos=v3")?.provider)
+    }
+
+    @Test
     fun parsesCanonicalLink() {
         val link = CanonicalHadithLink.parse("https", "hadithly.app", "/hadith/bukhari/57")
         assertEquals("bukhari", link?.collectionSlug)

@@ -27,9 +27,9 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-private const val BandDurationMillis = 340
-private const val MaximumStaggerMillis = 380
-private const val PhraseStepMillis = 48
+private const val BAND_DURATION_MILLIS = 240
+private const val MAXIMUM_STAGGER_MILLIS = 180
+private const val PHRASE_STEP_MILLIS = 32
 
 internal class TranslationInk(val modifier: Modifier, val onTextLayout: (TextLayoutResult) -> Unit)
 
@@ -48,7 +48,7 @@ internal fun rememberTranslationInk(text: String): TranslationInk? {
     val ready = layout != null
     LaunchedEffect(ready) {
         val lines = layout?.lineCount ?: return@LaunchedEffect
-        val duration = BandDurationMillis + bandStagger(phrases.size.takeIf { it > 1 } ?: lines)
+        val duration = BAND_DURATION_MILLIS + bandStagger(phrases.size.takeIf { it > 1 } ?: lines)
         elapsed.animateTo(duration.toFloat(), tween(duration, easing = LinearEasing))
         finished = true
     }
@@ -94,7 +94,7 @@ internal fun rememberTranslationInk(text: String): TranslationInk? {
             }
             val time = elapsed.value
             bands.forEachIndexed { index, band ->
-                val linear = ((time - band.delay) / BandDurationMillis).coerceIn(0f, 1f)
+                val linear = ((time - band.delay) / BAND_DURATION_MILLIS).coerceIn(0f, 1f)
                 if (linear <= 0f) return@forEachIndexed
                 val progress = FastOutSlowInEasing.transform(linear)
                 val layer = layers[index]
@@ -133,4 +133,5 @@ private fun inkPhrases(text: String): List<IntRange> {
     }
 }
 
-private fun bandStagger(count: Int) = ((count - 1) * PhraseStepMillis).coerceIn(0, MaximumStaggerMillis)
+private fun bandStagger(count: Int) =
+    ((count - 1) * PHRASE_STEP_MILLIS).coerceIn(0, MAXIMUM_STAGGER_MILLIS)

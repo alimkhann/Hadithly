@@ -3210,7 +3210,9 @@ struct HadithBlock: View {
                         action: requestFavoriteToggle)
                     Button(LocalizedStringKey(hasNote ? "Edit note" : "Add note")) { isEditingNote = true }
                     Button("Copy", action: copyHadith)
-                    Button("Share", action: shareHadith)
+                    if let url = ReaderShare.canonicalURL(for: hadith) {
+                        Button("Share") { shareHadith(url) }
+                    }
                     if canOpenComparison, !showingComparison {
                         Button(action: openComparison) {
                             Text("Compare translation", tableName: "ReaderContents")
@@ -3295,8 +3297,7 @@ struct HadithBlock: View {
         showingPrivateTranslation = true
     }
 
-    private func shareHadith() {
-        guard !model.isLocalPreview, let url = ReaderShare.canonicalURL(for: hadith) else { return }
+    private func shareHadith(_ url: URL) {
         guard let scene = UIApplication.shared.connectedScenes.first(
             where: { $0.activationState == .foregroundActive }
         ) as? UIWindowScene,
@@ -3593,6 +3594,25 @@ struct HadithBlock: View {
                             )
                         )
                         .id(translation.translation)
+                        if translation.source == "gemini_ai" {
+                            HStack(spacing: Theme.Spacing.sm) {
+                                Text("AI translation")
+                                    .foregroundStyle(palette.textSecondary)
+                                if translation.groundingUsed && !translation.citations.isEmpty {
+                                    Button {
+                                        showingSource = true
+                                    } label: {
+                                        HStack {
+                                            Text("Sources")
+                                            Text(translation.citations.count, format: .number).monospacedDigit()
+                                        }
+                                        .frame(minHeight: 44)
+                                    }
+                                    .accessibilityIdentifier("reader.translationSources")
+                                }
+                            }
+                            .font(.caption)
+                        }
                         if !translation.glossaryNotes.isEmpty { glossaryNotes(translation.glossaryNotes) }
                     }
                     .transition(.opacity)

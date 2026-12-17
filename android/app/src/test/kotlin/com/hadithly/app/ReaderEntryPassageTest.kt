@@ -1,12 +1,24 @@
 package com.hadithly.app
 
 import com.hadithly.app.core.data.AuthenticityClaim
+import com.hadithly.app.core.data.GuestBookmarkDraft
 import com.hadithly.app.core.data.ReaderEntryPassage
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.ReadingPositionAnchor
+import com.hadithly.app.core.data.SyncHadithSummary
 import com.hadithly.app.core.data.matchesEntryPage
+import com.hadithly.app.core.data.reference
+import com.hadithly.app.core.data.toBookmark
+import com.hadithly.app.core.data.toFavorite
+import com.hadithly.app.core.data.toRef
+import com.hadithly.app.core.links.CanonicalHadithLink
+import com.hadithly.app.core.links.CanonicalHadithUrl
+import com.hadithly.app.features.reader.ReaderOpenTarget
+import com.hadithly.app.features.reader.savedReference
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -39,6 +51,47 @@ class ReaderEntryPassageTest {
     )
 
     @Test
+    fun sharedSavedPassageCannotResolveToTheSameNumberFromAnotherSource() {
+        val shared = original.copy(
+            _id = "other",
+            provider = "sunnah_com",
+            canonicalId = "sunnah_com:bukhari:9",
+            arabicText = "نص مختلف"
+        )
+        val saved = shared.savedReference()
+        val url = requireNotNull(CanonicalHadithUrl.share(saved))
+        assertEquals("https://hadithly.app/hadith/sunnah_com/bukhari/9", url)
+        val draft = Json.encodeToString(saved.toBookmark(1.0))
+        val restored = Json.decodeFromString<GuestBookmarkDraft>(draft)
+        assertEquals(url, CanonicalHadithUrl.share(restored.toRef()))
+        assertNull(CanonicalHadithUrl.share(restored.copy(collectionSlug = null).toRef()))
+        assertEquals(url, CanonicalHadithUrl.share(saved.toFavorite(1.0).toRef()))
+        val account = SyncHadithSummary(
+            saved.hadithId,
+            "9",
+            "bukhari",
+            "Bukhari",
+            arabicText = shared.arabicText,
+            referenceDisplay = saved.referenceDisplay,
+            provider = "sunnah_com"
+        )
+        assertEquals(url, CanonicalHadithUrl.share(account.reference()))
+        assertNull(CanonicalHadithUrl.share(account.copy(provider = null).reference()))
+        assertNull(CanonicalHadithUrl.share(saved.copy(provider = "sunnah_com?pos=1")))
+        val uri = java.net.URI(url)
+        val link =
+            requireNotNull(
+                CanonicalHadithLink.parse(uri.scheme, uri.host, uri.path, uri.rawPath, uri.rawQuery)
+            )
+        val passage = requireNotNull(ReaderOpenTarget.link(link).exactPassage)
+        assertFalse(passage.matches(original))
+        assertTrue(passage.matches(shared))
+        val page = ReaderPageResult(items = listOf(original, shared), page = 1.0)
+        assertFalse(passage.matchesLanding(page, "9"))
+        assertTrue(passage.matchesLanding(page.copy(items = listOf(shared)), "9"))
+    }
+
+    @Test
     fun sameNumberFromAnotherSourceIsNotTheDailyPassage() {
         assertTrue(expected.matches(original))
         assertFalse(expected.matches(original.copy(provider = "sunnah_com")))
@@ -61,6 +114,12 @@ class ReaderEntryPassageTest {
     fun layeredPassageNeedsReviewedLegacyIdentityNotItsPrintedNumber() {
         val layered = original.copy(provider = "layered", canonicalId = "sunnah-now-bukhari-9")
         assertFalse(expected.matches(layered))
+        assertNull(CanonicalHadithUrl.share(layered.savedReference()))
+        val reviewed = layered.copy(layeredLegacyAnchor = expected.reference.anchor)
+        assertEquals(
+            "https://hadithly.app/hadith/sunnah_now/bukhari/9",
+            CanonicalHadithUrl.share(reviewed.savedReference())
+        )
         assertTrue(
             expected.matches(
                 layered.copy(

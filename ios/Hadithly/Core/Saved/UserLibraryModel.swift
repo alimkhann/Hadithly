@@ -15,6 +15,7 @@ struct HadithRef: Codable, Identifiable, Equatable, Sendable {
     let arabicText: String
     let englishText: String?
     let referenceDisplay: String
+    var provider: String? = nil
 
     var id: String { hadithId }
 }
@@ -306,7 +307,7 @@ final class UserLibraryModel {
                     collectionName: ref.collectionName,
                     referenceDisplay: ref.referenceDisplay,
                     volumeId: ref.volumeId,
-                    hadithNumber: ref.hadithNumber
+                    hadithNumber: ref.hadithNumber, provider: ref.provider, collectionSlug: ref.collectionSlug
                 )
             )
         }
@@ -330,7 +331,7 @@ final class UserLibraryModel {
                     collectionName: ref.collectionName,
                     referenceDisplay: ref.referenceDisplay,
                     volumeId: ref.volumeId,
-                    hadithNumber: ref.hadithNumber
+                    hadithNumber: ref.hadithNumber, provider: ref.provider, collectionSlug: ref.collectionSlug
                 )
             )
         }
@@ -362,7 +363,7 @@ final class UserLibraryModel {
                 collectionName: ref.collectionName,
                 referenceDisplay: ref.referenceDisplay,
                 volumeId: ref.volumeId,
-                hadithNumber: ref.hadithNumber
+                hadithNumber: ref.hadithNumber, provider: ref.provider, collectionSlug: ref.collectionSlug
             )
         }
         loadGuestData()
@@ -441,7 +442,11 @@ final class UserLibraryModel {
             restore(ref, key: "bookmark:" + ref.hadithId, value: .bookmark(.init(createdAt: createdAt.millisecondsSinceEpoch)))
         } else {
             guard guestUndoAllowed("bookmark:" + ref.hadithId) else { return }
-            guestData.addBookmark(draft: GuestBookmarkDraft(hadithId: ref.hadithId, createdAt: createdAt, collectionName: ref.collectionName, referenceDisplay: ref.referenceDisplay, volumeId: ref.volumeId, hadithNumber: ref.hadithNumber))
+            guestData.addBookmark(
+                draft: GuestBookmarkDraft(
+                    hadithId: ref.hadithId, createdAt: createdAt, collectionName: ref.collectionName,
+                    referenceDisplay: ref.referenceDisplay, volumeId: ref.volumeId, hadithNumber: ref.hadithNumber,
+                    provider: ref.provider, collectionSlug: ref.collectionSlug))
             loadGuestData()
         }
     }
@@ -451,7 +456,11 @@ final class UserLibraryModel {
             restore(ref, key: "favorite:" + ref.hadithId, value: .favorite(.init(createdAt: createdAt.millisecondsSinceEpoch)))
         } else {
             guard guestUndoAllowed("favorite:" + ref.hadithId) else { return }
-            guestData.addFavorite(draft: GuestFavoriteDraft(hadithId: ref.hadithId, createdAt: createdAt, collectionName: ref.collectionName, referenceDisplay: ref.referenceDisplay, volumeId: ref.volumeId, hadithNumber: ref.hadithNumber))
+            guestData.addFavorite(
+                draft: GuestFavoriteDraft(
+                    hadithId: ref.hadithId, createdAt: createdAt, collectionName: ref.collectionName,
+                    referenceDisplay: ref.referenceDisplay, volumeId: ref.volumeId, hadithNumber: ref.hadithNumber,
+                    provider: ref.provider, collectionSlug: ref.collectionSlug))
             loadGuestData()
         }
     }
@@ -461,7 +470,8 @@ final class UserLibraryModel {
             restore(ref, key: "note:" + ref.hadithId, value: .note(.init(content: content, createdAt: createdAt.millisecondsSinceEpoch, updatedAt: updatedAt.millisecondsSinceEpoch)))
         } else {
             guard guestUndoAllowed("note:" + ref.hadithId) else { return }
-            guestData.addNote(hadithId: ref.hadithId, content: content, createdAt: createdAt, updatedAt: updatedAt)
+            guestData.addNote(
+                hadithId: ref.hadithId, content: content, createdAt: createdAt, updatedAt: updatedAt, reference: ref)
             loadGuestData()
         }
     }
@@ -649,39 +659,42 @@ final class UserLibraryModel {
     fileprivate static func ref(from draft: GuestBookmarkDraft) -> HadithRef {
         HadithRef(
             hadithId: draft.hadithId,
-            collectionSlug: ReaderModels.collectionSlug(forName: draft.collectionName),
+            collectionSlug: draft.collectionSlug ?? ReaderModels.collectionSlug(forName: draft.collectionName),
             collectionName: draft.collectionName ?? "Saved hadith",
             volumeId: draft.volumeId,
             hadithNumber: draft.hadithNumber,
             arabicText: "",
             englishText: nil,
-            referenceDisplay: draft.referenceDisplay ?? ""
+            referenceDisplay: draft.referenceDisplay ?? "",
+            provider: draft.collectionSlug == nil ? nil : draft.provider
         )
     }
 
     fileprivate static func ref(from draft: GuestFavoriteDraft) -> HadithRef {
         HadithRef(
             hadithId: draft.hadithId,
-            collectionSlug: ReaderModels.collectionSlug(forName: draft.collectionName),
+            collectionSlug: draft.collectionSlug ?? ReaderModels.collectionSlug(forName: draft.collectionName),
             collectionName: draft.collectionName ?? "Saved hadith",
             volumeId: draft.volumeId,
             hadithNumber: draft.hadithNumber,
             arabicText: "",
             englishText: nil,
-            referenceDisplay: draft.referenceDisplay ?? ""
+            referenceDisplay: draft.referenceDisplay ?? "",
+            provider: draft.collectionSlug == nil ? nil : draft.provider
         )
     }
 
     fileprivate static func ref(from draft: GuestNoteDraft) -> HadithRef {
         HadithRef(
             hadithId: draft.hadithId,
-            collectionSlug: ReaderModels.collectionSlug(forName: draft.collectionName),
+            collectionSlug: draft.collectionSlug ?? ReaderModels.collectionSlug(forName: draft.collectionName),
             collectionName: draft.collectionName ?? "Saved hadith",
             volumeId: draft.volumeId,
             hadithNumber: draft.hadithNumber,
             arabicText: "",
             englishText: nil,
-            referenceDisplay: draft.referenceDisplay ?? ""
+            referenceDisplay: draft.referenceDisplay ?? "",
+            provider: draft.collectionSlug == nil ? nil : draft.provider
         )
     }
 
@@ -729,8 +742,11 @@ struct LibraryProjection {
         hasSavedBase = state.savedSnapshot != nil
         func date(_ value: Double) -> Date { Date(timeIntervalSince1970: value / 1_000) }
         func reference(_ value: SyncHadithSummary) -> HadithRef {
-            .init(hadithId: value._id, collectionSlug: value.collectionSlug, collectionName: value.collectionName, volumeId: value.volumeId,
-                  hadithNumber: value.providerHadithId, arabicText: value.arabicText, englishText: value.englishText, referenceDisplay: value.referenceDisplay)
+            .init(
+                hadithId: value._id, collectionSlug: value.collectionSlug, collectionName: value.collectionName,
+                volumeId: value.volumeId,
+                hadithNumber: value.providerHadithId, arabicText: value.arabicText, englishText: value.englishText,
+                referenceDisplay: value.referenceDisplay, provider: value.provider)
         }
         var byID = Dictionary(uniqueKeysWithValues: (state.savedSnapshot?.items ?? []).map { value in
             (value.hadithId, SavedItemEntry(hadithId: value.hadithId, createdAt: date(value.createdAt), updatedAt: date(value.updatedAt),

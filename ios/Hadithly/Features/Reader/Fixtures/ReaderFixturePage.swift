@@ -7,7 +7,10 @@ enum ReaderFixturePage {
         let hadith = ReaderHadith(
             _id: "fixture-" + number, provider: provider, canonicalId: "\(provider):bukhari:\(number)",
             providerHadithId: number, collectionSlug: "bukhari", volumeId: volume, chapterId: nil,
-            arabicText: "نص تجريبي %@", englishText: "Controlled original %@ text " + number, narrator: narrator,
+            arabicText: "نص تجريبي %@",
+            englishText: provider == "sunnah_com"
+                ? "Shared source text " + number : "Controlled original %@ text " + number,
+            narrator: narrator,
             referenceDisplay: "Original %@ " + number, collectionName: "Original %@ مصدر", chapterName: nil,
             authenticity: ReaderAuthenticity(
                 kind: "unknown", normalizedGrade: "unknown", claimScope: "hadith", sourceLabel: "Original %@",

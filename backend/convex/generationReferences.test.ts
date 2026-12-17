@@ -20,7 +20,7 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
 function response(usedReferenceIds = ["reference:0"]) {
-  return { text: JSON.stringify({ translation: "Подготовленный тестовый перевод.", confidence: 0.9, riskFlags: [], glossaryNotes: [], usedReferenceIds }),
+  return { candidates: [{ finishReason: "STOP" }], text: JSON.stringify({ translation: "Подготовленный тестовый перевод.", confidence: 0.9, riskFlags: [], glossaryNotes: [], usedReferenceIds }),
     usageMetadata: { promptTokenCount: 3000, candidatesTokenCount: 500, thoughtsTokenCount: 0 } };
 }
 
@@ -87,13 +87,21 @@ test("unused supplied comparisons do not become citations or a grounding claim",
   expect(provider).toHaveBeenCalledTimes(1);
 });
 
-test("unknown reference IDs are ignored while duplicate offered IDs fail", async () => {
-  {
-    const f = await published(); provider.mockResolvedValue(response(["https://invented.example/source"]));
-    const generated = await generate(f);
-    expect(generated).toMatchObject({ groundingUsed: false, citations: [] });
-    expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ used: 1, reserved: 0, remaining: 4 });
-  }
+test.each([
+  { ...response(), candidates: [{ finishReason: "MAX_TOKENS" }] },
+  response(["https://invented.example/source"]),
+  { ...response(), text: JSON.stringify({ translation: "Incomplete" }) },
+  { ...response(), text: JSON.stringify({ ...JSON.parse(response().text), riskFlags: ["uncertain attribution"] }) },
+])("unsafe provider output releases the allowance without a second call", async reply => {
+  const f = await published();
+  provider.mockResolvedValue(reply);
+  await expect(generate(f)).rejects.toThrow("AI_GENERATION_RETRY");
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ used: 0, reserved: 0, remaining: 5 });
+  expect(await f.t.run(ctx => ctx.db.query("aiCostEvents").take(2))).toMatchObject([{ failureReason: "invalid_response" }]);
+});
+
+test("duplicate offered IDs fail", async () => {
   {
     const f = await published(); provider.mockResolvedValue(response(["reference:0", "reference:0"]));
     await expect(generate(f)).rejects.toThrow("AI_GENERATION_RETRY");

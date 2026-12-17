@@ -1760,6 +1760,7 @@ struct LibrarySavedInvalidation: Equatable, Sendable { let version: Double }
 struct LibrarySavedReferenceValue: Equatable, Sendable {
     let hadithID: String
     let providerHadithID: String
+    let provider: String?
     let collectionSlug: String
     let collectionName: String
     let volumeID: String?
@@ -1791,7 +1792,10 @@ enum LibrarySavedReadPolicy {
     }
     private static func referenceValue(_ value: SavedHadithReference, target: String) throws -> LibrarySavedReferenceValue {
         guard value._id == target, !value.collectionSlug.isEmpty, !value.providerHadithId.isEmpty else { throw LibrarySyncFailure.invalidReceipt }
-        return .init(hadithID: target, providerHadithID: value.providerHadithId, collectionSlug: value.collectionSlug, collectionName: value.collectionName, volumeID: value.volumeId, referenceDisplay: value.referenceDisplay)
+        return .init(
+            hadithID: target, providerHadithID: value.providerHadithId, provider: value.provider,
+            collectionSlug: value.collectionSlug, collectionName: value.collectionName, volumeID: value.volumeId,
+            referenceDisplay: value.referenceDisplay)
     }
     static func reference(_ reply: SavedReferenceReply, owner: LibrarySyncOwner, target: String) throws -> LibrarySavedReferenceState {
         try size(reply, limit: LibrarySyncLimits.savedReferenceBytes)
@@ -1811,8 +1815,19 @@ enum LibrarySavedReadPolicy {
         case .available(let value):
             try identity(value.ownerKey, value.hadithId, owner: owner, target: target)
             let row = value.hadith
-            let metadata = try referenceValue(.init(_id: row._id, providerHadithId: row.providerHadithId, collectionSlug: row.collectionSlug, collectionName: row.collectionName, volumeId: row.volumeId, referenceDisplay: row.referenceDisplay), target: target)
-            return .available(.init(.init(hadithId: metadata.hadithID, collectionSlug: metadata.collectionSlug, collectionName: metadata.collectionName, volumeId: metadata.volumeID, hadithNumber: metadata.providerHadithID, arabicText: row.arabicText, englishText: row.englishText, referenceDisplay: metadata.referenceDisplay)))
+            let metadata = try referenceValue(
+                .init(
+                    _id: row._id, providerHadithId: row.providerHadithId, collectionSlug: row.collectionSlug,
+                    collectionName: row.collectionName, volumeId: row.volumeId, referenceDisplay: row.referenceDisplay,
+                    provider: row.provider), target: target)
+            return .available(
+                .init(
+                    .init(
+                        hadithId: metadata.hadithID, collectionSlug: metadata.collectionSlug,
+                        collectionName: metadata.collectionName, volumeId: metadata.volumeID,
+                        hadithNumber: metadata.providerHadithID, arabicText: row.arabicText,
+                        englishText: row.englishText, referenceDisplay: metadata.referenceDisplay,
+                        provider: metadata.provider)))
         case .missing(let value): try identity(value.ownerKey, value.hadithId, owner: owner, target: target); return .missing
         case .unavailable(let value):
             try identity(value.ownerKey, value.hadithId, owner: owner, target: target)
