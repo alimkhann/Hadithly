@@ -690,6 +690,7 @@ test("reviewed v2 corrections require independent approval and invalidate on evi
   expect(await writer.mutation(api.evidenceCases.requestAppeal, appeal)).toEqual({ status: "processing" });
   const heldHead = await resolve(db, release.contentVersion);
   expect(heldHead).toMatchObject([{ outcome: { state: "shared", translation: { revisionId: previous } } }]);
+  expect(JSON.stringify(heldHead)).not.toContain(contents);
 
   const prepared = await prepare();
   expect(prepared.packetSHA256).not.toBe(first.packetSHA256);
@@ -731,11 +732,34 @@ test("reviewed v2 corrections require independent approval and invalidate on evi
     ...overlayScope, members: [{ canonicalId, revisionId: applied.revisionId }],
     approvalReceipt: hash("correction offline approval"), expectedOverlayId: before.overlayId,
   });
-  const download = await db.query(api.v2TranslationOverlays.download, overlayTarget);
+  vi.stubEnv("AI_ENABLE_V2_GENERATION", "false");
+  const lookup = { ...overlayTarget, canonicalIds: [canonicalId] };
+  const secondReader = await outsider.query(api.v2Translations.resolve, lookup);
+  expect(secondReader).toEqual([{
+    canonicalId, outcome: { state: "shared", translation: {
+      revisionId: applied.revisionId, originalRevision: v2Target.originalRevision, locale: "ru",
+      kind: "community", content: contents, validUntil: expect.any(Number),
+    } },
+  }]);
+  expect(await outsider.action(api.actions.v2TranslationGeneration.start, {
+    target: { ...release.target, locale: "ru" },
+  })).toEqual({ kind: "cached" });
+  expect(await outsider.query(api.v2TranslationOverlays.download, { ...overlayTarget, knownVersion: before.version }))
+    .toEqual({ state: "changed" });
+  const download = await outsider.query(api.v2TranslationOverlays.download, overlayTarget);
   expect(download).toMatchObject({ state: "ready" });
+  if (download.state !== "ready") throw new Error("Missing correction overlay");
+  expect(hash(download.payload)).toBe(download.version);
+  expect(JSON.parse(download.payload).translations).toEqual([{
+    canonicalId, revisionId: applied.revisionId, originalRevision: v2Target.originalRevision,
+    kind: "community", content: contents,
+  }]);
   expect(JSON.stringify(download)).not.toContain(supportingText);
   expect(JSON.stringify(download)).not.toContain("v2-writer");
   expect(await db.run(ctx => ctx.db.query("evidenceReviewSpendEvents").take(1))).toEqual([]);
+  for (const table of ["aiGenerationJobs", "aiSpendReservations", "aiUsageCharges"] as const) {
+    expect(await db.run(ctx => ctx.db.query(table).first())).toBeNull();
+  }
 
   await outsider.mutation(api.v2Translations.reportShared, {
     ...publishedTarget, expectedSubject: "v2-outsider", reason: "Please check the meaning of the revised passage.",
@@ -748,7 +772,9 @@ test("reviewed v2 corrections require independent approval and invalidate on evi
     caseId: reportReview.caseId, token: reportReview.token, result: "no_issue",
   })).toBe(false);
   expect(await resolve(db, release.contentVersion)).toMatchObject([{ outcome: { state: "missing" } }]);
-  expect(await db.query(api.v2TranslationOverlays.download, overlayTarget)).toEqual({ state: "absent" });
+  expect(await outsider.query(api.v2Translations.resolve, lookup)).toMatchObject([{ outcome: { state: "missing" } }]);
+  expect(await outsider.query(api.v2TranslationOverlays.download, { ...overlayTarget, knownVersion: download.version }))
+    .toEqual({ state: "absent" });
   await db.mutation(internal.evidenceCases.reassessPublished, { paginationOpts: { cursor: null, numItems: 25 } });
   expect(await writer.query(api.evidence.getOwnEvidenceDraft, { submissionId })).toMatchObject({ status: "revoked" });
   expect(await writer.mutation(api.evidence.deleteEvidenceDraft, { submissionId })).toBe(true);

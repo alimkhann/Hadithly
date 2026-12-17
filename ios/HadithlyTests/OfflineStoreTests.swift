@@ -128,6 +128,122 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertEqual(store.curatedCollections.map(\.slug), [account.subject])
     }
 
+    func testSharedOverlayReplacementAndWithdrawalSurviveReopen() async throws {
+        let slug = "synthetic-overlay"
+        let id = "abcdef12-3456-7890-abcd-1234567890ab"
+        let arabic = "نص تجريبي"
+        let digest = String(repeating: "d", count: 64)
+        let base = "od2:\(digest)"
+        let deadline = Int(Date.now.timeIntervalSince1970 * 1_000) + 180_000
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appendingPathComponent(slug).appendingPathComponent("base")
+            .appendingPathComponent(OfflineModels.directoryName(for: base))
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var registry = OfflineRegistry.empty()
+        registry.collections[slug] = OfflineCollectionRecord(
+            activeBase: base, activeBaseGeneratedAt: 1, activePacks: [:],
+            stagedBase: nil, stagedPacks: [:], download: nil)
+        try JSONEncoder().encode(registry).write(to: root.appendingPathComponent("registry.json"))
+        let license = Self.license.replacingOccurrences(
+            of: "\"permitsRedistribution\":false", with: "\"permitsRedistribution\":true")
+        let manifestJSON = """
+            {"format":"hadithly-offline-manifest","schemaVersion":2,"kind":"base","collectionSlug":"\(slug)",
+            "contentVersion":"\(base)","byteSize":100,"sha256":"\(digest)","minAppVersion":"0.1.0",
+            "generatedAt":1,"offlineAccessUntil":\(deadline),"license":\(license),"compatiblePacks":[],
+            "downloadUrl":"https://example.invalid/pack-\(digest).json",
+            "index":{"byteSize":30,"sha256":"\(digest)","count":1,
+                "downloadUrl":"https://example.invalid/index-\(digest).json"},
+            "locales":[{"locale":"ar","version":"v1","count":1}],
+            "editions":[{"locale":"ar","edition":"ar","version":"v1","snapshotSHA256":"\(digest)","count":1}],
+            "chunks":[{"number":"1","canonicalId":"\(id)","byteSize":30,"sha256":"\(digest)",
+                "downloadUrl":"https://example.invalid/chunk-\(digest).json",
+                "packRecord":{"offset":1,"byteSize":30,"sha256":"\(digest)"}}]}
+            """
+        try Data(manifestJSON.utf8).write(to: directory.appendingPathComponent("manifest.json"))
+
+        let original = ReaderHadith(
+            _id: id, provider: "local_dump", canonicalId: id, providerHadithId: "1", collectionSlug: slug,
+            volumeId: nil, chapterId: nil, arabicText: arabic, englishText: nil, narrator: nil,
+            referenceDisplay: "Fixture 1", collectionName: "Fixture", chapterName: nil,
+            authenticity: .init(
+                kind: "unverified", normalizedGrade: nil, claimScope: "none", sourceLabel: "Fixture",
+                sourceName: "Fixture", sourceUrl: "https://example.invalid", verificationMethod: "unavailable"))
+        func ready(_ revision: String, kind: String, content: String) -> OfflineTranslationOverlayResponse {
+            let originalHash = OfflineDumpValidation.sha256Hex(Data(arabic.utf8))
+            let json = """
+                {"schemaVersion":1,"collectionSlug":"\(slug)","contentVersion":"\(base)","locale":"ru",
+                "offlineAccessUntil":\(deadline - 60_000),"translations":[{"canonicalId":"\(id)",
+                "revisionId":"\(revision)","originalRevision":"\(originalHash)","kind":"\(kind)",
+                "content":"\(content)"}]}
+                """
+            return .init(state: .ready, version: OfflineDumpValidation.sha256Hex(Data(json.utf8)), payload: json)
+        }
+        @MainActor final class OverlayResponses {
+            var queue: [OfflineTranslationOverlayResponse] = []
+            var knownVersions: [String?] = []
+
+            func next(_ known: String?) throws -> OfflineTranslationOverlayResponse {
+                knownVersions.append(known)
+                guard !queue.isEmpty else { throw URLError(.notConnectedToInternet) }
+                return queue.removeFirst()
+            }
+        }
+        let fixture = OverlayResponses()
+        let initial = ready("first", kind: "gemini_ai", content: "Первый текст.")
+        let corrected = ready("second", kind: "community", content: "Исправленный текст.")
+        let provider = PublishedContentProvider(
+            catalog: { _ in PublishedContentCatalog(items: [], next: nil) }, manifest: { _ in nil },
+            installedAccess: { _, _ in AsyncThrowingStream { $0.finish() } },
+            translationOverlay: { _, _, _, known in try await fixture.next(known) })
+        func open() -> OfflineStore { OfflineStore(rootURL: root, publishedContentProvider: provider) }
+        func current(_ store: OfflineStore) throws -> CuratedTranslationState.Shared? {
+            let manifest = try XCTUnwrap(store.installedCuratedManifest(for: slug))
+            return store.installedSharedTranslations(manifest: manifest, locale: "ru", hadiths: [original])[id]?
+                .translation
+        }
+
+        let store = open()
+        fixture.queue = [initial, .init(state: .unchanged, version: nil, payload: nil)]
+        let installed = try await store.syncTranslationOverlay(slug: slug, locale: "ru")
+        XCTAssertEqual(installed, .ready)
+        XCTAssertEqual(try current(open())?.revisionId, "first")
+        let unchanged = try await store.syncTranslationOverlay(slug: slug, locale: "ru")
+        XCTAssertEqual(unchanged, .unchanged)
+        do {
+            _ = try await store.syncTranslationOverlay(slug: slug, locale: "ru")
+            XCTFail("Expected transport failure")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .notConnectedToInternet)
+        }
+        XCTAssertEqual(try current(open())?.revisionId, "first")
+
+        fixture.queue = [.init(state: .changed, version: nil, payload: nil)]
+        do {
+            _ = try await store.syncTranslationOverlay(slug: slug, locale: "ru")
+            XCTFail("Expected replacement fetch failure")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .notConnectedToInternet)
+        }
+        XCTAssertNil(try current(open()))
+        fixture.queue = [
+            initial, .init(state: .changed, version: nil, payload: nil), corrected,
+            .init(state: .absent, version: nil, payload: nil),
+        ]
+        _ = try await store.syncTranslationOverlay(slug: slug, locale: "ru")
+        let replaced = try await store.syncTranslationOverlay(slug: slug, locale: "ru")
+        XCTAssertEqual(replaced, .ready)
+        XCTAssertEqual(try current(open())?.revisionId, "second")
+        XCTAssertEqual(try current(open())?.content, "Исправленный текст.")
+        XCTAssertEqual(try current(open())?.kind, "community")
+        let withdrawn = try await open().syncTranslationOverlay(slug: slug, locale: "ru")
+        XCTAssertEqual(withdrawn, .absent)
+        XCTAssertNil(try current(open()))
+        XCTAssertEqual(
+            fixture.knownVersions,
+            [nil, initial.version, initial.version, initial.version, nil, nil, initial.version, nil, corrected.version])
+    }
+
     private static let license = """
         {"sourceKey":"sunnah_now","sourceName":"Sunnah.now","sourceUrl":"https://sunnah.now", \
         "terms":{"kind":"verified","licenseName":"Sunnah.now early-access data grant", \
