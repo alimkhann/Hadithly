@@ -118,3 +118,13 @@ A matching URL is a discovery candidate only. Verify the edition, source
 revision and processing rights before considering any comparison.
 Reader generation still uses only existing permission-checked internal
 references. It never calls these search services on page turns.
+
+For each direct candidate, copy the exact response text into translation,
+usedReferenceIds into used and riskFlags into flags. Each reviewer fills
+reader with their own stable pseudonym. For every check, provide the material
+Arabic and target substrings and a reason. For an absent claim identify the
+neighboring clause and explain the absence. Use preserved only when the
+comparison supports it. Any other verdict holds the sample. Run the replay
+with `--assess "$NEW_PRIVATE_DIRECTORY"` to check source bindings, distinct
+reviewer labels, matching candidates and complete span evidence. Verify
+reviewer independence and language competence separately.

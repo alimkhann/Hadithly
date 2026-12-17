@@ -52,7 +52,8 @@ async function generate(ctx: ActionCtx, admission: { jobId: Id<"aiGenerationJobs
       : null;
     const offeredIds = new Set(admission.references.map((_, index) => `reference:${index}`));
     if (!payload || payload.riskFlags.length || payload.usedReferenceIds.some(id => !offeredIds.has(id)) ||
-        !usableTranslation(payload.translation, admission.hadith.arabicText, ...admission.references.map(ref => ref.text))) {
+        !usableTranslation(payload.translation, admission.hadith.arabicText, admission.hadith.englishText,
+          ...admission.references.map(ref => ref.text))) {
       throw new Error("AI_INVALID_RESPONSE");
     }
     failureReason = "completion_error";

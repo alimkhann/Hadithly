@@ -285,6 +285,21 @@ describe("Q1 generation and abuse boundary", () => {
     for (const text of [output.translation, "Public source", "نص عربي", "q1-owner", "prompt", "proof"]) expect(JSON.stringify(cost)).not.toContain(text);
     expect(tokenCostMicroUsd({ inputTokens: 2000, outputTokens: 400, thinkingTokens: 100 })).toBe(400);
   });
+  test("an English source echo cannot become the Russian default", async () => {
+    const f = await fixture();
+    vi.stubEnv("GEMINI_API_KEY", "fixture-not-real");
+    vi.stubEnv("AI_ALLOW_UNATTESTED_DEV", "true");
+    vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.eu-west-1.convex.cloud");
+    provider.mockResolvedValue({ candidates: [{ finishReason: "STOP" }],
+      text: JSON.stringify({ ...output, translation: "Public source", glossaryNotes: [], usedReferenceIds: [] }) });
+    const args = { hadithInternalId: "sunnah_now:bukhari:1", targetLanguage: "ru" };
+    const { challengeId } = await f.owner.mutation(api.generationIntegrity.beginChallenge, args);
+    await expect(f.owner.action(api.actions.ai.translateHadith, {
+      ...args, challengeId, proof: { kind: "unavailable" },
+    })).rejects.toThrow("AI_GENERATION_RETRY");
+    expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ used: 0, reserved: 0 });
+    expect(await f.t.query(internal.translations.getDefaultForHadithLanguage, { hadithId: f.hadithIds[0], language: "ru" })).toBeNull();
+  });
   test("malformed output fails without repair call or quota event", async () => {
     const f = await fixture(); vi.stubEnv("GEMINI_API_KEY", "fixture-not-real"); provider.mockResolvedValue({ text: "not JSON", usageMetadata: { promptTokenCount: 100 } });
     await expect(f.t.action(internal.actions.ai.generateServiceTranslation, { hadithId: f.hadithIds[0], language: "ru" })).rejects.toThrow("AI_GENERATION_RETRY");

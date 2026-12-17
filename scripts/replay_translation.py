@@ -168,6 +168,68 @@ def replay(plan_path, results):
     print("50 responses matched. Calibration only. No dispatch.")
 
 
+AXES = (
+    "addition",
+    "omission",
+    "negation",
+    "modality",
+    "condition",
+    "attribution",
+    "citation",
+)
+
+
+def binding(item):
+    data = [item[k] for k in ("id", "locale", "context", "arabic", "offered")]
+    return sha256(json.dumps(data).encode()).hexdigest()
+
+
+def assess(directory):
+    key = json.loads((directory / "key.json").read_text())
+    require(len(key) == 9, "incomplete key")
+    candidates = {}
+    readers = set()
+    for name in ("reader-a", "reader-b"):
+        items = json.loads((directory / f"{name}.json").read_text())
+        require(
+            len(items) == len(key) and {item["id"] for item in items} == key.keys(),
+            "sample mismatch",
+        )
+        (reader,) = {item["reader"].strip() for item in items}
+        require(
+            reader and reader.casefold() not in readers, "distinct reviewers required"
+        )
+        readers.add(reader.casefold())
+        for item in items:
+            identity = item["id"]
+            require(
+                binding(item) == key[identity]["binding"], "source or context changed"
+            )
+            text = item["translation"]
+            require(
+                isinstance(text, str)
+                and text.strip()
+                and text == candidates.setdefault(identity, text),
+                "candidate mismatch",
+            )
+            require(
+                item["used"] == [] and item["flags"] == [],
+                "direct candidate flagged or cited",
+            )
+            require(set(item["checks"]) == set(AXES), "missing checks")
+            for axis, check in item["checks"].items():
+                require(
+                    check["verdict"] == "preserved" and check["reason"].strip(),
+                    f"hold {identity} {axis}",
+                )
+                for field in ("arabic", "translation"):
+                    span = check[field]
+                    require(
+                        span.strip() and span in item[field], f"missing {field} span"
+                    )
+    print("Two complete matching assessments per candidate. No publication.")
+
+
 def draft(archive, directory):
     with ZipFile(archive) as bundle:
         data = bundle.read("bukhari/hadith.json")
@@ -201,8 +263,16 @@ def draft(archive, directory):
                     arabic=row["language"]["ar"]["text"],
                     translation=None,
                     offered=[],
+                    used=None,
+                    flags=None,
+                    reader="",
+                    checks={
+                        axis: dict(arabic="", translation="", verdict="", reason="")
+                        for axis in AXES
+                    },
                 )
             )
+            key[blind]["binding"] = binding(packet[-1])
     require(len(packet) == 9, "incomplete sample")
     directory.mkdir(mode=0o700)
     for name, value in [("key", key), ("reader-a", packet), ("reader-b", packet)]:
@@ -219,7 +289,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "--draft", nargs=2, type=Path, metavar=("BUKHARI_ZIP", "NEW_DIRECTORY")
     )
+    parser.add_argument("--assess", type=Path)
     args = parser.parse_args()
     replay(args.plan, args.results)
     if args.draft:
         draft(*args.draft)
+    if args.assess:
+        assess(args.assess)
