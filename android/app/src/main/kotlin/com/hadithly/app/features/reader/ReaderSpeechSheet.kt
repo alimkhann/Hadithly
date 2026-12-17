@@ -11,9 +11,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -254,7 +254,12 @@ internal fun ReaderSpeechSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Timeline(
-                    tracks, index, progress, reference, { expanded = true }, { play(1) },
+                    tracks,
+                    index,
+                    progress,
+                    reference,
+                    { expanded = true },
+                    { play(1) },
                     Modifier.weight(1f).padding(start = Spacing.md)
                 )
                 Transport(speaker)
@@ -337,7 +342,15 @@ internal fun ReaderSpeechSheet(
             for (item in tracks) {
                 val voices = matching(item)
                 val title: (Voice) -> String = {
-                    if (item.locale.equals("es-419", true)) "${it.name} · ${it.locale.toLanguageTag()}" else it.name
+                    if (item.locale.equals(
+                            "es-419",
+                            true
+                        )
+                    ) {
+                        "${it.name} · ${it.locale.toLanguageTag()}"
+                    } else {
+                        it.name
+                    }
                 }
                 val status = when {
                     speaker.state == State.Loading -> nativeText("Loading…")
@@ -394,8 +407,22 @@ private fun Timeline(
             val expandReference = compact && position == 0
             val code = item.locale.take(2).uppercase(java.util.Locale.ROOT)
             val locale = java.util.Locale.forLanguageTag(item.locale)
-            val name = if (!compact) locale.getDisplayName(locale) else if (position == 0) reference.orEmpty() else code
-            val action = if (skip) stringResource(R.string.speech_skip) else nativeText("Show reader controls")
+            val name = if (!compact) {
+                locale.getDisplayName(locale)
+            } else if (position ==
+                0
+            ) {
+                reference.orEmpty()
+            } else {
+                code
+            }
+            val action = if (skip) {
+                stringResource(
+                    R.string.speech_skip
+                )
+            } else {
+                nativeText("Show reader controls")
+            }
             val segment = when {
                 compact && position == 1 -> Modifier.width(48.dp)
                 else -> Modifier.weight(1f)
@@ -419,19 +446,51 @@ private fun Timeline(
                     ),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.CenterVertically)
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (position == 0) Arrangement.Start else Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(name, maxLines = 1, style = ChromeType.caption,
-                        color = if (skip) colors.interactive else colors.textPrimary)
-                    if (skip) Icon(Icons.Filled.SkipNext, null, Modifier.size(14.dp), tint = colors.interactive)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = if (position ==
+                        0
+                    ) {
+                        Arrangement.Start
+                    } else {
+                        Arrangement.End
+                    },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        name,
+                        maxLines = 1,
+                        style = ChromeType.caption,
+                        color = if (skip) colors.interactive else colors.textPrimary
+                    )
+                    if (skip) {
+                        Icon(
+                            Icons.Filled.SkipNext,
+                            null,
+                            Modifier.size(14.dp),
+                            tint = colors.interactive
+                        )
+                    }
                 }
                 val fill = when {
                     position < current -> 1f
                     position == current -> progress
                     else -> 0f
                 }
-                Box(Modifier.fillMaxWidth().height(3.dp).background(colors.divider, ChromeShapes.pill)) {
-                    if (fill > 0f) Spacer(Modifier.fillMaxWidth(fill).height(3.dp).background(colors.textPrimary, ChromeShapes.pill))
+                Box(
+                    Modifier.fillMaxWidth().height(
+                        3.dp
+                    ).background(colors.divider, ChromeShapes.pill)
+                ) {
+                    if (fill >
+                        0f
+                    ) {
+                        Spacer(
+                            Modifier.fillMaxWidth(
+                                fill
+                            ).height(3.dp).background(colors.textPrimary, ChromeShapes.pill)
+                        )
+                    }
                 }
             }
         }

@@ -315,7 +315,8 @@ class ReaderEntryJourneyTest {
                         )
                         expand.assertHeightIsAtLeast(48.dp).assert(
                             SemanticsMatcher("labeled expand action") { node ->
-                                node.config[SemanticsActions.OnClick].label == "Show reader controls"
+                                node.config[SemanticsActions.OnClick].label ==
+                                    "Show reader controls"
                             }
                         )
                         expand.assertTextContains("Bukhari – 2")

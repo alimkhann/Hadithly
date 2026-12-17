@@ -13,15 +13,18 @@ import XCTest
 final class ReaderR6ATests: XCTestCase {
     @MainActor
     func testSpeechChannelsForEveryReaderLanguage() {
-        let client = ConvexClientWithAuth(deploymentUrl: "https://example.invalid", authProvider: ClerkConvexAuthProvider())
+        let client = ConvexClientWithAuth(
+            deploymentUrl: "https://example.invalid", authProvider: ClerkConvexAuthProvider())
         let row = hadith()
         for language in SupportedLanguages.all {
             let locale = language.code
-            let model = ReaderModel(convex: client, collectionSlug: "bukhari", collectionName: "Test",
+            let model = ReaderModel(
+                convex: client, collectionSlug: "bukhari", collectionName: "Test",
                 language: locale, isSignedIn: { false })
             defer { model.stop() }
             let text = "  Exact " + locale + "\n"
-            let translation = ReaderTranslation(translationId: locale, translation: text, confidence: nil, riskFlags: [],
+            let translation = ReaderTranslation(
+                translationId: locale, translation: text, confidence: nil, riskFlags: [],
                 glossaryNotes: [], source: "official", sourceLabel: "Test", aiModel: nil, groundingUsed: false,
                 citations: [], sourceReferenceUrl: nil, cached: true)
             model.seedQ1TranslationForUITest(id: row.internalId, state: .loaded(translation), allowance: nil)
@@ -89,16 +92,18 @@ final class ReaderR6ATests: XCTestCase {
     }
 
     func testLatinAmericanSpanishUsesOnlyExactOrMexicanVoices() {
-        let spanish = SpeechTrack(passage: "passage", locale: "es-419", edition: "edition",
-                                  label: "publisher", text: "  La paz.\n")
+        let spanish = SpeechTrack(
+            passage: "passage", locale: "es-419", edition: "edition",
+            label: "publisher", text: "  La paz.\n")
         let tags = ["ES-mx", "es-ES", "es-AR", "es", "pt-BR"]
         XCTAssertEqual(spanish.matchingVoices(tags, language: { $0 }), ["ES-mx"])
         XCTAssertEqual(spanish.matchingVoices(tags + ["es-419"], language: { $0 }), ["es-419", "ES-mx"])
         XCTAssertEqual(spanish.locale, "es-419")
         XCTAssertEqual(spanish.edition, "edition")
         XCTAssertEqual(spanish.spokenText, "  La paz.\n")
-        let portuguese = SpeechTrack(passage: "passage", locale: "pt-BR", edition: "edition",
-                                     label: "publisher", text: "Paz.")
+        let portuguese = SpeechTrack(
+            passage: "passage", locale: "pt-BR", edition: "edition",
+            label: "publisher", text: "Paz.")
         XCTAssertEqual(portuguese.matchingVoices(tags + ["pt", "pt-PT"], language: { $0 }), ["pt-BR"])
     }
 

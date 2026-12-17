@@ -188,11 +188,26 @@ class ReaderPassageWindowTest {
     fun speechFollowsVisibleChannelsForEveryReaderLanguage() {
         val row = page(2).items.single().copy(provider = "sunnah_now")
         for ((locale, _) in SupportedLanguages.all) {
-            val text = ReaderTranslation(locale, "  Exact $locale\n", source = "official", sourceLabel = "Test")
+            val text =
+                ReaderTranslation(
+                    locale,
+                    "  Exact $locale\n",
+                    source = "official",
+                    sourceLabel = "Test"
+                )
             val original = speechTracks(row, true, false, locale, text, null)
             assertEquals(listOf("ar"), original.map { it.locale })
             val both = speechTracks(row, true, true, locale, text, null)
-            assertEquals(if (locale == "ar") listOf("ar") else listOf("ar", locale), both.map { it.locale })
+            assertEquals(
+                if (locale ==
+                    "ar"
+                ) {
+                    listOf("ar")
+                } else {
+                    listOf("ar", locale)
+                },
+                both.map { it.locale }
+            )
             if (locale != "ar") {
                 val only = speechTracks(row, false, true, locale, text, null).single()
                 assertEquals(text.translation, only.text)

@@ -60,7 +60,12 @@ class ReaderSpeechTest {
         assertEquals("edition", spanish.edition)
         assertEquals("  La paz.\n", spanish.spokenText)
         val portuguese = spanish.copy(locale = "pt-BR")
-        assertEquals(listOf("pt-BR"), portuguese.matchingVoices(tags + listOf("pt", "pt-PT")) { it })
+        assertEquals(
+            listOf("pt-BR"),
+            portuguese.matchingVoices(tags + listOf("pt", "pt-PT")) {
+                it
+            }
+        )
     }
 
     @Test

@@ -193,7 +193,9 @@ internal class ReaderSpeaker(private val context: Context) {
                 val tts = engine ?: return@post
                 if (status == TextToSpeech.SUCCESS) {
                     voices = installed(tts).sortedWith(
-                        speechVoiceOrder(quality = { it.quality }, latency = { it.latency }, name = { it.name })
+                        speechVoiceOrder(quality = {
+                            it.quality
+                        }, latency = { it.latency }, name = { it.name })
                     )
                     state = State.Idle
                 } else {
