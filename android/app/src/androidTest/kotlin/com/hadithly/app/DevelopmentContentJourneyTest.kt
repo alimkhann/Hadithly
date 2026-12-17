@@ -431,6 +431,7 @@ class DevelopmentContentJourneyTest {
             compose.onNodeWithTag(translation).performScrollTo().performClick()
             compose.waitUntil(75_000) { app.offline.hasLayeredTranslation("bukhari", "en") }
         }
+        leaveOfflineStorage()
         compose.onNodeWithTag("tabs.library").performClick()
         openLibraryCollection(app, "bukhari")
         waitFor("reader.arabic")
@@ -1116,6 +1117,12 @@ class DevelopmentContentJourneyTest {
                 app.offline.recordFor(slug).activeBase
             )
         }
+        leaveOfflineStorage()
+    }
+
+    private fun leaveOfflineStorage() {
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("settings.root.back").performScrollTo().performClick()
     }
 
     private fun openReader(
