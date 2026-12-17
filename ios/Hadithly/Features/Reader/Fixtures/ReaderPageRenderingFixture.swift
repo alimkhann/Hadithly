@@ -48,6 +48,9 @@ struct ReaderPageRenderingFixture: View {
     private var volumeHadiths: [String: [[ReaderHadith]]] {
         if let inkFixture {
             let primary = inkFixture == "long" ? Self.inkHadith(long: true) : Self.inkHadith(long: false)
+            if ProcessInfo.processInfo.environment["SPEECH_FIXTURE"] == "group" {
+                return ["2": [[hadith58, primary]]]
+            }
             return [
                 "2": inkFixture == "feedback"
                     ? [[primary], [Self.inkHadith(long: true)]] : [[primary, hadith58, hadith59]]

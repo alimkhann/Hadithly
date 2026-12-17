@@ -129,6 +129,21 @@ internal class ReaderSpeaker(private val context: Context) {
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
     private var focus: AudioFocusRequest? = null
     private var player: MediaPlayer? = null
+    private var completed = 0
+    private var chunkLength = 0
+    private var total = 0
+
+    fun progress(): Float {
+        if (total == 0) return 0f
+        val media = player
+        val fraction = if (state == State.Preparing || media == null) {
+            0f
+        } else {
+            media.currentPosition.toFloat() / media.duration.coerceAtLeast(1)
+        }
+        return ((completed + fraction * chunkLength) / total).coerceIn(0f, 1f)
+    }
+
     private var output: FileInputStream? = null
     private var token: String? = null
     private var request = 0L
@@ -169,7 +184,10 @@ internal class ReaderSpeaker(private val context: Context) {
 
     fun play(track: SpeechTrack, voice: Voice, speed: Float) {
         val tts = engine ?: return
-        val chunks = track.spokenText.speechChunks(
+        val text = track.spokenText
+        completed = 0
+        total = text.length
+        val chunks = text.speechChunks(
             TextToSpeech.getMaxSpeechInputLength()
         ).iterator()
         val session = ++request
@@ -202,8 +220,10 @@ internal class ReaderSpeaker(private val context: Context) {
                 try {
                     token = file.name
                     output = file.inputStream()
+                    val chunk = chunks.next()
+                    chunkLength = chunk.length
                     check(
-                        tts.synthesizeToFile(chunks.next(), null, file, file.name) ==
+                        tts.synthesizeToFile(chunk, null, file, file.name) ==
                             TextToSpeech.SUCCESS
                     )
                     handler.postDelayed({
@@ -243,6 +263,7 @@ internal class ReaderSpeaker(private val context: Context) {
                             if (player === it) {
                                 player = null
                                 it.release()
+                                completed += chunkLength
                                 next()
                             }
                         }
@@ -278,6 +299,7 @@ internal class ReaderSpeaker(private val context: Context) {
     }
 
     fun stop(next: State = State.Idle) {
+        total = 0
         request++
         handler.removeCallbacksAndMessages(null)
         engine?.stop()

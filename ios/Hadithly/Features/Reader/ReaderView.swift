@@ -3227,6 +3227,7 @@ struct HadithBlock: View {
                         LocalizedStringKey(favorited ? "Remove favorite" : "Add to favorites"),
                         action: requestFavoriteToggle)
                     Button(LocalizedStringKey(hasNote ? "Edit note" : "Add note")) { isEditingNote = true }
+                    speechAction
                     Button("Copy", action: copyHadith)
                     if let url = ReaderShare.canonicalURL(for: hadith) {
                         Button("Share") { shareHadith(url) }
@@ -3261,22 +3262,6 @@ struct HadithBlock: View {
                     reportedTranslation: $reportedTranslation
                 )
             )
-            if !speechTracks.isEmpty {
-                Button {
-                    showingSpeech = true
-                } label: {
-                    Image(systemName: "speaker.wave.2")
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(palette.textPrimary)
-                .accessibilityLabel(
-                    Text("Read aloud") + Text(verbatim: ", " + ReaderSourceLabel.headerText(for: hadith))
-                )
-                .accessibilityIdentifier("reader.speech")
-                .disabled(!isActivePage)
-            }
             ForEach(ReaderSavedMarkers.visible(bookmarked: bookmarked, favorited: favorited, hasNote: hasNote), id: \.self) { marker in
                 switch marker {
                 case .bookmark:
@@ -3392,6 +3377,8 @@ struct HadithBlock: View {
             )
         }
         .accessibilityIdentifier("reader.note")
+
+        speechAction
 
         Button {
             copyHadith()
@@ -3896,6 +3883,18 @@ struct HadithBlock: View {
     private var displayedMain: PublishedReadingOutcome? {
         if let sizingPublication { return sizingPublication.main }
         return model.mainOutcomes[hadith.internalId]
+    }
+
+    @ViewBuilder
+    private var speechAction: some View {
+        if isActivePage, !speechTracks.isEmpty {
+            Button {
+                showingSpeech = true
+            } label: {
+                Label("Play", systemImage: "play.fill")
+            }
+            .accessibilityIdentifier("reader.speech")
+        }
     }
 
     private var speechTracks: [SpeechTrack] {
