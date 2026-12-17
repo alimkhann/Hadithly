@@ -72,6 +72,19 @@ final class ReaderR6ATests: XCTestCase {
         XCTAssertTrue(model.speechTracks(for: row, preferences: prefs).isEmpty)
     }
 
+    func testPlayableSpeechKeepsOnlyVisibleChannelsWithAnExactCompatibleVoice() {
+        let arabic = SpeechTrack(passage: "row", locale: "ar", edition: "ar-edition",
+                                 label: "Publisher", text: "النص")
+        let spanish = SpeechTrack(passage: "row", locale: "es-419", edition: "es-edition",
+                                  label: "Publisher", text: "Texto")
+        let visible = [arabic, spanish]
+        XCTAssertTrue(visible.playable(with: []).isEmpty)
+        XCTAssertTrue([spanish].playable(with: ["es-ES", "es", "ar-001"]).isEmpty)
+        XCTAssertEqual(visible.playable(with: ["ar-001", "es-ES"]), [arabic])
+        XCTAssertEqual(visible.playable(with: ["es-MX"]), [spanish])
+        XCTAssertEqual(visible.playable(with: ["ar-001", "es-419"]), visible)
+    }
+
     func testSpeechProgressBelongsToItsSegment() {
         XCTAssertEqual(readerSpeechSegmentFill(0, current: 0, progress: 0.4), 0.4)
         XCTAssertEqual(readerSpeechSegmentFill(1, current: 0, progress: 0.4), 0)

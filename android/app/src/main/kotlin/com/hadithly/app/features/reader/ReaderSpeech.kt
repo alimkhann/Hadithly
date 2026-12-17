@@ -49,6 +49,9 @@ internal data class SpeechTrack(
         locale.equals("es-419", true) && tag.equals("es-MX", true)
 }
 
+internal fun List<SpeechTrack>.playableWith(voiceTags: Set<String>): List<SpeechTrack> =
+    filter { track -> voiceTags.any(track::matches) }
+
 internal fun speechTracks(
     row: ReaderHadith,
     arabic: Boolean,
@@ -177,19 +180,23 @@ internal class ReaderSpeaker(private val context: Context) {
         }
     }
     private var engine: TextToSpeech? = null
+    private var engineGeneration = 0L
+    private val inventoryHandler = Handler(Looper.getMainLooper())
+    private var cleanedCache = false
 
     fun open() {
+        if (engine != null) return
+        val generation = ++engineGeneration
+        state = State.Loading
         ContextCompat.registerReceiver(
             context,
             unplugged,
             IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
-        if (directory.isDirectory) {
-            directory.listFiles()?.filter { it.name.endsWith(".wav") }?.forEach { it.delete() }
-        }
         engine = TextToSpeech(context) { status ->
-            handler.post {
+            inventoryHandler.post {
+                if (generation != engineGeneration) return@post
                 val tts = engine ?: return@post
                 if (status == TextToSpeech.SUCCESS) {
                     voices = installed(tts).sortedWith(
@@ -232,6 +239,10 @@ internal class ReaderSpeaker(private val context: Context) {
             return stop(State.Failed)
         }
         focus = lease
+        if (!cleanedCache) {
+            cleanedCache = true
+            directory.listFiles()?.filter { it.name.endsWith(".wav") }?.forEach { it.delete() }
+        }
 
         fun next() {
             if (session != request) return
@@ -342,9 +353,13 @@ internal class ReaderSpeaker(private val context: Context) {
     }
 
     fun close() {
+        val tts = engine ?: return
+        engineGeneration++
+        inventoryHandler.removeCallbacksAndMessages(null)
         stop()
+        voices = emptyList()
         context.unregisterReceiver(unplugged)
-        engine?.shutdown()
         engine = null
+        tts.shutdown()
     }
 }

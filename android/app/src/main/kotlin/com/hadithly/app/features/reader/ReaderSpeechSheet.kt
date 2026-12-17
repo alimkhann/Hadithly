@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hadithly.app.R
 import com.hadithly.app.core.data.ReaderHadith
@@ -76,13 +77,26 @@ import com.hadithly.app.features.reader.ReaderSpeaker.State
 import kotlinx.coroutines.delay
 
 @Composable
+internal fun rememberReaderSpeaker(): ReaderSpeaker {
+    val context = LocalContext.current.applicationContext
+    val speaker = remember(context) { ReaderSpeaker(context) }
+    LifecycleResumeEffect(speaker) {
+        speaker.open()
+        onPauseOrDispose { speaker.close() }
+    }
+    return speaker
+}
+
+@Composable
 internal fun ReaderSpeechDock(
     model: ReaderViewModel,
     state: ReaderViewModel.ReaderState,
     preferences: ReaderPreferences,
     page: ReaderViewModel.PreparedPage?,
     previous: ReaderViewModel.PreparedPage?,
-    next: ReaderViewModel.PreparedPage?
+    next: ReaderViewModel.PreparedPage?,
+    speaker: ReaderSpeaker,
+    voiceTags: Set<String>
 ) {
     val rows = page?.window?.rows ?: page?.page?.items.orEmpty()
     val index = rows.indexOfFirst { it.internalId == state.speechPassage }
@@ -92,7 +106,7 @@ internal fun ReaderSpeechDock(
         return
     }
     val search = state.searchSelection?.takeIf { it.canonicalId == row.canonicalId }
-    val tracks = speechTracks(
+    val sourceTracks = speechTracks(
         row,
         publishedArabicVisible(
             row.provider == "layered",
@@ -105,6 +119,11 @@ internal fun ReaderSpeechDock(
         (state.translations[row.internalId] as? TranslationUiState.Loaded)?.translation,
         state.publishedPassages[row.internalId]
     )
+    val tracks = sourceTracks.playableWith(voiceTags)
+    if (tracks.isEmpty()) {
+        LaunchedEffect(row.internalId) { model.selectSpeech(null) }
+        return
+    }
     val original = remember(row.internalId) {
         listOf(
             state.selectedVolumeId,
@@ -140,7 +159,9 @@ internal fun ReaderSpeechDock(
     ReaderSpeechSheet(
         row.readingReference,
         tracks,
-        translationExpected = preferences.translationVisible && state.language != "ar",
+        speaker = speaker,
+        translationUnavailable = preferences.translationVisible && state.language != "ar" &&
+            sourceTracks.none { it.locale != "ar" },
         previous = before?.let { { move(it, previous) } },
         next = after?.let { { move(it, next) } },
         highlight = model::highlightSpeech
@@ -149,10 +170,11 @@ internal fun ReaderSpeechDock(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReaderSpeechSheet(
+private fun ReaderSpeechSheet(
     reference: String,
     tracks: List<SpeechTrack>,
-    translationExpected: Boolean = false,
+    speaker: ReaderSpeaker,
+    translationUnavailable: Boolean,
     previous: (() -> Unit)? = null,
     next: (() -> Unit)? = null,
     highlight: (String?) -> Unit = {},
@@ -165,8 +187,6 @@ internal fun ReaderSpeechSheet(
         LaunchedEffect(account) { dismiss() }
         return
     }
-    val context = LocalContext.current.applicationContext
-    val speaker = remember { ReaderSpeaker(context) }
     var expanded by remember { mutableStateOf(true) }
     var speed by remember { mutableStateOf(1f) }
     var index by remember(tracks) { mutableStateOf(0) }
@@ -205,8 +225,7 @@ internal fun ReaderSpeechSheet(
         action?.invoke()
     }
     DisposableEffect(speaker) {
-        speaker.open()
-        onDispose { speaker.close() }
+        onDispose { speaker.stop() }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { close() }
     LaunchedEffect(tracks, speaker.voices) {
@@ -315,7 +334,7 @@ internal fun ReaderSpeechSheet(
                     Icon(Icons.Filled.SkipNext, stringResource(R.string.speech_next))
                 }
             }
-            if (tracks.isEmpty() || translationExpected && tracks.all { it.locale == "ar" }) {
+            if (translationUnavailable) {
                 Text(stringResource(R.string.speech_untranslated))
             }
             for (item in tracks) {
