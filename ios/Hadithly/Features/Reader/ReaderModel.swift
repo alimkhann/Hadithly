@@ -418,7 +418,7 @@ final class ReaderModel {
     private(set) var arabicSearchPassage: String?
 
     private var readingBinding: LibrarySyncSession?
-    private var readingBindingGeneration = 0
+    private(set) var readingBindingGeneration = 0
 
     private var readingBindingInitialized = false
     private var hasReboundReadingAccount = false

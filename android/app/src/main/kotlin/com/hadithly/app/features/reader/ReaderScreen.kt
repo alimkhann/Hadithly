@@ -2808,6 +2808,7 @@ private fun ReaderPage(
             HadithBlock(
                 hadith = hadith,
                 translationState = state.translations[hadith.internalId],
+                speechPage = if (isActivePage) state.pageIndex else null,
                 publishedPassage = publication,
                 openedTranslation = inlinePanel?.takeIf {
                     isActivePage && it.passageId == hadith.internalId &&
@@ -3883,6 +3884,7 @@ internal fun HadithBlock(
     onCancelCuratedGeneration: () -> Unit = {},
     onReportShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
     onSuggestShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
+    speechPage: Int? = null,
     publishedPassage: LayeredPublishedPassage? = null,
     openedTranslation: LayeredAiStage.Complete? = null,
     searchSelection: ReaderViewModel.LayeredSearchSelection? = null,
@@ -4078,6 +4080,12 @@ internal fun HadithBlock(
             isFavorite = deps.isFavorite,
             hasNote = deps.hasNote,
             onShowSource = onShowSource,
+            speech = {
+                val tracks = speechTracks(hadith, showsArabic, showsTranslation, language, loadedTranslation, publishedPassage)
+                if (tracks.isNotEmpty()) {
+                    ReaderSpeechButton(hadith.readingReference, tracks, speechPage, language)
+                }
+            }
         )
 
         HadithContextMenu(
@@ -4218,7 +4226,8 @@ internal fun HadithHeader(
     isBookmarked: Boolean,
     isFavorite: Boolean,
     onShowSource: () -> Unit,
-    hasNote: Boolean = false
+    hasNote: Boolean = false,
+    speech: @Composable () -> Unit = {}
 ) {
     val colors = LocalHadithlyColors.current
     val claim = hadith.authenticity
@@ -4275,6 +4284,7 @@ internal fun HadithHeader(
                 modifier = Modifier.testTag("reader.exactPassage.${hadith.canonicalId}")
             )
         }
+        speech()
         for (marker in savedMiniMarkers(isBookmarked, isFavorite, hasNote)) {
             Spacer(modifier = Modifier.width(7.dp))
             Icon(

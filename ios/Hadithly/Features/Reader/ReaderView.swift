@@ -3000,6 +3000,7 @@ struct HadithBlock: View {
     @State private var isSubmittingTranslation = false
     @State private var correctionSelection: (target: CuratedCorrectionTarget, content: String)?
     @State private var reportedTranslation: TranslationReportSelection?
+    @State private var showingSpeech = false
     @State private var showingSource = false
     @State private var showingComparison = false
     @State private var choosingComparison = false
@@ -3102,7 +3103,7 @@ struct HadithBlock: View {
         }
         .preference(
             key: ReaderHadithModalKey.self,
-            value: showingSource || isEditingNote || isSharing || pendingSavedRemoval != nil
+            value: showingSpeech || showingSource || isEditingNote || isSharing || pendingSavedRemoval != nil
                     || isSubmittingTranslation || reportedTranslation != nil || showingPrivateTranslation
                     || choosingComparison
         )
@@ -3115,6 +3116,15 @@ struct HadithBlock: View {
             .onChange(of: model.publishedProfile.comparison) { _, choice in
                 if choice == nil { showingComparison = false }
             }
+        .sheet(isPresented: $showingSpeech) {
+            ReaderSpeechSheet(reference: ReaderSourceLabel.headerText(for: hadith), tracks: speechTracks)
+                .presentationDetents([.fraction(0.72), .large])
+        }
+        .onChange(of: speechTracks) { showingSpeech = false }
+        .onChange(of: model.readingBindingGeneration) { showingSpeech = false }
+        .onChange(of: model.pageIndex) { showingSpeech = false }
+        .onChange(of: language) { showingSpeech = false }
+        .onChange(of: isActivePage) { showingSpeech = false }
         .sheet(isPresented: $showingSource, onDismiss: { isSourceButtonFocused = true }) {
             HadithSourceSheet(
                 hadith: hadith, translation: activeTranslation, translationEdition: activeSourceEdition
@@ -3243,6 +3253,17 @@ struct HadithBlock: View {
                     reportedTranslation: $reportedTranslation
                 )
             )
+            if !speechTracks.isEmpty {
+                Button { showingSpeech = true } label: {
+                    Image(systemName: "speaker.wave.2")
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(palette.textPrimary)
+                .accessibilityLabel("Read aloud")
+                .accessibilityIdentifier("reader.speech")
+                .disabled(!isActivePage)
+            }
             ForEach(ReaderSavedMarkers.visible(bookmarked: bookmarked, favorited: favorited, hasNote: hasNote), id: \.self) { marker in
                 switch marker {
                 case .bookmark:
@@ -3864,6 +3885,30 @@ struct HadithBlock: View {
     private var displayedMain: PublishedReadingOutcome? {
         if let sizingPublication { return sizingPublication.main }
         return model.mainOutcomes[hadith.internalId]
+    }
+
+    private var speechTracks: [SpeechTrack] {
+        var tracks = [SpeechTrack]()
+        if language == "ar" || preferences.arabicVisible || showsArabicFallback
+            || model.arabicSearchPassage == hadith.canonicalId {
+            tracks.append(SpeechTrack(passage: hadith.internalId, locale: "ar",
+                edition: hadith.layeredArabicIndexSHA256 ?? hadith.provider,
+                label: hadith.layeredArabicEdition?.publisher ?? hadith.collectionName, text: hadith.arabicText))
+        }
+        if language != "ar", preferences.translationVisible || model.showsSearchTranslation(hadith.canonicalId) {
+            if let block = model.displayedTranslation(for: hadith),
+                block.text.translationId == activeTranslation?.translationId,
+                block.text.translation.utf8.elementsEqual((activeTranslation?.translation ?? "").utf8) {
+                tracks.append(SpeechTrack(passage: hadith.internalId, locale: block.locale,
+                    edition: block.digest, label: block.text.sourceLabel, text: block.text.translation,
+                    expires: block.expiresAt))
+            } else if hadith.provider != "layered", language == "en", activeTranslation == nil,
+                hadith.sourceEditions == nil, let english = hadith.englishText {
+                tracks.append(SpeechTrack(passage: hadith.internalId, locale: language,
+                    edition: hadith.provider, label: hadith.collectionName, text: english))
+            }
+        }
+        return tracks.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     private var activeTranslation: ReaderTranslation? {

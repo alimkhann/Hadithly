@@ -1,0 +1,208 @@
+import AVFoundation
+import SwiftUI
+
+struct SpeechTrack: Equatable {
+    let passage: String
+    let locale: String
+    let edition: String
+    let label: String
+    let text: String
+    var expires: Double = .infinity
+
+    func matches(_ language: String) -> Bool {
+        let tag = locale.lowercased()
+        let candidate = language.lowercased()
+        return candidate == tag || (!tag.contains("-") && candidate.hasPrefix(tag + "-"))
+    }
+
+    var voices: [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices().filter {
+            $0.identifier.hasPrefix("com.apple.") && matches($0.language)
+                && !$0.voiceTraits.contains(.isPersonalVoice)
+        }.sorted { $0.identifier < $1.identifier }
+    }
+}
+
+@MainActor
+private final class ReaderSpeaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+    enum State { case idle, playing, paused, unavailable }
+    @Published private(set) var state = State.idle
+    private let synth = AVSpeechSynthesizer()
+    private var current: AVSpeechUtterance?
+    private let session = AVAudioSession.sharedInstance()
+
+    func play(_ track: SpeechTrack, voiceID: String, rate: Float) {
+        guard track.expires > Date.now.timeIntervalSince1970 * 1000,
+            let voice = track.voices.first(where: { $0.identifier == voiceID })
+        else {
+            stop(.unavailable)
+            return
+        }
+        do {
+            try session.setCategory(.playback, mode: .spokenAudio)
+            try session.setActive(true)
+        } catch {
+            stop(.unavailable)
+            return
+        }
+        let utterance = AVSpeechUtterance(string: track.text)
+        utterance.voice = voice
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * rate
+        current = utterance
+        synth.delegate = self
+        state = .playing
+        synth.speak(utterance)
+    }
+
+    func toggle() {
+        if state == .playing, synth.pauseSpeaking(at: .immediate) {
+            state = .paused
+        } else if state == .paused, synth.continueSpeaking() {
+            state = .playing
+        } else {
+            stop(.unavailable)
+        }
+    }
+
+    func stop(_ next: State = .idle) {
+        if current != nil {
+            current = nil
+            synth.stopSpeaking(at: .immediate)
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        }
+        state = next
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor in
+            if let current, ObjectIdentifier(current) == id { stop() }
+        }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor in
+            if let current, ObjectIdentifier(current) == id { stop(.unavailable) }
+        }
+    }
+}
+
+struct ReaderSpeechSheet: View {
+    let reference: String
+    let tracks: [SpeechTrack]
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var speaker = ReaderSpeaker()
+    @State private var selection = ""
+    @State private var voiceID = ""
+    @State private var rate: Float = 1
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(verbatim: reference)
+                    Text("Synthetic speech. Pronunciation may be inaccurate.").font(.footnote)
+                }
+                if let track = tracks.first(where: { $0.locale == selection }) ?? tracks.first {
+                    controls(track)
+                }
+            }
+            .navigationTitle("Read aloud")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                Button("Done") {
+                    speaker.stop()
+                    dismiss()
+                }
+            }
+        }
+        .onDisappear { speaker.stop() }
+        .onChange(of: phase) { if phase != .active { speaker.stop() } }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
+            speaker.stop()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { note in
+            if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+                == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+            {
+                speaker.stop()
+            }
+        }
+    }
+
+    @ViewBuilder private func controls(_ track: SpeechTrack) -> some View {
+        let active = speaker.state == .playing || speaker.state == .paused
+        let voices = track.voices
+        Section {
+            Picker(
+                "Language",
+                selection: Binding(
+                    get: { track.locale },
+                    set: {
+                        selection = $0
+                        voiceID = ""
+                        speaker.stop()
+                    })
+            ) {
+                ForEach(tracks, id: \.locale) { item in
+                    Text(verbatim: SupportedLanguages.language(for: item.locale).name + " · " + item.label).tag(
+                        item.locale)
+                }
+            }
+            if voices.isEmpty {
+                Text("No offline voice installed for this language. Check Spoken Content in Settings.")
+            } else {
+                Picker("Voice", selection: $voiceID) {
+                    Text("Choose a voice").tag("")
+                    ForEach(voices, id: \.identifier) { voice in
+                        Text(verbatim: voice.name + " · " + voice.language).tag(voice.identifier)
+                    }
+                }
+                .accessibilityIdentifier("reader.voice")
+                Picker("Speed", selection: $rate) {
+                    ForEach([Float(0.75), 1, 1.25, 1.5], id: \.self) { value in
+                        Text(verbatim: value.formatted() + "×").tag(value)
+                    }
+                }
+            }
+        }.disabled(active)
+        Section {
+            if active {
+                Button {
+                    speaker.toggle()
+                } label: {
+                    if speaker.state == .paused {
+                        Label("Resume", systemImage: "play.fill")
+                    } else {
+                        Label("Pause", systemImage: "pause.fill")
+                    }
+                }
+                Button {
+                    speaker.stop()
+                } label: {
+                    Label("Stop", systemImage: "stop.fill")
+                }
+            } else {
+                Button {
+                    speaker.play(track, voiceID: voiceID, rate: rate)
+                } label: {
+                    Label("Play", systemImage: "play.fill")
+                }.disabled(voiceID.isEmpty || phase != .active)
+                if speaker.state == .unavailable { Text("Playback unavailable. Check the voice and audio output.") }
+            }
+        }
+        .task(id: track.expires) {
+            guard track.expires.isFinite else { return }
+            while track.expires > Date.now.timeIntervalSince1970 * 1000 {
+                do {
+                    try await Task.sleep(
+                        for: .seconds(min(3600, track.expires / 1000 - Date.now.timeIntervalSince1970)))
+                } catch { return }
+            }
+            speaker.stop()
+            dismiss()
+        }
+    }
+}
