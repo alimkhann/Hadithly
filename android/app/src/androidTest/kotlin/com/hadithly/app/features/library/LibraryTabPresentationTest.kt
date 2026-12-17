@@ -2,12 +2,14 @@ package com.hadithly.app.features.library
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.MainActivity
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 
@@ -47,6 +49,40 @@ class LibraryTabPresentationTest {
                 app.settings.setOnboardingCompleted(wasOnboarded)
                 app.preferences.setUILocale(originalLocale)
             }
+        }
+    }
+
+    @Test
+    fun guestSavedLibraryActionReusesLibraryTabAndStaysOutOfNotes() {
+        val app = compose.activity.application as HadithlyApplication
+        val wasOnboarded = app.settings.onboardingCompleted.value
+        compose.runOnIdle {
+            assertFalse(app.isSignedIn())
+            app.settings.setOnboardingCompleted(true)
+            app.library.refresh()
+        }
+        try {
+            val saved = compose.onNodeWithTag("tabs.saved")
+            val library = compose.onNodeWithTag("tabs.library")
+            val openLibrary = compose.onNodeWithTag("saved.openLibrary")
+            saved.performClick().assertIsSelected()
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(hasTestTag("saved.openLibrary"))
+                    .fetchSemanticsNodes().size == 1
+            }
+            openLibrary.assertIsDisplayed().performClick()
+            library.assertIsSelected()
+            compose.onNodeWithTag("library.layoutToggle").assertIsDisplayed()
+
+            saved.performClick().assertIsSelected()
+            openLibrary.assertIsDisplayed()
+            compose.onNodeWithTag("saved.filter.trigger").performClick()
+            compose.onNodeWithTag("saved.filter.notes").performClick()
+            openLibrary.assertDoesNotExist()
+            saved.assertIsSelected()
+            assertFalse(app.isSignedIn())
+        } finally {
+            compose.runOnIdle { app.settings.setOnboardingCompleted(wasOnboarded) }
         }
     }
 }
