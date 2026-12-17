@@ -51,7 +51,7 @@ internal fun ReaderSpeechButton(
     }
     if (!open) return
     val session by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
-    val account = session?.id to session?.user?.id
+    val account = Triple(session?.id, session?.user?.id, session?.status)
     val initial = remember { account }
     if (initial != account) {
         LaunchedEffect(account) { open = false }

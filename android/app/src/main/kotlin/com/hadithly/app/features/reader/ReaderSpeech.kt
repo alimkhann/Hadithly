@@ -122,6 +122,7 @@ internal class ReaderSpeaker(private val context: Context) {
     var voices by mutableStateOf(emptyList<Voice>())
         private set
 
+    private val directory = File(context.cacheDir, "reader-speech")
     private val handler = Handler(Looper.getMainLooper())
     private val audio = context.getSystemService(AudioManager::class.java)
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
@@ -145,6 +146,9 @@ internal class ReaderSpeaker(private val context: Context) {
             IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        if (directory.isDirectory) {
+            directory.listFiles()?.filter { it.name.endsWith(".wav") }?.forEach { it.delete() }
+        }
         engine = TextToSpeech(context) { status ->
             handler.post {
                 val tts = engine ?: return@post
@@ -193,7 +197,8 @@ internal class ReaderSpeaker(private val context: Context) {
             }
             state = State.Preparing
             runCatching {
-                val file = File.createTempFile("speech", ".wav", context.cacheDir)
+                check(directory.isDirectory || directory.mkdir())
+                val file = File.createTempFile("speech", ".wav", directory)
                 try {
                     token = file.name
                     output = file.inputStream()
@@ -201,16 +206,23 @@ internal class ReaderSpeaker(private val context: Context) {
                         tts.synthesizeToFile(chunks.next(), null, file, file.name) ==
                             TextToSpeech.SUCCESS
                     )
+                    handler.postDelayed({
+                        if (session == request && token == file.name) stop(State.Failed)
+                    }, 60_000)
                 } finally {
-                    file.delete()
+                    check(file.delete())
                 }
             }.onFailure { stop(State.Failed) }
         }
 
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String) = Unit
-            override fun onError(id: String) {
-                handler.post { if (token == id) stop(State.Failed) }
+            override fun onStop(id: String, interrupted: Boolean) = failed(id)
+            override fun onError(id: String) = failed(id)
+            private fun failed(id: String) {
+                handler.post {
+                    if (session == request && token == id) stop(State.Failed)
+                }
             }
             override fun onDone(id: String) {
                 handler.post {
@@ -267,6 +279,7 @@ internal class ReaderSpeaker(private val context: Context) {
 
     fun stop(next: State = State.Idle) {
         request++
+        handler.removeCallbacksAndMessages(null)
         engine?.stop()
         player?.release()
         player = null
