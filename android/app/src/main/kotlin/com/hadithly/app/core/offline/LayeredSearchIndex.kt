@@ -265,6 +265,18 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
             else -> false
         }
 
+        fun arabicTopic(query: String): String? = when (key(query)) {
+            "النوايا", "niyyah", "intention", "intentions", "намерение", "намерения" ->
+                "الأعمال بالنيات"
+            "ضبط الغضب", "la taghdab", "control your anger", "do not get angry", "не гневайся" ->
+                "لا تغضب"
+            "la darar wa la dirar", "do no harm" -> "لا ضرر ولا ضرار"
+            "five pillars of islam", "пять столпов ислама" -> "بني الإسلام على خمس"
+            "speak good or remain silent", "говори благое или молчи" -> "فليقل خيرا أو ليصمت"
+            "إكرام الجار", "honor your neighbor" -> "فليكرم جاره"
+            else -> null
+        }
+
         private fun key(text: String): String = buildString {
             Normalizer.normalize(
                 text,

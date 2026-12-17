@@ -87,7 +87,9 @@ owns the search cache and binds each index to the active immutable manifest.
 SQLite FTS4 keeps the same search behavior on the supported native SQLite
 builds. Each index is built from verified local shards, uses separate
 normalized search text, and resolves results through the Arabic edition's
-exact canonical location. Exact printed aliases precede text matches. Searches
+exact canonical location. Exact printed aliases precede text matches. After
+an installed text miss, [topic search](HAD-70_DISCOVERY.md) can retry one
+Arabic phrase on the same authorized index. Searches
 do not read Saved, Continue, or any other private activity.
 
 The schema 3 Reader uses installed indexes without a network request. Missing

@@ -18,6 +18,7 @@ import com.hadithly.app.core.offline.LayeredReaderSession
 import com.hadithly.app.core.offline.LayeredReadingTranslation
 import com.hadithly.app.core.offline.LayeredSelection
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -74,6 +75,23 @@ class SameLanguageOfflineEditionsTest {
             assertEquals(setOf(a2, b2), choices.map { it.manifestDigest }.toSet())
             assertEquals(a2, choices.single { it.isDefault == true }.manifestDigest)
 
+            val meaning = reader.search("намерение", "ar", networkAvailable = false).single()
+            assertEquals(fixture.arabic.access.manifestSHA256, meaning.searchDigest)
+            val target = checkNotNull(reader.searchLocation(meaning, "ar"))
+            assertEquals(
+                Fixture.PASSAGE,
+                reader.page(target.volumeId, 0, target).items.single().canonicalId
+            )
+            assertTrue(reader.search("no intention", "ar", networkAvailable = false).isEmpty())
+            val references = reader.search(
+                "niyyah",
+                "ar",
+                referencesOnly = true,
+                networkAvailable = false
+            )
+            assertTrue(references.isEmpty())
+            val lexical = reader.search("بالنيات", "ar", networkAvailable = false).single()
+            assertEquals(meaning.canonicalId, lexical.canonicalId)
             val defaultMiss = reader.search("bluequasar", "en", networkAvailable = false)
             assertTrue(defaultMiss.isEmpty())
             val exactHit = reader.search(
@@ -171,6 +189,10 @@ class SameLanguageOfflineEditionsTest {
                 translationDigest = b2
             )
             assertEquals(b2, coldHits.single().searchDigest)
+            reopened.recordAuthorization(Fixture.SLUG, "ar", base.manifestSHA256, null, null)
+            assertNull(reader.searchLocation(meaning, "ar"))
+            val revoked = runCatching { reader.search("niyyah", "ar", networkAvailable = false) }
+            assertTrue(revoked.exceptionOrNull() is IOException)
         } finally {
             directory.deleteRecursively()
         }
@@ -181,7 +203,7 @@ class SameLanguageOfflineEditionsTest {
         private val contentDigest = LayeredContent.digest(
             "synthetic Arabic base".encodeToByteArray()
         )
-        val arabic = layer("ar", "reference", "1", "نص")
+        val arabic = layer("ar", "reference", "1", "الأعمال بالنيات")
         val a1 = layer("en", "publisher-a", "1", "redquasar")
         val a2 = layer("en", "publisher-a", "2", "amberquasar")
         val b1 = layer("en", "publisher-b", "1", "greenquasar")

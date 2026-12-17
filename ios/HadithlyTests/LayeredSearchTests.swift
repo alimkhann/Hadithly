@@ -240,7 +240,7 @@ final class LayeredSearchTests: XCTestCase {
                 manifest: manifest,
                 access: .init(manifestSHA256: LayeredContent.digest(encoder.encode(manifest)), expiresAt: deadline))
         }
-        let arabic = try layer("arabic", "one", "الأصل")
+        let arabic = try layer("arabic", "one", "الأعمال بالنيات")
         let a1 = try layer("first", "one", "ambermarker", base: arabic)
         let a2 = try layer("first", "two", "olivemarker", base: arabic)
         let b = try layer("second", "one", "violetmarker", base: arabic)
@@ -318,6 +318,19 @@ final class LayeredSearchTests: XCTestCase {
             selection: try XCTUnwrap(defaultPack), installation: store,
             client: try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534"))),
             appVersion: "0.1.0", source: .offlineReceipt)
+        let meanings = try await session.search("намерение", locale: "ar", limit: 10)
+        let meaning = try XCTUnwrap(meanings.first)
+        XCTAssertEqual(meaning.searchDigest, base)
+        let location = await session.searchLocation(meaning, locale: "ar")
+        let target = try XCTUnwrap(location)
+        let opened = try await session.page(volume: target.volumeId, index: 0, target: target)
+        XCTAssertEqual(opened.items.first?.canonicalId, "anchor")
+        let references = try await session.search("niyyah", locale: "ar", limit: 10, referencesOnly: true)
+        XCTAssertTrue(references.isEmpty)
+        let lexical = try await session.search("بالنيات", locale: "ar", limit: 10)
+        XCTAssertEqual(lexical.first?.canonicalId, meaning.canonicalId)
+        let negative = try await session.search("no intention", locale: "ar", limit: 10)
+        XCTAssertTrue(negative.isEmpty)
         let exactHits = try await session.search(
             "violetmarker", locale: "en", translationDigest: b.access.manifestSHA256, limit: 10)
         XCTAssertEqual(exactHits.first?.searchDigest, b.access.manifestSHA256)
@@ -371,6 +384,14 @@ final class LayeredSearchTests: XCTestCase {
         let remaining = try await cold.active(
             collection: slug, locale: "en", translationDigest: b.access.manifestSHA256)
         XCTAssertEqual(remaining?.translation?.access.manifestSHA256, b.access.manifestSHA256)
+        _ = try await store.recordAuthorization(
+            collection: slug, locale: "ar", arabicDigest: base, translationDigest: nil, access: nil)
+        let denied = await session.searchLocation(meaning, locale: "ar")
+        XCTAssertNil(denied)
+        do {
+            _ = try await session.search("niyyah", locale: "ar", limit: 10)
+            XCTFail("Revoked Arabic remained searchable")
+        } catch LayeredContentError.expired {}
     }
 
     func testPinnedBukhariSearchAndIndependentWithdrawal() async throws {
