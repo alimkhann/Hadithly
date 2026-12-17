@@ -149,7 +149,7 @@ for model in multilingual-e5-small LaBSE; do
 done
 ```
 
-For lexical-only replay, stop after fetching the editions and run
+For lexical-only replay on Linux, stop after fetching the editions and run
 `python3 -B scripts/content/benchmark_held_out.py "$D" lexical --paired`.
 The runner prints per-language scores for every method, per-query ranks
 in test order without references, wall times, CPU time and peak memory.
