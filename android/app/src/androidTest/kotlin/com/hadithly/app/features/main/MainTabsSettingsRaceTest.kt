@@ -1,7 +1,6 @@
 package com.hadithly.app.features.main
 
 import android.view.KeyEvent
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -11,7 +10,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hadithly.app.core.preferences.ReaderTheme
-import com.hadithly.app.core.theme.LocalWadiFixtures
 import com.hadithly.app.core.theme.LocalizedPreview
 import com.hadithly.app.features.library.LibraryEdition
 import com.hadithly.app.features.reader.ReaderOpenTarget
@@ -32,18 +30,16 @@ class MainTabsSettingsRaceTest {
         val resolved = CompletableDeferred<Unit>()
         compose.setContent {
             LocalizedPreview(ReaderTheme.DARK) {
-                CompositionLocalProvider(LocalWadiFixtures provides true) {
-                    MainTabs(onShowSignIn = {}, resolveFresh = { slug, name ->
-                        entered.complete(Unit)
-                        try {
-                            release.await()
-                            resolved.complete(Unit)
-                            LibraryEdition(slug, name)
-                        } finally {
-                            finished.complete(Unit)
-                        }
-                    })
-                }
+                MainTabs(onShowSignIn = {}, resolveFresh = { slug, name ->
+                    entered.complete(Unit)
+                    try {
+                        release.await()
+                        resolved.complete(Unit)
+                        LibraryEdition(slug, name)
+                    } finally {
+                        finished.complete(Unit)
+                    }
+                })
             }
         }
 
@@ -65,9 +61,7 @@ class MainTabsSettingsRaceTest {
         val target = mutableStateOf<ReaderOpenTarget?>(null)
         compose.setContent {
             LocalizedPreview(ReaderTheme.DARK) {
-                CompositionLocalProvider(LocalWadiFixtures provides true) {
-                    MainTabs(onShowSignIn = {}, canonicalTarget = target.value)
-                }
+                MainTabs(onShowSignIn = {}, canonicalTarget = target.value)
             }
         }
         val settingsBack = "settings.root.back"
