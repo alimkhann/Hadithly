@@ -44,21 +44,24 @@ final class LayeredSearchTests: XCTestCase {
             defer { try? FileManager.default.removeItem(at: file) }
             var db: OpaquePointer?
             XCTAssertEqual(sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil), SQLITE_OK)
-            let passages = portable
+            let passages =
+                portable
                 ? "CREATE TABLE passages (ordinal INTEGER PRIMARY KEY, canonicalId TEXT);"
                 : """
-                    CREATE TABLE passages (ordinal INTEGER PRIMARY KEY, id TEXT, shard INTEGER, row INTEGER,
-                        reference TEXT, preview TEXT);
-                    """
-            let aliases = portable
+                CREATE TABLE passages (ordinal INTEGER PRIMARY KEY, id TEXT, shard INTEGER, row INTEGER,
+                    reference TEXT, preview TEXT);
+                """
+            let aliases =
+                portable
                 ? "CREATE TABLE aliases (scheme TEXT, label TEXT, ordinal INTEGER);"
                 : "CREATE TABLE aliases (printed INTEGER, label TEXT, ordinal INTEGER);"
-            let rows = portable
+            let rows =
+                portable
                 ? "INSERT INTO passages VALUES (1,'literal'), (2,'ascii'), (3,'first'), (4,'second'), (5,'decoy');"
                 : """
-                    INSERT INTO passages VALUES (1,'literal',0,0,'',''), (2,'ascii',0,1,'',''),
-                        (3,'first',0,2,'',''), (4,'second',0,3,'',''), (5,'decoy',0,4,'','');
-                    """
+                INSERT INTO passages VALUES (1,'literal',0,0,'',''), (2,'ascii',0,1,'',''),
+                    (3,'first',0,2,'',''), (4,'second',0,3,'',''), (5,'decoy',0,4,'','');
+                """
             let first = portable ? "'first-scheme'" : "1"
             let second = portable ? "'second-scheme'" : "1"
             let aliasRows = """
@@ -83,7 +86,8 @@ final class LayeredSearchTests: XCTestCase {
                 XCTAssertEqual(try ids(miss), [], miss)
             }
             if portable {
-                XCTAssertEqual(try index.portableMatches("first-scheme:037", locale: "ar", limit: 2).map { $0.id }, ["first"])
+                XCTAssertEqual(
+                    try index.portableMatches("first-scheme:037", locale: "ar", limit: 2).map { $0.id }, ["first"])
                 XCTAssertEqual(
                     try index.portableMatches("۰۰۵.۱a", locale: "en", limit: 2, referencesOnly: true).map { $0.id }, [])
             }

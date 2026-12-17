@@ -68,21 +68,33 @@ class LayeredSearchAcceptanceTest {
         for (portable in listOf(false, true)) {
             val file = File.createTempFile("digits", ".sqlite", context.cacheDir)
             try {
-                SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                SQLiteDatabase.openDatabase(
+                    file.path,
+                    null,
+                    SQLiteDatabase.OPEN_READWRITE
+                ).use { db ->
                     if (portable) {
-                        db.execSQL("CREATE TABLE passages (ordinal INTEGER PRIMARY KEY, canonicalId TEXT)")
-                        db.execSQL("CREATE TABLE aliases (scheme TEXT, label TEXT, ordinal INTEGER)")
+                        db.execSQL(
+                            "CREATE TABLE passages (ordinal INTEGER PRIMARY KEY, canonicalId TEXT)"
+                        )
+                        db.execSQL(
+                            "CREATE TABLE aliases (scheme TEXT, label TEXT, ordinal INTEGER)"
+                        )
                         db.execSQL(
                             "INSERT INTO passages VALUES (1,'literal'), (2,'ascii'), (3,'first'), (4,'second'), (5,'decoy')"
                         )
                     } else {
                         db.execSQL(
-                            "CREATE TABLE passages (ordinal INTEGER PRIMARY KEY, id TEXT, shard INTEGER, row INTEGER, " +
+                            "CREATE TABLE passages (ordinal INTEGER PRIMARY KEY, id TEXT, " +
+                                "shard INTEGER, row INTEGER, " +
                                 "reference TEXT, preview TEXT)"
                         )
-                        db.execSQL("CREATE TABLE aliases (printed INTEGER, label TEXT, ordinal INTEGER)")
                         db.execSQL(
-                            "INSERT INTO passages VALUES (1,'literal',0,0,'',''), (2,'ascii',0,1,'',''), " +
+                            "CREATE TABLE aliases (printed INTEGER, label TEXT, ordinal INTEGER)"
+                        )
+                        db.execSQL(
+                            "INSERT INTO passages VALUES (1,'literal',0,0,'',''), " +
+                                "(2,'ascii',0,1,'',''), " +
                                 "(3,'first',0,2,'',''), (4,'second',0,3,'',''), (5,'decoy',0,4,'','')"
                         )
                     }
@@ -103,7 +115,13 @@ class LayeredSearchAcceptanceTest {
                     assertEquals(listOf("ascii"), ids("۰۰۵.۱a"))
                     assertEquals(listOf("ascii"), ids("005.1a"))
                     assertEquals(listOf("first", "second"), ids("٠٣٧"))
-                    for (miss in listOf("٥.١a", "۰۰۵.۱A", "other ٠٠٥", "٠٣٧-٤", "first-scheme:٠٣٧")) {
+                    for (miss in listOf(
+                        "٥.١a",
+                        "۰۰۵.۱A",
+                        "other ٠٠٥",
+                        "٠٣٧-٤",
+                        "first-scheme:٠٣٧"
+                    )) {
                         assertEquals(miss, emptyList<String>(), ids(miss))
                     }
                     if (portable) {
@@ -111,7 +129,14 @@ class LayeredSearchAcceptanceTest {
                             listOf("first"),
                             index.portableMatches("first-scheme:037", "ar", 2).map { it.first }
                         )
-                        assertTrue(index.portableMatches("۰۰۵.۱a", "en", 2, referencesOnly = true).isEmpty())
+                        assertTrue(
+                            index.portableMatches(
+                                "۰۰۵.۱a",
+                                "en",
+                                2,
+                                referencesOnly = true
+                            ).isEmpty()
+                        )
                     }
                 }
             } finally {
