@@ -1,0 +1,12 @@
+<resources>
+    <string name="speech_read">Leer en voz alta</string>
+    <string name="speech_disclaimer">Voz sintética. Puede haber errores de pronunciación.</string>
+    <string name="speech_voice">Voz</string>
+    <string name="speech_choose">Elige una voz</string>
+    <string name="speech_speed">Velocidad</string>
+    <string name="speech_play">Reproducir</string>
+    <string name="speech_stop">Detener</string>
+    <string name="speech_missing">No hay voz sin conexión para este idioma. Revisa los ajustes de voz.</string>
+    <string name="speech_failed">No se puede reproducir. Revisa la voz y la salida de audio.</string>
+    <string name="speech_preparing">Preparando la voz…</string>
+</resources>

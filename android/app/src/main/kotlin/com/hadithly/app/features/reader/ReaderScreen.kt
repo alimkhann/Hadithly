@@ -2844,6 +2844,7 @@ private fun ReaderPage(
             HadithBlock(
                 hadith = hadith,
                 translationState = state.translations[hadith.internalId],
+                speechPage = if (isActivePage) state.pageIndex else null,
                 publishedPassage = publication,
                 openedTranslation = inlinePanel?.takeIf {
                     isActivePage && it.passageId == hadith.internalId &&
@@ -3895,6 +3896,7 @@ internal fun HadithBlock(
     onCancelCuratedGeneration: () -> Unit = {},
     onReportShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
     onSuggestShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
+    speechPage: Int? = null,
     publishedPassage: LayeredPublishedPassage? = null,
     openedTranslation: LayeredAiStage.Complete? = null,
     searchSelection: ReaderViewModel.LayeredSearchSelection? = null,
@@ -3997,6 +3999,18 @@ internal fun HadithBlock(
             editions[language]?.firstOrNull()?.text == null && language != "ar" &&
             it.locale == language
     }
+    val tracks = speechTracks(
+        hadith,
+        showsArabic,
+        showsTranslation,
+        language,
+        loadedTranslation,
+        publishedPassage
+    )
+    var speaking by remember(tracks, speechPage, language) { mutableStateOf(false) }
+    if (speaking) {
+        ReaderSpeechSheet(hadith.readingReference, tracks) { speaking = false }
+    }
     val menuActions = localizedHadithMenuActions(
         hadithMenuActions(
             isBookmarked = deps.isBookmarked,
@@ -4036,6 +4050,11 @@ internal fun HadithBlock(
                 }
             },
             onEditNote = onEditNote,
+            onPlay = if (speechPage != null && tracks.isNotEmpty()) {
+                { speaking = true }
+            } else {
+                null
+            },
             onCopy = { doCopy() },
             onShare = shareUrl?.let { { doShare(it) } },
             onReport = onReport,
@@ -4696,7 +4715,8 @@ internal fun hadithMenuActions(
     onReport: (ReaderTranslation) -> Unit,
     onSuggest: ((ReaderTranslation?) -> Unit)?,
     onReportShared: (() -> Unit)? = null,
-    onSuggestShared: (() -> Unit)? = null
+    onSuggestShared: (() -> Unit)? = null,
+    onPlay: (() -> Unit)? = null
 ): List<HadithMenuAction> = buildList {
     add(
         HadithMenuAction(
@@ -4716,6 +4736,9 @@ internal fun hadithMenuActions(
             label = if (hasNote) "Edit note" else "Add note",
         ) { onEditNote() },
     )
+    if (onPlay != null) {
+        add(HadithMenuAction("reader.speech", "Play", onInvoke = onPlay))
+    }
     add(HadithMenuAction(testTag = "reader.copy", label = "Copy") { onCopy() })
     if (onShare !=
         null
@@ -4754,7 +4777,8 @@ internal fun localizedHadithMenuActions(actions: List<HadithMenuAction>): List<H
         "Suggest translation" -> "Suggest a translation"
         else -> action.label
     }
-    action.copy(label = nativeText(key))
+    val label = if (key == "Play") stringResource(R.string.speech_play) else nativeText(key)
+    action.copy(label = label)
 }
 
 /**

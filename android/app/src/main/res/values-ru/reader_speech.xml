@@ -1,0 +1,12 @@
+<resources>
+    <string name="speech_read">Читать вслух</string>
+    <string name="speech_disclaimer">Синтезированная речь. Возможны ошибки произношения.</string>
+    <string name="speech_voice">Голос</string>
+    <string name="speech_choose">Выберите голос</string>
+    <string name="speech_speed">Скорость</string>
+    <string name="speech_play">Воспроизвести</string>
+    <string name="speech_stop">Остановить</string>
+    <string name="speech_missing">Нет офлайн-голоса для этого языка. Проверьте настройки речи.</string>
+    <string name="speech_failed">Не удалось начать чтение. Проверьте голос и вывод звука.</string>
+    <string name="speech_preparing">Подготовка речи…</string>
+</resources>

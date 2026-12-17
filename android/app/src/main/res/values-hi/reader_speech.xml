@@ -1,0 +1,12 @@
+<resources>
+    <string name="speech_read">बोलकर पढ़ें</string>
+    <string name="speech_disclaimer">कृत्रिम आवाज़। उच्चारण में गलतियाँ हो सकती हैं।</string>
+    <string name="speech_voice">आवाज़</string>
+    <string name="speech_choose">आवाज़ चुनें</string>
+    <string name="speech_speed">गति</string>
+    <string name="speech_play">चलाएँ</string>
+    <string name="speech_stop">बंद करें</string>
+    <string name="speech_missing">इस भाषा की ऑफ़लाइन आवाज़ उपलब्ध नहीं है। बोलने की सेटिंग देखें।</string>
+    <string name="speech_failed">चला नहीं सके। आवाज़ और ऑडियो आउटपुट जाँचें।</string>
+    <string name="speech_preparing">आवाज़ तैयार हो रही है…</string>
+</resources>

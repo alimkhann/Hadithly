@@ -1,0 +1,12 @@
+<resources>
+    <string name="speech_read">بلند آواز میں پڑھیں</string>
+    <string name="speech_disclaimer">مصنوعی آواز۔ تلفظ میں غلطی ہو سکتی ہے۔</string>
+    <string name="speech_voice">آواز</string>
+    <string name="speech_choose">آواز منتخب کریں</string>
+    <string name="speech_speed">رفتار</string>
+    <string name="speech_play">چلائیں</string>
+    <string name="speech_stop">روکیں</string>
+    <string name="speech_missing">اس زبان کے لیے آف لائن آواز نہیں ہے۔ گفتار کی ترتیبات دیکھیں۔</string>
+    <string name="speech_failed">آواز نہیں چل سکی۔ آواز اور آڈیو آؤٹ پٹ چیک کریں۔</string>
+    <string name="speech_preparing">آواز تیار ہو رہی ہے…</string>
+</resources>

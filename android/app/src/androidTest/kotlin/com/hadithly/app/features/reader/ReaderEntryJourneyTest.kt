@@ -1,19 +1,28 @@
 package com.hadithly.app.features.reader
 
 import android.content.ContextWrapper
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
 import com.hadithly.app.HadithlyApplication
@@ -46,7 +55,29 @@ class ReaderEntryJourneyTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun freshContinueSavedAndLinkLandAndReturnToTheirSource() {
+    fun freshContinueSavedAndLinkLandAndReturnToTheirSource() = journey(false)
+
+    @Test
+    fun readAloud() = journey(true)
+
+    @Test
+    fun readArabic() = journey(true, arabic = true)
+
+    @Test
+    fun missingVoiceNeverEnablesPlay() {
+        val track = SpeechTrack("p", "kk", "fixture", "Test", "Сынақ")
+        compose.setContent {
+            LocalizedPreview(ReaderTheme.DARK, "en") {
+                ReaderSpeechSheet("Test 1", listOf(track)) {}
+            }
+        }
+        compose.waitUntil(15000) {
+            compose.onNodeWithText("No offline voice", substring = true).isDisplayed()
+        }
+        compose.onNodeWithContentDescription("Play").assertIsNotEnabled()
+    }
+
+    private fun journey(speech: Boolean, arabic: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val directory = File(app.cacheDir, "reader-entry-${UUID.randomUUID()}").apply { mkdirs() }
         val context = object : ContextWrapper(app) {
@@ -97,6 +128,7 @@ class ReaderEntryJourneyTest {
                                         openPosition = open.position,
                                         targetSource = open.source,
                                         library = library,
+                                        hasDefaultNetwork = { true },
                                         outlineLoader = {
                                             if (open.source == ReaderTargetSource.CANONICAL_LINK) {
                                                 CollectionOutlineResult(
@@ -136,7 +168,15 @@ class ReaderEntryJourneyTest {
                                                 }
                                                 page(label, volume)
                                             } else {
-                                                page(number ?: "1")
+                                                val first = page(number ?: "1")
+                                                if (speech && (number == null || number == "1")) {
+                                                    first.copy(
+                                                        items = first.items + page("2").items,
+                                                        pageSize = 2.0
+                                                    )
+                                                } else {
+                                                    first
+                                                }
                                             }
                                         },
                                         translationReads = ReaderTranslationReads(
@@ -173,6 +213,76 @@ class ReaderEntryJourneyTest {
                         hasContentDescription("Bukhari – $number", substring = true)
                 )
                 compose.waitUntil(6_000) { label.isDisplayed() }
+                if (speech) {
+                    val play = compose.onNode(hasTestTag("reader.speech"))
+                    play.assertDoesNotExist()
+                    compose.onNodeWithContentDescription("Play").assertDoesNotExist()
+                    val second = compose.onAllNodes(hasTestTag("reader.hadithBlock"))[1]
+                    val actions = second.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+                    check(actions.any { it.label == "Play" })
+                    second.performTouchInput { longClick() }
+                    compose.waitUntil(5000) { play.isDisplayed() }
+                    play.performClick()
+                    compose.waitUntil(30000) {
+                        compose.onNodeWithText("No offline", substring = true).isDisplayed() ||
+                            compose.onNodeWithText("Choose a voice").isDisplayed()
+                    }
+                    val language = compose.onNodeWithText("ar · ", substring = true)
+                    if (!arabic && language.isDisplayed()) {
+                        language.performClick()
+                        compose.onNodeWithText("en · ", substring = true).performClick()
+                    }
+                    compose.onNodeWithText("Choose a voice").performClick()
+                    val prefix = if (arabic) "ar-xa-x-" else "en-us-x-"
+                    val voice = hasText(prefix, substring = true, ignoreCase = true)
+                    compose.onAllNodes(voice).onFirst().performClick()
+                    Thread.sleep(2000)
+                    compose.onNodeWithContentDescription("Play").performClick()
+                    compose.waitUntil(10000) {
+                        compose.onNodeWithContentDescription("Pause").isDisplayed()
+                    }
+                    Thread.sleep(1200)
+                    compose.onNodeWithContentDescription("Pause").performClick()
+                    Thread.sleep(1000)
+                    val expand = compose.onNode(hasTestTag("reader.speech.expand"))
+                    expand.assertTextContains("Bukhari – 2")
+                    expand.performClick()
+                    compose.onNodeWithContentDescription("Resume").performClick()
+                    Thread.sleep(1300)
+                    compose.onNodeWithContentDescription("Stop").performClick()
+                    compose.onNodeWithContentDescription("Play").performClick()
+                    compose.waitUntil(10000) {
+                        compose.onNodeWithContentDescription("Pause").isDisplayed()
+                    }
+                    val audio = app.getSystemService(AudioManager::class.java)
+                    val interrupt = AudioFocusRequest.Builder(
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                    ).build()
+                    check(
+                        audio.requestAudioFocus(interrupt) ==
+                            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+                    )
+                    try {
+                        compose.waitUntil(5000) {
+                            compose.onNodeWithContentDescription("Play").isDisplayed()
+                        }
+                    } finally {
+                        audio.abandonAudioFocusRequest(interrupt)
+                    }
+                    compose.onNodeWithContentDescription("Done").performClick()
+                    compose.onNodeWithContentDescription("Back").performClick()
+                    compose.waitUntil(6000) { source.isDisplayed() }
+                    compose.onNodeWithText("Resume collection").performClick()
+                    compose.waitUntil(6000) {
+                        compose.onNodeWithContentDescription(
+                            "Bukhari – 57",
+                            substring = true
+                        ).isDisplayed()
+                    }
+                    play.assertDoesNotExist()
+                    compose.onNodeWithContentDescription("Pause").assertDoesNotExist()
+                    return
+                }
                 compose.onNodeWithContentDescription("Back").performClick()
                 compose.waitUntil(6_000) { source.isDisplayed() }
             }
@@ -191,8 +301,10 @@ class ReaderEntryJourneyTest {
                 providerHadithId = number,
                 collectionSlug = "bukhari",
                 volumeId = volume,
-                arabicText = "نص تجريبي $number",
-                englishText = "Example $number",
+                arabicText = "نص تجريبي $number. هذا النص لاختبار القراءة بصوت عالٍ. " +
+                    "هذا مثال لاختبار التوقف والاستئناف.",
+                englishText = "Example $number. Deeds are judged by intentions. " +
+                    "Each person will have what they intended.",
                 referenceDisplay = "Bukhari – $number",
                 collectionName = "Bukhari",
                 authenticity = AuthenticityClaim(

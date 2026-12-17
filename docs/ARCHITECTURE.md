@@ -64,6 +64,10 @@ legacy position writes nor guest sync substitute a nearby report. Layered paths
 continue to bind the exact Arabic manifest and any explicitly selected translation
 manifest. No route changes Saved identity or the selected reference edition.
 
+### Reader speech
+
+Play in the passage context menu opens a foreground player for that passage. VoiceOver and TalkBack expose the same action. Tapping the reference expands the compact player. Progress is read-only. The Reader supplies the visible Arabic or selected published text, passage identity, locale, edition and expiry. A track ends at the passage boundary. Changing tracks requires a new voice choice and Play. The sheet owns the iOS speech synthesizer and audio session. The Android sheet owns speech synthesis, audio focus and a media player. Android unlinks each temporary file after submitting the chunk and keeps an open descriptor for playback. Neither app stores listening history or requests server audio.
+
 ## Presentation tokens
 
 The platform themes own colors and control recipes. App appearance resolves app
@@ -87,7 +91,9 @@ owns the search cache and binds each index to the active immutable manifest.
 SQLite FTS4 keeps the same search behavior on the supported native SQLite
 builds. Each index is built from verified local shards, uses separate
 normalized search text, and resolves results through the Arabic edition's
-exact canonical location. Exact printed aliases precede text matches. Searches
+exact canonical location. Exact printed aliases precede text matches. After
+an installed text miss, [topic search](HAD-70_DISCOVERY.md) can retry one
+Arabic phrase on the same authorized index. Searches
 do not read Saved, Continue, or any other private activity.
 
 The schema 3 Reader uses installed indexes without a network request. Missing

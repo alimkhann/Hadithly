@@ -19,6 +19,64 @@ final class ReaderR6AUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    private func openSpeech(_ app: XCUIApplication, index: Int) {
+        let play = app.buttons["reader.speech"]
+        XCTAssertFalse(play.exists)
+        let text = app.staticTexts.matching(identifier: "reader.arabic").element(boundBy: index)
+        let target = text.exists ? text : app.buttons.matching(identifier: "reader.hadithLabel").element(boundBy: index)
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        target.press(forDuration: 1)
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        play.tap()
+    }
+
+    func testMissingSpeechVoice() {
+        let app = launchFixture(environment: [
+            "SPEECH_FIXTURE": "ky", "Q1_LANGUAGE": "ky", "R6A_ARABIC_VISIBLE": "false",
+        ])
+        openSpeech(app, index: 0)
+        let unavailable = app.staticTexts["No offline voice for this language. Check speech settings."]
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["Play"].isEnabled)
+        app.buttons["Done"].tap()
+        XCTAssertFalse(app.buttons["reader.speech"].exists)
+    }
+
+    func testSpeechControls() {
+        let app = launchFixture(environment: [
+            "INK_FIXTURE": "long", "R6A_ARABIC_VISIBLE": "true", "SPEECH_FIXTURE": "group",
+        ])
+        openSpeech(app, index: 1)
+        let voice = app.buttons["reader.voice"]
+        XCTAssertTrue(voice.waitForExistence(timeout: 5), app.debugDescription)
+        voice.tap()
+        XCTContext.runActivity(named: "Voice choices") { $0.add(XCTAttachment(screenshot: app.screenshot())) }
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "ar-")).firstMatch.tap()
+        app.buttons["Play"].tap()
+        let pause = app.buttons["Pause"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 4))
+        sleep(4)
+        pause.tap()
+        let expand = app.buttons["reader.speech.expand"]
+        XCTAssertTrue(expand.label.contains("3"))
+        expand.tap()
+        app.buttons["Resume"].tap()
+        sleep(2)
+        app.buttons["Stop"].tap()
+        let play = app.buttons["Play"]
+        XCTAssertTrue(play.exists)
+        play.tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 4))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        XCTAssertFalse(pause.exists)
+        app.buttons["Done"].tap()
+        openSpeech(app, index: 0)
+        XCTAssertTrue(play.waitForExistence(timeout: 4))
+        XCTAssertFalse(play.isEnabled)
+    }
+
     func testPhysicalPrepareReaderProfileWorkload() throws {
         let environment = ProcessInfo.processInfo.environment
         guard environment["HADITHLY_PHYSICAL_SCROLL"] == "1",

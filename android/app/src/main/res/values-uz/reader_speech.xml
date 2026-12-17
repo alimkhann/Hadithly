@@ -1,0 +1,12 @@
+<resources>
+    <string name="speech_read">Ovoz chiqarib oʻqish</string>
+    <string name="speech_disclaimer">Sunʼiy ovoz. Talaffuzda xatolar boʻlishi mumkin.</string>
+    <string name="speech_voice">Ovoz</string>
+    <string name="speech_choose">Ovoz tanlang</string>
+    <string name="speech_speed">Tezlik</string>
+    <string name="speech_play">Ijro etish</string>
+    <string name="speech_stop">Toʻxtatish</string>
+    <string name="speech_missing">Bu til uchun oflayn ovoz yoʻq. Nutq sozlamalarini tekshiring.</string>
+    <string name="speech_failed">Ijro etib boʻlmadi. Ovoz va audio chiqishini tekshiring.</string>
+    <string name="speech_preparing">Nutq tayyorlanmoqda…</string>
+</resources>

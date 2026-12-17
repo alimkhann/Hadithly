@@ -304,6 +304,9 @@ actor LayeredInstallation {
                 try append(translated.lexical(text, limit: limit), from: translation)
             }
             if results.count < limit { try append(arabic.lexical(text, limit: limit), from: base) }
+            if results.isEmpty, let phrase = LayeredSearchIndex.arabicTopic(text) {
+                try append(arabic.lexical(phrase, limit: limit), from: base)
+            }
         }
         try Task.checkCancellation()
         let checkedAt = now()
