@@ -90,6 +90,7 @@ final class TodayTests: XCTestCase {
         }
         """
         let hadith = try JSONDecoder().decode(DailyHadith.self, from: Data(json.utf8))
+        XCTAssertNil(hadith.readingReference)
         XCTAssertEqual(hadith.translation?.language, "ur")
         XCTAssertEqual(hadith.translation?.sourceLabel, "AI translation")
         XCTAssertTrue(hadith.translation?.isAI == true)
