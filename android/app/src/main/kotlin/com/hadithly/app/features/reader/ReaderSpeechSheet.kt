@@ -1,5 +1,6 @@
 package com.hadithly.app.features.reader
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,6 +45,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -52,6 +54,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hadithly.app.R
 import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.theme.ChromeOpacity
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
@@ -117,7 +120,9 @@ private fun SpeechDialog(reference: String, tracks: List<SpeechTrack>, dismiss: 
     ) {
         val shape = if (compact) ChromeShapes.pill else ChromeShapes.panel
         Column(
-            Modifier.padding(Spacing.md).fillMaxWidth().wadiGlass(shape, strength = 1.28f)
+            Modifier.padding(Spacing.md).fillMaxWidth()
+                .background(colors.background.copy(alpha = ChromeOpacity.GLASS_CONTROL), shape)
+                .wadiGlass(shape, strength = 1.28f)
                 .verticalScroll(rememberScrollState())
                 .padding(
                     horizontal = Spacing.lg,
@@ -127,9 +132,15 @@ private fun SpeechDialog(reference: String, tracks: List<SpeechTrack>, dismiss: 
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (active) {
+                    val action = if (expanded) {
+                        nativeText("Hide reader controls")
+                    } else {
+                        nativeText("Show reader controls")
+                    }
                     TextButton(
                         onClick = { expanded = !expanded },
                         modifier = Modifier.weight(1f).testTag("reader.speech.expand")
+                            .semantics { onClick(label = action, action = null) }
                     ) {
                         Text(reference, Modifier.weight(1f), color = colors.textPrimary)
                         val arrow = if (expanded) {

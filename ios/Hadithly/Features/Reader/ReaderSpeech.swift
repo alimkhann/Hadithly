@@ -134,6 +134,7 @@ struct ReaderSpeechSheet: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
+                    .accessibilityLabel(Text(verbatim: reference) + Text(verbatim: ", ") + Text("Show reader controls"))
                     .accessibilityIdentifier("reader.speech.expand")
                     Button {
                         speaker.toggle()
@@ -161,7 +162,7 @@ struct ReaderSpeechSheet: View {
                 .presentationDragIndicator(.hidden)
             } else {
                 setup
-                    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(364), .large])
+                    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(336), .large])
                     .presentationDragIndicator(.visible)
             }
         }
@@ -218,6 +219,9 @@ struct ReaderSpeechSheet: View {
                             }
                             .frame(minHeight: 44)
                         }
+                        .accessibilityLabel(
+                            Text(verbatim: reference) + Text(verbatim: ", ") + Text("Hide reader controls")
+                        )
                         .accessibilityIdentifier("reader.speech.collapse")
                     } else {
                         Text(verbatim: reference)
@@ -335,9 +339,13 @@ struct ReaderSpeechSheet: View {
                 }
             }
         } label: {
-            Label(SupportedLanguages.language(for: track.locale).name, systemImage: "globe")
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .readerControlSurface(in: Theme.Shape.control)
+            VStack(spacing: Theme.Spacing.xs) {
+                Label(SupportedLanguages.language(for: track.locale).name, systemImage: "globe")
+                Text(verbatim: track.label).font(.caption)
+            }
+            .padding(.horizontal, Theme.Spacing.sm)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .readerControlSurface(in: Theme.Shape.control)
         }
         Menu {
             Picker("Speed", selection: $rate) {
@@ -350,7 +358,7 @@ struct ReaderSpeechSheet: View {
                 Text("Speed")
                 Text(verbatim: rate.formatted() + "×")
             }
-            .frame(maxWidth: .infinity, minHeight: 48)
+            .frame(maxWidth: .infinity, minHeight: 52)
             .readerControlSurface(in: Theme.Shape.control)
         }
     }
