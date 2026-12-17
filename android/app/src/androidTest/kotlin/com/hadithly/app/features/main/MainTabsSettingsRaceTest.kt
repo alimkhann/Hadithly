@@ -75,7 +75,9 @@ class MainTabsSettingsRaceTest {
         compose.onNodeWithTag(settingsBack).assertIsDisplayed()
 
         compose.runOnIdle { target.value = ReaderOpenTarget("bukhari", "Bukhari") }
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag(settingsBack).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag(settingsBack).fetchSemanticsNodes().isEmpty()
+        }
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.onNodeWithTag(settingsBack).assertIsDisplayed()
     }
