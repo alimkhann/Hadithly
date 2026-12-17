@@ -1,0 +1,12 @@
+<resources>
+    <string name="speech_read">Soma kwa sauti</string>
+    <string name="speech_disclaimer">Sauti ya kompyuta. Matamshi yanaweza kuwa na makosa.</string>
+    <string name="speech_voice">Sauti</string>
+    <string name="speech_choose">Chagua sauti</string>
+    <string name="speech_speed">Kasi</string>
+    <string name="speech_play">Cheza</string>
+    <string name="speech_stop">Simamisha</string>
+    <string name="speech_missing">Hakuna sauti ya lugha hii bila intaneti. Angalia mipangilio ya matamshi.</string>
+    <string name="speech_failed">Imeshindwa kucheza. Angalia sauti na kifaa cha kutoa sauti.</string>
+    <string name="speech_preparing">Inaandaa sauti…</string>
+</resources>

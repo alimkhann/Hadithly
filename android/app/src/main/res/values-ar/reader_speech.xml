@@ -1,0 +1,12 @@
+<resources>
+    <string name="speech_read">القراءة بصوت عالٍ</string>
+    <string name="speech_disclaimer">صوت اصطناعي. قد يخطئ في النطق.</string>
+    <string name="speech_voice">الصوت</string>
+    <string name="speech_choose">اختر صوتًا</string>
+    <string name="speech_speed">السرعة</string>
+    <string name="speech_play">تشغيل</string>
+    <string name="speech_stop">إيقاف</string>
+    <string name="speech_missing">لا يتوفر صوت بلا إنترنت لهذه اللغة. راجع إعدادات النطق.</string>
+    <string name="speech_failed">تعذّر التشغيل. تحقّق من الصوت ومخرج الصوت.</string>
+    <string name="speech_preparing">جارٍ تحضير الصوت…</string>
+</resources>

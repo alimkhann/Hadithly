@@ -1,0 +1,12 @@
+<resources>
+    <string name="speech_read">জোরে পড়ুন</string>
+    <string name="speech_disclaimer">কৃত্রিম কণ্ঠ। উচ্চারণে ভুল হতে পারে।</string>
+    <string name="speech_voice">কণ্ঠ</string>
+    <string name="speech_choose">কণ্ঠ বেছে নিন</string>
+    <string name="speech_speed">গতি</string>
+    <string name="speech_play">চালান</string>
+    <string name="speech_stop">থামান</string>
+    <string name="speech_missing">এই ভাষার অফলাইন কণ্ঠ নেই। কথন সেটিংস দেখুন।</string>
+    <string name="speech_failed">চালানো যায়নি। কণ্ঠ ও অডিও আউটপুট পরীক্ষা করুন।</string>
+    <string name="speech_preparing">কণ্ঠ তৈরি হচ্ছে…</string>
+</resources>

@@ -322,8 +322,22 @@ struct ReaderPageRenderingFixture: View {
                 sourceName: "Sunnah.now",
                 sourceUrl: "https://sunnah.now/bukhari/about",
                 verificationMethod: "manual_collection_mapping"
-            )
+            ),
+            sourceEditions: speechFixture
         )
+    }
+
+    private var speechFixture: [String: [PublisherEdition]]? {
+        guard ProcessInfo.processInfo.environment["SPEECH_FIXTURE"] == "ky" else { return nil }
+        let edition = PublisherEdition(
+            text: "Сыноо үчүн текст.",
+            source: .init(
+                publisher: "Fixture", edition: "ky", version: "1", collection: "bukhari", number: "57",
+                url: "https://example.invalid", snapshotUrl: "https://example.invalid",
+                snapshotSHA256: String(repeating: "a", count: 64)),
+            rights: .init(id: "test", display: true, offline: true, freeAccess: true, terms: "", policy: ""),
+            grades: [])
+        return ["ky": [edition]]
     }
 
     private var hadith58: ReaderHadith {

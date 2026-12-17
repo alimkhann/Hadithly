@@ -8,6 +8,19 @@ import XCTest
 /// per-block action set, and position-reanchor survival across the density
 /// restyle. All pure logic; no network, no layout.
 final class ReaderR6ATests: XCTestCase {
+    func testSpeechPreservesSourceAndReadsTheArabicHonorific() {
+        let source = "  رَسُولُ اللَّهِ ﷺ\n"
+        let track = SpeechTrack(passage: "second", locale: "ar", edition: "source", label: "Arabic", text: source)
+        XCTAssertEqual(Array(track.text.utf8), Array(source.utf8))
+        XCTAssertEqual(track.spokenText, "  رَسُولُ اللَّهِ صلى الله عليه وسلم\n")
+        XCTAssertTrue(track.matches("ar-001"))
+        XCTAssertFalse(track.matches("en-US"))
+        let regional = SpeechTrack(passage: "first", locale: "en-GB", edition: "other", label: "English", text: source)
+        XCTAssertFalse(regional.matches("en-US"))
+        XCTAssertEqual(regional.spokenText, source)
+        XCTAssertNotEqual(track, regional)
+    }
+
     // MARK: - Fixtures
 
     private func hadith(

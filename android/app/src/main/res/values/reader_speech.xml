@@ -1,0 +1,12 @@
+<resources>
+    <string name="speech_read">Read aloud</string>
+    <string name="speech_disclaimer">Synthetic speech. Pronunciation may be inaccurate.</string>
+    <string name="speech_voice">Voice</string>
+    <string name="speech_choose">Choose a voice</string>
+    <string name="speech_speed">Speed</string>
+    <string name="speech_play">Play</string>
+    <string name="speech_stop">Stop</string>
+    <string name="speech_missing">No offline voice for this language. Check speech settings.</string>
+    <string name="speech_failed">Playback unavailable. Check the voice and audio output.</string>
+    <string name="speech_preparing">Preparing speech…</string>
+</resources>

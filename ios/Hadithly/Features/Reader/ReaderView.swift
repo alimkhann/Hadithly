@@ -3000,6 +3000,7 @@ struct HadithBlock: View {
     @State private var isSubmittingTranslation = false
     @State private var correctionSelection: (target: CuratedCorrectionTarget, content: String)?
     @State private var reportedTranslation: TranslationReportSelection?
+    @State private var showingSpeech = false
     @State private var showingSource = false
     @State private var showingComparison = false
     @State private var choosingComparison = false
@@ -3040,6 +3041,15 @@ struct HadithBlock: View {
         }
     }
 
+    private var showsOriginal: Bool {
+        language == "ar" || preferences.arabicVisible || showsArabicFallback
+            || model.arabicSearchPassage == hadith.canonicalId
+    }
+
+    private var showsSelectedText: Bool {
+        language != "ar" && (preferences.translationVisible || model.showsSearchTranslation(hadith.canonicalId))
+    }
+
     private var showsArabicFallback: Bool {
         guard hadith.provider == "layered", preferences.translationVisible, !hadith.arabicText.isEmpty,
             case .unavailable(let reason) = displayedMain
@@ -3056,14 +3066,12 @@ struct HadithBlock: View {
                 Text("No Arabic text in this Fawaz edition.")
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("fawaz.arabic.missing")
-            } else if language == "ar" || preferences.arabicVisible || showsArabicFallback
-                || model.arabicSearchPassage == hadith.canonicalId
-            {
+            } else if showsOriginal {
                 narratorView(arabic: true)
                 ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified, wordSpacing: preferences.localTypography.arabicWordSpacing)
             }
 
-            if language != "ar", preferences.translationVisible || model.showsSearchTranslation(hadith.canonicalId) {
+            if showsSelectedText {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     narratorView(arabic: false)
                     translationSection
@@ -3102,7 +3110,7 @@ struct HadithBlock: View {
         }
         .preference(
             key: ReaderHadithModalKey.self,
-            value: showingSource || isEditingNote || isSharing || pendingSavedRemoval != nil
+                value: showingSpeech || showingSource || isEditingNote || isSharing || pendingSavedRemoval != nil
                     || isSubmittingTranslation || reportedTranslation != nil || showingPrivateTranslation
                     || choosingComparison
         )
@@ -3115,6 +3123,16 @@ struct HadithBlock: View {
             .onChange(of: model.publishedProfile.comparison) { _, choice in
                 if choice == nil { showingComparison = false }
             }
+            .sheet(isPresented: $showingSpeech) {
+                ReaderSpeechSheet(reference: ReaderSourceLabel.headerText(for: hadith), tracks: speechTracks)
+                    .environment(\.readerPalette, palette)
+            }
+            .onChange(of: model.publishedProfile) { showingSpeech = false }
+            .onChange(of: speechTracks) { showingSpeech = false }
+            .onChange(of: model.readingBindingGeneration) { showingSpeech = false }
+            .onChange(of: model.pageIndex) { showingSpeech = false }
+            .onChange(of: language) { showingSpeech = false }
+            .onChange(of: isActivePage) { showingSpeech = false }
         .sheet(isPresented: $showingSource, onDismiss: { isSourceButtonFocused = true }) {
             HadithSourceSheet(
                 hadith: hadith, translation: activeTranslation, translationEdition: activeSourceEdition
@@ -3243,6 +3261,22 @@ struct HadithBlock: View {
                     reportedTranslation: $reportedTranslation
                 )
             )
+            if !speechTracks.isEmpty {
+                Button {
+                    showingSpeech = true
+                } label: {
+                    Image(systemName: "speaker.wave.2")
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(palette.textPrimary)
+                .accessibilityLabel(
+                    Text("Read aloud") + Text(verbatim: ", " + ReaderSourceLabel.headerText(for: hadith))
+                )
+                .accessibilityIdentifier("reader.speech")
+                .disabled(!isActivePage)
+            }
             ForEach(ReaderSavedMarkers.visible(bookmarked: bookmarked, favorited: favorited, hasNote: hasNote), id: \.self) { marker in
                 switch marker {
                 case .bookmark:
@@ -3414,10 +3448,8 @@ struct HadithBlock: View {
         guard !model.isLocalPreview else { return }
         UIPasteboard.general.string = ReaderShare.copyText(
             for: hadith,
-            arabicVisible: language == "ar" || preferences.arabicVisible || showsArabicFallback
-                || model.arabicSearchPassage == hadith.canonicalId,
-            translationVisible: language != "ar"
-                && (preferences.translationVisible || model.showsSearchTranslation(hadith.canonicalId)),
+            arabicVisible: showsOriginal,
+            translationVisible: showsSelectedText,
             translationText: hadith.provider == "layered" ? activeTranslation?.translation : displayedTranslation,
             translationIsAI: activeTranslation?.source == "gemini_ai",
             locale: locale,
@@ -3864,6 +3896,46 @@ struct HadithBlock: View {
     private var displayedMain: PublishedReadingOutcome? {
         if let sizingPublication { return sizingPublication.main }
         return model.mainOutcomes[hadith.internalId]
+    }
+
+    private var speechTracks: [SpeechTrack] {
+        var tracks = [SpeechTrack]()
+        if showsOriginal {
+            tracks.append(
+                SpeechTrack(
+                    passage: hadith.internalId, locale: "ar",
+                    edition: hadith.layeredArabicIndexSHA256 ?? hadith.provider,
+                    label: hadith.layeredArabicEdition?.publisher ?? hadith.collectionName, text: hadith.arabicText))
+        }
+        if showsSelectedText {
+            if let block = model.displayedTranslation(for: hadith),
+                block.text.translationId == activeTranslation?.translationId,
+                block.text.translation.utf8.elementsEqual((activeTranslation?.translation ?? "").utf8)
+            {
+                tracks.append(
+                    SpeechTrack(
+                        passage: hadith.internalId, locale: block.locale,
+                        edition: block.digest, label: block.text.sourceLabel, text: block.text.translation,
+                        expires: block.expiresAt))
+            } else if hadith.provider != "layered", !model.isLocalPreview,
+                let edition = hadith.sourceEditions?[language]?.first, edition.rights.display,
+                edition.rights.offline, let text = edition.text
+            {
+                tracks.append(
+                    SpeechTrack(
+                        passage: hadith.internalId, locale: language,
+                        edition: edition.source.snapshotSHA256, label: edition.source.label, text: text))
+            } else if hadith.provider != "layered", !model.isLocalPreview, language == "en",
+                activeTranslation?.source != "official",
+                hadith.sourceEditions == nil, let english = hadith.englishText
+            {
+                tracks.append(
+                    SpeechTrack(
+                        passage: hadith.internalId, locale: language,
+                        edition: hadith.provider, label: hadith.collectionName, text: english))
+            }
+        }
+        return tracks.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     private var activeTranslation: ReaderTranslation? {
