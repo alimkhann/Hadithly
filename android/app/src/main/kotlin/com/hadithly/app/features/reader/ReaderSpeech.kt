@@ -163,7 +163,7 @@ internal class ReaderSpeaker(private val context: Context) {
     }
 
     private fun installed(tts: TextToSpeech) = tts.voices.orEmpty().filter {
-        !it.isNetworkConnectionRequired &&
+        !it.isNetworkConnectionRequired && !it.name.endsWith("-language") &&
             TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
     }
 

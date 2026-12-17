@@ -19,6 +19,18 @@ final class ReaderR6AUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testMissingSpeechVoice() {
+        let app = launchFixture(environment: [
+            "SPEECH_FIXTURE": "ky", "Q1_LANGUAGE": "ky", "R6A_ARABIC_VISIBLE": "false",
+        ])
+        let button = app.buttons.matching(identifier: "reader.speech").firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        button.tap()
+        let unavailable = app.staticTexts["No offline voice for this language. Check speech settings."]
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["Play"].isEnabled)
+    }
+
     func testSpeechControls() {
         let app = launchFixture(environment: [
             "INK_FIXTURE": "long", "PAGING_RENDER": "interactive", "R6A_ARABIC_VISIBLE": "true",

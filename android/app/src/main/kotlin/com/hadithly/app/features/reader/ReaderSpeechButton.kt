@@ -1,18 +1,22 @@
 package com.hadithly.app.features.reader
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +25,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -28,11 +33,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hadithly.app.R
 import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.readerSheetSurface
 import com.hadithly.app.features.reader.ReaderSpeaker.State
 import kotlinx.coroutines.delay
 
@@ -47,7 +55,11 @@ internal fun ReaderSpeechButton(
     IconButton(onClick = {
         open = true
     }, enabled = page != null, modifier = Modifier.testTag("reader.speech")) {
-        Icon(Icons.Filled.VolumeUp, stringResource(R.string.speech_read) + ", " + reference)
+        Icon(
+            Icons.Filled.VolumeUp,
+            stringResource(R.string.speech_read) + ", " + reference,
+            tint = LocalHadithlyColors.current.textPrimary
+        )
     }
     if (!open) return
     val session by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
@@ -62,6 +74,7 @@ internal fun ReaderSpeechButton(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SpeechDialog(reference: String, tracks: List<SpeechTrack>, dismiss: () -> Unit) {
     val context = LocalContext.current.applicationContext
@@ -87,11 +100,33 @@ private fun SpeechDialog(reference: String, tracks: List<SpeechTrack>, dismiss: 
             dismiss()
         }
     }
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = dismiss,
-        title = { Text(reference) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = LocalHadithlyColors.current.readerSheetSurface(blurred = false),
+        scrimColor = androidx.compose.ui.graphics.Color.Transparent,
+        contentColor = LocalHadithlyColors.current.textPrimary
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(reference, Modifier.weight(1f))
+                if (active) {
+                    if (speaker.state == State.Preparing) {
+                        Text(stringResource(R.string.speech_preparing))
+                    } else {
+                        TextButton(onClick = speaker::toggle) {
+                            val paused = speaker.state == State.Paused
+                            Text(if (paused) nativeText("Resume") else nativeText("Pause"))
+                        }
+                    }
+                    TextButton(onClick = { speaker.stop() }) {
+                        Text(stringResource(R.string.speech_stop))
+                    }
+                } else {
+                    TextButton(onClick = dismiss) { Text(nativeText("Done")) }
+                }
+            }
+            if (!active) {
                 Text(stringResource(R.string.speech_disclaimer))
                 SpeechChoice(track.locale + " · " + track.label, !active, tracks, {
                     it.locale + " · " + it.label
@@ -124,41 +159,21 @@ private fun SpeechDialog(reference: String, tracks: List<SpeechTrack>, dismiss: 
                     speaker.state == State.Loading -> nativeText("Loading…")
                     speaker.state == State.Failed -> stringResource(R.string.speech_failed)
                     voices.isEmpty() -> stringResource(R.string.speech_missing)
-                    speaker.state == State.Preparing -> stringResource(R.string.speech_preparing)
                     else -> null
                 }
                 if (status != null) {
                     Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
-                if (active) {
-                    if (speaker.state != State.Preparing) {
-                        TextButton(onClick = speaker::toggle) {
-                            Text(
-                                if (speaker.state == State.Paused) {
-                                    nativeText("Resume")
-                                } else {
-                                    nativeText("Pause")
-                                }
-                            )
-                        }
-                    }
-                    TextButton(onClick = {
-                        speaker.stop()
-                    }) { Text(stringResource(R.string.speech_stop)) }
-                } else {
-                    TextButton(
-                        onClick = {
-                            voice?.let { speaker.play(track, it, speed) }
-                        },
-                        enabled = voice != null
-                    ) {
-                        Text(stringResource(R.string.speech_play))
-                    }
+                TextButton(
+                    onClick = { voice?.let { speaker.play(track, it, speed) } },
+                    enabled = voice != null,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.speech_play))
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = dismiss) { Text(nativeText("Done")) } }
-    )
+        }
+    }
 }
 
 @Composable

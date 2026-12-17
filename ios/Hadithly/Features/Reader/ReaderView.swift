@@ -3125,7 +3125,7 @@ struct HadithBlock: View {
             }
             .sheet(isPresented: $showingSpeech) {
                 ReaderSpeechSheet(reference: ReaderSourceLabel.headerText(for: hadith), tracks: speechTracks)
-                    .presentationDetents([.fraction(0.72), .large])
+                    .environment(\.readerPalette, palette)
             }
             .onChange(of: model.publishedProfile) { showingSpeech = false }
             .onChange(of: speechTracks) { showingSpeech = false }

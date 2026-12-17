@@ -95,6 +95,7 @@ private final class ReaderSpeaker: NSObject, ObservableObject, AVSpeechSynthesiz
 struct ReaderSpeechSheet: View {
     let reference: String
     let tracks: [SpeechTrack]
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @StateObject private var speaker = ReaderSpeaker()
@@ -103,24 +104,49 @@ struct ReaderSpeechSheet: View {
     @State private var rate: Float = 1
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Text(verbatim: reference)
-                    Text("Synthetic speech. Pronunciation may be inaccurate.").font(.footnote)
+        VStack {
+            if !typeSize.isAccessibilitySize && (speaker.state == .playing || speaker.state == .paused) {
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(verbatim: reference).font(.headline)
+                        Text("Read aloud").font(.caption)
+                    }
+                    Spacer()
+                    Button {
+                        speaker.toggle()
+                    } label: {
+                        if speaker.state == .playing {
+                            Label("Pause", systemImage: "pause.fill").frame(width: 44, height: 44)
+                        } else {
+                            Label("Resume", systemImage: "play.fill").frame(width: 44, height: 44)
+                        }
+                    }
+                    Button {
+                        speaker.stop()
+                    } label: {
+                        Label("Stop", systemImage: "stop.fill").frame(width: 44, height: 44)
+                    }
                 }
-                if let track = tracks.first(where: { $0.locale == selection }) ?? tracks.first {
-                    controls(track)
-                }
+                .padding(.horizontal)
+                .labelStyle(.iconOnly)
+                .buttonStyle(.plain)
+                .presentationDetents([.height(96)])
+                .presentationDragIndicator(.visible)
+            } else {
+                setup.presentationDetents([.fraction(0.72), .large])
             }
-            .navigationTitle("Read aloud")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                Button("Done") {
-                    speaker.stop()
-                    dismiss()
-                }
+        }
+        .task(id: selection) {
+            guard let track = tracks.first(where: { $0.locale == selection }) ?? tracks.first, track.expires.isFinite
+            else { return }
+            while track.expires > Date.now.timeIntervalSince1970 * 1000 {
+                do {
+                    try await Task.sleep(
+                        for: .seconds(min(3600, track.expires / 1000 - Date.now.timeIntervalSince1970)))
+                } catch { return }
             }
+            speaker.stop()
+            dismiss()
         }
         .onDisappear { speaker.stop() }
         .onChange(of: tracks) {
@@ -142,6 +168,28 @@ struct ReaderSpeechSheet: View {
                 == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
             {
                 speaker.stop()
+            }
+        }
+    }
+
+    private var setup: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(verbatim: reference)
+                    Text("Synthetic speech. Pronunciation may be inaccurate.").font(.footnote)
+                }
+                if let track = tracks.first(where: { $0.locale == selection }) ?? tracks.first {
+                    controls(track)
+                }
+            }
+            .navigationTitle("Read aloud")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                Button("Done") {
+                    speaker.stop()
+                    dismiss()
+                }
             }
         }
     }
@@ -206,17 +254,6 @@ struct ReaderSpeechSheet: View {
                 }.disabled(voiceID.isEmpty || phase != .active)
                 if speaker.state == .unavailable { Text("Playback unavailable. Check the voice and audio output.") }
             }
-        }
-        .task(id: track.expires) {
-            guard track.expires.isFinite else { return }
-            while track.expires > Date.now.timeIntervalSince1970 * 1000 {
-                do {
-                    try await Task.sleep(
-                        for: .seconds(min(3600, track.expires / 1000 - Date.now.timeIntervalSince1970)))
-                } catch { return }
-            }
-            speaker.stop()
-            dismiss()
         }
     }
 }
