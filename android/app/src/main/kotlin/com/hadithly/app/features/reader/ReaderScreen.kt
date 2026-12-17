@@ -4113,6 +4113,7 @@ internal fun HadithBlock(
                     translationState = translationState,
                     publishedPassage = publishedPassage,
                     openedTranslation = openedTranslation,
+                    onShowSource = onShowSource,
                     curatedTranslation = curatedTranslation,
                     curatedGeneration = curatedGeneration,
                     startingCuratedGeneration = startingCuratedGeneration,
@@ -4846,7 +4847,8 @@ internal fun TranslationSection(
     startingCuratedGeneration: Boolean = false,
     onCancelCuratedGeneration: () -> Unit = {},
     publishedPassage: LayeredPublishedPassage? = null,
-    openedTranslation: LayeredAiStage.Complete? = null
+    openedTranslation: LayeredAiStage.Complete? = null,
+    onShowSource: (() -> Unit)? = null
 ) {
     val colors = LocalHadithlyColors.current
     if (hadith.provider == "layered") {
@@ -5142,6 +5144,31 @@ internal fun TranslationSection(
                     }
                 )
                 TranslationText(text = displayed.translation, fontSize = fontSize, inkReveal = revealInk, font = font, bold = bold, spacing = spacing, margin = margin, tracking = tracking, wordSpacing = wordSpacing, justified = justified)
+                if (displayed.source == "gemini_ai") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            nativeText("AI translation"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textSecondary
+                        )
+                        if (displayed.groundingUsed &&
+                            displayed.citations.isNotEmpty() &&
+                            onShowSource != null
+                        ) {
+                            androidx.compose.material3.TextButton(
+                                onClick = onShowSource,
+                                modifier = Modifier.testTag("reader.translationSources")
+                            ) {
+                                Text(nativeText("Sources"), color = colors.interactive)
+                                Spacer(Modifier.width(Spacing.sm))
+                                Text(
+                                    displayed.citations.size.toString(),
+                                    color = colors.interactive
+                                )
+                            }
+                        }
+                    }
+                }
                 if (displayed.glossaryNotes.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     GlossaryNotes(displayed.glossaryNotes)

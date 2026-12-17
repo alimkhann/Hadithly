@@ -273,7 +273,7 @@ describe("Q1 generation and abuse boundary", () => {
   });
   test("one bounded ungrounded provider call; numeric telemetry contains no text", async () => {
     const f = await fixture(); vi.stubEnv("GEMINI_API_KEY", "fixture-not-real"); vi.stubEnv("AI_ALLOW_UNATTESTED_DEV", "true"); vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.eu-west-1.convex.cloud");
-    provider.mockResolvedValue({ text: JSON.stringify({ ...output, glossaryNotes: [] }), usageMetadata: { promptTokenCount: 2000, candidatesTokenCount: 500, thoughtsTokenCount: 0 } });
+    provider.mockResolvedValue({ candidates: [{ finishReason: "STOP" }], text: JSON.stringify({ ...output, glossaryNotes: [], usedReferenceIds: [] }), usageMetadata: { promptTokenCount: 2000, candidatesTokenCount: 500, thoughtsTokenCount: 0 } });
     const challenge = await f.owner.mutation(api.generationIntegrity.beginChallenge, { hadithInternalId: "sunnah_now:bukhari:1", targetLanguage: "ru" });
     expect(await f.owner.action(api.actions.ai.translateHadith, { hadithInternalId: "sunnah_now:bukhari:1", targetLanguage: "ru", challengeId: challenge.challengeId, proof: { kind: "unavailable" } })).toMatchObject({ cached: false, groundingUsed: false });
     expect(provider).toHaveBeenCalledTimes(1);
@@ -284,6 +284,21 @@ describe("Q1 generation and abuse boundary", () => {
     expect(cost).not.toHaveProperty("failureReason");
     for (const text of [output.translation, "Public source", "نص عربي", "q1-owner", "prompt", "proof"]) expect(JSON.stringify(cost)).not.toContain(text);
     expect(tokenCostMicroUsd({ inputTokens: 2000, outputTokens: 400, thinkingTokens: 100 })).toBe(400);
+  });
+  test("an English source echo cannot become the Russian default", async () => {
+    const f = await fixture();
+    vi.stubEnv("GEMINI_API_KEY", "fixture-not-real");
+    vi.stubEnv("AI_ALLOW_UNATTESTED_DEV", "true");
+    vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.eu-west-1.convex.cloud");
+    provider.mockResolvedValue({ candidates: [{ finishReason: "STOP" }],
+      text: JSON.stringify({ ...output, translation: "Public source", glossaryNotes: [], usedReferenceIds: [] }) });
+    const args = { hadithInternalId: "sunnah_now:bukhari:1", targetLanguage: "ru" };
+    const { challengeId } = await f.owner.mutation(api.generationIntegrity.beginChallenge, args);
+    await expect(f.owner.action(api.actions.ai.translateHadith, {
+      ...args, challengeId, proof: { kind: "unavailable" },
+    })).rejects.toThrow("AI_GENERATION_RETRY");
+    expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ used: 0, reserved: 0 });
+    expect(await f.t.query(internal.translations.getDefaultForHadithLanguage, { hadithId: f.hadithIds[0], language: "ru" })).toBeNull();
   });
   test("malformed output fails without repair call or quota event", async () => {
     const f = await fixture(); vi.stubEnv("GEMINI_API_KEY", "fixture-not-real"); provider.mockResolvedValue({ text: "not JSON", usageMetadata: { promptTokenCount: 100 } });
@@ -356,7 +371,7 @@ test("public action races call the provider once and retries reuse the result", 
   let release: () => void = () => {}; let started: () => void = () => {};
   const gate = new Promise<void>(resolve => { release = resolve; });
   const began = new Promise<void>(resolve => { started = resolve; });
-  provider.mockImplementation(async () => { started(); await gate; return { text: JSON.stringify({ ...output, glossaryNotes: [] }), usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 100 } }; });
+  provider.mockImplementation(async () => { started(); await gate; return { candidates: [{ finishReason: "STOP" }], text: JSON.stringify({ ...output, glossaryNotes: [], usedReferenceIds: [] }), usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 100 } }; });
   const input = { hadithInternalId: "sunnah_now:bukhari:1", targetLanguage: "ru" };
   const firstChallenge = await f.owner.mutation(api.generationIntegrity.beginChallenge, input);
   const secondChallenge = await f.owner.mutation(api.generationIntegrity.beginChallenge, input);
@@ -400,7 +415,7 @@ test.each([
   const f = await fixture();
   vi.stubEnv("GEMINI_API_KEY", "fixture-not-real");
   vi.stubEnv("AI_MONTHLY_BUDGET_USD", "0.02");
-  provider.mockResolvedValue({ text: JSON.stringify({ ...output, glossaryNotes: [] }), usageMetadata });
+  provider.mockResolvedValue({ candidates: [{ finishReason: "STOP" }], text: JSON.stringify({ ...output, glossaryNotes: [], usedReferenceIds: [] }), usageMetadata });
   const translate = (index: number) => f.t.action(internal.actions.ai.generateServiceTranslation,
     { hadithId: f.hadithIds[index], language: "ru" });
   expect(await translate(0)).toMatchObject({ content: output.translation, cached: false });
@@ -422,7 +437,7 @@ test("missing provider configuration releases the reservation for a retry after 
   expect(await f.t.run(ctx => ctx.db.query("aiSpendBudgets").unique()))
     .toMatchObject({ committedMicroUsd: 0, freeCommittedMicroUsd: 0 });
   vi.stubEnv("GEMINI_API_KEY", "fixture-not-real");
-  provider.mockResolvedValue({ text: JSON.stringify({ ...output, glossaryNotes: [] }) });
+  provider.mockResolvedValue({ candidates: [{ finishReason: "STOP" }], text: JSON.stringify({ ...output, glossaryNotes: [], usedReferenceIds: [] }) });
   expect(await translate()).toMatchObject({ content: output.translation, cached: false });
   expect(provider).toHaveBeenCalledTimes(1);
 });

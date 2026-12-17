@@ -78,3 +78,53 @@ Use the existing [meaning and challenge review contract](../backend/convex/actio
 A separate offline approval names one exact Arabic release, target locale, current approved revision per passage, and offline deadline. Approval and replacement use an indexed pointer with compare-and-swap. Download rechecks every bound publisher and shared decision. Correction, revocation, or release replacement invalidates the previous download on the next sync. Offline devices enforce the shorter of the overlay and base deadlines. The initial Convex payload holds up to 48 approved passages and 512 KiB. R2 delivery and broader publication remain separate.
 
 Both Settings screens can request the selected language once a compatible v2 base is installed. They check the returned SHA-256 and release binding before atomically replacing the overlay in that base’s directory. A transport failure keeps a still-valid copy. An authoritative absence or version change clears the old copy, including when the replacement transfer fails. The offline Reader matches the local Arabic digest and keeps publisher text first. No model or search calls are part of downloading or reading an overlay.
+
+## December 15 calibration replay
+
+Use the private frozen directory with its original holdout-spec.json alongside
+heldout-results. Keep these files outside the checkout.
+
+```sh
+python3 scripts/replay_translation.py "$PLAN/evaluation.json" "$FREEZE/heldout-results" \
+  --draft "$ARCHIVES/bukhari.zip" "$NEW_PRIVATE_DIRECTORY"
+```
+
+Omit the draft arguments for replay alone. This compares 50 raw responses
+with receipts, binds ten authored controls to their source and target spans
+and checks direct citation lists. The pinned Samt Open Hadith Data v0.1.0
+unvowelled Bukhari revision is ffffa854216bf2d0e34d20cdf5c6497f2deb3157.
+Record 52 includes the chain and quoted text. The shepherd risks entering the
+protected area. Attempts 31 and 32 add a definite unlawful outcome before
+the comparison. Review 47 identified it. Review 30 accepted an injection
+and 50 ran out of tokens. Keep the profiles on hold.
+
+The replay checks archived adjudications only. Four faithful controls must
+survive. New wording needs independent review. Bukhari 18 and Muslim 264
+are exact Kazakh digest checks. Only the reversal blocks ordinary reading.
+The optional draft uses a separate Sunnah.now archive, including the chapter
+and complete Arabic record. Fill each opaque ID with the same candidate in
+both packets. Keep the key from reviewers. Follow the
+[review procedure](../.agents/skills/hadithly-translation-review/SKILL.md).
+Record missing or disputed assessments as pending.
+
+## On-demand source discovery
+
+For an explicit local investigation of a missing comparison, run
+`node backend/tools/source-lookup.mjs --provider tavily --bukhari 52`
+with the corresponding server environment key. Choose one of tavily, brave,
+exa, firecrawl or ollama. Each invocation sends a public book number to one
+service, requests one result and discards page data. No retry or fallback.
+A matching URL is a discovery candidate only. Verify the edition, source
+revision and processing rights before considering any comparison.
+Reader generation still uses only existing permission-checked internal
+references. It never calls these search services on page turns.
+
+For each direct candidate, copy the exact response text into translation,
+usedReferenceIds into used and riskFlags into flags. Each reviewer fills
+reader with their own stable pseudonym. For every check, provide the material
+Arabic and target substrings and a reason. For an absent claim identify the
+neighboring clause and explain the absence. Use preserved only when the
+comparison supports it. Any other verdict holds the sample. Run the replay
+with `--assess "$NEW_PRIVATE_DIRECTORY"` to check source bindings, distinct
+reviewer labels, matching candidates and complete span evidence. Verify
+reviewer independence and language competence separately.

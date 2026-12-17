@@ -62,8 +62,10 @@ export async function publicTranslationAvailable(ctx: QueryCtx | MutationCtx, ro
   if (row.source === "gemini_ai" && row.generationKey) {
     if (budget && !budget.spend(1)) return false;
     const license = hadith.licenseRecordId ? await ctx.db.get(hadith.licenseRecordId) : null;
-    if (row.generationKey !== (await generationIdentity(hadith, row.language, row.generationReferences ?? [])).generationKey ||
-      license?.terms.kind !== "verified" || !license.terms.permitsDisplay) return false;
+    if (license?.terms.kind !== "verified" || !license.terms.permitsDisplay) return false;
+    const bindings = row.generationReferences ?? [];
+    if (row.generationKey !== (await generationIdentity(hadith, row.language, bindings)).generationKey &&
+      row.generationKey !== (await generationIdentity(hadith, row.language, bindings, "q1-v2")).generationKey) return false;
   }
   if (!row.evidencePublicationId) return row.source !== "community";
   if (budget && !budget.spend(1)) return false;

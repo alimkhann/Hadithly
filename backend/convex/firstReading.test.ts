@@ -116,6 +116,19 @@ test("changed text and withdrawn permission cannot survive prepared references",
   expect(await f.t.query(get, { translationLocale: "en", timezone })).toMatchObject({ kind: "unavailable" });
 });
 
+test("previous prompt results remain readable only for the exact input", async () => {
+  const f = await setup(), hadithId = await f.hadith("1"), translationId = await f.translated(hadithId, "ru");
+  const item = await f.t.run(ctx => ctx.db.get(hadithId));
+  if (!item) throw new Error("Missing fixture");
+  const previous = await generationIdentity(item, "ru", [], "q1-v2");
+  expect(previous.generationKey).not.toEqual((await generationIdentity(item, "ru")).generationKey);
+  await f.t.run(ctx => ctx.db.patch(translationId, { generationKey: previous.generationKey }));
+  await f.t.mutation(prepare, { locale: "ru", rank: 0, hadithId, source: { kind: "ai_translation", translationId } });
+  expect(await f.t.query(get, { translationLocale: "ru", timezone })).toMatchObject({ kind: "ready" });
+  await f.t.run(ctx => ctx.db.patch(hadithId, { arabicText: "تغير" }));
+  expect(await f.t.query(get, { translationLocale: "ru", timezone })).toMatchObject({ kind: "unavailable" });
+});
+
 test("AI records without current source identity are not silently promoted to starters", async () => {
   const f = await setup(), hadithId = await f.hadith("1"), translationId = await f.translated(hadithId, "ru");
   await f.t.run(ctx => ctx.db.patch(translationId, { generationKey: undefined }));
@@ -248,6 +261,20 @@ test("an exact-text incident block covers Daily and prepared references without 
   await f.t.run(ctx => ctx.db.patch(badId, { content: "Different exact text version" }));
   await expect(f.t.mutation(internal.firstReading.blockTranslation, args)).rejects.toThrow("TEXT_CHANGED");
   expect(await f.t.query(get, { translationLocale: "kk", timezone })).toMatchObject({ kind: "ready", origin: "daily" });
+});
+
+test("Kazakh Muslim 264 remains readable when its chain is unsuitable alone", async () => {
+  const f = await setup(), hadithId = await f.hadith("264");
+  await f.t.run(ctx => ctx.db.patch(hadithId, { canonicalId: "sunnah_now:muslim:264", collectionSlug: "muslim" }));
+  const translationId = await f.translated(hadithId, "kk");
+  await f.t.mutation(internal.firstReading.blockTranslation, {
+    translationId, contentSha256: await textDigest("Exact kk translation"), reason: "unsuitable_standalone",
+  });
+  await expect(f.t.mutation(prepare, { locale: "kk", rank: 0, hadithId,
+    source: { kind: "ai_translation", translationId } })).rejects.toThrow("NOT_AUTHORIZED");
+  expect(await f.t.query(api.translations.getDefaultForProviderRef, {
+    provider: "sunnah_now", collectionSlug: "muslim", providerHadithId: "264", language: "kk",
+  })).toMatchObject({ _id: translationId });
 });
 
 test("a known meaning reversal is unavailable through ordinary reader, cache and publication reads", async () => {

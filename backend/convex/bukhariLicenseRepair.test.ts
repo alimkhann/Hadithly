@@ -68,6 +68,7 @@ test("Russian Bukhari 7 generation preserves Free allowance until the source lin
 
   expect(await t.mutation(internal.migrations.repairBukhariSevenLicense, {})).toBe("repaired");
   generateContent.mockResolvedValue({
+    candidates: [{ finishReason: "STOP" }],
     text: JSON.stringify({
       translation: "Тестовый перевод.", confidence: 0.9, riskFlags: [], glossaryNotes: [], usedReferenceIds: [],
     }),

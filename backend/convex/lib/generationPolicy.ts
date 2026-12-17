@@ -8,7 +8,7 @@ import { untrustedProviderDataBlock } from "./grounding";
 
 export const GENERATION_MODEL = "gemini-2.5-flash-lite";
 export const GENERATION_PROVIDER_SETTINGS = { temperature: 0.2, maxOutputTokens: 8192, thinkingBudget: 0 } as const;
-export const GENERATION_PROMPT_VERSION = "q1-v2";
+export const GENERATION_PROMPT_VERSION = "q1-v3";
 export const GENERATION_COMPARISON_VERSION = "comparisons-v1";
 export const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 export const LEASE_MS = 120_000;
@@ -53,11 +53,12 @@ export function generationLanguage(value: string): string {
   return language;
 }
 
-export async function generationIdentity(hadith: Doc<"hadiths">, language: string, references: GenerationReferenceBinding[] = []) {
+export async function generationIdentity(hadith: Doc<"hadiths">, language: string, references: GenerationReferenceBinding[] = [],
+  prompt: "q1-v2" | typeof GENERATION_PROMPT_VERSION = GENERATION_PROMPT_VERSION) {
   const sourceDigest = await textDigest(JSON.stringify([hadith.arabicText, hadith.englishText ?? null,
     hadith.narrator ?? null, hadith.referenceDisplay]));
   const canonicalId = `${hadith.provider}:${hadith.collectionSlug}:${hadith.providerHadithId}`;
-  const baseKey = await textDigest(JSON.stringify([canonicalId, language, sourceDigest, GENERATION_MODEL, GENERATION_PROMPT_VERSION]));
+  const baseKey = await textDigest(JSON.stringify([canonicalId, language, sourceDigest, GENERATION_MODEL, prompt]));
   const generationKey = references.length ? await textDigest(JSON.stringify([baseKey, GENERATION_COMPARISON_VERSION,
     references.map(reference => [reference.translationId, reference.publicationId, reference.contextSha256])])) : baseKey;
   return { generationKey, sourceDigest };

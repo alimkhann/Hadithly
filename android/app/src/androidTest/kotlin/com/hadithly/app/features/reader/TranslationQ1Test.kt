@@ -39,6 +39,35 @@ class TranslationQ1Test {
         arabicText = "اختبار", englishText = "Provider text", referenceDisplay = "Synthetic", collectionName = "Synthetic",
         authenticity = AuthenticityClaim("unverified", claimScope = "none", sourceLabel = "Fixture", sourceName = "Fixture", sourceUrl = "https://example.org", verificationMethod = "unverified"))
 
+    @Test fun cachedSourcesOpenWithoutGeneration() {
+        var opened = false
+        val translation = ReaderTranslation(
+            "cached",
+            "Prepared translation",
+            source = "gemini_ai",
+            sourceLabel = "AI",
+            cached = true,
+            groundingUsed = true,
+            citations = listOf(
+                com.hadithly.app.core.data.ReaderCitation("https://example.org/reference")
+            )
+        )
+        compose.setContent {
+            ReaderTestTheme {
+                TranslationSection(
+                    hadith,
+                    TranslationUiState.Loaded(translation),
+                    "ru",
+                    { error("Unexpected generation") },
+                    {},
+                    onShowSource = { opened = true }
+                )
+            }
+        }
+        compose.onNodeWithTag("reader.translationSources").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(true, opened) }
+    }
+
     @Test fun missingTranslationWaitsForOneExplicitHadithAction() {
         var requests = 0
         val state = mutableStateOf<TranslationUiState?>(null)

@@ -162,7 +162,7 @@ class ReaderInkRevealTest {
                 if (reducedMotion && index != 0) break
                 val arabicVisible = index == 0
                 if (!arabicVisible) compose.runOnIdle { preferences(arabic = false) }
-                list.performScrollToIndex(index + 1)
+                if (index > 0) list.performScrollToIndex(index + 1)
                 val label = hadithHeaderText("bukhari", "Sahih al-Bukhari", story.number)
                 val row = hasTestTag("reader.hadithBlock") and hasAnyDescendant(hasText(label))
                 val translate = compose.onNode(hasTestTag("reader.generateTranslation") and hasAnyAncestor(row), useUnmergedTree = true)
@@ -249,7 +249,6 @@ class ReaderInkRevealTest {
         }
         val hint = compose.onNodeWithContentDescription("Dismiss hint", useUnmergedTree = true)
         if (hint.isDisplayed()) hint.performClick()
-        list.performScrollToIndex(1)
         translate("1")
         awaitText("Translating")
         awaitText(stories.first().translation)
