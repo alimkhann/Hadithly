@@ -49,6 +49,15 @@ enum ContinueWidgetRoute {
     }
 }
 
+enum LibraryPublisherTopicRouteGate {
+    static func permits(
+        issued: UUID, current: UUID, library: Bool, active: Bool,
+        settings: Bool, signIn: Bool, readerOpen: Bool, routePending: Bool
+    ) -> Bool {
+        issued == current && library && active && !settings && !signIn && !readerOpen && !routePending
+    }
+}
+
 struct MainTabsView: View {
     private enum TodayDestination: Hashable {
         case settings
@@ -63,6 +72,7 @@ struct MainTabsView: View {
 
     @Namespace private var readerEntryNamespace
     @State private var readerTarget: ReaderOpenTarget?
+    @State private var topicRouteEpoch = UUID()
     @State private var selection = Self.initialSelection
     @State private var continueRequestPending = false
     @State private var continueRequestSubject: String?
@@ -109,24 +119,44 @@ struct MainTabsView: View {
     }
 
     private var readerEntry: ReaderEntryPresentation {
-        ReaderEntryPresentation(namespace: readerEntryNamespace, open: { readerTarget = $0 })
+        ReaderEntryPresentation(
+            namespace: readerEntryNamespace, open: openReader,
+            libraryTopics: .init(epoch: topicRouteEpoch, open: openLibraryTopic))
+    }
+
+    private func openReader(_ target: ReaderOpenTarget) {
+        topicRouteEpoch = UUID()
+        readerTarget = target
+    }
+
+    private var readerRoutePending: Bool {
+        environment.links.pendingLink != nil || environment.links.pendingContinueRequest != nil
+            || continueRequestPending
+    }
+
+    private func openLibraryTopic(_ target: ReaderOpenTarget, issued: UUID) {
+        guard target.installedTopicLanding != nil,
+            LibraryPublisherTopicRouteGate.permits(
+                issued: issued, current: topicRouteEpoch, library: selection == 1,
+                active: scenePhase == .active, settings: selection == 0 && !todayPath.isEmpty,
+                signIn: showSignIn, readerOpen: readerTarget != nil, routePending: readerRoutePending)
+        else { return }
+        openReader(target)
     }
 
     private var notificationPromptReady: Bool {
         let todayVisible =
             scenePhase == .active && todayAppeared && selection == 0 && !showSignIn && readerTarget == nil
-        let routePending =
-            environment.links.pendingLink != nil || environment.links.pendingContinueRequest != nil
-            || continueRequestPending
         return OnboardingNotificationPrompt.shouldRequest(
             pending: notificationPromptPending,
             todayVisible: todayVisible,
-            routePending: routePending
+            routePending: readerRoutePending
         )
     }
 
     private func openSettings() {
         guard todayPath.isEmpty else { return }
+        topicRouteEpoch = UUID()
         todayPath.append(TodayDestination.settings)
     }
 
@@ -214,8 +244,15 @@ struct MainTabsView: View {
 
     var body: some View {
         tabs
-        .tint(palette.interactive)
-        #if FAWAZ_PREVIEW
+            .tint(palette.interactive)
+            .onChange(of: selection) { _, _ in topicRouteEpoch = UUID() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { topicRouteEpoch = UUID() }
+            }
+            .onChange(of: showSignIn) { _, visible in
+                if visible { topicRouteEpoch = UUID() }
+            }
+            #if FAWAZ_PREVIEW
         .readerEntryCover(item: $readerTarget, in: readerEntryNamespace) { FawazReaderEntry(target: $0) }
         #else
         .readerEntryCover(item: $readerTarget, in: readerEntryNamespace)
@@ -285,11 +322,12 @@ struct MainTabsView: View {
 
     private func consumePendingLink() {
         guard let link = environment.links.consumePending() else { return }
-        readerTarget = .link(link)
+        openReader(.link(link))
     }
 
     private func consumeContinueWidget() {
         guard environment.links.consumeContinueRequest() else { return }
+        topicRouteEpoch = UUID()
         continueRequestPending = true
         continueRequestSubject = currentLibrarySession()?.subject
         environment.library.refresh()
@@ -308,8 +346,8 @@ struct MainTabsView: View {
         continueRequestSubject = nil
         if case .unavailable = destination {
             showUnavailableContinue = true
-        } else {
-            readerTarget = destination.target
+        } else if let target = destination.target {
+            openReader(target)
         }
     }
 

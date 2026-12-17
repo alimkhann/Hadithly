@@ -1861,6 +1861,19 @@ final class ReaderModel {
         closeCuratedReading()
     }
 
+    private func isCurrentTopicEntry(_ scope: InstalledPublisherTopics.Scope) -> Bool {
+        let preferences = currentPreferences()
+        let locale = preferences.translationVisible ? preferences.translationLocale : "ar"
+        guard locale == "ar" || locale == language else { return false }
+        let key = PublishedReadingProfile.key(
+            reference: LibraryEditionGroup.workID(for: scope.collection), subject: currentLibrarySession()?.subject)
+        let profile = PublishedReadingProfile.restored(key: key, referenceEdition: scope.collection)
+        let preferred = profile.preferred[locale]
+        guard preferred == nil || preferred?.digest != nil else { return false }
+        return offlineStore?.publisherTopicScope(
+            scope.collection, locale: locale, preferredDigest: preferred?.digest) == scope
+    }
+
     private func openLayeredOutline(dailyOffline: Bool = false) async throws -> CollectionOutlineResult? {
         guard let offlineStore else { return nil }
         if dailyTarget != nil && !dailyOffline { return nil }
@@ -1902,7 +1915,7 @@ final class ReaderModel {
             recent = nil
         }
         if let topic {
-            guard canResumeEntry, topic.scope.collection == collectionSlug,
+            guard canResumeEntry, topic.scope.collection == collectionSlug, isCurrentTopicEntry(topic.scope),
                 let (installed, exact) = try await offlineStore.openInstalledPublisherTopic(topic)
             else { throw PublishedReadingFailure.unverifiedMapping }
             session = installed
@@ -1963,10 +1976,7 @@ final class ReaderModel {
         let deadline = await candidate.deadline
         guard !Task.isCancelled, readingBindingGeneration == generation, currentLibrarySession() == binding
         else { throw CancellationError() }
-        if let scope = topic?.scope,
-            offlineStore.publisherTopicScope(scope.collection, locale: scope.locale, preferredDigest: scope.topicDigest)
-                != scope
-        {
+        if let scope = topic?.scope, !isCurrentTopicEntry(scope) {
             throw PublishedReadingFailure.accessUnavailable
         }
         firstLayeredTarget = landingTarget
@@ -2807,9 +2817,7 @@ final class ReaderModel {
             guard generation == pageGeneration, !Task.isCancelled else { return }
             if case .loadingOutline = phase, let topic = installedTopicLanding {
                 guard
-                    offlineStore?.publisherTopicScope(
-                        topic.scope.collection, locale: topic.scope.locale, preferredDigest: topic.scope.topicDigest
-                    ) == topic.scope,
+                    isCurrentTopicEntry(topic.scope),
                     result.items.contains(where: {
                         $0.provider == "layered" && $0.collectionSlug == topic.scope.collection
                             && $0.canonicalId == topic.location.canonicalId
@@ -3105,7 +3113,9 @@ final class ReaderModel {
                 ? position.translation?.manifestDigest : nil
         }
         let topic = installedTopicLanding?.scope
-        let topicDigest = topic?.locale == locale ? topic?.requiredTranslationDigest : nil
+        let topicDigest = topic.flatMap { scope in
+            scope.locale == locale && isCurrentTopicEntry(scope) ? scope.requiredTranslationDigest : nil
+        }
         let pinned =
             topicDigest ?? (matchedSearchSource?.canonical == row.canonicalId ? matchedSearchSource?.digest : retained)
         let preference = pinned == nil ? profile.preferred[locale] : nil

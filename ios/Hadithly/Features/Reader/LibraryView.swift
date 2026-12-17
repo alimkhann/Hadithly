@@ -24,8 +24,13 @@ struct LibraryView: View {
     @State private var queuedEditionSlug: String?
     @State private var readingRouteTask: Task<Void, Never>?
     @State private var topicScope: InstalledPublisherTopics.Scope?
-    @State private var topicOwner: UUID?
-    @State private var queuedTopic: (ReaderOpenTarget, InstalledPublisherTopics.Scope, UUID)?
+    private struct TopicTicket: Equatable {
+        let owner: UUID
+        let route: UUID
+    }
+
+    @State private var topicTicket: TopicTicket?
+    @State private var queuedTopic: (ReaderOpenTarget, InstalledPublisherTopics.Scope, TopicTicket)?
 
 #if DEBUG
     private var isPreview = false
@@ -79,10 +84,12 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: TabHeading.contentGap) {
                 TabHeading("Library")
                     .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 0 : 60)
-                if let scope = eligibleTopics {
+                if let scope = eligibleTopics, let route = readerEntry.libraryTopics {
                     Button("HadeethEnc topics") {
+                        let ticket = TopicTicket(owner: library.actionScope, route: route.epoch)
+                        guard isCurrentTopic(scope, ticket: ticket) else { return }
                         readingRouteTask?.cancel()
-                        topicOwner = library.actionScope
+                        topicTicket = ticket
                         topicScope = scope
                     }
                     .accessibilityIdentifier("library.publisherTopics")
@@ -153,14 +160,21 @@ struct LibraryView: View {
         .sheet(
             item: $topicScope,
             onDismiss: {
-                topicOwner = nil
-                guard let (target, scope, owner) = queuedTopic else { return }
+                topicTicket = nil
+                guard let (target, scope, ticket) = queuedTopic else { return }
                 queuedTopic = nil
-                if library.isActionCurrent(owner), eligibleTopics == scope { readerEntry.open(target) }
+                if isCurrentTopic(scope, ticket: ticket) {
+                    readerEntry.libraryTopics?.open(target, ticket.route)
+                }
             }
         ) { scope in
-            InstalledTopicsSheet(store: environment.offline, scope: scope) { location in
-                guard let owner = topicOwner, library.isActionCurrent(owner), scope == eligibleTopics,
+            let ticket = topicTicket
+            InstalledTopicsSheet(
+                store: environment.offline, scope: scope,
+                liveScope: eligibleTopics,
+                stillCurrent: { ticket.map { isCurrentTopic(scope, ticket: $0) } == true }
+            ) { location in
+                guard let ticket, isCurrentTopic(scope, ticket: ticket),
                     let name = groups.flatMap(\.editions)
                         .first(where: { $0.slug == scope.collection })?.name
                 else { return }
@@ -168,18 +182,15 @@ struct LibraryView: View {
                     slug: scope.collection, name: name, volumeId: location.volumeId,
                     entrySource: .libraryCollection(scope.collection),
                     installedTopicLanding: .init(scope: scope, location: location))
-                queuedTopic = (target, scope, owner)
+                queuedTopic = (target, scope, ticket)
                 topicScope = nil
             }
         }
         .onChange(of: eligibleTopics) { _, next in
-            if let topicScope, next != topicScope { self.topicScope = nil }
+            if let topicScope, next != topicScope { discardTopicRoute() }
         }
-        .onChange(of: library.actionScope) { _, _ in
-            queuedTopic = nil
-            topicScope = nil
-            topicOwner = nil
-        }
+        .onChange(of: library.actionScope) { _, _ in discardTopicRoute() }
+        .onChange(of: readerEntry.libraryTopics?.epoch) { _, _ in discardTopicRoute() }
         .onDisappear { readingRouteTask?.cancel() }
         .onChange(of: editionPicker?.id) { _, presented in
             if presented != nil { readingRouteTask?.cancel() }
@@ -200,6 +211,17 @@ struct LibraryView: View {
                 target: ReaderPrefetchTargets.entryTarget(progress: library.continueReading), pages: environment.readerPages
             )
         }
+    }
+
+    private func isCurrentTopic(_ scope: InstalledPublisherTopics.Scope, ticket: TopicTicket) -> Bool {
+        library.isActionCurrent(ticket.owner) && readerEntry.libraryTopics?.epoch == ticket.route
+            && eligibleTopics == scope
+    }
+
+    private func discardTopicRoute() {
+        queuedTopic = nil
+        topicScope = nil
+        topicTicket = nil
     }
 
     private var eligibleTopics: InstalledPublisherTopics.Scope? {
@@ -1070,6 +1092,8 @@ private struct InstalledTopicsSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     let store: OfflineStore
     let scope: InstalledPublisherTopics.Scope
+    let liveScope: InstalledPublisherTopics.Scope?
+    let stillCurrent: () -> Bool
     let open: (LayeredPassageLocation) -> Void
     @State private var result: InstalledPublisherTopics?
     @State private var loading = true
@@ -1115,9 +1139,19 @@ private struct InstalledTopicsSheet: View {
             }
         }
         .task {
-            result = try? await store.installedPublisherTopics(scope)
+            guard stillCurrent() else {
+                dismiss()
+                return
+            }
+            let loaded = try? await store.installedPublisherTopics(scope)
+            guard !Task.isCancelled else { return }
+            guard stillCurrent(), loaded.map(allows) != false else {
+                dismiss()
+                return
+            }
+            result = loaded
             loading = false
-            guard let result, !Task.isCancelled else { return }
+            guard let result else { return }
             while allows(result) {
                 let remaining = result.expiresAt - Date.now.timeIntervalSince1970 * 1000
                 do {
@@ -1126,8 +1160,11 @@ private struct InstalledTopicsSheet: View {
             }
             if !Task.isCancelled { dismiss() }
         }
+        .onChange(of: liveScope) { _, current in
+            if current != scope { dismiss() }
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active, let result, !allows(result) { dismiss() }
+            if phase == .active, !stillCurrent() || result.map(allows) == false { dismiss() }
         }
         .task(id: requestedPassage) {
             guard let requestedPassage, let result else { return }
@@ -1151,8 +1188,7 @@ private struct InstalledTopicsSheet: View {
     }
 
     private func allows(_ result: InstalledPublisherTopics) -> Bool {
-        result.expiresAt > Date.now.timeIntervalSince1970 * 1000
-            && store.publisherTopicScope(scope.collection, locale: scope.locale, preferredDigest: scope.topicDigest)
-                == scope
+        result.scope == scope && liveScope == scope && stillCurrent()
+            && result.expiresAt > Date.now.timeIntervalSince1970 * 1000
     }
 }

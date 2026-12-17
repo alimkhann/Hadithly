@@ -131,8 +131,14 @@ enum ReaderEntrySource: Hashable {
 }
 
 struct ReaderEntryPresentation {
+    struct LibraryTopics {
+        let epoch: UUID
+        let open: (ReaderOpenTarget, UUID) -> Void
+    }
+
     let namespace: Namespace.ID
     let open: (ReaderOpenTarget) -> Void
+    var libraryTopics: LibraryTopics? = nil
 }
 
 extension View {

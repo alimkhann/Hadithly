@@ -1047,6 +1047,26 @@ final class GuestLayeredReadingPositionTests: XCTestCase {
                 topicDigest: scope.topicDigest, accountEpoch: UUID()))
     }
 
+    func testLibraryPublisherTopicCannotSupersedePendingOrConsumedReaderRoute() {
+        let issued = UUID()
+        func permits(
+            current: UUID = issued, library: Bool = true, active: Bool = true,
+            settings: Bool = false, signIn: Bool = false, reader: Bool = false, pending: Bool = false
+        ) -> Bool {
+            LibraryPublisherTopicRouteGate.permits(
+                issued: issued, current: current, library: library, active: active,
+                settings: settings, signIn: signIn, readerOpen: reader, routePending: pending)
+        }
+        XCTAssertTrue(permits())
+        XCTAssertFalse(permits(pending: true))
+        XCTAssertFalse(permits(reader: true))
+        XCTAssertFalse(permits(current: UUID()), "Already-consumed route invalidates a late sheet result")
+        XCTAssertFalse(permits(library: false))
+        XCTAssertFalse(permits(active: false))
+        XCTAssertFalse(permits(settings: true))
+        XCTAssertFalse(permits(signIn: true))
+    }
+
     func testInstalledTopicReaderAbstainsWithoutLocalPassageBytes() async throws {
         let arabic = layer("ar", digest: "a", publisher: "HadeethEnc.com")
         let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:65533"))

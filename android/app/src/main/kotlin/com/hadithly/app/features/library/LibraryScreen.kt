@@ -105,7 +105,8 @@ internal fun LibraryScreen(
     onLayoutChange: (LibraryLayout) -> Unit,
     onChoosingEdition: () -> Unit = {},
     onOpenEdition: ((String, String, ReaderEntryOrigin?) -> Unit)? = null,
-    onOpenTopic: ((ReaderOpenTarget) -> Unit)? = null,
+    topicRouteEpoch: Long = 0,
+    onOpenTopic: ((ReaderOpenTarget, Long) -> Unit)? = null,
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
     val app = rememberApp()
@@ -173,25 +174,27 @@ internal fun LibraryScreen(
     val topicScope = remember(topicCollection, offlineRevision, profiles, languages, libraryOwner) {
         topicCollection?.let { liveTopicScope(it.first) }
     }
-    var topicSheet by remember(libraryOwner, topicScope) { mutableStateOf(false) }
-    if (topicSheet && topicScope != null && topicCollection != null && onOpenTopic != null) {
+    var topicTicket by remember(libraryOwner, topicScope, topicRouteEpoch) { mutableStateOf<Long?>(null) }
+    val issued = topicTicket
+    if (issued != null && topicScope != null && topicCollection != null && onOpenTopic != null) {
         InstalledTopicsDialog(
             app.offline,
             topicScope,
-            onDismiss = { topicSheet = false },
+            onDismiss = { topicTicket = null },
             stillCurrent = {
                 app.library.isActionCurrent(libraryOwner) && liveTopicScope(topicScope.collection) == topicScope
             },
             onOpen = { landing ->
                 if (app.library.isActionCurrent(libraryOwner) && liveTopicScope(topicScope.collection) == topicScope) {
-                    topicSheet = false
+                    topicTicket = null
                     onOpenTopic(
                         ReaderOpenTarget(
                             slug = topicScope.collection,
                             name = topicCollection.second,
                             volumeId = landing.location.volumeId,
                             reviewedTopic = landing
-                        )
+                        ),
+                        issued
                     )
                 }
             }
@@ -253,7 +256,7 @@ internal fun LibraryScreen(
             {
                 if (app.library.isActionCurrent(libraryOwner) && liveTopicScope(topicScope.collection) == topicScope) {
                     onChoosingEdition()
-                    topicSheet = true
+                    topicTicket = topicRouteEpoch
                 }
             }
         } else {

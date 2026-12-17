@@ -70,8 +70,9 @@ internal fun canOpenLibraryTopic(
     settingsOpen: Boolean,
     signInVisible: Boolean,
     readerOpen: Boolean,
-    incomingRoute: Boolean
-): Boolean = tab == 1 && resumed && !settingsOpen && !signInVisible && !readerOpen && !incomingRoute
+    incomingRoute: Boolean,
+    sameTicket: Boolean = true
+): Boolean = sameTicket && tab == 1 && resumed && !settingsOpen && !signInVisible && !readerOpen && !incomingRoute
 
 @Composable
 internal fun MainTabs(
@@ -97,6 +98,15 @@ internal fun MainTabs(
     var libraryLayout by rememberSaveable { mutableStateOf(LibraryLayout.GRID) }
     var savedFilter by rememberSaveable { mutableStateOf(SavedFilter.All) }
     var readerTarget by remember { mutableStateOf<ReaderOpenTarget?>(null) }
+    var topicRouteEpoch by remember { mutableStateOf(0L) }
+    fun openReader(target: ReaderOpenTarget) {
+        topicRouteEpoch++
+        readerTarget = target
+    }
+    fun selectTab(next: Int) {
+        if (tab != next) topicRouteEpoch++
+        tab = next
+    }
     var consumedCanonicalTarget by remember { mutableStateOf<Long?>(null) }
     var consumedContinueRequest by remember { mutableStateOf<Long?>(null) }
     var continueOwner by remember(continueWidgetRequest) { mutableStateOf<String?>(null) }
@@ -104,7 +114,11 @@ internal fun MainTabs(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, _ -> resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+        val observer = LifecycleEventObserver { _, _ ->
+            val active = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            if (resumed && !active) topicRouteEpoch++
+            resumed = active
+        }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
@@ -112,17 +126,21 @@ internal fun MainTabs(
         if (granted) app.session.acceptOnboardingNotificationGrant() else app.settings.clearOnboardingPromptOwner()
     }
 
+    LaunchedEffect(signInVisible) {
+        if (signInVisible) topicRouteEpoch++
+    }
+
     LaunchedEffect(canonicalTarget?.instanceKey) {
         if (canonicalTarget != null) {
             consumedCanonicalTarget = canonicalTarget.instanceKey
-            readerTarget = canonicalTarget
+            openReader(canonicalTarget)
         }
     }
 
     LaunchedEffect(notificationTarget?.instanceKey) {
         if (notificationTarget != null) {
             consumedNotificationTarget = notificationTarget.instanceKey
-            readerTarget = notificationTarget
+            openReader(notificationTarget)
         }
     }
 
@@ -138,6 +156,7 @@ internal fun MainTabs(
             app.library.refresh()
         }
         if (continueOwner != identity) {
+            topicRouteEpoch++
             consumedContinueRequest = continueWidgetRequest
             return@LaunchedEffect
         }
@@ -151,9 +170,10 @@ internal fun MainTabs(
         val guestTarget = app.guestContinueWidgetTarget(widgetGuest)
         val target = continueWidgetTarget(entries, guestTarget)
         if (target != null) {
-            readerTarget = target
+            openReader(target)
             consumedContinueRequest = continueWidgetRequest
         } else if (latestContinueEntry(entries)?.isUnavailable == true) {
+            topicRouteEpoch++
             consumedContinueRequest = continueWidgetRequest
             Toast.makeText(app, R.string.continue_passage_unavailable, Toast.LENGTH_LONG).show()
         }
@@ -231,12 +251,10 @@ internal fun MainTabs(
                     settings
                 ) == true
             }
-            readerTarget = ReaderOpenTarget.collection(
-                edition.slug,
-                edition.name,
-                app.library.progress.value,
-                origin,
-                guest
+            openReader(
+                ReaderOpenTarget.collection(
+                    edition.slug, edition.name, app.library.progress.value, origin, guest
+                )
             )
         }
     }
@@ -253,7 +271,7 @@ internal fun MainTabs(
             Box(Modifier.fillMaxSize()) {
                 RootTabScaffold(
                     selected = visibleTab,
-                    onSelect = { tab = it },
+                    onSelect = ::selectTab,
                     modifier = Modifier.readerEntryBackdrop(readerTarget != null),
                     aboveDock = {
                         SavedUndoBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -261,10 +279,11 @@ internal fun MainTabs(
                 ) {
                     when (visibleTab) {
                         0 -> TodayScreen(
-                            onOpenTarget = { readerTarget = it },
+                            onOpenTarget = ::openReader,
                             onOpenShelf = { openCollection(it.slug, it.name, it.entryOrigin) },
                             onOpenSettings = {
                                 opening?.cancel()
+                                topicRouteEpoch++
                                 settingsOpen = true
                             }
                         )
@@ -278,14 +297,15 @@ internal fun MainTabs(
                             onOpenEdition = { slug, name, origin ->
                                 openCollection(slug, name, origin, explicitEdition = true)
                             },
-                            onOpenTopic = { target ->
-                                if (canOpenLibraryTopic(
+                            topicRouteEpoch = topicRouteEpoch,
+                            onOpenTopic = { target, issued ->
+                                if (target.reviewedTopic != null && canOpenLibraryTopic(
                                         tab, resumed, settingsOpen, signInVisible, readerTarget != null,
-                                        hasPendingReaderRoute()
+                                        hasPendingReaderRoute(), sameTicket = issued == topicRouteEpoch
                                     )
                                 ) {
                                     opening?.cancel()
-                                    readerTarget = target
+                                    openReader(target)
                                 }
                             }
                         )
@@ -293,8 +313,8 @@ internal fun MainTabs(
                             filter = savedFilter,
                             onFilterSelect = { savedFilter = it },
                             filterBelowHeading = false,
-                            onOpenTarget = { readerTarget = it },
-                            onOpenLibrary = { tab = 1 }
+                            onOpenTarget = ::openReader,
+                            onOpenLibrary = { selectTab(1) }
                         )
                         else -> Unit
                     }
@@ -306,10 +326,10 @@ internal fun MainTabs(
     readerTarget?.let { target ->
         ReaderEntry(target, onClose = { readerTarget = null }, onOpenSaved = {
             readerTarget = null
-            tab = 2
+            selectTab(2)
             settingsOpen = false
         }, onOpenReferenceEdition = { slug, name ->
-            readerTarget = ReaderOpenTarget(slug, name)
+            openReader(ReaderOpenTarget(slug, name))
         })
     }
 }

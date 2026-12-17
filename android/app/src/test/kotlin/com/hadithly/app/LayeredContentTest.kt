@@ -442,12 +442,15 @@ class LayeredContentTest {
             val codec = LayeredContent.json
             val slug = sampleBase.collectionId
             val record = File(directory, "$slug.json")
-            fun activate(layer: AuthorizedLayer = pack) {
+            fun activate(layer: AuthorizedLayer = pack, preferred: AuthorizedLayer = layer) {
                 val arabic = codec.encodeToString(base)
-                val translation = codec.encodeToString(layer)
+                val layers = codec.encodeToString(listOf(layer, preferred).associateBy {
+                    "en:${it.manifest.edition.editionId}"
+                })
+                val slot = "en:${preferred.manifest.edition.editionId}"
                 record.writeText(
                     """{"active":{"arabic":$arabic,"arabicContentSHA256":"$content",""" +
-                        """"defaults":{"en":"en:sample"},"translations":{"en:sample":$translation}}}"""
+                        """"defaults":{"en":"$slot"},"translations":$layers}}"""
                 )
             }
             val scope = InstalledPublisherTopics.Scope(
@@ -465,6 +468,15 @@ class LayeredContentTest {
             assertEquals(listOf(1, 2), installation.installedPublisherTopics(arScope)?.topics?.map { it.category.id })
             val exact = checkNotNull(installation.installedTopicSelection(scope))
             assertEquals(translationGrant.manifestSHA256, exact.translation?.access?.manifestSHA256)
+            val replacement = pack.copy(
+                manifest = pack.manifest.copy(edition = edition.copy(editionId = "other")),
+                access = translationGrant.copy(manifestSHA256 = "e".repeat(64))
+            )
+            activate(pack, replacement)
+            val effectiveDigest = checkNotNull(installation.active(slug, "en")?.translation).access.manifestSHA256
+            assertEquals(replacement.access.manifestSHA256, effectiveDigest)
+            assertEquals(translationGrant.manifestSHA256, installation.installedTopicSelection(scope)?.translation?.access?.manifestSHA256)
+            assertFalse(scope == scope.copy(topicDigest = effectiveDigest))
             activate(pack.copy(access = pack.access.copy(expiresAt = 1.0)))
             assertNull(installation.installedPublisherTopics(scope))
             activate(pack.copy(access = pack.access.copy(manifestSHA256 = "e".repeat(64))))
@@ -495,6 +507,7 @@ class LayeredContentTest {
     fun publisherTopicCannotReplacePendingReaderOrSurviveLibraryDeparture() {
         assertTrue(canOpenLibraryTopic(1, true, false, false, false, false))
         assertFalse(canOpenLibraryTopic(1, true, false, false, false, true))
+        assertFalse(canOpenLibraryTopic(1, true, false, false, false, false, sameTicket = false))
         assertFalse(canOpenLibraryTopic(1, true, false, false, true, false))
         assertFalse(canOpenLibraryTopic(1, true, false, true, false, false))
         assertFalse(canOpenLibraryTopic(1, true, true, false, false, false))
