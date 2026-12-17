@@ -255,7 +255,7 @@ internal fun WadiBackdrop(
 internal fun Modifier.wadiGlass(
     shape: Shape = ChromeShapes.panel,
     strength: Float = 1f,
-    translucentFallback: Boolean = false,
+    translucentFallback: Boolean = false
 ): Modifier {
     val field = LocalLightField.current
     val viewport = LocalWindowInfo.current.containerSize

@@ -40,13 +40,20 @@ class OnboardingLA2Test {
             compose.onNodeWithTag("onboarding.language.en").performClick()
             val options = orderedLanguages()
             val usesDial = compose.onNodeWithTag("onboarding.dial").isDisplayed()
-            val picker = compose.onNodeWithTag(if (usesDial) "onboarding.dial" else "onboarding.language.list")
+            val picker = compose.onNodeWithTag(
+                if (usesDial) "onboarding.dial" else "onboarding.language.list"
+            )
             val start = if (usesDial) options.size else 0
             for (name in listOf("العربية", "اردو")) {
                 val target = options.indexOfFirst { it.second == name }
                 picker.performScrollToIndex(start + target)
                 compose.onNodeWithText(name).performClick()
-                assertTrue(compose.onNodeWithTag("onboarding.back").fetchSemanticsNode().boundsInRoot.center.x > center)
+                assertTrue(
+                    compose.onNodeWithTag(
+                        "onboarding.back"
+                    ).fetchSemanticsNode().boundsInRoot.center.x >
+                        center
+                )
                 picker.performScrollToIndex(
                     start + options.indexOfFirst {
                         it.first == "en"

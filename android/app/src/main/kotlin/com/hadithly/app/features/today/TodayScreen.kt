@@ -240,7 +240,7 @@ fun TodayScreen(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
             ) {
                 RootTabHeading(stringResource(R.string.app_today), Modifier.weight(1f))
                 if (onOpenSettings != null) TodaySettingsButton(onOpenSettings)

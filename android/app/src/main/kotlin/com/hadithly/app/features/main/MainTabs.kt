@@ -36,6 +36,7 @@ import com.hadithly.app.R
 import com.hadithly.app.core.data.latestContinueEntry
 import com.hadithly.app.core.session.currentLibrarySession
 import com.hadithly.app.core.theme.WadiBackdrop
+import com.hadithly.app.features.library.LibraryEdition
 import com.hadithly.app.features.library.LibraryLayout
 import com.hadithly.app.features.library.LibraryScreen
 import com.hadithly.app.features.library.freshCollection
@@ -64,12 +65,15 @@ fun rememberApp(): HadithlyApplication =
     LocalContext.current.applicationContext as HadithlyApplication
 
 @Composable
-fun MainTabs(
+internal fun MainTabs(
     onShowSignIn: () -> Unit,
     signInVisible: Boolean = false,
     canonicalTarget: ReaderOpenTarget? = null,
     notificationTarget: ReaderOpenTarget? = null,
     continueWidgetRequest: Long? = null,
+    resolveFresh: suspend HadithlyApplication.(String, String) -> LibraryEdition? = { slug, name ->
+        freshCollection(slug, name)
+    }
 ) {
     val app = rememberApp()
     val progress by app.library.progress.collectAsState()
@@ -154,7 +158,8 @@ fun MainTabs(
             (continueWidgetRequest != null && continueWidgetRequest != consumedContinueRequest)
     }
 
-    val todayVisible = resumed && visibleTab == 0 && !settingsOpen && readerTarget == null && !signInVisible
+    val todayVisible =
+        resumed && visibleTab == 0 && !settingsOpen && readerTarget == null && !signInVisible
     val promptReady = shouldRequestOnboardingNotifications(
         promptPending,
         todayVisible,
@@ -163,7 +168,8 @@ fun MainTabs(
     LaunchedEffect(promptReady) {
         if (!promptReady) return@LaunchedEffect
         withFrameNanos { }
-        val stillVisible = resumed && visibleTab == 0 && !settingsOpen && readerTarget == null && !signInVisible
+        val stillVisible =
+            resumed && visibleTab == 0 && !settingsOpen && readerTarget == null && !signInVisible
         if (!shouldRequestOnboardingNotifications(
                 app.settings.onboardingNotificationPromptPending.value,
                 stillVisible,
@@ -180,7 +186,7 @@ fun MainTabs(
 
     val scope = rememberCoroutineScope()
     var opening by remember { mutableStateOf<Job?>(null) }
-    DisposableEffect(tab, readerTarget?.instanceKey, signInVisible, resumed) {
+    DisposableEffect(tab, settingsOpen, readerTarget?.instanceKey, signInVisible, resumed) {
         onDispose { opening?.cancel() }
     }
 
@@ -195,11 +201,12 @@ fun MainTabs(
         opening = scope.launch {
             val opensWith = app.library.actionScope
             val edition = if (explicitEdition) {
-                com.hadithly.app.features.library.LibraryEdition(slug, name)
+                LibraryEdition(slug, name)
             } else {
-                app.freshCollection(slug, name) ?: return@launch
+                app.resolveFresh(slug, name) ?: return@launch
             }
-            if (tab != sourceTab || !resumed || readerTarget != null || signInVisible ||
+            if (tab != sourceTab || settingsOpen || !resumed || readerTarget != null ||
+                signInVisible ||
                 !app.library.isActionCurrent(opensWith)
             ) {
                 return@launch
@@ -226,7 +233,7 @@ fun MainTabs(
     }
 
     if (settingsOpen) {
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().readerEntryBackdrop(readerTarget != null)) {
             WadiBackdrop()
             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                 SettingsScreen(onClose = { settingsOpen = false }, onShowSignIn = onShowSignIn)
@@ -247,13 +254,18 @@ fun MainTabs(
                         0 -> TodayScreen(
                             onOpenTarget = { readerTarget = it },
                             onOpenShelf = { openCollection(it.slug, it.name, it.entryOrigin) },
-                            onOpenSettings = { settingsOpen = true }
+                            onOpenSettings = {
+                                opening?.cancel()
+                                settingsOpen = true
+                            }
                         )
                         1 -> LibraryScreen(
                             layout = libraryLayout,
                             onLayoutChange = { libraryLayout = it },
                             onChoosingEdition = { opening?.cancel() },
-                            onOpenCollection = { slug, name, origin -> openCollection(slug, name, origin) },
+                            onOpenCollection = { slug, name, origin ->
+                                openCollection(slug, name, origin)
+                            },
                             onOpenEdition = { slug, name, origin ->
                                 openCollection(slug, name, origin, explicitEdition = true)
                             }

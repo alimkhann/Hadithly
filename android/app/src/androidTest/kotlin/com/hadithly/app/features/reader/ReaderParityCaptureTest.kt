@@ -55,41 +55,72 @@ class ReaderParityCaptureTest {
         assertNull(com.clerk.api.Clerk.user)
         val original = app.preferences.preferences.value
         val directory = createTempDirectory(app.cacheDir.toPath(), "reader-parity-guest").toFile()
-        val isolated = object : ContextWrapper(app) { override fun getFilesDir() = directory }
+        val isolated = object : ContextWrapper(app) {
+            override fun getFilesDir() = directory
+        }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val library = UserLibraryModel(GuestDataStore(isolated), scope)
-        val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
+        val owner = object : ViewModelStoreOwner {
+            override val viewModelStore = ViewModelStore()
+        }
         val page = ReaderPageResult(
-            items = listOf(fixtureHadith()), page = 1.0, pageSize = 1.0, totalPages = 3.0,
-            contentVersion = "cv1:contents-1", pageKey = "pg1:contents-1",
+            items = listOf(fixtureHadith()),
+            page = 1.0,
+            pageSize = 1.0,
+            totalPages = 3.0,
+            contentVersion = "cv1:contents-1",
+            pageKey = "pg1:contents-1"
         )
         try {
             compose.runOnUiThread {
-                app.preferences.adoptServer(original.copy(
-                    uiLocale = "en", translationLocale = "en", readerTheme = ReaderTheme.PAPER,
-                    arabicVisible = true, translationVisible = true,
-                    updatedAt = app.preferences.preferences.value.updatedAt + 1,
-                ))
+                app.preferences.adoptServer(
+                    original.copy(
+                        uiLocale = "en",
+                        translationLocale = "en",
+                        readerTheme = ReaderTheme.PAPER,
+                        arabicVisible = true,
+                        translationVisible = true,
+                        updatedAt = app.preferences.preferences.value.updatedAt + 1
+                    )
+                )
                 activity.enableEdgeToEdge()
-                owner.viewModelStore.put("reader-47", ReaderViewModel(
-                    app, "bukhari", null, null, null, ReaderTargetSource.COLLECTION,
-                    library = library,
-                    outlineLoader = { CollectionOutlineResult(listOf(OutlineVolume("1", "Volume 1", hadithCount = 100.0))) },
-                    pageLoader = { _, _, _ -> page },
-                ))
+                owner.viewModelStore.put(
+                    "reader-47",
+                    ReaderViewModel(
+                        app, "bukhari", null, null, null, ReaderTargetSource.COLLECTION,
+                        library = library,
+                        outlineLoader = {
+                            CollectionOutlineResult(
+                                listOf(OutlineVolume("1", "Volume 1", hadithCount = 100.0))
+                            )
+                        },
+                        pageLoader = { _, _, _ -> page }
+                    )
+                )
                 activity.setContent {
                     CompositionLocalProvider(
                         LocalViewModelStoreOwner provides owner,
-                        LocalAppScenery provides Scenery(WadiScene.SINAI),
+                        LocalAppScenery provides Scenery(WadiScene.SINAI)
                     ) {
                         LocalizedPreview(ReaderTheme.PAPER, "en") {
-                            ReaderScreen("bukhari", "Bukhari", null, null, null, ReaderTargetSource.COLLECTION, 47L, {})
+                            ReaderScreen(
+                                collectionSlug = "bukhari",
+                                collectionName = "Bukhari",
+                                openVolumeId = null,
+                                openHadithNumber = null,
+                                openPosition = null,
+                                targetSource = ReaderTargetSource.COLLECTION,
+                                instanceKey = 47L,
+                                onClose = {}
+                            )
                         }
                     }
                 }
             }
             compose.waitUntil(15_000) {
-                runCatching { compose.onNodeWithTag("reader.hadithLabel").fetchSemanticsNode() }.isSuccess
+                runCatching {
+                    compose.onNodeWithTag("reader.hadithLabel").fetchSemanticsNode()
+                }.isSuccess
             }
             val menu = compose.onNodeWithContentDescription("Open reader menu")
             if (runCatching { menu.fetchSemanticsNode() }.isFailure) {
@@ -112,7 +143,12 @@ class ReaderParityCaptureTest {
         } finally {
             compose.runOnUiThread {
                 owner.viewModelStore.clear()
-                app.preferences.adoptServer(original.copy(updatedAt = app.preferences.preferences.value.updatedAt + 1))
+                app.preferences.adoptServer(
+                    original.copy(
+                        updatedAt =
+                        app.preferences.preferences.value.updatedAt + 1
+                    )
+                )
             }
             scope.cancel()
             directory.deleteRecursively()
@@ -123,10 +159,15 @@ class ReaderParityCaptureTest {
         compose.waitForIdle()
         // Let the separate bottom-sheet window finish presenting before capturing the display.
         SystemClock.sleep(500)
-        val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        val bitmap =
+            requireNotNull(
+                InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            )
         try {
             val output = File(parent, "reader-parity-captures").apply { mkdirs() }
-            File(output, "$state.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            File(output, "$state.png").outputStream().use {
+                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
         } finally {
             bitmap.recycle()
         }
@@ -138,8 +179,13 @@ class ReaderParityCaptureTest {
         arabicText = "نص تجريبي %@", englishText = "Controlled original %@ text 1",
         referenceDisplay = "Original %@ 1", collectionName = "Original %@ مصدر",
         authenticity = AuthenticityClaim(
-            kind = "unknown", normalizedGrade = "unknown", claimScope = "hadith",
-            sourceLabel = "Original %@", sourceName = "Fixture", sourceUrl = "", verificationMethod = "fixture",
-        ),
+            kind = "unknown",
+            normalizedGrade = "unknown",
+            claimScope = "hadith",
+            sourceLabel = "Original %@",
+            sourceName = "Fixture",
+            sourceUrl = "",
+            verificationMethod = "fixture"
+        )
     )
 }

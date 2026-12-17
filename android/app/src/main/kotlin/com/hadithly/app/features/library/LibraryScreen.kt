@@ -78,7 +78,9 @@ import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 internal enum class LibraryLayout {
-    GRID, LIST, SHELF;
+    GRID,
+    LIST,
+    SHELF;
 
     fun next(allowsShelf: Boolean) = when (this) {
         GRID -> LIST
@@ -503,18 +505,22 @@ private fun LibraryEditionChooser(
 private fun LibraryHeading(modifier: Modifier = Modifier) {
     RootTabHeading(
         stringResource(R.string.app_library),
-        modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 56.dp).testTag("library.heading")
+        modifier.fillMaxWidth().heightIn(
+            min = 48.dp
+        ).padding(end = 56.dp).testTag("library.heading")
     )
 }
 
 @Composable
 private fun LibraryLayoutToggle(next: LibraryLayout, onClick: () -> Unit) {
     val colors = LocalHadithlyColors.current
-    val label = nativeText(when (next) {
-        LibraryLayout.GRID -> "Show Library grid"
-        LibraryLayout.LIST -> "Show Library list"
-        LibraryLayout.SHELF -> "Show bookshelf"
-    })
+    val label = nativeText(
+        when (next) {
+            LibraryLayout.GRID -> "Show Library grid"
+            LibraryLayout.LIST -> "Show Library list"
+            LibraryLayout.SHELF -> "Show bookshelf"
+        }
+    )
     val icon = when (next) {
         LibraryLayout.GRID -> Icons.Filled.GridView
         LibraryLayout.LIST -> Icons.AutoMirrored.Filled.ViewList

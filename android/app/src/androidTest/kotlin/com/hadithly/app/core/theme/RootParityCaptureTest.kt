@@ -43,17 +43,21 @@ class RootParityCaptureTest {
                             Box(Modifier.fillMaxSize().statusBarsPadding()) {
                                 key(screen) {
                                     when (screen) {
-                                        "today-ready" -> TodayScreen({}, previewState = "ready", onOpenSettings = {})
-                                        "today-empty" -> TodayScreen({}, previewState = "empty", onOpenSettings = {})
+                                        "today-ready" -> TodayScreen({
+                                        }, previewState = "ready", onOpenSettings = {})
+                                        "today-empty" -> TodayScreen({
+                                        }, previewState = "empty", onOpenSettings = {})
                                         else -> LibraryContent(
-                                            progress = emptyList(), summaries = emptyMap(), loading = false,
+                                            progress = emptyList(),
+                                            summaries = emptyMap(),
+                                            loading = false,
                                             layout = when (screen) {
                                                 "library-grid" -> LibraryLayout.GRID
                                                 "library-shelf" -> LibraryLayout.SHELF
                                                 else -> LibraryLayout.LIST
                                             },
                                             onLayoutChange = {},
-                                            onOpenCollection = { _, _, _ -> },
+                                            onOpenCollection = { _, _, _ -> }
                                         )
                                     }
                                 }
@@ -64,9 +68,11 @@ class RootParityCaptureTest {
             }
         }
         for ((screen, probe) in listOf(
-            "today-ready" to "today.dailyCard", "today-empty" to null,
-            "library-grid" to "library.collection.bukhari", "library-list" to "library.collection.bukhari",
-            "library-shelf" to "library.shelf",
+            "today-ready" to "today.dailyCard",
+            "today-empty" to null,
+            "library-grid" to "library.collection.bukhari",
+            "library-list" to "library.collection.bukhari",
+            "library-shelf" to "library.shelf"
         )) {
             compose.runOnUiThread { current.value = screen }
             compose.waitForIdle()
@@ -74,11 +80,16 @@ class RootParityCaptureTest {
             if (screen == "today-ready") {
                 compose.onNodeWithTag("today.authenticity").assertIsDisplayed().performClick()
                 compose.onNodeWithTag("today.sourceSheet").assertIsDisplayed()
-                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(
+                    android.view.KeyEvent.KEYCODE_BACK
+                )
                 compose.onNodeWithTag("today.dailyCard").assertIsDisplayed()
             }
             SystemClock.sleep(600)
-            val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+            val bitmap =
+                requireNotNull(
+                    InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+                )
             try {
                 val directory = File(activity.cacheDir, "root-parity-captures").apply { mkdirs() }
                 File(directory, "$screen.png").outputStream().use {

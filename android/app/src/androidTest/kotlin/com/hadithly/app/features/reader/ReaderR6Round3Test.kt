@@ -475,7 +475,7 @@ class ReaderR6Round3Test {
                     },
                     onNavigate = { navigated = it },
                     onDismiss = { closed = true },
-                    collectionName = "Sahih al-Bukhari",
+                    collectionName = "Sahih al-Bukhari"
                 )
             }
         }
@@ -579,14 +579,15 @@ class ReaderR6Round3Test {
             HadithlyTheme {
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.runtime.CompositionLocalProvider(
-                    androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl,
+                    androidx.compose.ui.platform.LocalLayoutDirection provides
+                        androidx.compose.ui.unit.LayoutDirection.Rtl,
                     androidx.compose.ui.platform.LocalDensity provides
                         androidx.compose.ui.unit.Density(density.density, if (largeText) 2f else 1f)
                 ) {
                     ReaderSheetHeader(
                         "Bookmarks & Notes",
                         onDismiss = { dismissed = true },
-                        onEdit = { edited = true },
+                        onEdit = { edited = true }
                     )
                 }
             }
@@ -598,7 +599,11 @@ class ReaderR6Round3Test {
         val titleBounds = heading.fetchSemanticsNode().boundsInRoot
         assertTrue(edit.fetchSemanticsNode().boundsInRoot.left >= titleBounds.right)
         assertTrue(done.fetchSemanticsNode().boundsInRoot.right <= titleBounds.left)
-        assertEquals(compose.onRoot().fetchSemanticsNode().boundsInRoot.center.x, titleBounds.center.x, 1f)
+        assertEquals(
+            compose.onRoot().fetchSemanticsNode().boundsInRoot.center.x,
+            titleBounds.center.x,
+            1f
+        )
 
         compose.runOnIdle { largeText = true }
         heading.assertIsDisplayed()

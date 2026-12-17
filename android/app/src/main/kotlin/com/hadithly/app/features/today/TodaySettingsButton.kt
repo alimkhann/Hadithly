@@ -55,13 +55,23 @@ internal fun TodaySettingsButton(onClick: () -> Unit) {
         IconButton(
             onClick = onClick,
             modifier = Modifier.size(48.dp).wadiGlass(CircleShape, strength = .74f)
-                .testTag("today.settings"),
+                .testTag("today.settings")
         ) {
             val photo = avatar
             if (photo == null) {
-                Icon(Icons.Filled.Person, label, tint = colors.textPrimary, modifier = Modifier.size(24.dp))
+                Icon(
+                    Icons.Filled.Person,
+                    label,
+                    tint = colors.textPrimary,
+                    modifier = Modifier.size(24.dp)
+                )
             } else {
-                Image(photo, label, modifier = Modifier.size(36.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                Image(
+                    photo,
+                    label,
+                    modifier = Modifier.size(36.dp).clip(CircleShape),
+                    contentScale = ContentScale.Crop
+                )
             }
         }
     }
@@ -69,19 +79,30 @@ internal fun TodaySettingsButton(onClick: () -> Unit) {
 
 private fun loadAvatar(raw: String): ImageBitmap? {
     val url = raw.toHttpUrlOrNull()
-        ?.takeIf { it.isHttps && it.host in AvatarHosts && it.username.isEmpty() && it.password.isEmpty() }
+        ?.takeIf {
+            it.isHttps && it.host in AvatarHosts && it.username.isEmpty() &&
+                it.password.isEmpty()
+        }
         ?: return null
     return runCatching {
         avatarClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
             if (!response.isSuccessful) return null
             val body = response.body
-            if (body.contentLength() > MAX_AVATAR_BYTES || body.contentType()?.type != "image") return null
+            if (body.contentLength() > MAX_AVATAR_BYTES ||
+                body.contentType()?.type != "image"
+            ) {
+                return null
+            }
             val source = body.source()
             if (source.request(MAX_AVATAR_BYTES + 1)) return null
             val data = source.readByteArray()
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(data, 0, data.size, options)
-            if (options.outWidth !in 1..MAX_AVATAR_EDGE || options.outHeight !in 1..MAX_AVATAR_EDGE) return null
+            if (options.outWidth !in 1..MAX_AVATAR_EDGE ||
+                options.outHeight !in 1..MAX_AVATAR_EDGE
+            ) {
+                return null
+            }
             options.inJustDecodeBounds = false
             options.inSampleSize = (maxOf(options.outWidth, options.outHeight) / 144)
                 .coerceAtLeast(1).let(Integer::highestOneBit)

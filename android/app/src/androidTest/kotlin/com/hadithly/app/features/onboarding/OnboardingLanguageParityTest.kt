@@ -39,7 +39,10 @@ class OnboardingLanguageParityTest {
                         selected.value = it
                         commits += it
                     }
-                    Text(if (LocaleFallback.isRTL(selected.value)) "RTL" else "LTR", Modifier.testTag("selected-direction"))
+                    Text(
+                        if (LocaleFallback.isRTL(selected.value)) "RTL" else "LTR",
+                        Modifier.testTag("selected-direction")
+                    )
                 }
             }
         }

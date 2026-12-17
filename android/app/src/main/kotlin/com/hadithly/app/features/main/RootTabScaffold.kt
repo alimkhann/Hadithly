@@ -202,7 +202,11 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
         Surface(
             modifier = Modifier.widthIn(
                 max = 840.dp
-            ).fillMaxWidth().wadiGlass(CircleShape, 1.22f, translucentFallback = true).testTag("tabs.bar"),
+            ).fillMaxWidth().wadiGlass(
+                CircleShape,
+                1.22f,
+                translucentFallback = true
+            ).testTag("tabs.bar"),
             shape = RoundedCornerShape(DockCornerRadius),
             color = Color.Transparent
         ) {

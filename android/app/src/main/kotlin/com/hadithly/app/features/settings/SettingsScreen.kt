@@ -218,7 +218,7 @@ private fun SettingsRoot(
     scrollState: ScrollState,
     onOpen: (SettingsDestination) -> Unit,
     onShowSignIn: () -> Unit,
-    onClose: (() -> Unit)? = null,
+    onClose: (() -> Unit)? = null
 ) {
     val app = rememberApp()
     val colors = LocalHadithlyColors.current
@@ -238,11 +238,18 @@ private fun SettingsRoot(
             .padding(mainTabContentPadding(PaddingValues(Spacing.lg)))
     ) {
         if (onClose == null) {
-            RootTabHeading(stringResource(R.string.app_settings), Modifier.padding(bottom = Spacing.xs))
+            RootTabHeading(
+                stringResource(R.string.app_settings),
+                Modifier.padding(bottom = Spacing.xs)
+            )
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose, modifier = Modifier.testTag("settings.root.back")) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, nativeText("Back"), tint = colors.textPrimary)
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        nativeText("Back"),
+                        tint = colors.textPrimary
+                    )
                 }
                 RootTabHeading(stringResource(R.string.app_settings), Modifier.weight(1f))
             }

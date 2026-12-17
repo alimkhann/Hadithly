@@ -163,22 +163,28 @@ internal fun ReaderPreferenceContent(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .padding(horizontal = Spacing.xl),
+                    .padding(horizontal = Spacing.xl)
             ) {
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier.align(Alignment.CenterStart)
                         .size(48.dp).wadiGlass(CircleShape, strength = .78f)
-                        .testTag("$prefix.settings.close"),
+                        .testTag("$prefix.settings.close")
                 ) {
-                    Icon(Icons.Filled.Close, contentDescription = nativeText("Done"), tint = colors.textPrimary)
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = nativeText("Done"),
+                        tint = colors.textPrimary
+                    )
                 }
                 Text(
                     nativeText("Settings"),
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.textPrimary,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 56.dp).testTag("$prefix.settings.title"),
+                    modifier = Modifier.padding(
+                        horizontal = 56.dp
+                    ).testTag("$prefix.settings.title")
                 )
             }
             Spacer(Modifier.height(Spacing.sm))
@@ -874,19 +880,32 @@ internal fun PreferenceDisclosure(
     val colors = LocalHadithlyColors.current
     val state = nativeText(if (expanded) "Expanded" else "Collapsed")
     ListItem(
-        headlineContent = { Text(nativeText(title), color = colors.textPrimary, fontWeight = FontWeight.Medium) },
-        supportingContent = if (inlineValue) null else {
+        headlineContent = {
+            Text(nativeText(title), color = colors.textPrimary, fontWeight = FontWeight.Medium)
+        },
+        supportingContent = if (inlineValue) {
+            null
+        } else {
             { Text(value, color = colors.textSecondary) }
         },
         trailingContent = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
             ) {
                 if (inlineValue) {
-                    Text(value, color = colors.textSecondary, textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 140.dp))
+                    Text(
+                        value,
+                        color = colors.textSecondary,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.widthIn(max = 140.dp)
+                    )
                 }
-                Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null, tint = colors.textSecondary)
+                Icon(
+                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    tint = colors.textSecondary
+                )
             }
         },
         colors = ListItemDefaults.colors(

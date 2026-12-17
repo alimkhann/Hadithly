@@ -4,8 +4,6 @@ import android.app.ActivityManager
 import android.content.res.Resources
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -272,7 +270,9 @@ fun LanguagePickerScreen(selection: String, onSelect: (String) -> Unit) {
         } else {
             val colors = LocalHadithlyColors.current
             LazyColumn(
-                modifier = Modifier.fillMaxSize().selectableGroup().testTag("onboarding.language.list"),
+                modifier = Modifier.fillMaxSize().selectableGroup().testTag(
+                    "onboarding.language.list"
+                ),
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -341,7 +341,9 @@ internal fun LanguageDial(
     val density = LocalDensity.current.density
     val blurLevels = remember(density, view, lowRam) {
         if (android.os.Build.VERSION.SDK_INT >= 31 && !lowRam && view.isHardwareAccelerated) {
-            listOf(1f, 2.5f, 4f).map { radius -> BlurEffect(radius * density, radius * density, TileMode.Decal) }
+            listOf(1f, 2.5f, 4f).map { radius ->
+                BlurEffect(radius * density, radius * density, TileMode.Decal)
+            }
         } else {
             emptyList()
         }
@@ -353,13 +355,19 @@ internal fun LanguageDial(
         }
     }
     LaunchedEffect(pager) {
-        snapshotFlow { pager.isScrollInProgress to pager.settledPage }.drop(1).collect { (scrolling, page) ->
+        snapshotFlow {
+            pager.isScrollInProgress to pager.settledPage
+        }.drop(1).collect { (scrolling, page) ->
             if (scrolling) return@collect
             val position = page % options.size
             if (!pointerReleased) {
                 pointerReleased = true
                 val selectedIndex = options.indexOfFirst { it.first == current }
-                if (selectedIndex >= 0 && selectedIndex != position) pager.scrollToPage(options.size + selectedIndex)
+                if (selectedIndex >= 0 &&
+                    selectedIndex != position
+                ) {
+                    pager.scrollToPage(options.size + selectedIndex)
+                }
                 return@collect
             }
             if (current != options[position].first) select(options[position].first)
@@ -394,7 +402,8 @@ internal fun LanguageDial(
             ),
             modifier = Modifier.fillMaxSize().pointerInput(pager) {
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val down =
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     pointerReleased = false
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -459,10 +468,7 @@ internal fun LanguageDial(
 }
 
 @Composable
-internal fun SceneryPicker(
-    theme: ReaderTheme? = null,
-    setTheme: ((ReaderTheme) -> Unit)? = null
-) {
+internal fun SceneryPicker(theme: ReaderTheme? = null, setTheme: ((ReaderTheme) -> Unit)? = null) {
     val scene = LocalWadiScene.current
     val select = LocalWadiSelect.current
     val scope = rememberCoroutineScope()
@@ -542,14 +548,24 @@ internal fun SceneryPicker(
                             ).clip(
                                 CircleShape
                             ).background(
-                                if (active) colors.textPrimary.copy(alpha = .25f) else Color.Transparent
+                                if (active) {
+                                    colors.textPrimary.copy(
+                                        alpha = .25f
+                                    )
+                                } else {
+                                    Color.Transparent
+                                }
                             )
                                 .selectable(active, role = Role.RadioButton, onClick = {
                                     setTheme(mode)
                                 }),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(nativeText(name), color = colors.textPrimary, style = ChromeType.label)
+                            Text(
+                                nativeText(name),
+                                color = colors.textPrimary,
+                                style = ChromeType.label
+                            )
                         }
                     }
                 }

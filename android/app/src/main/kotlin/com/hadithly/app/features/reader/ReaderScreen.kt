@@ -94,7 +94,6 @@ import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
@@ -153,8 +152,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1787,7 +1786,12 @@ internal fun ReaderChromeCircle(
     Box(
         modifier = Modifier.size(52.dp)
             .clip(CircleShape)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
             .semantics { contentDescription = accessibleLabel },
         contentAlignment = Alignment.Center
     ) {
@@ -1804,18 +1808,20 @@ internal fun ReaderChromeCircle(
 @Composable
 private fun Modifier.readerGlassPress(
     interaction: MutableInteractionSource,
-    motionAllowed: Boolean,
+    motionAllowed: Boolean
 ): Modifier {
     val pressed by interaction.collectIsPressedAsState()
     val tint = LocalHadithlyColors.current.textPrimary.copy(alpha = .08f)
     val scale by animateFloatAsState(
         targetValue = if (pressed && motionAllowed) .93f else 1f,
         animationSpec = if (motionAllowed) tween(if (pressed) 105 else 180) else snap(),
-        label = "readerGlassPress",
+        label = "readerGlassPress"
     )
-    val moving = if (motionAllowed) graphicsLayer {
-        scaleX = scale
-        scaleY = scale
+    val moving = if (motionAllowed) {
+        graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
     } else {
         this
     }
@@ -3504,11 +3510,16 @@ private fun ReaderProgressPill(
     val progress by animateFloatAsState(
         targetValue = fraction.toFloat().coerceIn(0f, 1f),
         animationSpec = if (reduceMotion) snap() else tween(250),
-        label = "readerPillFill",
+        label = "readerPillFill"
     )
     val interaction = remember { MutableInteractionSource() }
     val touch = if (onClick != null && interactive) {
-        Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+        Modifier.clickable(
+            interactionSource = interaction,
+            indication = null,
+            role = Role.Button,
+            onClick = onClick
+        )
     } else {
         Modifier
     }
@@ -3517,7 +3528,7 @@ private fun ReaderProgressPill(
         contentAlignment = Alignment.Center,
         modifier = modifier.heightIn(min = if (onClick != null) 48.dp else 30.dp)
             .then(touch).testTag(testTag)
-            .semantics(mergeDescendants = true) { contentDescription = accessibilityLabel },
+            .semantics(mergeDescendants = true) { contentDescription = accessibilityLabel }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -3527,18 +3538,29 @@ private fun ReaderProgressPill(
                 .wadiGlass(ChromeShapes.pill, strength = .68f)
                 .drawBehind {
                     val width = size.width * progress
-                    val start = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+                    val start = if (layoutDirection ==
+                        LayoutDirection.Rtl
+                    ) {
+                        size.width - width
+                    } else {
+                        0f
+                    }
                     if (width > 0f) {
-                        drawRoundRect(fill, Offset(start, 0f), Size(width, size.height), CornerRadius(size.height / 2))
+                        drawRoundRect(
+                            fill,
+                            Offset(start, 0f),
+                            Size(width, size.height),
+                            CornerRadius(size.height / 2)
+                        )
                     }
                 }
-                .padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                .padding(horizontal = Spacing.lg, vertical = Spacing.xs)
         ) {
             Text(
                 text = number,
                 style = ChromeType.tabular,
                 fontWeight = FontWeight.Bold,
-                color = colors.textPrimary,
+                color = colors.textPrimary
             )
             Text(text = suffix, style = ChromeType.caption, color = colors.textPrimary)
         }
@@ -6490,7 +6512,11 @@ internal fun ReaderSearchSheet(
                 },
                 shape = ChromeShapes.pill,
                 leadingIcon = {
-                    Icon(Icons.Filled.Search, contentDescription = null, tint = colors.textSecondary)
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = colors.textSecondary
+                    )
                 },
                 singleLine = true,
                 colors = androidx.compose.material3.TextFieldDefaults.colors(
@@ -6504,7 +6530,7 @@ internal fun ReaderSearchSheet(
                 ),
                 modifier = Modifier
                     .weight(1f)
-                .wadiGlass(ChromeShapes.pill, translucentFallback = true)
+                    .wadiGlass(ChromeShapes.pill, translucentFallback = true)
                     .testTag("reader.search.field")
             )
             if (onDismiss != null) {
@@ -6513,7 +6539,11 @@ internal fun ReaderSearchSheet(
                     modifier = Modifier.size(48.dp).testTag("reader.search.close")
                         .wadiGlass(ChromeShapes.pill, translucentFallback = true)
                 ) {
-                    Icon(Icons.Filled.Close, contentDescription = nativeText("Close"), tint = colors.textPrimary)
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = nativeText("Close"),
+                        tint = colors.textPrimary
+                    )
                 }
             }
         }
@@ -6764,8 +6794,11 @@ internal fun ReaderSavedSheet(
         Modifier.fillMaxWidth().fillMaxHeight().padding(Spacing.xl).testTag("reader.saved.sheet")
     ) {
         ReaderSheetHeader(
-            "Bookmarks & Notes", onDismiss, "reader.saved.close",
-            subtitle = nativeText("Your private saved reading"), onEdit = onEdit
+            "Bookmarks & Notes",
+            onDismiss,
+            "reader.saved.close",
+            subtitle = nativeText("Your private saved reading"),
+            onEdit = onEdit
         )
         if (folders.isNotEmpty()) {
             Box {

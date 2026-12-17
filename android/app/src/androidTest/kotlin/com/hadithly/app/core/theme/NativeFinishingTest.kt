@@ -1354,8 +1354,12 @@ class NativeFinishingTest {
         val previous = app.settings.onboardingCompleted.value
         try {
             app.settings.setOnboardingCompleted(true)
-            compose.setContent { LocalizedPreview(ReaderTheme.LIGHT) { com.hadithly.app.RootApp() } }
-            compose.waitUntil(10_000) { compose.onAllNodesWithTag("today.settings").fetchSemanticsNodes().isNotEmpty() }
+            compose.setContent {
+                LocalizedPreview(ReaderTheme.LIGHT) { com.hadithly.app.RootApp() }
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("today.settings").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithTag("today.settings").performClick()
             compose.onNodeWithTag("settings.signin").performClick()
             compose.onNodeWithText("Continue with Google").assertIsDisplayed()
@@ -1366,7 +1370,9 @@ class NativeFinishingTest {
             compose.onNodeWithTag("settings.signin").assertIsDisplayed()
             compose.onNodeWithTag("settings.root.back").assertIsDisplayed().performClick()
             compose.onNodeWithTag("tabs.today").assertIsSelected()
-        } finally { app.settings.setOnboardingCompleted(previous) }
+        } finally {
+            app.settings.setOnboardingCompleted(previous)
+        }
     }
 
     @Test fun annualPricingPrototypeShowsMonthlyEquivalentAndNativeSelection() {
