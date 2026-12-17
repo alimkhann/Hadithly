@@ -74,7 +74,10 @@ class ReaderSpeechTest {
         val spanish = SpeechTrack("row", "es-419", "es-edition", "Publisher", "Texto")
         val visible = listOf(arabic, spanish)
         assertEquals(emptyList<SpeechTrack>(), visible.playableWith(emptySet()))
-        assertEquals(emptyList<SpeechTrack>(), listOf(spanish).playableWith(setOf("es-ES", "es", "ar-001")))
+        assertEquals(
+            emptyList<SpeechTrack>(),
+            listOf(spanish).playableWith(setOf("es-ES", "es", "ar-001"))
+        )
         assertEquals(listOf(arabic), visible.playableWith(setOf("ar-001", "es-ES")))
         assertEquals(listOf(spanish), visible.playableWith(setOf("es-MX")))
         assertEquals(visible, visible.playableWith(setOf("ar-001", "es-419")))

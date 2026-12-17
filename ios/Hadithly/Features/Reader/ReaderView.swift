@@ -1,8 +1,8 @@
 import AVFoundation
 import ClerkConvex
-import CryptoKit
 import ClerkKit
 import ConvexMobile
+import CryptoKit
 import SwiftUI
 import UIKit
 import os
@@ -120,14 +120,15 @@ environment.readerExperience.pageTransition == .fastFade
 
     private func refreshSpeechVoices() {
         let tags = SpeechTrack.nativeVoiceTags
-#if DEBUG
+        #if DEBUG
         if let fixtureSpeechLanguages {
-            speechVoiceTags = Set(tags.filter {
-                fixtureSpeechLanguages.contains($0.split(separator: "-").first.map(String.init) ?? $0)
-            })
+            speechVoiceTags = Set(
+                tags.filter {
+                    fixtureSpeechLanguages.contains($0.split(separator: "-").first.map(String.init) ?? $0)
+                })
             return
         }
-#endif
+        #endif
         speechVoiceTags = tags
     }
     @State private var showIndex = false
@@ -3911,8 +3912,9 @@ struct HadithBlock: View {
 
     @ViewBuilder
     private var speechAction: some View {
-        if isActivePage, !model.speechTracks(for: hadith, preferences: preferences)
-            .playable(with: speechVoiceTags).isEmpty
+        if isActivePage,
+            !model.speechTracks(for: hadith, preferences: preferences)
+                .playable(with: speechVoiceTags).isEmpty
         {
             Button {
                 model.chromeVisible = true

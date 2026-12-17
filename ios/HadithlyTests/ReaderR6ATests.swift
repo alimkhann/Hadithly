@@ -73,10 +73,12 @@ final class ReaderR6ATests: XCTestCase {
     }
 
     func testPlayableSpeechKeepsOnlyVisibleChannelsWithAnExactCompatibleVoice() {
-        let arabic = SpeechTrack(passage: "row", locale: "ar", edition: "ar-edition",
-                                 label: "Publisher", text: "النص")
-        let spanish = SpeechTrack(passage: "row", locale: "es-419", edition: "es-edition",
-                                  label: "Publisher", text: "Texto")
+        let arabic = SpeechTrack(
+            passage: "row", locale: "ar", edition: "ar-edition",
+            label: "Publisher", text: "النص")
+        let spanish = SpeechTrack(
+            passage: "row", locale: "es-419", edition: "es-edition",
+            label: "Publisher", text: "Texto")
         let visible = [arabic, spanish]
         XCTAssertTrue(visible.playable(with: []).isEmpty)
         XCTAssertTrue([spanish].playable(with: ["es-ES", "es", "ar-001"]).isEmpty)
