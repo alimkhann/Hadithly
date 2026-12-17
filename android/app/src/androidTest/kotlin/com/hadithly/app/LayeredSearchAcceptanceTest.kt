@@ -63,6 +63,88 @@ class LayeredSearchAcceptanceTest {
         }
     }
 
+    @Test fun arabicPrintedDigitsKeepLiteralMatchesAndSearchOnlyTheSameIndex() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        for (portable in listOf(false, true)) {
+            val file = File.createTempFile("digits", ".sqlite", context.cacheDir)
+            try {
+                SQLiteDatabase.openDatabase(
+                    file.path,
+                    null,
+                    SQLiteDatabase.OPEN_READWRITE
+                ).use { db ->
+                    if (portable) {
+                        db.execSQL(
+                            "CREATE TABLE passages (ordinal INTEGER PRIMARY KEY, canonicalId TEXT)"
+                        )
+                        db.execSQL(
+                            "CREATE TABLE aliases (scheme TEXT, label TEXT, ordinal INTEGER)"
+                        )
+                        db.execSQL(
+                            "INSERT INTO passages VALUES (1,'literal'), (2,'ascii'), (3,'first'), (4,'second'), (5,'decoy')"
+                        )
+                    } else {
+                        db.execSQL(
+                            "CREATE TABLE passages (ordinal INTEGER PRIMARY KEY, id TEXT, " +
+                                "shard INTEGER, row INTEGER, " +
+                                "reference TEXT, preview TEXT)"
+                        )
+                        db.execSQL(
+                            "CREATE TABLE aliases (printed INTEGER, label TEXT, ordinal INTEGER)"
+                        )
+                        db.execSQL(
+                            "INSERT INTO passages VALUES (1,'literal',0,0,'',''), " +
+                                "(2,'ascii',0,1,'',''), " +
+                                "(3,'first',0,2,'',''), (4,'second',0,3,'',''), (5,'decoy',0,4,'','')"
+                        )
+                    }
+                    val first = if (portable) "'first-scheme'" else "1"
+                    val second = if (portable) "'second-scheme'" else "1"
+                    db.execSQL(
+                        "INSERT INTO aliases VALUES ($first,'٠٠٥.١a',1), ($first,'005.1a',2), " +
+                            "($first,'037',3), ($second,'037',4), ($first,'other 005',5), ($first,'037-4',5)"
+                    )
+                }
+                LayeredSearchIndex(file).use { index ->
+                    fun ids(text: String): List<String> = if (portable) {
+                        index.portableMatches(text, "ar", 2, referencesOnly = true).map { it.first }
+                    } else {
+                        index.exact(text, 2, referencesOnly = true).map { it.id }
+                    }
+                    assertEquals(listOf("literal"), ids("٠٠٥.١a"))
+                    assertEquals(listOf("ascii"), ids("۰۰۵.۱a"))
+                    assertEquals(listOf("ascii"), ids("005.1a"))
+                    assertEquals(listOf("first", "second"), ids("٠٣٧"))
+                    for (miss in listOf(
+                        "٥.١a",
+                        "۰۰۵.۱A",
+                        "other ٠٠٥",
+                        "٠٣٧-٤",
+                        "first-scheme:٠٣٧"
+                    )) {
+                        assertEquals(miss, emptyList<String>(), ids(miss))
+                    }
+                    if (portable) {
+                        assertEquals(
+                            listOf("first"),
+                            index.portableMatches("first-scheme:037", "ar", 2).map { it.first }
+                        )
+                        assertTrue(
+                            index.portableMatches(
+                                "۰۰۵.۱a",
+                                "en",
+                                2,
+                                referencesOnly = true
+                            ).isEmpty()
+                        )
+                    }
+                }
+            } finally {
+                SQLiteDatabase.deleteDatabase(file)
+            }
+        }
+    }
+
     @Test fun pinnedSamtColdIndexLeavesReaderAndAccessResponsive(): Unit = runBlocking {
         assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18762")
         val slug = "samt-ibnabishaybah"
