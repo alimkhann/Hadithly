@@ -113,7 +113,7 @@ private struct DailyWidgetReading: View {
             Text(WidgetCopy.text(.dailyTitle, locale: snapshot.locale)).lineLimit(1)
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 2) {
-                Text(shortReference).font(.headline).lineLimit(1)
+                Text(snapshot.reference).font(.headline).lineLimit(1).truncationMode(.middle)
                 Text(WidgetCopy.text(.dailyTitle, locale: snapshot.locale)).font(.caption).lineLimit(1)
             }
         case .accessoryCircular:
@@ -199,10 +199,6 @@ private struct DailyWidgetReading: View {
         if snapshot.isOffline { parts.append(WidgetCopy.text(.dailyOffline, locale: snapshot.locale)) }
         if WidgetRefreshPolicy.isStale(snapshot) { parts.append(WidgetCopy.text(.dailyStale, locale: snapshot.locale)) }
         return parts.joined(separator: " · ")
-    }
-
-    private var shortReference: String {
-        "\(snapshot.collectionSlug.capitalized) · \(snapshot.providerHadithId)"
     }
 }
 
