@@ -50,6 +50,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -128,7 +129,9 @@ class ReaderR6AQuietTest {
         translationState: TranslationUiState? = null,
         preferences: ReaderPreferences = ReaderPreferences(),
         onShowSource: () -> Unit = {},
-        onOpenLayeredAi: (() -> Unit)? = null
+        onOpenLayeredAi: (() -> Unit)? = null,
+        speechVoiceTags: Set<String> = emptySet(),
+        onSpeech: (() -> Unit)? = null
     ) {
         HadithlyTheme {
             HadithBlock(
@@ -142,12 +145,44 @@ class ReaderR6AQuietTest {
                 onRetry = {},
                 onShowSource = onShowSource,
                 onOpenLayeredAi = onOpenLayeredAi,
+                speechVoiceTags = speechVoiceTags,
+                onSpeech = onSpeech,
                 onEditNote = {},
                 onSuggest = {},
                 onReport = {},
                 onShowPaywall = {},
             )
         }
+    }
+
+    @Test
+    fun passagePlayTracksVisibleVoiceAvailabilityWhileMenuIsOpen() {
+        val voiceTags = mutableStateOf(emptySet<String>())
+        val showArabic = mutableStateOf(false)
+        var plays = 0
+        compose.setContent {
+            LocalizedPreview(ReaderTheme.DARK, "en") {
+                block(
+                    preferences = ReaderPreferences(arabicVisible = showArabic.value),
+                    speechVoiceTags = voiceTags.value,
+                    onSpeech = { plays++ }
+                )
+            }
+        }
+        val row = compose.onNodeWithTag("reader.hadithBlock")
+        val play = compose.onNodeWithTag("reader.speech")
+        play.assertDoesNotExist()
+        row.performTouchInput { longClick() }
+        compose.onNodeWithTag("reader.copy").assertIsDisplayed()
+        play.assertDoesNotExist()
+
+        compose.runOnIdle { voiceTags.value = setOf("en-US", "ar-001") }
+        play.assertIsDisplayed()
+        compose.runOnIdle { voiceTags.value = setOf("ar-001") }
+        play.assertDoesNotExist()
+        compose.runOnIdle { showArabic.value = true }
+        play.assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, plays) }
     }
 
     @Test fun translationFeedbackRecording() = checkTranslationFeedback(reducedMotion = false)

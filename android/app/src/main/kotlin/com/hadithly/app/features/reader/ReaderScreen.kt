@@ -842,6 +842,11 @@ private fun ReadingView(
 ) {
     val colors = LocalHadithlyColors.current
     val experience = com.hadithly.app.HadithlyApplication.instance().readerExperience
+    val speaker = rememberReaderSpeaker()
+    val installedVoices = speaker.voices
+    val speechVoiceTags = remember(installedVoices) {
+        installedVoices.map { it.locale.toLanguageTag() }.toSet()
+    }
 
     val androidView = LocalView.current
     var readerMenuExpanded by remember { mutableStateOf(false) }
@@ -1360,6 +1365,7 @@ private fun ReadingView(
                     pagingPolicy = pagingPolicy,
                     pageIndex = context.index,
                     isActivePage = active,
+                    speechVoiceTags = speechVoiceTags,
                     pillState = if (active) viewModel.pagePills() else pagePillState,
                     verticalLanding = if (active) state.verticalLanding else context.landing,
                     topContentPadding = progressHeaderHeight,
@@ -1623,7 +1629,9 @@ private fun ReadingView(
                                 preferences,
                                 currentPage,
                                 previousPage,
-                                nextPage
+                                nextPage,
+                                speaker,
+                                speechVoiceTags
                             )
                         }
                     }
@@ -2457,7 +2465,8 @@ private fun ReaderPage(
     onActiveListState: (LazyListState) -> Unit = {},
     isVisualCopy: Boolean = false,
     window: ReaderPassageWindow? = null,
-    mayExtend: Boolean = false
+    mayExtend: Boolean = false,
+    speechVoiceTags: Set<String> = emptySet()
 ) {
     val colors = LocalHadithlyColors.current
     var sourceHadith by remember { mutableStateOf<ReaderHadith?>(null) }
@@ -2874,6 +2883,7 @@ private fun ReaderPage(
                 } else {
                     null
                 },
+                speechVoiceTags = speechVoiceTags,
                 highlighted = isActivePage && state.speechHighlight == hadith.internalId,
                 publishedPassage = publication,
                 openedTranslation = inlinePanel?.takeIf {
@@ -3953,6 +3963,7 @@ internal fun HadithBlock(
     onReportShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
     onSuggestShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
     onSpeech: (() -> Unit)? = null,
+    speechVoiceTags: Set<String> = emptySet(),
     highlighted: Boolean = false,
     publishedPassage: LayeredPublishedPassage? = null,
     openedTranslation: LayeredAiStage.Complete? = null,
@@ -4056,14 +4067,14 @@ internal fun HadithBlock(
             editions[language]?.firstOrNull()?.text == null && language != "ar" &&
             it.locale == language
     }
-    val tracks = speechTracks(
+    val canPlay = onSpeech != null && speechTracks(
         hadith,
         showsArabic,
         showsTranslation,
         language,
         loadedTranslation,
         publishedPassage
-    )
+    ).playableWith(speechVoiceTags).isNotEmpty()
     val menuActions = localizedHadithMenuActions(
         hadithMenuActions(
             isBookmarked = deps.isBookmarked,
@@ -4103,7 +4114,7 @@ internal fun HadithBlock(
                 }
             },
             onEditNote = onEditNote,
-            onPlay = onSpeech.takeIf { tracks.isNotEmpty() },
+            onPlay = onSpeech.takeIf { canPlay },
             onCopy = { doCopy() },
             onShare = shareUrl?.let { { doShare(it) } },
             onReport = onReport,

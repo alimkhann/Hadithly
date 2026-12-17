@@ -1,7 +1,8 @@
+import AVFoundation
 import ClerkConvex
-import CryptoKit
 import ClerkKit
 import ConvexMobile
+import CryptoKit
 import SwiftUI
 import UIKit
 import os
@@ -71,11 +72,15 @@ environment.readerExperience.pageTransition == .fastFade
 
 #if DEBUG
     private var fixturePreferences: ReaderPreferences?
+    private var fixtureSpeechLanguages: Set<String>?
 
-    static func fixture(model: ReaderModel, preferences: ReaderPreferences? = nil) -> ReaderView {
+    static func fixture(
+        model: ReaderModel, preferences: ReaderPreferences? = nil, speechLanguages: Set<String>? = nil
+    ) -> ReaderView {
         var view = ReaderView(collectionSlug: model.collectionSlug, collectionName: model.collectionName)
         view._model = State(initialValue: model)
         view.fixturePreferences = preferences
+        view.fixtureSpeechLanguages = speechLanguages
         switch NativeFinishingFixtureView.readerScreen {
         case "reader-menu": view._showReaderMenu = State(initialValue: true)
         case "reader-contents": view._showIndex = State(initialValue: true)
@@ -111,6 +116,21 @@ environment.readerExperience.pageTransition == .fastFade
     }
 
     @State private var model: ReaderModel?
+    @State private var speechVoiceTags = Set<String>()
+
+    private func refreshSpeechVoices() {
+        let tags = SpeechTrack.nativeVoiceTags
+        #if DEBUG
+        if let fixtureSpeechLanguages {
+            speechVoiceTags = Set(
+                tags.filter {
+                    fixtureSpeechLanguages.contains($0.split(separator: "-").first.map(String.init) ?? $0)
+                })
+            return
+        }
+        #endif
+        speechVoiceTags = tags
+    }
     @State private var showIndex = false
     @State private var showPageJump = false
     @State private var showSettings = false
@@ -275,6 +295,7 @@ environment.readerExperience.pageTransition == .fastFade
             withAnimation(chromeAnimation) { readerUndoNotice = notice }
         }
         .environment(\.readerTheme, readerTheme)
+        .environment(\.readerSpeechVoiceTags, speechVoiceTags)
         .environment(\.readerPalette, palette)
         .environment(\.readerLocalAppearance, palettePreferences.localAppearance)
         .environment(\.readerSystemDark, deviceScheme == .dark)
@@ -332,12 +353,19 @@ environment.readerExperience.pageTransition == .fastFade
             model?.recheckPublishedAccount()
             model?.refreshLayeredAuthorization()
         }
+        .onReceive(
+            NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)
+        ) { _ in
+            if scenePhase == .active { refreshSpeechVoices() }
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
+                refreshSpeechVoices()
                 model?.recheckPublishedAccount()
                 if readerSafeInsets == nil { readerSafeInsets = liveWindowSafeInsets }
                 model?.refreshLayeredAuthorization()
             } else {
+                speechVoiceTags = []
                 model?.privateTranslation.close()
                 model?.endViewportInteractions()
                 model?.saveCurrentProgress()
@@ -2990,6 +3018,7 @@ struct ReaderArabicText: View {
 }
 
 struct HadithBlock: View {
+    @Environment(\.readerSpeechVoiceTags) private var speechVoiceTags
     let model: ReaderModel
     let hadith: ReaderHadith
     let translationState: ReaderModel.TranslationState?
@@ -3883,7 +3912,10 @@ struct HadithBlock: View {
 
     @ViewBuilder
     private var speechAction: some View {
-        if isActivePage, !model.speechTracks(for: hadith, preferences: preferences).isEmpty {
+        if isActivePage,
+            !model.speechTracks(for: hadith, preferences: preferences)
+                .playable(with: speechVoiceTags).isEmpty
+        {
             Button {
                 model.chromeVisible = true
                 model.speechPassage = hadith.internalId
