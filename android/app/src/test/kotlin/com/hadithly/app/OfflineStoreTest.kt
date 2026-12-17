@@ -288,6 +288,8 @@ class OfflineStoreTest {
                 initial.version,
                 null,
                 null,
+                initial.version,
+                null,
                 corrected.version
             ),
             knownVersions
