@@ -918,6 +918,8 @@ final class ReaderModel {
 
     // Chrome & sheets
     var chromeVisible = true
+    var speechPassage: String?
+    var speechHighlight: String?
 
     /// Any horizontal or vertical scroll collapses to the focused view with
     /// no haptic (haptic lives only on the tap toggle in the view) and the
@@ -1747,6 +1749,8 @@ final class ReaderModel {
     }
 
     func stop() {
+        speechPassage = nil
+        speechHighlight = nil
         cancelGenerationRequests()
         cancelAdjacentWarming()
         cancelPendingTurn()
@@ -2427,6 +2431,10 @@ final class ReaderModel {
     func seedQ1TranslationForUITest(id: String, state: TranslationState, allowance: TranslationAllowance?) {
         translations[id] = state
         translationAllowances[id] = allowance
+    }
+
+    func seedMainOutcomeForUITest(id: String, outcome: PublishedReadingOutcome?) {
+        mainOutcomes[id] = outcome
     }
 
     func seedPagesForUITest(_ pages: [ReaderPageResult]) { self.pages = pages }

@@ -9,4 +9,9 @@
     <string name="speech_missing">لا يتوفر صوت بلا إنترنت لهذه اللغة. راجع إعدادات النطق.</string>
     <string name="speech_failed">تعذّر التشغيل. تحقّق من الصوت ومخرج الصوت.</string>
     <string name="speech_preparing">جارٍ تحضير الصوت…</string>
+    <string name="speech_previous">الحديث السابق</string>
+    <string name="speech_next">الحديث التالي</string>
+    <string name="speech_skip">تخطَّ إلى الترجمة</string>
+    <string name="speech_close">إغلاق المشغل</string>
+    <string name="speech_untranslated">الترجمة غير متاحة لهذا الحديث</string>
 </resources>

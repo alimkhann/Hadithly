@@ -15,12 +15,57 @@ class ReaderSpeechTest {
     }
 
     @Test
+    fun shortAndChunkedPassagesKeepTheirEnglishAndArabicEndings() {
+        val endings = listOf("the yellow lantern", "المصباح الأصفر")
+        for (ending in endings) {
+            assertEquals(listOf(ending), ending.speechChunks(99))
+            val long = ("$ending. ").repeat(50) + ending
+            val chunks = long.speechChunks(99)
+            assertTrue(chunks.size > 1)
+            assertEquals(long, chunks.joinToString(""))
+            assertTrue(chunks.last().endsWith(ending))
+        }
+    }
+
+    @Test
+    fun defaultVoiceOrderUsesQualityThenLatencyThenName() {
+        data class Candidate(val name: String, val quality: Int, val latency: Int)
+        val names = listOf(
+            Candidate("a-default", 300, 100),
+            Candidate("b-premium", 500, 300),
+            Candidate("a-premium", 500, 300),
+            Candidate("z-premium-fast", 500, 200)
+        ).sortedWith(
+            speechVoiceOrder(quality = { it.quality }, latency = { it.latency }, name = { it.name })
+        ).map { it.name }
+        assertEquals(listOf("z-premium-fast", "a-premium", "b-premium", "a-default"), names)
+    }
+
+    @Test
     fun honorificExpansionIsLimitedToArabicSpeech() {
         val source = "  رَسُولُ اللَّهِ ﷺ\n"
         val track = SpeechTrack("second", "ar", "edition", "label", source)
         assertEquals(source, track.text)
         assertEquals("  رَسُولُ اللَّهِ صلى الله عليه وسلم\n", track.spokenText)
         assertEquals(source, track.copy(locale = "en").spokenText)
+    }
+
+    @Test
+    fun latinAmericanSpanishUsesOnlyExactOrMexicanVoices() {
+        val spanish = SpeechTrack("passage", "es-419", "edition", "publisher", "  La paz.\n")
+        val tags = listOf("ES-mx", "es-ES", "es-AR", "es", "pt-BR")
+        assertEquals(listOf("ES-mx"), spanish.matchingVoices(tags) { it })
+        assertEquals(listOf("es-419", "ES-mx"), spanish.matchingVoices(tags + "es-419") { it })
+        assertEquals("es-419", spanish.locale)
+        assertEquals("edition", spanish.edition)
+        assertEquals("  La paz.\n", spanish.spokenText)
+        val portuguese = spanish.copy(locale = "pt-BR")
+        assertEquals(
+            listOf("pt-BR"),
+            portuguese.matchingVoices(tags + listOf("pt", "pt-PT")) {
+                it
+            }
+        )
     }
 
     @Test

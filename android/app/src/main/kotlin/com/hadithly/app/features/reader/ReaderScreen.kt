@@ -82,7 +82,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
@@ -858,7 +857,7 @@ private fun ReadingView(
         mutableStateOf(56.dp)
     }
     var showBookmarkPlacement by remember { mutableStateOf(false) }
-    val menuVisible = readerMenuExpanded && state.chromeVisible
+    val menuVisible = readerMenuExpanded && (state.chromeVisible || state.speechPassage != null)
     val menuFrost = LocalReaderSheetBackdrop.current?.frost
     val readerOverlayVisible = showBookmarkPlacement || showSearch || showReaderSaved || menuVisible
     BackHandler(enabled = !modalVisible && readerOverlayVisible) {
@@ -1557,7 +1556,7 @@ private fun ReadingView(
         }
 
         AnimatedVisibility(
-            visible = state.chromeVisible,
+            visible = state.chromeVisible || state.speechPassage != null,
             enter = fadeIn(chromeAnim) + scaleIn(chromeAnim, initialScale = 0.96f),
             exit = fadeOut(chromeAnim) + scaleOut(chromeAnim, targetScale = 0.96f),
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -1616,6 +1615,18 @@ private fun ReadingView(
                         Icons.Filled.ChevronLeft
                     }
                     ReaderChromeCircle(backIcon, "Back", onClose)
+                    if (state.speechPassage != null) {
+                        Box(Modifier.weight(1f).padding(horizontal = Spacing.sm)) {
+                            ReaderSpeechDock(
+                                viewModel,
+                                state,
+                                preferences,
+                                currentPage,
+                                previousPage,
+                                nextPage
+                            )
+                        }
+                    }
                     ReaderChromeCircle(
                         if (readerMenuExpanded) Icons.Filled.Close else Icons.Filled.Menu,
                         if (readerMenuExpanded) "Close reader menu" else "Open reader menu"
@@ -2469,6 +2480,13 @@ private fun ReaderPage(
     }
     val rememberedListState = rememberLazyListState()
     val listState = listStateOverride ?: rememberedListState
+    LaunchedEffect(state.speechPassage, isActivePage, listState) {
+        val target = state.speechPassage ?: return@LaunchedEffect
+        if (isActivePage) {
+            val index = hadiths.indexOfFirst { it.internalId == target }
+            if (index >= 0) listState.scrollToItem(index + 1)
+        }
+    }
     SideEffect { if (isActivePage) onActiveListState(listState) }
     var appliedLandingToken by remember { mutableStateOf<Int?>(null) }
     var appliedLandingLayout by remember { mutableStateOf<ReaderViewportLayout?>(null) }
@@ -2851,7 +2869,12 @@ private fun ReaderPage(
             HadithBlock(
                 hadith = hadith,
                 translationState = state.translations[hadith.internalId],
-                speechPage = if (isActivePage) state.pageIndex else null,
+                onSpeech = if (isActivePage) {
+                    { viewModel.selectSpeech(hadith.internalId) }
+                } else {
+                    null
+                },
+                highlighted = isActivePage && state.speechHighlight == hadith.internalId,
                 publishedPassage = publication,
                 openedTranslation = inlinePanel?.takeIf {
                     isActivePage && it.passageId == hadith.internalId &&
@@ -3895,6 +3918,16 @@ internal interface HadithBlockDeps {
     fun onToggleFavorite()
 }
 
+internal fun Modifier.readerSpeechHighlight(color: Color): Modifier = drawBehind {
+    val outset = Spacing.md.toPx()
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(-outset, -outset),
+        size = Size(size.width + outset * 2, size.height + outset * 2),
+        cornerRadius = CornerRadius(ChromeShapes.controlRadius.toPx())
+    )
+}
+
 @Composable
 internal fun HadithBlock(
     hadith: ReaderHadith,
@@ -3919,7 +3952,8 @@ internal fun HadithBlock(
     onCancelCuratedGeneration: () -> Unit = {},
     onReportShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
     onSuggestShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
-    speechPage: Int? = null,
+    onSpeech: (() -> Unit)? = null,
+    highlighted: Boolean = false,
     publishedPassage: LayeredPublishedPassage? = null,
     openedTranslation: LayeredAiStage.Complete? = null,
     searchSelection: ReaderViewModel.LayeredSearchSelection? = null,
@@ -4030,10 +4064,6 @@ internal fun HadithBlock(
         loadedTranslation,
         publishedPassage
     )
-    var speaking by remember(tracks, speechPage, language) { mutableStateOf(false) }
-    if (speaking) {
-        ReaderSpeechSheet(hadith.readingReference, tracks) { speaking = false }
-    }
     val menuActions = localizedHadithMenuActions(
         hadithMenuActions(
             isBookmarked = deps.isBookmarked,
@@ -4073,11 +4103,7 @@ internal fun HadithBlock(
                 }
             },
             onEditNote = onEditNote,
-            onPlay = if (speechPage != null && tracks.isNotEmpty()) {
-                { speaking = true }
-            } else {
-                null
-            },
+            onPlay = onSpeech.takeIf { tracks.isNotEmpty() },
             onCopy = { doCopy() },
             onShare = shareUrl?.let { { doShare(it) } },
             onReport = onReport,
@@ -4109,6 +4135,13 @@ internal fun HadithBlock(
     Column(
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
         modifier = modifier
+            .then(
+                if (highlighted) {
+                    Modifier.readerSpeechHighlight(colors.interactiveSoft)
+                } else {
+                    Modifier
+                }
+            )
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

@@ -3,26 +3,49 @@ package com.hadithly.app.features.reader
 import android.content.ContextWrapper
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
 import com.hadithly.app.HadithlyApplication
@@ -40,14 +63,18 @@ import com.hadithly.app.core.data.UserLibraryModel
 import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.LocalizedPreview
+import com.hadithly.app.core.theme.Spacing
 import java.io.File
 import java.util.UUID
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -64,6 +91,108 @@ class ReaderEntryJourneyTest {
     fun readArabic() = journey(true, arabic = true)
 
     @Test
+    fun speechFinishesArabicThenEnglishAndClosesNaturally() =
+        journey(speech = true, naturalCompletion = true)
+
+    @Test
+    fun compactSpeechReflowsWithoutLosingActionsAtNarrowWidth() {
+        val width = mutableStateOf(152.dp)
+        val calls = mutableListOf<String>()
+        val tracks = listOf(
+            SpeechTrack("row", "ar", "ar-edition", "Publisher", "النص"),
+            SpeechTrack("row", "en", "en-edition", "Publisher", "Translation")
+        )
+        compose.setContent {
+            LocalizedPreview(ReaderTheme.DARK, "en") {
+                val density = LocalDensity.current.density
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density, 2f),
+                    LocalLayoutDirection provides LayoutDirection.Rtl
+                ) {
+                    Box(Modifier.width(width.value)) {
+                        ReaderSpeechCompactDock(
+                            "Bukhari – 2", tracks, 0, 0.25f, ReaderSpeaker.State.Playing,
+                            expand = { calls += "expand" },
+                            translate = { calls += "skip" },
+                            toggle = { calls += "pause" },
+                            close = { calls += "close" }
+                        )
+                    }
+                }
+            }
+        }
+
+        val expand = compose.onNodeWithTag("reader.speech.expand")
+        val skip = compose.onNodeWithTag("reader.speech.translation")
+        val pause = compose.onNodeWithContentDescription("Pause")
+        val close = compose.onNodeWithContentDescription("Close player")
+        val controls = listOf(expand, skip, pause, close)
+        val actions = compose.onAllNodes(
+            hasAnyAncestor(hasTestTag("reader.speech.compact")) and hasClickAction()
+        )
+        val minimum = with(compose.density) { 48.dp.roundToPx() }
+        val narrow = controls.map { it.fetchSemanticsNode().boundsInRoot }
+        narrow.forEachIndexed { index, bounds ->
+            assertTrue(
+                "Control $index must measure at least $minimum px. Actual bounds: $bounds",
+                bounds.width >= minimum && bounds.height >= minimum
+            )
+        }
+        assertTrue(narrow[0].left >= narrow[1].right)
+        assertTrue(narrow.take(2).maxOf { it.bottom } <= narrow.drop(2).minOf { it.top })
+        assertEquals(4, actions.fetchSemanticsNodes().size)
+        controls.forEach { it.performTouchInput { click() } }
+        compose.runOnIdle { assertEquals(listOf("expand", "skip", "pause", "close"), calls) }
+
+        compose.runOnIdle { width.value = 240.dp }
+        val wide = controls.map { it.fetchSemanticsNode().boundsInRoot }
+        assertTrue(wide.maxOf { it.top } < wide.minOf { it.bottom })
+        assertEquals(4, actions.fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun speechHighlightPaintsBothGuttersWithoutMovingThePassage() {
+        val highlighted = mutableStateOf(false)
+        compose.setContent {
+            Box(
+                modifier = Modifier.size(96.dp).background(Color.Black).testTag("speechFixture"),
+                contentAlignment = Alignment.Center
+            ) {
+                val highlight = if (highlighted.value) {
+                    Modifier.readerSpeechHighlight(Color.Magenta)
+                } else {
+                    Modifier
+                }
+                Box(Modifier.size(48.dp).then(highlight).testTag("speechPassage"))
+            }
+        }
+
+        val fixture = compose.onNodeWithTag("speechFixture")
+        val passage = compose.onNodeWithTag("speechPassage")
+        val frame = fixture.fetchSemanticsNode().boundsInRoot
+        val original = passage.fetchSemanticsNode().boundsInRoot
+        val inset = with(compose.density) { Spacing.sm.roundToPx() }
+        val left = (original.left - frame.left).roundToInt() - inset
+        val top = (original.top - frame.top).roundToInt() - inset
+        val centerX = (original.center.x - frame.left).roundToInt()
+        val centerY = (original.center.y - frame.top).roundToInt()
+
+        fun assertGutterColor(color: Color) {
+            val bitmap = fixture.captureToImage().asAndroidBitmap()
+            assertEquals(color.toArgb(), bitmap.getPixel(left, centerY))
+            assertEquals(color.toArgb(), bitmap.getPixel(centerX, top))
+        }
+
+        assertGutterColor(Color.Black)
+        compose.runOnIdle { highlighted.value = true }
+        assertEquals(original, passage.fetchSemanticsNode().boundsInRoot)
+        assertGutterColor(Color.Magenta)
+        compose.runOnIdle { highlighted.value = false }
+        assertEquals(original, passage.fetchSemanticsNode().boundsInRoot)
+        assertGutterColor(Color.Black)
+    }
+
+    @Test
     fun missingVoiceNeverEnablesPlay() {
         val track = SpeechTrack("p", "kk", "fixture", "Test", "Сынақ")
         compose.setContent {
@@ -77,7 +206,11 @@ class ReaderEntryJourneyTest {
         compose.onNodeWithContentDescription("Play").assertIsNotEnabled()
     }
 
-    private fun journey(speech: Boolean, arabic: Boolean = false) {
+    private fun journey(
+        speech: Boolean,
+        arabic: Boolean = false,
+        naturalCompletion: Boolean = false
+    ) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val directory = File(app.cacheDir, "reader-entry-${UUID.randomUUID()}").apply { mkdirs() }
         val context = object : ContextWrapper(app) {
@@ -223,37 +356,72 @@ class ReaderEntryJourneyTest {
                     second.performTouchInput { longClick() }
                     compose.waitUntil(5000) { play.isDisplayed() }
                     play.performClick()
-                    compose.waitUntil(30000) {
-                        compose.onNodeWithText("No offline", substring = true).isDisplayed() ||
-                            compose.onNodeWithText("Choose a voice").isDisplayed()
-                    }
-                    val language = compose.onNodeWithText("ar · ", substring = true)
-                    if (!arabic && language.isDisplayed()) {
-                        language.performClick()
-                        compose.onNodeWithText("en · ", substring = true).performClick()
-                    }
-                    compose.onNodeWithText("Choose a voice").performClick()
-                    val prefix = if (arabic) "ar-xa-x-" else "en-us-x-"
-                    val voice = hasText(prefix, substring = true, ignoreCase = true)
-                    compose.onAllNodes(voice).onFirst().performClick()
-                    Thread.sleep(2000)
-                    compose.onNodeWithContentDescription("Play").performClick()
-                    compose.waitUntil(10000) {
-                        compose.onNodeWithContentDescription("Pause").isDisplayed()
-                    }
-                    Thread.sleep(1200)
-                    compose.onNodeWithContentDescription("Pause").performClick()
-                    Thread.sleep(1000)
+                    val start = compose.onNodeWithContentDescription("Play")
+                    val pause = compose.onNodeWithContentDescription("Pause")
                     val expand = compose.onNode(hasTestTag("reader.speech.expand"))
+                    val skip = compose.onNode(hasTestTag("reader.speech.translation"))
+                    compose.waitUntil(30000) {
+                        compose.onNodeWithText("ar-xa-x-", substring = true).isDisplayed() &&
+                            compose.onNodeWithText("en-us-x-", substring = true).isDisplayed()
+                    }
+                    if (naturalCompletion) {
+                        val playing = compose.onNode(hasContentDescription("Pause") and isEnabled())
+                        val english = compose.onNodeWithTag("reader.speech.segment.1")
+                        val player = compose.onAllNodes(hasContentDescription("Close player"))
+                        compose.onNodeWithText("ar · ", substring = true).performClick()
+                        compose.onNodeWithText("ar-xa-x-arc-local").performClick()
+                        compose.onNodeWithText("en · ", substring = true).performClick()
+                        compose.onNodeWithText("en-us-x-iob-local").performClick()
+                        start.performClick()
+                        compose.waitUntil(20_000) { playing.isDisplayed() && skip.isDisplayed() }
+                        val dockActions = compose.onAllNodes(
+                            hasAnyAncestor(hasTestTag("reader.speech.compact")) and hasClickAction()
+                        )
+                        expand.assertHeightIsAtLeast(48.dp).assert(
+                            SemanticsMatcher("labeled expand action") { node ->
+                                node.config[SemanticsActions.OnClick].label ==
+                                    "Show reader controls"
+                            }
+                        )
+                        expand.assertTextContains("Bukhari – 2")
+                        assertEquals(4, dockActions.fetchSemanticsNodes().size)
+                        compose.waitUntil(45_000) { playing.isDisplayed() && english.isDisplayed() }
+                        skip.assertDoesNotExist()
+                        expand.assertTextContains("Bukhari – 2")
+                        assertEquals(3, dockActions.fetchSemanticsNodes().size)
+                        compose.waitUntil(45_000) { player.fetchSemanticsNodes().isEmpty() }
+                        expand.assertDoesNotExist()
+                        playing.assertDoesNotExist()
+                        second.assertExists()
+                        return
+                    }
+                    start.performClick()
+                    compose.waitUntil(10000) { expand.isDisplayed() }
+                    compose.onNodeWithContentDescription("Back").assertExists()
+                    compose.onNodeWithContentDescription("Open reader menu").assertExists()
+                    compose.onNodeWithContentDescription("Stop").assertDoesNotExist()
+                    Thread.sleep(1500)
+                    pause.performClick()
                     expand.assertTextContains("Bukhari – 2")
                     expand.performClick()
-                    compose.onNodeWithContentDescription("Resume").performClick()
-                    Thread.sleep(1300)
-                    compose.onNodeWithContentDescription("Stop").performClick()
-                    compose.onNodeWithContentDescription("Play").performClick()
-                    compose.waitUntil(10000) {
-                        compose.onNodeWithContentDescription("Pause").isDisplayed()
+                    compose.onNodeWithContentDescription("Previous hadith").performClick()
+                    compose.onNodeWithContentDescription("Next hadith").performClick()
+                    start.performClick()
+                    compose.waitUntil(10000) { expand.isDisplayed() }
+                    if (!arabic) skip.performClick()
+                    compose.waitUntil(20000) { !skip.isDisplayed() && pause.isDisplayed() }
+                    Thread.sleep(1400)
+                    compose.onNodeWithContentDescription("Close player").performClick()
+                    expand.assertDoesNotExist()
+                    second.performTouchInput { longClick() }
+                    compose.waitUntil(5000) { play.isDisplayed() }
+                    play.performClick()
+                    compose.waitUntil(15000) {
+                        compose.onNodeWithText("ar-xa-x-", substring = true).isDisplayed()
                     }
+                    start.performClick()
+                    compose.waitUntil(10000) { expand.isDisplayed() }
+                    Thread.sleep(800)
                     val audio = app.getSystemService(AudioManager::class.java)
                     val interrupt = AudioFocusRequest.Builder(
                         AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
@@ -264,12 +432,11 @@ class ReaderEntryJourneyTest {
                     )
                     try {
                         compose.waitUntil(5000) {
-                            compose.onNodeWithContentDescription("Play").isDisplayed()
+                            !expand.isDisplayed()
                         }
                     } finally {
                         audio.abandonAudioFocusRequest(interrupt)
                     }
-                    compose.onNodeWithContentDescription("Done").performClick()
                     compose.onNodeWithContentDescription("Back").performClick()
                     compose.waitUntil(6000) { source.isDisplayed() }
                     compose.onNodeWithText("Resume collection").performClick()

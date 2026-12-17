@@ -1,3 +1,6 @@
+import AVFoundation
+import ClerkConvex
+import ConvexMobile
 import SwiftUI
 import XCTest
 @testable import Hadithly
@@ -8,6 +11,102 @@ import XCTest
 /// per-block action set, and position-reanchor survival across the density
 /// restyle. All pure logic; no network, no layout.
 final class ReaderR6ATests: XCTestCase {
+    @MainActor
+    func testSpeechChannelsForEveryReaderLanguage() {
+        let client = ConvexClientWithAuth(
+            deploymentUrl: "https://example.invalid", authProvider: ClerkConvexAuthProvider())
+        let row = hadith()
+        for language in SupportedLanguages.all {
+            let locale = language.code
+            let model = ReaderModel(
+                convex: client, collectionSlug: "bukhari", collectionName: "Test",
+                language: locale, isSignedIn: { false })
+            defer { model.stop() }
+            let text = "  Exact " + locale + "\n"
+            let translation = ReaderTranslation(
+                translationId: locale, translation: text, confidence: nil, riskFlags: [],
+                glossaryNotes: [], source: "official", sourceLabel: "Test", aiModel: nil, groundingUsed: false,
+                citations: [], sourceReferenceUrl: nil, cached: true)
+            model.seedQ1TranslationForUITest(id: row.internalId, state: .loaded(translation), allowance: nil)
+            var prefs = ReaderPreferences()
+            prefs.arabicVisible = true
+            prefs.translationVisible = false
+            XCTAssertEqual(model.speechTracks(for: row, preferences: prefs).map(\.locale), ["ar"])
+            prefs.translationVisible = true
+            let both = model.speechTracks(for: row, preferences: prefs)
+            XCTAssertEqual(both.map(\.locale), locale == "ar" ? ["ar"] : ["ar", locale])
+            if locale != "ar" {
+                prefs.arabicVisible = false
+                let only = model.speechTracks(for: row, preferences: prefs)
+                XCTAssertEqual(only.map(\.text), [text])
+                XCTAssertEqual(only.map(\.edition), [locale])
+            }
+        }
+    }
+
+    @MainActor
+    func testSpeechIncludesVisibleArabicFallbackForExactLayeredPassage() {
+        let client = ConvexClientWithAuth(
+            deploymentUrl: "https://example.invalid", authProvider: ClerkConvexAuthProvider())
+        let model = ReaderModel(
+            convex: client, collectionSlug: "bukhari", collectionName: "Test",
+            language: "en", isSignedIn: { false })
+        defer { model.stop() }
+        let row = hadith(provider: "layered", arabicEditionDigest: String(repeating: "a", count: 64))
+        var prefs = ReaderPreferences()
+        prefs.arabicVisible = false
+        prefs.translationVisible = true
+
+        XCTAssertTrue(model.speechTracks(for: row, preferences: prefs).isEmpty)
+        model.seedMainOutcomeForUITest(id: row.internalId, outcome: .unavailable(.offline))
+        XCTAssertTrue(model.speechTracks(for: row, preferences: prefs).isEmpty)
+        model.seedMainOutcomeForUITest(id: row.internalId, outcome: .unavailable(.missingText))
+        XCTAssertEqual(
+            model.speechTracks(for: row, preferences: prefs),
+            [
+                SpeechTrack(
+                    passage: row.internalId, locale: "ar", edition: String(repeating: "a", count: 64),
+                    label: row.collectionName, text: row.arabicText)
+            ])
+        prefs.translationVisible = false
+        XCTAssertTrue(model.speechTracks(for: row, preferences: prefs).isEmpty)
+    }
+
+    func testSpeechProgressBelongsToItsSegment() {
+        XCTAssertEqual(readerSpeechSegmentFill(0, current: 0, progress: 0.4), 0.4)
+        XCTAssertEqual(readerSpeechSegmentFill(1, current: 0, progress: 0.4), 0)
+        XCTAssertEqual(readerSpeechSegmentFill(0, current: 1, progress: 0.25), 1)
+        XCTAssertEqual(readerSpeechSegmentFill(1, current: 1, progress: 0.25), 0.25)
+    }
+
+    func testSpeechVoiceOrderPrefersQualityThenIdentifier() {
+        let candidates = [
+            (AVSpeechSynthesisVoiceQuality.default.rawValue, "a-default"),
+            (AVSpeechSynthesisVoiceQuality.premium.rawValue, "b-premium"),
+            (AVSpeechSynthesisVoiceQuality.enhanced.rawValue, "a-enhanced"),
+            (AVSpeechSynthesisVoiceQuality.premium.rawValue, "a-premium"),
+        ]
+        XCTAssertEqual(
+            candidates.sorted(by: SpeechTrack.voicePrecedes).map { $0.1 },
+            ["a-premium", "b-premium", "a-enhanced", "a-default"])
+    }
+
+    func testLatinAmericanSpanishUsesOnlyExactOrMexicanVoices() {
+        let spanish = SpeechTrack(
+            passage: "passage", locale: "es-419", edition: "edition",
+            label: "publisher", text: "  La paz.\n")
+        let tags = ["ES-mx", "es-ES", "es-AR", "es", "pt-BR"]
+        XCTAssertEqual(spanish.matchingVoices(tags, language: { $0 }), ["ES-mx"])
+        XCTAssertEqual(spanish.matchingVoices(tags + ["es-419"], language: { $0 }), ["es-419", "ES-mx"])
+        XCTAssertEqual(spanish.locale, "es-419")
+        XCTAssertEqual(spanish.edition, "edition")
+        XCTAssertEqual(spanish.spokenText, "  La paz.\n")
+        let portuguese = SpeechTrack(
+            passage: "passage", locale: "pt-BR", edition: "edition",
+            label: "publisher", text: "Paz.")
+        XCTAssertEqual(portuguese.matchingVoices(tags + ["pt", "pt-PT"], language: { $0 }), ["pt-BR"])
+    }
+
     func testSpeechPreservesSourceAndReadsTheArabicHonorific() {
         let source = "  رَسُولُ اللَّهِ ﷺ\n"
         let track = SpeechTrack(passage: "second", locale: "ar", edition: "source", label: "Arabic", text: source)
@@ -32,12 +131,14 @@ final class ReaderR6ATests: XCTestCase {
         claimScope: String = "collection",
         sourceName: String = "Sunnah.now",
         sourceUrl: String = "https://sunnah.now/bukhari/about",
-        narrator: String? = nil
+        narrator: String? = nil,
+        provider: String = "sunnah_now",
+        arabicEditionDigest: String? = nil
     ) -> ReaderHadith {
         ReaderHadith(
             _id: "fixture-\(providerHadithId)",
-            provider: "sunnah_now",
-            canonicalId: "sunnah_now:\(collectionSlug):\(providerHadithId)",
+            provider: provider,
+            canonicalId: "\(provider):\(collectionSlug):\(providerHadithId)",
             providerHadithId: providerHadithId,
             collectionSlug: collectionSlug,
             volumeId: "2",
@@ -56,7 +157,8 @@ final class ReaderR6ATests: XCTestCase {
                 sourceName: sourceName,
                 sourceUrl: sourceUrl,
                 verificationMethod: "test"
-            )
+            ),
+            layeredArabicIndexSHA256: arabicEditionDigest
         )
     }
 

@@ -35,10 +35,10 @@ final class ReaderR6AUITests: XCTestCase {
             "SPEECH_FIXTURE": "ky", "Q1_LANGUAGE": "ky", "R6A_ARABIC_VISIBLE": "false",
         ])
         openSpeech(app, index: 0)
-        let unavailable = app.staticTexts["No offline voice for this language. Check speech settings."]
+        let unavailable = app.buttons["reader.voice.ky"]
         XCTAssertTrue(unavailable.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.buttons["Play"].isEnabled)
-        app.buttons["Done"].tap()
+        app.buttons["Close player"].tap()
         XCTAssertFalse(app.buttons["reader.speech"].exists)
     }
 
@@ -47,34 +47,35 @@ final class ReaderR6AUITests: XCTestCase {
             "INK_FIXTURE": "long", "R6A_ARABIC_VISIBLE": "true", "SPEECH_FIXTURE": "group",
         ])
         openSpeech(app, index: 1)
-        let voice = app.buttons["reader.voice"]
-        XCTAssertTrue(voice.waitForExistence(timeout: 5), app.debugDescription)
+        let voice = app.buttons["reader.voice.ar"]
+        XCTAssertTrue(voice.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["reader.voice.en"].exists)
         voice.tap()
-        XCTContext.runActivity(named: "Voice choices") { $0.add(XCTAttachment(screenshot: app.screenshot())) }
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "ar-")).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Majed")).firstMatch.tap()
         app.buttons["Play"].tap()
         let pause = app.buttons["Pause"]
-        XCTAssertTrue(pause.waitForExistence(timeout: 4))
-        sleep(4)
-        pause.tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
         let expand = app.buttons["reader.speech.expand"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 5))
         XCTAssertTrue(expand.label.contains("3"))
-        expand.tap()
-        app.buttons["Resume"].tap()
+        XCTAssertTrue(app.buttons["reader.close"].isHittable)
+        XCTAssertTrue(app.buttons["reader.menu"].isHittable)
+        XCTAssertFalse(app.buttons["Stop"].exists)
         sleep(2)
-        app.buttons["Stop"].tap()
-        let play = app.buttons["Play"]
-        XCTAssertTrue(play.exists)
-        play.tap()
-        XCTAssertTrue(pause.waitForExistence(timeout: 4))
-        XCUIDevice.shared.press(.home)
-        app.activate()
-        XCTAssertTrue(play.waitForExistence(timeout: 5))
-        XCTAssertFalse(pause.exists)
-        app.buttons["Done"].tap()
-        openSpeech(app, index: 0)
-        XCTAssertTrue(play.waitForExistence(timeout: 4))
-        XCTAssertFalse(play.isEnabled)
+        pause.tap()
+        expand.tap()
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
+        app.buttons["Previous hadith"].tap()
+        XCTAssertTrue(app.buttons["Next hadith"].waitForExistence(timeout: 5))
+        app.buttons["Next hadith"].tap()
+        app.buttons["Play"].tap()
+        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        app.buttons["reader.speech.translation"].tap()
+        sleep(1)
+        XCTAssertTrue(pause.exists)
+        XCTAssertFalse(app.buttons["reader.speech.translation"].exists)
+        app.buttons["Close player"].tap()
+        XCTAssertFalse(expand.exists)
     }
 
     func testPhysicalPrepareReaderProfileWorkload() throws {
