@@ -1,0 +1,27 @@
+<resources>
+    <string name="activity_activity">Оқу статистикасы</string>
+    <string name="activity_goal">Оқу мақсаты</string>
+    <string name="activity_today">Бүгінгі оқу</string>
+    <string name="activity_goal_met">Мақсат орындалды</string>
+    <string name="activity_rest">Бүгін мақсат жоқ</string>
+    <string name="activity_week">Осы аптада</string>
+    <string name="activity_goal_days">Осы аптада орындалған мақсаттар</string>
+    <string name="activity_streak">Мақсат орындалған күндер қатары</string>
+    <string name="activity_all">Барлық уақыт</string>
+    <string name="activity_days_read">Оқыған күндер</string>
+    <string name="activity_track">Оқу уақытын есептеу</string>
+    <string name="activity_set">Мақсат қою</string>
+    <string name="activity_edit">Мақсатты өзгерту</string>
+    <string name="activity_remove">Мақсатты алып тастау</string>
+    <string name="activity_reset">Статистиканы өшіру</string>
+    <string name="activity_reset_detail">Оқу уақыты мен мақсат өшіріледі. Сақталғандар мен оқу орындары қалады.</string>
+    <string name="activity_purpose">Тек белсенді оқу уақыты есептеледі. Ұзақ үзілістер мен оқу экранынан тыс уақыт есептелмейді.</string>
+    <string name="activity_guest">Қонақтың статистикасы осы құрылғыда ғана сақталады.</string>
+    <string name="activity_skip">Қазір емес</string>
+    <string name="activity_minutes">Күніне минут</string>
+    <string name="activity_weekdays">Оқу күндері</string>
+    <string name="activity_increase">Минут қосу</string>
+    <string name="activity_decrease">Минут азайту</string>
+    <string name="activity_storage_error">Бұл құрылғыда оқу статистикасын оқу немесе сақтау мүмкін болмады.</string>
+    <string name="activity_opt_out_pending">Оқу уақытын есептеу уақытша тоқтатылды. Өшіруді сақтау мүмкін болмады. Қолданбаны жаппай тұрып, қайталап көріңіз.</string>
+</resources>

@@ -149,8 +149,9 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
     let backside: Color?
     let content: (ReaderModel.RenderedPageContext) -> AnyView
     let onTransition: () -> Void
-    let onUnpreparedTurn: (ReaderPageTurn) -> Void
-    let commit: (ReaderModel.RenderedPageContext, Int, String) -> Bool
+    let makeTurnWitness: () -> ReaderTurnWitness?
+    let onUnpreparedTurn: (ReaderPageTurn, ReaderTurnWitness?) -> Void
+    let commit: (ReaderModel.RenderedPageContext, Int, String, ReaderTurnWitness?) -> Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -174,12 +175,16 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
         private var hosts: [String: UIHostingController<AnyView>] = [:]
         private var backHosts: [String: UIHostingController<AnyView>] = [:]
         private var transitioning = false
-        private var pending: (ReaderModel.RenderedPageContext, Int, String)?
+        private var pending:
+            (
+                page: ReaderModel.RenderedPageContext, revision: Int, originID: String, witness: ReaderTurnWitness?
+            )?
         private var axisObserver: CurlAxisObserver?
         private var verticalTouch = false
         private var pagePans: [UIPanGestureRecognizer] = []
         private weak var controller: UIPageViewController?
         private var edgeTap: UITapGestureRecognizer?
+        private var edgeTapWitness: ReaderTurnWitness?
 
         private func prioritizePageTurns(in view: UIView) {
             if let scroll = view as? UIScrollView {
@@ -194,16 +199,22 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard gestureRecognizer === edgeTap, let view = controller?.view else { return true }
             let point = touch.location(in: view)
-            return parent?.enabled == true && !transitioning && point.y >= view.bounds.height * 0.15 && point.y <= view.bounds.height * 0.85 &&
-                (point.x <= view.bounds.width * 0.12 || point.x >= view.bounds.width * 0.88)
+            let acceptsTouch =
+                parent?.enabled == true && !transitioning
+                && point.y >= view.bounds.height * 0.15 && point.y <= view.bounds.height * 0.85
+                && (point.x <= view.bounds.width * 0.12 || point.x >= view.bounds.width * 0.88)
+            edgeTapWitness = acceptsTouch ? parent?.makeTurnWitness() : nil
+            return acceptsTouch
         }
 
         @objc private func edgeTapped(_ gesture: UITapGestureRecognizer) {
+            let witness = edgeTapWitness
+            edgeTapWitness = nil
             guard let parent, parent.enabled, let controller, !transitioning else { return }
             let isLeft = gesture.location(in: controller.view).x < controller.view.bounds.midX
             let turn: ReaderPageTurn = (isLeft == (parent.direction == .ltr)) ? .previous : .next
             guard let destination = turn == .previous ? parent.previous : parent.next else {
-                parent.onUnpreparedTurn(turn)
+                parent.onUnpreparedTurn(turn, witness)
                 return
             }
             let revision = parent.navigationRevision
@@ -219,7 +230,7 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
             controller.setViewControllers(pages, direction: animationDirection, animated: true) { [weak self, weak controller] finished in
                 guard let self, let controller else { return }
                 self.transitioning = false
-                if finished, self.parent?.commit(destination, revision, origin) == true { return }
+                if finished, self.parent?.commit(destination, revision, origin, witness) == true { return }
                 guard let current = self.parent?.current else { return }
                 controller.setViewControllers([self.host(for: current)], direction: .forward, animated: false)
             }
@@ -326,10 +337,8 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
             guard let parent, let target = pendingViewControllers.first else { return }
             transitioning = true
             let page = [parent.previous, parent.next].compactMap { $0 }.first { hosts[$0.id] === target }
-            if let page {
-                pending = (page, parent.navigationRevision, parent.current.id)
-            } else if parent.backside != nil {
-                pending = (parent.current, parent.navigationRevision, parent.current.id)
+            if let destination = page ?? (parent.backside != nil ? parent.current : nil) {
+                pending = (destination, parent.navigationRevision, parent.current.id, parent.makeTurnWitness())
             } else {
                 pending = nil
             }
@@ -341,11 +350,15 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
             defer { pending = nil }
             guard let parent else { return }
             if completed, let pending {
-                let destination = parent.backside == nil ? pending.0 :
-                    [parent.previous, parent.next].compactMap { $0 }.first { candidate in
+                let destination =
+                    parent.backside == nil
+                    ? pending.page
+                    : [parent.previous, parent.next].compactMap { $0 }.first { candidate in
                         pageViewController.viewControllers?.contains(where: { hosts[candidate.id] === $0 }) == true
                     }
-                if let destination, parent.commit(destination, pending.1, pending.2) { return }
+                if let destination, parent.commit(destination, pending.revision, pending.originID, pending.witness) {
+                    return
+                }
             }
             let visible = host(for: parent.current)
             if pageViewController.viewControllers?.first !== visible {

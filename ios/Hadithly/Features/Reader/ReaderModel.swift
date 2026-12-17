@@ -1104,7 +1104,7 @@ final class ReaderModel {
         return JumpDestination(volumeId: destination.volumeId, pageIndex: destination.pageIndex, pageCount: count)
     }
 
-    func requestTurn(_ target: TurnTarget) {
+    func requestTurn(_ target: TurnTarget, onCommit: (() -> Void)? = nil) {
         cancelPendingTurn()
         if case let .page(volume, index) = target, volume == selectedVolumeId,
            pages.indices.contains(index), !pages[index].isPlaceholder {
@@ -1118,14 +1118,17 @@ final class ReaderModel {
             }
             guard commitWindowTurn(target, page: pages[index]) else { return }
             pageIndex = index
+            onCommit?()
             return
         }
         let id = UUID()
         pendingTurn = PendingTurn(id: id, target: target, status: .loading)
-        pendingTurnTask = Task { [weak self] in await self?.resolveTurn(target, id: id) }
+        pendingTurnTask = Task { [weak self] in
+            await self?.resolveTurn(target, id: id, onCommit: onCommit)
+        }
     }
 
-    private func resolveTurn(_ target: TurnTarget, id: UUID) async {
+    private func resolveTurn(_ target: TurnTarget, id: UUID, onCommit: (() -> Void)?) async {
         let back = previousGroup
         let scope = turnScope
         do {
@@ -1224,8 +1227,10 @@ final class ReaderModel {
             saveCurrentProgress()
             trimPageSlots()
             if !isLegacyPage(result) { warmAdjacentVolumes() }
+            let committed = pendingTurn?.id == id && !Task.isCancelled
             if pendingTurn?.id == id { pendingTurn = nil; pendingTurnTask = nil }
             prefetchForwardIfNeeded()
+            if committed { onCommit?() }
         } catch {
             guard pendingTurn?.id == id, !Task.isCancelled else { return }
             pendingTurn?.status = .failed
@@ -2312,15 +2317,19 @@ final class ReaderModel {
     }
 
     /// Request a neighboring volume without replacing the visible page until ready.
-    func switchToVolume(_ volumeId: String, edge: VolumeEdge) {
+    func switchToVolume(_ volumeId: String, edge: VolumeEdge, onCommit: (() -> Void)? = nil) {
         guard volumeId != selectedVolumeId else { return }
         guard volumes.contains(where: { $0.volumeId == volumeId }) else { return }
         collapseToFocused()
         let turn: ReaderPageTurn = edge == .first ? .next : .previous
         if let prepared = renderedNeighbor(turn), prepared.volume.volumeId == volumeId,
-           (edge == .first ? prepared.index == 0 : prepared.index == prepared.payload.totalPages - 1),
-           commitRenderedPage(prepared) { return }
-        requestTurn(.volumeEdge(volumeId, edge))
+            edge == .first ? prepared.index == 0 : prepared.index == prepared.payload.totalPages - 1,
+            commitRenderedPage(prepared)
+        {
+            onCommit?()
+            return
+        }
+        requestTurn(.volumeEdge(volumeId, edge), onCommit: onCommit)
     }
 
     /// Loads a volume edge: page 1 for `.first`; for `.last` the first page

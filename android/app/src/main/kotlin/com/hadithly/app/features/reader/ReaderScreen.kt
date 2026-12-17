@@ -249,6 +249,7 @@ import com.hadithly.app.core.theme.rememberMotionAllowed
 import com.hadithly.app.core.theme.rememberReaderSheetBackdrop
 import com.hadithly.app.core.theme.rememberReaderSheetSurface
 import com.hadithly.app.core.theme.wadiGlass
+import com.hadithly.app.features.activity.LocalGuestReadingActivity
 import com.hadithly.app.features.library.libraryWorkCards
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
 import com.hadithly.app.features.saved.SavedFacet
@@ -1087,6 +1088,30 @@ private fun ReadingView(
     var touching by remember { mutableStateOf(false) }
     var lastInteraction by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val canResolvePassage = windowFocused && !modalVisible && !readerOverlayVisible
+    val guestActivity = LocalGuestReadingActivity.current
+    val guestReaderTicket = remember(viewModel, instanceKey) { Any() }
+    val currentRows = currentPage?.window?.rows ?: currentPage?.page?.items.orEmpty()
+    val countsGuestReading = guestActivity != null && canResolvePassage && currentRows.isNotEmpty()
+    androidx.lifecycle.compose.LifecycleResumeEffect(
+        guestActivity,
+        countsGuestReading,
+        guestReaderTicket
+    ) {
+        if (countsGuestReading) guestActivity?.readerVisible(guestReaderTicket, true)
+        onPauseOrDispose { guestActivity?.readerVisible(guestReaderTicket, false) }
+    }
+    val recordsGuestReading = countsGuestReading && guestActivity?.progress?.trackingEnabled == true
+    LaunchedEffect(guestActivity, recordsGuestReading, guestReaderTicket) {
+        if (guestActivity != null && recordsGuestReading) {
+            while (true) {
+                delay(15_000)
+                guestActivity.checkpoint(guestReaderTicket)
+            }
+        }
+    }
+    val recordGuestInteraction by rememberUpdatedState<() -> Unit>({
+        if (countsGuestReading) guestActivity?.interact(guestReaderTicket)
+    })
     androidx.lifecycle.compose.LifecycleResumeEffect(
         viewModel,
         canResolvePassage,
@@ -1221,6 +1246,7 @@ private fun ReadingView(
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .onPreviewKeyEvent {
+                recordGuestInteraction()
                 lastInteraction++
                 false
             }
@@ -1236,6 +1262,7 @@ private fun ReadingView(
                         curlTouch.pressed = true
                     }
                     touching = true
+                    recordGuestInteraction()
                     try {
                         do {
                             val event = awaitPointerEvent(PointerEventPass.Final)
@@ -1265,6 +1292,7 @@ private fun ReadingView(
                             }
                         }
                         touching = false
+                        recordGuestInteraction()
                         lastInteraction++
                     }
                 }
