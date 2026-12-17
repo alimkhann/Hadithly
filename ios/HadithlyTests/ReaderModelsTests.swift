@@ -611,7 +611,6 @@ final class ReaderModelsTests: XCTestCase {
           "arabicText": "نص",
           "englishText": "Text",
           "referenceDisplay": "Sahih al-Bukhari · Hadith 25",
-          "readingReference": "Sahih al-Bukhari · 25",
           "authenticity": {
             "kind": "collection_scope",
             "normalizedGrade": "sahih",
@@ -624,7 +623,11 @@ final class ReaderModelsTests: XCTestCase {
         }
         """
 
-        let daily = try JSONDecoder().decode(DailyHadith.self, from: Data(json.utf8))
+        let originalJSON = try JSONSerialization.jsonObject(with: Data(json.utf8))
+        var response = try XCTUnwrap(originalJSON as? [String: Any])
+        response["readingReference"] = "Sahih al-Bukhari · 25"
+        let payload = try JSONSerialization.data(withJSONObject: response)
+        let daily = try JSONDecoder().decode(DailyHadith.self, from: payload)
         XCTAssertEqual(daily.canonicalId, "sunnah_now:bukhari:25")
         XCTAssertEqual(daily.readingReference, "Sahih al-Bukhari · 25")
         XCTAssertEqual(daily.ref.referenceDisplay, "Sahih al-Bukhari · Hadith 25")
