@@ -17,10 +17,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -47,6 +49,7 @@ import com.hadithly.app.core.data.FirstReadingOrigin
 import com.hadithly.app.core.data.FirstReadingResult
 import com.hadithly.app.core.data.FirstReadingTextKind
 import com.hadithly.app.core.data.ReaderTargetSource
+import com.hadithly.app.core.data.SupportedLanguages
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.preferences.authenticityText
 import com.hadithly.app.core.preferences.nativeText
@@ -62,6 +65,8 @@ import com.hadithly.app.core.theme.rememberMotionAllowed
 import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
+import com.hadithly.app.features.settings.PreferenceSwitch
+import com.hadithly.app.features.settings.ReadingLanguageChoices
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -159,13 +164,15 @@ internal fun rememberFirstReading(
 @Composable
 internal fun ReadingPreview(
     state: ReadingState,
-    choose: () -> Unit,
+    selection: FirstReadingSelection,
     open: (ReaderOpenTarget) -> Unit
 ) {
     val app = LocalContext.current.applicationContext as HadithlyApplication
+    val preferences by app.preferences.preferences.collectAsState()
     val origin = rememberReaderCardOrigin()
+    var choosingLanguage by rememberSaveable { mutableStateOf(false) }
     var recorded by remember { mutableStateOf(false) }
-    FirstReadingContent(state.phase, state.retry, choose, onOpen = { reading ->
+    FirstReadingContent(state.phase, state.retry, { choosingLanguage = true }, onOpen = { reading ->
         open(
             ReaderOpenTarget(
                 reading.collectionSlug,
@@ -180,6 +187,27 @@ internal fun ReadingPreview(
         if (!recorded) {
             recorded = true
             app.analytics.record(AnalyticsMetric.onboardingStepDemoUsed)
+        }
+    }, selection = selection, readingChoices = {
+        ReadingLanguageChoices(
+            language = preferences.translationLocale,
+            availableLocales = remember { SupportedLanguages.all.map { it.first } },
+            prefix = "onboarding",
+            expanded = choosingLanguage,
+            onToggle = { choosingLanguage = !choosingLanguage },
+            onLanguage = app.preferences::setTranslationLocale
+        )
+        if (preferences.translationLocale != "ar") {
+            PreferenceSwitch("Arabic", preferences.arabicVisible, "onboarding.visibility.arabic") {
+                app.preferences.setVisibility(arabic = it)
+            }
+            PreferenceSwitch(
+                "Translation",
+                preferences.translationVisible,
+                "onboarding.visibility.translation"
+            ) {
+                app.preferences.setVisibility(translation = it)
+            }
         }
     })
 }
@@ -211,7 +239,9 @@ internal fun FirstReadingContent(
     onChooseLanguage: () -> Unit,
     onOpen: (FirstReadingDocument) -> Unit,
     onRendered: () -> Unit = {},
-    openModifier: Modifier = Modifier
+    openModifier: Modifier = Modifier,
+    selection: FirstReadingSelection? = null,
+    readingChoices: (@Composable () -> Unit)? = null
 ) {
     val colors = LocalHadithlyColors.current
     Column(
@@ -219,6 +249,7 @@ internal fun FirstReadingContent(
             .then(openModifier).wadiGlass().padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        readingChoices?.invoke()
         when (phase) {
             FirstReadingPhase.Loading -> ContentSkeleton(
                 kind = SkeletonKind.Daily,
@@ -295,23 +326,26 @@ internal fun FirstReadingContent(
                             modifier = Modifier.testTag("onboarding.readingOrigin")
                         )
                     }
+                    val original = item.text.kind == FirstReadingTextKind.ORIGINAL
                     Column(
                         Modifier.testTag("onboarding.dailyText"),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        HadithReadingText(
-                            item.arabicText,
-                            null,
-                            "ar",
-                            colors.textPrimary,
-                            arabicFontSize = 28.sp,
-                            arabicLineHeight = 43.sp
-                        )
-                        if (item.text.kind == FirstReadingTextKind.TRANSLATION) {
+                        if (original || selection?.showsArabic != false) {
+                            HadithReadingText(
+                                item.arabicText,
+                                null,
+                                "ar",
+                                colors.textPrimary,
+                                arabicFontSize = 28.sp,
+                                arabicLineHeight = 43.sp
+                            )
+                        }
+                        if (!original && selection?.showsTranslation != false) {
                             TranslationSweep(item)
                         }
                     }
-                    if (item.text.isAI) {
+                    if (item.text.isAI && selection?.showsTranslation != false) {
                         Text(
                             nativeText("AI translation"),
                             style = ChromeType.label,

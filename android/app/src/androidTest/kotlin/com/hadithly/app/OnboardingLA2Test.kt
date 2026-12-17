@@ -9,6 +9,7 @@ import com.hadithly.app.features.onboarding.orderedLanguages
 import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import java.io.File
 
 class OnboardingLA2Test {
@@ -22,7 +23,8 @@ class OnboardingLA2Test {
         try {
             compose.runOnIdle {
                 prefs.edit().clear().commit()
-                app.preferences.applyOnboardingLanguage("en")
+                app.preferences.setUILocale("en")
+                app.preferences.setTranslationLocale("ru")
                 app.settings.setOnboardingCompleted(false)
             }
             compose.onNodeWithTag("onboarding.getStarted").performClick()
@@ -36,6 +38,7 @@ class OnboardingLA2Test {
             compose.onNodeWithTag("onboarding.language.kk").performClick()
             compose.onNodeWithTag("onboarding.language.search").assertIsDisplayed()
             assertEquals("kk", app.preferences.preferences.value.uiLocale)
+            assertEquals("ru", app.preferences.preferences.value.translationLocale)
             compose.onNodeWithTag("onboarding.language.search").performTextInput("en")
             compose.onNodeWithTag("onboarding.language.en").performClick()
             val options = orderedLanguages()
@@ -71,6 +74,74 @@ class OnboardingLA2Test {
                 val edit = prefs.edit().clear()
                 old.forEach { (key, value) -> when (value) { is Int -> edit.putInt(key, value); is String -> edit.putString(key, value); is Boolean -> edit.putBoolean(key, value) } }
                 edit.commit()
+            }
+        }
+    }
+
+    @Test fun unavailableReadingLanguageCanRecoverWithoutChangingAppLanguage() {
+        assumeTrue(BuildConfig.AUTOMATION)
+        val activity = compose.activity
+        val app = activity.application as HadithlyApplication
+        val prefs = activity.getSharedPreferences("onboarding", 0)
+        val old = prefs.all
+        val original = app.preferences.preferences.value
+        val completed = app.settings.onboardingCompleted.value
+        val fixtureExtra = activity.intent.getBooleanExtra("wadiFixtures", false)
+        fun awaitTag(tag: String) {
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+
+        try {
+            compose.runOnIdle {
+                activity.intent.putExtra("wadiFixtures", true)
+                app.settings.setOnboardingCompleted(true)
+                prefs.edit().putString("chapter", "Reading").commit()
+                app.preferences.setUILocale("fr")
+                app.preferences.setTranslationLocale("ru")
+                app.preferences.setVisibility(arabic = true, translation = true)
+            }
+            compose.runOnIdle { app.settings.setOnboardingCompleted(false) }
+            awaitTag("onboarding.readingUnavailable")
+            compose.onNodeWithTag("onboarding.readingUnavailable")
+                .performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("onboarding.visibility.translation")
+                .performScrollTo().performClick()
+            awaitTag("hadith.text.arabic")
+            compose.onNodeWithTag("hadith.text.arabic").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("hadith.text.translation").assertDoesNotExist()
+            assertEquals("ru", app.preferences.preferences.value.translationLocale)
+
+            compose.onNodeWithTag("onboarding.visibility.translation")
+                .performScrollTo().performClick()
+            awaitTag("onboarding.chooseReadingLanguage")
+            compose.onNodeWithTag("onboarding.chooseReadingLanguage")
+                .performScrollTo().performClick()
+            compose.onNodeWithTag("onboarding.language.en").performScrollTo().performClick()
+            awaitTag("hadith.text.translation")
+            compose.onNodeWithTag("hadith.text.translation").performScrollTo().assertIsDisplayed()
+            assertEquals("en", app.preferences.preferences.value.translationLocale)
+            assertEquals("fr", app.preferences.preferences.value.uiLocale)
+        } finally {
+            compose.runOnIdle {
+                activity.intent.putExtra("wadiFixtures", fixtureExtra)
+                app.preferences.setUILocale(original.uiLocale)
+                app.preferences.setTranslationLocale(original.translationLocale)
+                app.preferences.setVisibility(
+                    arabic = original.arabicVisible,
+                    translation = original.translationVisible
+                )
+                val edit = prefs.edit().clear()
+                old.forEach { (key, value) ->
+                    when (value) {
+                        is Int -> edit.putInt(key, value)
+                        is String -> edit.putString(key, value)
+                        is Boolean -> edit.putBoolean(key, value)
+                    }
+                }
+                edit.commit()
+                app.settings.setOnboardingCompleted(completed)
             }
         }
     }
