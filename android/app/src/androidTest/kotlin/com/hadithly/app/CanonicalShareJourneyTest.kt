@@ -77,8 +77,13 @@ class CanonicalShareJourneyTest {
             lateinit var warm: ReaderOpenTarget
             scenario.onActivity { activity ->
                 cold = requireNotNull(activity.canonicalTarget)
-                instrumentation.callActivityOnNewIntent(activity, intent(original))
-                warm = requireNotNull(activity.canonicalTarget)
+                val scenarioIntent = activity.intent
+                try {
+                    instrumentation.callActivityOnNewIntent(activity, intent(original))
+                    warm = requireNotNull(activity.canonicalTarget)
+                } finally {
+                    activity.intent = scenarioIntent
+                }
             }
             assertNotEquals(cold.instanceKey, warm.instanceKey)
             assertEquals(shared.canonicalId, cold.exactPassage?.canonicalId)
