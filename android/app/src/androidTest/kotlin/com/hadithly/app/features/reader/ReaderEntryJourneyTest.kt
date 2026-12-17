@@ -103,19 +103,21 @@ class ReaderEntryJourneyTest {
             SpeechTrack("row", "en", "en-edition", "Publisher", "Translation")
         )
         compose.setContent {
-            val density = LocalDensity.current.density
-            CompositionLocalProvider(
-                LocalDensity provides Density(density, 2f),
-                LocalLayoutDirection provides LayoutDirection.Rtl
-            ) {
-                Box(Modifier.width(width.value)) {
-                    ReaderSpeechCompactDock(
-                        "Bukhari – 2", tracks, 0, 0.25f, ReaderSpeaker.State.Playing,
-                        expand = { calls += "expand" },
-                        translate = { calls += "skip" },
-                        toggle = { calls += "pause" },
-                        close = { calls += "close" }
-                    )
+            LocalizedPreview(ReaderTheme.DARK, "en") {
+                val density = LocalDensity.current.density
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density, 2f),
+                    LocalLayoutDirection provides LayoutDirection.Rtl
+                ) {
+                    Box(Modifier.width(width.value)) {
+                        ReaderSpeechCompactDock(
+                            "Bukhari – 2", tracks, 0, 0.25f, ReaderSpeaker.State.Playing,
+                            expand = { calls += "expand" },
+                            translate = { calls += "skip" },
+                            toggle = { calls += "pause" },
+                            close = { calls += "close" }
+                        )
+                    }
                 }
             }
         }
@@ -130,8 +132,11 @@ class ReaderEntryJourneyTest {
         )
         val minimum = with(compose.density) { 48.dp.roundToPx() }
         val narrow = controls.map { it.fetchSemanticsNode().boundsInRoot }
-        for (bounds in narrow) {
-            assertTrue(bounds.width >= minimum && bounds.height >= minimum)
+        narrow.forEachIndexed { index, bounds ->
+            assertTrue(
+                "Control $index must measure at least $minimum px. Actual bounds: $bounds",
+                bounds.width >= minimum && bounds.height >= minimum
+            )
         }
         assertTrue(narrow[0].left >= narrow[1].right)
         assertTrue(narrow.take(2).maxOf { it.bottom } <= narrow.drop(2).minOf { it.top })

@@ -387,10 +387,12 @@ internal fun ReaderSpeechCompactDock(
         val segmentWidth =
             if (tracks.size > 1) SpeechTouchTarget + Spacing.xs else 0.dp
         val inlineWidth = SpeechTouchTarget * 3 + Spacing.md + segmentWidth
-        val surface = Modifier.fillMaxWidth().wadiGlass(ChromeShapes.pill, strength = 1.28f)
+        val wraps = maxWidth < inlineWidth
+        val shape = if (wraps) ChromeShapes.panel else ChromeShapes.pill
+        val surface = Modifier.fillMaxWidth().wadiGlass(shape, strength = 1.28f)
         val buttons: @Composable () -> Unit = {
-            Transport(state, toggle, Modifier.width(SpeechTouchTarget))
-            IconButton(onClick = close, modifier = Modifier.width(SpeechTouchTarget)) {
+            Transport(state, toggle, Modifier.size(SpeechTouchTarget))
+            IconButton(onClick = close, modifier = Modifier.size(SpeechTouchTarget)) {
                 Icon(
                     Icons.Filled.Close,
                     stringResource(R.string.speech_close),
@@ -398,7 +400,7 @@ internal fun ReaderSpeechCompactDock(
                 )
             }
         }
-        if (maxWidth < inlineWidth) {
+        if (wraps) {
             Column(surface.padding(top = Spacing.sm)) {
                 Timeline(
                     tracks,
