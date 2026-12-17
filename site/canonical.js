@@ -74,10 +74,18 @@
         translationEl.setAttribute("dir", text.translation.isRTL ? "rtl" : "ltr");
         translationEl.setAttribute("lang", text.translation.language);
         show(translationBlock);
+        var notices = [];
+        if (text.translationFallback) {
+          notices.push("This translation is in the same language, but not the regional version requested.");
+        }
         if (text.translation.sourceKind === "gemini_ai") {
-          fallbackNote.textContent =
+          notices.push(
             "Translation: " + text.translation.sourceLabel + "-generated text. " +
-            "Hadithly never presents AI text as authoritative.";
+            "Hadithly never presents AI text as authoritative."
+          );
+        }
+        if (notices.length) {
+          fallbackNote.textContent = notices.join(" ");
           show(fallbackNote);
         }
       } else if (text.providerEnglish) {
