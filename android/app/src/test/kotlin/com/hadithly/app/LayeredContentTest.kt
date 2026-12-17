@@ -24,7 +24,8 @@ import com.hadithly.app.core.offline.LayeredSelection
 import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineEnqueueResult
 import com.hadithly.app.core.offline.OfflineStore
-import com.hadithly.app.features.reader.ReviewedTopicLanding
+import com.hadithly.app.core.offline.ReviewedTopicLanding
+import com.hadithly.app.features.main.canOpenLibraryTopic
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.net.InetSocketAddress
@@ -449,17 +450,33 @@ class LayeredContentTest {
                         """"defaults":{"en":"en:sample"},"translations":{"en:sample":$translation}}}"""
                 )
             }
-            val scope = InstalledPublisherTopics.Scope(slug, grant.manifestSHA256, "en", translationGrant.manifestSHA256)
+            val scope = InstalledPublisherTopics.Scope(
+                slug, grant.manifestSHA256, "en", translationGrant.manifestSHA256, "fixture-account-a"
+            )
             val installation = LayeredInstallation(directory, "0.1.0")
             activate()
             val topics = checkNotNull(installation.installedPublisherTopics(scope)).topics
             assertEquals(listOf(1, 2), topics.map { it.category.id })
             assertEquals(listOf(0, 99), topics.map { it.category.parentId })
             assertTrue(topics.all { it.passages == listOf(InstalledPublisherTopics.Passage("passage-a", "7")) })
+            val arScope = scope.copy(locale = "ar", topicDigest = grant.manifestSHA256)
+            assertNull(arScope.requiredTranslationDigest)
+            assertNull(installation.installedTopicSelection(arScope)?.translation)
+            assertEquals(listOf(1, 2), installation.installedPublisherTopics(arScope)?.topics?.map { it.category.id })
+            val exact = checkNotNull(installation.installedTopicSelection(scope))
+            assertEquals(translationGrant.manifestSHA256, exact.translation?.access?.manifestSHA256)
             activate(pack.copy(access = pack.access.copy(expiresAt = 1.0)))
             assertNull(installation.installedPublisherTopics(scope))
             activate(pack.copy(access = pack.access.copy(manifestSHA256 = "e".repeat(64))))
             assertNull(installation.installedPublisherTopics(scope))
+            assertFalse(scope == scope.copy(accountEpoch = "fixture-account-a-after-rebind"))
+            assertFalse(scope == arScope)
+
+            val localOnly = LayeredReaderSession(
+                exact, installation, checkNotNull(LayeredContentClient.local(api)), "0.1.0",
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT, installedTopic = true
+            )
+            assertNull(localOnly.location(mapOf("canonicalId" to "not-installed")))
 
             val passage = LayeredPassageLocation("passage-a", 0, 0, shard.index.sha256, "volume-1")
             val landing = ReviewedTopicLanding(scope, passage)
@@ -472,6 +489,17 @@ class LayeredContentTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    @Test
+    fun publisherTopicCannotReplacePendingReaderOrSurviveLibraryDeparture() {
+        assertTrue(canOpenLibraryTopic(1, true, false, false, false, false))
+        assertFalse(canOpenLibraryTopic(1, true, false, false, false, true))
+        assertFalse(canOpenLibraryTopic(1, true, false, false, true, false))
+        assertFalse(canOpenLibraryTopic(1, true, false, true, false, false))
+        assertFalse(canOpenLibraryTopic(1, true, true, false, false, false))
+        assertFalse(canOpenLibraryTopic(1, false, false, false, false, false))
+        assertFalse(canOpenLibraryTopic(0, true, false, false, false, false))
     }
 
     @Test

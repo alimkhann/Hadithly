@@ -64,6 +64,15 @@ internal fun shouldRequestOnboardingNotifications(pending: Boolean, todayVisible
 fun rememberApp(): HadithlyApplication =
     LocalContext.current.applicationContext as HadithlyApplication
 
+internal fun canOpenLibraryTopic(
+    tab: Int,
+    resumed: Boolean,
+    settingsOpen: Boolean,
+    signInVisible: Boolean,
+    readerOpen: Boolean,
+    incomingRoute: Boolean
+): Boolean = tab == 1 && resumed && !settingsOpen && !signInVisible && !readerOpen && !incomingRoute
+
 @Composable
 internal fun MainTabs(
     onShowSignIn: () -> Unit,
@@ -270,8 +279,14 @@ internal fun MainTabs(
                                 openCollection(slug, name, origin, explicitEdition = true)
                             },
                             onOpenTopic = { target ->
-                                opening?.cancel()
-                                readerTarget = target
+                                if (canOpenLibraryTopic(
+                                        tab, resumed, settingsOpen, signInVisible, readerTarget != null,
+                                        hasPendingReaderRoute()
+                                    )
+                                ) {
+                                    opening?.cancel()
+                                    readerTarget = target
+                                }
                             }
                         )
                         2 -> SavedScreen(

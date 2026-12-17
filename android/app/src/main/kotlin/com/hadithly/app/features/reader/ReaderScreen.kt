@@ -228,6 +228,7 @@ import com.hadithly.app.core.links.CanonicalHadithUrl
 import com.hadithly.app.core.offline.LayeredReaderSession
 import com.hadithly.app.core.offline.LayeredReadingTranslation
 import com.hadithly.app.core.offline.LayeredTranslationOption
+import com.hadithly.app.core.offline.ReviewedTopicLanding
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.preferences.PageDirection
 import com.hadithly.app.core.preferences.ReaderPageTurn
@@ -291,7 +292,7 @@ fun ReaderScreen(
             collectionSlug == "bukhari" && (openHadithNumber == null || openHadithNumber == "1")
     val viewModel: ReaderViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
         key = "reader-$instanceKey" + reviewedTopic?.let {
-            "${it.scope.arabicDigest}:${it.scope.topicDigest}:${it.location.canonicalId}"
+            "${it.scope.accountEpoch}:${it.scope.arabicDigest}:${it.scope.topicDigest}:${it.location.canonicalId}"
         }.orEmpty(),
     ) {
         if (localExcerpt) {

@@ -42,21 +42,12 @@ import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.offline.GuestLayeredContinue
+import com.hadithly.app.core.offline.ReviewedTopicLanding
 import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.UnifiedReadingProfile
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.InterfaceMotion
 import com.hadithly.app.core.theme.rememberMotionAllowed
-class ReviewedTopicLanding internal constructor(
-    internal val scope: com.hadithly.app.core.offline.InstalledPublisherTopics.Scope,
-    internal val location: com.hadithly.app.core.offline.LayeredPassageLocation
-) {
-    internal fun matches(location: com.hadithly.app.core.offline.LayeredPassageLocation?) =
-        location != null && location.canonicalId == this.location.canonicalId &&
-            location.volumeId == this.location.volumeId && location.shard == this.location.shard &&
-            location.row == this.location.row && location.indexSHA256 == this.location.indexSHA256
-}
-
 data class ReaderOpenTarget(
     val slug: String,
     val name: String,

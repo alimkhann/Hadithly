@@ -94,6 +94,7 @@ final class OfflineStore {
     private let layeredHostedAPI: URL?
     private let layeredHostedAccount: @MainActor () -> LayeredContentClient.Account?
     private var layeredSession: LibrarySyncSession?
+    private var publisherTopicAccountEpoch = UUID()
     private var layeredCatalog: [LayeredCatalogPage.Item] = []
     private(set) var layeredCursor: String?
     private var layeredCatalogRequest: UUID?
@@ -214,6 +215,7 @@ final class OfflineStore {
         guard let api = layeredHostedAPI, !layeredScopeIsCurrent else { return false }
         let account = layeredHostedAccount()
         let previousSession = layeredSession
+        publisherTopicAccountEpoch = UUID()
         layeredSession = account.map { .init(id: $0.sessionID, subject: $0.subject) }
         if notice?.isRollback == true { notice = nil }
         layeredCatalog = []
@@ -1050,7 +1052,7 @@ final class OfflineStore {
         }
         return .init(
             collection: slug, arabicDigest: base.access.manifestSHA256, locale: locale,
-            topicDigest: layer.access.manifestSHA256)
+            topicDigest: layer.access.manifestSHA256, accountEpoch: publisherTopicAccountEpoch)
     }
 
     func installedPublisherTopics(_ scope: InstalledPublisherTopics.Scope) async throws -> InstalledPublisherTopics? {
@@ -1076,6 +1078,30 @@ final class OfflineStore {
             location?.canonicalId == canonicalID
         else { return nil }
         return location
+    }
+
+    func openInstalledPublisherTopic(
+        _ landing: InstalledPublisherTopics.Landing
+    ) async throws -> (LayeredReaderSession, LayeredPassageLocation)? {
+        layeredAccountChanged()
+        let scope = landing.scope
+        guard let installer = layeredInstallation, let client = layeredClient,
+            publisherTopicScope(scope.collection, locale: scope.locale, preferredDigest: scope.topicDigest) == scope,
+            let location = try await installedPublisherTopicLocation(scope, canonicalID: landing.location.canonicalId),
+            landing.matches(location), let selection = try await installer.installedTopicSelection(scope),
+            let topicLayer = scope.layer(in: selection)
+        else { return nil }
+        try await client.requireCurrentAccount()
+        guard !Task.isCancelled, installer === layeredInstallation,
+            publisherTopicScope(scope.collection, locale: scope.locale, preferredDigest: scope.topicDigest) == scope,
+            client.permits(selection.arabic.access), client.permits(topicLayer.access)
+        else { return nil }
+        return (
+            LayeredReaderSession(
+                selection: selection, installation: installer, client: client, appVersion: appVersion,
+                source: .offlineReceipt, requiresInstalledArtifacts: true),
+            location
+        )
     }
 
     struct FreshOpenCoverage: Sendable {

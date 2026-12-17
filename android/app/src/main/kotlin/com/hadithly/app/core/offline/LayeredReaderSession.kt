@@ -34,6 +34,7 @@ internal class LayeredReaderSession(
     private val source: Source = Source.REMOTE,
     recordsRecent: Boolean = false,
     private val recent: RecentLayeredWindow? = null,
+    private val installedTopic: Boolean = false,
     private val recentGuestIsCurrent: () -> Boolean = { true }
 ) {
     enum class Source { REMOTE, REAUTHORIZED_INSTALL, OFFLINE_RECEIPT }
@@ -101,7 +102,11 @@ internal class LayeredReaderSession(
     }
 
     val isRecent: Boolean get() = recent != null
-    val deadline: Double get() = recent?.deadline ?: selection.arabic.access.expiresAt
+    val deadline: Double
+        get() = recent?.deadline ?: minOf(
+            selection.arabic.access.expiresAt,
+            if (installedTopic) selection.translation?.access?.expiresAt ?: Double.MAX_VALUE else Double.MAX_VALUE
+        )
 
     suspend fun saveRecent(
         position: ReadingPosition,
@@ -163,7 +168,7 @@ internal class LayeredReaderSession(
             choices[layer.access.manifestSHA256] =
                 layer.option().copy(isDefault = installed.isDefault)
         }
-        if (networkAvailable) {
+        if (networkAvailable && !installedTopic) {
             val installedDefaults = choices.values.filter { it.isDefault == true }
                 .associate { it.locale to it.manifestDigest }
             var cursor: String? = null
@@ -474,8 +479,12 @@ internal class LayeredReaderSession(
         for ((index, outlineShard) in outline.withIndex()) {
             if (outlineShard.volumeId != volume) continue
             val summaries = installation.contents(selection.arabicContentSHA256, index)
-                ?: client.contents(selection.arabic.access.manifestSHA256, index)
-                ?: throw IOException("Missing layered Contents shard")
+                ?: if (installedTopic) {
+                    throw IOException("Missing installed Contents shard")
+                } else {
+                    client.contents(selection.arabic.access.manifestSHA256, index)
+                        ?: throw IOException("Missing layered Contents shard")
+                }
             require(summaries.size <= outlineShard.count)
             for (summary in summaries) {
                 val position = summary.first
@@ -574,6 +583,7 @@ internal class LayeredReaderSession(
         preferredDigest: String? = null
     ): List<LayeredHostedSearch> {
         requireArabicAccess()
+        if (installedTopic) return emptyList()
         val exact = preferredDigest ?: defaultTranslationDigests[locale]
         val rows = client.searchIndexes(selection.arabic.access, exact, locale)
         requireArabicAccess()
@@ -607,7 +617,7 @@ internal class LayeredReaderSession(
             )
         }
         val hosted = mutableListOf<EnglishSearchResult>()
-        if (networkAvailable && (locale !in installedLocales || "ar" !in installedLocales)) {
+        if (!installedTopic && networkAvailable && (locale !in installedLocales || "ar" !in installedLocales)) {
             val sources = try {
                 hostedSearchIndexes(locale, preferredDigest)
             } catch (cancelled: CancellationException) {
@@ -839,6 +849,7 @@ internal class LayeredReaderSession(
             }
 
         val cachedPosition = if (source == Source.OFFLINE_RECEIPT) installedLocation() else null
+        if (cachedPosition == null && installedTopic) return null
         val position = cachedPosition ?: try {
             client.locate(selection.arabic.access.manifestSHA256, target)
         } catch (cancelled: CancellationException) {
@@ -1290,6 +1301,9 @@ internal class LayeredReaderSession(
 
     private fun requireArabicAccess() {
         client.requireCurrentAccount()
+        if (installedTopic && selection.translation?.let { !allows(it) } == true) {
+            throw IOException("Installed topic access expired")
+        }
         if (recent != null && (!recentGuestIsCurrent() || !installation.allowsRecent(recent))) {
             throw IOException("Recent reading window expired")
         }

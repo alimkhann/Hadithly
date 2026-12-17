@@ -35,6 +35,16 @@ internal typealias FetchLayeredArtifact =
     suspend (receipt: LayeredArtifact, arabic: LayeredAccess, layer: LayeredAccess) -> ByteArray
 internal typealias CheckLayeredAccess = suspend (String, String?) -> LayeredInstalledAccess?
 
+class ReviewedTopicLanding internal constructor(
+    internal val scope: InstalledPublisherTopics.Scope,
+    internal val location: LayeredPassageLocation
+) {
+    internal fun matches(location: LayeredPassageLocation?) =
+        location != null && location.canonicalId == this.location.canonicalId &&
+            location.volumeId == this.location.volumeId && location.shard == this.location.shard &&
+            location.row == this.location.row && location.indexSHA256 == this.location.indexSHA256
+}
+
 internal data class InstalledPublisherTopics(
     val scope: Scope,
     val expiresAt: Double,
@@ -44,8 +54,12 @@ internal data class InstalledPublisherTopics(
         val collection: String,
         val arabicDigest: String,
         val locale: String,
-        val topicDigest: String
+        val topicDigest: String,
+        val accountEpoch: String
     ) {
+        val requiredTranslationDigest: String?
+            get() = topicDigest.takeUnless { locale == "ar" }
+
         fun layer(selection: LayeredSelection): AuthorizedLayer? {
             val base = selection.arabic
             val layer = if (locale == "ar") base else selection.translation
@@ -186,29 +200,39 @@ internal class LayeredInstallation(
         }
     }
 
+    suspend fun installedTopicSelection(scope: InstalledPublisherTopics.Scope): LayeredSelection? =
+        active(scope.collection, scope.locale, scope.requiredTranslationDigest)?.takeIf { scope.layer(it) != null }
+
     suspend fun installedPublisherTopics(
         scope: InstalledPublisherTopics.Scope
     ): InstalledPublisherTopics? = withContext(Dispatchers.IO) {
-        suspend fun selected() = active(scope.collection, scope.locale, scope.topicDigest)
-        val selection = selected() ?: return@withContext null
+        val selection = installedTopicSelection(scope) ?: return@withContext null
         val layer = scope.layer(selection) ?: return@withContext null
         // This on-demand view is deliberately bounded to the current curated publisher layer.
         if (layer.manifest.passageCount > 10_000) return@withContext null
         var membershipCount = 0
+        var remainingBytes = 26 * 1_024 * 1_024
+        fun charge(bytes: Int) {
+            require(bytes <= remainingBytes) { "Publisher topic read budget exceeded" }
+            remainingBytes -= bytes
+        }
         val topics = linkedMapOf<Int, LayeredPublisherDetails.Category>()
         val passages = linkedMapOf<Int, MutableList<InstalledPublisherTopics.Passage>>()
         for (shard in layer.manifest.shards) {
             coroutineContext.ensureActive()
+            charge(shard.pack.byteSize + shard.index.byteSize)
             val pack = readObject(shard.pack)
             val index = LayeredContent.index(readObject(shard.index), shard)
             if (scope.locale != "ar") {
                 val base = requireNotNull(selection.arabic.manifest.shards.firstOrNull {
                     it.index.sha256 == shard.arabicIndexSHA256 && it.volumeId == shard.volumeId
                 })
+                charge(base.index.byteSize)
                 val identities = LayeredContent.index(readObject(base.index), base).map { it.canonicalId }.toSet()
                 require(index.all { it.canonicalId in identities }) { "Unmatched publisher topic passage" }
             }
             for ((offset, entry) in index.withIndex()) {
+                if (offset % 32 == 0) coroutineContext.ensureActive()
                 val row = LayeredContent.passage(
                     pack, entry, endOfPack = offset == index.lastIndex, arabic = scope.locale == "ar"
                 )
@@ -231,7 +255,8 @@ internal class LayeredInstallation(
                 }
             }
         }
-        val current = selected() ?: return@withContext null
+        coroutineContext.ensureActive()
+        val current = installedTopicSelection(scope) ?: return@withContext null
         val currentLayer = scope.layer(current) ?: return@withContext null
         InstalledPublisherTopics(
             scope,

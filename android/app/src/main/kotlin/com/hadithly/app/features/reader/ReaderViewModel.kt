@@ -43,6 +43,7 @@ import com.hadithly.app.core.offline.LayeredTranslationOption
 import com.hadithly.app.core.offline.OfflineDumps
 import com.hadithly.app.core.offline.OfflineManifest
 import com.hadithly.app.core.offline.isLayeredNetworkUnavailable
+import com.hadithly.app.core.offline.ReviewedTopicLanding
 import com.hadithly.app.core.preferences.PublishedReadingSource
 import com.hadithly.app.core.preferences.ReaderPageTurn
 import com.hadithly.app.core.preferences.UnifiedReadingProfile
@@ -224,6 +225,13 @@ class ReaderViewModel(
             closeCuratedReading()
             return
         }
+        if (reviewedTopic != null) {
+            val scope = reviewedTopic.scope
+            if (offlineStore.publisherTopicScope(scope.collection, scope.locale, scope.topicDigest) != scope) {
+                closeCuratedReading()
+            }
+            return
+        }
         if (!hasDefaultNetwork()) return
         val current = _state.value
         val visible = current.publishedPassages.values.flatMap { listOf(it.primary, it.comparison) }
@@ -335,7 +343,7 @@ class ReaderViewModel(
     }
     suspend fun loadLayeredLocales() {
         val session = layeredSession ?: return
-        val choices = session.translationChoices(hasDefaultNetwork())
+        val choices = session.translationChoices(reviewedTopic == null && hasDefaultNetwork())
         if (layeredSession !== session || !isLiveLayeredSession()) return
         loadedTranslationChoices = true
         _state.update {
@@ -1742,8 +1750,17 @@ class ReaderViewModel(
             ).forReference(collectionSlug)
             val language = app.preferences.preferences.value.translationLocale
             if (guest != null && !guestDisplayMatches(guest, language, profile)) return null
+            val topic = reviewedTopic
+            val installedEntry = if (topic == null) {
+                null
+            } else {
+                if (!canResumeLayeredEntry || topic.scope.collection != collectionSlug) return null
+                offlineStore.openInstalledPublisherTopic(topic) ?: return null
+            }
             val candidate = try {
-                if (guest != null) {
+                if (installedEntry != null) {
+                    installedEntry.first
+                } else if (guest != null) {
                     offlineStore.openGuestContinueReader(guest, offlineOnly = !hasDefaultNetwork())
                 } else {
                     val recent = if (subject == null && position != null) {
@@ -1754,7 +1771,7 @@ class ReaderViewModel(
                     recent ?: offlineStore.openLayeredReader(
                         collectionSlug,
                         language,
-                        offlineOnly = reviewedTopic != null || !hasDefaultNetwork()
+                        offlineOnly = !hasDefaultNetwork()
                     )
                 }
             } catch (error: java.io.IOException) {
@@ -1765,14 +1782,9 @@ class ReaderViewModel(
             requireLayeredOpening(binding)
             if (candidate == null) return null
             val volumeHint = openVolumeId.takeIf { canResumeLayeredEntry }
-            val topic = reviewedTopic
             val target = if (topic != null) {
-                if (topic.scope.collection != collectionSlug ||
-                    candidate.referenceDigest != topic.scope.arabicDigest
-                ) return null
-                val exact = offlineStore.installedPublisherTopicLocation(topic.scope, topic.location.canonicalId)
-                requireLayeredOpening(binding)
-                exact?.takeIf(topic::matches) ?: return null
+                if (candidate.referenceDigest != topic.scope.arabicDigest) return null
+                installedEntry?.second?.takeIf(topic::matches) ?: return null
             } else if (guest != null) {
                 val exact = candidate.guestContinueLocation(guest)
                 requireLayeredOpening(binding)
@@ -1812,6 +1824,10 @@ class ReaderViewModel(
                 throw error
             }
             requireLayeredOpening(binding)
+            if (topic != null && offlineStore.publisherTopicScope(
+                    topic.scope.collection, topic.scope.locale, topic.scope.topicDigest
+                ) != topic.scope
+            ) return null
             if (!candidate.isCurrentAccount()) {
                 layerRebound = true
                 closeCuratedReading(accountChanged = true)
@@ -2446,7 +2462,9 @@ class ReaderViewModel(
     private fun matchesEntryPage(result: ReaderPageResult, target: String?): Boolean {
         val topic = reviewedTopic
         if (topic != null) {
-            return result.items.any { row ->
+            return offlineStore.publisherTopicScope(
+                topic.scope.collection, topic.scope.locale, topic.scope.topicDigest
+            ) == topic.scope && result.items.any { row ->
                 row.provider == "layered" && row.collectionSlug == topic.scope.collection &&
                     row.canonicalId == topic.location.canonicalId &&
                     row.layeredArabicIndexSHA256 == topic.location.indexSHA256
@@ -2786,7 +2804,7 @@ class ReaderViewModel(
         val account = currentLibrarySession()
         val choice = app.preferences.preferences.value.automaticTranslationChoice
         if (!automatic) layeredAiPassage = passage
-        if (!hasDefaultNetwork()) {
+        if (reviewedTopic != null || !hasDefaultNetwork()) {
             if (automatic) return
             layeredAi.showUnavailable(
                 passage.referenceDisplay,
@@ -3009,19 +3027,20 @@ class ReaderViewModel(
                 pinned
             }
         }
-        val networkAvailable = hasDefaultNetwork()
+        val networkAvailable = reviewedTopic == null && hasDefaultNetwork()
         val hit = match?.takeIf { it.canonicalId == passage.canonicalId }
         val preferred = profile.preferredFor(language)
         val matchedTranslation = hit?.takeUnless { it.locale == "ar" }
         val primaryLocale = matchedTranslation?.locale ?: language
-        val primaryDigest = matchedTranslation?.digest ?: preferred?.manifestDigest
+        val topicDigest = reviewedTopic?.scope?.takeIf { it.locale == primaryLocale }?.requiredTranslationDigest
+        val primaryDigest = topicDigest ?: matchedTranslation?.digest ?: preferred?.manifestDigest
         val primary = if (primaryLocale == "ar") {
             null
         } else {
             resolvePublishedReading(
                 locale = primaryLocale,
                 preferred = primaryDigest,
-                fillsMissing = hit == null && profile.fillsMissing,
+                fillsMissing = reviewedTopic == null && hit == null && profile.fillsMissing,
                 options = {
                     if (!loadedTranslationChoices) loadLayeredLocales()
                     _state.value.translationOptions

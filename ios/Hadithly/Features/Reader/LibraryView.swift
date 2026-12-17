@@ -24,7 +24,8 @@ struct LibraryView: View {
     @State private var queuedEditionSlug: String?
     @State private var readingRouteTask: Task<Void, Never>?
     @State private var topicScope: InstalledPublisherTopics.Scope?
-    @State private var queuedTopic: (ReaderOpenTarget, InstalledPublisherTopics.Scope)?
+    @State private var topicOwner: UUID?
+    @State private var queuedTopic: (ReaderOpenTarget, InstalledPublisherTopics.Scope, UUID)?
 
 #if DEBUG
     private var isPreview = false
@@ -81,6 +82,7 @@ struct LibraryView: View {
                 if let scope = eligibleTopics {
                     Button("HadeethEnc topics") {
                         readingRouteTask?.cancel()
+                        topicOwner = library.actionScope
                         topicScope = scope
                     }
                     .accessibilityIdentifier("library.publisherTopics")
@@ -151,23 +153,22 @@ struct LibraryView: View {
         .sheet(
             item: $topicScope,
             onDismiss: {
-                guard let (target, scope) = queuedTopic else { return }
+                topicOwner = nil
+                guard let (target, scope, owner) = queuedTopic else { return }
                 queuedTopic = nil
-                if eligibleTopics == scope { readerEntry.open(target) }
+                if library.isActionCurrent(owner), eligibleTopics == scope { readerEntry.open(target) }
             }
         ) { scope in
             InstalledTopicsSheet(store: environment.offline, scope: scope) { location in
-                guard scope == eligibleTopics,
+                guard let owner = topicOwner, library.isActionCurrent(owner), scope == eligibleTopics,
                     let name = groups.flatMap(\.editions)
                         .first(where: { $0.slug == scope.collection })?.name
                 else { return }
                 let target = ReaderOpenTarget(
                     slug: scope.collection, name: name, volumeId: location.volumeId,
                     entrySource: .libraryCollection(scope.collection),
-                    reviewedLanding: .init(
-                        manifestDigest: scope.arabicDigest, sourceAddress: ["canonicalId": location.canonicalId],
-                        canonicalID: location.canonicalId))
-                queuedTopic = (target, scope)
+                    installedTopicLanding: .init(scope: scope, location: location))
+                queuedTopic = (target, scope, owner)
                 topicScope = nil
             }
         }
@@ -177,6 +178,7 @@ struct LibraryView: View {
         .onChange(of: library.actionScope) { _, _ in
             queuedTopic = nil
             topicScope = nil
+            topicOwner = nil
         }
         .onDisappear { readingRouteTask?.cancel() }
         .onChange(of: editionPicker?.id) { _, presented in
@@ -1065,6 +1067,7 @@ private enum ShelfBinding {
 // Local topic labels and exact source numbers only; Reader owns the passage itself.
 private struct InstalledTopicsSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     let store: OfflineStore
     let scope: InstalledPublisherTopics.Scope
     let open: (LayeredPassageLocation) -> Void
@@ -1115,24 +1118,41 @@ private struct InstalledTopicsSheet: View {
             result = try? await store.installedPublisherTopics(scope)
             loading = false
             guard let result, !Task.isCancelled else { return }
-            let remaining = result.expiresAt - Date.now.timeIntervalSince1970 * 1000
-            try? await Task.sleep(for: .milliseconds(min(max(remaining, 0), 86_400_000)))
-            if !Task.isCancelled { self.result = nil }
+            while allows(result) {
+                let remaining = result.expiresAt - Date.now.timeIntervalSince1970 * 1000
+                do {
+                    try await Task.sleep(for: .milliseconds(min(max(remaining, 0), 5_000)))
+                } catch { return }
+            }
+            if !Task.isCancelled { dismiss() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, let result, !allows(result) { dismiss() }
         }
         .task(id: requestedPassage) {
-            guard let requestedPassage else { return }
+            guard let requestedPassage, let result else { return }
+            guard allows(result) else {
+                dismiss()
+                return
+            }
             opening = true
             defer {
                 opening = false
                 self.requestedPassage = nil
             }
             if let location = try? await store.installedPublisherTopicLocation(scope, canonicalID: requestedPassage),
-                !Task.isCancelled
+                !Task.isCancelled, allows(result)
             {
                 open(location)
             } else if !Task.isCancelled {
-                result = nil
+                dismiss()
             }
         }
+    }
+
+    private func allows(_ result: InstalledPublisherTopics) -> Bool {
+        result.expiresAt > Date.now.timeIntervalSince1970 * 1000
+            && store.publisherTopicScope(scope.collection, locale: scope.locale, preferredDigest: scope.topicDigest)
+                == scope
     }
 }

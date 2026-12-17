@@ -17,6 +17,7 @@ struct ReaderOpenTarget: Identifiable, Equatable {
     var position: ReadingPosition?
     var entrySource: ReaderEntrySource?
     var reviewedLanding: ReviewedReferenceLanding?
+    var installedTopicLanding: InstalledPublisherTopics.Landing?
     var guestPosition: GuestLayeredReadingPosition?
     var dailyTarget: DailyReaderTarget?
     var savedHadithId: String?
@@ -150,6 +151,7 @@ extension View {
                 collectionSlug: target.slug, collectionName: target.name,
                 openVolumeId: target.volumeId, openHadithNumber: target.hadithNumber,
                 openPosition: target.position, targetSource: target.source, reviewedLanding: target.reviewedLanding,
+                installedTopicLanding: target.installedTopicLanding,
                 guestPosition: target.guestPosition, dailyTarget: target.dailyTarget,
                 savedHadithId: target.savedHadithId
             )

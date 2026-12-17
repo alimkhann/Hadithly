@@ -13,7 +13,9 @@ struct InstalledPublisherTopics: Sendable {
         let arabicDigest: String
         let locale: String
         let topicDigest: String
-        var id: String { arabicDigest + topicDigest }
+        let accountEpoch: UUID
+        var id: String { arabicDigest + topicDigest + accountEpoch.uuidString }
+        var requiredTranslationDigest: String? { locale == "ar" ? nil : topicDigest }
 
         func layer(in selection: LayeredSelection) -> AuthorizedLayer? {
             let base = selection.arabic
@@ -36,6 +38,17 @@ struct InstalledPublisherTopics: Sendable {
         let category: LayeredPublisherDetails.Category
         var passages: [Passage]
         var id: Int { category.id }
+    }
+
+    struct Landing: Equatable, Sendable {
+        let scope: Scope
+        let location: LayeredPassageLocation
+
+        func matches(_ current: LayeredPassageLocation) -> Bool {
+            current.canonicalId == location.canonicalId && current.volumeId == location.volumeId
+                && current.shard == location.shard && current.row == location.row
+                && current.indexSHA256 == location.indexSHA256
+        }
     }
 
     let scope: Scope
@@ -219,18 +232,31 @@ actor LayeredInstallation {
         return selected
     }
 
+    func installedTopicSelection(_ scope: InstalledPublisherTopics.Scope) throws -> LayeredSelection? {
+        guard
+            let exact = try active(
+                collection: scope.collection, locale: scope.locale, translationDigest: scope.requiredTranslationDigest),
+            scope.layer(in: exact) != nil
+        else { return nil }
+        return exact
+    }
+
     func installedPublisherTopics(_ scope: InstalledPublisherTopics.Scope) throws -> InstalledPublisherTopics? {
-        func selected() throws -> LayeredSelection? {
-            try active(collection: scope.collection, locale: scope.locale, translationDigest: scope.topicDigest)
-        }
-        guard let selection = try selected(), let layer = scope.layer(in: selection) else { return nil }
+        guard let selection = try installedTopicSelection(scope), let layer = scope.layer(in: selection)
+        else { return nil }
         let isArabic = scope.locale == "ar"
         // This on-demand view is deliberately bounded to the current curated publisher layer.
         guard layer.manifest.passageCount <= 10_000 else { return nil }
         var membershipCount = 0
+        var remainingBytes = 26 * 1_024 * 1_024
+        func charge(_ bytes: Int) throws {
+            guard bytes <= remainingBytes else { throw LayeredContentError.invalidArtifact }
+            remainingBytes -= bytes
+        }
         var topics = [Int: InstalledPublisherTopics.Topic]()
         for shard in layer.manifest.shards {
             try Task.checkCancellation()
+            try charge(shard.pack.byteSize + shard.index.byteSize)
             let pack = try object(shard.pack)
             let entries = try LayeredContent.index(object(shard.index), shard: shard)
             if !isArabic {
@@ -239,12 +265,14 @@ actor LayeredInstallation {
                         $0.index.sha256 == shard.arabicIndexSHA256 && $0.volumeId == shard.volumeId
                     })
                 else { throw LayeredContentError.invalidArtifact }
+                try charge(baseShard.index.byteSize)
                 let identities = Set(
                     try LayeredContent.index(object(baseShard.index), shard: baseShard).map(\.canonicalId))
                 guard entries.allSatisfy({ identities.contains($0.canonicalId) })
                 else { throw LayeredContentError.invalidArtifact }
             }
             for (offset, entry) in entries.enumerated() {
+                if offset.isMultiple(of: 32) { try Task.checkCancellation() }
                 let passage = try LayeredContent.passage(
                     pack, entry: entry, endOfPack: offset == entries.count - 1, isArabic: isArabic)
                 guard let details = passage.publisherDetails, !details.categories.isEmpty else { continue }
@@ -265,7 +293,10 @@ actor LayeredInstallation {
                 }
             }
         }
-        guard let current = try selected(), let latestLayer = scope.layer(in: current) else { return nil }
+        try Task.checkCancellation()
+        guard let current = try installedTopicSelection(scope), let latestLayer = scope.layer(in: current) else {
+            return nil
+        }
         return InstalledPublisherTopics(
             scope: scope, expiresAt: min(current.arabic.access.expiresAt, latestLayer.access.expiresAt),
             topics: topics.values.sorted { $0.id < $1.id })

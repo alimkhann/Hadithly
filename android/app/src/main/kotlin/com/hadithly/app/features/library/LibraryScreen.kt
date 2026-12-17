@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hadithly.app.R
@@ -68,6 +69,7 @@ import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.offline.InstalledPublisherTopics
 import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.OfflineStore.LayeredLibraryAvailability
+import com.hadithly.app.core.offline.ReviewedTopicLanding
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
@@ -79,7 +81,6 @@ import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.reader.ReaderEntryOrigin
 import com.hadithly.app.features.reader.ReaderOpenTarget
-import com.hadithly.app.features.reader.ReviewedTopicLanding
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -157,11 +158,20 @@ internal fun LibraryScreen(
     }
 
     val topicCollection = curated.firstOrNull { it.first == "hadeethenc-pilot" }
-    val topicScope = topicCollection?.let { (slug, _) ->
-        val target = libraryWorkIdentity(slug)
-        val locale = languages[target] ?: return@let null
-        val preferred = profiles[target]?.forReference(slug)?.preferredFor(locale)?.manifestDigest
-        app.offline.publisherTopicScope(slug, locale, preferred)
+    fun liveTopicScope(slug: String): InstalledPublisherTopics.Scope? {
+        val preferences = app.preferences.preferences.value
+        val work = libraryWorkIdentity(slug)
+        val owner = com.hadithly.app.core.session.currentLibrarySession()?.subject
+        val profile = app.preferences.readingProfile(work, owner).forReference(slug)
+        val language = if (profile.translationVisible ?: preferences.translationVisible) {
+            preferences.translationLocale
+        } else {
+            "ar"
+        }
+        return app.offline.publisherTopicScope(slug, language, profile.preferredFor(language)?.manifestDigest)
+    }
+    val topicScope = remember(topicCollection, offlineRevision, profiles, languages, libraryOwner) {
+        topicCollection?.let { liveTopicScope(it.first) }
     }
     var topicSheet by remember(libraryOwner, topicScope) { mutableStateOf(false) }
     if (topicSheet && topicScope != null && topicCollection != null && onOpenTopic != null) {
@@ -169,8 +179,11 @@ internal fun LibraryScreen(
             app.offline,
             topicScope,
             onDismiss = { topicSheet = false },
+            stillCurrent = {
+                app.library.isActionCurrent(libraryOwner) && liveTopicScope(topicScope.collection) == topicScope
+            },
             onOpen = { landing ->
-                if (app.library.isActionCurrent(libraryOwner)) {
+                if (app.library.isActionCurrent(libraryOwner) && liveTopicScope(topicScope.collection) == topicScope) {
                     topicSheet = false
                     onOpenTopic(
                         ReaderOpenTarget(
@@ -237,7 +250,12 @@ internal fun LibraryScreen(
         onOpenCollection = onOpenCollection,
         onOpenEdition = onOpenEdition,
         onBrowseTopics = if (topicScope != null && onOpenTopic != null) {
-            { topicSheet = true }
+            {
+                if (app.library.isActionCurrent(libraryOwner) && liveTopicScope(topicScope.collection) == topicScope) {
+                    onChoosingEdition()
+                    topicSheet = true
+                }
+            }
         } else {
             null
         }
@@ -485,6 +503,7 @@ private fun InstalledTopicsDialog(
     store: OfflineStore,
     scope: InstalledPublisherTopics.Scope,
     onDismiss: () -> Unit,
+    stillCurrent: () -> Boolean,
     onOpen: (ReviewedTopicLanding) -> Unit
 ) {
     var loaded by remember(scope) { mutableStateOf<InstalledPublisherTopics?>(null) }
@@ -493,18 +512,36 @@ private fun InstalledTopicsDialog(
     var opening by remember(scope) { mutableStateOf<InstalledPublisherTopics.Passage?>(null) }
     LaunchedEffect(scope) {
         val result = readInstalledTopics { store.installedPublisherTopics(scope) }
+        if (result != null && !stillCurrent()) {
+            onDismiss()
+            return@LaunchedEffect
+        }
         loaded = result
         loading = false
         if (result != null) {
-            delay((result.expiresAt - System.currentTimeMillis()).toLong().coerceIn(0L, 86_400_000L))
+            while (stillCurrent() && result.expiresAt > System.currentTimeMillis()) {
+                delay((result.expiresAt - System.currentTimeMillis()).toLong().coerceIn(0L, 5_000L))
+            }
             onDismiss()
         }
     }
+    fun allows() = loaded?.expiresAt?.let { it > System.currentTimeMillis() } == true && stillCurrent()
+    LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        if (loaded != null && !allows()) onDismiss()
+    }
     LaunchedEffect(opening) {
         val target = opening ?: return@LaunchedEffect
+        if (!allows()) {
+            onDismiss()
+            return@LaunchedEffect
+        }
         val location = readInstalledTopics { store.installedPublisherTopicLocation(scope, target.id) }
         opening = null
-        if (location == null) onDismiss() else onOpen(ReviewedTopicLanding(scope, location))
+        if (location == null || !allows()) {
+            onDismiss()
+        } else {
+            onOpen(ReviewedTopicLanding(scope, location))
+        }
     }
     val topics = loaded?.topics.orEmpty()
     val titles = remember(loaded) { topics.associate { it.category.id to it.category.title } }
