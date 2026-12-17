@@ -801,6 +801,55 @@ class OfflineStore(
         }
     }
 
+    internal fun publisherTopicScope(
+        slug: String,
+        locale: String,
+        preferredDigest: String?
+    ): InstalledPublisherTopics.Scope? {
+        if (!layeredScopeIsCurrent) return null
+        val installer = layeredInstallation ?: return null
+        val base = installedLayered[slug]?.arabic?.takeIf {
+            it.manifest.edition.publisher == "HadeethEnc.com" &&
+                layeredClient?.permits(it.access) == true &&
+                it.access.allowsReading(System.currentTimeMillis()) &&
+                !installer.isDenied(it.access.manifestSHA256)
+        } ?: return null
+        val layer = if (locale == "ar") base else {
+            val digest = installedLayered[slug]?.arabicContentSHA256 ?: return null
+            managedLayeredTranslations(slug).firstOrNull {
+                it.installation === installer && it.isInstalled && it.layer.manifest.locale == locale &&
+                    it.layer.manifest.edition.publisher == "HadeethEnc.com" &&
+                    it.layer.manifest.arabicContentSHA256 == digest &&
+                    (preferredDigest?.let { expected -> it.layer.access.manifestSHA256 == expected } ?: it.isDefault)
+            }?.layer ?: return null
+        }
+        return InstalledPublisherTopics.Scope(slug, base.access.manifestSHA256, locale, layer.access.manifestSHA256)
+    }
+
+    internal suspend fun installedPublisherTopics(scope: InstalledPublisherTopics.Scope): InstalledPublisherTopics? {
+        val installer = layeredInstallation ?: return null
+        if (publisherTopicScope(scope.collection, scope.locale, scope.topicDigest) != scope) return null
+        val topics = installer.installedPublisherTopics(scope)
+        return topics?.takeIf {
+            installer === layeredInstallation &&
+                publisherTopicScope(scope.collection, scope.locale, scope.topicDigest) == scope
+        }
+    }
+
+    internal suspend fun installedPublisherTopicLocation(
+        scope: InstalledPublisherTopics.Scope,
+        canonicalId: String
+    ): LayeredPassageLocation? {
+        val installer = layeredInstallation ?: return null
+        if (publisherTopicScope(scope.collection, scope.locale, scope.topicDigest) != scope) return null
+        val base = installedLayered[scope.collection]?.arabic ?: return null
+        val location = installer.installedCanonicalLocation(canonicalId, base, null)
+        return location?.takeIf {
+            installer === layeredInstallation && location.canonicalId == canonicalId &&
+                publisherTopicScope(scope.collection, scope.locale, scope.topicDigest) == scope
+        }
+    }
+
     fun canRollbackLayered(slug: String): Boolean = layeredScopeIsCurrent && slug in layeredRollback
 
     internal suspend fun rollbackLayered(

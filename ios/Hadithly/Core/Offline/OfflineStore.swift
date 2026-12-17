@@ -1027,6 +1027,57 @@ final class OfflineStore {
         return active
     }
 
+    func publisherTopicScope(
+        _ slug: String, locale: String, preferredDigest: String?
+    ) -> InstalledPublisherTopics.Scope? {
+        guard let base = readableInstall(slug)?.arabic, base.manifest.edition.publisher == "HadeethEnc.com",
+            let installation = layeredInstallation
+        else { return nil }
+        let layer: AuthorizedLayer
+        if locale == "ar" {
+            layer = base
+        } else {
+            guard
+                let slot = installedTranslationSlots(slug).first(where: { slot in
+                    slot.installation === installation && slot.arabicDigest == base.access.manifestSHA256
+                        && slot.isCompatible
+                        && slot.layer.manifest.locale == locale
+                        && (preferredDigest.map { slot.layer.access.manifestSHA256 == $0 } ?? slot.isDefault)
+                }), let current = slot.current, current.manifest.edition.publisher == "HadeethEnc.com",
+                current.access.allowsReading(at: .now), !installation.isDenied(current.access.manifestSHA256)
+            else { return nil }
+            layer = current
+        }
+        return .init(
+            collection: slug, arabicDigest: base.access.manifestSHA256, locale: locale,
+            topicDigest: layer.access.manifestSHA256)
+    }
+
+    func installedPublisherTopics(_ scope: InstalledPublisherTopics.Scope) async throws -> InstalledPublisherTopics? {
+        guard let installer = layeredInstallation,
+            publisherTopicScope(scope.collection, locale: scope.locale, preferredDigest: scope.topicDigest) == scope
+        else { return nil }
+        let topics = try await installer.installedPublisherTopics(scope)
+        guard installer === layeredInstallation, !Task.isCancelled,
+            publisherTopicScope(scope.collection, locale: scope.locale, preferredDigest: scope.topicDigest) == scope
+        else { return nil }
+        return topics
+    }
+
+    func installedPublisherTopicLocation(
+        _ scope: InstalledPublisherTopics.Scope, canonicalID: String
+    ) async throws -> LayeredPassageLocation? {
+        guard let installer = layeredInstallation, let base = readableInstall(scope.collection)?.arabic,
+            publisherTopicScope(scope.collection, locale: scope.locale, preferredDigest: scope.topicDigest) == scope
+        else { return nil }
+        let location = try await installer.installedCanonicalLocation(canonicalID, arabic: base, volumeHint: nil)
+        guard installer === layeredInstallation, !Task.isCancelled,
+            publisherTopicScope(scope.collection, locale: scope.locale, preferredDigest: scope.topicDigest) == scope,
+            location?.canonicalId == canonicalID
+        else { return nil }
+        return location
+    }
+
     struct FreshOpenCoverage: Sendable {
         let coverage: TranslationCoverage
         let arabicAccess: LayeredAccess

@@ -47,6 +47,16 @@ import com.hadithly.app.core.preferences.UnifiedReadingProfile
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.InterfaceMotion
 import com.hadithly.app.core.theme.rememberMotionAllowed
+class ReviewedTopicLanding internal constructor(
+    internal val scope: com.hadithly.app.core.offline.InstalledPublisherTopics.Scope,
+    internal val location: com.hadithly.app.core.offline.LayeredPassageLocation
+) {
+    internal fun matches(location: com.hadithly.app.core.offline.LayeredPassageLocation?) =
+        location != null && location.canonicalId == this.location.canonicalId &&
+            location.volumeId == this.location.volumeId && location.shard == this.location.shard &&
+            location.row == this.location.row && location.indexSHA256 == this.location.indexSHA256
+}
+
 data class ReaderOpenTarget(
     val slug: String,
     val name: String,
@@ -59,7 +69,8 @@ data class ReaderOpenTarget(
     val guestPosition: GuestLayeredContinue? = null,
     val guestEpoch: Long? = null,
     val savedHadithId: String? = null,
-    val exactPassage: ReaderEntryPassage? = null
+    val exactPassage: ReaderEntryPassage? = null,
+    val reviewedTopic: ReviewedTopicLanding? = null
 ) {
     companion object {
         internal fun collection(
@@ -222,7 +233,8 @@ internal fun ReaderEntry(
             openGuestPosition = target.guestPosition,
             openGuestEpoch = target.guestEpoch,
             savedHadithId = target.savedHadithId,
-            exactPassage = target.exactPassage
+            exactPassage = target.exactPassage,
+            reviewedTopic = target.reviewedTopic
         )
     })
 }

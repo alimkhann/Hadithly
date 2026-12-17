@@ -35,6 +35,35 @@ internal typealias FetchLayeredArtifact =
     suspend (receipt: LayeredArtifact, arabic: LayeredAccess, layer: LayeredAccess) -> ByteArray
 internal typealias CheckLayeredAccess = suspend (String, String?) -> LayeredInstalledAccess?
 
+internal data class InstalledPublisherTopics(
+    val scope: Scope,
+    val expiresAt: Double,
+    val topics: List<Topic>
+) {
+    data class Scope(
+        val collection: String,
+        val arabicDigest: String,
+        val locale: String,
+        val topicDigest: String
+    ) {
+        fun layer(selection: LayeredSelection): AuthorizedLayer? {
+            val base = selection.arabic
+            val layer = if (locale == "ar") base else selection.translation
+            return layer?.takeIf {
+                base.manifest.collectionId == collection &&
+                    base.access.manifestSHA256 == arabicDigest &&
+                    base.manifest.edition.publisher == "HadeethEnc.com" &&
+                    it.manifest.edition.publisher == "HadeethEnc.com" &&
+                    it.manifest.locale == locale &&
+                    it.access.manifestSHA256 == topicDigest
+            }
+        }
+    }
+
+    data class Passage(val id: String, val number: String)
+    data class Topic(val category: LayeredPublisherDetails.Category, val passages: List<Passage>)
+}
+
 /** Stores immutable objects separately from atomic, per-collection authorization records. */
 internal class LayeredInstallation(
     private val root: File,
@@ -155,6 +184,60 @@ internal class LayeredInstallation(
                 it.validate(collection, locale, appVersion, now())
             }
         }
+    }
+
+    suspend fun installedPublisherTopics(
+        scope: InstalledPublisherTopics.Scope
+    ): InstalledPublisherTopics? = withContext(Dispatchers.IO) {
+        suspend fun selected() = active(scope.collection, scope.locale, scope.topicDigest)
+        val selection = selected() ?: return@withContext null
+        val layer = scope.layer(selection) ?: return@withContext null
+        // This on-demand view is deliberately bounded to the current curated publisher layer.
+        if (layer.manifest.passageCount > 10_000) return@withContext null
+        var membershipCount = 0
+        val topics = linkedMapOf<Int, LayeredPublisherDetails.Category>()
+        val passages = linkedMapOf<Int, MutableList<InstalledPublisherTopics.Passage>>()
+        for (shard in layer.manifest.shards) {
+            coroutineContext.ensureActive()
+            val pack = readObject(shard.pack)
+            val index = LayeredContent.index(readObject(shard.index), shard)
+            if (scope.locale != "ar") {
+                val base = requireNotNull(selection.arabic.manifest.shards.firstOrNull {
+                    it.index.sha256 == shard.arabicIndexSHA256 && it.volumeId == shard.volumeId
+                })
+                val identities = LayeredContent.index(readObject(base.index), base).map { it.canonicalId }.toSet()
+                require(index.all { it.canonicalId in identities }) { "Unmatched publisher topic passage" }
+            }
+            for ((offset, entry) in index.withIndex()) {
+                val row = LayeredContent.passage(
+                    pack, entry, endOfPack = offset == index.lastIndex, arabic = scope.locale == "ar"
+                )
+                val details = row.publisherDetails ?: continue
+                if (details.categories.isEmpty()) continue
+                val number = row.sourceRecordId
+                require(number.all { it in '0'..'9' } &&
+                    details.sourceUrl == "https://hadeethenc.com/${scope.locale}/browse/hadith/$number"
+                ) { "Publisher topic source identity differs" }
+                val target = InstalledPublisherTopics.Passage(row.canonicalId, number)
+                for (category in details.categories) {
+                    val previous = topics.putIfAbsent(category.id, category)
+                    require(previous == null || previous == category) { "Conflicting publisher category" }
+                    val list = passages.getOrPut(category.id) { mutableListOf() }
+                    if (list.lastOrNull()?.id != target.id) {
+                        membershipCount++
+                        require(membershipCount <= 50_000 && topics.size <= 2_048) { "Publisher topic budget exceeded" }
+                        list.add(target)
+                    }
+                }
+            }
+        }
+        val current = selected() ?: return@withContext null
+        val currentLayer = scope.layer(current) ?: return@withContext null
+        InstalledPublisherTopics(
+            scope,
+            minOf(current.arabic.access.expiresAt, currentLayer.access.expiresAt),
+            topics.keys.sorted().map { InstalledPublisherTopics.Topic(topics.getValue(it), passages.getValue(it)) }
+        )
     }
 
     private fun searchSelection(

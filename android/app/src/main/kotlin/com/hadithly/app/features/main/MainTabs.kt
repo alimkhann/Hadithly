@@ -268,6 +268,10 @@ internal fun MainTabs(
                             },
                             onOpenEdition = { slug, name, origin ->
                                 openCollection(slug, name, origin, explicitEdition = true)
+                            },
+                            onOpenTopic = { target ->
+                                opening?.cancel()
+                                readerTarget = target
                             }
                         )
                         2 -> SavedScreen(

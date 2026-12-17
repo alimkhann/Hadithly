@@ -135,7 +135,8 @@ class ReaderViewModel(
     private val openGuestPosition: com.hadithly.app.core.offline.GuestLayeredContinue? = null,
     private val openGuestEpoch: Long? = null,
     private val savedHadithId: String? = null,
-    private val exactPassage: ReaderEntryPassage? = null
+    private val exactPassage: ReaderEntryPassage? = null,
+    private val reviewedTopic: ReviewedTopicLanding? = null
 ) : ViewModel() {
     private var guestLandingPending = false
     private var measuredGuestCapture: MeasuredGuestCapture? = null
@@ -1650,8 +1651,8 @@ class ReaderViewModel(
 
     private val canResumeLayeredEntry: Boolean
         get() = !layerRebound ||
-            targetSource != ReaderTargetSource.CONTINUE_READING &&
-            targetSource != ReaderTargetSource.SAVED
+            (reviewedTopic == null && targetSource != ReaderTargetSource.CONTINUE_READING &&
+                targetSource != ReaderTargetSource.SAVED)
 
     private val accountBoundEntryPosition: ReadingPosition?
         get() = openPosition?.takeIf {
@@ -1660,7 +1661,7 @@ class ReaderViewModel(
         }
 
     private val hasExactEntry: Boolean
-        get() = exactPassage != null || openHadithNumber != null ||
+        get() = reviewedTopic != null || exactPassage != null || openHadithNumber != null ||
             openGuestPosition != null || openPosition != null
 
     private fun isKnownGuest(): Boolean = Clerk.isInitialized.value && Clerk.session == null &&
@@ -1725,7 +1726,7 @@ class ReaderViewModel(
             offlineStore.layeredAccountChanged()
         }
         val known = isLayeredCandidate
-        if (guest == null && !known && anchor?.provider != "layered" &&
+        if (guest == null && reviewedTopic == null && !known && anchor?.provider != "layered" &&
             !(offlineStore.permitsLocalLayeredDiscovery && number != null)
         ) {
             return null
@@ -1753,7 +1754,7 @@ class ReaderViewModel(
                     recent ?: offlineStore.openLayeredReader(
                         collectionSlug,
                         language,
-                        offlineOnly = !hasDefaultNetwork()
+                        offlineOnly = reviewedTopic != null || !hasDefaultNetwork()
                     )
                 }
             } catch (error: java.io.IOException) {
@@ -1764,7 +1765,15 @@ class ReaderViewModel(
             requireLayeredOpening(binding)
             if (candidate == null) return null
             val volumeHint = openVolumeId.takeIf { canResumeLayeredEntry }
-            val target = if (guest != null) {
+            val topic = reviewedTopic
+            val target = if (topic != null) {
+                if (topic.scope.collection != collectionSlug ||
+                    candidate.referenceDigest != topic.scope.arabicDigest
+                ) return null
+                val exact = offlineStore.installedPublisherTopicLocation(topic.scope, topic.location.canonicalId)
+                requireLayeredOpening(binding)
+                exact?.takeIf(topic::matches) ?: return null
+            } else if (guest != null) {
                 val exact = candidate.guestContinueLocation(guest)
                 requireLayeredOpening(binding)
                 exact ?: return null
@@ -1879,7 +1888,7 @@ class ReaderViewModel(
                 return@launch
             }
             if (openGuestPosition == null && !isDevelopmentContent && !isLayeredCandidate &&
-                !hasRecentTarget && !hasDefaultNetwork()
+                !hasRecentTarget && reviewedTopic == null && !hasDefaultNetwork()
             ) {
                 if (!useOfflineOutline()) {
                     _state.update { it.copy(phase = Phase.Failed(OpeningFailure.Connection)) }
@@ -1888,7 +1897,7 @@ class ReaderViewModel(
             }
             try {
                 val layeredOutline = openLayeredOutline()
-                if ((openGuestPosition != null || hasRecentTarget || isLayeredCandidate) &&
+                if ((openGuestPosition != null || reviewedTopic != null || hasRecentTarget || isLayeredCandidate) &&
                     layeredOutline == null
                 ) {
                     val failure =
@@ -1971,7 +1980,7 @@ class ReaderViewModel(
 
     /** Open against one downloaded outline and page, with a semantic landing if requested. */
     private fun useOfflineOutline(): Boolean {
-        if (openGuestPosition != null || hasRecentTarget || isDevelopmentContent ||
+        if (openGuestPosition != null || reviewedTopic != null || hasRecentTarget || isDevelopmentContent ||
             isLayeredCandidate
         ) {
             return false
@@ -2435,6 +2444,14 @@ class ReaderViewModel(
     }
 
     private fun matchesEntryPage(result: ReaderPageResult, target: String?): Boolean {
+        val topic = reviewedTopic
+        if (topic != null) {
+            return result.items.any { row ->
+                row.provider == "layered" && row.collectionSlug == topic.scope.collection &&
+                    row.canonicalId == topic.location.canonicalId &&
+                    row.layeredArabicIndexSHA256 == topic.location.indexSHA256
+            }
+        }
         val passage = exactPassage
         if (passage != null) return passage.matchesLanding(result, target)
         val saved = accountBoundEntryPosition
@@ -2456,7 +2473,7 @@ class ReaderViewModel(
      * the reader. Returns false when no dump covers the request.
      */
     private fun useOfflinePage(index: Int, volumeId: String, jumpToHadithNumber: String?): Boolean {
-        if (openGuestPosition != null || isDevelopmentContent ||
+        if (openGuestPosition != null || reviewedTopic != null || isDevelopmentContent ||
             layeredSession != null
         ) {
             return false
