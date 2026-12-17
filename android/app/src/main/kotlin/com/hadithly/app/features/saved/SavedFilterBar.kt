@@ -41,6 +41,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -65,6 +68,7 @@ import com.hadithly.app.core.theme.QuietDestination
 import com.hadithly.app.core.theme.QuietNavigationBar
 import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.quietNavigationUsesTwoColumns
+import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.library.CollectionCover
 internal fun savedEmptyMessage(filterIndex: Int): String = listOf(
     "Hold a hadith while reading to bookmark it, favorite it, or add a note.",
@@ -110,12 +114,7 @@ internal fun EmptySavedLibraryCard(
     ) {
         Column(
             modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth()
-                .background(colors.surfaceElevated, ChromeShapes.panel)
-                .border(
-                    0.5.dp,
-                    colors.textPrimary.copy(alpha = 0.13f),
-                    ChromeShapes.panel
-                )
+                .savedGlass(ChromeShapes.panel, highlight = 0.09f)
                 .padding(Spacing.xl),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Spacing.lg)
@@ -123,7 +122,7 @@ internal fun EmptySavedLibraryCard(
             if (showCovers) {
                 Row(
                     modifier = Modifier.padding(bottom = Spacing.xs),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                     verticalAlignment = Alignment.Bottom
                 ) {
                     CollectionCover(2, Modifier.height(88.dp).widthIn(max = 64.dp))
@@ -159,9 +158,11 @@ internal fun EmptySavedLibraryCard(
             }
             FilledTonalButton(
                 onClick = onOpenLibrary,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("saved.openLibrary"),
+                modifier = Modifier.heightIn(min = 48.dp)
+                    .savedGlass(CircleShape, highlight = 0.17f)
+                    .testTag("saved.openLibrary"),
                 colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = colors.interactiveSoft,
+                    containerColor = Color.Transparent,
                     contentColor = colors.textPrimary
                 )
             ) {
@@ -179,6 +180,20 @@ internal fun EmptySavedLibraryCard(
             }
         }
     }
+}
+
+@Composable
+private fun Modifier.savedGlass(shape: Shape, highlight: Float): Modifier {
+    val colors = LocalHadithlyColors.current
+    val sheen = Brush.verticalGradient(
+        listOf(
+            colors.textPrimary.copy(alpha = highlight),
+            colors.textPrimary.copy(alpha = highlight * 0.40f)
+        )
+    )
+    return wadiGlass(shape, translucentFallback = true)
+        .background(sheen, shape)
+        .border(0.5.dp, colors.textPrimary.copy(alpha = 0.18f), shape)
 }
 
 @Composable
