@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -23,16 +23,22 @@ const port = Number(suppliedPort);
 const recovery = process.argv[3] === "--recovery";
 assert(process.argv.length <= (recovery ? 4 : 3) && /^\d+$/.test(suppliedPort) && port > 1024 && port < 65535, "Pass one local port");
 const loopback = "http://127.0.0.1:" + port;
+const site = "http://127.0.0.1:" + (port + 1);
+const binary = process.env.HADITHLY_FIXTURE_CONVEX_BINARY;
+assert(binary && isAbsolute(binary), "Set HADITHLY_FIXTURE_CONVEX_BINARY to a pinned local Convex binary");
+const instanceName = "had39-" + randomUUID();
+const instanceSecret = randomUUID().replaceAll("-", "") + randomUUID().replaceAll("-", "");
 const childEnvironment = {
   ...Object.fromEntries(["PATH", "HOME", "USER", "TMPDIR", "LANG", "LC_ALL"]
     .filter(name => process.env[name]).map(name => [name, process.env[name]])),
-  CONVEX_AGENT_MODE: "anonymous", CONVEX_DISABLE_METRICS: "1", DISABLE_BEACON: "1",
+  CONVEX_DISABLE_METRICS: "1", DISABLE_BEACON: "1", DISABLE_METRICS_ENDPOINT: "true",
 };
 const encode = value => Buffer.from(JSON.stringify(value));
 const abort = new AbortController();
 for (const signal of ["SIGTERM", "SIGINT"]) process.once(signal, () => abort.abort());
 const scratch = await mkdtemp(join(tmpdir(), "had49-v2-entitlement-"));
 const backend = join(scratch, basename(scratch) + "-backend");
+const state = join(scratch, "convex-state");
 
 const runLocal = (command, argv, cwd, options = {}) =>
   exec(command, argv, { cwd, env: childEnvironment, timeout: 45_000, maxBuffer: 16 * 1024 * 1024,
@@ -120,16 +126,29 @@ let startupOutput = "";
 let stage = "snapshot";
 async function startFixture() {
   startupOutput = "";
-  daemon = spawn(process.execPath, [cliScript, "dev", "--typecheck", "disable", "--tail-logs", "disable",
-    "--local-cloud-port", String(port), "--local-site-port", String(port + 1)],
+  await mkdir(state, { recursive: true, mode: 0o700 });
+  daemon = spawn(binary, ["--interface", "127.0.0.1", "--port", String(port),
+    "--site-proxy-port", String(port + 1), "--convex-origin", loopback, "--convex-site", site,
+    "--instance-name", instanceName, "--instance-secret", instanceSecret, "--disable-beacon",
+    "--local-storage", join(state, "storage"), join(state, "fixture.sqlite")],
   { cwd: backend, env: childEnvironment, stdio: ["ignore", "pipe", "pipe"], detached: true });
   for (const pipe of [daemon.stdout, daemon.stderr]) pipe.setEncoding("utf8").on("data", chunk => {
     startupOutput = (startupOutput + chunk).slice(-48_000);
   });
-  await waitFor(() => {
-    if (daemon.exitCode !== null) throw new Error("Anonymous local deployment exited");
-    return /Convex functions ready/.test(startupOutput);
+  await waitFor(async () => {
+    if (daemon.exitCode !== null) throw new Error("Local standalone backend exited");
+    try { return await (await fetch(loopback + "/instance_name", { signal: AbortSignal.timeout(800) })).text() === instanceName; }
+    catch { return false; }
   }, "Local deployment startup timed out", 55);
+  const { stdout } = await runLocal("lsof", ["-nP", "-a", "-p", String(daemon.pid), "-iTCP", "-sTCP:LISTEN", "-Fn"], backend);
+  const listeners = stdout.split("\n").filter(line => line.startsWith("n")).map(line => line.slice(1)).sort();
+  assert.deepEqual(listeners, [`127.0.0.1:${port}`, `127.0.0.1:${port + 1}`].sort(),
+    "Refusing to load a backend that is not bound only to loopback");
+  const push = await cli(["dev", "--once", "--typecheck", "disable", "--tail-logs", "disable"]);
+  if (!push.includes("Convex functions ready")) {
+    const response = await fetch(loopback + "/version", { signal: AbortSignal.timeout(1_000) });
+    assert(response.ok, "Fixture code push did not leave a ready backend");
+  }
 }
 
 async function stopFixture() {
@@ -192,23 +211,15 @@ try {
     "",
   ].join("\n"));
 
-  stage = "anonymous local deployment";
-  const fixtureHome = join(scratch, "home");
-  const cache = join(fixtureHome, ".cache/convex");
-  await mkdir(cache, { recursive: true });
-  const binaries = join(childEnvironment.HOME, ".cache/convex/binaries");
-  if (await stat(binaries).then(info => info.isDirectory(), () => false)) {
-    await symlink(binaries, join(cache, "binaries"), "dir");
-  }
-  childEnvironment.HOME = fixtureHome;
+  stage = "loopback standalone deployment";
+  childEnvironment.HOME = join(scratch, "home");
+  await mkdir(childEnvironment.HOME, { mode: 0o700 });
+  const { stdout: admin } = await runLocal(binary, ["keygen", "admin-key", "--instance-name", instanceName, "--instance-secret", instanceSecret], backend);
+  assert(admin.trim().startsWith(instanceName + "|"));
+  childEnvironment.CONVEX_SELF_HOSTED_URL = loopback;
+  childEnvironment.CONVEX_SELF_HOSTED_ADMIN_KEY = admin.trim();
   await startFixture();
-  stage = "confirm fixture URL";
-  const dotenv = await readFile(join(backend, ".env.local"), "utf8");
-  assert(dotenv.split(/\r?\n/).includes("CONVEX_URL=" + loopback), "Convex URL is outside the fixture");
-  assert((await stat(join(backend, ".convex/local/default/config.json"))).isFile(),
-    "Convex must store deployment state in the isolated fixture");
-  assert.deepEqual(await getRows("users", 1), [],
-    "Refuse to use an isolated fixture with existing identities");
+  assert.deepEqual(await getRows("users", 1), [], "Refusing a fixture that already holds user rows");
   stage = "set isolated fixture flags";
   for (const [name, value] of Object.entries({
     HADITHLY_PUBLISHED_CONTENT_ORIGIN: origin, HADITHLY_CONTENT_DELIVERY_ENABLED: "true",
@@ -420,15 +431,11 @@ try {
   assert.equal(reservations.filter(item => item.freePool && item.settled).length, 5);
   assert.equal(reservations.filter(item => !item.freePool && item.settled).length, 2);
   const backup = join(scratch, "paid.zip");
-  const state = join(backend, ".convex/local/default");
   const requireFixture = async () => {
-    assert((await realpath(state)).startsWith(await realpath(backend) + "/"));
-    const config = JSON.parse(await readFile(join(state, "config.json"), "utf8"));
-    assert.equal(config.deploymentName, "anonymous-agent");
-    assert.equal(config.cloudProjectId, undefined);
-    assert.equal(config.ports.cloud, port);
-    assert((await readFile(join(backend, ".env.local"), "utf8")) === dotenv, "Fixture deployment selection changed");
+    assert.equal(await realpath(state), join(await realpath(scratch), "convex-state"));
+    assert.equal(childEnvironment.CONVEX_SELF_HOSTED_URL, loopback);
     assert.equal(daemon.exitCode, null);
+    assert.equal(await (await fetch(loopback + "/instance_name", { signal: AbortSignal.timeout(1_000) })).text(), instanceName);
   };
   const source = { sourceName: "Synthetic recovery fixture", sourceUrl: "https://example.invalid" };
   const [savedHadith] = await internal("hadiths:upsertPage", { items: [{
@@ -588,7 +595,7 @@ try {
 } catch (error) {
   const info = String(error?.stderr ?? "") + "\n" + startupOutput;
   const errorType = info.match(/UnexpectedRead|InvalidAuthConfig|AuthProvider|Cannot find module|No local deployment|ECONNREFUSED|EADDRINUSE|Unable to connect|Error fetching JWKS|Error importing|Unsupported|Validation Error|Schema validation failed|Error deploying|ArgumentValidationError|Could not resolve|environment variable|Function not found|Could not find function/i)?.[0];
-  const localReason = String(error?.message ?? "").match(/Local deployment startup timed out|Anonymous local deployment exited|Fixture worker failed|Fixture worker did not finish/)?.[0];
+  const localReason = String(error?.message ?? "").match(/Local deployment startup timed out|Local standalone backend exited|Fixture worker failed|Fixture worker did not finish/)?.[0];
   const message = error?.code === "ERR_ASSERTION" && typeof error.message === "string"
     ? error.message.split("\n")[0] : localReason ?? errorType ?? "Fixture check failed";
   console.error(stage + ": " + message + (localReason && errorType ? " (" + errorType + ")" : ""));

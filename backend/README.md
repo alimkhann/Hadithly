@@ -54,7 +54,7 @@ digits. Incomplete token receipts retain the reservation.
 ### Rehearse a subscription locally
 
 From the repository root with Node 22 and the locked backend dependencies,
-run `node backend/scripts/verify-v2-entitlements.mjs 34470` on a committed
+run `HADITHLY_FIXTURE_CONVEX_BINARY=/absolute/path/to/convex-local-backend node backend/scripts/verify-v2-entitlements.mjs 34470` on a committed
 checkout. Leave that port and the next port free. The rehearsal runs the
 committed backend in disposable Convex with two signed fixture identities.
 It replaces the subscriber URL and model transport only in the temporary copy.

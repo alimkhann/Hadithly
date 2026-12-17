@@ -230,9 +230,9 @@ or storage migration. The first production encrypted off-device copy is still op
 
 ### Rehearse deletion and revocation after a restore
 
-Run `node backend/scripts/verify-v2-entitlements.mjs 34570 --recovery`
+Run `HADITHLY_FIXTURE_CONVEX_BINARY=/absolute/path/to/convex-local-backend node backend/scripts/verify-v2-entitlements.mjs 34570 --recovery`
 from a committed checkout with the locked backend dependencies. The runner
-uses the next port for webhooks. It uses a new anonymous Convex backend on
+uses the next port for webhooks. It uses a new standalone Convex backend on
 loopback, two synthetic accounts, loopback billing, and disabled periodic jobs.
 
 The fixture coordinator is the only writer for the selected post-snapshot
