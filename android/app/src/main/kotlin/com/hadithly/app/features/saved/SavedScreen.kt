@@ -125,7 +125,8 @@ internal fun SavedScreen(
     filter: SavedFilter,
     onFilterSelect: (SavedFilter) -> Unit,
     filterBelowHeading: Boolean,
-    onOpenTarget: (ReaderOpenTarget) -> Unit
+    onOpenTarget: (ReaderOpenTarget) -> Unit,
+    onOpenLibrary: (() -> Unit)? = null
 ) {
     val app = rememberApp()
     val writeScope = rememberCoroutineScope()
@@ -311,7 +312,10 @@ internal fun SavedScreen(
                         filter.ordinal,
                         folderId != null,
                         Icons.Filled.Bookmark,
-                        Modifier.padding(top = Spacing.lg).wadiGlass()
+                        Modifier.padding(top = Spacing.lg).wadiGlass(),
+                        onOpenLibrary = onOpenLibrary.takeIf {
+                            filter == SavedFilter.All && folderId == null
+                        }
                     )
                 }
             }

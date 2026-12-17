@@ -24,6 +24,8 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,10 +63,17 @@ internal fun savedEmptyMessage(filterIndex: Int): String = listOf(
 )[filterIndex]
 
 @Composable
-internal fun SavedEmptyState(filterIndex: Int, isFolder: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
+internal fun SavedEmptyState(
+    filterIndex: Int,
+    isFolder: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+    onOpenLibrary: (() -> Unit)? = null
+) {
     val title = if (isFolder) "This folder is empty" else listOf("Nothing saved yet", "No bookmarks yet", "No favorites yet", "No notes yet")[filterIndex]
     val message = if (isFolder) "Move saved hadiths into this folder from their menu." else savedEmptyMessage(filterIndex)
     val large = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+    val colors = LocalHadithlyColors.current
     androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
         val content = if (large && constraints.hasBoundedHeight) Modifier.verticalScroll(rememberScrollState()) else Modifier
         com.hadithly.app.core.theme.QuietEmptyState(
@@ -72,7 +81,23 @@ internal fun SavedEmptyState(filterIndex: Int, isFolder: Boolean, icon: androidx
             message,
             icon,
             content,
-            artwork = if (filterIndex == 0 && !isFolder) R.drawable.entry_saved else null
+            artwork = if (filterIndex == 0 && !isFolder) R.drawable.entry_saved else null,
+            action = if (onOpenLibrary == null) {
+                null
+            } else {
+                {
+                    FilledTonalButton(
+                        onClick = onOpenLibrary,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colors.interactiveSoft,
+                            contentColor = colors.textPrimary
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("saved.openLibrary")
+                    ) {
+                        Text(stringResource(R.string.app_library))
+                    }
+                }
+            }
         )
     }
 }
