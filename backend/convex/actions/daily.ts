@@ -239,7 +239,7 @@ async function resolveDailyTranslation(
 
 function dailyReadingReference(hadith: CachedHadith): string {
   const { provider, collectionSlug, providerHadithId, canonicalId, collectionName } = hadith;
-  if (provider !== "sunnah_now" || !/^[0-9]+[a-zA-Z]?$/.test(providerHadithId) ||
+  if (provider !== "sunnah_now" || !/^[1-9][0-9]{0,11}$/.test(providerHadithId) ||
       canonicalId !== `${provider}:${collectionSlug}:${providerHadithId}`) return collectionName;
   return `${collectionName} · ${providerHadithId}`;
 }

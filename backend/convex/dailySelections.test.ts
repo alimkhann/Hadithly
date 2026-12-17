@@ -108,6 +108,9 @@ describe("persisted daily selection", () => {
   test.each([
     ["3", "Sahih al-Bukhari · 3"],
     ["3/3/1", "Sahih al-Bukhari"],
+    ["57a", "Sahih al-Bukhari"],
+    ["057", "Sahih al-Bukhari"],
+    ["1234567890123", "Sahih al-Bukhari"],
   ] as const)("serves an eligible daily hadith %s without authentication", async (number, readingReference) => {
     const t = convexTest(schema, modules);
     await t.run(async (ctx) =>
