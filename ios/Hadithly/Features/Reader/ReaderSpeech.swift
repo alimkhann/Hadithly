@@ -9,6 +9,10 @@ struct SpeechTrack: Equatable {
     let text: String
     var expires: Double = .infinity
 
+    var spokenText: String {
+        locale == "ar" ? text.replacingOccurrences(of: "ﷺ", with: "ﷺ".decomposedStringWithCompatibilityMapping) : text
+    }
+
     func matches(_ language: String) -> Bool {
         let tag = locale.lowercased()
         let candidate = language.lowercased()
@@ -45,7 +49,7 @@ private final class ReaderSpeaker: NSObject, ObservableObject, AVSpeechSynthesiz
             stop(.unavailable)
             return
         }
-        let utterance = AVSpeechUtterance(string: track.text)
+        let utterance = AVSpeechUtterance(string: track.spokenText)
         utterance.voice = voice
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * rate
         current = utterance
@@ -119,6 +123,16 @@ struct ReaderSpeechSheet: View {
             }
         }
         .onDisappear { speaker.stop() }
+        .onChange(of: tracks) {
+            speaker.stop()
+            dismiss()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification))
+        { _ in
+            guard !voiceID.isEmpty else { return }
+            speaker.stop(.unavailable)
+            voiceID = ""
+        }
         .onChange(of: phase) { if phase != .active { speaker.stop() } }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
             speaker.stop()
@@ -152,7 +166,7 @@ struct ReaderSpeechSheet: View {
                 }
             }
             if voices.isEmpty {
-                Text("No offline voice installed for this language. Check Spoken Content in Settings.")
+                Text("No offline voice for this language. Check speech settings.")
             } else {
                 Picker("Voice", selection: $voiceID) {
                     Text("Choose a voice").tag("")

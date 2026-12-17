@@ -19,6 +19,43 @@ final class ReaderR6AUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testSpeechControls() {
+        let app = launchFixture(environment: [
+            "INK_FIXTURE": "long", "PAGING_RENDER": "interactive", "R6A_ARABIC_VISIBLE": "true",
+        ])
+        let button = app.buttons.matching(identifier: "reader.speech").firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        button.tap()
+        let voice = app.buttons["reader.voice"]
+        XCTAssertTrue(voice.waitForExistence(timeout: 5), app.debugDescription)
+        voice.tap()
+        XCTContext.runActivity(named: "Voice choices") { $0.add(XCTAttachment(screenshot: app.screenshot())) }
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "ar-")).firstMatch.tap()
+        app.buttons["Play"].tap()
+        let pause = app.buttons["Pause"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 4))
+        sleep(4)
+        pause.tap()
+        app.buttons["Resume"].tap()
+        sleep(2)
+        app.buttons["Stop"].tap()
+        let play = app.buttons["Play"]
+        XCTAssertTrue(play.exists)
+        play.tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 4))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        XCTAssertFalse(pause.exists)
+        app.buttons["Done"].tap()
+        let next = app.buttons.matching(identifier: "reader.speech").element(boundBy: 1)
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertTrue(next.label.contains("58"))
+        next.tap()
+        XCTAssertTrue(play.waitForExistence(timeout: 4))
+        XCTAssertFalse(play.isEnabled)
+    }
+
     func testPhysicalPrepareReaderProfileWorkload() throws {
         let environment = ProcessInfo.processInfo.environment
         guard environment["HADITHLY_PHYSICAL_SCROLL"] == "1",

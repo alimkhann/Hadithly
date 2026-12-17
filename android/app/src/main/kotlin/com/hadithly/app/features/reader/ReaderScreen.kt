@@ -4081,7 +4081,14 @@ internal fun HadithBlock(
             hasNote = deps.hasNote,
             onShowSource = onShowSource,
             speech = {
-                val tracks = speechTracks(hadith, showsArabic, showsTranslation, language, loadedTranslation, publishedPassage)
+                val tracks = speechTracks(
+                    hadith,
+                    showsArabic,
+                    showsTranslation,
+                    language,
+                    loadedTranslation,
+                    publishedPassage
+                )
                 if (tracks.isNotEmpty()) {
                     ReaderSpeechButton(hadith.readingReference, tracks, speechPage, language)
                 }

@@ -15,6 +15,15 @@ class ReaderSpeechTest {
     }
 
     @Test
+    fun honorificExpansionIsLimitedToArabicSpeech() {
+        val source = "  رَسُولُ اللَّهِ ﷺ\n"
+        val track = SpeechTrack("second", "ar", "edition", "label", source)
+        assertEquals(source, track.text)
+        assertEquals("  رَسُولُ اللَّهِ صلى الله عليه وسلم\n", track.spokenText)
+        assertEquals(source, track.copy(locale = "en").spokenText)
+    }
+
+    @Test
     fun explicitRegionRejectsOtherVoices() {
         val track = SpeechTrack("second", "en-GB", "edition", "publisher", "original")
         assertTrue(track.matches("en-GB"))

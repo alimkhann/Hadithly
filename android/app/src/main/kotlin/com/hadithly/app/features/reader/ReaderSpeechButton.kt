@@ -24,12 +24,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hadithly.app.R
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.features.reader.ReaderSpeaker.State
 import kotlinx.coroutines.delay
@@ -45,7 +47,7 @@ internal fun ReaderSpeechButton(
     IconButton(onClick = {
         open = true
     }, enabled = page != null, modifier = Modifier.testTag("reader.speech")) {
-        Icon(Icons.Filled.VolumeUp, nativeText("Read aloud"))
+        Icon(Icons.Filled.VolumeUp, stringResource(R.string.speech_read) + ", " + reference)
     }
     if (!open) return
     val session by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
@@ -90,24 +92,25 @@ private fun SpeechDialog(reference: String, tracks: List<SpeechTrack>, dismiss: 
         title = { Text(reference) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(nativeText("Synthetic speech. Pronunciation may be inaccurate."))
+                Text(stringResource(R.string.speech_disclaimer))
                 SpeechChoice(track.locale + " · " + track.label, !active, tracks, {
-                    it.locale +
-                        " · " +
-                        it.label
+                    it.locale + " · " + it.label
                 }) {
                     track = it
                 }
                 if (voices.isNotEmpty()) {
-                    SpeechChoice(voice?.name ?: nativeText("Choose a voice"), !active, voices, {
-                        it.name
-                    }) {
+                    SpeechChoice(
+                        voice?.name ?: stringResource(R.string.speech_choose),
+                        !active,
+                        voices,
+                        {
+                            it.name
+                        }
+                    ) {
                         voiceName = it.name
                     }
                     SpeechChoice(
-                        nativeText(
-                            "Speed"
-                        ) + " · $speed×",
+                        stringResource(R.string.speech_speed) + " · $speed×",
                         !active,
                         listOf(0.75f, 1f, 1.25f, 1.5f),
                         {
@@ -119,27 +122,19 @@ private fun SpeechDialog(reference: String, tracks: List<SpeechTrack>, dismiss: 
                 }
                 val status = when {
                     speaker.state == State.Loading -> nativeText("Loading…")
-                    speaker.state == State.Failed -> nativeText(
-                        "Playback unavailable. Check the voice and audio output."
-                    )
-                    voices.isEmpty() -> nativeText(
-                        "No installed offline voice. Check text-to-speech settings."
-                    )
-                    speaker.state == State.Preparing -> nativeText("Preparing speech…")
+                    speaker.state == State.Failed -> stringResource(R.string.speech_failed)
+                    voices.isEmpty() -> stringResource(R.string.speech_missing)
+                    speaker.state == State.Preparing -> stringResource(R.string.speech_preparing)
                     else -> null
                 }
-                if (status !=
-                    null
-                ) {
+                if (status != null) {
                     Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
                 if (active) {
                     if (speaker.state != State.Preparing) {
                         TextButton(onClick = speaker::toggle) {
                             Text(
-                                if (speaker.state ==
-                                    State.Paused
-                                ) {
+                                if (speaker.state == State.Paused) {
                                     nativeText("Resume")
                                 } else {
                                     nativeText("Pause")
@@ -147,16 +142,17 @@ private fun SpeechDialog(reference: String, tracks: List<SpeechTrack>, dismiss: 
                             )
                         }
                     }
-                    TextButton(onClick = { speaker.stop() }) { Text(nativeText("Stop")) }
+                    TextButton(onClick = {
+                        speaker.stop()
+                    }) { Text(stringResource(R.string.speech_stop)) }
                 } else {
                     TextButton(
                         onClick = {
                             voice?.let { speaker.play(track, it, speed) }
                         },
-                        enabled =
-                        voice != null
+                        enabled = voice != null
                     ) {
-                        Text(nativeText("Play"))
+                        Text(stringResource(R.string.speech_play))
                     }
                 }
             }

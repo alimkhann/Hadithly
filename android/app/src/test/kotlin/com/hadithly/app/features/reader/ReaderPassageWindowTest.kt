@@ -184,6 +184,26 @@ class ReaderPassageWindowTest {
     }
 
     @Test
+    fun speechUsesOnlyTheChosenRowAndItsUnexpiredMainEdition() {
+        val first = requireNotNull(ReaderPassageWindow.startingAt(page(1)))
+        val target = requireNotNull(first.appending(page(2))).rows.last()
+        val option = LayeredTranslationOption("en", "c".repeat(64), "Publisher", "en", "1")
+        val text = ReaderTranslation("t", "  Exact\n", source = "publisher", sourceLabel = "P")
+        val primary = LayeredReadingTranslation.Available(text, option, 1e15)
+        val block = LayeredPublishedPassage("en", primary, "fr", null, false, false)
+        val tracks = speechTracks(target, true, true, "en", null, block)
+        assertEquals(listOf("ar", "en"), tracks.map { it.locale })
+        assertTrue(tracks.all { it.passage == "passage-2" })
+        assertEquals(target.arabicText, tracks.first().text)
+        assertEquals(option.manifestDigest, tracks.last().edition)
+        assertEquals(text.translation, tracks.last().text)
+        assertTrue(speechTracks(target, false, true, "fr", text, block).isEmpty())
+        val expired = block.copy(primary = primary.copy(expiresAt = 1.0))
+        assertTrue(speechTracks(target, false, true, "en", text, expired).isEmpty())
+        assertTrue(speechTracks(target, false, false, "en", text, block).isEmpty())
+    }
+
+    @Test
     fun curlPreviewRetainsOnlyPublishedBlocksForTheReturningWindow() {
         val turns = ReaderPassageWindow.Turns()
         val first = requireNotNull(ReaderPassageWindow.startingAt(page(1)))

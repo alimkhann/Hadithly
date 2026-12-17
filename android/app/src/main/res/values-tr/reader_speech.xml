@@ -1,0 +1,12 @@
+<resources>
+    <string name="speech_read">Sesli oku</string>
+    <string name="speech_disclaimer">Yapay ses. Telaffuz hataları olabilir.</string>
+    <string name="speech_voice">Ses</string>
+    <string name="speech_choose">Ses seçin</string>
+    <string name="speech_speed">Hız</string>
+    <string name="speech_play">Oynat</string>
+    <string name="speech_stop">Durdur</string>
+    <string name="speech_missing">Bu dilde çevrimdışı ses yok. Konuşma ayarlarını kontrol edin.</string>
+    <string name="speech_failed">Oynatılamıyor. Sesi ve ses çıkışını kontrol edin.</string>
+    <string name="speech_preparing">Ses hazırlanıyor…</string>
+</resources>

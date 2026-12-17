@@ -64,6 +64,10 @@ legacy position writes nor guest sync substitute a nearby report. Layered paths
 continue to bind the exact Arabic manifest and any explicitly selected translation
 manifest. No route changes Saved identity or the selected reference edition.
 
+### Reader speech
+
+Each passage header opens its own foreground player. The Reader supplies the visible Arabic or selected published text, passage identity, locale, edition and expiry. A track ends at the passage boundary. Changing tracks requires a new voice choice and Play. The sheet owns the iOS speech synthesizer and audio session. The Android dialog owns speech synthesis, audio focus and a media player. Android unlinks each temporary file after submitting the chunk and keeps an open descriptor for playback. Neither app stores listening history or requests server audio.
+
 ## Presentation tokens
 
 The platform themes own colors and control recipes. App appearance resolves app

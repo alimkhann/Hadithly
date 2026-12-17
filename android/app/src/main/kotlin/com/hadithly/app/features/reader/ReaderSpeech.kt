@@ -21,6 +21,8 @@ import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.offline.LayeredReadingTranslation
 import java.io.File
+import java.io.FileInputStream
+import java.text.Normalizer
 
 internal data class SpeechTrack(
     val passage: String,
@@ -30,6 +32,13 @@ internal data class SpeechTrack(
     val text: String,
     val expires: Double = Double.POSITIVE_INFINITY
 ) {
+    val spokenText: String
+        get() = if (locale == "ar") {
+            text.replace("ﷺ", Normalizer.normalize("ﷺ", Normalizer.Form.NFKD))
+        } else {
+            text
+        }
+
     fun matches(tag: String) = tag.equals(locale, true) ||
         ('-' !in locale && tag.startsWith("$locale-", true))
 }
@@ -68,9 +77,22 @@ internal fun speechTracks(
                 primary.expiresAt
             )
         )
-    } else if (row.provider != "layered" && language == "en" && loaded == null &&
-        row.sourceEditions == null
-    ) {
+    } else if (row.provider != "layered" && row.sourceEditions != null) {
+        val edition = row.sourceEditions[language]?.firstOrNull()
+        if (edition != null && edition.rights.display && edition.rights.offline &&
+            !edition.text.isNullOrBlank()
+        ) {
+            add(
+                SpeechTrack(
+                    row.internalId,
+                    language,
+                    edition.source.snapshotSHA256,
+                    edition.source.label,
+                    edition.text
+                )
+            )
+        }
+    } else if (row.provider != "layered" && language == "en" && loaded?.source != "official") {
         row.englishText?.takeIf { it.isNotBlank() }?.let {
             add(SpeechTrack(row.internalId, language, row.provider, row.collectionName, it))
         }
@@ -106,7 +128,8 @@ internal class ReaderSpeaker(private val context: Context) {
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
     private var focus: AudioFocusRequest? = null
     private var player: MediaPlayer? = null
-    private var output: File? = null
+    private var output: FileInputStream? = null
+    private var token: String? = null
     private var request = 0L
     private val unplugged = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -142,7 +165,9 @@ internal class ReaderSpeaker(private val context: Context) {
 
     fun play(track: SpeechTrack, voice: Voice, speed: Float) {
         val tts = engine ?: return
-        val chunks = track.text.speechChunks(TextToSpeech.getMaxSpeechInputLength()).iterator()
+        val chunks = track.spokenText.speechChunks(
+            TextToSpeech.getMaxSpeechInputLength()
+        ).iterator()
         val session = ++request
         val lease = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setAudioAttributes(attributes).setWillPauseWhenDucked(true)
@@ -169,29 +194,34 @@ internal class ReaderSpeaker(private val context: Context) {
             state = State.Preparing
             runCatching {
                 val file = File.createTempFile("speech", ".wav", context.cacheDir)
-                output = file
-                check(
-                    tts.synthesizeToFile(chunks.next(), null, file, file.name) ==
-                        TextToSpeech.SUCCESS
-                )
+                try {
+                    token = file.name
+                    output = file.inputStream()
+                    check(
+                        tts.synthesizeToFile(chunks.next(), null, file, file.name) ==
+                            TextToSpeech.SUCCESS
+                    )
+                } finally {
+                    file.delete()
+                }
             }.onFailure { stop(State.Failed) }
         }
 
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String) = Unit
             override fun onError(id: String) {
-                handler.post { if (output?.name == id) stop(State.Failed) }
+                handler.post { if (token == id) stop(State.Failed) }
             }
             override fun onDone(id: String) {
                 handler.post {
-                    val file = output?.takeIf { it.name == id && request == session } ?: return@post
+                    val file = output?.takeIf { token == id && request == session } ?: return@post
                     runCatching {
                         check(tts.voice == voice && track.expires > System.currentTimeMillis())
                         val media = MediaPlayer()
                         player = media
                         media.setAudioAttributes(attributes)
-                        file.inputStream().use { media.setDataSource(it.fd) }
-                        file.delete()
+                        file.use { media.setDataSource(it.fd) }
+                        token = null
                         output = null
                         media.setOnErrorListener { failed, _, _ ->
                             if (player === failed) stop(State.Failed)
@@ -204,9 +234,17 @@ internal class ReaderSpeaker(private val context: Context) {
                                 next()
                             }
                         }
-                        media.prepare()
-                        media.start()
-                        state = State.Playing
+                        media.setOnPreparedListener {
+                            if (player === it && session == request) {
+                                if (track.expires <= System.currentTimeMillis()) {
+                                    stop(State.Failed)
+                                } else {
+                                    it.start()
+                                    state = State.Playing
+                                }
+                            }
+                        }
+                        media.prepareAsync()
                     }.onFailure { stop(State.Failed) }
                 }
             }
@@ -232,7 +270,8 @@ internal class ReaderSpeaker(private val context: Context) {
         engine?.stop()
         player?.release()
         player = null
-        output?.delete()
+        token = null
+        output?.close()
         output = null
         focus?.let { audio.abandonAudioFocusRequest(it) }
         focus = null

@@ -1,0 +1,12 @@
+<resources>
+    <string name="speech_read">Lire à voix haute</string>
+    <string name="speech_disclaimer">Voix de synthèse. La prononciation peut être incorrecte.</string>
+    <string name="speech_voice">Voix</string>
+    <string name="speech_choose">Choisir une voix</string>
+    <string name="speech_speed">Vitesse</string>
+    <string name="speech_play">Lire</string>
+    <string name="speech_stop">Arrêter</string>
+    <string name="speech_missing">Aucune voix hors ligne pour cette langue. Vérifiez les réglages de synthèse vocale.</string>
+    <string name="speech_failed">Lecture impossible. Vérifiez la voix et la sortie audio.</string>
+    <string name="speech_preparing">Préparation de la voix…</string>
+</resources>

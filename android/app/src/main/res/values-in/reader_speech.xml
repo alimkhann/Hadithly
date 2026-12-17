@@ -1,0 +1,12 @@
+<resources>
+    <string name="speech_read">Baca nyaring</string>
+    <string name="speech_disclaimer">Suara sintetis. Pelafalan mungkin keliru.</string>
+    <string name="speech_voice">Suara</string>
+    <string name="speech_choose">Pilih suara</string>
+    <string name="speech_speed">Kecepatan</string>
+    <string name="speech_play">Putar</string>
+    <string name="speech_stop">Hentikan</string>
+    <string name="speech_missing">Tidak ada suara offline untuk bahasa ini. Periksa setelan ucapan.</string>
+    <string name="speech_failed">Tidak dapat memutar. Periksa suara dan keluaran audio.</string>
+    <string name="speech_preparing">Menyiapkan suara…</string>
+</resources>

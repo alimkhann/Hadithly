@@ -1,0 +1,12 @@
+<resources>
+    <string name="speech_read">Дауыстап оқу</string>
+    <string name="speech_disclaimer">Жасанды дауыс. Айтылуында қателер болуы мүмкін.</string>
+    <string name="speech_voice">Дауыс</string>
+    <string name="speech_choose">Дауысты таңдаңыз</string>
+    <string name="speech_speed">Жылдамдық</string>
+    <string name="speech_play">Ойнату</string>
+    <string name="speech_stop">Тоқтату</string>
+    <string name="speech_missing">Бұл тілде офлайн дауыс жоқ. Сөйлеу баптауларын тексеріңіз.</string>
+    <string name="speech_failed">Ойнату мүмкін емес. Дауыс пен дыбыс шығысын тексеріңіз.</string>
+    <string name="speech_preparing">Дауыс дайындалуда…</string>
+</resources>

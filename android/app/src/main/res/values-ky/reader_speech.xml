@@ -1,0 +1,12 @@
+<resources>
+    <string name="speech_read">Үн чыгарып окуу</string>
+    <string name="speech_disclaimer">Жасалма үн. Айтылышында каталар болушу мүмкүн.</string>
+    <string name="speech_voice">Үн</string>
+    <string name="speech_choose">Үн тандаңыз</string>
+    <string name="speech_speed">Ылдамдык</string>
+    <string name="speech_play">Ойнотуу</string>
+    <string name="speech_stop">Токтотуу</string>
+    <string name="speech_missing">Бул тил үчүн офлайн үн жок. Кеп жөндөөлөрүн текшериңиз.</string>
+    <string name="speech_failed">Ойнотуу мүмкүн эмес. Үндү жана үн чыгарууну текшериңиз.</string>
+    <string name="speech_preparing">Үн даярдалууда…</string>
+</resources>

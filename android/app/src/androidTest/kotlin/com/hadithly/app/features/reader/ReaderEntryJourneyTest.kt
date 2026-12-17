@@ -1,6 +1,8 @@
 package com.hadithly.app.features.reader
 
 import android.content.ContextWrapper
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
@@ -10,6 +12,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -46,7 +52,12 @@ class ReaderEntryJourneyTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun freshContinueSavedAndLinkLandAndReturnToTheirSource() {
+    fun freshContinueSavedAndLinkLandAndReturnToTheirSource() = journey(false)
+
+    @Test
+    fun readAloud() = journey(true)
+
+    private fun journey(speech: Boolean) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val directory = File(app.cacheDir, "reader-entry-${UUID.randomUUID()}").apply { mkdirs() }
         val context = object : ContextWrapper(app) {
@@ -173,6 +184,57 @@ class ReaderEntryJourneyTest {
                         hasContentDescription("Bukhari – $number", substring = true)
                 )
                 compose.waitUntil(6_000) { label.isDisplayed() }
+                if (speech) {
+                    compose.onNode(hasTestTag("reader.speech")).performClick()
+                    Thread.sleep(2500)
+                    compose.onAllNodes(isRoot()).printToLog("SpeechTest")
+                    val language = compose.onNodeWithText("ar · ", substring = true)
+                    if (language.isDisplayed()) {
+                        language.performClick()
+                        compose.onNodeWithText("en · ", substring = true).performClick()
+                    }
+                    compose.onAllNodes(isRoot()).printToLog("SpeechTest")
+                    compose.onNodeWithText("Choose a voice").performClick()
+                    compose.onAllNodes(isRoot()).printToLog("SpeechTest")
+                    val voice = hasText("en-us", substring = true, ignoreCase = true)
+                    compose.onAllNodes(voice).onFirst().performClick()
+                    Thread.sleep(2000)
+                    compose.onNodeWithText("Play").performClick()
+                    compose.waitUntil(10000) { compose.onNodeWithText("Pause").isDisplayed() }
+                    Thread.sleep(1200)
+                    compose.onNodeWithText("Pause").performClick()
+                    Thread.sleep(1000)
+                    compose.onNodeWithText("Resume").performClick()
+                    Thread.sleep(1300)
+                    compose.onNodeWithText("Stop").performClick()
+                    compose.onNodeWithText("Play").performClick()
+                    compose.waitUntil(10000) { compose.onNodeWithText("Pause").isDisplayed() }
+                    val audio = app.getSystemService(AudioManager::class.java)
+                    val interrupt = AudioFocusRequest.Builder(
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                    ).build()
+                    check(
+                        audio.requestAudioFocus(interrupt) ==
+                            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+                    )
+                    try {
+                        compose.waitUntil(5000) { compose.onNodeWithText("Play").isDisplayed() }
+                    } finally {
+                        audio.abandonAudioFocusRequest(interrupt)
+                    }
+                    compose.onNodeWithText("Done").performClick()
+                    compose.onNodeWithContentDescription("Back").performClick()
+                    compose.waitUntil(6000) { source.isDisplayed() }
+                    compose.onNodeWithText("Resume collection").performClick()
+                    compose.waitUntil(6000) {
+                        compose.onNodeWithContentDescription(
+                            "Read aloud, Bukhari – 57",
+                            substring = true
+                        ).isDisplayed()
+                    }
+                    check(!compose.onNodeWithText("Pause").isDisplayed())
+                    return
+                }
                 compose.onNodeWithContentDescription("Back").performClick()
                 compose.waitUntil(6_000) { source.isDisplayed() }
             }
@@ -192,7 +254,8 @@ class ReaderEntryJourneyTest {
                 collectionSlug = "bukhari",
                 volumeId = volume,
                 arabicText = "نص تجريبي $number",
-                englishText = "Example $number",
+                englishText = "Example $number. Deeds are judged by intentions. " +
+                    "Each person will have what they intended.",
                 referenceDisplay = "Bukhari – $number",
                 collectionName = "Bukhari",
                 authenticity = AuthenticityClaim(
