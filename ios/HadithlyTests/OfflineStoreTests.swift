@@ -152,8 +152,13 @@ final class OfflineStoreTests: XCTestCase {
             "contentVersion":"\(base)","byteSize":100,"sha256":"\(digest)","minAppVersion":"0.1.0",
             "generatedAt":1,"offlineAccessUntil":\(deadline),"license":\(license),"compatiblePacks":[],
             "downloadUrl":"https://example.invalid/pack-\(digest).json",
+            "index":{"byteSize":30,"sha256":"\(digest)","count":1,
+                "downloadUrl":"https://example.invalid/index-\(digest).json"},
+            "locales":[{"locale":"ar","version":"v1","count":1}],
+            "editions":[{"locale":"ar","edition":"ar","version":"v1","snapshotSHA256":"\(digest)","count":1}],
             "chunks":[{"number":"1","canonicalId":"\(id)","byteSize":30,"sha256":"\(digest)",
-                "downloadUrl":"https://example.invalid/chunk-\(digest).json"}]}
+                "downloadUrl":"https://example.invalid/chunk-\(digest).json",
+                "packRecord":{"offset":1,"byteSize":30,"sha256":"\(digest)"}}]}
             """
         try Data(manifestJSON.utf8).write(to: directory.appendingPathComponent("manifest.json"))
 
@@ -221,8 +226,14 @@ final class OfflineStoreTests: XCTestCase {
             XCTAssertEqual(error.code, .notConnectedToInternet)
         }
         XCTAssertNil(try current(open()))
-        fixture.queue = [corrected, .init(state: .absent, version: nil, payload: nil)]
+        fixture.queue = [
+            initial, .init(state: .changed, version: nil, payload: nil), corrected,
+            .init(state: .absent, version: nil, payload: nil),
+        ]
         _ = try await store.syncTranslationOverlay(slug: slug, locale: "ru")
+        let replaced = try await store.syncTranslationOverlay(slug: slug, locale: "ru")
+        XCTAssertEqual(replaced, .ready)
+        XCTAssertEqual(try current(open())?.revisionId, "second")
         XCTAssertEqual(try current(open())?.content, "Исправленный текст.")
         XCTAssertEqual(try current(open())?.kind, "community")
         let withdrawn = try await open().syncTranslationOverlay(slug: slug, locale: "ru")
@@ -230,7 +241,7 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertNil(try current(open()))
         XCTAssertEqual(
             fixture.knownVersions,
-            [nil, initial.version, initial.version, initial.version, nil, nil, corrected.version])
+            [nil, initial.version, initial.version, initial.version, nil, nil, initial.version, nil, corrected.version])
     }
 
     private static let license = """

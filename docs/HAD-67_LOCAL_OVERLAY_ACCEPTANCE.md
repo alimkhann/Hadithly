@@ -1,6 +1,6 @@
 # HAD-67 local overlay lifecycle
 
-The schema 2 signed correction fixture exercises author-only draft and evidence,
+The schema 2 correction test uses two authenticated fixture identities to exercise author-only draft and evidence,
 rejection and appeal, two independent reviews, and a separate approval bound
 to the correction packet. The second reader sees the resulting public revision
 and can reuse it without generation, reservations, or charges. An independently
@@ -19,7 +19,7 @@ conditional version sent by the client.
 Use `convex/v2Translations.test.ts` for the signed correction path,
 `OfflineStoreTests/testSharedOverlayReplacementAndWithdrawalSurviveReopen`
 for iOS, and `OfflineStoreTest.sharedOverlayReplacementAndWithdrawalSurviveReopen`
-for Android. Store tests do not substitute for the rendered Reader or a release
+for Android. The archived signed loopback receipt is separate from these mocked-auth and native store checks. Store tests do not substitute for the rendered Reader or a release
 readback. Modern layered schema 3 offline distribution, release rights, external
 review and publication, production clients, and physical offline behavior are
 separate. These fixtures do not authorize publication or a worker rollout.

@@ -265,8 +265,17 @@ class OfflineStoreTest {
         val interrupted = runCatching { store.syncTranslationOverlay(slug, "ru") }.exceptionOrNull()
         assertTrue(interrupted is java.io.IOException)
         assertNull(current(open()))
-        replies.addAll(listOf(corrected, OfflineTranslationOverlayResponse("absent")))
+        replies.addAll(
+            listOf(
+                initial,
+                OfflineTranslationOverlayResponse("changed"),
+                corrected,
+                OfflineTranslationOverlayResponse("absent")
+            )
+        )
         assertEquals("ready", store.syncTranslationOverlay(slug, "ru"))
+        assertEquals("ready", store.syncTranslationOverlay(slug, "ru"))
+        assertEquals("second", current(open())?.revisionId)
         assertEquals("Исправленный текст.", current(open())?.content)
         assertEquals("community", current(open())?.kind)
         assertEquals("absent", open().syncTranslationOverlay(slug, "ru"))
