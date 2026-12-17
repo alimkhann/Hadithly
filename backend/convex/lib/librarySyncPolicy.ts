@@ -210,7 +210,7 @@ export function syncWriteDecision(input: { at: number; cloudAt: number | null; s
 
 export const syncHadithSummary = v.object({
   _id: v.string(), providerHadithId: v.string(), collectionSlug: v.string(), collectionName: v.string(),
-  volumeId: v.optional(v.string()), arabicText: v.string(), englishText: v.optional(v.string()), referenceDisplay: v.string(),
+  volumeId: v.optional(v.string()), arabicText: v.string(), englishText: v.optional(v.string()), referenceDisplay: v.string(), provider: v.optional(v.string()),
 });
 export const syncSavedItem = v.object({
   hadithId: v.string(), createdAt: v.number(), updatedAt: v.number(), bookmarkCreatedAt: v.optional(v.number()), favoriteCreatedAt: v.optional(v.number()),

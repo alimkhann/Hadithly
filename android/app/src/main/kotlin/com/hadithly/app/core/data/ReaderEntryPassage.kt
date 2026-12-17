@@ -25,6 +25,11 @@ data class ReaderEntryPassage(val canonicalId: String, val reference: ProviderRe
         canonicalId ==
         "${reference.provider}:${reference.collectionSlug}:${reference.providerHadithId}"
 
+    internal fun matchesLanding(page: ReaderPageResult, target: String?): Boolean {
+        val row = page.items.singleOrNull { it.providerHadithId == target } ?: return false
+        return matches(row)
+    }
+
     fun matches(row: ReaderHadith): Boolean {
         if (!isValid() || row.collectionSlug != reference.collectionSlug) return false
         if (row.provider == "layered") return row.layeredLegacyAnchor == reference.anchor

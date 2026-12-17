@@ -58,7 +58,7 @@ final class ContinueWidgetRouteTests: XCTestCase {
                 collectionSlug: "muslim", providerHadithId: "3", volumeId: "1", updatedAt: 1_000))
         let summary = SyncHadithSummary(
             _id: "muslim-3", providerHadithId: "3", collectionSlug: "muslim", collectionName: "Muslim",
-            volumeId: "1", arabicText: "نص", englishText: nil, referenceDisplay: "Muslim 3")
+            volumeId: "1", arabicText: "نص", englishText: nil, referenceDisplay: "Muslim 3", provider: nil)
         let ready = SyncPositionRow(
             collectionSlug: "muslim", hadithId: summary._id, updatedAt: 1_000, position: old, readerTarget: nil,
             hadith: summary)

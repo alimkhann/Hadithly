@@ -49,7 +49,12 @@ Daily feed and widget responses add `readerTarget` with the canonical ID and
 exact provider passage reference. Push carries the same identity in flat
 `canonicalId` and `provider` fields. The notification or widget locale describes
 the displayed text; it does not change the Reader's selected translation.
-Provider-qualified canonical links resolve that provider or return `not_found`.
+Reader and Saved share `/hadith/{provider}/{collectionSlug}/{providerHadithId}`.
+The additional segment keeps older two-segment parsers from opening a different
+provider. Only a reviewed legacy anchor can supply this address for a layered
+passage. Saved metadata carries the provider separately from private facts.
+The apps and web fallback also accept one `provider` query parameter on the
+old path. Qualified requests resolve that provider or stay unavailable.
 Existing unqualified public links retain their documented compatibility behavior.
 
 Continue prefers the stored semantic position over any stale cache row ID. Sync

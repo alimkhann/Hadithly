@@ -10,7 +10,7 @@ struct CanonicalHadithLink: Equatable, Identifiable {
     var readerSource: ReaderTargetSource = .canonicalLink
     var dailyTarget: DailyReaderTarget? = nil
 
-    var id: String { "\(collectionSlug)/\(providerHadithId)" }
+    var id: String { dailyTarget?.canonicalId ?? "\(collectionSlug)/\(providerHadithId)" }
 
     /// Display name from the seven-collection catalog; falls back to the
     /// slug when the backend adds a collection the catalog does not know.
@@ -21,18 +21,34 @@ struct CanonicalHadithLink: Equatable, Identifiable {
 
     static func parse(_ url: URL) -> CanonicalHadithLink? {
         guard url.scheme == "https", url.host == host,
-              let encodedPath = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
-              !encodedPath.contains("%")
+            let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            !parts.percentEncodedPath.contains("%")
         else { return nil }
-        var path = encodedPath
+        var path = parts.percentEncodedPath
         if path.hasSuffix("/") { path.removeLast() }
         guard !path.hasSuffix("/") else { return nil }
         let components = path.split(separator: "/", omittingEmptySubsequences: false)
-        guard components.count == 4,
-              components[0].isEmpty,
-              components[1] == "hadith"
+        guard components.count == 4 || components.count == 5,
+            components[0].isEmpty, components[1] == "hadith"
         else { return nil }
-        return parse(collectionSlug: String(components[2]), providerHadithId: String(components[3]))
+        let slug = String(components[components.count - 2])
+        let number = String(components[components.count - 1])
+        guard var link = parse(collectionSlug: slug, providerHadithId: number) else { return nil }
+        let providers = (parts.queryItems ?? []).filter { $0.name == "provider" }
+        let provider: String
+        if components.count == 5 {
+            guard providers.isEmpty else { return nil }
+            provider = String(components[2])
+        } else {
+            if providers.isEmpty { return link }
+            guard providers.count == 1, let value = providers.first?.value else { return nil }
+            provider = value
+        }
+        guard SyncPositionRowReaderTargetReferenceProvider(rawValue: provider) != nil else { return nil }
+        link.dailyTarget = DailyReaderTarget(
+            canonicalId: "\(provider):\(slug):\(number)",
+            reference: .init(provider: provider, collectionSlug: slug, providerHadithId: number))
+        return link
     }
 
     static func parse(collectionSlug: String, providerHadithId: String) -> CanonicalHadithLink? {

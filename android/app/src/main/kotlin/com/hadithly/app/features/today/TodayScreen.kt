@@ -440,7 +440,19 @@ internal fun DailyCard(
     var noteText by remember { mutableStateOf(library.noteContentFor(hadith._id) ?: "") }
     val app = com.hadithly.app.HadithlyApplication.instance(); var pendingRemoval by remember { mutableStateOf<String?>(null) }
     val bookmarkRemovedLabel = stringResource(R.string.saved_bookmark_removed); val favoriteRemovedLabel = stringResource(R.string.saved_favorite_removed)
-    val reference = HadithRef(hadith._id, hadith.collectionSlug, hadith.collectionName, hadith.volumeId, hadith.providerHadithId, hadith.arabicText, hadith.englishText, hadith.referenceDisplay)
+    val reference = HadithRef(
+        hadith._id,
+        hadith.collectionSlug,
+        hadith.collectionName,
+        hadith.volumeId,
+        hadith.providerHadithId,
+        hadith.arabicText,
+        hadith.englishText,
+        hadith.referenceDisplay,
+        hadith.provider.takeIf {
+            hadith.canonicalId == "$it:${hadith.collectionSlug}:${hadith.providerHadithId}"
+        }
+    )
     val origin = rememberReaderCardOrigin(ChromeShapes.panelRadius)
     fun open() {
         val passage = hadith.readerTarget ?: ReaderEntryPassage.daily(
@@ -474,7 +486,11 @@ internal fun DailyCard(
             )))
         }
     }
-    fun share() { runCatching { CanonicalHadithUrl.build(hadith.collectionSlug, hadith.providerHadithId) }.getOrNull()?.let { url -> context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), null)) } }
+    fun share() {
+        val url = CanonicalHadithUrl.share(reference) ?: return
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+        context.startActivity(Intent.createChooser(send, null))
+    }
     fun toggleBookmark() { val date = library.savedItems.value.firstOrNull { it.hadithId == hadith._id }?.bookmarkCreatedAt; val removing = library.isBookmarked(hadith._id); library.toggleBookmark(reference); if (removing && date != null) library.undo.show(bookmarkRemovedLabel) { library.restoreBookmark(reference, date) } }
     fun toggleFavorite() { val date = library.savedItems.value.firstOrNull { it.hadithId == hadith._id }?.favoriteCreatedAt; val removing = library.isFavorite(hadith._id); library.toggleFavorite(reference); if (removing && date != null) library.undo.show(favoriteRemovedLabel) { library.restoreFavorite(reference, date) } }
     fun requestBookmark() { if (library.isBookmarked(hadith._id) && app.savedSafety.confirmsRemoval) pendingRemoval = "bookmark" else toggleBookmark() }

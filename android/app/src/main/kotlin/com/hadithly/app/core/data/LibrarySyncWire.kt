@@ -253,6 +253,7 @@ data class SyncHadithSummary(
     val arabicText: String,
     val englishText: String? = null,
     val referenceDisplay: String,
+    val provider: String? = null,
 )
 
 @Serializable
@@ -316,6 +317,7 @@ data class SavedHadithReference(
     val collectionName: String,
     val volumeId: String? = null,
     val referenceDisplay: String,
+    val provider: String? = null,
 )
 
 @Serializable
@@ -712,6 +714,6 @@ object LibrarySavedParityVector {
 
 object LibrarySavedReadsParityVector {
     const val headJSON = "{\"ownerKey\":\"10000;users\",\"version\":1}"
-    const val referenceJSON = "{\"hadithId\":\"10002;hadiths\",\"kind\":\"available\",\"ownerKey\":\"10000;users\",\"reference\":{\"_id\":\"10002;hadiths\",\"collectionName\":\"Bukhari\",\"collectionSlug\":\"bukhari\",\"providerHadithId\":\"1\",\"referenceDisplay\":\"Bukhari 1\",\"volumeId\":\"1\"}}"
-    const val textJSON = "{\"hadith\":{\"_id\":\"10002;hadiths\",\"arabicText\":\"  إِنَّمَا\\n\",\"collectionName\":\"Bukhari\",\"collectionSlug\":\"bukhari\",\"englishText\":\"Actions \\\"by intentions\\\".\\n\",\"providerHadithId\":\"1\",\"referenceDisplay\":\"Bukhari 1\",\"volumeId\":\"1\"},\"hadithId\":\"10002;hadiths\",\"kind\":\"available\",\"ownerKey\":\"10000;users\"}"
+    const val referenceJSON = "{\"hadithId\":\"10002;hadiths\",\"kind\":\"available\",\"ownerKey\":\"10000;users\",\"reference\":{\"_id\":\"10002;hadiths\",\"collectionName\":\"Bukhari\",\"collectionSlug\":\"bukhari\",\"provider\":\"sunnah_now\",\"providerHadithId\":\"1\",\"referenceDisplay\":\"Bukhari 1\",\"volumeId\":\"1\"}}"
+    const val textJSON = "{\"hadith\":{\"_id\":\"10002;hadiths\",\"arabicText\":\"  إِنَّمَا\\n\",\"collectionName\":\"Bukhari\",\"collectionSlug\":\"bukhari\",\"englishText\":\"Actions \\\"by intentions\\\".\\n\",\"provider\":\"sunnah_now\",\"providerHadithId\":\"1\",\"referenceDisplay\":\"Bukhari 1\",\"volumeId\":\"1\"},\"hadithId\":\"10002;hadiths\",\"kind\":\"available\",\"ownerKey\":\"10000;users\"}"
 }

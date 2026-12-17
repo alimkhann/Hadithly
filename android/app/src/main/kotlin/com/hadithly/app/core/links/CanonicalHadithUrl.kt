@@ -1,15 +1,22 @@
 package com.hadithly.app.core.links
 
-/**
- * Builds the shareable canonical hadith URL:
- * `https://hadithly.app/hadith/{collectionSlug}/{providerHadithId}`.
- * Mirrors `formatCanonicalHadithUrl` in `backend/convex/lib/canonicalLinks.ts`.
- * Share sheets use only this URL — never a deep link with private position
- * data. Throws on a malformed slug or hadith id so construction bugs fail
- * fast in tests, not in shares.
- */
+import com.hadithly.app.core.data.HadithRef
+import com.hadithly.app.core.data.ReadingPositionAnchor
+
 object CanonicalHadithUrl {
     private const val BASE = "https://hadithly.app/hadith/"
+
+    fun share(ref: HadithRef): String? {
+        val provider = ref.provider ?: return null
+        val number = ref.hadithNumber ?: return null
+        if (provider !in ReadingPositionAnchor.providers ||
+            !CanonicalHadithLink.isValidCollectionSlug(ref.collectionSlug) ||
+            !CanonicalHadithLink.isValidProviderHadithId(number, ref.collectionSlug)
+        ) {
+            return null
+        }
+        return "$BASE$provider/${ref.collectionSlug}/$number"
+    }
 
     fun build(collectionSlug: String, providerHadithId: String): String {
         require(CanonicalHadithLink.isValidCollectionSlug(collectionSlug)) {

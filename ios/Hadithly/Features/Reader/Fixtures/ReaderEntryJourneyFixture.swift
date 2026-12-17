@@ -7,6 +7,7 @@ import SwiftUI
 struct ReaderEntryJourneyFixture: View {
     @Namespace private var origin
     @State private var target: ReaderOpenTarget?
+    @State private var openedLaunchShare = false
     @State private var collectionHasProgress = false
 
     private let hadith = HadithRef(
@@ -21,6 +22,12 @@ struct ReaderEntryJourneyFixture: View {
                 collectionSlug: hadith.collectionSlug, providerHadithId: "57", volumeId: "1", updatedAt: 1),
             updatedAt: Date(timeIntervalSince1970: 1)
         )
+    }
+
+    private func openShare(_ url: URL?) {
+        let router = LinkRouter()
+        guard let url, router.handle(url), let link = router.consumePending() else { return }
+        target = .link(link)
     }
 
     var body: some View {
@@ -38,6 +45,14 @@ struct ReaderEntryJourneyFixture: View {
             source("Saved hadith", "saved", .saved("fixture-57")) {
                 .saved(hadith, origin: .saved("fixture-57"))
             }
+            Button("Shared passage") {
+                let row = HadithRef(
+                    hadithId: "saved", collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: "3",
+                    hadithNumber: "713", arabicText: "", englishText: nil, referenceDisplay: "713",
+                    provider: "local_dump")
+                openShare(ReaderShare.canonicalURL(for: row))
+            }
+            .accessibilityIdentifier("reader.entry.shared")
             Button("Canonical link") {
                 guard let url = URL(string: "https://hadithly.app/hadith/bukhari/19955"),
                     let link = CanonicalHadithLink.parse(url)
@@ -69,6 +84,13 @@ struct ReaderEntryJourneyFixture: View {
                 target = .link(link)
             }
             .accessibilityIdentifier("reader.entry.dailyPushWrongProvider")
+        }
+        .task {
+            if !openedLaunchShare, ProcessInfo.processInfo.arguments.contains("-OpenSharedPassage") {
+                openedLaunchShare = true
+                let page = ReaderFixturePage.contents("713", volume: "3", provider: "sunnah_com")
+                openShare(page.items.first.flatMap { ReaderShare.canonicalURL(for: $0) })
+            }
         }
         .readerEntryCover(item: $target, in: origin) { target in
             EntryDestination(target: target)
@@ -125,6 +147,11 @@ private struct EntryDestination: View {
                     return ReaderFixturePage.contents(number ?? "1", volume: volume, provider: "other_provider")
                 }
                 if target.source == .canonicalLink {
+                    if number == "713" {
+                        let provider =
+                            target.dailyTarget?.reference.provider == "sunnah_com" ? "sunnah_com" : "sunnah_now"
+                        return ReaderFixturePage.contents("713", volume: volume, provider: provider)
+                    }
                     let label = volume == "3" && number == "19955" ? "19955" : "15"
                     return ReaderFixturePage.contents(label, volume: volume)
                 }

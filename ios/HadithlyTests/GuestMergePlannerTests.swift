@@ -645,7 +645,9 @@ final class GuestMergePlannerTests: XCTestCase {
         let proof = SyncCommitted(clientKey: frame.clientKey, sequence: frame.sequence, digest: "delete-proof", revision: .init(saved: 3, position: 0), reply: .init(ownerKey: owner.key, batchId: frame.batch.id, receipts: [.init(id: deletion.id, revision: deletion.revision, outcome: .folderDeletedManifest(.init(manifestId: "manifest", generation: "generation", count: 1, deletedAt: 1_000)))]))
         try store.settleSyncExchange(.accepted(.init(committed: proof)), requested: frame, owner: owner)
         try await collectExportFacts(proof, owner: owner, count: 1, store: store)
-        let hadith = SyncHadithSummary(_id: "hadith-0", providerHadithId: "1", collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: "1", arabicText: "نص", englishText: nil, referenceDisplay: "Bukhari 1")
+        let hadith = SyncHadithSummary(
+            _id: "hadith-0", providerHadithId: "1", collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: "1",
+            arabicText: "نص", englishText: nil, referenceDisplay: "Bukhari 1", provider: nil)
         try store.cacheSavedSnapshot(.init(ownerKey: owner.key, version: 1_000, folders: [.init(_id: "folder", name: "Old joined folder", createdAt: 1_000)], items: [.init(hadithId: "hadith-0", createdAt: 1_000, updatedAt: 1_000, bookmarkCreatedAt: 1_000, favoriteCreatedAt: nil, noteContent: nil, noteCreatedAt: nil, noteUpdatedAt: nil, folderId: "folder", hadith: hadith)]), owner: owner)
         let pending = try XCTUnwrap(store.syncPartition(owner)?.collectingOutcome)
         XCTAssertEqual(try store.settleCollectedOutcome(pending, owner: owner, now: 2_000), .awaitingSaved)
@@ -999,7 +1001,11 @@ final class GuestMergePlannerTests: XCTestCase {
         let folders = (0..<70).map { SyncFolderRow(_id: "folder-\($0)", name: "Folder \($0)", createdAt: 1_000 + Double($0)) }
         let items = (0..<count).map { i -> SyncSavedItem in
             let mask = i % 7 + 1, at = 1_000 + Double(i % 3)
-            let hadith = SyncHadithSummary(_id: i % 13 == 0 ? "mismatched-public-id" : "target-\(i)", providerHadithId: "\(i)", collectionSlug: i % 2 == 0 ? "bukhari" : "muslim", collectionName: "Collection", volumeId: "1", arabicText: "Provider passage", englishText: "Provider translation", referenceDisplay: "Reference")
+            let hadith = SyncHadithSummary(
+                _id: i % 13 == 0 ? "mismatched-public-id" : "target-\(i)", providerHadithId: "\(i)",
+                collectionSlug: i % 2 == 0 ? "bukhari" : "muslim", collectionName: "Collection", volumeId: "1",
+                arabicText: "Provider passage", englishText: "Provider translation", referenceDisplay: "Reference",
+                provider: nil)
             return .init(hadithId: "target-\(i)", createdAt: 1_000, updatedAt: at, bookmarkCreatedAt: mask & 1 == 0 ? nil : 1_000, favoriteCreatedAt: mask & 2 == 0 ? nil : 1_000, noteContent: mask & 4 == 0 ? nil : "Private note \(i)", noteCreatedAt: mask & 4 == 0 ? nil : 1_000, noteUpdatedAt: mask & 4 == 0 ? nil : at, folderId: i % 6 == 5 ? nil : "folder-\(i % 5)", hadith: hadith)
         }
         var state = LibraryPartitionState(); state.savedSnapshot = .init(ownerKey: owner.key, version: 9, folders: folders, items: items); return state
@@ -1244,11 +1250,21 @@ final class GuestMergePlannerTests: XCTestCase {
         let metadata = try JSONDecoder().decode(SavedReferenceReply.self, from: Data(LibrarySavedReadsParityVector.referenceJSON.utf8))
         guard case .available(let reference) = try LibrarySavedReadPolicy.reference(metadata, owner: owner, target: target) else { return XCTFail("Missing backend reference") }
         XCTAssertEqual(reference.hadithID, target); XCTAssertEqual(reference.collectionSlug, "bukhari")
+        XCTAssertEqual(reference.provider, "sunnah_now")
         let text = try JSONDecoder().decode(SavedTextReply.self, from: Data(LibrarySavedReadsParityVector.textJSON.utf8))
         guard case .available(let complete) = try LibrarySavedReadPolicy.text(text, owner: owner, target: target) else { return XCTFail("Missing backend text") }
+        XCTAssertEqual(
+            ReaderShare.canonicalURL(for: complete.reference)?.absoluteString,
+            "https://hadithly.app/hadith/sunnah_now/bukhari/1")
         XCTAssertEqual(complete.reference.arabicText, "  إِنَّمَا\n"); XCTAssertEqual(complete.reference.englishText, "Actions \"by intentions\".\n")
         let arabic = String(repeating: "ع\n", count: 100_000), english = String(repeating: "\"\\\u{0000}", count: 30_000)
-        let large = SavedTextReply.available(.init(ownerKey: owner.key, hadithId: target, hadith: .init(_id: target, providerHadithId: "1", collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: "1", arabicText: arabic, englishText: english, referenceDisplay: "Bukhari 1")))
+        let large = SavedTextReply.available(
+            .init(
+                ownerKey: owner.key, hadithId: target,
+                hadith: .init(
+                    _id: target, providerHadithId: "1", collectionSlug: "bukhari", collectionName: "Bukhari",
+                    volumeId: "1", arabicText: arabic, englishText: english, referenceDisplay: "Bukhari 1",
+                    provider: nil)))
         guard case .available(let full) = try LibrarySavedReadPolicy.text(large, owner: owner, target: target) else { return XCTFail("Large complete passage lost") }
         XCTAssertEqual(full.reference.arabicText, arabic); XCTAssertEqual(full.reference.englishText, english)
     }
@@ -1261,9 +1277,14 @@ final class GuestMergePlannerTests: XCTestCase {
         XCTAssertThrowsError(try LibrarySavedReadPolicy.reference(.missing(.init(ownerKey: "other", hadithId: target)), owner: owner, target: target))
         XCTAssertThrowsError(try LibrarySavedReadPolicy.text(.missing(.init(ownerKey: owner.key, hadithId: "other")), owner: owner, target: target))
         XCTAssertThrowsError(try LibrarySavedReadPolicy.reference(.unavailable(.init(ownerKey: owner.key, hadithId: target, reason: "invented")), owner: owner, target: target))
-        let row = SavedHadithReference(_id: "other", providerHadithId: "1", collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: nil, referenceDisplay: "")
+        let row = SavedHadithReference(
+            _id: "other", providerHadithId: "1", collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: nil,
+            referenceDisplay: "", provider: nil)
         XCTAssertThrowsError(try LibrarySavedReadPolicy.reference(.available(.init(ownerKey: owner.key, hadithId: target, reference: row)), owner: owner, target: target))
-        let oversized = SavedHadithReference(_id: target, providerHadithId: "1", collectionSlug: "bukhari", collectionName: String(repeating: "ع", count: LibrarySyncLimits.savedReferenceBytes), volumeId: nil, referenceDisplay: "")
+        let oversized = SavedHadithReference(
+            _id: target, providerHadithId: "1", collectionSlug: "bukhari",
+            collectionName: String(repeating: "ع", count: LibrarySyncLimits.savedReferenceBytes), volumeId: nil,
+            referenceDisplay: "", provider: nil)
         XCTAssertThrowsError(try LibrarySavedReadPolicy.reference(.available(.init(ownerKey: owner.key, hadithId: target, reference: oversized)), owner: owner, target: target))
     }
     @MainActor func testSavedReadTransportInvalidationNeverObservesPrivateRevisionAndQuietBindingExpires() async throws {
@@ -1986,7 +2007,10 @@ final class GuestMergePlannerTests: XCTestCase {
         let first = "jn7fxd3z54153q9j13kmhgzkv18df2zd", second = "an7fxd3z54153q9j13kmhgzkv18df2zd"
         func item(_ id: String, folder: String?) -> SyncSavedItem {
             .init(hadithId: id, createdAt: 1, updatedAt: 1, bookmarkCreatedAt: 1, favoriteCreatedAt: nil, noteContent: nil, noteCreatedAt: nil,
-                noteUpdatedAt: nil, folderId: folder, hadith: .init(_id: id, providerHadithId: "1", collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: "1", arabicText: "نص", englishText: nil, referenceDisplay: "Bukhari 1"))
+                noteUpdatedAt: nil, folderId: folder,
+                hadith: .init(
+                    _id: id, providerHadithId: "1", collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: "1",
+                    arabicText: "نص", englishText: nil, referenceDisplay: "Bukhari 1", provider: nil))
         }
         var state = LibraryPartitionState()
         state.savedSnapshot = .init(ownerKey: "owner-a", version: 1, folders: [], items: [item(first, folder: nil), item(second, folder: nil)])
@@ -2343,7 +2367,14 @@ final class GuestMergePlannerTests: XCTestCase {
     @MainActor func testCompactFolderUndoCannotOverrideNewerMovesRemovalOrLaterDeletion() throws {
         var state = LibraryPartitionState()
         state.savedSnapshot = .init(ownerKey: "owner-a", version: 1, folders: [.init(_id: "folder", name: "Original", createdAt: 1_000), .init(_id: "other", name: "Other", createdAt: 1_000)], items: (0..<3).map { index in
-            .init(hadithId: "item-\(index)", createdAt: 1_000, updatedAt: 1_000, bookmarkCreatedAt: 1_000, favoriteCreatedAt: nil, noteContent: nil, noteCreatedAt: nil, noteUpdatedAt: nil, folderId: "folder", hadith: .init(_id: "item-\(index)", providerHadithId: String(index), collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: "1", arabicText: "نص", englishText: nil, referenceDisplay: "Fixture"))
+                .init(
+                    hadithId: "item-\(index)", createdAt: 1_000, updatedAt: 1_000, bookmarkCreatedAt: 1_000,
+                    favoriteCreatedAt: nil, noteContent: nil, noteCreatedAt: nil, noteUpdatedAt: nil,
+                    folderId: "folder",
+                    hadith: .init(
+                        _id: "item-\(index)", providerHadithId: String(index), collectionSlug: "bukhari",
+                        collectionName: "Bukhari", volumeId: "1", arabicText: "نص", englishText: nil,
+                        referenceDisplay: "Fixture", provider: nil))
         })
         let deletion = LibraryLocalChange(command: .folderDelete(.init(folder: .server(.init(id: "folder")))), at: 2_000, source: .account(nil)); state.pending = [deletion]
         state.append(.account(nil), command: .membershipPut(.init(hadithId: "item-0", folder: .none, mode: nil)), at: 3_000)
@@ -2368,7 +2399,10 @@ final class GuestMergePlannerTests: XCTestCase {
         let rows: [SyncSavedItem] = (0..<501).map { index in
             let id = "item-\(index)"
             return .init(hadithId: id, createdAt: 1_000, updatedAt: 1_000, bookmarkCreatedAt: 1_000, favoriteCreatedAt: nil, noteContent: nil, noteCreatedAt: nil, noteUpdatedAt: nil, folderId: "folder",
-                hadith: .init(_id: id, providerHadithId: String(index + 1), collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: "1", arabicText: "نص", englishText: nil, referenceDisplay: "Bukhari \(index + 1)"))
+                hadith: .init(
+                    _id: id, providerHadithId: String(index + 1), collectionSlug: "bukhari", collectionName: "Bukhari",
+                    volumeId: "1", arabicText: "نص", englishText: nil, referenceDisplay: "Bukhari \(index + 1)",
+                    provider: nil))
         }
         fixture.saved.send(.init(ownerKey: "owner-a", version: 1, folders: [.init(_id: "folder", name: "Original folder", createdAt: 1_000)], items: rows))
         try await waitForLibrary { fixture.model.savedItems.count == 501 }
@@ -3089,7 +3123,9 @@ final class GuestMergePlannerTests: XCTestCase {
         guard case .membershipPut(let value) = change.operation.command else { return XCTFail("Missing membership claim") }
         XCTAssertEqual(value.mode, "claim_if_unset")
         XCTAssertEqual(change.operation.at, 0)
-        let hadith = SyncHadithSummary(_id: id, providerHadithId: "1", collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: "1", arabicText: "نص", englishText: nil, referenceDisplay: "Bukhari 1")
+        let hadith = SyncHadithSummary(
+            _id: id, providerHadithId: "1", collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: "1",
+            arabicText: "نص", englishText: nil, referenceDisplay: "Bukhari 1", provider: nil)
         state.savedSnapshot = .init(ownerKey: owner.key, version: 1, folders: [.init(_id: "cloud-folder", name: "Cloud folder", createdAt: 1_000)], items: [.init(hadithId: id, createdAt: 1_000, updatedAt: 3_000, bookmarkCreatedAt: 1_000, favoriteCreatedAt: nil, noteContent: nil, noteCreatedAt: nil, noteUpdatedAt: nil, folderId: "cloud-folder", hadith: hadith)])
         XCTAssertEqual(try legacyProjection(state).items.first?.folderId, "cloud-folder")
         state.pending = []
@@ -3821,7 +3857,11 @@ final class GuestMergePlannerTests: XCTestCase {
     func snapshot(version: Double, note: String) -> SyncSavedSnapshot {
         .init(ownerKey: "owner-a", version: version, folders: [], items: [.init(hadithId: reference.hadithId, createdAt: 1_000, updatedAt: 2_000,
             bookmarkCreatedAt: nil, favoriteCreatedAt: nil, noteContent: note, noteCreatedAt: 1_000, noteUpdatedAt: 2_000, folderId: nil,
-            hadith: .init(_id: reference.hadithId, providerHadithId: "1", collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: "1", arabicText: "نص", englishText: "Fixture", referenceDisplay: "Bukhari 1"))])
+                    hadith: .init(
+                        _id: reference.hadithId, providerHadithId: "1", collectionSlug: "bukhari",
+                        collectionName: "Bukhari", volumeId: "1", arabicText: "نص", englishText: "Fixture",
+                        referenceDisplay: "Bukhari 1", provider: nil))
+            ])
     }
 }
 

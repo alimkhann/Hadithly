@@ -44,7 +44,8 @@ import kotlinx.coroutines.launch
  * links are ignored and the app opens wherever it normally would.
  */
 class MainActivity : ComponentActivity() {
-    private var canonicalTarget by mutableStateOf<ReaderOpenTarget?>(null)
+    internal var canonicalTarget by mutableStateOf<ReaderOpenTarget?>(null)
+        private set
     override fun onStop() {
         (application as HadithlyApplication).analytics.flush()
         super.onStop()
@@ -91,7 +92,13 @@ class MainActivity : ComponentActivity() {
 
     private fun canonicalTargetFrom(intent: Intent?): ReaderOpenTarget? {
         val uri = intent?.data ?: return null
-        val link = CanonicalHadithLink.parse(uri.scheme, uri.host, uri.path, uri.encodedPath)
+        val link = CanonicalHadithLink.parse(
+            uri.scheme,
+            uri.host,
+            uri.path,
+            uri.encodedPath,
+            uri.encodedQuery
+        )
         return link?.let { ReaderOpenTarget.link(it) }
     }
 

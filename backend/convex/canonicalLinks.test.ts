@@ -73,6 +73,16 @@ describe("canonical path parsing", () => {
     expect(parseCanonicalLink("not a url")).toBeNull();
   });
 
+  test("source paths and previously qualified URLs carry the same exact address", () => {
+    const url = formatCanonicalHadithUrl("bukhari", "713", { provider: "sunnah_com" });
+    expect(url).toBe("https://hadithly.app/hadith/sunnah_com/bukhari/713");
+    const route = { collectionSlug: "bukhari", providerHadithId: "713", provider: "sunnah_com" };
+    expect(parseCanonicalLink(url)).toEqual(route);
+    expect(parseCanonicalLink("https://hadithly.app/hadith/bukhari/713?provider=sunnah_com")).toEqual(route);
+    expect(parseCanonicalLink(url + "?provider=sunnah_now")).toBeNull();
+    expect(parseCanonicalLink("https://hadithly.app/hadith/bukhari/713?provider=")).toBeNull();
+  });
+
   test("canonicalizes the locale parameter and leaves it null-safe", () => {
     expect(canonicalLocaleParam(undefined)).toEqual({ requested: false, locale: null });
     expect(canonicalLocaleParam("")).toEqual({ requested: false, locale: null });

@@ -194,8 +194,23 @@ struct SharedSavedItemRow: View {
                 if item.favoriteCreatedAt != nil { Button("Remove favorite", role: .destructive) { onRemove(.favorite(item, ref)) } }
                 if item.noteContent != nil { Button("Delete note", role: .destructive) { onRemove(.note(item, ref)) } }
                 Button("Copy") { UIPasteboard.general.string = [ref.arabicText, ref.englishText, ref.referenceDisplay].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n") }
-                if let url = URL(string: "https://hadithly.app/hadith/\(ref.collectionSlug)/\(ref.hadithNumber ?? "")") { ShareLink(item: url) { Text("Share") } }
+        if let url = ReaderShare.canonicalURL(for: ref) { ShareLink(item: url) { Text("Share") } }
                 Button("Suggest a translation") { onSuggestTranslation(ref) }
+    }
+}
+
+extension HadithRef {
+    var previewCanonicalId: String? {
+        guard let hadithNumber else { return nil }
+        return "\(provider ?? "sunnah_now"):\(collectionSlug):\(hadithNumber)"
+    }
+
+    func previewSource(in items: [ReaderHadith]) -> ReaderHadith? {
+        items.first { row in
+            guard row.collectionSlug == collectionSlug, row.providerHadithId == hadithNumber else { return false }
+            guard let provider else { return true }
+            return row.provider == provider && row.canonicalId == previewCanonicalId
+        }
     }
 }
 
@@ -324,7 +339,7 @@ private struct SavedHadithPreview: View {
             volume = resolved
         }
         let page = try await environment.readerPages.load(.init(collection: ref.collectionSlug, volume: volume, index: 0, target: number))
-        guard let hadith = page.items.first(where: { $0.providerHadithId == number }) else { throw PreviewError.unavailable }
+        guard let hadith = ref.previewSource(in: page.items) else { throw PreviewError.unavailable }
         return hadith
     }
 
@@ -336,12 +351,13 @@ private struct SavedHadithPreview: View {
             return nil
         }
         #endif
-        guard let number = ref.hadithNumber else { return nil }
-        let id = "sunnah_now:\(ref.collectionSlug):\(number)"
+        guard let id = ref.previewCanonicalId else { return nil }
         let rows = environment.convex.subscribe(to: "translations:getReaderDefaults", with: [
             "hadithInternalIds": [id], "language": language,
         ], yielding: [ReaderDefaultTranslation].self)
-        for try await value in rows.values { return value.first?.translation?.readerTranslation }
+        for try await value in rows.values {
+            return value.first { $0.hadithInternalId == id }?.translation?.readerTranslation
+        }
         return nil
     }
 
