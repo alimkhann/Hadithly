@@ -12,6 +12,7 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "alimkhann/Hadithly"
@@ -19,6 +20,7 @@ STATUS = "Hadithly local quality"
 CHECKS = {
     "docs": "Docs diff, whitespace and new local links passed. App builds, unit and simulator tests skipped for documentation.",
     "instructions": "Instruction consistency passed. App builds, unit and simulator tests skipped for instructions.",
+    "copy": "Plain localized text and catalog audit passed. No app builds or simulator tests ran.",
     "workflow": "Workflow links, lint, runner tests and GitHub gate passed. App and simulator checks skipped for local tooling.",
     "corpus-audit": "Corpus audit fixtures, matrix consistency, lint and GitHub gate passed. Native and backend builds skipped for research only.",
     "backend-tests": "Selected backend regressions and typecheck passed. Native suites skipped because only backend tests changed.",
@@ -55,6 +57,16 @@ SHARED_NATIVE_OWNERS = (
 )
 LINK = re.compile(r"\[[^\]]+\]\(([^()\s]+)\)")
 REGULAR_MODES = {"000000", "100644", "100755"}
+IOS_COPY_CATALOG = "ios/Hadithly/Localizable.xcstrings"
+ANDROID_COPY_CATALOG = re.compile(r"android/app/src/main/res/values(?:-[a-zA-Z0-9+]+)?/strings\.xml")
+IOS_COPY_KEYS = frozenset({
+    "Today", "Library", "Saved", "Settings", "Appearance", "Reading", "Text size",
+    "Collections", "Contents", "Search", "page",
+})
+ANDROID_COPY_KEYS = frozenset({
+    "app_today", "app_library", "app_saved", "app_settings", "settings_appearance", "settings_reading",
+    "settings_arabic_type_size", "settings_reading_type",
+})
 
 
 def run(*command, capture=False, env=None):
@@ -144,6 +156,75 @@ def publish(head, state, description):
     )
 
 
+def is_plain_copy(previous, revised):
+    return all(
+        isinstance(value, str)
+        and bool(value)
+        and value.isprintable()
+        and value == value.strip()
+        and not re.search(r"""[%\\<>"'@]|://|^\?""", value)
+        for value in (previous, revised)
+    )
+
+
+def unique_json_object(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("Duplicate catalog key.")
+    return obj
+
+
+def ios_plain_copy(previous, revised):
+    old, new = (json.loads(content, object_pairs_hook=unique_json_object) for content in (previous, revised))
+    edits = 0
+    for key, entry in old["strings"].items():
+        for locale, localized in entry.get("localizations", {}).items():
+            old_unit = localized.get("stringUnit", {})
+            new_unit = new["strings"].get(key, {}).get("localizations", {}).get(locale, {}).get("stringUnit", {})
+            before, after = old_unit.get("value"), new_unit.get("value")
+            if key in IOS_COPY_KEYS and before != after and is_plain_copy(before, after):
+                new_unit["value"] = before
+                edits += 1
+    return edits > 0 and json.dumps(old, sort_keys=True, allow_nan=False) == json.dumps(
+        new, sort_keys=True, allow_nan=False,
+    )
+
+
+def android_plain_copy(previous, revised):
+    directives = r"<\?.*?\?>|<!--.*?-->"
+    before, after = (re.findall(directives, content, re.DOTALL) for content in (previous, revised))
+    if before != after or any("<!" in re.sub(directives, "", content, flags=re.DOTALL) for content in (previous, revised)):
+        return False
+    old, new = (
+        ElementTree.fromstring(content, parser=ElementTree.XMLParser(
+            target=ElementTree.TreeBuilder(insert_comments=True, insert_pis=True),
+        ))
+        for content in (previous, revised)
+    )
+    if old.tag != "resources" or new.tag != "resources" or len(old) != len(new):
+        return False
+    edits = 0
+    for before, after in zip(old, new, strict=True):
+        key = before.get("name", "")
+        if (
+            key in ANDROID_COPY_KEYS and before.tag == after.tag == "string" and before.attrib == after.attrib
+            and before.get("translatable") != "false" and len(before) == len(after) == 0
+            and before.text != after.text and is_plain_copy(before.text, after.text)
+        ):
+            after.text = before.text
+            edits += 1
+    return edits > 0 and ElementTree.tostring(old) == ElementTree.tostring(new)
+
+
+def is_plain_copy_edit(base, head, path):
+    try:
+        previous, revised = (run("git", "show", f"{ref}:{path}", capture=True) for ref in (base, head))
+        compare = ios_plain_copy if path == IOS_COPY_CATALOG else android_plain_copy
+        return compare(previous, revised)
+    except (AttributeError, KeyError, TypeError, ValueError, ElementTree.ParseError):
+        return False
+
+
 def check_scope(base, head):
     from quality import GENERATED_FILES, GENERATED_WIRE_PATH
 
@@ -152,6 +233,7 @@ def check_scope(base, head):
         raise ValueError("The PR has no changes against main.")
     fields = raw.removesuffix("\0").split("\0")
     scopes = set()
+    copy_platforms = set()
     instructions = False
     for details, path in zip(fields[::2], fields[1::2], strict=True):
         old_mode, new_mode, _, _, change = details.removeprefix(":").split()
@@ -174,6 +256,13 @@ def check_scope(base, head):
         ):
             instructions |= path == "AGENTS.md" or path.startswith(("docs/agents/", ".agents/skills/"))
             continue
+        if (
+            old_mode == new_mode == "100644" and change == "M"
+            and (path == IOS_COPY_CATALOG or ANDROID_COPY_CATALOG.fullmatch(path))
+            and is_plain_copy_edit(base, head, path)
+        ):
+            copy_platforms.add(path.partition("/")[0])
+            continue
         if path.startswith(SHARED_NATIVE_OWNERS) or any(term in path.lower() for term in SENSITIVE_PATH_TERMS):
             return "all"
         if path.startswith("backend/convex/") and path.endswith(".test.ts") and change in {"A", "M"}:
@@ -184,7 +273,10 @@ def check_scope(base, head):
             return "all"
         scopes.add(platform)
     if not scopes:
+        if copy_platforms:
+            return "copy"
         return "instructions" if instructions else "docs"
+    scopes.update(copy_platforms)
     if "corpus-audit" in scopes and scopes <= {"workflow", "corpus-audit"}:
         return "corpus-audit"
     return scopes.pop() if len(scopes) == 1 else "all"
@@ -403,7 +495,9 @@ def verify(args):
             run("git", "diff", "--check", base, head)
             check_document_links(base, head)
             check_backend_lock(base, head)
-            if scope == "workflow":
+            if scope == "copy":
+                run("python3", "-B", "scripts/localization_audit.py", "--allow-drafts", env=check_environment())
+            elif scope == "workflow":
                 run_workflow_checks()
             elif scope == "corpus-audit":
                 run_corpus_audit_checks()
