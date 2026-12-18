@@ -269,6 +269,24 @@ class ReaderPassageWindowTest {
             ),
             available.publisherExplanation("en", 1000)
         )
+        val editionCitation = "https://example.test/alternate-edition"
+        val withEditionCitation = text.copy(
+            sourceReferenceUrl = editionCitation,
+            layeredPublisherDetails = details.copy(sourceUrl = null)
+        )
+        assertEquals(
+            available.publisherExplanation("en", 1000),
+            available.copy(text = withEditionCitation).publisherExplanation("en", 1000)
+        )
+        assertNull(
+            available.copy(text = text.copy(sourceReferenceUrl = editionCitation))
+                .publisherExplanation("en", 1000)
+        )
+        assertNull(
+            available.copy(
+                text = withEditionCitation.copy(sourceReferenceUrl = "http://example.test/edition")
+            ).publisherExplanation("en", 1000)
+        )
         assertNull(available.publisherExplanation("ru", 1000))
         assertNull(available.publisherExplanation("en", 2000))
         assertNull(

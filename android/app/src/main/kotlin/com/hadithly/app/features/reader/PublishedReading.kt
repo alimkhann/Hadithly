@@ -27,8 +27,12 @@ internal fun LayeredReadingTranslation.Available.publisherExplanation(
         return null
     }
     val details = text.layeredPublisherDetails ?: return null
-    val citation = details.sourceUrl ?: return null
-    if (citation != text.sourceReferenceUrl || !LayeredContent.isSourceUrl(citation)) return null
+    val citation = text.sourceReferenceUrl ?: return null
+    if (!LayeredContent.isSourceUrl(citation) ||
+        (details.sourceUrl != null && details.sourceUrl != citation)
+    ) {
+        return null
+    }
     val explanation = details.explanation.takeIf(String::isNotBlank) ?: return null
     val credit = listOf(option.publisher, details.attribution)
         .map(String::trim).filter(String::isNotEmpty).distinct().joinToString(" · ")
