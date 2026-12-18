@@ -774,7 +774,8 @@ struct CollectionOutlineSheet: View {
             let division = AppLocalization.string(model.sourceDivisionKey, locale: locale)
             let label = "\(division) \(book.formatted(.number.locale(locale)))"
             if model.usesNumericSections {
-                title = ReaderVolumeHeaderTitle.sectionTitle(volume: volume, locale: locale) == nil
+                title =
+                    ReaderVolumeHeaderTitle.sectionTitle(volume: volume, locale: locale) == nil
                     ? label
                     : "\(label): \(name)"
             } else {
