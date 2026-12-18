@@ -25,6 +25,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.widgets.DailyWidgetPayload
+import com.hadithly.app.core.widgets.DailyWidgetRefresh
 import com.hadithly.app.core.widgets.WidgetCopy
 import com.hadithly.app.core.widgets.WidgetSnapshotStore
 import kotlinx.coroutines.delay
@@ -102,7 +103,14 @@ class WidgetCopyHostTest {
             for (locale in listOf("en", "ar", "ru", "kk", "ky", "uz", "tr", "id", "ur", "fr", "es-419", "pt-BR", "sw", "hi", "bn")) {
                 val now = System.currentTimeMillis().toDouble()
                 store.saveDaily(DailyWidgetPayload("fixture", "1", "Public source reference", "Prepared interface example", "Prepared Arabic example", locale, true, true, true, "Source scope", LocalDate.now().toString(), ZoneId.systemDefault().id, now))
-                store.markDailyOffline(locale, ZoneId.systemDefault().id)
+                store.markDailyOffline(
+                    DailyWidgetRefresh.Key(
+                        locale,
+                        arabicVisible = true,
+                        translationVisible = true,
+                        timezone = ZoneId.systemDefault().id
+                    )
+                )
                 store.saveContinue(ProgressEntry("fixture", ref, updatedAt = now), locale, 0.37, 37, 100)
                 DailyHadithWidget().update(app, AppWidgetId(dailyId))
                 ContinueReadingWidget().update(app, AppWidgetId(continueId))

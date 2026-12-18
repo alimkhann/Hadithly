@@ -492,8 +492,8 @@ internal fun DailyCard(
             )))
         }
     }
-    fun share() {
-        val url = CanonicalHadithUrl.share(reference) ?: return
+    val shareUrl = CanonicalHadithUrl.share(reference)
+    fun share(url: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
         context.startActivity(Intent.createChooser(send, null))
     }
@@ -509,7 +509,7 @@ internal fun DailyCard(
         library.noteContentFor(hadith._id) != null
     )
     val actions =
-        listOf(
+        listOfNotNull(
             CustomAccessibilityAction(actionLabels[0]) {
                 open()
                 true
@@ -531,9 +531,11 @@ internal fun DailyCard(
                 copy()
                 true
             },
-            CustomAccessibilityAction(actionLabels[5]) {
-                share()
-                true
+            shareUrl?.let { url ->
+                CustomAccessibilityAction(actionLabels[5]) {
+                    share(url)
+                    true
+                }
             },
             CustomAccessibilityAction(actionLabels[6]) {
                 open()
@@ -650,7 +652,15 @@ internal fun DailyCard(
             DropdownMenuItem(text = { Text(nativeText(if (library.isFavorite(hadith._id)) "Remove favorite" else "Add to favorites")) }, onClick = { requestFavorite(); menu = false })
             DropdownMenuItem(text = { Text(nativeText(if (library.noteContentFor(hadith._id) == null) "Add note" else "Edit note")) }, onClick = { note = true; menu = false })
             DropdownMenuItem(text = { Text(nativeText("Copy")) }, onClick = { copy(); menu = false })
-            DropdownMenuItem(text = { Text(nativeText("Share")) }, onClick = { share(); menu = false })
+            shareUrl?.let { url ->
+                DropdownMenuItem(
+                    text = { Text(nativeText("Share")) },
+                    onClick = {
+                        share(url)
+                        menu = false
+                    }
+                )
+            }
             DropdownMenuItem(text = { Text(nativeText("Suggest a translation")) }, onClick = { open(); menu = false })
         }
     }
