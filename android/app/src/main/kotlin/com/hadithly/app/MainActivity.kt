@@ -2,10 +2,12 @@ package com.hadithly.app
 
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -28,6 +30,9 @@ import com.hadithly.app.core.push.notificationHadithTarget
 import com.hadithly.app.core.theme.HadithlyTheme
 import com.hadithly.app.core.theme.WadiEnvironment
 import com.hadithly.app.core.theme.WadiLaunch
+import com.hadithly.app.features.activity.GuestReadingActivityScope
+import com.hadithly.app.features.activity.LocalGuestReadingHost
+import com.hadithly.app.features.activity.makeGuestReadingHost
 import com.hadithly.app.features.auth.SignInScreen
 import com.hadithly.app.features.main.MainTabs
 import com.hadithly.app.features.onboarding.OnboardingFlow
@@ -44,6 +49,9 @@ import kotlinx.coroutines.launch
  * links are ignored and the app opens wherever it normally would.
  */
 class MainActivity : ComponentActivity() {
+    private val guestReadingHost by lazy(LazyThreadSafetyMode.NONE) {
+        makeGuestReadingHost(applicationContext)
+    }
     internal var canonicalTarget by mutableStateOf<ReaderOpenTarget?>(null)
         private set
     override fun onStop() {
@@ -73,13 +81,31 @@ class MainActivity : ComponentActivity() {
                     com.hadithly.app.features.reader.ReaderTypographicFixture(extras = fixtureExtras)
                 }
             } else {
-                LocalizedRootApp(
-                    canonicalTarget = canonicalTarget,
-                    notificationTarget = notificationTarget,
-                    continueWidgetRequest = continueWidgetRequest,
-                )
+                CompositionLocalProvider(LocalGuestReadingHost provides guestReadingHost) {
+                    LocalizedRootApp(
+                        canonicalTarget = canonicalTarget,
+                        notificationTarget = notificationTarget,
+                        continueWidgetRequest = continueWidgetRequest
+                    )
+                }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        guestReadingHost.resumed(true)
+    }
+
+    override fun onPause() {
+        guestReadingHost.resumed(false)
+        super.onPause()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        guestReadingHost.topResumed(isTopResumedActivity)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -196,14 +222,17 @@ fun RootApp(
     var showSignIn by remember { mutableStateOf(false) }
 
     if (onboardingCompleted) {
-        Box(Modifier.fillMaxSize().then(if (showSignIn) Modifier.clearAndSetSemantics {} else Modifier)) {
-            MainTabs(
-                onShowSignIn = { showSignIn = true },
-                signInVisible = showSignIn,
-                canonicalTarget = canonicalTarget,
-                notificationTarget = notificationTarget,
-                continueWidgetRequest = continueWidgetRequest
-            )
+        GuestReadingActivityScope(allowed = !showSignIn) {
+            val overlaySemantics = if (showSignIn) Modifier.clearAndSetSemantics {} else Modifier
+            Box(Modifier.fillMaxSize().then(overlaySemantics)) {
+                MainTabs(
+                    onShowSignIn = { showSignIn = true },
+                    signInVisible = showSignIn,
+                    canonicalTarget = canonicalTarget,
+                    notificationTarget = notificationTarget,
+                    continueWidgetRequest = continueWidgetRequest
+                )
+            }
         }
     } else {
         OnboardingFlow(

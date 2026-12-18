@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
@@ -42,7 +43,6 @@ import androidx.compose.material.icons.filled.Help
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
@@ -134,6 +134,8 @@ import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.insetPanel
 import com.hadithly.app.core.theme.paletteSwitchColors
 import com.hadithly.app.core.theme.wadiGlass
+import com.hadithly.app.features.activity.LocalGuestReadingActivity
+import com.hadithly.app.features.activity.ReadingActivitySheet
 import com.hadithly.app.features.main.RootTabHeading
 import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
@@ -165,13 +167,31 @@ fun SettingsScreen(onClose: (() -> Unit)? = null, onShowSignIn: () -> Unit) {
         if (route != null) route = null else onClose?.invoke()
     }
     val destination = route
-    if (destination == null) {
+    val guestActivity = LocalGuestReadingActivity.current
+    LaunchedEffect(guestActivity, destination) {
+        if (destination == SettingsDestination.ACTIVITY) {
+            if (guestActivity == null) route = null else guestActivity.refresh()
+        }
+    }
+    if (destination == null || destination == SettingsDestination.ACTIVITY) {
         SettingsRoot(
             scrollState = rootScrollState,
             onOpen = { route = it },
             onShowSignIn = onShowSignIn,
             onClose = onClose
         )
+        if (guestActivity != null && destination == SettingsDestination.ACTIVITY) {
+            ReadingActivitySheet(
+                progress = guestActivity.progress,
+                storageUnavailable = guestActivity.storageUnavailable,
+                optOutPending = guestActivity.optOutPending,
+                resetPending = guestActivity.resetPending,
+                onGoal = guestActivity::setGoal,
+                onTracking = guestActivity::setTracking,
+                onReset = guestActivity::reset,
+                onDismiss = { route = null }
+            )
+        }
     } else {
         SettingsDestinationScreen(destination = destination, onBack = { route = null }, onShowSignIn = onShowSignIn)
     }
@@ -198,6 +218,7 @@ private fun SettingsDestinationScreen(
             Text(destination.localizedTitle(), style = ChromeType.title, color = colors.textPrimary)
         }
         when (destination) {
+            SettingsDestination.ACTIVITY -> Unit
             SettingsDestination.PROFILE -> ProfileDestination(onBack)
             SettingsDestination.APPEARANCE -> AppearanceDestination()
             SettingsDestination.APP_LANGUAGE -> AppLanguageDestination()
@@ -310,12 +331,13 @@ private fun SettingsRoot(
 
         SettingsGroup(
             header = "Reading",
-            rows = listOf(
+            rows = listOfNotNull(
                 SettingsDestination.APPEARANCE to
                     com.hadithly.app.core.theme.LocalWadiScene.current.title,
                 SettingsDestination.APP_LANGUAGE to languageName(preferences.uiLocale),
                 SettingsDestination.HADITH_TRANSLATION to languageName(preferences.translationLocale),
                 SettingsDestination.READING_AND_TYPE to null,
+                LocalGuestReadingActivity.current?.let { SettingsDestination.ACTIVITY to null }
             ),
             onOpen,
         )
@@ -396,10 +418,11 @@ private fun SettingsGroup(header: String, rows: List<Pair<SettingsDestination, S
 private fun SettingsIcon(destination: SettingsDestination) {
     val colors = LocalHadithlyColors.current
     val icon: ImageVector = when (destination) {
+        SettingsDestination.ACTIVITY -> Icons.AutoMirrored.Filled.MenuBook
         SettingsDestination.PROFILE -> Icons.Filled.Person
         SettingsDestination.APPEARANCE -> Icons.Filled.Palette
         SettingsDestination.APP_LANGUAGE -> Icons.Filled.Language
-        SettingsDestination.HADITH_TRANSLATION -> Icons.Filled.MenuBook
+        SettingsDestination.HADITH_TRANSLATION -> Icons.AutoMirrored.Filled.MenuBook
         SettingsDestination.READING_AND_TYPE -> Icons.Filled.TextFields
         SettingsDestination.OFFLINE_STORAGE -> Icons.Filled.Download
         SettingsDestination.NOTIFICATIONS -> Icons.Filled.Notifications
@@ -2071,6 +2094,7 @@ internal fun SettingsSingleChoiceRow(
 
 @Composable
 private fun SettingsDestination.localizedTitle(): String = stringResource(when (this) {
+    SettingsDestination.ACTIVITY -> R.string.activity_activity
     SettingsDestination.PROFILE -> R.string.settings_profile
     SettingsDestination.APPEARANCE -> R.string.settings_appearance
     SettingsDestination.APP_LANGUAGE -> R.string.settings_app_language

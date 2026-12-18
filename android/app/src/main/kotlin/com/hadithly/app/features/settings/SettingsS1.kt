@@ -21,6 +21,7 @@ enum class SettingsDestination(
     APP_LANGUAGE("appLanguage", "App language", "Interface language"),
     HADITH_TRANSLATION("hadithTranslation", "Hadith translation", "Translation language"),
     READING_AND_TYPE("readingAndType", "Reading & type", "Direction, visibility, Arabic type"),
+    ACTIVITY("activity", "Reading activity", "Private reading goals and minutes"),
     OFFLINE_STORAGE("offlineStorage", "Offline storage", "Collections, updates, usage"),
     NOTIFICATIONS("notifications", "Notifications", "Daily hadith reminder"),
     SUBSCRIPTION("subscription", "Subscription", "Free or Pro"),

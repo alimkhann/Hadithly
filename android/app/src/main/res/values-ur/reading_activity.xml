@@ -1,0 +1,27 @@
+<resources>
+    <string name="activity_activity">مطالعے کی سرگرمی</string>
+    <string name="activity_goal">مطالعے کا ہدف</string>
+    <string name="activity_today">آج کا مطالعہ</string>
+    <string name="activity_goal_met">ہدف پورا ہوا</string>
+    <string name="activity_rest">آج کوئی ہدف نہیں</string>
+    <string name="activity_week">اس ہفتے</string>
+    <string name="activity_goal_days">اس ہفتے پورے ہونے والے اہداف</string>
+    <string name="activity_streak">مسلسل ہدف پورا کرنے کے دن</string>
+    <string name="activity_all">کل وقت</string>
+    <string name="activity_days_read">مطالعے کے دن</string>
+    <string name="activity_track">مطالعے کا وقت ریکارڈ کریں</string>
+    <string name="activity_set">ہدف مقرر کریں</string>
+    <string name="activity_edit">ہدف بدلیں</string>
+    <string name="activity_remove">ہدف ہٹائیں</string>
+    <string name="activity_reset">سرگرمی صاف کریں</string>
+    <string name="activity_reset_detail">مطالعے کا وقت اور ہدف حذف ہو جائیں گے۔ محفوظ کردہ مواد اور مطالعے کا مقام برقرار رہیں گے۔</string>
+    <string name="activity_purpose">صرف ریڈر میں فعال مطالعے کا وقت شمار ہوتا ہے۔ طویل وقفے شمار نہیں ہوتے۔</string>
+    <string name="activity_guest">مہمان کی سرگرمی صرف اسی آلے پر رہتی ہے۔</string>
+    <string name="activity_skip">ابھی نہیں</string>
+    <string name="activity_minutes">روزانہ منٹ</string>
+    <string name="activity_weekdays">مطالعے کے دن</string>
+    <string name="activity_increase">منٹ بڑھائیں</string>
+    <string name="activity_decrease">منٹ گھٹائیں</string>
+    <string name="activity_storage_error">اس آلے پر مطالعے کا ریکارڈ پڑھا یا محفوظ نہیں کیا جا سکا۔</string>
+    <string name="activity_opt_out_pending">مطالعے کے وقت کا ریکارڈ عارضی طور پر رک گیا ہے۔ اسے بند کرنے کی تبدیلی محفوظ نہیں ہو سکی۔ ایپ بند کرنے سے پہلے دوبارہ کوشش کریں۔</string>
+</resources>

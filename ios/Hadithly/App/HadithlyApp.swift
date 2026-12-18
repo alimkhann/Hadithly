@@ -111,6 +111,7 @@ final class ReaderOrientation {
     fileprivate(set) var isResizing = false
 
     var isLocked: Bool { lockedMask != nil }
+    var windowScene: UIWindowScene? { scene }
     var windowSafeInsets: UIEdgeInsets? { scene?.keyWindow?.safeAreaInsets }
     fileprivate var currentOrientation: UIInterfaceOrientation? { scene?.effectiveGeometry.interfaceOrientation }
 

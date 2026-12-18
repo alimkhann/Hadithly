@@ -208,40 +208,60 @@ final class TranslationQ1Tests: XCTestCase {
 
     func testPendingTurnKeepsPageUntilSuccessAndAccountClearCancels() async throws {
         let reader = model()
-        reader.seedForUITest(volumes: [OutlineVolume(volumeId: "1", title: "One", hadithCount: 5), OutlineVolume(volumeId: "2", title: "Two", hadithCount: 5)], selectedVolumeId: "1")
+        reader.seedForUITest(
+            volumes: [
+                OutlineVolume(volumeId: "1", title: "One", hadithCount: 5),
+                OutlineVolume(volumeId: "2", title: "Two", hadithCount: 5),
+            ], selectedVolumeId: "1")
         reader.seedPagesForUITest([reusePage(0)])
         var releases: [CheckedContinuation<ReaderPageResult, Never>] = []
         reader.pageFetchForUITest = { index, _, _ in
             await withCheckedContinuation { releases.append($0) }
         }
-        reader.switchToVolume("2", edge: .first)
+        var committedPages: [String] = []
+        let observeCommit = {
+            XCTAssertNil(reader.pendingTurn)
+            committedPages.append("\(reader.selectedVolumeId ?? ""):\(reader.pageIndex)")
+        }
+        reader.switchToVolume("2", edge: .first, onCommit: observeCommit)
         for _ in 0..<100 where releases.isEmpty { await Task.yield() }
         XCTAssertEqual(reader.selectedVolumeId, "1")
         XCTAssertEqual(reader.pageIndex, 0)
+        XCTAssertTrue(committedPages.isEmpty)
         reader.clearRecentPositions(restartLoading: true)
         releases.removeFirst().resume(returning: reusePage(0))
         for _ in 0..<10 { await Task.yield() }
         XCTAssertEqual(reader.selectedVolumeId, "1")
         XCTAssertNil(reader.pendingTurn)
-        reader.switchToVolume("2", edge: .first)
+        XCTAssertTrue(committedPages.isEmpty)
+        reader.switchToVolume("2", edge: .first, onCommit: observeCommit)
         for _ in 0..<100 where releases.isEmpty { await Task.yield() }
         releases.removeFirst().resume(returning: reusePage(0))
         for _ in 0..<100 where reader.selectedVolumeId != "2" { await Task.yield() }
         XCTAssertEqual(reader.selectedVolumeId, "2")
         XCTAssertNil(reader.pendingTurn)
+        XCTAssertEqual(committedPages, ["2:0"])
         reader.stop()
     }
 
     func testPendingTurnFailureRetryAndExplicitNavigationPriority() async throws {
         let reader = model()
-        reader.seedForUITest(volumes: [OutlineVolume(volumeId: "1", title: "One", hadithCount: 5), OutlineVolume(volumeId: "2", title: "Two", hadithCount: 5)], selectedVolumeId: "1")
+        reader.seedForUITest(
+            volumes: [
+                OutlineVolume(volumeId: "1", title: "One", hadithCount: 5),
+                OutlineVolume(volumeId: "2", title: "Two", hadithCount: 5),
+            ], selectedVolumeId: "1")
         reader.seedPagesForUITest([reusePage(0)])
         var fail = true
         reader.pageFetchForUITest = { index, _, _ in
-            if fail { fail = false; throw OfflineFetchTimeout.timedOut }
+            if fail {
+                fail = false
+                throw OfflineFetchTimeout.timedOut
+            }
             return self.reusePage(index)
         }
-        reader.switchToVolume("2", edge: .last)
+        var failedRequestCommits = 0
+        reader.switchToVolume("2", edge: .last) { failedRequestCommits += 1 }
         for _ in 0..<100 where reader.pendingTurn?.status != .failed { await Task.yield() }
         XCTAssertEqual(reader.pendingTurn?.status, .failed)
         XCTAssertEqual(reader.selectedVolumeId, "1")
@@ -253,18 +273,29 @@ final class TranslationQ1Tests: XCTestCase {
         for _ in 0..<10 { await Task.yield() }
         XCTAssertEqual(reader.pageIndex, 4)
         XCTAssertNil(reader.pendingTurn)
+        XCTAssertEqual(failedRequestCommits, 0)
         reader.stop()
     }
 
     func testSupersededTurnCannotReplaceNewerTarget() async throws {
         let reader = model()
-        reader.seedForUITest(volumes: [OutlineVolume(volumeId: "1", title: "One", hadithCount: 5), OutlineVolume(volumeId: "2", title: "Two", hadithCount: 5)], selectedVolumeId: "1")
+        reader.seedForUITest(
+            volumes: [
+                OutlineVolume(volumeId: "1", title: "One", hadithCount: 5),
+                OutlineVolume(volumeId: "2", title: "Two", hadithCount: 5),
+            ], selectedVolumeId: "1")
         reader.seedPagesForUITest([reusePage(0)])
         var releases: [Int: CheckedContinuation<ReaderPageResult, Never>] = [:]
         reader.pageFetchForUITest = { index, _, _ in await withCheckedContinuation { releases[index] = $0 } }
-        reader.requestTurn(.page("1", 1))
+        var committedPages: [Int] = []
+        let observeCommit = {
+            XCTAssertNil(reader.pendingTurn)
+            committedPages.append(reader.pageIndex)
+        }
+        reader.requestTurn(.page("1", 1), onCommit: observeCommit)
         for _ in 0..<100 where releases[1] == nil { await Task.yield() }
-        reader.requestTurn(.page("1", 2))
+        XCTAssertTrue(committedPages.isEmpty)
+        reader.requestTurn(.page("1", 2), onCommit: observeCommit)
         for _ in 0..<100 where releases[2] == nil { await Task.yield() }
         releases.removeValue(forKey: 2)?.resume(returning: reusePage(2))
         for _ in 0..<100 where reader.pageIndex != 2 { await Task.yield() }
@@ -272,6 +303,7 @@ final class TranslationQ1Tests: XCTestCase {
         for _ in 0..<10 { await Task.yield() }
         XCTAssertEqual(reader.pageIndex, 2)
         XCTAssertNil(reader.pendingTurn)
+        XCTAssertEqual(committedPages, [2])
         reader.stop()
     }
 

@@ -7,6 +7,12 @@ import SwiftUI
 import UIKit
 import os
 
+struct ReaderTurnWitness {
+    weak var scene: UIWindowScene?
+    let generation: Int
+    let originID: String
+}
+
 /// The reader: a quiet dark page. Chrome (top bar, floating pills) hides on
 /// tap; swiping turns pages. No edge-swipe back — closing is an explicit
 /// action that returns to the Library tab.
@@ -14,6 +20,7 @@ struct ReaderView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppEnvironment.self) private var environment
     @Environment(Clerk.self) private var clerk: Clerk?
+    @Environment(ReadingActivity.self) private var guestActivity: ReadingActivity?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.readerSystemDark) private var deviceSystemDark
@@ -139,12 +146,15 @@ environment.readerExperience.pageTransition == .fastFade
     @State private var quickTranslation = false
     @State private var settingsLayoutChanged = false
     @State private var nativeCurlGestureRevision: Int?
+    @State private var windowTurnWitness: ReaderTurnWitness?
     @State private var showReaderMenu = false
     @State private var showSearch = false
     @State private var showSavedShortcut = false
     @State private var showBookmarkPlacement = false
     @State private var showQuotaPaywall = false
     @State private var hadithModalPresented = false
+    @State private var guestReadingPausedForMenu = false
+    @State private var guestTurnReceiptGeneration = 0
     @State private var idleTouchActivity = ReaderIdleTouchActivity()
     @State private var orientation = ReaderOrientation()
     @State private var readerSafeInsets: UIEdgeInsets?
@@ -342,6 +352,7 @@ environment.readerExperience.pageTransition == .fastFade
             }
         }
         .onDisappear {
+            invalidateGuestTurnReceipts()
             model?.endMeasurement()
             model?.saveCurrentProgress()
             model?.stop()
@@ -369,11 +380,20 @@ environment.readerExperience.pageTransition == .fastFade
                 if readerSafeInsets == nil { readerSafeInsets = liveWindowSafeInsets }
                 model?.refreshLayeredAuthorization()
             } else {
+                invalidateGuestTurnReceipts()
                 speechVoiceTags = []
                 model?.privateTranslation.close()
                 model?.endViewportInteractions()
                 model?.saveCurrentProgress()
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIScene.willDeactivateNotification)) { notification in
+            // The native notification precedes a new SwiftUI Environment snapshot.
+            guard let scene = notification.object as? UIWindowScene, scene === orientation.windowScene else { return }
+            invalidateGuestTurnReceipts()
+        }
+        .onChange(of: guestReadingAuthorized) { _, authorized in
+            if !authorized { invalidateGuestTurnReceipts() }
         }
         .onChange(of: model?.phase) { _, phase in
             if case .failed = phase {
@@ -605,6 +625,86 @@ environment.readerExperience.pageTransition == .fastFade
         }
     }
 
+    private var guestReadingAuthorized: Bool {
+        guestActivity?.isBound == true && clerk?.isLoaded == true && clerk?.session == nil && clerk?.user == nil
+    }
+
+    private func guestReadingEligible(_ model: ReaderModel) -> Bool {
+        guestReadingAuthorized && scenePhase == .active && !readerModalPresented && !showReaderMenu
+            && !model.isLocalPreview && !model.currentPageHadiths.isEmpty
+    }
+
+    private func countsGuestReading(_ model: ReaderModel) -> Bool {
+        !guestReadingPausedForMenu && guestReadingEligible(model)
+    }
+
+    private func invalidateGuestTurnReceipts() {
+        guestTurnReceiptGeneration += 1
+        windowTurnWitness = nil
+    }
+
+    private func pauseGuestReadingForMenu(_ model: ReaderModel) {
+        guard guestReadingEligible(model) else { return }
+        invalidateGuestTurnReceipts()
+        guard !guestReadingPausedForMenu else { return }
+        guestReadingPausedForMenu = true
+        guestActivity?.readerVisible(false)
+    }
+
+    private func recordGuestPageInput(_ model: ReaderModel) {
+        guard guestReadingEligible(model) else { return }
+        if guestReadingPausedForMenu {
+            guestReadingPausedForMenu = false
+            guestActivity?.readerVisible(true)
+        }
+        guestActivity?.interact()
+    }
+
+    private func guestTurnWitness(_ model: ReaderModel) -> ReaderTurnWitness? {
+        guard guestReadingEligible(model), let scene = orientation.windowScene,
+            scene.activationState == .foregroundActive,
+            let originID = model.renderedCurrentPage()?.id
+        else { return nil }
+        return ReaderTurnWitness(scene: scene, generation: guestTurnReceiptGeneration, originID: originID)
+    }
+
+    private func recordGuestTurn(_ witness: ReaderTurnWitness?, in model: ReaderModel) {
+        guard let witness, let scene = witness.scene, orientation.windowScene === scene,
+            scene.activationState == .foregroundActive,
+            guestTurnReceiptGeneration == witness.generation,
+            let destination = model.renderedCurrentPage(), destination.id != witness.originID
+        else { return }
+        recordGuestPageInput(model)
+    }
+
+    @discardableResult
+    private func commitGuestAwarePage(
+        _ destination: ReaderModel.RenderedPageContext, in model: ReaderModel, witness: ReaderTurnWitness?
+    ) -> Bool {
+        guard model.commitRenderedPage(destination) else { return false }
+        recordGuestTurn(witness, in: model)
+        return true
+    }
+
+    private func unpreparedGuestTurnReceipt(
+        _ model: ReaderModel, target: ReaderModel.TurnTarget, witness: ReaderTurnWitness?
+    ) -> (() -> Void)? {
+        guard let witness, guestReadingPausedForMenu else { return nil }
+        return { [weak model] in
+            guard guestReadingPausedForMenu, let model, let destination = model.renderedCurrentPage() else { return }
+            switch target {
+            case .page(let volume, let index):
+                guard destination.volume.volumeId == volume, destination.index == index else { return }
+            case .volumeEdge(let volume, let edge):
+                let index = edge == .first ? 0 : destination.payload.totalPages - 1
+                guard destination.volume.volumeId == volume, destination.index == index else { return }
+            case .jump:
+                return
+            }
+            recordGuestTurn(witness, in: model)
+        }
+    }
+
     private func readingViewport(_ model: ReaderModel) -> some View {
         GeometryReader { viewport in
             ZStack {
@@ -760,47 +860,63 @@ environment.readerExperience.pageTransition == .fastFade
             if cornerOrientation == shown { cornerOrientation = nil }
         }
         .overlay {
-            if nativeCurlProbeEnabled {
-                WindowSwipeRecognizer(
-                    pageDirection: pagingPolicy.pageDirection,
-                    isEnabled: { !readerModalPresented },
-                    onTurn: { turn in
-                        guard nativeCurlGestureRevision == model.navigationRevision,
-                              model.renderedNeighbor(turn) == nil else { return }
-                        turnPage(model, turn: turn)
-                    },
-                    onProgress: { offset in
-                        if offset != 0 && nativeCurlGestureRevision == nil {
-                            nativeCurlGestureRevision = model.navigationRevision
+                if nativeCurlProbeEnabled {
+                    WindowSwipeRecognizer(
+                        pageDirection: pagingPolicy.pageDirection,
+                        isEnabled: { !readerModalPresented },
+                        onTurn: { turn in
+                            guard nativeCurlGestureRevision == model.navigationRevision,
+                                model.renderedNeighbor(turn) == nil
+                            else { return }
+                            turnPage(model, turn: turn, witness: windowTurnWitness)
+                        },
+                        onProgress: { offset in
+                            if offset != 0 && nativeCurlGestureRevision == nil {
+                                nativeCurlGestureRevision = model.navigationRevision
+                            }
+                        },
+                        onRelease: { _ in
+                            nativeCurlGestureRevision = nil
+                            windowTurnWitness = nil
+                        },
+                        onBegin: { windowTurnWitness = guestTurnWitness(model) },
+                        onTouchActivity: { active in
+                            idleTouchActivity.record(active)
+                            if countsGuestReading(model) { guestActivity?.interact() }
                         }
-                    },
-                    onRelease: { _ in nativeCurlGestureRevision = nil },
-                    onTouchActivity: { active in idleTouchActivity.record(active) }
-                )
-                .frame(width: 0, height: 0)
-                .accessibilityHidden(true)
-            } else {
-                WindowSwipeRecognizer(
-                    pageDirection: pagingPolicy.pageDirection,
-                    isEnabled: { !readerModalPresented },
-                    onTurn: { _ in },
-                    onProgress: { dragProgress(model, offset: $0) },
-                    onRelease: { turn in
-#if DEBUG
-                        model.navigationTraceForUITest?(turn == nil ? "drag-cancel" : "drag-turn")
-#endif
-                        dragReleased(model, turn: turn)
-                    },
-                    onTouchActivity: { active in idleTouchActivity.record(active) }
-                )
-                .frame(width: 0, height: 0)
-                .accessibilityHidden(true)
+                    )
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+                } else {
+                    WindowSwipeRecognizer(
+                        pageDirection: pagingPolicy.pageDirection,
+                        isEnabled: { !readerModalPresented },
+                        onTurn: { _ in },
+                        onProgress: { dragProgress(model, offset: $0) },
+                        onRelease: { turn in
+                            #if DEBUG
+                            model.navigationTraceForUITest?(turn == nil ? "drag-cancel" : "drag-turn")
+                            #endif
+                            let witness = windowTurnWitness
+                            windowTurnWitness = nil
+                            dragReleased(model, turn: turn, witness: witness)
+                        },
+                        onBegin: { windowTurnWitness = guestTurnWitness(model) },
+                        onTouchActivity: { active in
+                            idleTouchActivity.record(active)
+                            if countsGuestReading(model) { guestActivity?.interact() }
+                        }
+                    )
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+                }
             }
-        }
         .accessibilityAction(named: "Previous page") {
+                recordGuestPageInput(model)
             turnPage(model, turn: .previous)
         }
         .accessibilityAction(named: "Next page") {
+                recordGuestPageInput(model)
             turnPage(model, turn: .next)
         }
         // The visual reader has no permanent controls, so VoiceOver needs an
@@ -811,6 +927,21 @@ environment.readerExperience.pageTransition == .fastFade
             toggleChrome(model)
         }
         .onPreferenceChange(ReaderHadithModalKey.self) { hadithModalPresented = $0 }
+            .onChange(of: countsGuestReading(model), initial: true) { _, counts in
+                guestActivity?.readerVisible(counts)
+            }
+            .task(id: countsGuestReading(model) && guestActivity?.progress.trackingEnabled == true) {
+                guard countsGuestReading(model), guestActivity?.progress.trackingEnabled == true else { return }
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                    guard countsGuestReading(model) else { return }
+                    guestActivity?.checkpoint()
+                }
+            }
+            .onDisappear {
+                invalidateGuestTurnReceipts()
+                guestActivity?.readerVisible(false)
+            }
             .onChange(of: scenePhase == .active && !readerModalPresented && !showReaderMenu, initial: true) {
                 _, active in
                 model.setOpenedTranslationVisible(active)
@@ -933,7 +1064,9 @@ environment.readerExperience.pageTransition == .fastFade
                         onTap: { toggleChrome(model) },
                         onShowPaywall: { showQuotaPaywall = true },
                         edgeTapsTurnPage: true,
-                        scrollProgress: model.isCommitted(context) ? scrollProgress : nil
+                        scrollProgress: model.isCommitted(context) ? scrollProgress : nil,
+                        onGuestMenuHold: { pauseGuestReadingForMenu(model) },
+                        onGuestPageInput: { recordGuestPageInput(model) }
                     )
                     .background { readingPageSurface.ignoresSafeArea() }
                     .environment(environment)
@@ -955,10 +1088,11 @@ environment.readerExperience.pageTransition == .fastFade
                 model.navigationTraceForUITest?("drag-start")
 #endif
             },
-            onUnpreparedTurn: { turnPage(model, turn: $0) },
-            commit: { destination, revision, originID in
+            makeTurnWitness: { guestTurnWitness(model) },
+            onUnpreparedTurn: { turn, witness in turnPage(model, turn: turn, witness: witness) },
+            commit: { destination, revision, originID, witness in
                 guard model.navigationRevision == revision, model.renderedCurrentPage()?.id == originID else { return false }
-                return model.commitRenderedPage(destination)
+                return commitGuestAwarePage(destination, in: model, witness: witness)
             }
         )
         .ignoresSafeArea(edges: [.top, .bottom])
@@ -1008,7 +1142,9 @@ environment.readerExperience.pageTransition == .fastFade
                             scrollProgress: active ? scrollProgress : nil,
                             onViewportSnapshot: active && curlPrototypeEnabled ? { snapshot in
                                 if curlViewportSnapshot != snapshot { curlViewportSnapshot = snapshot }
-                            } : nil
+                                } : nil,
+                            onGuestMenuHold: { pauseGuestReadingForMenu(model) },
+                            onGuestPageInput: { recordGuestPageInput(model) }
                         )
                         .scrollDisabled(!active || horizontalDragging || pageSettling)
                         .allowsHitTesting(active && !pageSettling)
@@ -1124,7 +1260,7 @@ environment.readerExperience.pageTransition == .fastFade
     /// the incoming page is pixel-identical to the neighbor just shown, so
     /// the swap is invisible and nothing ever flickers. Anything short
     /// springs back in place. No haptic: page settle is silent (round 5).
-    private func dragReleased(_ model: ReaderModel, turn: ReaderPageTurn?) {
+    private func dragReleased(_ model: ReaderModel, turn: ReaderPageTurn?, witness: ReaderTurnWitness? = nil) {
         if gestureInvalidated {
             gestureInvalidated = false
             return
@@ -1165,7 +1301,7 @@ environment.readerExperience.pageTransition == .fastFade
                 pageDragOffset = 0
                 horizontalDragging = false
                 clearFrozenStrip()
-                turnPage(model, turn: turn)
+                turnPage(model, turn: turn, witness: witness)
             }
             return
         }
@@ -1197,7 +1333,9 @@ environment.readerExperience.pageTransition == .fastFade
                        model.pages.indices.contains(originIndex),
                        model.pages[originIndex].pageKey == originPageKey,
                        model.pages[originIndex].contentVersion == originContentVersion {
-                        if let destination { _ = model.commitRenderedPage(destination) }
+                        if let destination {
+                            commitGuestAwarePage(destination, in: model, witness: witness)
+                        }
                     }
                     pageDragOffset = 0
                     horizontalDragging = false
@@ -1208,7 +1346,9 @@ environment.readerExperience.pageTransition == .fastFade
         } else {
             pageDragOffset = 0
             horizontalDragging = false
-            if let destination { _ = model.commitRenderedPage(destination) }
+            if let destination {
+                commitGuestAwarePage(destination, in: model, witness: witness)
+            }
             clearFrozenStrip()
         }
     }
@@ -1225,7 +1365,9 @@ environment.readerExperience.pageTransition == .fastFade
         model.chromeVisible.toggle()
     }
 
-    private func turnPage(_ model: ReaderModel, turn: ReaderPageTurn) {
+    private func turnPage(
+        _ model: ReaderModel, turn: ReaderPageTurn, witness: ReaderTurnWitness? = nil
+    ) {
         if fastFadeEnabled, !curlPrototypeEnabled, !reduceMotion, !pageSettling,
            let origin = model.renderedCurrentPage(), model.renderedNeighbor(turn) != nil {
             frozenOrigin = origin
@@ -1234,24 +1376,35 @@ environment.readerExperience.pageTransition == .fastFade
             frozenOriginRevision = model.navigationRevision
             stripFrozen = true
             pageDragOffset = 0
-            dragReleased(model, turn: turn)
+            dragReleased(model, turn: turn, witness: witness)
             return
+        }
+        func receipt(_ target: ReaderModel.TurnTarget) -> (() -> Void)? {
+            unpreparedGuestTurnReceipt(model, target: target, witness: witness)
         }
         if turn == .next {
             if model.hasNextPage {
-                if let volume = model.selectedVolumeId { model.requestTurn(.page(volume, model.nextTurnIndex)) }
+                if let volume = model.selectedVolumeId {
+                    let target: ReaderModel.TurnTarget = .page(volume, model.nextTurnIndex)
+                    model.requestTurn(target, onCommit: receipt(target))
+                }
             } else if let next = model.nextVolume {
                 // An outward swipe past the last page advances to the next
                 // volume's first page — the same jump path as the pills.
-                model.switchToVolume(next.volumeId, edge: .first)
+                model.switchToVolume(next.volumeId, edge: .first, onCommit: receipt(.volumeEdge(next.volumeId, .first)))
             }
         } else {
             if model.hasPreviousPage {
-                if let volume = model.selectedVolumeId { model.requestTurn(.page(volume, model.previousTurnIndex)) }
+                if let volume = model.selectedVolumeId {
+                    let target: ReaderModel.TurnTarget = .page(volume, model.previousTurnIndex)
+                    model.requestTurn(target, onCommit: receipt(target))
+                }
             } else if let previous = model.previousVolume {
                 // Before the first page goes to the previous volume's last
                 // page — the same jump path as the pills.
-                model.switchToVolume(previous.volumeId, edge: .last)
+                model.switchToVolume(
+                    previous.volumeId, edge: .last, onCommit: receipt(.volumeEdge(previous.volumeId, .last))
+                )
             }
         }
     }
@@ -1328,7 +1481,12 @@ environment.readerExperience.pageTransition == .fastFade
                 ReaderBottomCircles(
                     menuOpen: showReaderMenu,
                     palette: palette,
-                    onClose: { model.saveCurrentProgress(); model.clearRecentPositions(); dismiss() },
+                    onClose: {
+                        invalidateGuestTurnReceipts()
+                        model.saveCurrentProgress()
+                        model.clearRecentPositions()
+                        dismiss()
+                    },
                     onMenu: {
                         ReaderHapticDispatcher.trigger(.menuToggle)
                         withAnimation(chromeAnimation) { showReaderMenu.toggle() }
@@ -1889,12 +2047,14 @@ private struct ReaderScrollActivityModifier: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     @State private var profile: ReaderActiveScrollProfile?
     let onActivityChanged: (Bool) -> Void
+    let onUserInput: () -> Void
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
             content.onScrollPhaseChange { _, phase in
                 onActivityChanged(phase != .idle)
+                if phase == .interacting { onUserInput() }
                 profile?.setActive(phase == .interacting || phase == .decelerating)
             }
             .onAppear {
@@ -2132,6 +2292,8 @@ struct ReaderPageView: View {
     var isVisualCopy = false
     var visualSnapshot: ReaderViewportSnapshot? = nil
     var onVisualReady: (() -> Void)? = nil
+    var onGuestMenuHold: () -> Void = {}
+    var onGuestPageInput: () -> Void = {}
 
     @State private var initialLanding: ReaderVerticalLandingRequest?
     @State private var initializedLanding = false
@@ -2225,7 +2387,8 @@ struct ReaderPageView: View {
             palette: palette,
             onRetry: { model.retryTranslation(for: hadith) },
             onShowPaywall: onShowPaywall,
-            isActivePage: isActive
+            isActivePage: isActive,
+            onGuestMenuHold: onGuestMenuHold
         )
         .id(hadith.internalId)
         .background(GeometryReader { geometry in
@@ -2654,14 +2817,19 @@ struct ReaderPageView: View {
                 .onChange(of: layout) { _, _ in
                     DispatchQueue.main.async { handleFrames(liveAnchorFrames.value) }
                 }
-                .modifier(ReaderScrollActivityModifier(onActivityChanged: { active in
-                    guard isActive else { return }
-                    model.setViewportActive(active, id: viewportMotionID)
-                }))
+                .modifier(
+                    ReaderScrollActivityModifier(
+                        onActivityChanged: { active in
+                            guard isActive else { return }
+                            model.setViewportActive(active, id: viewportMotionID)
+                        },
+                        onUserInput: { if isActive { onGuestPageInput() } }
+                    ))
 
             }
             .contentShape(Rectangle())
             .onTapGesture(coordinateSpace: .local) { point in
+                if isActive { onGuestPageInput() }
                 let edge = point.x <= viewport.size.width * 0.12 || point.x >= viewport.size.width * 0.88
                 let verticalRange = point.y >= viewport.size.height * 0.15 && point.y <= viewport.size.height * 0.85
                 if !edgeTapsTurnPage || !edge || !verticalRange { onTap() }
@@ -3047,6 +3215,7 @@ struct HadithBlock: View {
     let onShowPaywall: () -> Void
     var isActivePage = true
     var sizingPublication: ReaderSizingPublication? = nil
+    var onGuestMenuHold: () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceFeedbackMotion
     @ScaledMetric(relativeTo: .caption) private var narratorSize = 12.0
@@ -3149,6 +3318,7 @@ struct HadithBlock: View {
         // never tick.
         .onLongPressGesture(minimumDuration: 0.5) {
             guard !model.isLocalPreview else { return }
+                if isActivePage { onGuestMenuHold() }
             environment.readerExperience.dismissActionHint()
             ReaderHapticDispatcher.trigger(.contextMenuOpen)
         }
@@ -4460,6 +4630,7 @@ struct WindowSwipeRecognizer: UIViewRepresentable {
     var onTurn: (ReaderPageTurn) -> Void
     var onProgress: (CGFloat) -> Void = { _ in }
     var onRelease: ((ReaderPageTurn?) -> Void)? = nil
+    var onBegin: (() -> Void)? = nil
     var onTouchActivity: ((Bool) -> Void)? = nil
 
     func makeCoordinator() -> ReaderPagingPanHandler {
@@ -4469,6 +4640,7 @@ struct WindowSwipeRecognizer: UIViewRepresentable {
             onTurn: onTurn,
             onProgress: onProgress,
             onRelease: onRelease,
+            onBegin: onBegin,
             onTouchActivity: onTouchActivity
         )
     }
@@ -4488,6 +4660,7 @@ struct WindowSwipeRecognizer: UIViewRepresentable {
         context.coordinator.onTurn = onTurn
         context.coordinator.onProgress = onProgress
         context.coordinator.onRelease = onRelease
+        context.coordinator.onBegin = onBegin
         context.coordinator.onTouchActivity = onTouchActivity
         if let window = uiView.window { context.coordinator.installIfNeeded(on: window) }
     }

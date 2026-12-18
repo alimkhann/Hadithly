@@ -1,0 +1,27 @@
+<resources>
+    <string name="activity_activity">Shughuli za kusoma</string>
+    <string name="activity_goal">Lengo la kusoma</string>
+    <string name="activity_today">Usomaji wa leo</string>
+    <string name="activity_goal_met">Lengo limefikiwa</string>
+    <string name="activity_rest">Hakuna lengo leo</string>
+    <string name="activity_week">Wiki hii</string>
+    <string name="activity_goal_days">Malengo yaliyofikiwa wiki hii</string>
+    <string name="activity_streak">Siku mfululizo za kufikia lengo</string>
+    <string name="activity_all">Jumla ya muda</string>
+    <string name="activity_days_read">Siku za kusoma</string>
+    <string name="activity_track">Fuatilia muda wa kusoma</string>
+    <string name="activity_set">Weka lengo</string>
+    <string name="activity_edit">Hariri lengo</string>
+    <string name="activity_remove">Ondoa lengo</string>
+    <string name="activity_reset">Futa shughuli</string>
+    <string name="activity_reset_detail">Muda wa kusoma na lengo vitafutwa. Vilivyohifadhiwa na nafasi za kusoma zitabaki.</string>
+    <string name="activity_purpose">Ni muda wa kusoma tu unaohesabiwa. Mapumziko marefu hayahesabiwi.</string>
+    <string name="activity_guest">Shughuli za mgeni hubaki kwenye kifaa hiki tu.</string>
+    <string name="activity_skip">Si sasa</string>
+    <string name="activity_minutes">Dakika kwa siku</string>
+    <string name="activity_weekdays">Siku za kusoma</string>
+    <string name="activity_increase">Ongeza dakika</string>
+    <string name="activity_decrease">Punguza dakika</string>
+    <string name="activity_storage_error">Imeshindikana kusoma au kuhifadhi shughuli kwenye kifaa hiki.</string>
+    <string name="activity_opt_out_pending">Ufuatiliaji wa kusoma umesitishwa kwa muda. Ombi la kuuzima halikuhifadhiwa. Jaribu tena kabla ya kufunga programu.</string>
+</resources>

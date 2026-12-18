@@ -1,0 +1,27 @@
+<resources>
+    <string name="activity_activity">Atividade de leitura</string>
+    <string name="activity_goal">Meta de leitura</string>
+    <string name="activity_today">Leitura de hoje</string>
+    <string name="activity_goal_met">Meta atingida</string>
+    <string name="activity_rest">Sem meta hoje</string>
+    <string name="activity_week">Esta semana</string>
+    <string name="activity_goal_days">Metas atingidas na semana</string>
+    <string name="activity_streak">Dias seguidos com a meta cumprida</string>
+    <string name="activity_all">Tempo total</string>
+    <string name="activity_days_read">Dias de leitura</string>
+    <string name="activity_track">Registrar o tempo de leitura</string>
+    <string name="activity_set">Definir meta</string>
+    <string name="activity_edit">Editar meta</string>
+    <string name="activity_remove">Remover meta</string>
+    <string name="activity_reset">Redefinir atividade</string>
+    <string name="activity_reset_detail">O tempo de leitura e a meta serão apagados. Os itens salvos e as posições de leitura serão mantidos.</string>
+    <string name="activity_purpose">Só conta o tempo ativo no leitor, sem pausas longas.</string>
+    <string name="activity_guest">A atividade de visitante fica apenas neste dispositivo.</string>
+    <string name="activity_skip">Agora não</string>
+    <string name="activity_minutes">Minutos por dia</string>
+    <string name="activity_weekdays">Dias de leitura</string>
+    <string name="activity_increase">Aumentar minutos</string>
+    <string name="activity_decrease">Diminuir minutos</string>
+    <string name="activity_storage_error">Não foi possível ler ou salvar a atividade neste dispositivo.</string>
+    <string name="activity_opt_out_pending">O acompanhamento da leitura está pausado. Não foi possível salvar a desativação. Tente novamente antes de fechar o app.</string>
+</resources>

@@ -1,0 +1,27 @@
+<resources>
+    <string name="activity_activity">Okuma etkinliği</string>
+    <string name="activity_goal">Okuma hedefi</string>
+    <string name="activity_today">Bugünkü okuma</string>
+    <string name="activity_goal_met">Hedefe ulaştınız</string>
+    <string name="activity_rest">Bugün hedef yok</string>
+    <string name="activity_week">Bu hafta</string>
+    <string name="activity_goal_days">Bu hafta ulaşılan hedefler</string>
+    <string name="activity_streak">Art arda hedefe ulaşılan günler</string>
+    <string name="activity_all">Toplam süre</string>
+    <string name="activity_days_read">Okuma yapılan günler</string>
+    <string name="activity_track">Okuma süresini takip et</string>
+    <string name="activity_set">Hedef belirle</string>
+    <string name="activity_edit">Hedefi düzenle</string>
+    <string name="activity_remove">Hedefi kaldır</string>
+    <string name="activity_reset">Etkinliği sıfırla</string>
+    <string name="activity_reset_detail">Okuma süresi ve hedef silinir. Kaydedilenler ve okuma konumları korunur.</string>
+    <string name="activity_purpose">Yalnızca okuma ekranındaki etkin süre sayılır. Uzun aralar sayılmaz.</string>
+    <string name="activity_guest">Misafir etkinliği yalnızca bu cihazda kalır.</string>
+    <string name="activity_skip">Şimdi değil</string>
+    <string name="activity_minutes">Günlük dakika</string>
+    <string name="activity_weekdays">Okuma günleri</string>
+    <string name="activity_increase">Dakikayı artır</string>
+    <string name="activity_decrease">Dakikayı azalt</string>
+    <string name="activity_storage_error">Bu cihazdaki okuma etkinliği okunamadı veya kaydedilemedi.</string>
+    <string name="activity_opt_out_pending">Okuma takibi duraklatıldı. Takibi kapatma işlemi kaydedilemedi. Uygulamayı kapatmadan önce yeniden deneyin.</string>
+</resources>

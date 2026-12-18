@@ -1,0 +1,27 @@
+<resources>
+    <string name="activity_activity">पढ़ने की गतिविधि</string>
+    <string name="activity_goal">पढ़ने का लक्ष्य</string>
+    <string name="activity_today">आज का पठन</string>
+    <string name="activity_goal_met">लक्ष्य पूरा हुआ</string>
+    <string name="activity_rest">आज कोई लक्ष्य नहीं</string>
+    <string name="activity_week">इस हफ़्ते</string>
+    <string name="activity_goal_days">इस हफ़्ते पूरे हुए लक्ष्य</string>
+    <string name="activity_streak">लगातार लक्ष्य पूरे करने के दिन</string>
+    <string name="activity_all">कुल समय</string>
+    <string name="activity_days_read">पढ़ने के दिन</string>
+    <string name="activity_track">पढ़ने का समय दर्ज करें</string>
+    <string name="activity_set">लक्ष्य तय करें</string>
+    <string name="activity_edit">लक्ष्य बदलें</string>
+    <string name="activity_remove">लक्ष्य हटाएँ</string>
+    <string name="activity_reset">गतिविधि मिटाएँ</string>
+    <string name="activity_reset_detail">पढ़ने का समय और लक्ष्य मिट जाएँगे। सहेजी गई सामग्री और पढ़ने की जगह बनी रहेंगी।</string>
+    <string name="activity_purpose">रीडर में सक्रिय होकर पढ़ने का समय ही गिना जाता है। लंबे विराम नहीं गिने जाते।</string>
+    <string name="activity_guest">अतिथि की गतिविधि केवल इस डिवाइस पर रहती है।</string>
+    <string name="activity_skip">अभी नहीं</string>
+    <string name="activity_minutes">हर दिन मिनट</string>
+    <string name="activity_weekdays">पढ़ने के दिन</string>
+    <string name="activity_increase">मिनट बढ़ाएँ</string>
+    <string name="activity_decrease">मिनट घटाएँ</string>
+    <string name="activity_storage_error">इस डिवाइस पर पढ़ने की गतिविधि खोली या सेव नहीं की जा सकी।</string>
+    <string name="activity_opt_out_pending">पढ़ने का समय दर्ज करना रुका हुआ है। इसे बंद करने का बदलाव सहेजा नहीं जा सका। ऐप बंद करने से पहले फिर कोशिश करें।</string>
+</resources>

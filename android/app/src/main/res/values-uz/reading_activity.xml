@@ -1,0 +1,27 @@
+<resources>
+    <string name="activity_activity">O‘qish statistikasi</string>
+    <string name="activity_goal">O‘qish maqsadi</string>
+    <string name="activity_today">Bugungi o‘qish</string>
+    <string name="activity_goal_met">Maqsad bajarildi</string>
+    <string name="activity_rest">Bugun maqsad yo‘q</string>
+    <string name="activity_week">Bu hafta</string>
+    <string name="activity_goal_days">Bu hafta bajarilgan maqsadlar</string>
+    <string name="activity_streak">Ketma-ket maqsadga erishilgan kunlar</string>
+    <string name="activity_all">Jami vaqt</string>
+    <string name="activity_days_read">O‘qilgan kunlar</string>
+    <string name="activity_track">O‘qish vaqtini hisoblash</string>
+    <string name="activity_set">Maqsad qo‘yish</string>
+    <string name="activity_edit">Maqsadni o‘zgartirish</string>
+    <string name="activity_remove">Maqsadni olib tashlash</string>
+    <string name="activity_reset">Statistikani tozalash</string>
+    <string name="activity_reset_detail">O‘qish vaqti va maqsad o‘chadi. Saqlanganlar va o‘qish joylari qoladi.</string>
+    <string name="activity_purpose">Faqat o‘qish ekranidagi faol vaqt hisoblanadi. Uzoq tanaffuslar hisoblanmaydi.</string>
+    <string name="activity_guest">Mehmon statistikasi faqat shu qurilmada qoladi.</string>
+    <string name="activity_skip">Hozir emas</string>
+    <string name="activity_minutes">Kuniga daqiqa</string>
+    <string name="activity_weekdays">O‘qish kunlari</string>
+    <string name="activity_increase">Daqiqa qo‘shish</string>
+    <string name="activity_decrease">Daqiqa kamaytirish</string>
+    <string name="activity_storage_error">Bu qurilmada o‘qish statistikasini o‘qib yoki saqlab bo‘lmadi.</string>
+    <string name="activity_opt_out_pending">O‘qish vaqtini kuzatish vaqtincha to‘xtatildi. Uni o‘chirish saqlanmadi. Ilovani yopishdan oldin qayta urinib ko‘ring.</string>
+</resources>

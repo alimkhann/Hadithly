@@ -1,0 +1,27 @@
+<resources>
+    <string name="activity_activity">Aktivitas membaca</string>
+    <string name="activity_goal">Target membaca</string>
+    <string name="activity_today">Bacaan hari ini</string>
+    <string name="activity_goal_met">Target tercapai</string>
+    <string name="activity_rest">Tanpa target hari ini</string>
+    <string name="activity_week">Minggu ini</string>
+    <string name="activity_goal_days">Target tercapai minggu ini</string>
+    <string name="activity_streak">Hari berturut-turut mencapai target</string>
+    <string name="activity_all">Total waktu</string>
+    <string name="activity_days_read">Hari membaca</string>
+    <string name="activity_track">Catat waktu membaca</string>
+    <string name="activity_set">Atur target</string>
+    <string name="activity_edit">Ubah target</string>
+    <string name="activity_remove">Hapus target</string>
+    <string name="activity_reset">Atur ulang aktivitas</string>
+    <string name="activity_reset_detail">Waktu membaca dan target akan dihapus. Item tersimpan dan posisi bacaan tetap ada.</string>
+    <string name="activity_purpose">Hanya waktu aktif di layar baca yang dihitung. Jeda lama tidak dihitung.</string>
+    <string name="activity_guest">Aktivitas tamu hanya disimpan di perangkat ini.</string>
+    <string name="activity_skip">Nanti saja</string>
+    <string name="activity_minutes">Menit per hari</string>
+    <string name="activity_weekdays">Hari membaca</string>
+    <string name="activity_increase">Tambah menit</string>
+    <string name="activity_decrease">Kurangi menit</string>
+    <string name="activity_storage_error">Aktivitas di perangkat ini tidak dapat dibaca atau disimpan.</string>
+    <string name="activity_opt_out_pending">Pelacakan membaca dijeda. Perubahan untuk menonaktifkannya tidak tersimpan. Coba lagi sebelum menutup aplikasi.</string>
+</resources>
