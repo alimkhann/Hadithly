@@ -3553,14 +3553,19 @@ struct HadithBlock: View {
                         for: translation, locale: language, now: Date.now.timeIntervalSince1970 * 1000)
                 {
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        Text(explanation.body)
+                        Text(verbatim: explanation.body)
                             .font(.callout)
                             .foregroundStyle(palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(verbatim: explanation.credit)
                             .font(.caption)
                             .foregroundStyle(palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Theme.Spacing.md)
+                    .background(palette.surface, in: Theme.Shape.control)
                     .environment(\.layoutDirection, LocaleFallback.isRTL(language) ? .rightToLeft : .leftToRight)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("reader.publisherExplanation")
