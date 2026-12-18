@@ -403,6 +403,7 @@ final class ReaderModel {
     var installedTopicLanding: InstalledPublisherTopics.Landing?
     var guestPosition: GuestLayeredReadingPosition?
     var dailyTarget: DailyReaderTarget?
+    var firstReadingAnchor: ReadingPositionAnchor?
     var savedHadithId: String?
     private var guestPrimaryPinned = true
     private var firstLayeredTarget: LayeredPassageLocation?
@@ -1881,7 +1882,7 @@ final class ReaderModel {
         let generation = readingBindingGeneration
         let topic = installedTopicLanding
         offlineStore.layeredAccountChanged()
-        let position = openPosition?.anchor
+        let position = firstReadingAnchor ?? openPosition?.anchor
         let known = offlineStore.isLayeredCollection(collectionSlug)
         let hasTarget = position != nil || openHadithNumber != nil || guestPosition != nil
         let canDiscoverRemotely =
@@ -1970,6 +1971,7 @@ final class ReaderModel {
                 let target = try? await candidate.location(
                     target: address, volumeHint: openPosition?.volumeId ?? openVolumeId)
             else { return nil }
+            if let firstReadingAnchor, target.legacyAnchor != firstReadingAnchor { return nil }
             landingTarget = target
         }
         let outline = try await candidate.outline(openingAt: landingTarget?.volumeId ?? openVolumeId)
@@ -2384,8 +2386,20 @@ final class ReaderModel {
         }
     }
 
+    private var hasExactEntryIdentity: Bool { dailyTarget != nil || firstReadingAnchor != nil }
+    private func matchesFirstReadingOrDailyLanding(_ hadith: ReaderHadith) -> Bool {
+        guard let anchor = firstReadingAnchor else { return matchesDailyLanding(hadith) }
+        if let proof = firstLayeredTarget, layeredSession != nil {
+            return hadith.provider == "layered" && hadith.canonicalId == proof.canonicalId
+                && hadith.layeredArabicIndexSHA256 == proof.indexSHA256 && hadith.layeredLegacyAnchor == anchor
+        }
+        return hadith.provider == anchor.provider && hadith.collectionSlug == anchor.collectionSlug
+            && hadith.providerHadithId == anchor.providerHadithId
+            && hadith.canonicalId == "\(anchor.provider):\(anchor.collectionSlug):\(anchor.providerHadithId)"
+    }
+
     private func hasUniqueLanding(in items: [ReaderHadith]) -> Bool {
-        guard let match = items.first(where: matchesDailyLanding) else { return false }
+        guard let match = items.first(where: matchesFirstReadingOrDailyLanding) else { return false }
         return items.filter { $0.providerHadithId == match.providerHadithId }.count == 1
     }
 
@@ -2828,7 +2842,8 @@ final class ReaderModel {
                     return
                 }
             }
-            if case .loadingOutline = phase, dailyTarget != nil, !hasUniqueLanding(in: result.items) {
+            if case .loadingOutline = phase, hasExactEntryIdentity, !hasUniqueLanding(in: result.items) {
+                if firstReadingAnchor != nil { pageStore.discardRejected(result, for: request) }
                 if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber) {
                     phase = .failed(.page)
                 }
@@ -2905,7 +2920,7 @@ final class ReaderModel {
         else { return false }
         guard let result = offlinePayload(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber),
               !result.items.isEmpty else { return false }
-        if case .loadingOutline = phase, dailyTarget != nil, !hasUniqueLanding(in: result.items) {
+        if case .loadingOutline = phase, hasExactEntryIdentity, !hasUniqueLanding(in: result.items) {
             return false
         }
         usedOfflineForEntry = true
@@ -4289,6 +4304,16 @@ final class ReaderPageContentStore {
             && $0.value.page.items.contains { $0.providerHadithId == target } }).max(by: { $0.value.sequence < $1.value.sequence }) else { return nil }
         touch(hit.key)
         return hit.value.page
+    }
+
+    func discardRejected(_ page: ReaderPageResult, for request: Request) {
+        let slot = Slot(collection: request.collection, volume: request.volume, index: max(0, page.page - 1))
+        guard let entry = entries[slot], entry.page.pageKey == page.pageKey,
+            entry.page.contentVersion == page.contentVersion, entry.page.items == page.items
+        else { return }
+        entries[slot] = nil
+        order.removeAll { $0 == slot }
+        coverage[Volume(collection: request.collection, volume: request.volume)] = nil
     }
 
     func peekLast(collection: String, volume: String) -> ReaderPageResult? {

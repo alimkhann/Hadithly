@@ -93,6 +93,29 @@ final class ReaderEntryUITests: XCTestCase {
         add(attachment)
     }
 
+    func testFirstReadingRejectsWrongProviderAndRetriesExactPassage() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ReaderEntryJourneyFixture", "-IsolatedReaderFixture", "-OpenFirstReading"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1"]
+        app.launch()
+        defer { app.terminate() }
+
+        let credits = app.buttons["onboarding.readingCredits"]
+        XCTAssertTrue(credits.waitForExistence(timeout: 8))
+        credits.tap()
+        app.buttons["onboarding.openReading"].tap()
+
+        let retry = app.buttons["reader.opening.retry"]
+        let label = app.buttons.matching(identifier: "reader.hadithLabel").firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 8))
+        XCTAssertFalse(label.exists)
+        retry.tap()
+        XCTAssertTrue(label.waitForExistence(timeout: 8))
+        XCTAssertTrue(label.label.contains("1"))
+        XCTAssertFalse(retry.exists)
+    }
+
     /// Exercise the real sheet and Liquid Glass controls, not only the Paper swatch or palette.
     func testPaperNativeReaderChromeRemainsReadableAfterRelaunch() throws {
         let app = XCUIApplication()

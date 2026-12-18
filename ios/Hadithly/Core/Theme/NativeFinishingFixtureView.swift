@@ -140,7 +140,7 @@ struct NativeFinishingFixtureView: View {
     }
 }
 
-private struct FirstReadingFixtureView: View {
+struct FirstReadingFixtureView: View {
     let name: String
     @State private var feed = FirstReadingFixtureFeed()
     @State private var observedLocale = "ru"
@@ -151,7 +151,7 @@ private struct FirstReadingFixtureView: View {
         self.name = name
         _phase = State(initialValue: name == "failed" ? .failed : Self.load(name))
     }
-    fileprivate static func load(_ name: String) -> FirstReadingPhase {
+    static func load(_ name: String) -> FirstReadingPhase {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         do {
