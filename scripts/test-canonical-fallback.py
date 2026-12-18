@@ -231,12 +231,39 @@ def main():
             translation = page.locator("#canonical-translation")
             assert translation.get_attribute("dir") == "rtl"
             assert translation.get_attribute("lang") == "ur"
+            hidden(page, "#canonical-fallback-note")
             expect_visible(page, "#canonical-app-actions")
             assert page.locator("#canonical-open-app").get_attribute("href") == (
                 f"{BASE}/hadith/bukhari/57?locale=ur"
             )
 
         check("licensed link renders arabic + translation", licensed_text)
+
+        def regional_translation_fallback():
+            for source_kind, source_label in (("official", "Official"), ("gemini_ai", "AI")):
+                payload = licensed_with_translation(translationFallback=True)
+                payload["text"]["translation"].update(
+                    language="es",
+                    content="Traducción de prueba.",
+                    sourceKind=source_kind,
+                    sourceLabel=source_label,
+                    isRTL=False,
+                )
+                page = with_page(
+                    browser,
+                    f"{BASE}/hadith/bukhari/57?locale=es-419",
+                    resolver_mock(payload),
+                )
+                translation = page.locator("#canonical-translation")
+                assert translation.get_attribute("lang") == "es"
+                assert translation.inner_text() == "Traducción de prueba."
+                expect_visible(page, "#canonical[aria-live=polite] #canonical-fallback-note")
+                note = page.locator("#canonical-fallback-note").inner_text()
+                assert "not the regional version requested" in note, note
+                assert "provider English" not in note, note
+                assert ("AI-generated" in note) == (source_kind == "gemini_ai"), note
+
+        check("regional fallback is visible alongside any AI disclosure", regional_translation_fallback)
 
         def narrow_source_scope():
             payload = licensed_with_translation()
