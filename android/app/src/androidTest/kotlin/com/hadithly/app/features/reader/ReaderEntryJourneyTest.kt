@@ -178,11 +178,15 @@ class ReaderEntryJourneyTest {
             compose.onNodeWithTag("reader.hadithLabel").assertDoesNotExist()
             allowExact.set(true)
             retry.performClick()
-            val label = compose.onNode(
-                hasTestTag("reader.hadithLabel") and
-                    hasContentDescription("Bukhari – 1", substring = true)
+            val exactPassage = compose.onNodeWithTag(
+                "reader.exactPassage.sunnah_now:bukhari:1",
+                useUnmergedTree = true
             )
-            compose.waitUntil(6_000) { label.isDisplayed() }
+            compose.waitUntil(6_000) { exactPassage.isDisplayed() }
+            compose.onNodeWithTag(
+                "reader.exactPassage.sunnah_com:bukhari:1",
+                useUnmergedTree = true
+            ).assertDoesNotExist()
             retry.assertDoesNotExist()
         } finally {
             scope.cancel()
