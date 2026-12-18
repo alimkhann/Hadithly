@@ -169,12 +169,18 @@ internal fun LibraryScreen(
         } else {
             "ar"
         }
-        return app.offline.publisherTopicScope(slug, language, profile.preferredFor(language)?.manifestDigest)
+        return app.offline.publisherTopicScope(
+            slug,
+            language,
+            profile.preferredFor(language)?.manifestDigest
+        )
     }
     val topicScope = remember(topicCollection, offlineRevision, profiles, languages, libraryOwner) {
         topicCollection?.let { liveTopicScope(it.first) }
     }
-    var topicTicket by remember(libraryOwner, topicScope, topicRouteEpoch) { mutableStateOf<Long?>(null) }
+    var topicTicket by remember(libraryOwner, topicScope, topicRouteEpoch) {
+        mutableStateOf<Long?>(null)
+    }
     val issued = topicTicket
     if (issued != null && topicScope != null && topicCollection != null && onOpenTopic != null) {
         InstalledTopicsDialog(
@@ -182,10 +188,13 @@ internal fun LibraryScreen(
             topicScope,
             onDismiss = { topicTicket = null },
             stillCurrent = {
-                app.library.isActionCurrent(libraryOwner) && liveTopicScope(topicScope.collection) == topicScope
+                app.library.isActionCurrent(libraryOwner) &&
+                    liveTopicScope(topicScope.collection) == topicScope
             },
             onOpen = { landing ->
-                if (app.library.isActionCurrent(libraryOwner) && liveTopicScope(topicScope.collection) == topicScope) {
+                if (app.library.isActionCurrent(libraryOwner) &&
+                    liveTopicScope(topicScope.collection) == topicScope
+                ) {
                     topicTicket = null
                     onOpenTopic(
                         ReaderOpenTarget(
@@ -254,7 +263,9 @@ internal fun LibraryScreen(
         onOpenEdition = onOpenEdition,
         onBrowseTopics = if (topicScope != null && onOpenTopic != null) {
             {
-                if (app.library.isActionCurrent(libraryOwner) && liveTopicScope(topicScope.collection) == topicScope) {
+                if (app.library.isActionCurrent(libraryOwner) &&
+                    liveTopicScope(topicScope.collection) == topicScope
+                ) {
                     onChoosingEdition()
                     topicTicket = topicRouteEpoch
                 }
@@ -528,7 +539,8 @@ private fun InstalledTopicsDialog(
             onDismiss()
         }
     }
-    fun allows() = loaded?.expiresAt?.let { it > System.currentTimeMillis() } == true && stillCurrent()
+    fun allows() =
+        loaded?.expiresAt?.let { it > System.currentTimeMillis() } == true && stillCurrent()
     LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         if (loaded != null && !allows()) onDismiss()
     }
@@ -538,7 +550,8 @@ private fun InstalledTopicsDialog(
             onDismiss()
             return@LaunchedEffect
         }
-        val location = readInstalledTopics { store.installedPublisherTopicLocation(scope, target.id) }
+        val location =
+            readInstalledTopics { store.installedPublisherTopicLocation(scope, target.id) }
         opening = null
         if (location == null || !allows()) {
             onDismiss()
@@ -563,11 +576,15 @@ private fun InstalledTopicsDialog(
                         items(topics, key = { it.category.id }) { row ->
                             TextButton(
                                 onClick = { topic = row.category.id },
-                                modifier = Modifier.testTag("library.publisherTopic.${row.category.id}")
+                                modifier = Modifier.testTag(
+                                    "library.publisherTopic.${row.category.id}"
+                                )
                             ) {
                                 Column {
                                     Text(row.category.title)
-                                    row.category.parentId?.let(titles::get)?.let { Text(it, style = ChromeType.caption) }
+                                    row.category.parentId?.let(titles::get)?.let {
+                                        Text(it, style = ChromeType.caption)
+                                    }
                                 }
                             }
                         }
@@ -576,7 +593,9 @@ private fun InstalledTopicsDialog(
                             TextButton(
                                 onClick = { opening = passage },
                                 enabled = opening == null,
-                                modifier = Modifier.testTag("library.publisherTopic.passage.${passage.id}")
+                                modifier = Modifier.testTag(
+                                    "library.publisherTopic.passage.${passage.id}"
+                                )
                             ) {
                                 Text(passage.number)
                             }

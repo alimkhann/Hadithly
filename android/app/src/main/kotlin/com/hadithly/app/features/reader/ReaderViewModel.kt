@@ -42,8 +42,8 @@ import com.hadithly.app.core.offline.LayeredReadingTranslation
 import com.hadithly.app.core.offline.LayeredTranslationOption
 import com.hadithly.app.core.offline.OfflineDumps
 import com.hadithly.app.core.offline.OfflineManifest
-import com.hadithly.app.core.offline.isLayeredNetworkUnavailable
 import com.hadithly.app.core.offline.ReviewedTopicLanding
+import com.hadithly.app.core.offline.isLayeredNetworkUnavailable
 import com.hadithly.app.core.preferences.PublishedReadingSource
 import com.hadithly.app.core.preferences.ReaderPageTurn
 import com.hadithly.app.core.preferences.UnifiedReadingProfile
@@ -227,7 +227,13 @@ class ReaderViewModel(
         }
         if (reviewedTopic != null) {
             val scope = reviewedTopic.scope
-            if (offlineStore.publisherTopicScope(scope.collection, scope.locale, scope.topicDigest) != scope) {
+            if (offlineStore.publisherTopicScope(
+                    scope.collection,
+                    scope.locale,
+                    scope.topicDigest
+                ) !=
+                scope
+            ) {
                 closeCuratedReading()
             }
             return
@@ -1659,8 +1665,10 @@ class ReaderViewModel(
 
     private val canResumeLayeredEntry: Boolean
         get() = !layerRebound ||
-            (reviewedTopic == null && targetSource != ReaderTargetSource.CONTINUE_READING &&
-                targetSource != ReaderTargetSource.SAVED)
+            (
+                reviewedTopic == null && targetSource != ReaderTargetSource.CONTINUE_READING &&
+                    targetSource != ReaderTargetSource.SAVED
+                )
 
     private val accountBoundEntryPosition: ReadingPosition?
         get() = openPosition?.takeIf {
@@ -1712,7 +1720,10 @@ class ReaderViewModel(
 
     private fun isCurrentTopicEntry(topic: ReviewedTopicLanding): Boolean {
         val preferences = app.preferences.preferences.value
-        val profile = app.preferences.readingProfile(readingWorkId, currentLibrarySession()?.subject)
+        val profile = app.preferences.readingProfile(
+            readingWorkId,
+            currentLibrarySession()?.subject
+        )
             .forReference(collectionSlug)
         val locale = if (profile.translationVisible ?: preferences.translationVisible) {
             preferences.translationLocale
@@ -1720,7 +1731,9 @@ class ReaderViewModel(
             "ar"
         }
         return offlineStore.publisherTopicScope(
-            collectionSlug, locale, profile.preferredFor(locale)?.manifestDigest
+            collectionSlug,
+            locale,
+            profile.preferredFor(locale)?.manifestDigest
         ) == topic.scope
     }
 
@@ -1770,7 +1783,9 @@ class ReaderViewModel(
             } else {
                 if (!canResumeLayeredEntry || topic.scope.collection != collectionSlug ||
                     !isCurrentTopicEntry(topic)
-                ) return null
+                ) {
+                    return null
+                }
                 offlineStore.openInstalledPublisherTopic(topic) ?: return null
             }
             val candidate = try {
@@ -1926,7 +1941,10 @@ class ReaderViewModel(
             }
             try {
                 val layeredOutline = openLayeredOutline()
-                if ((openGuestPosition != null || reviewedTopic != null || hasRecentTarget || isLayeredCandidate) &&
+                if ((
+                        openGuestPosition != null || reviewedTopic != null || hasRecentTarget ||
+                            isLayeredCandidate
+                        ) &&
                     layeredOutline == null
                 ) {
                     val failure =
@@ -2009,7 +2027,8 @@ class ReaderViewModel(
 
     /** Open against one downloaded outline and page, with a semantic landing if requested. */
     private fun useOfflineOutline(): Boolean {
-        if (openGuestPosition != null || reviewedTopic != null || hasRecentTarget || isDevelopmentContent ||
+        if (openGuestPosition != null || reviewedTopic != null || hasRecentTarget ||
+            isDevelopmentContent ||
             isLayeredCandidate
         ) {
             return false
@@ -2478,10 +2497,10 @@ class ReaderViewModel(
             return isCurrentTopicEntry(topic) &&
                 (topic.scope.locale == "ar" || _state.value.language == topic.scope.locale) &&
                 result.items.any { row ->
-                row.provider == "layered" && row.collectionSlug == topic.scope.collection &&
-                    row.canonicalId == topic.location.canonicalId &&
-                    row.layeredArabicIndexSHA256 == topic.location.indexSHA256
-            }
+                    row.provider == "layered" && row.collectionSlug == topic.scope.collection &&
+                        row.canonicalId == topic.location.canonicalId &&
+                        row.layeredArabicIndexSHA256 == topic.location.indexSHA256
+                }
         }
         val passage = exactPassage
         if (passage != null) return passage.matchesLanding(result, target)

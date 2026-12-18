@@ -105,7 +105,11 @@ internal class LayeredReaderSession(
     val deadline: Double
         get() = recent?.deadline ?: minOf(
             selection.arabic.access.expiresAt,
-            if (installedTopic) selection.translation?.access?.expiresAt ?: Double.MAX_VALUE else Double.MAX_VALUE
+            if (installedTopic) {
+                selection.translation?.access?.expiresAt ?: Double.MAX_VALUE
+            } else {
+                Double.MAX_VALUE
+            }
         )
 
     suspend fun saveRecent(
@@ -617,7 +621,9 @@ internal class LayeredReaderSession(
             )
         }
         val hosted = mutableListOf<EnglishSearchResult>()
-        if (!installedTopic && networkAvailable && (locale !in installedLocales || "ar" !in installedLocales)) {
+        if (!installedTopic && networkAvailable &&
+            (locale !in installedLocales || "ar" !in installedLocales)
+        ) {
             val sources = try {
                 hostedSearchIndexes(locale, preferredDigest)
             } catch (cancelled: CancellationException) {

@@ -201,7 +201,10 @@ internal class LayeredInstallation(
     }
 
     suspend fun installedTopicSelection(scope: InstalledPublisherTopics.Scope): LayeredSelection? =
-        active(scope.collection, scope.locale, scope.requiredTranslationDigest)?.takeIf { scope.layer(it) != null }
+        active(scope.collection, scope.locale, scope.requiredTranslationDigest)?.takeIf {
+            scope.layer(it) !=
+                null
+        }
 
     suspend fun installedPublisherTopics(
         scope: InstalledPublisherTopics.Scope
@@ -224,32 +227,50 @@ internal class LayeredInstallation(
             val pack = readObject(shard.pack)
             val index = LayeredContent.index(readObject(shard.index), shard)
             if (scope.locale != "ar") {
-                val base = requireNotNull(selection.arabic.manifest.shards.firstOrNull {
-                    it.index.sha256 == shard.arabicIndexSHA256 && it.volumeId == shard.volumeId
-                })
+                val base = requireNotNull(
+                    selection.arabic.manifest.shards.firstOrNull {
+                        it.index.sha256 == shard.arabicIndexSHA256 && it.volumeId == shard.volumeId
+                    }
+                )
                 charge(base.index.byteSize)
-                val identities = LayeredContent.index(readObject(base.index), base).map { it.canonicalId }.toSet()
-                require(index.all { it.canonicalId in identities }) { "Unmatched publisher topic passage" }
+                val identities = LayeredContent.index(readObject(base.index), base).map {
+                    it.canonicalId
+                }.toSet()
+                require(
+                    index.all {
+                        it.canonicalId in identities
+                    }
+                ) { "Unmatched publisher topic passage" }
             }
             for ((offset, entry) in index.withIndex()) {
                 if (offset % 32 == 0) coroutineContext.ensureActive()
                 val row = LayeredContent.passage(
-                    pack, entry, endOfPack = offset == index.lastIndex, arabic = scope.locale == "ar"
+                    pack,
+                    entry,
+                    endOfPack = offset == index.lastIndex,
+                    arabic =
+                    scope.locale == "ar"
                 )
                 val details = row.publisherDetails ?: continue
                 if (details.categories.isEmpty()) continue
                 val number = row.sourceRecordId
-                require(number.all { it in '0'..'9' } &&
-                    details.sourceUrl == "https://hadeethenc.com/${scope.locale}/browse/hadith/$number"
+                require(
+                    number.all { it in '0'..'9' } &&
+                        details.sourceUrl ==
+                        "https://hadeethenc.com/${scope.locale}/browse/hadith/$number"
                 ) { "Publisher topic source identity differs" }
                 val target = InstalledPublisherTopics.Passage(row.canonicalId, number)
                 for (category in details.categories) {
                     val previous = topics.putIfAbsent(category.id, category)
-                    require(previous == null || previous == category) { "Conflicting publisher category" }
+                    require(previous == null || previous == category) {
+                        "Conflicting publisher category"
+                    }
                     val list = passages.getOrPut(category.id) { mutableListOf() }
                     if (list.lastOrNull()?.id != target.id) {
                         membershipCount++
-                        require(membershipCount <= 50_000 && topics.size <= 2_048) { "Publisher topic budget exceeded" }
+                        require(membershipCount <= 50_000 && topics.size <= 2_048) {
+                            "Publisher topic budget exceeded"
+                        }
                         list.add(target)
                     }
                 }
@@ -261,7 +282,9 @@ internal class LayeredInstallation(
         InstalledPublisherTopics(
             scope,
             minOf(current.arabic.access.expiresAt, currentLayer.access.expiresAt),
-            topics.keys.sorted().map { InstalledPublisherTopics.Topic(topics.getValue(it), passages.getValue(it)) }
+            topics.keys.sorted().map {
+                InstalledPublisherTopics.Topic(topics.getValue(it), passages.getValue(it))
+            }
         )
     }
 

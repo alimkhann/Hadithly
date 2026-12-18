@@ -816,23 +816,42 @@ class OfflineStore(
                 it.access.allowsReading(System.currentTimeMillis()) &&
                 !installer.isDenied(it.access.manifestSHA256)
         } ?: return null
-        val layer = if (locale == "ar") base else {
+        val layer = if (locale == "ar") {
+            base
+        } else {
             val digest = installedLayered[slug]?.arabicContentSHA256 ?: return null
             managedLayeredTranslations(slug).firstOrNull {
-                it.installation === installer && it.isInstalled && it.layer.manifest.locale == locale &&
+                it.installation === installer && it.isInstalled &&
+                    it.layer.manifest.locale == locale &&
                     it.layer.manifest.edition.publisher == "HadeethEnc.com" &&
                     it.layer.manifest.arabicContentSHA256 == digest &&
-                    (preferredDigest?.let { expected -> it.layer.access.manifestSHA256 == expected } ?: it.isDefault)
+                    (
+                        preferredDigest?.let { expected ->
+                            it.layer.access.manifestSHA256 ==
+                                expected
+                        }
+                            ?: it.isDefault
+                        )
             }?.layer ?: return null
         }
         return InstalledPublisherTopics.Scope(
-            slug, base.access.manifestSHA256, locale, layer.access.manifestSHA256, publisherTopicAccountEpoch
+            slug,
+            base.access.manifestSHA256,
+            locale,
+            layer.access.manifestSHA256,
+            publisherTopicAccountEpoch
         )
     }
 
-    internal suspend fun installedPublisherTopics(scope: InstalledPublisherTopics.Scope): InstalledPublisherTopics? {
+    internal suspend fun installedPublisherTopics(
+        scope: InstalledPublisherTopics.Scope
+    ): InstalledPublisherTopics? {
         val installer = layeredInstallation ?: return null
-        if (publisherTopicScope(scope.collection, scope.locale, scope.topicDigest) != scope) return null
+        if (publisherTopicScope(scope.collection, scope.locale, scope.topicDigest) !=
+            scope
+        ) {
+            return null
+        }
         val topics = installer.installedPublisherTopics(scope)
         return topics?.takeIf {
             installer === layeredInstallation &&
@@ -845,7 +864,11 @@ class OfflineStore(
         canonicalId: String
     ): LayeredPassageLocation? {
         val installer = layeredInstallation ?: return null
-        if (publisherTopicScope(scope.collection, scope.locale, scope.topicDigest) != scope) return null
+        if (publisherTopicScope(scope.collection, scope.locale, scope.topicDigest) !=
+            scope
+        ) {
+            return null
+        }
         val base = installedLayered[scope.collection]?.arabic ?: return null
         val location = installer.installedCanonicalLocation(canonicalId, base, null)
         return location?.takeIf {
@@ -861,8 +884,13 @@ class OfflineStore(
         val installer = layeredInstallation ?: return null
         val client = layeredClient ?: return null
         val scope = landing.scope
-        if (publisherTopicScope(scope.collection, scope.locale, scope.topicDigest) != scope) return null
-        val location = installedPublisherTopicLocation(scope, landing.location.canonicalId) ?: return null
+        if (publisherTopicScope(scope.collection, scope.locale, scope.topicDigest) !=
+            scope
+        ) {
+            return null
+        }
+        val location =
+            installedPublisherTopicLocation(scope, landing.location.canonicalId) ?: return null
         if (!landing.matches(location)) return null
         val selection = installer.installedTopicSelection(scope) ?: return null
         val topicLayer = scope.layer(selection) ?: return null
@@ -870,9 +898,14 @@ class OfflineStore(
         if (installer !== layeredInstallation ||
             publisherTopicScope(scope.collection, scope.locale, scope.topicDigest) != scope ||
             !client.permits(selection.arabic.access) || !client.permits(topicLayer.access)
-        ) return null
+        ) {
+            return null
+        }
         return LayeredReaderSession(
-            selection, installer, client, appVersion,
+            selection,
+            installer,
+            client,
+            appVersion,
             source = LayeredReaderSession.Source.OFFLINE_RECEIPT,
             installedTopic = true
         ) to location

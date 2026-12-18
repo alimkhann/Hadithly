@@ -293,7 +293,7 @@ fun ReaderScreen(
     val viewModel: ReaderViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
         key = "reader-$instanceKey" + reviewedTopic?.let {
             "${it.scope.accountEpoch}:${it.scope.arabicDigest}:${it.scope.topicDigest}:${it.location.canonicalId}"
-        }.orEmpty(),
+        }.orEmpty()
     ) {
         if (localExcerpt) {
             localReadingModel(app, targetSource)

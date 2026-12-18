@@ -72,7 +72,8 @@ internal fun canOpenLibraryTopic(
     readerOpen: Boolean,
     incomingRoute: Boolean,
     sameTicket: Boolean = true
-): Boolean = sameTicket && tab == 1 && resumed && !settingsOpen && !signInVisible && !readerOpen && !incomingRoute
+): Boolean = sameTicket && tab == 1 && resumed && !settingsOpen && !signInVisible && !readerOpen &&
+    !incomingRoute
 
 @Composable
 internal fun MainTabs(
@@ -253,7 +254,11 @@ internal fun MainTabs(
             }
             openReader(
                 ReaderOpenTarget.collection(
-                    edition.slug, edition.name, app.library.progress.value, origin, guest
+                    edition.slug,
+                    edition.name,
+                    app.library.progress.value,
+                    origin,
+                    guest
                 )
             )
         }
@@ -300,8 +305,14 @@ internal fun MainTabs(
                             topicRouteEpoch = topicRouteEpoch,
                             onOpenTopic = { target, issued ->
                                 if (target.reviewedTopic != null && canOpenLibraryTopic(
-                                        tab, resumed, settingsOpen, signInVisible, readerTarget != null,
-                                        hasPendingReaderRoute(), sameTicket = issued == topicRouteEpoch
+                                        tab,
+                                        resumed,
+                                        settingsOpen,
+                                        signInVisible,
+                                        readerTarget != null,
+                                        hasPendingReaderRoute(),
+                                        sameTicket =
+                                        issued == topicRouteEpoch
                                     )
                                 ) {
                                     opening?.cancel()
