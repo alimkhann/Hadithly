@@ -187,62 +187,6 @@ extension WidgetContinueSnapshot {
     }
 }
 
-struct DailyWidgetProjection: Equatable {
-    let locale: String
-    let timezone: String
-    let arabicVisible: Bool
-    let translationVisible: Bool
-
-    func matches(_ snapshot: WidgetDailySnapshot) -> Bool {
-        snapshot.locale == locale && snapshot.timezone == timezone
-            && snapshot.arabicVisible == arabicVisible && snapshot.translationVisible == translationVisible
-    }
-}
-
-@MainActor
-final class DailyWidgetWriteFence {
-    struct Request {
-        let projection: DailyWidgetProjection
-        fileprivate let generation: UInt64
-    }
-
-    private var generation: UInt64 = 0
-    private var active: Request?
-
-    func begin(_ projection: DailyWidgetProjection) -> Request {
-        generation &+= 1
-        let request = observe(projection)
-        active = request
-        return request
-    }
-
-    func observe(_ projection: DailyWidgetProjection) -> Request {
-        Request(projection: projection, generation: generation)
-    }
-
-    func finish(_ request: Request) {
-        guard active?.generation == request.generation else { return }
-        active = nil
-        generation &+= 1
-    }
-
-    func applyOfflineIfIdle(_ observation: Request, projection: DailyWidgetProjection, _ apply: () -> Void) {
-        guard isCurrent(observation, projection: projection), active?.projection != projection else { return }
-        active = nil
-        generation &+= 1
-        apply()
-    }
-
-    func isCurrent(_ request: Request, projection: DailyWidgetProjection) -> Bool {
-        !Task.isCancelled && request.generation == generation && request.projection == projection
-    }
-
-    func applyIfCurrent(_ request: Request, projection: DailyWidgetProjection, _ apply: () -> Void) {
-        guard isCurrent(request, projection: projection) else { return }
-        apply()
-    }
-}
-
 enum WidgetSnapshotStore {
     static let suiteName = "group.com.hadithly.app"
     private static let dailyKey = "widget.daily.v3"
@@ -255,24 +199,6 @@ enum WidgetSnapshotStore {
     static func saveDaily(_ snapshot: WidgetDailySnapshot?) {
         write(snapshot, key: dailyKey)
         WidgetCenter.shared.reloadTimelines(ofKind: "DailyHadithWidget")
-    }
-
-    @discardableResult
-    static func markDailyOffline(_ projection: DailyWidgetProjection) -> Bool {
-        guard var snapshot = daily(), projection.matches(snapshot) else {
-            saveDaily(nil)
-            return false
-        }
-        snapshot = WidgetDailySnapshot(
-            collectionSlug: snapshot.collectionSlug, providerHadithId: snapshot.providerHadithId,
-            reference: snapshot.reference, text: snapshot.text, arabicText: snapshot.arabicText, locale: snapshot.locale,
-            arabicVisible: snapshot.arabicVisible, translationVisible: snapshot.translationVisible,
-            isAI: snapshot.isAI, sourceScope: snapshot.sourceScope, localDate: snapshot.localDate,
-            timezone: snapshot.timezone, isOffline: true, updatedAt: snapshot.updatedAt,
-            readerTarget: snapshot.readerTarget
-        )
-        saveDaily(snapshot)
-        return true
     }
 
     static func saveContinue(_ snapshot: WidgetContinueSnapshot?) {
@@ -340,5 +266,82 @@ extension WidgetContinueSnapshot {
         case "kk": "Соңғы оқыған хадис қазір қолжетімсіз."
         default: "Your last reading is unavailable right now."
         }
+    }
+}
+
+struct DailyWidgetProjection: Equatable {
+    let locale: String
+    let timezone: String
+    let arabicVisible: Bool
+    let translationVisible: Bool
+
+    func matches(_ snapshot: WidgetDailySnapshot) -> Bool {
+        snapshot.locale == locale && snapshot.timezone == timezone
+            && snapshot.arabicVisible == arabicVisible && snapshot.translationVisible == translationVisible
+    }
+}
+
+@MainActor
+final class DailyWidgetWriteFence {
+    struct Request {
+        let projection: DailyWidgetProjection
+        fileprivate let generation: UInt64
+    }
+
+    private var generation: UInt64 = 0
+    private var active: Request?
+
+    func begin(_ projection: DailyWidgetProjection) -> Request {
+        generation &+= 1
+        let request = observe(projection)
+        active = request
+        return request
+    }
+
+    func observe(_ projection: DailyWidgetProjection) -> Request {
+        Request(projection: projection, generation: generation)
+    }
+
+    func finish(_ request: Request) {
+        guard active?.generation == request.generation else { return }
+        active = nil
+        generation &+= 1
+    }
+
+    func applyOfflineIfIdle(_ observation: Request, projection: DailyWidgetProjection, _ apply: () -> Void) {
+        guard isCurrent(observation, projection: projection), active?.projection != projection else { return }
+        active = nil
+        generation &+= 1
+        apply()
+    }
+
+    func isCurrent(_ request: Request, projection: DailyWidgetProjection) -> Bool {
+        !Task.isCancelled && request.generation == generation && request.projection == projection
+    }
+
+    func applyIfCurrent(_ request: Request, projection: DailyWidgetProjection, _ apply: () -> Void) {
+        guard isCurrent(request, projection: projection) else { return }
+        apply()
+    }
+}
+
+extension WidgetSnapshotStore {
+    @discardableResult
+    static func markDailyOffline(_ projection: DailyWidgetProjection) -> Bool {
+        guard var snapshot = daily(), projection.matches(snapshot) else {
+            saveDaily(nil)
+            return false
+        }
+        snapshot = WidgetDailySnapshot(
+            collectionSlug: snapshot.collectionSlug, providerHadithId: snapshot.providerHadithId,
+            reference: snapshot.reference, text: snapshot.text, arabicText: snapshot.arabicText,
+            locale: snapshot.locale,
+            arabicVisible: snapshot.arabicVisible, translationVisible: snapshot.translationVisible,
+            isAI: snapshot.isAI, sourceScope: snapshot.sourceScope, localDate: snapshot.localDate,
+            timezone: snapshot.timezone, isOffline: true, updatedAt: snapshot.updatedAt,
+            readerTarget: snapshot.readerTarget
+        )
+        saveDaily(snapshot)
+        return true
     }
 }
