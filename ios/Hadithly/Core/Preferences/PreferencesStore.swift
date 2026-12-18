@@ -34,6 +34,7 @@ final class PreferencesStore {
     @ObservationIgnored private var acceptedTranslationDisclosures: Set<UUID> = []
     private var automaticChoices: [String: Bool]
     static let storeKey = "reader.preferences.v1"
+    static let publisherExplanationKey = "reader.publisherExplanation.local.v1"
     static let localTypographyKey = "reader.typography.local.v1"
     static let arabicMarginKey = "reader.arabicMargin.local.v1"
     static let translationWordSpacingKey = "reader.translationWordSpacing.local.v1"
@@ -70,6 +71,7 @@ final class PreferencesStore {
             legacyArabicFontSize: legacySize
         )
         self.preferences = result.preferences
+        self.preferences.showsPublisherExplanation = userDefaults.bool(forKey: Self.publisherExplanationKey)
         self.automaticChoices = userDefaults.dictionary(forKey: Self.automaticKey) as? [String: Bool] ?? [:]
         self.preferences.appScene = userDefaults.string(forKey: Self.appSceneKey).flatMap(ReaderPreset.init(rawValue:))
         if let data = userDefaults.data(forKey: Self.localTypographyKey),
@@ -348,6 +350,7 @@ final class PreferencesStore {
             incoming.translationFont = preferences.translationFont
         }
         incoming.automaticTranslationChoice = nil
+        incoming.showsPublisherExplanation = preferences.showsPublisherExplanation
         incoming.localTypography = preferences.localTypography
         incoming.appScene = preferences.appScene
         incoming.localAppearance = incoming.theme == preferences.localAppearance?.projectedTheme
@@ -360,6 +363,12 @@ final class PreferencesStore {
     }
 
     // MARK: - Internals
+
+    func setShowsPublisherExplanation(_ visible: Bool) {
+        guard preferences.showsPublisherExplanation != visible else { return }
+        userDefaults.set(visible, forKey: Self.publisherExplanationKey)
+        preferences.showsPublisherExplanation = visible
+    }
 
     private func updateType(_ mutate: (inout ReaderPreferences) -> Void) {
         var next = preferences

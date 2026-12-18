@@ -56123,6 +56123,29 @@
         }
       }
     },
+    "Show publisher explanations": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show publisher explanations"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "إظهار شروح الناشر"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Показывать пояснения издателя"
+          }
+        }
+      }
+    },
     "Show on page": {
       "extractionState": "manual",
       "localizations": {

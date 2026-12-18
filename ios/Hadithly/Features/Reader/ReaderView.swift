@@ -2335,7 +2335,10 @@ struct ReaderPageView: View {
                 let renderedTexts = hadiths.flatMap { hadith -> [String] in
                     let translation: [String]
                     switch model.translations[hadith.internalId] {
-                    case .loaded(let value): translation = ["loaded", value.translation] + value.glossaryNotes
+                    case .loaded(let value):
+                        let explanation = preferences.showsPublisherExplanation
+                            ? [value.layeredPublisherDetails?.explanation ?? "", value.layeredDisplayCredit ?? ""] : []
+                        translation = ["loaded", value.translation] + value.glossaryNotes + explanation
                     case .loading: translation = ["loading"]
                     case .failed(let failure): translation = ["failed", String(describing: failure)]
                     case .none: translation = ["idle"]
@@ -3544,6 +3547,24 @@ struct HadithBlock: View {
             if let translation = activeTranslation {
                 translationText(translation.translation, storedTranslation: translation)
                     .accessibilityIdentifier("reader.publishedText")
+                if preferences.showsPublisherExplanation,
+                    case .available(let primary) = displayedMain,
+                    let explanation = primary.publisherExplanation(
+                        for: translation, locale: language, now: Date.now.timeIntervalSince1970 * 1000)
+                {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                        Text(explanation.body)
+                            .font(.callout)
+                            .foregroundStyle(palette.textSecondary)
+                        Text(verbatim: explanation.credit)
+                            .font(.caption)
+                            .foregroundStyle(palette.textSecondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .environment(\.layoutDirection, LocaleFallback.isRTL(language) ? .rightToLeft : .leftToRight)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("reader.publisherExplanation")
+                }
                 if sizingPublication?.fallback ?? model.fallbackPassages.contains(hadith.internalId) {
                     Text("Fallback edition for this passage").font(.caption)
                 }

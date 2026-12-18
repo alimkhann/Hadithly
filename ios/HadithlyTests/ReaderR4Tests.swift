@@ -29,6 +29,36 @@ final class ReaderR4Tests: XCTestCase {
         preferences.localTypography.arabicMargin = 12
         XCTAssertNotEqual(preferences.layoutProjection, baseline)
     }
+    func testPublisherExplanationIsDeviceLocalAndInvalidatesLayout() throws {
+        var preferences = ReaderPreferences()
+        let baseline = preferences.layoutProjection
+        XCTAssertFalse(preferences.showsPublisherExplanation)
+        preferences.showsPublisherExplanation = true
+        XCTAssertNotEqual(preferences.layoutProjection, baseline)
+        XCTAssertFalse(try JSONDecoder().decode(
+            ReaderPreferences.self, from: JSONEncoder().encode(preferences)).showsPublisherExplanation)
+    }
+
+    func testPublisherExplanationRequiresExactCurrentPublishedBlock() throws {
+        let details = try JSONDecoder().decode(LayeredPublisherDetails.self, from: Data(
+            #"{"title":"Title","explanation":"Verified explanation","gradeLabel":"Grade","attribution":"Publisher","categories":[]}"#.utf8))
+        func translation(id: String = "edition:revision:record", source: String = "official") -> ReaderTranslation {
+            ReaderTranslation(
+                translationId: id, translation: "Translated text", confidence: nil, riskFlags: [],
+                glossaryNotes: ["Not publisher commentary"], source: source, sourceLabel: "Publisher", aiModel: nil,
+                groundingUsed: false, citations: [], sourceReferenceUrl: nil, cached: true,
+                layeredPublisherDetails: details, layeredDisplayCredit: "Publisher")
+        }
+        let text = translation()
+        let block = PublishedReadingBlock(text: text, locale: "en", digest: "verified", expiresAt: 12, sourceReference: "")
+        XCTAssertEqual(block.publisherExplanation(for: text, locale: "en", now: 11)?.body, "Verified explanation")
+        XCTAssertEqual(block.publisherExplanation(for: text, locale: "en", now: 11)?.credit, "Publisher")
+        XCTAssertNil(block.publisherExplanation(for: translation(id: "other"), locale: "en", now: 11))
+        XCTAssertNil(block.publisherExplanation(for: translation(source: "gemini_ai"), locale: "en", now: 11))
+        XCTAssertNil(block.publisherExplanation(for: text, locale: "ru", now: 11))
+        XCTAssertNil(block.publisherExplanation(for: text, locale: "en", now: 12))
+    }
+
     func testTranslationSizeInvalidatesLayoutProjection() {
         var small = ReaderPreferences(); small.translationFontSize = 14
         var large = small; large.translationFontSize = 22
