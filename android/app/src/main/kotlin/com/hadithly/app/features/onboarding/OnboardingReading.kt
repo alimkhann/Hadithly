@@ -48,7 +48,6 @@ import com.hadithly.app.core.data.FirstReadingDocument
 import com.hadithly.app.core.data.FirstReadingOrigin
 import com.hadithly.app.core.data.FirstReadingResult
 import com.hadithly.app.core.data.FirstReadingTextKind
-import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.SupportedLanguages
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.preferences.authenticityText
@@ -173,16 +172,7 @@ internal fun ReadingPreview(
     var choosingLanguage by rememberSaveable { mutableStateOf(false) }
     var recorded by remember { mutableStateOf(false) }
     FirstReadingContent(state.phase, state.retry, { choosingLanguage = true }, onOpen = { reading ->
-        open(
-            ReaderOpenTarget(
-                reading.collectionSlug,
-                reading.collectionName,
-                reading.volumeId,
-                reading.providerHadithId,
-                ReaderTargetSource.CANONICAL_LINK,
-                entryOrigin = origin.capture()
-            )
-        )
+        ReaderOpenTarget.firstReading(reading, origin.capture())?.let(open)
     }, openModifier = origin.modifier, onRendered = {
         if (!recorded) {
             recorded = true

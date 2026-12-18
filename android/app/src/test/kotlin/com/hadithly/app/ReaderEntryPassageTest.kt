@@ -1,10 +1,14 @@
 package com.hadithly.app
 
 import com.hadithly.app.core.data.AuthenticityClaim
+import com.hadithly.app.core.data.FirstReadingDocument
+import com.hadithly.app.core.data.FirstReadingText
+import com.hadithly.app.core.data.FirstReadingTextKind
 import com.hadithly.app.core.data.GuestBookmarkDraft
 import com.hadithly.app.core.data.ReaderEntryPassage
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
+import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.ReadingPositionAnchor
 import com.hadithly.app.core.data.SyncHadithSummary
@@ -89,6 +93,50 @@ class ReaderEntryPassageTest {
         val page = ReaderPageResult(items = listOf(original, shared), page = 1.0)
         assertFalse(passage.matchesLanding(page, "9"))
         assertTrue(passage.matchesLanding(page.copy(items = listOf(shared)), "9"))
+    }
+
+    @Test
+    fun firstReadingKeepsThePreviewIdentityWhenHandingOffToReader() {
+        val reading = FirstReadingDocument(
+            expected.canonicalId, "sunnah_now", "bukhari", "9", "Bukhari", "1", "Bukhari · 9",
+            null, claim, original.arabicText,
+            FirstReadingText(
+                FirstReadingTextKind.TRANSLATION,
+                "Fixture translation",
+                "en",
+                "Fixture",
+                null,
+                false,
+                emptyList()
+            )
+        )
+        val target = requireNotNull(ReaderOpenTarget.firstReading(reading, null))
+        assertEquals(ReaderTargetSource.CANONICAL_LINK, target.source)
+        assertEquals("1", target.volumeId)
+        val passage = requireNotNull(target.exactPassage)
+        assertEquals(expected, passage)
+        val page = ReaderPageResult(items = listOf(original), page = 1.0)
+        assertTrue(passage.matchesLanding(page, target.hadithNumber))
+        val wrongProvider = original.copy(
+            provider = "sunnah_com",
+            canonicalId = "sunnah_com:bukhari:9"
+        )
+        assertFalse(
+            passage.matchesLanding(page.copy(items = listOf(wrongProvider)), target.hadithNumber)
+        )
+        val layered = original.copy(
+            provider = "layered",
+            canonicalId = "fixture-canonical",
+            providerHadithId = "fixture-canonical"
+        )
+        assertFalse(passage.matchesLanding(page.copy(items = listOf(layered)), layered.canonicalId))
+        val reviewed = layered.copy(layeredLegacyAnchor = expected.reference.anchor)
+        assertTrue(
+            passage.matchesLanding(page.copy(items = listOf(reviewed)), reviewed.canonicalId)
+        )
+        assertNull(
+            ReaderOpenTarget.firstReading(reading.copy(canonicalId = "sunnah_now:bukhari:8"), null)
+        )
     }
 
     @Test
