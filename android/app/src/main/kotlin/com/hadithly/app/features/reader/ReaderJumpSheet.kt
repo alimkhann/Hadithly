@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hadithly.app.R
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
@@ -87,6 +89,12 @@ internal fun ReaderJumpSheet(
 
     val state by viewModel.state.collectAsStateWithLifecycle()
     val volumes = state.volumes
+    val sectionsOnly = volumes.isNotEmpty() && volumes.all { it.sourceSectionNumber != null }
+    val divisionLabel = when {
+        sectionsOnly -> stringResource(R.string.reader_section_label)
+        volumes.any { it.sourceSectionNumber != null } -> nativeText("Contents")
+        else -> nativeText("volume")
+    }
     val headIndex = volumes.indexOfFirst { it.volumeId == selection.volumeId }
     val pageCount = counts[selection.volumeId]?.count ?: 0
 
@@ -156,7 +164,7 @@ internal fun ReaderJumpSheet(
         }
         Row(Modifier.fillMaxWidth()) {
             Text(
-                nativeText("volume").uppercase(locale),
+                divisionLabel.uppercase(locale),
                 textAlign = TextAlign.Center,
                 color = colors.textSecondary,
                 style = ChromeType.caption,
@@ -182,7 +190,12 @@ internal fun ReaderJumpSheet(
             Row(Modifier.fillMaxWidth().height(192.dp)) {
                 ReaderJumpWheel(
                     rowCount = volumes.size,
-                    rowLabel = { index -> format.format(index + 1) },
+                    rowLabel = { index ->
+                        val section = volumes.getOrNull(index)?.sourceSectionNumber.takeIf {
+                            sectionsOnly
+                        }
+                        format.format(section ?: index + 1)
+                    },
                     selection = headIndex.coerceAtLeast(0),
                     onSelect = { index ->
                         val volume = volumes.getOrNull(index) ?: return@ReaderJumpWheel
@@ -191,7 +204,7 @@ internal fun ReaderJumpSheet(
                     modifier = Modifier.weight(1f),
                     enabled = true,
                     testTag = "reader.jump.volume",
-                    accessibilityLabel = nativeText("volume"),
+                    accessibilityLabel = divisionLabel,
                     itemHeight = wheelRowHeight,
                 )
                 if (pageCount > 0) {

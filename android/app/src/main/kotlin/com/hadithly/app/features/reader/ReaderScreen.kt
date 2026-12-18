@@ -1208,9 +1208,8 @@ private fun ReadingView(
     // fills with the intra-page scroll fraction; the Volume pill fills with
     // the current page fraction within the volume (static outline fraction
     // only until the backend reports a page total).
-    val unfocusedVolumeNumber = state.volumes
-        .firstOrNull { it.volumeId == state.selectedVolumeId }
-        ?.let(::volumeHeaderNumber)
+    val activeOutlineVolume = state.volumes.firstOrNull { it.volumeId == state.selectedVolumeId }
+    val unfocusedVolumeNumber = activeOutlineVolume?.let(::volumeHeaderNumber)
         ?: state.volumes
             .indexOfFirst { it.volumeId == state.selectedVolumeId }
             .takeIf { it >= 0 }
@@ -1553,7 +1552,8 @@ private fun ReadingView(
                 progressHeaderHeight =
                     maxOf(progressHeaderHeight, it + 8.dp)
             },
-            onOpenJump = if (currentPage != null) onOpenPageJump else null
+            onOpenJump = if (currentPage != null) onOpenPageJump else null,
+            unfocusedSectionNumber = activeOutlineVolume?.sourceSectionNumber
         )
 
         AnimatedVisibility(
@@ -1870,7 +1870,8 @@ internal fun ReaderProgressHUD(
     chromeVisible: Boolean,
     reduceMotion: Boolean,
     onHeaderHeight: (androidx.compose.ui.unit.Dp) -> Unit = {},
-    onOpenJump: (() -> Unit)? = null
+    onOpenJump: (() -> Unit)? = null,
+    unfocusedSectionNumber: Int? = null
 ) {
     val density = LocalDensity.current
     val focused = !chromeVisible
@@ -1960,13 +1961,28 @@ internal fun ReaderProgressHUD(
                     onClick = onOpenJump,
                     interactive = chromeVisible
                 )
-                if (unfocusedVolumeNumber != null) {
+                val divisionNumber = unfocusedSectionNumber ?: unfocusedVolumeNumber
+                if (divisionNumber != null) {
+                    val number = java.text.NumberFormat.getIntegerInstance(
+                        LocalConfiguration.current.locales[0]
+                    ).format(divisionNumber)
+                    val section = unfocusedSectionNumber != null
+                    val suffix = if (section) {
+                        stringResource(R.string.reader_section_label)
+                    } else {
+                        stringResource(R.string.reader_volume_pill_suffix)
+                    }
                     ReaderProgressPill(
-                        number = java.text.NumberFormat.getIntegerInstance(
-                            LocalConfiguration.current.locales[0]
-                        ).format(unfocusedVolumeNumber),
-                        suffix = stringResource(R.string.reader_volume_pill_suffix),
-                        accessibilityLabel = nativeText("Volume %lld", unfocusedVolumeNumber),
+                        number = number,
+                        suffix = suffix,
+                        accessibilityLabel = if (section) {
+                            "$suffix $number"
+                        } else {
+                            nativeText(
+                                "Volume %lld",
+                                divisionNumber
+                            )
+                        },
                         fraction = unfocusedVolumeFill,
                         testTag = "reader.unfocusedVolumeBar",
                         reduceMotion = reduceMotion,

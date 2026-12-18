@@ -21,8 +21,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
@@ -225,15 +227,15 @@ class ReaderEntryJourneyTest {
                     )
                 ),
                 OutlineVolume(
-                    "volume-2",
+                    "volume-4",
                     sourceTitle,
                     hadithCount = 1.0,
-                    sourceSectionNumber = 2,
+                    sourceSectionNumber = 4,
                     chapters = listOf(
                         OutlineChapter(
                             title = "Separate chapter",
                             arabicTitle = "فصل آخر",
-                            firstProviderHadithId = "2"
+                            firstProviderHadithId = "4"
                         )
                     )
                 )
@@ -246,7 +248,7 @@ class ReaderEntryJourneyTest {
                         ReaderViewModel(
                             app = app,
                             collectionSlug = "bukhari",
-                            openVolumeId = "volume-2",
+                            openVolumeId = "volume-4",
                             openHadithNumber = null,
                             openPosition = null,
                             targetSource = ReaderTargetSource.COLLECTION,
@@ -269,7 +271,7 @@ class ReaderEntryJourneyTest {
                     ReaderScreen(
                         collectionSlug = "bukhari",
                         collectionName = "Sahih al-Bukhari",
-                        openVolumeId = "volume-2",
+                        openVolumeId = "volume-4",
                         openHadithNumber = null,
                         openPosition = null,
                         targetSource = ReaderTargetSource.COLLECTION,
@@ -282,11 +284,19 @@ class ReaderEntryJourneyTest {
             compose.waitUntil(6_000) {
                 compose.onNode(openingTitle and hasText(sourceTitle)).isDisplayed()
             }
-            compose.onNodeWithTag("reader.volumeEyebrow").assertTextContains("Section 2")
+            compose.onNodeWithTag("reader.volumeEyebrow").assertTextContains("Section 4")
+            compose.onNodeWithTag("reader.unfocusedVolumeBar")
+                .assertContentDescriptionEquals("Section 4")
+                .assertTextContains("Section")
+                .performClick()
+            compose.onNodeWithText("SECTION").assertExists()
+            compose.onNodeWithTag("reader.jump.volume").assertContentDescriptionEquals("Section")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4"))
+            compose.onNodeWithTag("reader.jump.close").performClick()
             compose.onNodeWithContentDescription("Open reader menu").performClick()
             compose.onNodeWithTag("reader.menu.contents").performClick()
-            compose.onNodeWithText("Section 2: $sourceTitle").assertExists()
-            val chapter = hasAnyAncestor(hasTestTag("reader.contents.chapter.volume-2.2"))
+            compose.onNodeWithText("Section 4: $sourceTitle").assertExists()
+            val chapter = hasAnyAncestor(hasTestTag("reader.contents.chapter.volume-4.4"))
             compose.onNode(
                 chapter and hasText("Separate chapter"),
                 useUnmergedTree = true
