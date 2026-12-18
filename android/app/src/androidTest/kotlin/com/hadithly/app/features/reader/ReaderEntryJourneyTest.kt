@@ -55,6 +55,7 @@ import com.hadithly.app.core.data.CollectionOutlineResult
 import com.hadithly.app.core.data.FirstReadingResult
 import com.hadithly.app.core.data.GuestDataStore
 import com.hadithly.app.core.data.HadithRef
+import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.data.ReaderHadith
@@ -193,6 +194,115 @@ class ReaderEntryJourneyTest {
                 useUnmergedTree = true
             ).assertDoesNotExist()
             retry.assertDoesNotExist()
+        } finally {
+            scope.cancel()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun numericSectionHeadingAndContentsKeepTheSourceTitleAndFullOpening() {
+        val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
+        val directory = File(app.cacheDir, "section-heading-${UUID.randomUUID()}").apply {
+            mkdirs()
+        }
+        val context = object : ContextWrapper(app) {
+            override fun getFilesDir() = directory
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val library = UserLibraryModel(GuestDataStore(context), scope)
+        val store = OfflineStore(File(directory, "offline"), ioScope = scope)
+        val sourceTitle = "كتاب التجربة"
+        val outline = CollectionOutlineResult(
+            listOf(
+                OutlineVolume(
+                    "volume-1",
+                    "1",
+                    hadithCount = 1.0,
+                    sourceSectionNumber = 1,
+                    chapters = listOf(
+                        OutlineChapter(title = "Opening chapter", firstProviderHadithId = "1")
+                    )
+                ),
+                OutlineVolume(
+                    "volume-2",
+                    sourceTitle,
+                    hadithCount = 1.0,
+                    sourceSectionNumber = 2,
+                    chapters = listOf(
+                        OutlineChapter(
+                            title = "Separate chapter",
+                            arabicTitle = "فصل آخر",
+                            firstProviderHadithId = "2"
+                        )
+                    )
+                )
+            )
+        )
+        try {
+            compose.setContent {
+                LocalizedPreview(ReaderTheme.DARK, "en") {
+                    viewModel<ReaderViewModel>(key = "reader-26") {
+                        ReaderViewModel(
+                            app = app,
+                            collectionSlug = "bukhari",
+                            openVolumeId = "volume-2",
+                            openHadithNumber = null,
+                            openPosition = null,
+                            targetSource = ReaderTargetSource.COLLECTION,
+                            library = library,
+                            offlineStore = store,
+                            hasDefaultNetwork = { true },
+                            outlineLoader = { outline },
+                            pageLoader = { volume, _, _ ->
+                                page(
+                                    volume.substringAfter('-'),
+                                    volume
+                                ).copy(page = 1.0, totalPages = 1.0)
+                            },
+                            translationReads = ReaderTranslationReads(
+                                defaults = { _, _ -> emptyList() },
+                                publications = { emptyFlow() }
+                            )
+                        )
+                    }
+                    ReaderScreen(
+                        collectionSlug = "bukhari",
+                        collectionName = "Sahih al-Bukhari",
+                        openVolumeId = "volume-2",
+                        openHadithNumber = null,
+                        openPosition = null,
+                        targetSource = ReaderTargetSource.COLLECTION,
+                        instanceKey = 26L,
+                        onClose = {}
+                    )
+                }
+            }
+            val openingTitle = hasTestTag("reader.volumeStartTitle")
+            compose.waitUntil(6_000) {
+                compose.onNode(openingTitle and hasText(sourceTitle)).isDisplayed()
+            }
+            compose.onNodeWithTag("reader.volumeEyebrow").assertTextContains("Section 2")
+            compose.onNodeWithContentDescription("Open reader menu").performClick()
+            compose.onNodeWithTag("reader.menu.contents").performClick()
+            compose.onNodeWithText("Section 2: $sourceTitle").assertExists()
+            val chapter = hasAnyAncestor(hasTestTag("reader.contents.chapter.volume-2.2"))
+            compose.onNode(
+                chapter and hasText("Separate chapter"),
+                useUnmergedTree = true
+            ).assertExists()
+            compose.onNode(chapter and hasText("فصل آخر"), useUnmergedTree = true).assertExists()
+            compose.onNodeWithTag("reader.contents.volume.volume-1").performClick()
+            compose.onNodeWithTag("reader.contents.volumeStart.volume-1")
+                .assertTextContains("Start of section").performClick()
+            val firstPassage =
+                hasTestTag("reader.hadithLabel") and
+                    hasContentDescription("Bukhari – 1", substring = true)
+            compose.waitUntil(6_000) {
+                compose.onNode(openingTitle and hasText("Sahih al-Bukhari")).isDisplayed() &&
+                    compose.onNode(firstPassage).isDisplayed()
+            }
+            compose.onNodeWithTag("reader.volumeEyebrow").assertTextContains("Section 1")
         } finally {
             scope.cancel()
             directory.deleteRecursively()

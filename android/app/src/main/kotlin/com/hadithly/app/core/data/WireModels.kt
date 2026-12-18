@@ -110,7 +110,8 @@ data class OutlineVolume(
     // still decode; fresh outlines always include it. Never synthesized.
     val chapters: List<OutlineChapter> = emptyList(),
     val minProviderHadithId: String? = null,
-    val maxProviderHadithId: String? = null
+    val maxProviderHadithId: String? = null,
+    @Transient val sourceSectionNumber: Int? = null
 ) {
     val displayTitle: String get() = title.ifEmpty { volumeId }
 }

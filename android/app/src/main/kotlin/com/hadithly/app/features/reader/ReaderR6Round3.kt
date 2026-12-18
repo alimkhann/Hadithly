@@ -127,6 +127,20 @@ fun volumeHeaderTitle(volume: OutlineVolume): String {
 fun volumeHeaderNumber(volume: OutlineVolume): Int? =
     ReaderViewModel.volumeTitleNumber(volume.title) ?: volume.volumeId.toIntOrNull()
 
+internal fun sourceSectionTitle(volume: OutlineVolume, placeholderLabels: List<String>): String? {
+    val title = volume.title.trim()
+    if (title.isEmpty() || title == volume.volumeId) return null
+    val number = title.takeLastWhile { it.isDigit() }
+    if (number.isEmpty()) return title
+    val prefix = title.dropLast(number.length)
+    if (prefix.isEmpty()) return null
+    if (!prefix.last().isWhitespace()) return title
+    return title.takeUnless {
+        val label = prefix.trim().split(Regex("""\s+""")).joinToString(" ")
+        placeholderLabels.any { it.equals(label, ignoreCase = true) }
+    }
+}
+
 /**
  * Round 8: end-of-page pills for ONE pager slot, resolved from
  * already-cached synchronous sources (the slot's own index, the loaded
