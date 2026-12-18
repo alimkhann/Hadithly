@@ -5023,20 +5023,29 @@ internal fun TranslationSection(
                             )?.let { note ->
                                 Column(
                                     verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                                    modifier = Modifier.padding(top = Spacing.sm)
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(
+                                            start = margin.dp,
+                                            top = Spacing.md,
+                                            end = margin.dp
+                                        )
                                         .testTag("reader.publisherExplanation")
+                                        .background(colors.surface, ChromeShapes.panel)
+                                        .padding(Spacing.md)
                                 ) {
                                     Text(
                                         nativeText("Publisher explanation"),
-                                        style = ChromeType.label
+                                        style = ChromeType.label,
+                                        color = colors.textPrimary
                                     )
                                     TranslationText(
-                                        note.text, fontSize = fontSize, font = font, bold = false,
-                                        spacing = spacing, margin = margin, tracking = tracking,
+                                        note.text, fontSize = fontSize, font = font,
+                                        spacing = spacing, tracking = tracking,
                                         wordSpacing = wordSpacing, justified = justified,
                                         modifier = Modifier.testTag(
                                             "reader.publisherExplanation.text"
-                                        )
+                                        ),
+                                        color = colors.textSecondary
                                     )
                                     Text(
                                         note.credit,
@@ -5583,9 +5592,9 @@ internal fun TranslationText(
     tracking: Int = 0,
     wordSpacing: Int = 0,
     justified: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    color: Color = LocalHadithlyColors.current.textPrimary.copy(alpha = 0.92f)
 ) {
-    val colors = LocalHadithlyColors.current
     val inherited = androidx.compose.material3.LocalTextStyle.current.letterSpacing
     val spacedText = remember(text, inherited, fontSize, tracking, wordSpacing) {
         com.hadithly.app.core.theme.readerWordSpacedText(
@@ -5614,7 +5623,7 @@ internal fun TranslationText(
                 tracking
             ),
             textAlign = if (justified) TextAlign.Justify else TextAlign.Start,
-            color = colors.textPrimary.copy(alpha = 0.92f),
+            color = color,
             onTextLayout = { ink?.onTextLayout?.invoke(it) }
         )
     }
