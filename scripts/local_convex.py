@@ -67,7 +67,9 @@ def configure_testflight_beta(settings, endpoint, env):
         env.get(private_flags[0], "") not in ("", "NO")
         or any(env.get(key) for key in private_flags[1:])
         or any(key in settings for key in ("LocalQaKey", "NSAppTransportSecurity", "NSLocalNetworkUsageDescription"))
-        or "DEBUG" in env.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "").split()
+        or {"DEBUG", "FAWAZ_PREVIEW", "DIAGNOSTICS_VERIFICATION"} & set(
+            env.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "").split()
+        )
     ):
         raise ValueError("TestFlightBeta cannot include private or debug configuration.")
     if env.get("APP_ATTEST_ENVIRONMENT") != "production":

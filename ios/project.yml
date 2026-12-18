@@ -1,4 +1,8 @@
 name: Hadithly
+configs:
+  Debug: debug
+  Release: release
+  TestFlightBeta: release
 options:
   bundleIdPrefix: com.hadithly
   deploymentTarget:
@@ -26,9 +30,10 @@ settings:
     CODE_SIGN_STYLE: Automatic
     GENERATE_INFOPLIST_FILE: false
   configs:
-    Release:
+    Release: &distributionSettings
       OTHER_SWIFT_FLAGS: "$(inherited) -debug-prefix-map $(HOME)=/build -file-prefix-map $(HOME)=/build"
       SWIFT_SERIALIZE_DEBUGGING_OPTIONS: false
+    TestFlightBeta: *distributionSettings
 targets:
   Hadithly:
     type: application
@@ -111,6 +116,10 @@ targets:
         Release:
           DIAGNOSTICS_ENVIRONMENT: production
           DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+        TestFlightBeta:
+          DIAGNOSTICS_ENVIRONMENT: testflight
+          DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+          INFOPLIST_FILE: $(DERIVED_FILE_DIR)/Hadithly-Debug-Info.plist
         Debug:
           CONVEX_URL: ""
           DIAGNOSTICS_ENVIRONMENT: development
@@ -130,6 +139,7 @@ targets:
     configFiles:
       Debug: Secrets.xcconfig
       Release: Production.xcconfig
+      TestFlightBeta: TestFlightBeta.xcconfig
   HadithlyFawazPreview:
     type: application
     platform: iOS
@@ -283,6 +293,17 @@ schemes:
       config: Debug
       targets:
         - HadithlyTests
+  HadithlyExternalBeta:
+    build:
+      targets:
+        Hadithly: [archive]
+        HadithlyWidgets: [archive]
+    run:
+      config: TestFlightBeta
+    profile:
+      config: TestFlightBeta
+    archive:
+      config: TestFlightBeta
   Phase4Live:
     build:
       targets:

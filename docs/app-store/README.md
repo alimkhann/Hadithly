@@ -50,11 +50,14 @@ Placeholders are written in square brackets and must never be submitted.
 `Hadithly` still archives production-only `Release`. For an approved beta
 that tests purchases, archive with `HadithlyExternalBeta` instead. Its
 non-Debug `TestFlightBeta` configuration requires the named Cloud Development
-HTTPS origin, its Development Clerk issuer/key and the approved public
+HTTPS origin, a matching Development Clerk issuer/key pair and an approved public
 RevenueCat iOS key. Copy `ios/TestFlightSecrets.xcconfig.example` into the
 ignored `ios/TestFlightSecrets.xcconfig`. Do not copy production or LAN
 credentials. This checks build inputs; it does not grant a tester corpus
-access or prove the vendor project mapping.
+access or prove the vendor project mapping. Confirm the Clerk issuer and
+RevenueCat project against the deployed beta environment before the archive.
+Built-in aggregate usage analytics and Clerk telemetry are disabled in this
+beta without changing the device's stored sharing preference.
 
 Before upload, authorize the exact test audience and cloud environment. Use
 only releases and language packs cleared for that audience; keep private QA

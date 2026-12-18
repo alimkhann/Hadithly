@@ -2242,7 +2242,7 @@
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = 6378AFQPXV;
 				DIAGNOSTICS_ENVIRONMENT = testflight;
-				INFOPLIST_FILE = Hadithly/Info.plist;
+				INFOPLIST_FILE = "$(DERIVED_FILE_DIR)/Hadithly-Debug-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

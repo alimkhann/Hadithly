@@ -116,6 +116,8 @@ class LocalConvexTests(unittest.TestCase):
             ("REVENUECAT_API_KEY", ""),
             ("REVENUECAT_API_KEY", "appl_your_key"),
             ("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "DEBUG"),
+            ("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "DIAGNOSTICS_VERIFICATION"),
+            ("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "FAWAZ_PREVIEW"),
         ):
             with self.subTest(key=key):
                 self.command("ios", configuration="TestFlightBeta", override=CLOUD_DEVELOPMENT,
