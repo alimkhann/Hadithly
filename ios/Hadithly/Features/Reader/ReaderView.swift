@@ -2335,21 +2335,27 @@ struct ReaderPageView: View {
                 let renderedTexts = hadiths.flatMap { hadith -> [String] in
                     let translation: [String]
                     switch model.translations[hadith.internalId] {
-                    case .loaded(let value):
-                        let explanation =
-                            preferences.showsPublisherExplanation
-                            ? [value.layeredPublisherDetails?.explanation ?? "", value.layeredDisplayCredit ?? ""] : []
-                        translation = ["loaded", value.translation] + value.glossaryNotes + explanation
+                    case .loaded(let value): translation = ["loaded", value.translation] + value.glossaryNotes
                     case .loading: translation = ["loading"]
                     case .failed(let failure): translation = ["failed", String(describing: failure)]
                     case .none: translation = ["idle"]
+                    }
+                    let explanation: [String]
+                    if preferences.showsPublisherExplanation,
+                        case .loaded(let value) = model.translations[hadith.internalId]
+                    {
+                        explanation = [
+                            value.layeredPublisherDetails?.explanation ?? "", value.layeredDisplayCredit ?? "",
+                        ]
+                    } else {
+                        explanation = []
                     }
                     return [
                         hadith.arabicText, hadith.englishText ?? "",
                         hadith.narrator ?? "", hadith.narratorAr ?? "", hadith.chapterName ?? "",
                         hadith.referenceDisplay,
                         String(describing: model.translationAllowances[hadith.internalId]),
-                    ] + translation
+                    ] + translation + explanation
                 }
                 let layout = ReaderViewportLayout(projection: preferences.layoutProjection + "|\(topContentInset)|\(horizontalSafeInset)|\(dynamicTypeSize)|\(locale.identifier)|\(preferences.uiLocale)",
                     width: viewport.size.width, height: viewport.size.height,
