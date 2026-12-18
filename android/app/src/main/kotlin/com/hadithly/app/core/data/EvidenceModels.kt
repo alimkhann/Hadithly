@@ -5,7 +5,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.InvalidPathException
 
 @Serializable
 data class EvidenceDraftView(
@@ -116,19 +119,36 @@ object EvidenceLocalDrafts {
     fun clearForAccount(context: Context, accountId: String) {
         val prefs = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
         val prefix = "evidence.draft.$accountId."
-        val directory = runCatching { File(context.filesDir, "evidenceDrafts").canonicalFile }.getOrNull()
-        val editor = prefs.edit()
-        for ((key, value) in prefs.all) {
-            if (!key.startsWith(prefix)) continue
-            val draft = (value as? String)?.let { runCatching { Json.decodeFromString<LocalEvidenceDraft>(it) }.getOrNull() }
-            draft?.choices?.forEach { choice ->
-                choice.filePath?.let { path ->
-                    val file = File(path)
-                    if (directory != null && runCatching { file.parentFile?.canonicalFile == directory }.getOrDefault(false)) file.delete()
+        val ownedDrafts = prefs.all.filterKeys { it.startsWith(prefix) }
+        if (ownedDrafts.isEmpty()) return
+        try {
+            val filesRoot = context.filesDir.canonicalFile
+            val directory = File(filesRoot, "evidenceDrafts")
+            if (directory.canonicalFile != directory) throw IOException()
+            for (value in ownedDrafts.values) {
+                val draft = (value as? String)?.let {
+                    runCatching { Json.decodeFromString<LocalEvidenceDraft>(it) }.getOrNull()
+                }
+                draft?.choices?.forEach { choice ->
+                    choice.filePath?.let { path ->
+                        val file = File(path)
+                        if (file.parentFile?.canonicalFile == directory) {
+                            Files.deleteIfExists(file.toPath())
+                        }
+                    }
                 }
             }
-            editor.remove(key)
+        } catch (_: IOException) {
+            throw cleanupFailure()
+        } catch (_: SecurityException) {
+            throw cleanupFailure()
+        } catch (_: InvalidPathException) {
+            throw cleanupFailure()
         }
+        val editor = prefs.edit()
+        ownedDrafts.keys.forEach { editor.remove(it) }
         editor.apply()
     }
+
+    private fun cleanupFailure() = IOException("Couldn't remove evidence attachments. Try again.")
 }
