@@ -119,6 +119,21 @@ struct PublishedReadingBlock {
     let expiresAt: Double
     let sourceReference: String
     var chapterTitle: String? = nil
+
+    func publisherExplanation(
+        for rendered: ReaderTranslation, locale selectedLocale: String, now: Double
+    ) -> (body: String, credit: String)? {
+        guard locale == selectedLocale, locale != "ar", !digest.isEmpty, expiresAt > now,
+            text.source == "official", rendered.source == "official",
+            text.translationId.utf8.elementsEqual(rendered.translationId.utf8),
+            text.translation.utf8.elementsEqual(rendered.translation.utf8),
+            let details = text.layeredPublisherDetails,
+            let rawCredit = text.layeredDisplayCredit
+        else { return nil }
+        let body = details.explanation.trimmingCharacters(in: .whitespacesAndNewlines)
+        let credit = rawCredit.trimmingCharacters(in: .whitespacesAndNewlines)
+        return body.isEmpty || credit.isEmpty ? nil : (body, credit)
+    }
 }
 
 enum PublishedReadingOutcome {
