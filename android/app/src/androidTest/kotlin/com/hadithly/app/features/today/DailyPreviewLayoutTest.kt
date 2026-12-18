@@ -1,5 +1,7 @@
 package com.hadithly.app.features.today
 
+import android.content.ContextWrapper
+import android.content.Intent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
@@ -10,20 +12,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.content.IntentCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.R
@@ -74,6 +80,72 @@ class DailyPreviewLayoutTest {
         compose.runOnIdle { reading.value = reading.value.copy(readingReference = null) }
         compose.onNodeWithText("Prepared example").assertExists()
         compose.onNodeWithText(detailed).assertDoesNotExist()
+    }
+
+    @Test
+    fun mismatchedDailyReferenceOffersNoShareAction() {
+        val reading = fixture("نص قصير.", "Short translation.").copy(
+            provider = "sunnah_now",
+            canonicalId = "sunnah_com:bukhari:1",
+            collectionSlug = "bukhari"
+        )
+        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val shareLabel = resources.getString(R.string.native_29887a5ff984)
+        compose.setContent { PreviewHost(reading, ReaderPreferences()) }
+
+        val card = compose.onNodeWithTag("today.dailyCard")
+        val actions = card.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertFalse(actions.any { it.label == shareLabel })
+        card.performTouchInput { longClick() }
+        compose.onNodeWithText(resources.getString(R.string.native_e21f935f11d7)).assertExists()
+        compose.onNodeWithText(shareLabel).assertDoesNotExist()
+    }
+
+    @Test
+    fun verifiedDailyReferenceSharesOnlyTheExactSourceUrl() {
+        val reading = fixture("نص قصير.", "Short translation.").copy(
+            provider = "sunnah_now",
+            canonicalId = "sunnah_now:bukhari:1",
+            collectionSlug = "bukhari"
+        )
+        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val shareLabel = resources.getString(R.string.native_29887a5ff984)
+        var chooser: Intent? = null
+        compose.setContent {
+            val base = LocalContext.current
+            val capture = object : ContextWrapper(base) {
+                override fun startActivity(intent: Intent) {
+                    chooser = intent
+                }
+            }
+            CompositionLocalProvider(LocalContext provides capture) {
+                PreviewHost(reading, ReaderPreferences())
+            }
+        }
+
+        val card = compose.onNodeWithTag("today.dailyCard")
+        val actions = card.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertTrue(actions.any { it.label == shareLabel })
+        card.performTouchInput { longClick() }
+        compose.onNodeWithText(shareLabel).performClick()
+        compose.runOnIdle {
+            val request = requireNotNull(chooser)
+            assertEquals(Intent.ACTION_CHOOSER, request.action)
+            val send =
+                requireNotNull(
+                    IntentCompat.getParcelableExtra(
+                        request,
+                        Intent.EXTRA_INTENT,
+                        Intent::class.java
+                    )
+                )
+            assertEquals(Intent.ACTION_SEND, send.action)
+            assertEquals("text/plain", send.type)
+            assertEquals(
+                "https://hadithly.app/hadith/sunnah_now/bukhari/1",
+                send.getStringExtra(Intent.EXTRA_TEXT)
+            )
+        }
     }
 
     @Test fun hiddenLongLanguageDoesNotCreateDisclosure() {
