@@ -43,6 +43,19 @@ test("actual HTTP ingress validates origin, body cap and exact safe fields", asy
   expect(row?.webReports).toBe(1);
 });
 
+test.each([
+  ["hadithly@123456abcdef", "hadithly@123456abcdef"],
+  ["invalid-release", DIAGNOSTICS_RELEASE],
+])("public health and backend events agree on release when configured as %s", async (configured, expected) => {
+  const t = setup();
+  vi.stubEnv("DIAGNOSTICS_RELEASE", configured);
+  const response = await t.fetch("/health/public");
+  expect(response.status).toBe(200);
+  const event = safeEvent({ operation: "generation", surface: "backend", eventId: "0".repeat(32) });
+  expect(event.release).toBe(expected);
+  expect(await response.json()).toMatchObject({ release: event.release });
+});
+
 test("concurrent admission stays singleton and rate limited", async () => {
   const t = setup();
   const results = await Promise.all(Array.from({ length: 20 }, () => t.mutation(internal.diagnostics.recordFailure,
