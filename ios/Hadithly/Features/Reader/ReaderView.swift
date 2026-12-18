@@ -2326,7 +2326,7 @@ struct ReaderPageView: View {
     }
 
     private var openingCollectionTitle: String? {
-        if model.sourceDivisionKey == "Section", context.volumeNumber == 1 {
+        if model.usesNumericSections, context.volumeNumber == 1 {
             return model.collectionName
         }
         return collectionTitle
@@ -2362,6 +2362,7 @@ struct ReaderPageView: View {
                     collectionTitle: openingCollectionTitle,
                     volumeNumber: openingCollectionTitle == nil ? context.volumeNumber : nil,
                     sourceBookID: model.usesSourceBookLabels ? model.sourceBookLabel(volume) : nil,
+                    usesNumericSections: model.usesNumericSections,
                     sourceDivisionKey: model.sourceDivisionKey,
                     typeScale: preferences.headingTypeScale
                 )
@@ -2907,6 +2908,7 @@ struct ReaderVolumeHeaderView: View {
     /// 1-based position in outline order for the quiet eyebrow. Nil hides it.
     var volumeNumber: Int? = nil
     var sourceBookID: String?
+    var usesNumericSections = false
     var sourceDivisionKey: String = "Book"
     var typeScale = 1.0
 
@@ -2919,12 +2921,9 @@ struct ReaderVolumeHeaderView: View {
 
     private var title: String {
         if let collectionTitle { return collectionTitle }
-        if sourceDivisionKey == "Section", let sourceBookID {
-            let labels = ["Section", "Volume", "Book"]
-            return ReaderVolumeHeaderTitle.sectionTitle(
-                volume: volume,
-                placeholderLabels: labels + labels.map { AppLocalization.string($0, locale: locale) }
-            ) ?? "\(AppLocalization.string(sourceDivisionKey, locale: locale)) \(sourceBookID)"
+        if usesNumericSections, let sourceBookID {
+            return ReaderVolumeHeaderTitle.sectionTitle(volume: volume, locale: locale)
+                ?? "\(AppLocalization.string(sourceDivisionKey, locale: locale)) \(sourceBookID)"
         }
         return localizedVolumeTitle(
             ReaderVolumeHeaderTitle.actualTitle(
