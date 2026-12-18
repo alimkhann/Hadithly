@@ -276,9 +276,12 @@ extension ReaderChapterLine {
 enum ReaderVolumeHeaderTitle {
     static func sectionTitle(volume: OutlineVolume, locale: Locale) -> String? {
         let labels = ["Section", "Volume", "Book"]
-        return sectionTitle(volume: volume, placeholderLabels: labels + labels.map {
-            AppLocalization.string($0, locale: locale)
-        })
+        return sectionTitle(
+            volume: volume,
+            placeholderLabels: labels
+                + labels.map {
+                    AppLocalization.string($0, locale: locale)
+                })
     }
 
     static func sectionTitle(
