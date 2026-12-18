@@ -330,23 +330,24 @@ export const getDailyWidgetPayload = action({
     const io = { runQuery: ctx.runQuery, runMutation: ctx.runMutation };
     const picked = await pickDailyHadith(io, args.timezone, Date.now());
     if (!picked) return null;
-    const translation = await resolveMaterializedWidgetTranslation(
+    const arabicOnly = args.arabicVisible === true && args.translationVisible === false;
+    const translation = arabicOnly ? null : await resolveMaterializedWidgetTranslation(
       io,
       picked,
       args.translationLocale,
     );
-    if (!translation?.text.trim()) return null;
+    if (arabicOnly ? !picked.arabicText.trim() : !translation?.text.trim()) return null;
     return {
       readerTarget: providerReaderTarget(picked),
       collectionSlug: picked.collectionSlug,
       providerHadithId: picked.providerHadithId,
       reference: dailyReadingReference(picked),
-      text: translation.text,
+      text: translation?.text ?? "",
       arabicText: picked.arabicText,
       locale: args.translationLocale,
       arabicVisible: args.arabicVisible ?? true,
       translationVisible: args.translationVisible ?? true,
-      isAI: translation.isAI,
+      isAI: translation?.isAI ?? false,
       sourceScope: sourceScopeForWidget(picked.authenticity),
       localDate: localDateInTimezone(Date.now(), args.timezone),
       timezone: args.timezone,
