@@ -773,8 +773,13 @@ struct CollectionOutlineSheet: View {
         if model.usesSourceBookLabels, let book = Int(model.sourceBookLabel(volume)) {
             let division = AppLocalization.string(model.sourceDivisionKey, locale: locale)
             let label = "\(division) \(book.formatted(.number.locale(locale)))"
-            let isNumberOnly = sourceName == volume.volumeId || Int(sourceName) != nil
-            title = isNumberOnly ? label : "\(label): \(name)"
+            if model.usesNumericSections {
+                title = ReaderVolumeHeaderTitle.sectionTitle(volume: volume, locale: locale) == nil
+                    ? label : "\(label): \(name)"
+            } else {
+                let isNumberOnly = sourceName == volume.volumeId || Int(sourceName) != nil
+                title = isNumberOnly ? label : "\(label): \(name)"
+            }
         } else if let number, number > 0, ReaderVolumeTitle.volumeNumber(in: sourceName) == nil,
             sourceName != String(number)
         {

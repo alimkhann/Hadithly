@@ -105,6 +105,11 @@ final class ReaderEntryUITests: XCTestCase {
         defer { app.terminate() }
 
         app.buttons["reader.entry.collection"].tap()
+        let header = app.descendants(matching: .any)["reader.volumeHeader"].firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 8))
+        XCTAssertTrue(header.label.contains("Volume 4"))
+        XCTAssertTrue(header.label.contains("كتاب التجربة"))
+
         let jump = app.buttons["reader.jump.openVolume"]
         XCTAssertTrue(jump.waitForExistence(timeout: 8))
         jump.tap()

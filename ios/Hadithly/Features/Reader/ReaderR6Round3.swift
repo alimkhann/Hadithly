@@ -274,6 +274,13 @@ extension ReaderChapterLine {
 /// the first source-provided chapter title, then the outline title.
 /// Hadithly never synthesizes a name: every fallback is source-provided.
 enum ReaderVolumeHeaderTitle {
+    static func sectionTitle(volume: OutlineVolume, locale: Locale) -> String? {
+        let labels = ["Section", "Volume", "Book"]
+        return sectionTitle(volume: volume, placeholderLabels: labels + labels.map {
+            AppLocalization.string($0, locale: locale)
+        })
+    }
+
     static func sectionTitle(
         volume: OutlineVolume,
         placeholderLabels: [String]

@@ -87,9 +87,12 @@ internal fun ReaderJumpSheet(
 
     val state by viewModel.state.collectAsStateWithLifecycle()
     val volumes = state.volumes
-    val mixedDivisions = volumes.any { it.sourceSectionNumber != null } &&
-        volumes.any { it.sourceSectionNumber == null }
-    val divisionLabel = if (mixedDivisions) nativeText("Contents") else nativeText("volume")
+    val sectionsOnly = volumes.isNotEmpty() && volumes.all { it.sourceSectionNumber != null }
+    val divisionLabel = if (!sectionsOnly && volumes.any { it.sourceSectionNumber != null }) {
+        nativeText("Contents")
+    } else {
+        nativeText("volume")
+    }
     val headIndex = volumes.indexOfFirst { it.volumeId == selection.volumeId }
     val pageCount = counts[selection.volumeId]?.count ?: 0
 
