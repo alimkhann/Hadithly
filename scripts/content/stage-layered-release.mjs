@@ -247,22 +247,24 @@ async function readLayerManifest(path) {
 function layerObjects(manifest) {
   const receipts = new Map();
   function add(value, limit) {
-    if (!digest.test(value?.sha256) || !Number.isSafeInteger(value?.byteSize) || value.byteSize < 1 ||
+    if (typeof value?.sha256 !== "string" || !digest.test(value.sha256) ||
+      !Number.isSafeInteger(value.byteSize) || value.byteSize < 1 ||
       value.byteSize > limit || receipts.has(value.sha256) && receipts.get(value.sha256).byteSize !== value.byteSize) {
       throw new StagingInputError("Invalid artifact receipt");
     }
     receipts.set(value.sha256, value);
   }
-  if (!Array.isArray(manifest.shards) || manifest.shards.length > 256 ||
-    manifest.kind === "base" && (!Array.isArray(manifest.outline) || manifest.outline.length > 256)) {
+  const boundedInventory = rows => Array.isArray(rows) && rows.length >= 1 && rows.length <= 256;
+  const outline = manifest.kind === "base" ? manifest.outline : manifest.translatedOutline;
+  if (!boundedInventory(manifest.shards) ||
+    (manifest.kind === "base" || outline !== undefined) && !boundedInventory(outline)) {
     throw new StagingInputError("Invalid layer shard inventory");
   }
   for (const shard of manifest.shards) {
-    add(shard.pack, limits.pack);
-    add(shard.index, limits.index);
+    add(shard?.pack, limits.pack);
+    add(shard?.index, limits.index);
   }
-  const outline = manifest.kind === "base" ? manifest.outline : (manifest.translatedOutline ?? []);
-  for (const shard of outline) add(shard.object, limits.outline);
+  for (const shard of outline ?? []) add(shard?.object, limits.outline);
   return receipts;
 }
 
