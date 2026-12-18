@@ -122,7 +122,7 @@ struct PublishedReadingBlock {
 
     func publisherExplanation(
         for rendered: ReaderTranslation, locale selectedLocale: String, now: Double
-    ) -> (body: String, credit: String)? {
+    ) -> String? {
         guard locale == selectedLocale, locale != "ar", !digest.isEmpty, expiresAt > now,
             text.source == "official", rendered.source == "official",
             text.translationId.utf8.elementsEqual(rendered.translationId.utf8),
@@ -132,7 +132,7 @@ struct PublishedReadingBlock {
         else { return nil }
         let body = details.explanation.trimmingCharacters(in: .whitespacesAndNewlines)
         let credit = rawCredit.trimmingCharacters(in: .whitespacesAndNewlines)
-        return body.isEmpty || credit.isEmpty ? nil : (body, credit)
+        return body.isEmpty || credit.isEmpty ? nil : body
     }
 }
 
