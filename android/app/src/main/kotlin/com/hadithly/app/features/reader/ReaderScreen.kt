@@ -608,6 +608,9 @@ fun ReaderScreen(
                                     onFillMissing = viewModel::setPublishedFallback,
                                     estimateOffline = viewModel::downloadEstimate,
                                     downloadOffline = viewModel::downloadReference,
+                                    onShowPublisherExplanations = {
+                                        app.preferences.setShowPublisherExplanations(it)
+                                    },
                                     onReference = { edition ->
                                         if (viewModel.rememberReferenceEdition(edition.slug)) {
                                             viewModel.closeReaderSession()
@@ -4252,6 +4255,11 @@ internal fun HadithBlock(
                     startingCuratedGeneration = startingCuratedGeneration,
                     onCancelCuratedGeneration = onCancelCuratedGeneration,
                     language = displayLocale,
+                    publisherExplanationLocale = if (preferences.showPublisherExplanations) {
+                        searchSelection?.locale ?: language
+                    } else {
+                        null
+                    },
                     fontSize = preferences.translationFontSize,
                     font = preferences.translationFont,
                     bold = preferences.typography.translationBold,
@@ -4986,7 +4994,8 @@ internal fun TranslationSection(
     onCancelCuratedGeneration: () -> Unit = {},
     publishedPassage: LayeredPublishedPassage? = null,
     openedTranslation: LayeredAiStage.Complete? = null,
-    onShowSource: (() -> Unit)? = null
+    onShowSource: (() -> Unit)? = null,
+    publisherExplanationLocale: String? = null
 ) {
     val colors = LocalHadithlyColors.current
     if (hadith.provider == "layered") {
@@ -5007,6 +5016,39 @@ internal fun TranslationSection(
                                 if (comparison) "reader.comparisonText" else "reader.publishedText"
                             )
                         )
+                        if (!comparison && publisherExplanationLocale == locale) {
+                            value.publisherExplanation(
+                                locale,
+                                System.currentTimeMillis()
+                            )?.let { note ->
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                                    modifier = Modifier.padding(top = Spacing.sm)
+                                        .testTag("reader.publisherExplanation")
+                                ) {
+                                    Text(
+                                        nativeText("Publisher explanation"),
+                                        style = ChromeType.label
+                                    )
+                                    TranslationText(
+                                        note.text, fontSize = fontSize, font = font, bold = false,
+                                        spacing = spacing, margin = margin, tracking = tracking,
+                                        wordSpacing = wordSpacing, justified = justified,
+                                        modifier = Modifier.testTag(
+                                            "reader.publisherExplanation.text"
+                                        )
+                                    )
+                                    Text(
+                                        note.credit,
+                                        style = ChromeType.caption,
+                                        color = colors.textSecondary,
+                                        modifier = Modifier.testTag(
+                                            "reader.publisherExplanation.credit"
+                                        )
+                                    )
+                                }
+                            }
+                        }
                         if (comparison) {
                             Text(
                                 value.text.sourceLabel,

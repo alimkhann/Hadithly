@@ -7,8 +7,10 @@ import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.data.ReadingPositionAnchor
 import com.hadithly.app.core.data.SupportedLanguages
 import com.hadithly.app.core.offline.LayeredEdition
+import com.hadithly.app.core.offline.LayeredPublisherDetails
 import com.hadithly.app.core.offline.LayeredReadingTranslation
 import com.hadithly.app.core.offline.LayeredTranslationOption
+import com.hadithly.app.core.preferences.ReaderPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -234,6 +236,66 @@ class ReaderPassageWindowTest {
         val expired = block.copy(primary = primary.copy(expiresAt = 1.0))
         assertTrue(speechTracks(target, false, true, "en", text, expired).isEmpty())
         assertTrue(speechTracks(target, false, false, "en", text, block).isEmpty())
+    }
+
+    @Test
+    fun inlineExplanationUsesOnlyTheDisplayedOfficialEditionAndItsAttribution() {
+        val url = "https://example.test/en/900000002"
+        val details = LayeredPublisherDetails(
+            title = "Unrelated label",
+            explanation = "Exact alternate explanation",
+            gradeLabel = "Not explanation text",
+            attribution = "Alternate editor",
+            sourceUrl = url,
+            categories = emptyList()
+        )
+        val text = ReaderTranslation(
+            "alternate:fixture:900000002",
+            "Selected translation",
+            source = "official",
+            sourceLabel = "Publisher",
+            sourceReferenceUrl = url,
+            layeredPublisherDetails = details
+        )
+        val available = LayeredReadingTranslation.Available(
+            text,
+            LayeredTranslationOption("en", "a".repeat(64), "Publisher", "alternate", "fixture"),
+            2000.0
+        )
+        assertEquals(
+            InlinePublisherExplanation(
+                "Exact alternate explanation",
+                "Publisher · Alternate editor"
+            ),
+            available.publisherExplanation("en", 1000)
+        )
+        assertNull(available.publisherExplanation("ru", 1000))
+        assertNull(available.publisherExplanation("en", 2000))
+        assertNull(
+            available.copy(text = text.copy(source = "gemini_ai")).publisherExplanation("en", 1000)
+        )
+        assertNull(
+            available.copy(
+                text = text.copy(sourceReferenceUrl = null)
+            ).publisherExplanation("en", 1000)
+        )
+        assertNull(
+            available.copy(
+                text = text.copy(layeredPublisherDetails = null)
+            ).publisherExplanation("en", 1000)
+        )
+        assertNull(
+            available.copy(
+                text = text.copy(layeredPublisherDetails = details.copy(explanation = " "))
+            )
+                .publisherExplanation("en", 1000)
+        )
+        val default = ReaderPreferences()
+        assertFalse(default.showPublisherExplanations)
+        assertEquals(
+            default.layoutProjection + "|publisher-explanations",
+            default.copy(showPublisherExplanations = true).layoutProjection
+        )
     }
 
     @Test
