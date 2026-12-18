@@ -586,6 +586,39 @@ test.each([Number.NaN, Number.POSITIVE_INFINITY, -1])("an invalid guest membersh
   expect(await f.a.query(ownedSaved, {})).toMatchObject({ version: 0, folders: [], items: [] });
 });
 
+test.each(["detailed", "legacy"] as const)("guest %s reading progress rejects clocks beyond the Saved limit", async format => {
+  vi.useFakeTimers();
+  vi.setSystemTime(10_000);
+  const f = await fixture();
+  const position = {
+    schemaVersion: 1 as const, anchor: { provider: "sunnah_now" as const, collectionSlug: "bukhari", providerHadithId: "1" },
+    contentVersion: "cv1:content-a", volumeId: "1", pageKey: "pg1:page-a", displayPageIndex: 1,
+    rawPageOffset: 144.5, normalizedOffset: 0.375, layoutSignature: "ls1:layout-a", updatedAt: 9_000,
+  };
+  await f.a.mutation(api.guestMerge.mergeGuestData, {
+    bookmarks: [], notes: [], readingProgress: [{ position }],
+  });
+  const before = await f.a.query(ownedPositions, {});
+  expect(before.rows).toMatchObject([{ position }]);
+
+  const importGuest = (updatedAt: number) => f.a.mutation(api.guestMerge.mergeGuestData, {
+    bookmarks: [{ hadithId: f.hadithId, createdAt: 9_500 }], notes: [],
+    readingProgress: format === "detailed" ? [{ position: { ...position, updatedAt } }]
+      : [{ collectionSlug: "bukhari", hadithId: f.hadithId, updatedAt }],
+  });
+  await expect(importGuest(310_001)).rejects.toThrow("INVALID_GUEST_MERGE_CLOCK");
+  expect(await f.a.query(ownedPositions, {})).toEqual(before);
+  expect(await f.a.query(ownedSaved, {})).toMatchObject({ version: 1, folders: [], items: [] });
+  expect((await f.b.query(ownedPositions, {})).rows).toEqual([]);
+  expect((await f.b.query(ownedSaved, {})).items).toEqual([]);
+
+  await expect(importGuest(310_000)).resolves.toMatchObject({ progressMerged: 1 });
+  const accepted = await f.a.query(ownedPositions, {});
+  expect(accepted.rows).toMatchObject([{ position: { anchor: position.anchor, updatedAt: 310_000 } }]);
+  await expect(importGuest(310_000)).resolves.toMatchObject({ progressMerged: 0, progressSkipped: 1 });
+  expect(await f.a.query(ownedPositions, {})).toEqual(accepted);
+});
+
 test.each([true, false])("note edit time never masquerades as a folder move, explicit-clock=%s", async explicitClock => {
   const f = await fixture(), binding = await f.a.mutation(open, {});
   const initial = await f.send(binding.capability, { id: "independent-clock-seed", operations: [

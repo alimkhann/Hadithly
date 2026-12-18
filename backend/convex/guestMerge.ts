@@ -106,6 +106,7 @@ export const mergeGuestData = mutation({
     for (const item of args.notes) checkClocks(item.createdAt, item.updatedAt);
     for (const item of args.savedFolders ?? []) checkClocks(item.createdAt);
     for (const item of args.savedItems ?? []) checkClocks(item.createdAt, item.updatedAt, item.bookmarkCreatedAt, item.favoriteCreatedAt, item.noteCreatedAt, item.noteUpdatedAt, item.folderUpdatedAt);
+    for (const item of args.readingProgress ?? []) checkClocks("position" in item ? item.position.updatedAt : item.updatedAt);
 
     await advanceLibraryVersion(ctx, user._id, "saved");
 
