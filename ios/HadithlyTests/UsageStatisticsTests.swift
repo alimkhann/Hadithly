@@ -93,6 +93,21 @@ import XCTest
         defaults.set(true, forKey: "analytics.sharing")
         XCTAssertTrue(UsageStatistics(cloudURL: "invalid", defaults: defaults).sharing)
     }
+    func testExternalBetaDoesNotResumeOrChangeStoredAnalytics() {
+        let pending = Data("existing counters".utf8)
+        defaults.set(true, forKey: "analytics.sharing")
+        defaults.set(pending, forKey: "analytics.counts.v1")
+        let store = UsageStatistics(
+            cloudURL: "https://fixture.convex.cloud", defaults: defaults, collectionAllowed: false)
+        store.setSharing(true)
+        store.record(.readerOpenResultGuestOnline)
+        store.flush()
+        store.clearPending()
+        XCTAssertFalse(store.sharing)
+        XCTAssertTrue(defaults.bool(forKey: "analytics.sharing"))
+        XCTAssertEqual(defaults.data(forKey: "analytics.counts.v1"), pending)
+    }
+
     func testClosedCatalogAndPreparedExamples() {
         XCTAssertEqual(Set(AnalyticsMetric.allCases.map { $0.rawValue.split(separator: ".")[0] }).count, 10)
         XCTAssertEqual(Set(PreparedTranslationExample.translations.keys), Set(SupportedLanguages.all.map(\.code)))
