@@ -38,6 +38,7 @@ internal data class LayeredTextSettings(
     val downloadOffline: (
         PublishedReadingSource?
     ) -> OfflineEnqueueResult?,
+    val onShowPublisherExplanations: (Boolean) -> Unit,
     val onReference: (LibraryEdition) -> Unit
 )
 
@@ -133,6 +134,12 @@ internal fun UnifiedTextChoices(
         }
     }
     PreferenceSection("Main translation") {
+        PreferenceSwitch(
+            "Show publisher explanations",
+            preferences.showPublisherExplanations,
+            "$prefix.showPublisherExplanations",
+            content.onShowPublisherExplanations
+        )
         PreferenceDisclosure(
             "Published source",
             nativeText(layerName(preferred, "Available verified translations")),

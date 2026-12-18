@@ -608,6 +608,9 @@ fun ReaderScreen(
                                     onFillMissing = viewModel::setPublishedFallback,
                                     estimateOffline = viewModel::downloadEstimate,
                                     downloadOffline = viewModel::downloadReference,
+                                    onShowPublisherExplanations = {
+                                        app.preferences.setShowPublisherExplanations(it)
+                                    },
                                     onReference = { edition ->
                                         if (viewModel.rememberReferenceEdition(edition.slug)) {
                                             viewModel.closeReaderSession()
@@ -4221,8 +4224,9 @@ internal fun HadithBlock(
         )
 
         val arabicOnly = showsArabic && !showsTranslation
-        val displayLocale = publishedPassage?.locale
-            ?: searchSelection?.locale?.takeUnless { it == "ar" } ?: language
+        val requestedTranslationLocale =
+            translationLocaleForSearch(language, searchSelection?.locale)
+        val displayLocale = publishedPassage?.locale ?: requestedTranslationLocale
         val narratorText = narratorForMode(hadith, arabicOnly, displayLocale)
         if (arabicOnly) {
             NarratorLine(narratorText, preferences, arabicAligned = true)
@@ -4252,6 +4256,11 @@ internal fun HadithBlock(
                     startingCuratedGeneration = startingCuratedGeneration,
                     onCancelCuratedGeneration = onCancelCuratedGeneration,
                     language = displayLocale,
+                    publisherExplanationLocale = if (preferences.showPublisherExplanations) {
+                        requestedTranslationLocale
+                    } else {
+                        null
+                    },
                     fontSize = preferences.translationFontSize,
                     font = preferences.translationFont,
                     bold = preferences.typography.translationBold,
@@ -4986,7 +4995,8 @@ internal fun TranslationSection(
     onCancelCuratedGeneration: () -> Unit = {},
     publishedPassage: LayeredPublishedPassage? = null,
     openedTranslation: LayeredAiStage.Complete? = null,
-    onShowSource: (() -> Unit)? = null
+    onShowSource: (() -> Unit)? = null,
+    publisherExplanationLocale: String? = null
 ) {
     val colors = LocalHadithlyColors.current
     if (hadith.provider == "layered") {
@@ -5007,6 +5017,34 @@ internal fun TranslationSection(
                                 if (comparison) "reader.comparisonText" else "reader.publishedText"
                             )
                         )
+                        if (!comparison && publisherExplanationLocale == locale) {
+                            value.publisherExplanation(
+                                locale,
+                                System.currentTimeMillis()
+                            )?.let { note ->
+                                Box(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(
+                                            start = margin.dp,
+                                            top = Spacing.md,
+                                            end = margin.dp
+                                        )
+                                        .testTag("reader.publisherExplanation")
+                                        .background(colors.surface, ChromeShapes.panel)
+                                        .padding(Spacing.md)
+                                ) {
+                                    TranslationText(
+                                        note, fontSize = fontSize, font = font,
+                                        spacing = spacing, tracking = tracking,
+                                        wordSpacing = wordSpacing, justified = justified,
+                                        modifier = Modifier.testTag(
+                                            "reader.publisherExplanation.text"
+                                        ),
+                                        color = colors.textSecondary
+                                    )
+                                }
+                            }
+                        }
                         if (comparison) {
                             Text(
                                 value.text.sourceLabel,
@@ -5541,9 +5579,9 @@ internal fun TranslationText(
     tracking: Int = 0,
     wordSpacing: Int = 0,
     justified: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    color: Color = LocalHadithlyColors.current.textPrimary.copy(alpha = 0.92f)
 ) {
-    val colors = LocalHadithlyColors.current
     val inherited = androidx.compose.material3.LocalTextStyle.current.letterSpacing
     val spacedText = remember(text, inherited, fontSize, tracking, wordSpacing) {
         com.hadithly.app.core.theme.readerWordSpacedText(
@@ -5572,7 +5610,7 @@ internal fun TranslationText(
                 tracking
             ),
             textAlign = if (justified) TextAlign.Justify else TextAlign.Start,
-            color = colors.textPrimary.copy(alpha = 0.92f),
+            color = color,
             onTextLayout = { ink?.onTextLayout?.invoke(it) }
         )
     }

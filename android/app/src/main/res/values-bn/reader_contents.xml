@@ -3,4 +3,5 @@
     <string name="reader_section_label">বিভাগ</string>
     <string name="reader_sections">বিভাগসমূহ</string>
     <string name="reader_start_of_section">বিভাগের শুরু</string>
+    <string name="reader_show_publisher_explanations">প্রকাশকের ব্যাখ্যা দেখান</string>
 </resources>

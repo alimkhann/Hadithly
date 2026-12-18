@@ -3,4 +3,5 @@
     <string name="reader_section_label">Раздел</string>
     <string name="reader_sections">Разделы</string>
     <string name="reader_start_of_section">Начало раздела</string>
+    <string name="reader_show_publisher_explanations">Показывать пояснения издателя</string>
 </resources>

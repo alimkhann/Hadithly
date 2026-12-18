@@ -3,4 +3,5 @@
     <string name="reader_section_label">Section</string>
     <string name="reader_sections">Sections</string>
     <string name="reader_start_of_section">Start of section</string>
+    <string name="reader_show_publisher_explanations">Show publisher explanations</string>
 </resources>

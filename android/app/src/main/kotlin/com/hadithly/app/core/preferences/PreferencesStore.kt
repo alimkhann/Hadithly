@@ -52,6 +52,7 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
             return "en"
         }
         private const val AUTOMATIC_KEY = "reader.automaticTranslation.v1"
+        private const val PUBLISHER_EXPLANATIONS_KEY = "reader.publisherExplanations.local.v1"
         const val STORE_KEY = "reader.preferences.v1"
         const val TYPOGRAPHY_KEY = "reader.typography.v1"
         const val TRANSLATION_WORD_SPACING_KEY = "reader.translationWordSpacing.v1"
@@ -124,6 +125,12 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
     fun setAutomaticTranslation(enabled: Boolean) {
         prefs.edit().putBoolean(AUTOMATIC_KEY, enabled).apply()
         _preferences.value = _preferences.value.copy(automaticTranslationChoice = enabled)
+    }
+
+    fun setShowPublisherExplanations(enabled: Boolean) {
+        if (_preferences.value.showPublisherExplanations == enabled) return
+        prefs.edit().putBoolean(PUBLISHER_EXPLANATIONS_KEY, enabled).apply()
+        _preferences.value = _preferences.value.copy(showPublisherExplanations = enabled)
     }
 
     fun setTranslationLocale(code: String) {
@@ -263,6 +270,7 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
     fun adoptServer(incoming: ReaderPreferences, preserveTranslationFont: Boolean = false) {
         val merged = incoming.copy(
             automaticTranslationChoice = _preferences.value.automaticTranslationChoice,
+            showPublisherExplanations = _preferences.value.showPublisherExplanations,
             translationFont = if (preserveTranslationFont || _preferences.value.translationFont.isDeviceOnly) _preferences.value.translationFont else incoming.translationFont,
             typography = _preferences.value.typography,
             readerStyle = _preferences.value.readerStyle?.takeIf {
@@ -318,6 +326,7 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
                     null
                 },
                 typography = localTypography,
+                showPublisherExplanations = target.getBoolean(PUBLISHER_EXPLANATIONS_KEY, false),
                 readerStyle = localStyle?.takeIf { it.projectedTheme == effectiveTheme }
             )
         }

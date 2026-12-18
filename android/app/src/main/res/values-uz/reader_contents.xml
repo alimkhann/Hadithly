@@ -3,4 +3,5 @@
     <string name="reader_section_label">Bo‘lim</string>
     <string name="reader_sections">Bo‘limlar</string>
     <string name="reader_start_of_section">Bo‘lim boshi</string>
+    <string name="reader_show_publisher_explanations">Nashriyot izohlarini ko‘rsatish</string>
 </resources>
