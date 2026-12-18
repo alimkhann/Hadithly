@@ -73,6 +73,81 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertFalse(encoded.contains("account"))
     }
 
+    @MainActor
+    func testDailyWidgetWriteFenceRejectsStaleOutcomesWhenModesChangeAndReturn() {
+        let both = DailyWidgetProjection(locale: "en", timezone: "Asia/Almaty", arabicVisible: true, translationVisible: true)
+        let arabic = DailyWidgetProjection(locale: "en", timezone: "Asia/Almaty", arabicVisible: true, translationVisible: false)
+        let writes = DailyWidgetWriteFence()
+        var value: String? = "existing"
+        let oldToday = writes.begin(both)
+        let settings = writes.begin(arabic)
+
+        writes.applyIfCurrent(settings, projection: arabic) { value = "Arabic only" }
+        writes.applyIfCurrent(oldToday, projection: arabic) { value = "old Both response" }
+        XCTAssertEqual(value, "Arabic only")
+        writes.applyIfCurrent(oldToday, projection: arabic) { value = nil }
+        XCTAssertEqual(value, "Arabic only")
+        writes.applyIfCurrent(oldToday, projection: arabic) { value = "old offline cache" }
+        XCTAssertEqual(value, "Arabic only")
+
+        let newToday = writes.begin(both)
+        writes.applyIfCurrent(newToday, projection: both) { value = "new Both response" }
+        writes.applyIfCurrent(oldToday, projection: both) { value = nil }
+        XCTAssertEqual(value, "new Both response")
+        writes.applyIfCurrent(newToday, projection: arabic) { value = nil }
+        XCTAssertEqual(value, "new Both response")
+        writes.applyIfCurrent(newToday, projection: both) { value = nil }
+        XCTAssertNil(value)
+    }
+
+    @MainActor
+    func testCancelledDailyWidgetRequestCannotApplyEvenIfCurrent() async {
+        let projection = DailyWidgetProjection(locale: "en", timezone: "Asia/Almaty", arabicVisible: true, translationVisible: false)
+        let writes = DailyWidgetWriteFence()
+        let request = writes.begin(projection)
+        let applied = await Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            var didApply = false
+            writes.applyIfCurrent(request, projection: projection) { didApply = true }
+            return didApply
+        }.value
+        XCTAssertFalse(applied)
+    }
+
+    @MainActor
+    func testAbandonedTodayDoesNotStealLiveSettingsWidgetRefresh() {
+        let arabic = DailyWidgetProjection(locale: "en", timezone: "Asia/Almaty", arabicVisible: true, translationVisible: false)
+        let writes = DailyWidgetWriteFence()
+        let settings = writes.begin(arabic)
+        let today = writes.observe(arabic)
+        var value: String? = "existing"
+        writes.applyOfflineIfIdle(today, projection: arabic) { value = nil }
+        XCTAssertEqual(value, "existing")
+        writes.applyIfCurrent(settings, projection: arabic) { value = "Arabic only" }
+        XCTAssertEqual(value, "Arabic only")
+        writes.finish(settings)
+        writes.applyOfflineIfIdle(today, projection: arabic) { value = nil }
+        XCTAssertEqual(value, "Arabic only")
+
+        let newToday = writes.observe(arabic)
+        writes.applyOfflineIfIdle(newToday, projection: arabic) { value = "matching offline snapshot" }
+        XCTAssertEqual(value, "matching offline snapshot")
+    }
+
+    func testDailyOfflineCacheRequiresSameVisibilityLocaleAndTimezone() {
+        let snapshot = WidgetDailySnapshot(
+            collectionSlug: "bukhari", providerHadithId: "1", reference: "Bukhari · 1",
+            text: "translation", arabicText: "نص", locale: "en", arabicVisible: true, translationVisible: true,
+            isAI: false, sourceScope: "Sunnah.now", localDate: "2026-12-18", timezone: "Asia/Almaty",
+            isOffline: false, updatedAt: Date(timeIntervalSince1970: 1_000)
+        )
+        XCTAssertTrue(DailyWidgetProjection(locale: "en", timezone: "Asia/Almaty", arabicVisible: true, translationVisible: true).matches(snapshot))
+        XCTAssertFalse(DailyWidgetProjection(locale: "en", timezone: "Asia/Almaty", arabicVisible: true, translationVisible: false).matches(snapshot))
+        XCTAssertFalse(DailyWidgetProjection(locale: "en", timezone: "Asia/Almaty", arabicVisible: false, translationVisible: true).matches(snapshot))
+        XCTAssertFalse(DailyWidgetProjection(locale: "ur", timezone: "Asia/Almaty", arabicVisible: true, translationVisible: true).matches(snapshot))
+        XCTAssertFalse(DailyWidgetProjection(locale: "en", timezone: "UTC", arabicVisible: true, translationVisible: true).matches(snapshot))
+    }
+
     func testContinueSnapshotContainsPresentationOnly() throws {
         let snapshot = WidgetContinueSnapshot(
             reference: "Bukhari · Hadith 57", progressFraction: 0.57,

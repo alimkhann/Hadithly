@@ -537,7 +537,7 @@ struct TodayView: View {
         UIPasteboard.general.string = parts.isEmpty ? source : parts.joined(separator: "\n\n") + "\n\n\(source)"
     }
     private func loadDailyHadith() async {
-        guard !AppMode.isPrivatePreview else { return }
+        guard !AppMode.isPrivatePreview, !Task.isCancelled else { return }
 #if DEBUG
         if let previewState {
             previewRequests += 1
@@ -551,6 +551,7 @@ struct TodayView: View {
             return
         }
 #endif
+        let widgetObservation = environment.observeDailyWidgetProjection()
         isLoadingDaily = dailyHadith == nil
         defer { isLoadingDaily = false }
         do {
@@ -562,34 +563,17 @@ struct TodayView: View {
             if let result {
                 DailyHadithCache.save(result, locale: preferences.translationLocale, timezone: TimeZone.current.identifier)
             }
-            await writeDailyWidget(timezone: TimeZone.current.identifier, isOffline: false)
+            await environment.startDailyWidgetRefresh(after: widgetObservation)?.value
             loadFailed = false; isOffline = false
         } catch {
             if let cached = DailyHadithCache.load(locale: preferences.translationLocale, timezone: TimeZone.current.identifier) {
                 dailyHadith = cached
-                _ = WidgetSnapshotStore.markDailyOffline(locale: preferences.translationLocale, timezone: TimeZone.current.identifier)
+                environment.markDailyWidgetOffline(after: widgetObservation)
                 isOffline = true; loadFailed = false
             }
             else { loadFailed = true }
         }
     }
-
-    private func writeDailyWidget(timezone: String, isOffline: Bool) async {
-        do {
-            let payload: DailyWidgetPayload? = try await environment.convex.action(
-                "actions/daily:getDailyWidgetPayload",
-                with: ["timezone": timezone, "translationLocale": preferences.translationLocale, "arabicVisible": preferences.arabicVisible, "translationVisible": preferences.translationVisible]
-            )
-            WidgetSnapshotStore.saveDaily(payload?.snapshot(isOffline: isOffline))
-        } catch {
-            // The Today view has already loaded successfully. Preserve an
-            // exact-locale safe cache instead of deriving a widget body from
-            // its broader reader model.
-            _ = WidgetSnapshotStore.markDailyOffline(locale: preferences.translationLocale, timezone: timezone)
-        }
-    }
-
-
 }
 
 private struct DailyHadithCard: View {

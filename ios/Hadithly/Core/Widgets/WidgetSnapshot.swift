@@ -187,6 +187,62 @@ extension WidgetContinueSnapshot {
     }
 }
 
+struct DailyWidgetProjection: Equatable {
+    let locale: String
+    let timezone: String
+    let arabicVisible: Bool
+    let translationVisible: Bool
+
+    func matches(_ snapshot: WidgetDailySnapshot) -> Bool {
+        snapshot.locale == locale && snapshot.timezone == timezone
+            && snapshot.arabicVisible == arabicVisible && snapshot.translationVisible == translationVisible
+    }
+}
+
+@MainActor
+final class DailyWidgetWriteFence {
+    struct Request {
+        let projection: DailyWidgetProjection
+        fileprivate let generation: UInt64
+    }
+
+    private var generation: UInt64 = 0
+    private var active: Request?
+
+    func begin(_ projection: DailyWidgetProjection) -> Request {
+        generation &+= 1
+        let request = observe(projection)
+        active = request
+        return request
+    }
+
+    func observe(_ projection: DailyWidgetProjection) -> Request {
+        Request(projection: projection, generation: generation)
+    }
+
+    func finish(_ request: Request) {
+        guard active?.generation == request.generation else { return }
+        active = nil
+        generation &+= 1
+    }
+
+    func applyOfflineIfIdle(_ observation: Request, projection: DailyWidgetProjection, _ apply: () -> Void) {
+        guard isCurrent(observation, projection: projection), active?.projection != projection else { return }
+        active = nil
+        generation &+= 1
+        apply()
+    }
+
+    func isCurrent(_ request: Request, projection: DailyWidgetProjection) -> Bool {
+        !Task.isCancelled && request.generation == generation && request.projection == projection
+    }
+
+    func applyIfCurrent(_ request: Request, projection: DailyWidgetProjection, _ apply: () -> Void) {
+        guard isCurrent(request, projection: projection) else { return }
+        apply()
+    }
+}
+
 enum WidgetSnapshotStore {
     static let suiteName = "group.com.hadithly.app"
     private static let dailyKey = "widget.daily.v3"
@@ -202,8 +258,8 @@ enum WidgetSnapshotStore {
     }
 
     @discardableResult
-    static func markDailyOffline(locale: String, timezone: String) -> Bool {
-        guard var snapshot = daily(), snapshot.locale == locale, snapshot.timezone == timezone else {
+    static func markDailyOffline(_ projection: DailyWidgetProjection) -> Bool {
+        guard var snapshot = daily(), projection.matches(snapshot) else {
             saveDaily(nil)
             return false
         }

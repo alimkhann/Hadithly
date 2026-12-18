@@ -139,14 +139,13 @@ class WidgetSnapshotStore(context: Context) {
         }.apply()
     }
 
-    fun markDailyOffline(locale: String, timezone: String): Boolean {
+    internal fun markDailyOffline(key: DailyWidgetRefresh.Key) {
         val snapshot = daily()
-        if (snapshot == null || snapshot.locale != locale || snapshot.timezone != timezone) {
+        if (snapshot == null || !key.matches(snapshot)) {
             saveDaily(null)
-            return false
+            return
         }
         prefs.edit().putString(DAILY, json.encodeToString(snapshot.copy(isOffline = true))).apply()
-        return true
     }
 
     fun saveContinue(entry: ProgressEntry?, locale: String, progressFraction: Double? = null, progressOrdinal: Int? = null, progressTotal: Int? = null) {
