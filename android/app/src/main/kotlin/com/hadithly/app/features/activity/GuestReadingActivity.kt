@@ -24,11 +24,13 @@ internal val LocalGuestReadingHost = compositionLocalOf<GuestReadingHost?> { nul
 private var processGuestReading: GuestReadingCoordinator? = null
 
 private fun publishedGuestAuthScope(app: HadithlyApplication): GuestAuthScope? {
+    val issuerKey = Clerk.publishableKey ?: return null
     val client = Clerk.clientFlow.value ?: return null
+    val clientId = client.id ?: return null
     val selected = client.sessions.firstOrNull { it.id == client.lastActiveSessionId }
     return GuestAuthScope.confirmed(
-        issuerKey = Clerk.publishableKey,
-        clientId = client.id,
+        issuerKey = issuerKey,
+        clientId = clientId,
         libraryScope = app.library.actionScope,
         guest = isConfirmedReadingGuest(),
         selectedSessionBlocksGuest = selected?.status == Session.SessionStatus.ACTIVE ||

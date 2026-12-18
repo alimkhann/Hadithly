@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
@@ -42,7 +43,6 @@ import androidx.compose.material.icons.filled.Help
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
@@ -422,7 +422,7 @@ private fun SettingsIcon(destination: SettingsDestination) {
         SettingsDestination.PROFILE -> Icons.Filled.Person
         SettingsDestination.APPEARANCE -> Icons.Filled.Palette
         SettingsDestination.APP_LANGUAGE -> Icons.Filled.Language
-        SettingsDestination.HADITH_TRANSLATION -> Icons.Filled.MenuBook
+        SettingsDestination.HADITH_TRANSLATION -> Icons.AutoMirrored.Filled.MenuBook
         SettingsDestination.READING_AND_TYPE -> Icons.Filled.TextFields
         SettingsDestination.OFFLINE_STORAGE -> Icons.Filled.Download
         SettingsDestination.NOTIFICATIONS -> Icons.Filled.Notifications
