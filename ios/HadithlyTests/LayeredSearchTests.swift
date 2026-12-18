@@ -68,7 +68,14 @@ final class LayeredSearchTests: XCTestCase {
                 INSERT INTO aliases VALUES (\(first),'٠٠٥.١a',1), (\(first),'005.1a',2),
                     (\(first),'037',3), (\(second),'037',4), (\(first),'other 005',5), (\(first),'037-4',5);
                 """
-            let created = sqlite3_exec(db, passages + aliases + rows + aliasRows, nil, nil, nil)
+            let ordinaryRows =
+                portable
+                ? """
+                CREATE VIRTUAL TABLE lexical USING fts4(tokens, characters, tokenize=unicode61);
+                INSERT INTO lexical(docid, tokens) VALUES (5, '٠٣٨');
+                """
+                : "INSERT INTO aliases SELECT 0, label, ordinal FROM aliases WHERE printed = 1;"
+            let created = sqlite3_exec(db, passages + aliases + rows + aliasRows + ordinaryRows, nil, nil, nil)
             sqlite3_close(db)
             XCTAssertEqual(created, SQLITE_OK)
             let index = try LayeredSearchIndex(file: file)
@@ -85,7 +92,21 @@ final class LayeredSearchTests: XCTestCase {
             for miss in ["٥.١a", "۰۰۵.۱A", "other ٠٠٥", "٠٣٧-٤", "first-scheme:٠٣٧"] {
                 XCTAssertEqual(try ids(miss), [], miss)
             }
+            func ordinary(_ text: String, locale: String = "ar", fold: Bool = true) throws -> [String] {
+                portable
+                    ? try index.portableMatches(text, locale: locale, limit: 8, foldPrintedDigits: fold).map { $0.id }
+                    : try index.exact(text, limit: 8, foldPrintedDigits: fold).map(\.id)
+            }
+            XCTAssertEqual(try ordinary("٠٠٥.١a"), ["literal"])
+            XCTAssertEqual(try ordinary("۰۰۵.۱a"), ["ascii"])
+            XCTAssertEqual(try ordinary("٠٣٧"), ["first", "second"])
+            for miss in ["۵.۱a", "۰۰۵.۱A", "first-scheme:٠٣٧"] {
+                XCTAssertEqual(try ordinary(miss), [], miss)
+            }
+            XCTAssertEqual(try ordinary("۰۰۵.۱a", fold: false), [])
             if portable {
+                XCTAssertEqual(try ordinary("۰۰۵.۱a", locale: "en"), [])
+                XCTAssertEqual(try ordinary("٠٣٨"), ["decoy"])
                 XCTAssertEqual(
                     try index.portableMatches("first-scheme:037", locale: "ar", limit: 2).map { $0.id }, ["first"])
                 XCTAssertEqual(

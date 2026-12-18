@@ -119,17 +119,22 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
         }
     }
 
-    fun exact(text: String, limit: Int, referencesOnly: Boolean = false): List<Hit> {
+    fun exact(
+        text: String,
+        limit: Int,
+        referencesOnly: Boolean = false,
+        foldPrintedDigits: Boolean = false
+    ): List<Hit> {
         if (text.toByteArray().size > MAX_QUERY_BYTES) return emptyList()
         val label = if (referencesOnly) text.trim() else key(text)
-        fun lookup(label: String) = hits(
+        fun lookup(label: String, printed: Boolean) = hits(
             "SELECT id, shard, row, reference, preview FROM aliases " +
                 "JOIN passages USING (ordinal) WHERE printed = ? AND label = ? ORDER BY ordinal LIMIT ?",
-            arrayOf(if (referencesOnly) "1" else "0", label, limit.toString())
+            arrayOf(if (printed) "1" else "0", label, limit.toString())
         )
-        val literal = lookup(label)
-        return if (referencesOnly && literal.isEmpty()) {
-            asciiPrintedLabel(label)?.let { lookup(it) } ?: literal
+        val literal = lookup(label, printed = referencesOnly)
+        return if (literal.isEmpty() && (referencesOnly || foldPrintedDigits)) {
+            asciiPrintedLabel(text.trim())?.let { lookup(it, printed = true) } ?: literal
         } else {
             literal
         }
@@ -150,7 +155,8 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
         text: String,
         locale: String,
         limit: Int,
-        referencesOnly: Boolean = false
+        referencesOnly: Boolean = false,
+        foldPrintedDigits: Boolean = false
     ): List<Pair<String, String>> {
         val normalized = if (referencesOnly) {
             text.trim()
@@ -184,8 +190,13 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
             }
         )
         val aliases = lookup(label)
-        if (referencesOnly && locale == "ar" && aliases.isEmpty()) {
-            asciiPrintedLabel(label)?.let { return lookup(it) }
+        if (locale == "ar" && !scoped && aliases.isEmpty() &&
+            (referencesOnly || foldPrintedDigits)
+        ) {
+            asciiPrintedLabel(text.trim())?.let { ascii ->
+                val folded = lookup(ascii)
+                if (referencesOnly || folded.isNotEmpty()) return folded
+            }
         }
         if (referencesOnly || aliases.isNotEmpty()) return aliases
         val language = locale.substringBefore('-')

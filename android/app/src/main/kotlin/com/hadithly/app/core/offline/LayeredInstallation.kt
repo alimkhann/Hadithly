@@ -376,7 +376,14 @@ internal class LayeredInstallation(
                         return@withLock unavailable
                     }
                     try {
-                        return@searchLock search(selection, collection, text, limit, referencesOnly)
+                        return@searchLock search(
+                            selection,
+                            collection,
+                            text,
+                            limit,
+                            referencesOnly,
+                            foldPrintedDigits = locale == "ar" && selection.translation == null
+                        )
                     } catch (error: StaleSearchIndex) {
                         if (!SQLiteDatabase.deleteDatabase(searchFile(error.layer))) throw error
                         listOf(error.layer)
@@ -400,7 +407,8 @@ internal class LayeredInstallation(
         collection: String,
         text: String,
         limit: Int,
-        referencesOnly: Boolean
+        referencesOnly: Boolean,
+        foldPrintedDigits: Boolean
     ): List<EnglishSearchResult> {
         val base = selection.arabic
         val results = mutableListOf<EnglishSearchResult>()
@@ -446,7 +454,9 @@ internal class LayeredInstallation(
                 if (translated != null && translation != null) {
                     append(translated.exact(text, limit), translation)
                 }
-                if (results.size < limit) append(arabic.exact(text, limit, referencesOnly), base)
+                if (results.size < limit) {
+                    append(arabic.exact(text, limit, referencesOnly, foldPrintedDigits), base)
+                }
                 if (!referencesOnly && results.isEmpty()) {
                     if (translated != null && translation != null) {
                         append(translated.lexical(text, limit), translation)
@@ -477,6 +487,7 @@ internal class LayeredInstallation(
         text: String,
         limit: Int,
         referencesOnly: Boolean = false,
+        foldPrintedDigits: Boolean = false,
         fetch: FetchLayeredArtifact
     ): List<Pair<String, String>> = withContext(Dispatchers.IO) {
         hostedSearchLock.withLock {
@@ -533,7 +544,13 @@ internal class LayeredInstallation(
                 trimSearchCache()
                 try {
                     return@withLock LayeredSearchIndex(file).use {
-                        it.portableMatches(text, edition.locale, limit, referencesOnly)
+                        it.portableMatches(
+                            text,
+                            edition.locale,
+                            limit,
+                            referencesOnly,
+                            foldPrintedDigits
+                        )
                     }
                 } catch (error: SQLiteDatabaseCorruptException) {
                     if (attempt != 0) throw error

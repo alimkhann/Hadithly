@@ -154,19 +154,23 @@ struct LayeredSearchIndex {
 
     static let maxQueryBytes = 1024
 
-    func exact(_ text: String, limit: Int, referencesOnly: Bool = false) throws -> [Hit] {
+    func exact(
+        _ text: String, limit: Int, referencesOnly: Bool = false, foldPrintedDigits: Bool = false
+    ) throws -> [Hit] {
         guard text.utf8.count <= Self.maxQueryBytes else { return [] }
         let label = referencesOnly ? text.trimmingCharacters(in: .whitespacesAndNewlines) : Self.key(text)
-        func lookup(_ label: String) throws -> [Hit] {
+        func lookup(_ label: String, printed: Bool) throws -> [Hit] {
             try hits(
                 """
                 SELECT id, shard, row, reference, preview FROM aliases
                 JOIN passages USING (ordinal) WHERE printed = ? AND label = ? ORDER BY ordinal LIMIT ?
-                """, [.integer(referencesOnly ? 1 : 0), .text(label), .integer(limit)])
+                """, [.integer(printed ? 1 : 0), .text(label), .integer(limit)])
         }
-        let literal = try lookup(label)
-        if referencesOnly, literal.isEmpty, let ascii = Self.asciiPrintedLabel(label) {
-            return try lookup(ascii)
+        let literal = try lookup(label, printed: referencesOnly)
+        if literal.isEmpty, referencesOnly || foldPrintedDigits,
+            let ascii = Self.asciiPrintedLabel(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        {
+            return try lookup(ascii, printed: true)
         }
         return literal
     }
@@ -182,9 +186,9 @@ struct LayeredSearchIndex {
             """, [.text("\"\(terms)\""), .integer(limit)])
     }
 
-    func portableMatches(_ text: String, locale: String, limit: Int, referencesOnly: Bool = false) throws
-        -> [(id: String, reference: String)]
-    {
+    func portableMatches(
+        _ text: String, locale: String, limit: Int, referencesOnly: Bool = false, foldPrintedDigits: Bool = false
+    ) throws -> [(id: String, reference: String)] {
         let input = referencesOnly ? text : text.precomposedStringWithCompatibilityMapping
         let normalized = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty, normalized.utf8.count <= Self.maxQueryBytes, normalized.unicodeScalars.count <= 256
@@ -204,8 +208,11 @@ struct LayeredSearchIndex {
                 [.text(label)] + (explicit.count == 2 ? [.text(String(explicit[0]))] : []) + [.integer(limit)])
         }
         let aliases = try lookup(label)
-        if referencesOnly, locale == "ar", aliases.isEmpty, let ascii = Self.asciiPrintedLabel(label) {
-            return try lookup(ascii)
+        if locale == "ar", explicit.count == 1, aliases.isEmpty, referencesOnly || foldPrintedDigits,
+            let ascii = Self.asciiPrintedLabel(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        {
+            let folded = try lookup(ascii)
+            if referencesOnly || !folded.isEmpty { return folded }
         }
         if referencesOnly || !aliases.isEmpty { return aliases }
         let language = locale.split(separator: "-").first ?? ""
