@@ -31,6 +31,21 @@ struct ReaderEntryJourneyFixture: View {
     }
 
     var body: some View {
+        Group {
+            if ProcessInfo.processInfo.arguments.contains("-OpenFirstReading") {
+                FirstReadingContent(
+                    phase: FirstReadingFixtureView.load("starter-ru"), onRetry: {},
+                    onChooseLanguage: {}, onOpen: { target = .firstReading($0) })
+            } else {
+                routes
+            }
+        }
+        .readerEntryCover(item: $target, in: origin) { target in
+            EntryDestination(target: target)
+        }
+    }
+
+    private var routes: some View {
         VStack(spacing: 20) {
             source("Collection", "collection", .libraryCollection("bukhari")) {
                 .collection(
@@ -92,9 +107,6 @@ struct ReaderEntryJourneyFixture: View {
                 openShare(page.items.first.flatMap { ReaderShare.canonicalURL(for: $0) })
             }
         }
-        .readerEntryCover(item: $target, in: origin) { target in
-            EntryDestination(target: target)
-        }
     }
 
     private func source(
@@ -131,6 +143,11 @@ private struct EntryDestination: View {
                 targetSource: target.source
             )
             reader.outlineFetchForUITest = {
+                if target.firstReadingAnchor != nil {
+                    return CollectionOutlineResult(
+                        volumes: [.init(volumeId: "1", title: "Volume 1", hadithCount: 1)],
+                        canonicalVolumeId: "1")
+                }
                 if target.source == .canonicalLink {
                     return CollectionOutlineResult(
                         volumes: [
@@ -142,7 +159,15 @@ private struct EntryDestination: View {
                     volumes: [.init(volumeId: "1", title: "Volume 1", hadithCount: 100)])
             }
             reader.dailyTarget = target.dailyTarget
+            reader.firstReadingAnchor = target.firstReadingAnchor
+            var firstReadingAttempts = 0
             reader.pageFetchForUITest = { _, volume, number in
+                if target.firstReadingAnchor != nil {
+                    firstReadingAttempts += 1
+                    return ReaderFixturePage.contents(
+                        number ?? "1", volume: volume,
+                        provider: firstReadingAttempts == 1 ? "sunnah_com" : "sunnah_now")
+                }
                 if target.source == .notification {
                     return ReaderFixturePage.contents(number ?? "1", volume: volume, provider: "other_provider")
                 }

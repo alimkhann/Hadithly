@@ -154,10 +154,7 @@ struct OnboardingFlowView: View {
                 onChooseLanguage: { move(to: .language) },
                 onOpen: replayLanguage == nil
                     ? { reading in
-                        openReading = ReaderOpenTarget(
-                            slug: reading.collectionSlug, name: reading.collectionName, volumeId: reading.volumeId,
-                            hadithNumber: reading.providerHadithId, source: .canonicalLink, entrySource: .onboarding
-                        )
+                        openReading = .firstReading(reading)
                     } : nil,
                 onRendered: {
                     if replayLanguage == nil && !recordedReading {
