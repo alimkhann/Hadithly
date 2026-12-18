@@ -23,6 +23,19 @@ struct LibraryView: View {
     @State private var editionPicker: EditionPicker?
     @State private var queuedEditionSlug: String?
     @State private var readingRouteTask: Task<Void, Never>?
+    private struct TopicTicket: Equatable {
+        let owner: UUID
+        let route: UUID
+    }
+
+    private struct TopicPresentation: Identifiable {
+        let scope: InstalledPublisherTopics.Scope
+        let ticket: TopicTicket
+        var id: String { scope.id + ticket.route.uuidString + ticket.owner.uuidString }
+    }
+
+    @State private var topicPresentation: TopicPresentation?
+    @State private var queuedTopic: (ReaderOpenTarget, InstalledPublisherTopics.Scope, TopicTicket)?
 
 #if DEBUG
     private var isPreview = false
@@ -76,6 +89,15 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: TabHeading.contentGap) {
                 TabHeading("Library")
                     .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 0 : 60)
+                if let scope = eligibleTopics, let route = readerEntry.libraryTopics {
+                    Button("HadeethEnc topics") {
+                        let ticket = TopicTicket(owner: library.actionScope, route: route.epoch)
+                        guard isCurrentTopic(scope, ticket: ticket) else { return }
+                        readingRouteTask?.cancel()
+                        topicPresentation = .init(scope: scope, ticket: ticket)
+                    }
+                    .accessibilityIdentifier("library.publisherTopics")
+                }
                 #if FAWAZ_PREVIEW
                 if let catalog = preview.catalog {
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -139,6 +161,39 @@ struct LibraryView: View {
         .sheet(item: $editionPicker, onDismiss: openQueuedEdition) { picker in
             editionSheet(for: picker.id)
         }
+        .sheet(
+            item: $topicPresentation,
+            onDismiss: {
+                guard let (target, scope, ticket) = queuedTopic else { return }
+                queuedTopic = nil
+                if isCurrentTopic(scope, ticket: ticket) {
+                    readerEntry.libraryTopics?.open(target, ticket.route)
+                }
+            }
+        ) { presentation in
+            let scope = presentation.scope
+            let ticket = presentation.ticket
+            InstalledTopicsSheet(
+                store: environment.offline, scope: scope,
+                stillCurrent: { isCurrentTopic(scope, ticket: ticket) }
+            ) { location in
+                guard isCurrentTopic(scope, ticket: ticket),
+                    let name = groups.flatMap(\.editions)
+                        .first(where: { $0.slug == scope.collection })?.name
+                else { return }
+                let target = ReaderOpenTarget(
+                    slug: scope.collection, name: name, volumeId: location.volumeId,
+                    entrySource: .libraryCollection(scope.collection),
+                    installedTopicLanding: .init(scope: scope, location: location))
+                queuedTopic = (target, scope, ticket)
+                topicPresentation = nil
+            }
+        }
+        .onChange(of: eligibleTopics) { _, next in
+            if let presentation = topicPresentation, next != presentation.scope { discardTopicRoute() }
+        }
+        .onChange(of: library.actionScope) { _, _ in discardTopicRoute() }
+        .onChange(of: readerEntry.libraryTopics?.epoch) { _, _ in discardTopicRoute() }
         .onDisappear { readingRouteTask?.cancel() }
         .onChange(of: editionPicker?.id) { _, presented in
             if presented != nil { readingRouteTask?.cancel() }
@@ -159,6 +214,28 @@ struct LibraryView: View {
                 target: ReaderPrefetchTargets.entryTarget(progress: library.continueReading), pages: environment.readerPages
             )
         }
+    }
+
+    private func isCurrentTopic(_ scope: InstalledPublisherTopics.Scope, ticket: TopicTicket) -> Bool {
+        library.isActionCurrent(ticket.owner) && readerEntry.libraryTopics?.epoch == ticket.route
+            && eligibleTopics == scope
+    }
+
+    private func discardTopicRoute() {
+        queuedTopic = nil
+        topicPresentation = nil
+    }
+
+    private var eligibleTopics: InstalledPublisherTopics.Scope? {
+        guard !AppMode.isPrivatePreview,
+            let group = collections.first(where: {
+                $0.routeSlugs.contains("hadeethenc-pilot")
+            })
+        else { return nil }
+        let (edition, language, preference) = readingSelection(group)
+        guard preference == nil || preference?.digest != nil else { return nil }
+        return environment.offline.publisherTopicScope(
+            edition.slug, locale: language, preferredDigest: preference?.digest)
     }
 
     private func nextLayeredPage(_ index: Int, _ count: Int) -> String? {
@@ -1008,5 +1085,111 @@ private enum ShelfBinding {
             let bounds = title.size(withAttributes: style)
             title.draw(at: CGPoint(x: -bounds.width / 2, y: -bounds.height / 2), withAttributes: style)
         }.cgImage
+    }
+}
+
+// Local topic labels and exact source numbers only; Reader owns the passage itself.
+private struct InstalledTopicsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    let store: OfflineStore
+    let scope: InstalledPublisherTopics.Scope
+    let stillCurrent: () -> Bool
+    let open: (LayeredPassageLocation) -> Void
+    @State private var result: InstalledPublisherTopics?
+    @State private var loading = true
+    @State private var opening = false
+    @State private var requestedPassage: String?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let result, !result.topics.isEmpty {
+                    let titles = Dictionary(uniqueKeysWithValues: result.topics.map { ($0.id, $0.category.title) })
+                    List(result.topics) { topic in
+                        NavigationLink {
+                            List(topic.passages) { passage in
+                                Button {
+                                    requestedPassage = passage.id
+                                } label: {
+                                    Text("Hadith \(passage.number)")
+                                }
+                                .disabled(opening)
+                                .accessibilityIdentifier("library.publisherTopic.passage.\(passage.id)")
+                            }
+                            .navigationTitle(topic.category.title)
+                        } label: {
+                            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                                Text(verbatim: topic.category.title)
+                                if let parent = topic.category.parentId.flatMap({ titles[$0] }) {
+                                    Text(verbatim: parent).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("library.publisherTopic.\(topic.id)")
+                    }
+                } else if loading {
+                    ProgressView()
+                } else {
+                    Text("No topics available")
+                }
+            }
+            .navigationTitle("HadeethEnc topics")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("library.publisherTopic.close")
+                }
+            }
+        }
+        .task {
+            guard stillCurrent() else {
+                dismiss()
+                return
+            }
+            let loaded = try? await store.installedPublisherTopics(scope)
+            guard !Task.isCancelled else { return }
+            guard stillCurrent(), loaded.map(allows) != false else {
+                dismiss()
+                return
+            }
+            result = loaded
+            loading = false
+            guard let result else { return }
+            while allows(result) {
+                let remaining = result.expiresAt - Date.now.timeIntervalSince1970 * 1000
+                do {
+                    try await Task.sleep(for: .milliseconds(min(max(remaining, 0), 5_000)))
+                } catch { return }
+            }
+            if !Task.isCancelled { dismiss() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, !stillCurrent() || result.map(allows) == false { dismiss() }
+        }
+        .task(id: requestedPassage) {
+            guard let requestedPassage, let result else { return }
+            guard allows(result) else {
+                dismiss()
+                return
+            }
+            opening = true
+            defer {
+                opening = false
+                self.requestedPassage = nil
+            }
+            if let location = try? await store.installedPublisherTopicLocation(scope, canonicalID: requestedPassage),
+                !Task.isCancelled, allows(result)
+            {
+                open(location)
+            } else if !Task.isCancelled {
+                dismiss()
+            }
+        }
+    }
+
+    private func allows(_ result: InstalledPublisherTopics) -> Bool {
+        result.scope == scope && stillCurrent()
+            && result.expiresAt > Date.now.timeIntervalSince1970 * 1000
     }
 }

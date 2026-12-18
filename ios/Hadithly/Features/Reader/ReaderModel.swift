@@ -400,6 +400,7 @@ final class ReaderModel {
     private var developmentManifest: OfflineManifest?
     private var layeredSession: LayeredReaderSession?
     var reviewedLanding: ReviewedReferenceLanding?
+    var installedTopicLanding: InstalledPublisherTopics.Landing?
     var guestPosition: GuestLayeredReadingPosition?
     var dailyTarget: DailyReaderTarget?
     var savedHadithId: String?
@@ -424,7 +425,8 @@ final class ReaderModel {
     private var hasReboundReadingAccount = false
 
     private var canResumeEntry: Bool {
-        !hasReboundReadingAccount || (targetSource != .saved && targetSource != .continueReading)
+        !hasReboundReadingAccount
+            || (installedTopicLanding == nil && targetSource != .saved && targetSource != .continueReading)
     }
 
     private var openPosition: ReadingPosition? { hasReboundReadingAccount ? nil : entryPosition }
@@ -596,7 +598,8 @@ final class ReaderModel {
     }
 
     private func resolveSettledPassage() {
-        guard openedTranslationVisible, let row = settledPassage, let session = layeredSession, translationsSettled,
+        guard installedTopicLanding == nil, openedTranslationVisible, let row = settledPassage,
+            let session = layeredSession, translationsSettled,
             currentPageHadiths.contains(row), readingChannels.translation,
             !showsSearchTranslation(row.canonicalId), offersPrivateTranslation(for: row),
             !language.isEmpty, language != "ar", publishedProfile.allowsResolution(for: language),
@@ -649,7 +652,8 @@ final class ReaderModel {
     }
 
     func offersPrivateTranslation(for hadith: ReaderHadith) -> Bool {
-        layeredSession != nil && hadith.provider == "layered" && !hadith.arabicText.isEmpty
+        installedTopicLanding == nil && layeredSession != nil && hadith.provider == "layered"
+            && !hadith.arabicText.isEmpty
     }
 
     func defaultPrivateTranslationLocale() -> String? {
@@ -722,6 +726,14 @@ final class ReaderModel {
 
     func refreshLayeredAuthorization() {
         guard let session = layeredSession else { return }
+        if let scope = installedTopicLanding?.scope {
+            if offlineStore?.publisherTopicScope(
+                scope.collection, locale: scope.locale, preferredDigest: scope.topicDigest
+            ) != scope {
+                closeCuratedReading()
+            }
+            return
+        }
         curatedAccessTask?.cancel()
         let ticket = publicationReview.begin()
         let locale = language
@@ -1849,11 +1861,25 @@ final class ReaderModel {
         closeCuratedReading()
     }
 
+    private func isCurrentTopicEntry(_ scope: InstalledPublisherTopics.Scope) -> Bool {
+        let preferences = currentPreferences()
+        let locale = preferences.translationVisible ? preferences.translationLocale : "ar"
+        guard locale == "ar" || locale == language else { return false }
+        let key = PublishedReadingProfile.key(
+            reference: LibraryEditionGroup.workID(for: scope.collection), subject: currentLibrarySession()?.subject)
+        let profile = PublishedReadingProfile.restored(key: key, referenceEdition: scope.collection)
+        let preferred = profile.preferred[locale]
+        guard preferred == nil || preferred?.digest != nil else { return false }
+        return offlineStore?.publisherTopicScope(
+            scope.collection, locale: locale, preferredDigest: preferred?.digest) == scope
+    }
+
     private func openLayeredOutline(dailyOffline: Bool = false) async throws -> CollectionOutlineResult? {
         guard let offlineStore else { return nil }
         if dailyTarget != nil && !dailyOffline { return nil }
         let binding = readingBinding
         let generation = readingBindingGeneration
+        let topic = installedTopicLanding
         offlineStore.layeredAccountChanged()
         let position = openPosition?.anchor
         let known = offlineStore.isLayeredCollection(collectionSlug)
@@ -1864,8 +1890,9 @@ final class ReaderModel {
         let installedOnly =
             dailyOffline
             || (!canDiscoverRemotely && targetSource == .canonicalLink && openHadithNumber != nil)
-        guard canDiscoverRemotely || installedOnly else { return nil }
+        guard topic != nil || canDiscoverRemotely || installedOnly else { return nil }
         let session: LayeredReaderSession?
+        var landingTarget: LayeredPassageLocation?
         let localResume = guestPosition
         if let localResume {
             let channels = readingChannels
@@ -1887,7 +1914,13 @@ final class ReaderModel {
         } else {
             recent = nil
         }
-        if let recent {
+        if let topic {
+            guard canResumeEntry, topic.scope.collection == collectionSlug, isCurrentTopicEntry(topic.scope),
+                let (installed, exact) = try await offlineStore.openInstalledPublisherTopic(topic)
+            else { throw PublishedReadingFailure.unverifiedMapping }
+            session = installed
+            landingTarget = exact
+        } else if let recent {
             session = recent
         } else {
             do {
@@ -1899,8 +1932,11 @@ final class ReaderModel {
             }
         }
         guard let candidate = session else { return nil }
-        var landingTarget: LayeredPassageLocation?
-        if let dailyTarget {
+        if let topic {
+            guard let landingTarget, topic.matches(landingTarget) else {
+                throw PublishedReadingFailure.unverifiedMapping
+            }
+        } else if let dailyTarget {
             guard let anchor = dailyTarget.verifiedSourceAnchor, anchor.collectionSlug == collectionSlug,
                 let exact = try await candidate.installedReviewedLocation(anchor)
             else { return nil }
@@ -1940,6 +1976,9 @@ final class ReaderModel {
         let deadline = await candidate.deadline
         guard !Task.isCancelled, readingBindingGeneration == generation, currentLibrarySession() == binding
         else { throw CancellationError() }
+        if let scope = topic?.scope, !isCurrentTopicEntry(scope) {
+            throw PublishedReadingFailure.accessUnavailable
+        }
         firstLayeredTarget = landingTarget
         layeredSession = candidate
         pageStore.clear()
@@ -1975,7 +2014,8 @@ final class ReaderModel {
             firstLayeredTarget = nil
             let dailyOffline = dailyTarget == nil ? false : await backendUnreachable()
             let layeredOutline = localContent == nil ? try await openLayeredOutline(dailyOffline: dailyOffline) : nil
-            if (activeReviewedLanding != nil || guestPosition != nil || openPosition?.anchor.provider == "layered")
+            if (installedTopicLanding != nil || activeReviewedLanding != nil || guestPosition != nil
+                || openPosition?.anchor.provider == "layered")
                 && layeredOutline == nil
             {
                 throw PublishedReadingFailure.unverifiedMapping
@@ -2069,7 +2109,9 @@ final class ReaderModel {
             }
         } catch {
             guard !Task.isCancelled else { return }
-            if activeReviewedLanding != nil || guestPosition != nil || openPosition?.anchor.provider == "layered" {
+            if installedTopicLanding != nil || activeReviewedLanding != nil || guestPosition != nil
+                || openPosition?.anchor.provider == "layered"
+            {
                 phase = .failed(.page)
                 return
             }
@@ -2086,7 +2128,7 @@ final class ReaderModel {
     private func openDevelopmentSnapshot() async -> Bool {
         guard case .loadingOutline = phase, pages.isEmpty, !Task.isCancelled,
             !Self.forceOfflineReader, !isLocalPreview, !isCuratedCollection, readerSnapshot == nil,
-            layeredSession == nil, reviewedLanding == nil, !hasReboundReadingAccount,
+            layeredSession == nil, reviewedLanding == nil, installedTopicLanding == nil, !hasReboundReadingAccount,
             entryPosition.map({ $0.anchor.provider == "sunnah_now" && $0.anchor.collectionSlug == collectionSlug })
                 ?? true,
             let store = offlineStore
@@ -2134,7 +2176,7 @@ final class ReaderModel {
     @discardableResult
     private func useOfflineOutline() async -> Bool {
         usedOfflineForEntry = true
-        guard !isCuratedCollection, let store = offlineStore,
+        guard installedTopicLanding == nil, !isCuratedCollection, let store = offlineStore,
             let outline = store.offlineOutline(slug: collectionSlug),
             !outline.volumes.isEmpty
         else { return false }
@@ -2773,6 +2815,19 @@ final class ReaderModel {
                 result = try await fetchReaderPage(index, volumeId: volumeId, targetHadithNumber: jumpToHadithNumber)
             }
             guard generation == pageGeneration, !Task.isCancelled else { return }
+            if case .loadingOutline = phase, let topic = installedTopicLanding {
+                guard
+                    isCurrentTopicEntry(topic.scope),
+                    result.items.contains(where: {
+                        $0.provider == "layered" && $0.collectionSlug == topic.scope.collection
+                            && $0.canonicalId == topic.location.canonicalId
+                            && $0.layeredArabicIndexSHA256 == topic.location.indexSHA256
+                    })
+                else {
+                    phase = .failed(.page)
+                    return
+                }
+            }
             if case .loadingOutline = phase, dailyTarget != nil, !hasUniqueLanding(in: result.items) {
                 if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber) {
                     phase = .failed(.page)
@@ -2845,7 +2900,9 @@ final class ReaderModel {
     /// the reader. Returns false when no dump covers the request.
     @discardableResult
     private func useOfflinePage(_ index: Int, volumeId: String, jumpToHadithNumber: String?) -> Bool {
-        guard jumpToHadithNumber != nil || !pages.contains(where: { !$0.isPlaceholder && !isLegacyPage($0) }) else { return false }
+        guard installedTopicLanding == nil,
+            jumpToHadithNumber != nil || !pages.contains(where: { !$0.isPlaceholder && !isLegacyPage($0) })
+        else { return false }
         guard let result = offlinePayload(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber),
               !result.items.isEmpty else { return false }
         if case .loadingOutline = phase, dailyTarget != nil, !hasUniqueLanding(in: result.items) {
@@ -3055,7 +3112,12 @@ final class ReaderModel {
                 && !hasReboundReadingAccount
                 ? position.translation?.manifestDigest : nil
         }
-        let pinned = matchedSearchSource?.canonical == row.canonicalId ? matchedSearchSource?.digest : retained
+        let topic = installedTopicLanding?.scope
+        let topicDigest = topic.flatMap { scope in
+            scope.locale == locale && isCurrentTopicEntry(scope) ? scope.requiredTranslationDigest : nil
+        }
+        let pinned =
+            topicDigest ?? (matchedSearchSource?.canonical == row.canonicalId ? matchedSearchSource?.digest : retained)
         let preference = pinned == nil ? profile.preferred[locale] : nil
         func current() -> Bool {
             !Task.isCancelled && translationGeneration == generation && layeredSession === session
@@ -3068,7 +3130,7 @@ final class ReaderModel {
             do {
                 (actual, result.fallback) = try await session.readPrimary(
                     row, locale: locale, preference: preference, pinned: pinned,
-                    allowFallback: profile.allowsResolution(for: locale), choices: publishedChoices)
+                    allowFallback: topic == nil && profile.allowsResolution(for: locale), choices: publishedChoices)
                 result.main = actual.map(PublishedReadingOutcome.available) ?? .unavailable(.unavailable)
             } catch { result.main = .unavailable(.init(error)) }
             guard current() else { return nil }

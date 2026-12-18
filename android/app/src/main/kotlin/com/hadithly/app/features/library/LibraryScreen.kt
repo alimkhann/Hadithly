@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -57,13 +59,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hadithly.app.R
 import com.hadithly.app.core.data.CollectionProgressSummary
 import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ReaderPrefetch
+import com.hadithly.app.core.offline.InstalledPublisherTopics
+import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.OfflineStore.LayeredLibraryAvailability
+import com.hadithly.app.core.offline.ReviewedTopicLanding
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
@@ -74,8 +80,11 @@ import com.hadithly.app.features.main.RootTabHeading
 import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.reader.ReaderEntryOrigin
+import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 internal enum class LibraryLayout {
     GRID,
@@ -96,6 +105,8 @@ internal fun LibraryScreen(
     onLayoutChange: (LibraryLayout) -> Unit,
     onChoosingEdition: () -> Unit = {},
     onOpenEdition: ((String, String, ReaderEntryOrigin?) -> Unit)? = null,
+    topicRouteEpoch: Long = 0,
+    onOpenTopic: ((ReaderOpenTarget, Long) -> Unit)? = null,
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
     val app = rememberApp()
@@ -145,6 +156,58 @@ internal fun LibraryScreen(
         withContext(Dispatchers.IO) {
             ReaderPrefetch.warmEntryCache(app.repository, progress, app.readerPages)
         }
+    }
+
+    val topicCollection = curated.firstOrNull { it.first == "hadeethenc-pilot" }
+    fun liveTopicScope(slug: String): InstalledPublisherTopics.Scope? {
+        val preferences = app.preferences.preferences.value
+        val work = libraryWorkIdentity(slug)
+        val owner = com.hadithly.app.core.session.currentLibrarySession()?.subject
+        val profile = app.preferences.readingProfile(work, owner).forReference(slug)
+        val language = if (profile.translationVisible ?: preferences.translationVisible) {
+            preferences.translationLocale
+        } else {
+            "ar"
+        }
+        return app.offline.publisherTopicScope(
+            slug,
+            language,
+            profile.preferredFor(language)?.manifestDigest
+        )
+    }
+    val topicScope = remember(topicCollection, offlineRevision, profiles, languages, libraryOwner) {
+        topicCollection?.let { liveTopicScope(it.first) }
+    }
+    var topicTicket by remember(libraryOwner, topicScope, topicRouteEpoch) {
+        mutableStateOf<Long?>(null)
+    }
+    val issued = topicTicket
+    if (issued != null && topicScope != null && topicCollection != null && onOpenTopic != null) {
+        InstalledTopicsDialog(
+            app.offline,
+            topicScope,
+            onDismiss = { topicTicket = null },
+            stillCurrent = {
+                app.library.isActionCurrent(libraryOwner) &&
+                    liveTopicScope(topicScope.collection) == topicScope
+            },
+            onOpen = { landing ->
+                if (app.library.isActionCurrent(libraryOwner) &&
+                    liveTopicScope(topicScope.collection) == topicScope
+                ) {
+                    topicTicket = null
+                    onOpenTopic(
+                        ReaderOpenTarget(
+                            slug = topicScope.collection,
+                            name = topicCollection.second,
+                            volumeId = landing.location.volumeId,
+                            reviewedTopic = landing
+                        ),
+                        issued
+                    )
+                }
+            }
+        )
     }
 
     LibraryContent(
@@ -197,7 +260,19 @@ internal fun LibraryScreen(
         onLayeredContinuation = app.offline::loadMoreLayeredCollections,
         onChoosingEdition = onChoosingEdition,
         onOpenCollection = onOpenCollection,
-        onOpenEdition = onOpenEdition
+        onOpenEdition = onOpenEdition,
+        onBrowseTopics = if (topicScope != null && onOpenTopic != null) {
+            {
+                if (app.library.isActionCurrent(libraryOwner) &&
+                    liveTopicScope(topicScope.collection) == topicScope
+                ) {
+                    onChoosingEdition()
+                    topicTicket = topicRouteEpoch
+                }
+            }
+        } else {
+            null
+        }
     )
 }
 
@@ -222,6 +297,7 @@ internal fun LibraryContent(
     onLayeredContinuation: suspend (String) -> Unit = {},
     onChoosingEdition: () -> Unit = {},
     onOpenEdition: ((String, String, ReaderEntryOrigin?) -> Unit)? = null,
+    onBrowseTopics: (() -> Unit)? = null,
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
     val collections =
@@ -268,6 +344,7 @@ internal fun LibraryContent(
                 ).padding(vertical = Spacing.lg)
             ) {
                 LibraryHeading(Modifier.padding(start = Spacing.lg))
+                PublisherTopicsButton(onBrowseTopics, Modifier.padding(start = Spacing.lg))
                 WadiShelf(
                     collections,
                     Modifier.fillMaxWidth().weight(1f),
@@ -318,7 +395,10 @@ internal fun LibraryContent(
                     modifier = Modifier.fillMaxSize().testTag("library.grid")
                 ) {
                     item(key = 0, span = { GridItemSpan(maxLineSpan) }) {
-                        LibraryHeading()
+                        Column {
+                            LibraryHeading()
+                            PublisherTopicsButton(onBrowseTopics)
+                        }
                     }
                     gridItemsIndexed(collections, key = { _, collection ->
                         collection.key
@@ -368,6 +448,7 @@ internal fun LibraryContent(
             ) {
                 item(key = 0) {
                     LibraryHeading(Modifier.padding(bottom = Spacing.xs))
+                    PublisherTopicsButton(onBrowseTopics)
                 }
                 listItemsIndexed(collections, key = { _, collection ->
                     collection.key
@@ -420,6 +501,126 @@ internal fun LibraryContent(
             }
         )
     }
+}
+
+@Composable
+private fun PublisherTopicsButton(open: (() -> Unit)?, modifier: Modifier = Modifier) {
+    if (open != null) {
+        TextButton(onClick = open, modifier = modifier.testTag("library.publisherTopics")) {
+            Text(nativeText("HadeethEnc topics"))
+        }
+    }
+}
+
+@Composable
+private fun InstalledTopicsDialog(
+    store: OfflineStore,
+    scope: InstalledPublisherTopics.Scope,
+    onDismiss: () -> Unit,
+    stillCurrent: () -> Boolean,
+    onOpen: (ReviewedTopicLanding) -> Unit
+) {
+    var loaded by remember(scope) { mutableStateOf<InstalledPublisherTopics?>(null) }
+    var loading by remember(scope) { mutableStateOf(true) }
+    var topic by remember(scope) { mutableStateOf<Int?>(null) }
+    var opening by remember(scope) { mutableStateOf<InstalledPublisherTopics.Passage?>(null) }
+    LaunchedEffect(scope) {
+        val result = readInstalledTopics { store.installedPublisherTopics(scope) }
+        if (result != null && !stillCurrent()) {
+            onDismiss()
+            return@LaunchedEffect
+        }
+        loaded = result
+        loading = false
+        if (result != null) {
+            while (stillCurrent() && result.expiresAt > System.currentTimeMillis()) {
+                delay((result.expiresAt - System.currentTimeMillis()).toLong().coerceIn(0L, 5_000L))
+            }
+            onDismiss()
+        }
+    }
+    fun allows() =
+        loaded?.expiresAt?.let { it > System.currentTimeMillis() } == true && stillCurrent()
+    LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        if (loaded != null && !allows()) onDismiss()
+    }
+    LaunchedEffect(opening) {
+        val target = opening ?: return@LaunchedEffect
+        if (!allows()) {
+            onDismiss()
+            return@LaunchedEffect
+        }
+        val location =
+            readInstalledTopics { store.installedPublisherTopicLocation(scope, target.id) }
+        opening = null
+        if (location == null || !allows()) {
+            onDismiss()
+        } else {
+            onOpen(ReviewedTopicLanding(scope, location))
+        }
+    }
+    val topics = loaded?.topics.orEmpty()
+    val titles = remember(loaded) { topics.associate { it.category.id to it.category.title } }
+    val selection = topics.firstOrNull { it.category.id == topic }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(selection?.category?.title ?: nativeText("HadeethEnc topics")) },
+        text = {
+            if (loading) {
+                CircularProgressIndicator()
+            } else if (topics.isEmpty()) {
+                Text(nativeText("No topics available"))
+            } else {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
+                    if (selection == null) {
+                        items(topics, key = { it.category.id }) { row ->
+                            TextButton(
+                                onClick = { topic = row.category.id },
+                                modifier = Modifier.testTag(
+                                    "library.publisherTopic.${row.category.id}"
+                                )
+                            ) {
+                                Column {
+                                    Text(row.category.title)
+                                    row.category.parentId?.let(titles::get)?.let {
+                                        Text(it, style = ChromeType.caption)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(selection.passages, key = { it.id }) { passage ->
+                            TextButton(
+                                onClick = { opening = passage },
+                                enabled = opening == null,
+                                modifier = Modifier.testTag(
+                                    "library.publisherTopic.passage.${passage.id}"
+                                )
+                            ) {
+                                Text(passage.number)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(nativeText("Done")) }
+        },
+        dismissButton = {
+            if (selection != null) {
+                TextButton(onClick = { topic = null }) { Text(nativeText("Back")) }
+            }
+        }
+    )
+}
+
+private suspend fun <T> readInstalledTopics(read: suspend () -> T?): T? = try {
+    read()
+} catch (_: IOException) {
+    null
+} catch (_: IllegalArgumentException) {
+    null
 }
 
 @Composable

@@ -4,6 +4,7 @@ import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.ReadingPositionAnchor
 import com.hadithly.app.core.offline.AuthorizedLayer
 import com.hadithly.app.core.offline.GuestLayeredContinue
+import com.hadithly.app.core.offline.InstalledPublisherTopics
 import com.hadithly.app.core.offline.LayeredAccess
 import com.hadithly.app.core.offline.LayeredArtifact
 import com.hadithly.app.core.offline.LayeredCatalogPage
@@ -23,6 +24,8 @@ import com.hadithly.app.core.offline.LayeredSelection
 import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineEnqueueResult
 import com.hadithly.app.core.offline.OfflineStore
+import com.hadithly.app.core.offline.ReviewedTopicLanding
+import com.hadithly.app.features.main.canOpenLibraryTopic
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.net.InetSocketAddress
@@ -371,7 +374,7 @@ class LayeredContentTest {
         val grant: LayeredAccess
     )
 
-    private fun guestEdition(root: File, api: String): GuestEdition {
+    private fun guestEdition(root: File, api: String, withTopics: Boolean = false): GuestEdition {
         val directory = File(root, "layered/" + LayeredContent.digest(api.encodeToByteArray()))
         val objects = File(directory, "objects").apply { mkdirs() }
         fun install(bytes: ByteArray) = receipt(bytes).also {
@@ -387,8 +390,23 @@ class LayeredContentTest {
             arabicIndexSHA256 = arabicIndex
         )
 
+        fun notes(locale: String): String = if (!withTopics) {
+            ""
+        } else {
+            """,
+            "publisherDetails":{
+                "title":"Fixture","explanation":"","gradeLabel":"","attribution":"",
+                "sourceUrl":"https://hadeethenc.com/$locale/browse/hadith/7",
+                "categories":[{"id":1,"title":"Same title","parentId":0},
+                {"id":2,"title":"Same title","parentId":99}]
+            }""".replace("\n", "")
+        }
+        val arNumber = if (withTopics) "7" else "a"
+        val enNumber = if (withTopics) "7" else "t"
         val original = shard(
-            """{"canonicalId":"passage-a","sourceRecordId":"a","text":"نص","bookId":"book","grades":[],"printedNumbers":[]}"""
+            """{"canonicalId":"passage-a","sourceRecordId":"$arNumber","text":"نص","bookId":"book","grades":[],"printedNumbers":[]${notes(
+                "ar"
+            )}}"""
         )
         val heading = install(
             """[{"kind":"volume","id":"volume-1","title":"Volume"}]""".encodeToByteArray()
@@ -407,7 +425,9 @@ class LayeredContentTest {
             arabicContentSHA256 = digest,
             shards = listOf(
                 shard(
-                    """{"canonicalId":"passage-a","sourceRecordId":"t","text":"Exact","printedNumbers":[]}""",
+                    """{"canonicalId":"passage-a","sourceRecordId":"$enNumber","text":"Exact","printedNumbers":[]${notes(
+                        "en"
+                    )}}""",
                     original.index.sha256
                 )
             )
@@ -415,6 +435,122 @@ class LayeredContentTest {
         val access = LayeredAccess("c".repeat(64), System.currentTimeMillis() + 60000.0)
         val grant = access.copy(manifestSHA256 = "d".repeat(64))
         return GuestEdition(directory, objects, original, base, digest, translation, access, grant)
+    }
+
+    @Test
+    fun publisherTopicScopeRejectsExpiredAndChangedInstallAndMatchesOnlyExactLanding() =
+        runBlocking {
+            val root = Files.createTempDirectory("publisher-topics").toFile()
+            try {
+                val api = "http://127.0.0.1:65534"
+                val (directory, _, shard, sampleBase, content, samplePack, grant, packGrant) =
+                    guestEdition(root, api, withTopics = true)
+                val edition = sampleBase.edition.copy(publisher = "HadeethEnc.com")
+                val base = AuthorizedLayer(sampleBase.copy(edition = edition), grant)
+                val pack = AuthorizedLayer(samplePack.copy(edition = edition), packGrant)
+                val codec = LayeredContent.json
+                val slug = sampleBase.collectionId
+                val record = File(directory, "$slug.json")
+                fun activate(layer: AuthorizedLayer = pack, preferred: AuthorizedLayer = layer) {
+                    val arabic = codec.encodeToString(base)
+                    val layers = codec.encodeToString(
+                        listOf(layer, preferred).associateBy {
+                            "en:${it.manifest.edition.editionId}"
+                        }
+                    )
+                    val slot = "en:${preferred.manifest.edition.editionId}"
+                    record.writeText(
+                        """{"active":{"arabic":$arabic,"arabicContentSHA256":"$content",""" +
+                            """"defaults":{"en":"$slot"},"translations":$layers}}"""
+                    )
+                }
+                val scope = InstalledPublisherTopics.Scope(
+                    slug,
+                    grant.manifestSHA256,
+                    "en",
+                    packGrant.manifestSHA256,
+                    "fixture-account-a"
+                )
+                val installation = LayeredInstallation(directory, "0.1.0")
+                activate()
+                val topics = checkNotNull(installation.installedPublisherTopics(scope)).topics
+                assertEquals(listOf(1, 2), topics.map { it.category.id })
+                assertEquals(listOf(0, 99), topics.map { it.category.parentId })
+                assertTrue(
+                    topics.all {
+                        it.passages ==
+                            listOf(InstalledPublisherTopics.Passage("passage-a", "7"))
+                    }
+                )
+                val arScope = scope.copy(locale = "ar", topicDigest = grant.manifestSHA256)
+                assertNull(arScope.requiredTranslationDigest)
+                assertNull(installation.installedTopicSelection(arScope)?.translation)
+                assertEquals(
+                    listOf(1, 2),
+                    installation.installedPublisherTopics(arScope)?.topics?.map {
+                        it.category.id
+                    }
+                )
+                val exact = checkNotNull(installation.installedTopicSelection(scope))
+                assertEquals(
+                    packGrant.manifestSHA256,
+                    exact.translation?.access?.manifestSHA256
+                )
+                val replacement = pack.copy(
+                    manifest = pack.manifest.copy(edition = edition.copy(editionId = "other")),
+                    access = packGrant.copy(manifestSHA256 = "e".repeat(64))
+                )
+                activate(pack, replacement)
+                val effectiveDigest = checkNotNull(
+                    installation.active(slug, "en")?.translation
+                ).access.manifestSHA256
+                assertEquals(replacement.access.manifestSHA256, effectiveDigest)
+                assertEquals(
+                    packGrant.manifestSHA256,
+                    installation.installedTopicSelection(scope)?.translation?.access?.manifestSHA256
+                )
+                assertFalse(scope == scope.copy(topicDigest = effectiveDigest))
+                activate(pack.copy(access = pack.access.copy(expiresAt = 1.0)))
+                assertNull(installation.installedPublisherTopics(scope))
+                activate(pack.copy(access = pack.access.copy(manifestSHA256 = "e".repeat(64))))
+                assertNull(installation.installedPublisherTopics(scope))
+                assertFalse(scope == scope.copy(accountEpoch = "fixture-account-a-after-rebind"))
+                assertFalse(scope == arScope)
+
+                val localOnly = LayeredReaderSession(
+                    exact,
+                    installation,
+                    checkNotNull(LayeredContentClient.local(api)),
+                    "0.1.0",
+                    source = LayeredReaderSession.Source.OFFLINE_RECEIPT,
+                    installedTopic = true
+                )
+                assertNull(localOnly.location(mapOf("canonicalId" to "not-installed")))
+
+                val passage =
+                    LayeredPassageLocation("passage-a", 0, 0, shard.index.sha256, "volume-1")
+                val landing = ReviewedTopicLanding(scope, passage)
+                assertTrue(landing.matches(passage))
+                assertFalse(landing.matches(passage.copy(canonicalId = "passage-b")))
+                assertFalse(landing.matches(passage.copy(row = 1)))
+                assertFalse(landing.matches(passage.copy(indexSHA256 = "f".repeat(64))))
+                assertFalse(landing.matches(passage.copy(volumeId = "volume-2")))
+                assertFalse(landing.matches(null))
+            } finally {
+                root.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun publisherTopicCannotReplacePendingReaderOrSurviveLibraryDeparture() {
+        assertTrue(canOpenLibraryTopic(1, true, false, false, false, false))
+        assertFalse(canOpenLibraryTopic(1, true, false, false, false, true))
+        assertFalse(canOpenLibraryTopic(1, true, false, false, false, false, sameTicket = false))
+        assertFalse(canOpenLibraryTopic(1, true, false, false, true, false))
+        assertFalse(canOpenLibraryTopic(1, true, false, true, false, false))
+        assertFalse(canOpenLibraryTopic(1, true, true, false, false, false))
+        assertFalse(canOpenLibraryTopic(1, false, false, false, false, false))
+        assertFalse(canOpenLibraryTopic(0, true, false, false, false, false))
     }
 
     @Test

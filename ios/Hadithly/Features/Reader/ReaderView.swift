@@ -32,6 +32,7 @@ struct ReaderView: View {
     var openPosition: ReadingPosition?
     var targetSource: ReaderTargetSource = .collection
     var reviewedLanding: ReviewedReferenceLanding?
+    var installedTopicLanding: InstalledPublisherTopics.Landing?
     var guestPosition: GuestLayeredReadingPosition?
     var dailyTarget: DailyReaderTarget?
     var savedHadithId: String?
@@ -325,6 +326,7 @@ environment.readerExperience.pageTransition == .fastFade
                         ? nil : environment.readerPages
                 )
                 model?.reviewedLanding = reviewedLanding
+                model?.installedTopicLanding = installedTopicLanding
                 model?.guestPosition = guestPosition
                 model?.dailyTarget = dailyTarget
                 model?.savedHadithId = savedHadithId

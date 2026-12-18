@@ -7,6 +7,55 @@ struct LayeredInstalledAccess: Decodable, Sendable {
     let translation: LayeredAccess?
 }
 
+struct InstalledPublisherTopics: Sendable {
+    struct Scope: Equatable, Identifiable, Sendable {
+        let collection: String
+        let arabicDigest: String
+        let locale: String
+        let topicDigest: String
+        let accountEpoch: UUID
+        var id: String { arabicDigest + topicDigest + accountEpoch.uuidString }
+        var requiredTranslationDigest: String? { locale == "ar" ? nil : topicDigest }
+
+        func layer(in selection: LayeredSelection) -> AuthorizedLayer? {
+            let base = selection.arabic
+            let layer = locale == "ar" ? base : selection.translation
+            guard base.manifest.collectionId == collection, base.access.manifestSHA256 == arabicDigest,
+                base.manifest.edition.publisher == "HadeethEnc.com",
+                let layer, layer.manifest.locale == locale, layer.manifest.edition.publisher == "HadeethEnc.com",
+                layer.access.manifestSHA256 == topicDigest
+            else { return nil }
+            return layer
+        }
+    }
+
+    struct Passage: Identifiable, Sendable {
+        let id: String
+        let number: String
+    }
+
+    struct Topic: Identifiable, Sendable {
+        let category: LayeredPublisherDetails.Category
+        var passages: [Passage]
+        var id: Int { category.id }
+    }
+
+    struct Landing: Equatable, Sendable {
+        let scope: Scope
+        let location: LayeredPassageLocation
+
+        func matches(_ current: LayeredPassageLocation) -> Bool {
+            current.canonicalId == location.canonicalId && current.volumeId == location.volumeId
+                && current.shard == location.shard && current.row == location.row
+                && current.indexSHA256 == location.indexSHA256
+        }
+    }
+
+    let scope: Scope
+    let expiresAt: Double
+    let topics: [Topic]
+}
+
 /// Stores immutable objects separately from atomic, per-collection authorization records.
 actor LayeredInstallation {
     enum Failure: Error, Equatable {
@@ -181,6 +230,76 @@ actor LayeredInstallation {
         else { return nil }
         try selected.validate(collection: collection, locale: locale, appVersion: appVersion, now: now())
         return selected
+    }
+
+    func installedTopicSelection(_ scope: InstalledPublisherTopics.Scope) throws -> LayeredSelection? {
+        guard
+            let exact = try active(
+                collection: scope.collection, locale: scope.locale, translationDigest: scope.requiredTranslationDigest),
+            scope.layer(in: exact) != nil
+        else { return nil }
+        return exact
+    }
+
+    func installedPublisherTopics(_ scope: InstalledPublisherTopics.Scope) throws -> InstalledPublisherTopics? {
+        guard let selection = try installedTopicSelection(scope), let layer = scope.layer(in: selection)
+        else { return nil }
+        let isArabic = scope.locale == "ar"
+        // This on-demand view is deliberately bounded to the current curated publisher layer.
+        guard layer.manifest.passageCount <= 10_000 else { return nil }
+        var membershipCount = 0
+        var remainingBytes = 26 * 1_024 * 1_024
+        func charge(_ bytes: Int) throws {
+            guard bytes <= remainingBytes else { throw LayeredContentError.invalidArtifact }
+            remainingBytes -= bytes
+        }
+        var topics = [Int: InstalledPublisherTopics.Topic]()
+        for shard in layer.manifest.shards {
+            try Task.checkCancellation()
+            try charge(shard.pack.byteSize + shard.index.byteSize)
+            let pack = try object(shard.pack)
+            let entries = try LayeredContent.index(object(shard.index), shard: shard)
+            if !isArabic {
+                guard
+                    let baseShard = selection.arabic.manifest.shards.first(where: {
+                        $0.index.sha256 == shard.arabicIndexSHA256 && $0.volumeId == shard.volumeId
+                    })
+                else { throw LayeredContentError.invalidArtifact }
+                try charge(baseShard.index.byteSize)
+                let identities = Set(
+                    try LayeredContent.index(object(baseShard.index), shard: baseShard).map(\.canonicalId))
+                guard entries.allSatisfy({ identities.contains($0.canonicalId) })
+                else { throw LayeredContentError.invalidArtifact }
+            }
+            for (offset, entry) in entries.enumerated() {
+                if offset.isMultiple(of: 32) { try Task.checkCancellation() }
+                let passage = try LayeredContent.passage(
+                    pack, entry: entry, endOfPack: offset == entries.count - 1, isArabic: isArabic)
+                guard let details = passage.publisherDetails, !details.categories.isEmpty else { continue }
+                let number = passage.sourceRecordId
+                guard number.utf8.allSatisfy({ (48...57).contains($0) }),
+                    details.sourceUrl == "https://hadeethenc.com/\(scope.locale)/browse/hadith/\(number)"
+                else { throw LayeredContentError.invalidArtifact }
+                let target = InstalledPublisherTopics.Passage(id: passage.canonicalId, number: number)
+                for category in details.categories {
+                    if let topic = topics[category.id], topic.category != category {
+                        throw LayeredContentError.invalidArtifact
+                    }
+                    if topics[category.id]?.passages.last?.id == target.id { continue }
+                    membershipCount += 1
+                    guard membershipCount <= 50_000 else { throw LayeredContentError.invalidArtifact }
+                    topics[category.id, default: .init(category: category, passages: [])].passages.append(target)
+                    guard topics.count <= 2_048 else { throw LayeredContentError.invalidArtifact }
+                }
+            }
+        }
+        try Task.checkCancellation()
+        guard let current = try installedTopicSelection(scope), let latestLayer = scope.layer(in: current) else {
+            return nil
+        }
+        return InstalledPublisherTopics(
+            scope: scope, expiresAt: min(current.arabic.access.expiresAt, latestLayer.access.expiresAt),
+            topics: topics.values.sorted { $0.id < $1.id })
     }
 
     private func readableSelection(_ edition: Edition?, locale: String?, digest: String? = nil) -> LayeredSelection? {

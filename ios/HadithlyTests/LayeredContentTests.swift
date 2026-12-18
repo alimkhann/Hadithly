@@ -1019,6 +1019,72 @@ final class GuestLayeredReadingPositionTests: XCTestCase {
                 GuestLayeredReadingPosition.self, from: JSONEncoder().encode(receipt)), receipt)
     }
 
+    func testPublisherTopicScopeBindsBothInstalledManifestsAndLocale() {
+        let arabic = layer("ar", digest: "a", publisher: "HadeethEnc.com")
+        let english = layer("en", digest: "b", publisher: "HadeethEnc.com")
+        let replacement = layer("en", digest: "c", publisher: "HadeethEnc.com")
+        let foreign = layer("en", digest: "b")
+        let epoch = UUID()
+        let scope = InstalledPublisherTopics.Scope(
+            collection: "test-work", arabicDigest: arabic.access.manifestSHA256, locale: "en",
+            topicDigest: english.access.manifestSHA256, accountEpoch: epoch)
+        XCTAssertEqual(scope.layer(in: selection(arabic, english))?.access.manifestSHA256, scope.topicDigest)
+        XCTAssertNil(scope.layer(in: selection(arabic, nil)))
+        XCTAssertNil(scope.layer(in: selection(arabic, replacement)))
+        XCTAssertNil(scope.layer(in: selection(arabic, foreign)))
+        XCTAssertNil(scope.layer(in: selection(replacement, english)))
+        XCTAssertNil(scope.layer(in: selection(arabic, layer("ru", digest: "b", publisher: "HadeethEnc.com"))))
+        let arScope = InstalledPublisherTopics.Scope(
+            collection: scope.collection, arabicDigest: scope.arabicDigest, locale: "ar",
+            topicDigest: scope.arabicDigest, accountEpoch: epoch)
+        XCTAssertNil(arScope.requiredTranslationDigest)
+        XCTAssertEqual(arScope.layer(in: selection(arabic, nil))?.access.manifestSHA256, scope.arabicDigest)
+        XCTAssertNotEqual(scope, arScope)
+        XCTAssertNotEqual(
+            scope,
+            InstalledPublisherTopics.Scope(
+                collection: scope.collection, arabicDigest: scope.arabicDigest, locale: scope.locale,
+                topicDigest: scope.topicDigest, accountEpoch: UUID()))
+    }
+
+    func testLibraryPublisherTopicCannotSupersedePendingOrConsumedReaderRoute() {
+        let issued = UUID()
+        func permits(
+            current: UUID = issued, library: Bool = true, active: Bool = true,
+            settings: Bool = false, signIn: Bool = false, reader: Bool = false, pending: Bool = false
+        ) -> Bool {
+            LibraryPublisherTopicRouteGate.permits(
+                issued: issued, current: current, library: library, active: active,
+                settings: settings, signIn: signIn, readerOpen: reader, routePending: pending)
+        }
+        XCTAssertTrue(permits())
+        XCTAssertFalse(permits(pending: true))
+        XCTAssertFalse(permits(reader: true))
+        XCTAssertFalse(permits(current: UUID()), "Already-consumed route invalidates a late sheet result")
+        XCTAssertFalse(permits(library: false))
+        XCTAssertFalse(permits(active: false))
+        XCTAssertFalse(permits(settings: true))
+        XCTAssertFalse(permits(signIn: true))
+    }
+
+    func testInstalledTopicReaderAbstainsWithoutLocalPassageBytes() async throws {
+        let arabic = layer("ar", digest: "a", publisher: "HadeethEnc.com")
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:65533"))
+        let client = try XCTUnwrap(LayeredContentClient(localAPI: endpoint))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let session = LayeredReaderSession(
+            selection: selection(arabic, nil), installation: LayeredInstallation(root: root, appVersion: "0.1.0"),
+            client: client, appVersion: "0.1.0", source: .offlineReceipt, requiresInstalledArtifacts: true)
+        let unknown = try await session.location(target: ["canonicalId": "not-installed"])
+        XCTAssertNil(unknown)
+        do {
+            _ = try await session.page(volume: "volume-1", index: 0)
+            XCTFail("Missing local bytes opened a page")
+        } catch OfflineDownloadError.noData {
+            // Not a network failure, even though the loopback origin is unreachable.
+        }
+    }
+
     func testGuestWidgetAndCollectionRoutesCarryTheExactReceipt() throws {
         let receipt = position(layer("ar", digest: "a"), layer("ru", digest: "b"))
         let widget = try XCTUnwrap(ContinueWidgetRoute.target(from: [], guest: receipt))
@@ -1098,14 +1164,16 @@ final class GuestLayeredReadingPositionTests: XCTestCase {
         .init(arabic: base, arabicContentSHA256: content, translation: pack, artifactPath: "/content/layered/")
     }
 
-    private func layer(_ locale: String, digest: String, owner: String? = nil) -> AuthorizedLayer {
+    private func layer(
+        _ locale: String, digest: String, owner: String? = nil, publisher: String = "Test edition"
+    ) -> AuthorizedLayer {
         let hash = String(repeating: digest, count: 64)
         let source = "https://example.invalid"
         let manifest = LayeredManifest(
             format: "hadithly-offline-manifest", schemaVersion: 3, kind: locale == "ar" ? "base" : "pack",
             collectionId: "test-work", collectionName: "Test work",
             edition: .init(
-                editionId: "test-" + locale, publisher: "Test edition", sourceUrl: source,
+                editionId: "test-" + locale, publisher: publisher, sourceUrl: source,
                 revision: "first", snapshotSHA256: hash),
             locale: locale, minAppVersion: "0.1.0", passageCount: 1,
             license: .init(

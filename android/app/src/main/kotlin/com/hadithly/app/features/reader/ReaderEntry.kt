@@ -42,6 +42,7 @@ import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.offline.GuestLayeredContinue
+import com.hadithly.app.core.offline.ReviewedTopicLanding
 import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.UnifiedReadingProfile
 import com.hadithly.app.core.theme.ChromeShapes
@@ -59,7 +60,8 @@ data class ReaderOpenTarget(
     val guestPosition: GuestLayeredContinue? = null,
     val guestEpoch: Long? = null,
     val savedHadithId: String? = null,
-    val exactPassage: ReaderEntryPassage? = null
+    val exactPassage: ReaderEntryPassage? = null,
+    val reviewedTopic: ReviewedTopicLanding? = null
 ) {
     companion object {
         internal fun collection(
@@ -222,7 +224,8 @@ internal fun ReaderEntry(
             openGuestPosition = target.guestPosition,
             openGuestEpoch = target.guestEpoch,
             savedHadithId = target.savedHadithId,
-            exactPassage = target.exactPassage
+            exactPassage = target.exactPassage,
+            reviewedTopic = target.reviewedTopic
         )
     })
 }

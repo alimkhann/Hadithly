@@ -27,6 +27,7 @@ actor LayeredReaderSession {
     private let client: LayeredContentClient
     private let appVersion: String
     private let source: Source
+    private let requiresInstalledArtifacts: Bool
     private let recentWindow: RecentLayeredWindow?
     private let recordsRecentWindow: Bool
     private var recentObjects: [(digest: String, bytes: Data)] = []
@@ -50,7 +51,7 @@ actor LayeredReaderSession {
 
     init(
         selection: LayeredSelection, installation: LayeredInstallation, client: LayeredContentClient,
-        appVersion: String, source: Source = .remote,
+        appVersion: String, source: Source = .remote, requiresInstalledArtifacts: Bool = false,
         recordsRecentWindow: Bool = false, recentWindow: RecentLayeredWindow? = nil
     ) {
         self.selection = selection
@@ -68,6 +69,7 @@ actor LayeredReaderSession {
         self.client = client
         self.appVersion = appVersion
         self.source = source
+        self.requiresInstalledArtifacts = requiresInstalledArtifacts
         self.recentWindow = recentWindow
         self.recentCaptureDate = recentWindow?.capturedAt
         self.recordsRecentWindow = recordsRecentWindow
@@ -79,7 +81,10 @@ actor LayeredReaderSession {
         checkedTranslation = selection.translation != nil
     }
 
-    var deadline: Double { min(selection.arabic.access.expiresAt, recentWindow?.deadline ?? .greatestFiniteMagnitude) }
+    var deadline: Double {
+        let topicExpiry = requiresInstalledArtifacts ? selection.translation?.access.expiresAt : nil
+        return min(selection.arabic.access.expiresAt, recentWindow?.deadline ?? topicExpiry ?? .greatestFiniteMagnitude)
+    }
 
     private var automaticLayers: [String: AuthorizedLayer] = [:]
     private var mainReadingLayer: AuthorizedLayer?
@@ -115,6 +120,9 @@ actor LayeredReaderSession {
     func availableChoices() async -> [LayeredLocalePage.Coverage] {
         guard (try? await requireArabicAccess()) != nil else { return [] }
         let base = selection.arabic
+        if requiresInstalledArtifacts {
+            return await installedChoices(collection: base.manifest.collectionId)
+        }
         var choices: [LayeredLocalePage.Coverage] = []
         var cursor: String?
         do {
@@ -126,21 +134,26 @@ actor LayeredReaderSession {
                 cursor = next
             }
         } catch  where isLayeredNetworkUnavailable(error) {
-            let collection = base.manifest.collectionId
-            let layers =
-                (try? await installation.installedTranslations(collection: collection, arabicDigest: referenceDigest))
-                ?? []
-            for layer in layers where client.permits(layer.access) {
-                let ordinary = try? await installation.active(collection: collection, locale: layer.manifest.locale)
-                choices.append(
-                    Self.coverage(
-                        layer, isDefault: ordinary?.translation?.access.manifestSHA256 == layer.access.manifestSHA256))
-            }
+            choices = await installedChoices(collection: base.manifest.collectionId)
         } catch { return [] }
         guard (try? await requireArabicAccess()) != nil else { return [] }
         var ids = Set<String>()
         return choices.filter { $0.locale != "ar" && ids.insert($0.id).inserted }
             .sorted { ($0.locale, $0.editionId, $0.revision, $0.id) < ($1.locale, $1.editionId, $1.revision, $1.id) }
+    }
+
+    private func installedChoices(collection: String) async -> [LayeredLocalePage.Coverage] {
+        let layers =
+            (try? await installation.installedTranslations(collection: collection, arabicDigest: referenceDigest))
+            ?? []
+        var choices: [LayeredLocalePage.Coverage] = []
+        for layer in layers where client.permits(layer.access) {
+            let ordinary = try? await installation.active(collection: collection, locale: layer.manifest.locale)
+            choices.append(
+                Self.coverage(
+                    layer, isDefault: ordinary?.translation?.access.manifestSHA256 == layer.access.manifestSHA256))
+        }
+        return choices
     }
 
     private static func coverage(_ layer: AuthorizedLayer, isDefault: Bool = true) -> LayeredLocalePage.Coverage {
@@ -550,6 +563,8 @@ actor LayeredReaderSession {
             let summaries: [LayeredHeadingSummary]?
             if let installed = await installation.contents(digest: selection.arabicContentSHA256, index: index) {
                 summaries = installed
+            } else if requiresInstalledArtifacts {
+                throw OfflineDownloadError.noData
             } else {
                 summaries = try await client.contents(
                     arabicDigest: selection.arabic.access.manifestSHA256, outlineShard: index)
@@ -627,6 +642,7 @@ actor LayeredReaderSession {
         -> [LayeredHostedSearch]
     {
         try await requireArabicAccess()
+        if requiresInstalledArtifacts { return [] }
         let rows = try await client.searchIndexes(
             arabic: selection.arabic.access, translation: translationDigest, locale: locale)
         try await requireArabicAccess()
@@ -836,7 +852,7 @@ actor LayeredReaderSession {
                 id, arabic: selection.arabic, volumeHint: volumeHint)
         }
         var location = source == .offlineReceipt ? try await installedLocation() : nil
-        if location == nil {
+        if location == nil, !requiresInstalledArtifacts {
             do {
                 location = try await client.locate(arabicDigest: selection.arabic.access.manifestSHA256, target: target)
             } catch  where isLayeredNetworkUnavailable(error) {
@@ -966,6 +982,14 @@ actor LayeredReaderSession {
     func translation(for hadith: ReaderHadith, locale: String) async throws -> ReaderTranslation? {
         guard locale != "ar", let volume = hadith.volumeId else { return nil }
         try await requireArabicAccess()
+        if requiresInstalledArtifacts {
+            let layer = try await readingLayer(
+                locale: locale, choice: nil,
+                expectedDigest: selection.translation?.manifest.locale == locale
+                    ? selection.translation?.access.manifestSHA256 : nil,
+                role: .main)
+            return try await renderedTranslation(hadith: hadith, volume: volume, layer: layer)
+        }
         let layer: AuthorizedLayer?
         if checkedTranslation, translationLocale == locale {
             layer = translationLayer
@@ -1093,6 +1117,11 @@ actor LayeredReaderSession {
     private func requireArabicAccess() async throws {
         try await client.requireCurrentAccount()
         let now = Date()
+        if requiresInstalledArtifacts, let translation = selection.translation {
+            guard client.permits(translation.access), translation.access.allowsReading(at: now),
+                !installation.isDenied(translation.access.manifestSHA256)
+            else { throw LayeredContentError.expired }
+        }
         guard !arabicRevoked, !installation.isDenied(selection.arabic.access.manifestSHA256),
             recentWindow.map({ $0.deadline > now.timeIntervalSince1970 * 1000 }) != false,
             selection.arabic.access.allowsReading(at: now)
@@ -1111,6 +1140,7 @@ actor LayeredReaderSession {
             return bytes
         }
         if let data = try? await installation.object(receipt) { return data }
+        if requiresInstalledArtifacts { throw OfflineDownloadError.noData }
         let data = try await client.artifact(receipt, arabic: selection.arabic.access, layer: layer)
         if recordsRecentWindow, selection.arabic.access.protectedAccountSubject == nil,
             layer.protectedAccountSubject == nil, !recentObjects.contains(where: { $0.digest == receipt.sha256 })
