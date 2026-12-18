@@ -20,6 +20,8 @@ const { values } = parseArgs({ options: {
   deployment: { type: "string" },
   "cloud-url": { type: "string" },
   "existing-r2": { type: "boolean" },
+  plan: { type: "boolean" },
+  "object-dir": { type: "string" },
 } });
 const digest = /^[a-f0-9]{64}$/;
 const limits = { manifest: 131_072, pack: 2_097_152, index: 131_072, outline: 262_144, review: 8_388_608, search: 32 * 1024 * 1024 };
@@ -232,6 +234,68 @@ async function stageSearch() {
     indexSHA256: index.indexSHA256, uploadedObjects, chunks: index.chunks.length }) + "\n");
 }
 
+async function readLayerManifest(path) {
+  const bytes = await boundedFile(path, limits.manifest);
+  const manifestSHA256 = sha256(bytes);
+  if (basename(path) !== manifestSHA256 + ".json") throw new StagingInputError("Manifest digest does not match filename");
+  const manifest = JSON.parse(bytes);
+  if (manifest.format !== "hadithly-offline-manifest" || manifest.schemaVersion !== 3 ||
+    !["base", "pack"].includes(manifest.kind)) throw new StagingInputError("Expected a schema 3 layer manifest");
+  return { manifest, manifestSHA256 };
+}
+
+function layerObjects(manifest) {
+  const receipts = new Map();
+  function add(value, limit) {
+    if (!digest.test(value?.sha256) || !Number.isSafeInteger(value?.byteSize) || value.byteSize < 1 ||
+      value.byteSize > limit || receipts.has(value.sha256) && receipts.get(value.sha256).byteSize !== value.byteSize) {
+      throw new StagingInputError("Invalid artifact receipt");
+    }
+    receipts.set(value.sha256, value);
+  }
+  if (!Array.isArray(manifest.shards) || manifest.shards.length > 256 ||
+    manifest.kind === "base" && (!Array.isArray(manifest.outline) || manifest.outline.length > 256)) {
+    throw new StagingInputError("Invalid layer shard inventory");
+  }
+  for (const shard of manifest.shards) {
+    add(shard.pack, limits.pack);
+    add(shard.index, limits.index);
+  }
+  const outline = manifest.kind === "base" ? manifest.outline : (manifest.translatedOutline ?? []);
+  for (const shard of outline) add(shard.object, limits.outline);
+  return receipts;
+}
+
+async function verifyLocalObject(directory, receipt) {
+  const object = join(directory, receipt.sha256 + ".json");
+  const bytes = await boundedFile(object, receipt.byteSize);
+  if (bytes.length !== receipt.byteSize || sha256(bytes) !== receipt.sha256) {
+    throw new StagingInputError("Object receipt mismatch");
+  }
+  return bytes;
+}
+
+async function planR2() {
+  if (!values.manifest || Object.keys(values).some(key => !["plan", "manifest", "object-dir"].includes(key))) {
+    throw new StagingInputError("Use --plan with --manifest and optional --object-dir; planning never selects a deployment.");
+  }
+  const path = resolve(values.manifest);
+  const directory = values["object-dir"] ? resolve(values["object-dir"]) : dirname(path);
+  const { manifest, manifestSHA256 } = await readLayerManifest(path);
+  const objects = layerObjects(manifest);
+  let bytes = 0;
+  for (const receipt of objects.values()) {
+    await verifyLocalObject(directory, receipt);
+    bytes += receipt.byteSize;
+  }
+  process.stdout.write(JSON.stringify({
+    mode: "local-read-only", manifestSHA256, kind: manifest.kind, objectCount: objects.size, bytes,
+    upperBoundNewR2Objects: objects.size, upperBoundNewR2ObjectBytes: bytes,
+    includesSearchIndex: false, includesPrivateReviewReceipt: false,
+    hostedInventoryVerified: false, distributionPermissionVerified: false,
+  }) + "\n");
+}
+
 async function stage() {
   const {
     backend, manifest: manifestPath, grant, "arabic-release": arabicReleaseId, review, deployment,
@@ -239,12 +303,8 @@ async function stage() {
   } = values;
   if (!backend || !manifestPath || !grant) throw new StagingInputError("Provide --backend, --manifest and --grant");
   const path = resolve(manifestPath);
-  const bytes = await boundedFile(path, limits.manifest);
-  const manifestSHA256 = sha256(bytes);
-  if (basename(path) !== manifestSHA256 + ".json") throw new StagingInputError("Manifest digest does not match filename");
-  const manifest = JSON.parse(bytes);
-  if (manifest.format !== "hadithly-offline-manifest" || manifest.schemaVersion !== 3 ||
-    !["base", "pack"].includes(manifest.kind)) throw new StagingInputError("Expected a schema 3 layer manifest");
+  const { manifest, manifestSHA256 } = await readLayerManifest(path);
+  const receipts = layerObjects(manifest);
   if (manifest.translatedOutline !== undefined &&
     (deployment || manifest.kind !== "pack" || manifest.locale !== "en" ||
       !Array.isArray(manifest.translatedOutline) || manifest.translatedOutline.length < 1 ||
@@ -268,24 +328,6 @@ async function stage() {
   if (!await admin("checkStagingGrant", { manifest, manifestSHA256, grantId: grant })) {
     throw new StagingInputError("The approved grant does not authorize this exact manifest");
   }
-  const receipts = new Map();
-  function add(value, limit) {
-    if (!digest.test(value?.sha256) || !Number.isSafeInteger(value?.byteSize) || value.byteSize < 1 ||
-      value.byteSize > limit || receipts.has(value.sha256) && receipts.get(value.sha256).byteSize !== value.byteSize) {
-      throw new StagingInputError("Invalid artifact receipt");
-    }
-    receipts.set(value.sha256, value);
-  }
-  if (!Array.isArray(manifest.shards) || manifest.shards.length > 256 ||
-    manifest.kind === "base" && (!Array.isArray(manifest.outline) || manifest.outline.length > 256)) {
-    throw new StagingInputError("Invalid layer shard inventory");
-  }
-  for (const shard of manifest.shards) {
-    add(shard.pack, limits.pack);
-    add(shard.index, limits.index);
-  }
-  const outline = manifest.kind === "base" ? manifest.outline : (manifest.translatedOutline ?? []);
-  for (const shard of outline) add(shard.object, limits.outline);
   const staged = await admin("reusableObjects", { digests: [...receipts.keys()] });
   const known = new Map(staged.map(object => [object.sha256, object]));
 
@@ -303,8 +345,7 @@ async function stage() {
     const existing = known.get(receipt.sha256);
     // R2 registry rows can outlive an object. A create-only PUT repairs a missing key on retry.
     if (existing && (!putObject || existingR2 || existing.storage !== "r2")) continue;
-    const file = await boundedFile(join(dirname(path), receipt.sha256 + ".json"), receipt.byteSize);
-    if (file.length !== receipt.byteSize || sha256(file) !== receipt.sha256) throw new StagingInputError("Object receipt mismatch");
+    const file = await verifyLocalObject(dirname(path), receipt);
     if (putObject) {
       const { object, created } = await putObject(file, receipt, existing !== undefined);
       objects.push(object);
@@ -324,10 +365,14 @@ async function stage() {
 }
 
 try {
-  if (values["search-index"] || values["search-permission"] || values["approve-search-manifest"]) await stageSearch();
+  if (values.plan) await planR2();
+  else if (values["object-dir"]) throw new StagingInputError("--object-dir is for local planning only.");
+  else if (values["search-index"] || values["search-permission"] || values["approve-search-manifest"]) await stageSearch();
   else await stage();
 } catch (error) {
-  process.stderr.write((error instanceof StagingInputError
-    ? error.message : "Schema 3 staging failed. Check the selected Convex operator log.") + "\n");
+  const fallback = values.plan
+    ? "Local R2 plan failed. Check that the sealed manifest and all matching objects are readable."
+    : "Schema 3 staging failed. Check the selected Convex operator log.";
+  process.stderr.write((error instanceof StagingInputError ? error.message : fallback) + "\n");
   process.exitCode = 1;
 }
