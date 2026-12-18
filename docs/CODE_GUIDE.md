@@ -108,6 +108,11 @@ The runner selects checks from the committed diff against current main.
 
 - Documentation and instruction changes get whitespace and new repository
   link checks. They skip app builds, unit tests and simulator tests.
+- Existing plain text edits to allowlisted display labels in native catalogs use the copy
+  scope. It compares committed catalog structure and runs the localization
+  audit without starting Gradle, Xcode, or a simulator. New keys, format
+  changes, mixed code and sensitive copy do not qualify. The same exact-head
+  status is required, and `--full` still forces all suites.
 - Local CI publisher changes get those consistency checks, runner tests,
   Ruff and a live read of the required GitHub status policy.
 - The allowlisted HAD-57 corpus audit gets workflow checks, audit fixtures, and
