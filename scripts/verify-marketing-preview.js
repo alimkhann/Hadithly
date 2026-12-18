@@ -51,11 +51,23 @@ async (page) => {
   if (await page.locator(':focus').innerText() !== 'Skip to content') throw new Error('Skip link is not first in keyboard order');
   await page.keyboard.press('Enter');
   if (await page.locator(':focus').getAttribute('id') !== 'main') throw new Error('Skip link did not move focus to main');
-  await page.getByRole('link', {name:'Explore Hadithly', exact:true}).click();
+  const play = page.getByRole('link', {name:'Watch preview of the library'});
+  if (await play.getAttribute('href') !== '/assets/library-preview.mp4') throw new Error('Preview fallback');
+  await play.click();
+  await page.locator('dialog[open]').waitFor();
+  await page.waitForFunction(() => document.querySelector('video').currentTime > 0);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.querySelector('video').paused);
+  if (!await play.evaluate(link => document.activeElement === link)) throw new Error('Preview focus restoration');
+  await page.getByRole('link', {name:'Explore the app', exact:true}).click();
   if (new URL(page.url()).hash !== '#collections') throw new Error('Feature navigation');
-  await page.getByRole('link', {name:'App availability', exact:false}).first().click();
-  if (new URL(page.url()).hash !== '#availability') throw new Error('Availability navigation');
-  if (!await page.getByText('Hadithly is in development.', {exact:false}).isVisible()) throw new Error('Availability disclosure');
+  const gallery = page.getByRole('navigation', {name:'App screens'});
+  for (const [label, hash, file] of [['Reader','reading','reader'], ['Saved','saved','saved'], ['Library','collections','library']]) {
+    await gallery.getByRole('link', {name:label}).click();
+    if (new URL(page.url()).hash !== '#' + hash) throw new Error('Screen link: ' + label);
+    await page.locator('section img[src="/assets/phone-' + file + '.webp"]').waitFor();
+    await gallery.locator('a[aria-current="location"][href="#' + hash + '"]').waitFor();
+  }
   await page.goto(base + '/privacy/');
   const consent = page.getByRole('checkbox', {name:'Send page error reports'});
   await consent.check();
