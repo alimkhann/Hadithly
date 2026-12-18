@@ -340,7 +340,8 @@ actor LayeredInstallation {
                 do {
                     return try search(
                         selection: selection, collection: collection, text: text, limit: limit,
-                        referencesOnly: referencesOnly)
+                        referencesOnly: referencesOnly,
+                        foldPrintedDigits: locale == "ar" && selection.translation == nil)
                 } catch let error as StaleSearchIndex {
                     try fs.removeItem(at: searchFile(error.layer))
                     needed = [error.layer]
@@ -384,7 +385,8 @@ actor LayeredInstallation {
     }
 
     private func search(
-        selection: LayeredSelection, collection: String, text: String, limit: Int, referencesOnly: Bool
+        selection: LayeredSelection, collection: String, text: String, limit: Int, referencesOnly: Bool,
+        foldPrintedDigits: Bool
     ) throws -> [EnglishSearchResult] {
         let base = selection.arabic
         let arabic = try openSearchIndex(for: base)
@@ -416,7 +418,9 @@ actor LayeredInstallation {
             try append(translated.exact(text, limit: limit), from: translation)
         }
         if results.count < limit {
-            try append(arabic.exact(text, limit: limit, referencesOnly: referencesOnly), from: base)
+            try append(
+                arabic.exact(text, limit: limit, referencesOnly: referencesOnly, foldPrintedDigits: foldPrintedDigits),
+                from: base)
         }
         if !referencesOnly && results.isEmpty {
             if let translated, let translation = selection.translation {
@@ -437,7 +441,7 @@ actor LayeredInstallation {
 
     func hostedSearch(
         _ edition: LayeredHostedSearch, arabic: LayeredAccess, text: String, limit: Int,
-        referencesOnly: Bool = false, fetch: @escaping Fetch
+        referencesOnly: Bool = false, foldPrintedDigits: Bool = false, fetch: @escaping Fetch
     ) async throws -> [(id: String, reference: String)] {
         let descriptor = edition.index
         try descriptor.validate()
@@ -460,7 +464,8 @@ actor LayeredInstallation {
                 let database = try LayeredSearchIndex(file: index)
                 defer { database.close() }
                 return try database.portableMatches(
-                    text, locale: edition.locale, limit: limit, referencesOnly: referencesOnly)
+                    text, locale: edition.locale, limit: limit, referencesOnly: referencesOnly,
+                    foldPrintedDigits: foldPrintedDigits)
             } catch let error as LayeredSearchIndex.Failure where error.corrupt && attempt == 0 {
                 try fs.removeItem(at: index)
             }

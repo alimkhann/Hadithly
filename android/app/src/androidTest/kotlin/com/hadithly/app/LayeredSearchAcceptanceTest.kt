@@ -104,6 +104,16 @@ class LayeredSearchAcceptanceTest {
                         "INSERT INTO aliases VALUES ($first,'٠٠٥.١a',1), ($first,'005.1a',2), " +
                             "($first,'037',3), ($second,'037',4), ($first,'other 005',5), ($first,'037-4',5)"
                     )
+                    if (portable) {
+                        db.execSQL(
+                            "CREATE VIRTUAL TABLE lexical USING fts4(tokens, characters, tokenize=unicode61)"
+                        )
+                        db.execSQL("INSERT INTO lexical(docid, tokens) VALUES (5, '٠٣٨')")
+                    } else {
+                        db.execSQL(
+                            "INSERT INTO aliases SELECT 0, label, ordinal FROM aliases WHERE printed = 1"
+                        )
+                    }
                 }
                 LayeredSearchIndex(file).use { index ->
                     fun ids(text: String): List<String> = if (portable) {
@@ -124,7 +134,31 @@ class LayeredSearchAcceptanceTest {
                     )) {
                         assertEquals(miss, emptyList<String>(), ids(miss))
                     }
+                    fun ordinary(
+                        text: String,
+                        locale: String = "ar",
+                        fold: Boolean = true
+                    ): List<String> = if (portable) {
+                        index.portableMatches(
+                            text,
+                            locale,
+                            8,
+                            foldPrintedDigits = fold
+                        ).map { it.first }
+                    } else {
+                        index.exact(text, 8, foldPrintedDigits = fold).map { it.id }
+                    }
+
+                    assertEquals(listOf("literal"), ordinary("٠٠٥.١a"))
+                    assertEquals(listOf("ascii"), ordinary("۰۰۵.۱a"))
+                    assertEquals(listOf("first", "second"), ordinary("٠٣٧"))
+                    assertTrue(ordinary("۵.۱a").isEmpty())
+                    assertTrue(ordinary("۰۰۵.۱A").isEmpty())
+                    assertTrue(ordinary("first-scheme:٠٣٧").isEmpty())
+                    assertTrue(ordinary("۰۰۵.۱a", fold = false).isEmpty())
                     if (portable) {
+                        assertTrue(ordinary("۰۰۵.۱a", locale = "en").isEmpty())
+                        assertEquals(listOf("decoy"), ordinary("٠٣٨"))
                         assertEquals(
                             listOf("first"),
                             index.portableMatches("first-scheme:037", "ar", 2).map { it.first }

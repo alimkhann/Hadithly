@@ -642,7 +642,8 @@ internal class LayeredReaderSession(
                         text,
                         limit,
                         referencesOnly,
-                        client::artifact
+                        foldPrintedDigits = locale == "ar",
+                        fetch = client::artifact
                     )
                 } catch (cancelled: CancellationException) {
                     throw cancelled

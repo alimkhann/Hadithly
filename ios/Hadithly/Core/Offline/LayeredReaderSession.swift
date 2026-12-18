@@ -680,7 +680,8 @@ actor LayeredReaderSession {
                 let entries: [(id: String, reference: String)]
                 do {
                     entries = try await installation.hostedSearch(
-                        edition, arabic: base.access, text: text, limit: limit, referencesOnly: referencesOnly
+                        edition, arabic: base.access, text: text, limit: limit, referencesOnly: referencesOnly,
+                        foldPrintedDigits: locale == "ar"
                     ) { [client] receipt, arabic, layer in
                         try await client.artifact(receipt, arabic: arabic, layer: layer)
                     }
