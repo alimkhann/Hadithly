@@ -1969,23 +1969,11 @@ internal fun ReaderProgressHUD(
                     val number = java.text.NumberFormat.getIntegerInstance(
                         LocalConfiguration.current.locales[0]
                     ).format(divisionNumber)
-                    val section = unfocusedSectionNumber != null
-                    val suffix = if (section) {
-                        stringResource(R.string.reader_section_label)
-                    } else {
-                        stringResource(R.string.reader_volume_pill_suffix)
-                    }
+                    val suffix = stringResource(R.string.reader_volume_pill_suffix)
                     ReaderProgressPill(
                         number = number,
                         suffix = suffix,
-                        accessibilityLabel = if (section) {
-                            "$suffix $number"
-                        } else {
-                            nativeText(
-                                "Volume %lld",
-                                divisionNumber
-                            )
-                        },
+                        accessibilityLabel = nativeText("Volume %lld", divisionNumber),
                         fraction = unfocusedVolumeFill,
                         testTag = "reader.unfocusedVolumeBar",
                         reduceMotion = reduceMotion,
@@ -5810,15 +5798,12 @@ private fun sourceSectionHeading(
     resources: android.content.res.Resources
 ): SourceSectionHeading? {
     val number = volume.sourceSectionNumber ?: return null
-    val label = resources.getString(R.string.reader_section_label)
-    val formatted = java.text.NumberFormat.getIntegerInstance(
-        resources.configuration.locales[0]
-    ).format(number)
+    val sectionLabel = resources.getString(R.string.reader_section_label)
     return SourceSectionHeading(
-        "$label $formatted",
+        resources.nativeText("Volume %lld", number),
         sourceSectionTitle(
             volume,
-            listOf("Section", "Volume", "Book", label, resources.nativeText("volume"))
+            listOf("Section", "Volume", "Book", sectionLabel, resources.nativeText("volume"))
         )
     )
 }
@@ -5862,7 +5847,6 @@ internal fun ContentsSheet(
     val arabicResources = volumeResources("ar")
     val colors = LocalHadithlyColors.current
     val booksOnly = presentsFawazBooks(source, volumes)
-    val usesSourceSections = volumes.any { it.sourceSectionNumber != null }
     val rowDirection = if (booksOnly) LocalLayoutDirection.current else LayoutDirection.Ltr
     var expandedVolumeId by remember(selectedVolumeId) { mutableStateOf(selectedVolumeId) }
     val locale = LocalConfiguration.current.locales[0]
@@ -6004,13 +5988,7 @@ internal fun ContentsSheet(
         if (!booksOnly) {
             item(key = "contents-volumes-label") {
                 Text(
-                    if (usesSourceSections) {
-                        stringResource(
-                            R.string.reader_sections
-                        )
-                    } else {
-                        nativeText("VOLUMES")
-                    },
+                    nativeText("VOLUMES"),
                     style = ChromeType.caption,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textSecondary,
@@ -6128,14 +6106,7 @@ internal fun ContentsSheet(
                         ) {
                             ListItem(
                                 headlineContent = {
-                                    Text(
-                                        if (section != null) {
-                                            stringResource(R.string.reader_start_of_section)
-                                        } else {
-                                            nativeText("Start of volume")
-                                        },
-                                        color = colors.textSecondary
-                                    )
+                                    Text(nativeText("Start of volume"), color = colors.textSecondary)
                                 },
                                 leadingContent = {
                                     Icon(

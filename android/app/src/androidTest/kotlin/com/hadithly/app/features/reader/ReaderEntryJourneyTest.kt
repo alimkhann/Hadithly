@@ -203,7 +203,7 @@ class ReaderEntryJourneyTest {
     }
 
     @Test
-    fun numericSectionHeadingAndContentsKeepTheSourceTitleAndFullOpening() {
+    fun numberedVolumeHeadingAndContentsKeepTheSourceTitleAndFullOpening() {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val directory = File(app.cacheDir, "section-heading-${UUID.randomUUID()}").apply {
             mkdirs()
@@ -284,18 +284,18 @@ class ReaderEntryJourneyTest {
             compose.waitUntil(6_000) {
                 compose.onNode(openingTitle and hasText(sourceTitle)).isDisplayed()
             }
-            compose.onNodeWithTag("reader.volumeEyebrow").assertTextContains("Section 4")
+            compose.onNodeWithTag("reader.volumeEyebrow").assertTextContains("Volume 4")
             compose.onNodeWithTag("reader.unfocusedVolumeBar")
-                .assertContentDescriptionEquals("Section 4")
-                .assertTextContains("Section")
+                .assertContentDescriptionEquals("Volume 4")
+                .assertTextContains("volume")
                 .performClick()
-            compose.onNodeWithText("SECTION").assertExists()
-            compose.onNodeWithTag("reader.jump.volume").assertContentDescriptionEquals("Section")
+            compose.onNodeWithText("VOLUME").assertExists()
+            compose.onNodeWithTag("reader.jump.volume").assertContentDescriptionEquals("volume")
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4"))
             compose.onNodeWithTag("reader.jump.close").performClick()
             compose.onNodeWithContentDescription("Open reader menu").performClick()
             compose.onNodeWithTag("reader.menu.contents").performClick()
-            compose.onNodeWithText("Section 4: $sourceTitle").assertExists()
+            compose.onNodeWithText("Volume 4: $sourceTitle").assertExists()
             val chapter = hasAnyAncestor(hasTestTag("reader.contents.chapter.volume-4.4"))
             compose.onNode(
                 chapter and hasText("Separate chapter"),
@@ -304,7 +304,7 @@ class ReaderEntryJourneyTest {
             compose.onNode(chapter and hasText("فصل آخر"), useUnmergedTree = true).assertExists()
             compose.onNodeWithTag("reader.contents.volume.volume-1").performClick()
             compose.onNodeWithTag("reader.contents.volumeStart.volume-1")
-                .assertTextContains("Start of section").performClick()
+                .assertTextContains("Start of volume").performClick()
             val firstPassage =
                 hasTestTag("reader.hadithLabel") and
                     hasContentDescription("Bukhari – 1", substring = true)
@@ -312,7 +312,7 @@ class ReaderEntryJourneyTest {
                 compose.onNode(openingTitle and hasText("Sahih al-Bukhari")).isDisplayed() &&
                     compose.onNode(firstPassage).isDisplayed()
             }
-            compose.onNodeWithTag("reader.volumeEyebrow").assertTextContains("Section 1")
+            compose.onNodeWithTag("reader.volumeEyebrow").assertTextContains("Volume 1")
         } finally {
             scope.cancel()
             directory.deleteRecursively()

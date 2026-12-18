@@ -93,7 +93,7 @@ final class ReaderEntryUITests: XCTestCase {
         add(attachment)
     }
 
-    func testNumericSectionJumpAndContentsUseSourceDivisionLabels() {
+    func testNumberedVolumeJumpAndContentsUseVolumeLabels() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = [
@@ -111,7 +111,7 @@ final class ReaderEntryUITests: XCTestCase {
 
         let division = app.staticTexts["reader.jump.division"]
         XCTAssertTrue(division.waitForExistence(timeout: 5))
-        XCTAssertEqual(division.label.lowercased(), "section")
+        XCTAssertEqual(division.label.lowercased(), "volume")
         let wheel = app.pickerWheels.element(boundBy: 0)
         XCTAssertEqual(wheel.value as? String, "4")
         wheel.adjust(toPickerWheelValue: "Introduction")
@@ -126,7 +126,7 @@ final class ReaderEntryUITests: XCTestCase {
         app.buttons["reader.menu.contents"].tap()
         let start = app.buttons["reader.contents.volumeStart.volume-4"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
-        XCTAssertTrue(start.label.contains("Start of section"))
+        XCTAssertTrue(start.label.contains("Start of volume"))
     }
 
     func testFirstReadingRejectsWrongProviderAndRetriesExactPassage() {
