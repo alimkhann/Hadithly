@@ -25,6 +25,7 @@ import com.hadithly.app.core.offline.PublishedContentCatalog
 import com.hadithly.app.core.offline.PublishedContentProvider
 import com.hadithly.app.core.offline.isLayeredNetworkUnavailable
 import com.hadithly.app.core.preferences.PreferencesStore
+import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.toWireMap
 import com.hadithly.app.core.purchases.PurchaseManager
 import com.hadithly.app.core.push.DevicePushProfile
@@ -32,15 +33,20 @@ import com.hadithly.app.core.push.PushNotificationManager
 import com.hadithly.app.core.session.SessionManager
 import com.hadithly.app.core.session.currentLibrarySession
 import com.hadithly.app.core.settings.AppSettings
+import com.hadithly.app.core.widgets.DailyWidgetRefresh
 import com.hadithly.app.core.widgets.WidgetSnapshotStore
 import com.hadithly.app.features.widgets.guestContinueWidgetTarget
 import com.hadithly.app.features.widgets.refreshContinueWidgets
 import com.hadithly.app.features.widgets.refreshDailyWidgets
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -55,6 +61,71 @@ import kotlinx.coroutines.withContext
 class HadithlyApplication : Application() {
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private val dailyWidgetRefresh = DailyWidgetRefresh {
+        dailyWidgetKey(preferences.preferences.value)
+    }
+
+    private fun dailyWidgetKey(preferences: ReaderPreferences) = DailyWidgetRefresh.Key(
+        preferences.translationLocale,
+        preferences.arabicVisible,
+        preferences.translationVisible,
+        ZoneId.systemDefault().id
+    )
+
+    internal fun observeDailyWidgetRefresh(
+        preferences: ReaderPreferences
+    ): DailyWidgetRefresh.Observation = dailyWidgetRefresh.observe(dailyWidgetKey(preferences))
+
+    internal fun scheduleDailyWidgetRefresh(
+        preferences: ReaderPreferences,
+        offline: Boolean = false,
+        observation: DailyWidgetRefresh.Observation? = null
+    ): Job? {
+        val key = dailyWidgetKey(preferences)
+        val request = dailyWidgetRefresh.begin(key, offline, observation) ?: return null
+        return appScope.launch {
+            try {
+                finishDailyWidgetRefresh(request, offline)
+            } finally {
+                dailyWidgetRefresh.finish(request)
+            }
+        }
+    }
+
+    private suspend fun finishDailyWidgetRefresh(
+        request: DailyWidgetRefresh.Request,
+        offline: Boolean
+    ) {
+        if (!dailyWidgetRefresh.isCurrent(request)) return
+        val key = request.key
+        val result = if (offline) {
+            null
+        } else {
+            runCatching {
+                repository.getDailyWidgetPayload(
+                    key.locale,
+                    key.arabicVisible,
+                    key.translationVisible,
+                    key.timezone
+                )
+            }
+        }
+        (result?.exceptionOrNull() as? CancellationException)?.let { throw it }
+        currentCoroutineContext().ensureActive()
+        val written = dailyWidgetRefresh.complete(request) {
+            val store = WidgetSnapshotStore(this)
+            if (result == null || result.isFailure) {
+                store.markDailyOffline(key)
+            } else {
+                val payload = result.getOrNull()
+                if (payload == null || key.matches(payload)) store.saveDaily(payload)
+            }
+        }
+        if (written) {
+            appScope.launch { refreshDailyWidgets(this@HadithlyApplication) }
+        }
+    }
 
     lateinit var settings: AppSettings
         private set
@@ -342,17 +413,7 @@ class HadithlyApplication : Application() {
         // signed out they stay device-local and merge on the next sign-in.
         preferences.onPreferencesChanged = { updated ->
             appScope.launch { updateContinueWidgetSnapshot() }
-            appScope.launch(Dispatchers.IO) {
-                val payload = runCatching {
-                    repository.getDailyWidgetPayload(
-                        updated.translationLocale,
-                        updated.arabicVisible,
-                        updated.translationVisible,
-                    )
-                }.getOrNull()
-                WidgetSnapshotStore(this@HadithlyApplication).saveDaily(payload)
-                refreshDailyWidgets(this@HadithlyApplication)
-            }
+            scheduleDailyWidgetRefresh(updated)
             val capturedSession = currentLibrarySession()
             val context = runCatching { librarySync.captureWriteContext() }.getOrNull()
             if (capturedSession != null && context != null) {
