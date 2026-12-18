@@ -41,15 +41,18 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.core.data.AuthenticityClaim
 import com.hadithly.app.core.data.CollectionOutlineResult
+import com.hadithly.app.core.data.FirstReadingResult
 import com.hadithly.app.core.data.GuestDataStore
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.OutlineVolume
@@ -60,18 +63,25 @@ import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.UserLibraryModel
 import com.hadithly.app.core.links.CanonicalHadithLink
+import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.LocalizedPreview
 import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.features.onboarding.FirstReadingContent
+import com.hadithly.app.features.onboarding.FirstReadingPhase
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -79,6 +89,115 @@ import org.junit.Test
 
 class ReaderEntryJourneyTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun firstReadingRejectsSameNumberFromWrongProviderAndRetriesExactPassage() {
+        val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
+        val directory = File(app.cacheDir, "first-entry-${UUID.randomUUID()}").apply { mkdirs() }
+        val context = object : ContextWrapper(app) {
+            override fun getFilesDir() = directory
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val library = UserLibraryModel(GuestDataStore(context), scope)
+        val store = OfflineStore(File(directory, "offline"), ioScope = scope)
+        val target = mutableStateOf<ReaderOpenTarget?>(null)
+        val allowExact = AtomicBoolean(false)
+        val pageLoads = AtomicInteger()
+        val fixture = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("first-reading/starter-ru.json").bufferedReader().use {
+                Json.decodeFromString<FirstReadingResult>(it.readText())
+            } as FirstReadingResult.Ready
+        val exact = page("1").copy(totalPages = 1.0)
+        val wrong = exact.copy(
+            items = exact.items.map {
+                it.copy(provider = "sunnah_com", canonicalId = "sunnah_com:bukhari:1")
+            }
+        )
+        try {
+            compose.setContent {
+                LocalizedPreview(ReaderTheme.DARK, "en") {
+                    Box {
+                        if (target.value == null) {
+                            FirstReadingContent(FirstReadingPhase.Result(fixture), {}, {}, {
+                                target.value = ReaderOpenTarget.firstReading(it, null)
+                            })
+                        }
+                        target.value?.let { open ->
+                            ReaderEntry(open, content = {
+                                viewModel<ReaderViewModel>(key = "reader-${open.instanceKey}") {
+                                    ReaderViewModel(
+                                        app = app,
+                                        collectionSlug = open.slug,
+                                        openVolumeId = open.volumeId,
+                                        openHadithNumber = open.hadithNumber,
+                                        openPosition = open.position,
+                                        targetSource = open.source,
+                                        exactPassage = open.exactPassage,
+                                        library = library,
+                                        offlineStore = store,
+                                        hasDefaultNetwork = { true },
+                                        outlineLoader = {
+                                            CollectionOutlineResult(
+                                                listOf(
+                                                    OutlineVolume(
+                                                        "1",
+                                                        "Volume 1",
+                                                        hadithCount = 1.0
+                                                    )
+                                                ),
+                                                canonicalVolumeId = "1"
+                                            )
+                                        },
+                                        pageLoader = { _, _, _ ->
+                                            pageLoads.incrementAndGet()
+                                            if (allowExact.get()) exact else wrong
+                                        },
+                                        translationReads = ReaderTranslationReads(
+                                            defaults = { _, _ -> emptyList() },
+                                            publications = { emptyFlow() }
+                                        )
+                                    )
+                                }
+                                ReaderScreen(
+                                    open.slug,
+                                    open.name,
+                                    open.volumeId,
+                                    open.hadithNumber,
+                                    open.position,
+                                    open.source,
+                                    open.instanceKey,
+                                    { target.value = null },
+                                    exactPassage = open.exactPassage
+                                )
+                            })
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithTag("onboarding.readingCredits").performScrollTo().performClick()
+            compose.onNodeWithTag("onboarding.openReading").performScrollTo().performClick()
+            val retry = compose.onNodeWithTag("reader.opening.retry")
+            compose.waitUntil(6_000) { retry.isDisplayed() }
+            compose.onNodeWithTag("reader.hadithLabel").assertDoesNotExist()
+            assertEquals(1, pageLoads.get())
+            allowExact.set(true)
+            retry.performClick()
+            val exactPassage = compose.onNodeWithTag(
+                "reader.exactPassage.sunnah_now:bukhari:1",
+                useUnmergedTree = true
+            )
+            compose.waitUntil(6_000) { exactPassage.isDisplayed() }
+            assertEquals(2, pageLoads.get())
+            compose.onNodeWithTag(
+                "reader.exactPassage.sunnah_com:bukhari:1",
+                useUnmergedTree = true
+            ).assertDoesNotExist()
+            retry.assertDoesNotExist()
+        } finally {
+            scope.cancel()
+            directory.deleteRecursively()
+        }
+    }
 
     @Test
     fun freshContinueSavedAndLinkLandAndReturnToTheirSource() = journey(false)

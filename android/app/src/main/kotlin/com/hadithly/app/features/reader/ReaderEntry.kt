@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.hadithly.app.core.data.FirstReadingDocument
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.data.ReaderEntryPassage
@@ -64,6 +65,31 @@ data class ReaderOpenTarget(
     val reviewedTopic: ReviewedTopicLanding? = null
 ) {
     companion object {
+        internal fun firstReading(
+            reading: FirstReadingDocument,
+            origin: ReaderEntryOrigin?
+        ): ReaderOpenTarget? {
+            val passage = ReaderEntryPassage(
+                reading.canonicalId,
+                ReaderEntryPassage.ProviderReference(
+                    "provider",
+                    reading.provider,
+                    reading.collectionSlug,
+                    reading.providerHadithId
+                )
+            )
+            if (!passage.isValid()) return null
+            return ReaderOpenTarget(
+                slug = reading.collectionSlug,
+                name = reading.collectionName,
+                volumeId = reading.volumeId,
+                hadithNumber = reading.providerHadithId,
+                source = ReaderTargetSource.CANONICAL_LINK,
+                entryOrigin = origin,
+                exactPassage = passage
+            )
+        }
+
         internal fun collection(
             slug: String,
             name: String,
