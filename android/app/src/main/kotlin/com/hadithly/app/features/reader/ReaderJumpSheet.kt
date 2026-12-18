@@ -41,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -51,7 +50,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.hadithly.app.R
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
@@ -90,10 +88,10 @@ internal fun ReaderJumpSheet(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val volumes = state.volumes
     val sectionsOnly = volumes.isNotEmpty() && volumes.all { it.sourceSectionNumber != null }
-    val divisionLabel = when {
-        sectionsOnly -> stringResource(R.string.reader_section_label)
-        volumes.any { it.sourceSectionNumber != null } -> nativeText("Contents")
-        else -> nativeText("volume")
+    val divisionLabel = if (!sectionsOnly && volumes.any { it.sourceSectionNumber != null }) {
+        nativeText("Contents")
+    } else {
+        nativeText("volume")
     }
     val headIndex = volumes.indexOfFirst { it.volumeId == selection.volumeId }
     val pageCount = counts[selection.volumeId]?.count ?: 0

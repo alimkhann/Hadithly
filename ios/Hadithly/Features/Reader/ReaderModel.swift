@@ -366,7 +366,7 @@ final class ReaderModel {
     private let localContent: LocalReaderContent?
     var isLocalPreview: Bool { localContent != nil }
 
-    private var usesNumericSections: Bool {
+    var usesNumericSections: Bool {
         #if DEBUG
         if numericSectionsForUITest { return true }
         #endif
@@ -375,7 +375,7 @@ final class ReaderModel {
 
     var usesSourceBookLabels: Bool { isLocalPreview || usesNumericSections }
 
-    var sourceDivisionKey: String { usesNumericSections ? "Section" : "Book" }
+    var sourceDivisionKey: String { usesNumericSections ? "Volume" : "Book" }
 
     var currentSourceBookLabel: String? {
         guard usesSourceBookLabels, let volume = volumes.first(where: { $0.volumeId == selectedVolumeId }) else {

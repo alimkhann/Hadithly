@@ -79,7 +79,7 @@ struct ReaderJumpSheet: View {
 
     private var divisionTitleKey: String {
         guard model.usesSourceBookLabels else { return "volume" }
-        guard model.sourceDivisionKey == "Section" else { return model.sourceDivisionKey }
+        guard model.usesNumericSections else { return model.sourceDivisionKey }
         guard let volume = model.volumes.first(where: { $0.volumeId == selection.volumeId }),
             model.sourceSectionNumber(volume) != nil
         else { return "Contents" }
@@ -541,8 +541,7 @@ struct CollectionOutlineSheet: View {
                             if !booksOnly {
                                 Text(
                                     LocalizedStringKey(
-                                        model.usesSourceBookLabels
-                                            ? (model.sourceDivisionKey == "Section" ? "Sections" : "Books") : "Volumes")
+                                        model.isLocalPreview ? "Books" : "Volumes")
                                 )
                                 .foregroundStyle(palette.textPrimary)
                             }
@@ -693,13 +692,11 @@ struct CollectionOutlineSheet: View {
     }
 
     private func volumeStartRow(_ volume: OutlineVolume) -> some View {
-        let title: LocalizedStringKey =
-            model.sourceSectionNumber(volume) == nil ? "Start of volume" : "Start of section"
-        return Button {
+        Button {
             model.selectVolume(volume.volumeId)
             dismiss()
         } label: {
-            Label(title, systemImage: "arrow.up.to.line")
+            Label("Start of volume", systemImage: "arrow.up.to.line")
                 .font(.subheadline)
                 .foregroundStyle(outlineSecondary)
                 .padding(.leading, Theme.Spacing.lg)
@@ -761,7 +758,7 @@ struct CollectionOutlineSheet: View {
 
     private func volumeLabel(_ volume: OutlineVolume, isSelected: Bool, showsChevron: Bool = false) -> some View {
         let sourceName =
-            model.sourceDivisionKey == "Section"
+            model.usesNumericSections
             ? volume.displayTitle
             : ReaderVolumeHeaderTitle.actualTitle(
                 volume: volume, arabicVisible: arabicVisible, translationVisible: translationVisible)
@@ -776,8 +773,15 @@ struct CollectionOutlineSheet: View {
         if model.usesSourceBookLabels, let book = Int(model.sourceBookLabel(volume)) {
             let division = AppLocalization.string(model.sourceDivisionKey, locale: locale)
             let label = "\(division) \(book.formatted(.number.locale(locale)))"
-            let isNumberOnly = sourceName == volume.volumeId || Int(sourceName) != nil
-            title = isNumberOnly ? label : "\(label): \(name)"
+            if model.usesNumericSections {
+                title =
+                    ReaderVolumeHeaderTitle.sectionTitle(volume: volume, locale: locale) == nil
+                    ? label
+                    : "\(label): \(name)"
+            } else {
+                let isNumberOnly = sourceName == volume.volumeId || Int(sourceName) != nil
+                title = isNumberOnly ? label : "\(label): \(name)"
+            }
         } else if let number, number > 0, ReaderVolumeTitle.volumeNumber(in: sourceName) == nil,
             sourceName != String(number)
         {
