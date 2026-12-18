@@ -17,12 +17,10 @@ data class LayeredPublishedPassage(
 internal fun translationLocaleForSearch(readingLocale: String, searchLocale: String?): String =
     searchLocale?.takeUnless { it == "ar" } ?: readingLocale
 
-internal data class InlinePublisherExplanation(val text: String, val credit: String)
-
 internal fun LayeredReadingTranslation.Available.publisherExplanation(
     readingLocale: String,
     now: Long
-): InlinePublisherExplanation? {
+): String? {
     if (readingLocale == "ar" || readingLocale != option.locale ||
         !expiresAt.isFinite() || expiresAt <= now || text.source != "official" ||
         text.translation.isBlank() || option.publisher.isBlank()
@@ -36,10 +34,7 @@ internal fun LayeredReadingTranslation.Available.publisherExplanation(
     ) {
         return null
     }
-    val explanation = details.explanation.takeIf(String::isNotBlank) ?: return null
-    val credit = listOf(option.publisher, details.attribution)
-        .map(String::trim).filter(String::isNotEmpty).distinct().joinToString(" · ")
-    return InlinePublisherExplanation(explanation, credit)
+    return details.explanation.takeIf(String::isNotBlank)
 }
 
 data class PrivateReadingResult(

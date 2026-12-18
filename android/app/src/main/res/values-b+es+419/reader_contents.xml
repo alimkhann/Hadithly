@@ -4,5 +4,4 @@
     <string name="reader_sections">Secciones</string>
     <string name="reader_start_of_section">Inicio de la sección</string>
     <string name="reader_show_publisher_explanations">Mostrar las explicaciones de la editorial</string>
-    <string name="reader_publisher_explanation">Explicación de la editorial</string>
 </resources>

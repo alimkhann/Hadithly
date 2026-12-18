@@ -5022,8 +5022,7 @@ internal fun TranslationSection(
                                 locale,
                                 System.currentTimeMillis()
                             )?.let { note ->
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                                Box(
                                     modifier = Modifier.fillMaxWidth()
                                         .padding(
                                             start = margin.dp,
@@ -5034,27 +5033,14 @@ internal fun TranslationSection(
                                         .background(colors.surface, ChromeShapes.panel)
                                         .padding(Spacing.md)
                                 ) {
-                                    Text(
-                                        nativeText("Publisher explanation"),
-                                        style = ChromeType.label,
-                                        color = colors.textPrimary
-                                    )
                                     TranslationText(
-                                        note.text, fontSize = fontSize, font = font,
+                                        note, fontSize = fontSize, font = font,
                                         spacing = spacing, tracking = tracking,
                                         wordSpacing = wordSpacing, justified = justified,
                                         modifier = Modifier.testTag(
                                             "reader.publisherExplanation.text"
                                         ),
                                         color = colors.textSecondary
-                                    )
-                                    Text(
-                                        note.credit,
-                                        style = ChromeType.caption,
-                                        color = colors.textSecondary,
-                                        modifier = Modifier.testTag(
-                                            "reader.publisherExplanation.credit"
-                                        )
                                     )
                                 }
                             }

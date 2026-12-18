@@ -34,7 +34,6 @@ private fun nativeCopyResource(source: String): Int? = when (source) {
     "Reading language" -> R.string.unified_reading_language
     "Main translation" -> R.string.unified_main_translation
     "Show publisher explanations" -> R.string.reader_show_publisher_explanations
-    "Publisher explanation" -> R.string.reader_publisher_explanation
     "Published source" -> R.string.unified_published_source
     "Available verified translations" -> R.string.unified_verified_translations
     "Selected edition unavailable" -> R.string.unified_selected_unavailable

@@ -263,10 +263,7 @@ class ReaderPassageWindowTest {
             2000.0
         )
         assertEquals(
-            InlinePublisherExplanation(
-                "Exact alternate explanation",
-                "Publisher · Alternate editor"
-            ),
+            "Exact alternate explanation",
             available.publisherExplanation(translationLocaleForSearch("en", "ar"), 1000)
         )
         assertEquals(
