@@ -267,8 +267,14 @@ class ReaderPassageWindowTest {
                 "Exact alternate explanation",
                 "Publisher · Alternate editor"
             ),
-            available.publisherExplanation("en", 1000)
+            available.publisherExplanation(translationLocaleForSearch("en", "ar"), 1000)
         )
+        assertEquals(
+            available.publisherExplanation("en", 1000),
+            available.publisherExplanation(translationLocaleForSearch("ru", "en"), 1000)
+        )
+        assertNull(available.publisherExplanation(translationLocaleForSearch("en", "ru"), 1000))
+        assertNull(available.publisherExplanation(translationLocaleForSearch("ar", "ar"), 1000))
         val editionCitation = "https://example.test/alternate-edition"
         val withEditionCitation = text.copy(
             sourceReferenceUrl = editionCitation,

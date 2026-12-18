@@ -14,6 +14,9 @@ data class LayeredPublishedPassage(
     val privateResult: PrivateReadingResult? = null
 )
 
+internal fun translationLocaleForSearch(readingLocale: String, searchLocale: String?): String =
+    searchLocale?.takeUnless { it == "ar" } ?: readingLocale
+
 internal data class InlinePublisherExplanation(val text: String, val credit: String)
 
 internal fun LayeredReadingTranslation.Available.publisherExplanation(

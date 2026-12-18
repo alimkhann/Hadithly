@@ -4224,8 +4224,9 @@ internal fun HadithBlock(
         )
 
         val arabicOnly = showsArabic && !showsTranslation
-        val displayLocale = publishedPassage?.locale
-            ?: searchSelection?.locale?.takeUnless { it == "ar" } ?: language
+        val requestedTranslationLocale =
+            translationLocaleForSearch(language, searchSelection?.locale)
+        val displayLocale = publishedPassage?.locale ?: requestedTranslationLocale
         val narratorText = narratorForMode(hadith, arabicOnly, displayLocale)
         if (arabicOnly) {
             NarratorLine(narratorText, preferences, arabicAligned = true)
@@ -4256,7 +4257,7 @@ internal fun HadithBlock(
                     onCancelCuratedGeneration = onCancelCuratedGeneration,
                     language = displayLocale,
                     publisherExplanationLocale = if (preferences.showPublisherExplanations) {
-                        searchSelection?.locale ?: language
+                        requestedTranslationLocale
                     } else {
                         null
                     },
