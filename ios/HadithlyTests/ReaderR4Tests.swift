@@ -35,13 +35,18 @@ final class ReaderR4Tests: XCTestCase {
         XCTAssertFalse(preferences.showsPublisherExplanation)
         preferences.showsPublisherExplanation = true
         XCTAssertNotEqual(preferences.layoutProjection, baseline)
-        XCTAssertFalse(try JSONDecoder().decode(
-            ReaderPreferences.self, from: JSONEncoder().encode(preferences)).showsPublisherExplanation)
+        XCTAssertFalse(
+            try JSONDecoder().decode(
+                ReaderPreferences.self, from: JSONEncoder().encode(preferences)
+            ).showsPublisherExplanation)
     }
 
     func testPublisherExplanationRequiresExactCurrentPublishedBlock() throws {
-        let details = try JSONDecoder().decode(LayeredPublisherDetails.self, from: Data(
-            #"{"title":"Title","explanation":"Verified explanation","gradeLabel":"Grade","attribution":"Publisher","categories":[]}"#.utf8))
+        let details = try JSONDecoder().decode(
+            LayeredPublisherDetails.self,
+            from: Data(
+                #"{"title":"Title","explanation":"Verified explanation","gradeLabel":"Grade","attribution":"Publisher","categories":[]}"#
+                    .utf8))
         func translation(id: String = "edition:revision:record", source: String = "official") -> ReaderTranslation {
             ReaderTranslation(
                 translationId: id, translation: "Translated text", confidence: nil, riskFlags: [],
@@ -50,7 +55,8 @@ final class ReaderR4Tests: XCTestCase {
                 layeredPublisherDetails: details, layeredDisplayCredit: "Publisher")
         }
         let text = translation()
-        let block = PublishedReadingBlock(text: text, locale: "en", digest: "verified", expiresAt: 12, sourceReference: "")
+        let block = PublishedReadingBlock(
+            text: text, locale: "en", digest: "verified", expiresAt: 12, sourceReference: "")
         XCTAssertEqual(block.publisherExplanation(for: text, locale: "en", now: 11)?.body, "Verified explanation")
         XCTAssertEqual(block.publisherExplanation(for: text, locale: "en", now: 11)?.credit, "Publisher")
         XCTAssertNil(block.publisherExplanation(for: translation(id: "other"), locale: "en", now: 11))

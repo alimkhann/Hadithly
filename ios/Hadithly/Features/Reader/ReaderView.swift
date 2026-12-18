@@ -2336,7 +2336,8 @@ struct ReaderPageView: View {
                     let translation: [String]
                     switch model.translations[hadith.internalId] {
                     case .loaded(let value):
-                        let explanation = preferences.showsPublisherExplanation
+                        let explanation =
+                            preferences.showsPublisherExplanation
                             ? [value.layeredPublisherDetails?.explanation ?? "", value.layeredDisplayCredit ?? ""] : []
                         translation = ["loaded", value.translation] + value.glossaryNotes + explanation
                     case .loading: translation = ["loading"]

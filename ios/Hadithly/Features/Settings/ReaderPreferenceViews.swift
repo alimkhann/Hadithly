@@ -351,10 +351,13 @@ struct ReaderPreferenceSections: View {
     }
 
     private var publisherExplanationToggle: some View {
-        Toggle("Show publisher explanations", isOn: Binding(
-            get: { store.preferences.showsPublisherExplanation },
-            set: { store.setShowsPublisherExplanation($0) }
-        ))
+        Toggle(
+            "Show publisher explanations",
+            isOn: Binding(
+                get: { store.preferences.showsPublisherExplanation },
+                set: { store.setShowsPublisherExplanation($0) }
+            )
+        )
         .accessibilityIdentifier("\(prefix).publisherExplanation")
     }
 
