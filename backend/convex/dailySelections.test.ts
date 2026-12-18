@@ -248,6 +248,37 @@ describe("persisted daily selection", () => {
     })).resolves.toMatchObject({ translation: null });
   });
 
+  test("explicit Arabic-only widget retains the eligible Daily reference without translated text", async () => {
+    const t = convexTest(schema, modules);
+    const hadithId = await t.run(ctx => ctx.db.insert("hadiths", {
+      provider: "sunnah_now", canonicalId: "sunnah_now:bukhari:81", providerHadithId: "81",
+      collectionSlug: "bukhari", collectionName: "Sahih al-Bukhari", arabicText: "نص",
+      referenceDisplay: "Sahih al-Bukhari · 81 / 81 / 1", volumeId: "2",
+      authenticity: authenticityForProviderHadith("bukhari"), createdAt: 1_000,
+    }));
+    const args = { timezone: "Asia/Almaty", translationLocale: "ur-PK" };
+    const reference = "Sahih al-Bukhari · 81";
+    const today = await t.action(api.actions.daily.getDailyHadith, args);
+    expect(today).toMatchObject({
+      canonicalId: "sunnah_now:bukhari:81", readingReference: reference, translation: null,
+    });
+    const widget = api.actions.daily.getDailyWidgetPayload;
+    await expect(t.action(widget, args)).resolves.toBeNull();
+    await expect(t.action(widget, { ...args, arabicVisible: false, translationVisible: false })).resolves.toBeNull();
+    const arabicOnly = { ...args, arabicVisible: true, translationVisible: false };
+    const payload = await t.action(widget, arabicOnly);
+    expect(payload).toMatchObject({
+      reference, text: "", arabicText: "نص", locale: "ur-PK", arabicVisible: true, translationVisible: false,
+      isAI: false, timezone: "Asia/Almaty", sourceScope: `Sahih collection scope · ${today?.authenticity.sourceName}`,
+      readerTarget: { canonicalId: "sunnah_now:bukhari:81", reference: {
+        kind: "provider", provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId: "81",
+      } },
+    });
+    expect(payload?.readerTarget).toEqual(today?.readerTarget);
+    await t.run(ctx => ctx.db.patch(hadithId, { arabicText: "  " }));
+    await expect(t.action(widget, arabicOnly)).resolves.toBeNull();
+  });
+
   test("widget payload uses exact N1 materialized text without generation or fallback", async () => {
     const t = convexTest(schema, modules);
     const hadithId = await t.run(async (ctx) => await ctx.db.insert("hadiths", {

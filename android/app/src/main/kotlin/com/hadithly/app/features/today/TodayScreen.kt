@@ -91,7 +91,6 @@ import com.hadithly.app.core.theme.ReaderPalettes
 import com.hadithly.app.core.theme.SkeletonKind
 import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.wadiGlass
-import com.hadithly.app.core.widgets.WidgetSnapshotStore
 import com.hadithly.app.features.library.ContinueReadingRail
 import com.hadithly.app.features.library.LibraryViewModel
 import com.hadithly.app.features.library.SectionTitleRow
@@ -104,11 +103,13 @@ import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.ReaderShare
 import com.hadithly.app.features.reader.gradeDotColor
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
-import com.hadithly.app.features.widgets.refreshDailyWidgets
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -187,6 +188,7 @@ fun TodayScreen(
             offline = false
             return@LaunchedEffect
         }
+        val widgetObservation = app.observeDailyWidgetRefresh(preferences)
         val dailyCacheKey = "$DAILY_CACHE_KEY:${LocalDate.now(ZoneId.systemDefault())}:${ZoneId.systemDefault().id}:${preferences.translationLocale}"
         loading = daily == null
         runCatching { app.repository.getDailyHadith(preferences.translationLocale) }
@@ -196,21 +198,18 @@ fun TodayScreen(
                     .putString(dailyCacheKey, Json.encodeToString(DailyHadith.serializer(), result)).apply()
                 failed = false; offline = false
             }
-            .onFailure {
+            .onFailure { error ->
+                if (error is CancellationException) throw error
                 val cached = context.getSharedPreferences("hadithly", 0).getString(dailyCacheKey, null)
                     ?.let { encoded -> runCatching { Json.decodeFromString(DailyHadith.serializer(), encoded) }.getOrNull() }
                 if (cached != null) {
                     daily = cached
-                    WidgetSnapshotStore(context).markDailyOffline(preferences.translationLocale, ZoneId.systemDefault().id)
-                    app.appScope.launch { refreshDailyWidgets(context) }
                     offline = true; failed = false
                 } else failed = true
             }
-        if (!offline && !failed) {
-            WidgetSnapshotStore(context).saveDaily(
-                runCatching { app.repository.getDailyWidgetPayload(preferences.translationLocale, preferences.arabicVisible, preferences.translationVisible) }.getOrNull(),
-            )
-            app.appScope.launch { refreshDailyWidgets(context) }
+        currentCoroutineContext().ensureActive()
+        if (!failed) {
+            app.scheduleDailyWidgetRefresh(preferences, offline, widgetObservation)?.join()
         }
         loading = false
     }
@@ -493,8 +492,8 @@ internal fun DailyCard(
             )))
         }
     }
-    fun share() {
-        val url = CanonicalHadithUrl.share(reference) ?: return
+    val shareUrl = CanonicalHadithUrl.share(reference)
+    fun share(url: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
         context.startActivity(Intent.createChooser(send, null))
     }
@@ -510,7 +509,7 @@ internal fun DailyCard(
         library.noteContentFor(hadith._id) != null
     )
     val actions =
-        listOf(
+        listOfNotNull(
             CustomAccessibilityAction(actionLabels[0]) {
                 open()
                 true
@@ -532,9 +531,11 @@ internal fun DailyCard(
                 copy()
                 true
             },
-            CustomAccessibilityAction(actionLabels[5]) {
-                share()
-                true
+            shareUrl?.let { url ->
+                CustomAccessibilityAction(actionLabels[5]) {
+                    share(url)
+                    true
+                }
             },
             CustomAccessibilityAction(actionLabels[6]) {
                 open()
@@ -651,7 +652,15 @@ internal fun DailyCard(
             DropdownMenuItem(text = { Text(nativeText(if (library.isFavorite(hadith._id)) "Remove favorite" else "Add to favorites")) }, onClick = { requestFavorite(); menu = false })
             DropdownMenuItem(text = { Text(nativeText(if (library.noteContentFor(hadith._id) == null) "Add note" else "Edit note")) }, onClick = { note = true; menu = false })
             DropdownMenuItem(text = { Text(nativeText("Copy")) }, onClick = { copy(); menu = false })
-            DropdownMenuItem(text = { Text(nativeText("Share")) }, onClick = { share(); menu = false })
+            shareUrl?.let { url ->
+                DropdownMenuItem(
+                    text = { Text(nativeText("Share")) },
+                    onClick = {
+                        share(url)
+                        menu = false
+                    }
+                )
+            }
             DropdownMenuItem(text = { Text(nativeText("Suggest a translation")) }, onClick = { open(); menu = false })
         }
     }

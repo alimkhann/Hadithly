@@ -23,11 +23,19 @@ object ReaderShare {
         hadithLabel: String,
         aiLabel: String,
     ): String {
+        val includedTranslation = translationText?.takeIf { it.isNotBlank() }
         val body = listOfNotNull(
             arabicText?.takeIf { it.isNotBlank() },
-            translationText?.takeIf { it.isNotBlank() },
+            includedTranslation
         ).joinToString("\n\n")
-        val sourceLine = CopyAttribution.line(collectionName, providerHadithId, sourceName, translationText != null && translationIsAi, hadithLabel, aiLabel)
+        val sourceLine = CopyAttribution.line(
+            collectionName,
+            providerHadithId,
+            sourceName,
+            includedTranslation != null && translationIsAi,
+            hadithLabel,
+            aiLabel
+        )
         return if (body.isEmpty()) sourceLine else "$body\n\n$sourceLine"
     }
 }

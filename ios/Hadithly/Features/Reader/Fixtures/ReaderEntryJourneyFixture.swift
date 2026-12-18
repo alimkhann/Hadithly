@@ -31,6 +31,21 @@ struct ReaderEntryJourneyFixture: View {
     }
 
     var body: some View {
+        Group {
+            if ProcessInfo.processInfo.arguments.contains("-OpenFirstReading") {
+                FirstReadingContent(
+                    phase: FirstReadingFixtureView.load("starter-ru"), onRetry: {},
+                    onChooseLanguage: {}, onOpen: { target = .firstReading($0) })
+            } else {
+                routes
+            }
+        }
+        .readerEntryCover(item: $target, in: origin) { target in
+            EntryDestination(target: target)
+        }
+    }
+
+    private var routes: some View {
         VStack(spacing: 20) {
             source("Collection", "collection", .libraryCollection("bukhari")) {
                 .collection(
@@ -92,9 +107,6 @@ struct ReaderEntryJourneyFixture: View {
                 openShare(page.items.first.flatMap { ReaderShare.canonicalURL(for: $0) })
             }
         }
-        .readerEntryCover(item: $target, in: origin) { target in
-            EntryDestination(target: target)
-        }
     }
 
     private func source(
@@ -122,15 +134,31 @@ private struct EntryDestination: View {
         }
         .task {
             guard model == nil else { return }
+            let numericSections = ProcessInfo.processInfo.arguments.contains("-OpenNumericSection")
             let reader = ReaderModel(
                 convex: ConvexClientWithAuth(
                     deploymentUrl: "https://example.invalid", authProvider: ClerkConvexAuthProvider()
                 ),
                 collectionSlug: target.slug, collectionName: target.name, language: "en", isSignedIn: { false },
-                openVolumeId: target.volumeId, openHadithNumber: target.hadithNumber, openPosition: target.position,
+                openVolumeId: numericSections ? "volume-4" : target.volumeId,
+                openHadithNumber: target.hadithNumber, openPosition: target.position,
                 targetSource: target.source
             )
+            reader.numericSectionsForUITest = numericSections
             reader.outlineFetchForUITest = {
+                if numericSections {
+                    return CollectionOutlineResult(volumes: [
+                        .init(volumeId: "volume-0", title: "Introduction", hadithCount: 1),
+                        .init(
+                            volumeId: "volume-4", title: "كتاب التجربة", hadithCount: 1,
+                            chapters: [.init(title: "Fixture chapter", hadithCount: 1, firstProviderHadithId: "4")]),
+                    ])
+                }
+                if target.firstReadingAnchor != nil {
+                    return CollectionOutlineResult(
+                        volumes: [.init(volumeId: "1", title: "Volume 1", hadithCount: 1)],
+                        canonicalVolumeId: "1")
+                }
                 if target.source == .canonicalLink {
                     return CollectionOutlineResult(
                         volumes: [
@@ -142,7 +170,18 @@ private struct EntryDestination: View {
                     volumes: [.init(volumeId: "1", title: "Volume 1", hadithCount: 100)])
             }
             reader.dailyTarget = target.dailyTarget
+            reader.firstReadingAnchor = target.firstReadingAnchor
+            var firstReadingAttempts = 0
             reader.pageFetchForUITest = { _, volume, number in
+                if numericSections {
+                    return ReaderFixturePage.contents(volume == "volume-4" ? "4" : "1", volume: volume)
+                }
+                if target.firstReadingAnchor != nil {
+                    firstReadingAttempts += 1
+                    return ReaderFixturePage.contents(
+                        number ?? "1", volume: volume,
+                        provider: firstReadingAttempts == 1 ? "sunnah_com" : "sunnah_now")
+                }
                 if target.source == .notification {
                     return ReaderFixturePage.contents(number ?? "1", volume: volume, provider: "other_provider")
                 }

@@ -21,6 +21,20 @@ struct ReaderOpenTarget: Identifiable, Equatable {
     var guestPosition: GuestLayeredReadingPosition?
     var dailyTarget: DailyReaderTarget?
     var savedHadithId: String?
+    var firstReadingAnchor: ReadingPositionAnchor?
+
+    static func firstReading(_ reading: FirstReadingDocument) -> Self? {
+        guard reading.provider == "sunnah_now",
+            reading.canonicalId == "\(reading.provider):\(reading.collectionSlug):\(reading.providerHadithId)"
+        else { return nil }
+        return Self(
+            slug: reading.collectionSlug, name: reading.collectionName,
+            volumeId: reading.volumeId, hadithNumber: reading.providerHadithId,
+            source: .canonicalLink, entrySource: .onboarding,
+            firstReadingAnchor: .init(
+                provider: reading.provider, collectionSlug: reading.collectionSlug,
+                providerHadithId: reading.providerHadithId))
+    }
 
     static func collection(
         slug: String, name: String, progress: ProgressEntry?, origin: ReaderEntrySource,
@@ -159,7 +173,7 @@ extension View {
                 openPosition: target.position, targetSource: target.source, reviewedLanding: target.reviewedLanding,
                 installedTopicLanding: target.installedTopicLanding,
                 guestPosition: target.guestPosition, dailyTarget: target.dailyTarget,
-                savedHadithId: target.savedHadithId
+                savedHadithId: target.savedHadithId, firstReadingAnchor: target.firstReadingAnchor
             )
         }
     }

@@ -301,6 +301,7 @@ struct ReaderPreferences: Codable, Equatable {
     var translationFontSize: Double = 16
     var translationFont: TranslationFont = .system
     var automaticTranslationChoice: Bool?
+    var showsPublisherExplanation = false
     var localTypography = ReaderLocalTypography()
     var localAppearance: ReaderLocalAppearance?
     var arabicVisible: Bool = true

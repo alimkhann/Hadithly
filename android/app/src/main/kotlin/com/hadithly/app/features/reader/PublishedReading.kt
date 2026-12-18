@@ -1,5 +1,6 @@
 package com.hadithly.app.features.reader
 
+import com.hadithly.app.core.offline.LayeredContent
 import com.hadithly.app.core.offline.LayeredReadingTranslation
 import com.hadithly.app.core.offline.LayeredTranslationOption
 
@@ -12,6 +13,29 @@ data class LayeredPublishedPassage(
     val filledFromAlternative: Boolean,
     val privateResult: PrivateReadingResult? = null
 )
+
+internal fun translationLocaleForSearch(readingLocale: String, searchLocale: String?): String =
+    searchLocale?.takeUnless { it == "ar" } ?: readingLocale
+
+internal fun LayeredReadingTranslation.Available.publisherExplanation(
+    readingLocale: String,
+    now: Long
+): String? {
+    if (readingLocale == "ar" || readingLocale != option.locale ||
+        !expiresAt.isFinite() || expiresAt <= now || text.source != "official" ||
+        text.translation.isBlank() || option.publisher.isBlank()
+    ) {
+        return null
+    }
+    val details = text.layeredPublisherDetails ?: return null
+    val citation = text.sourceReferenceUrl ?: return null
+    if (!LayeredContent.isSourceUrl(citation) ||
+        (details.sourceUrl != null && details.sourceUrl != citation)
+    ) {
+        return null
+    }
+    return details.explanation.takeIf(String::isNotBlank)
+}
 
 data class PrivateReadingResult(
     val accountSubject: String,

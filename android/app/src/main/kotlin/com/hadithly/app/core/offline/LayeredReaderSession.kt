@@ -25,6 +25,30 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
+private val sunnahNowSectionCollections = setOf(
+    "abu-dawood",
+    "bukhari",
+    "ibn-majah",
+    "mishkat-al-masabih",
+    "muslim",
+    "sunan-nasai",
+    "tirmidhi"
+)
+
+internal fun sourceSectionNumber(
+    edition: LayeredEdition,
+    collectionId: String,
+    volumeId: String
+): Int? {
+    if (edition.publisher != "Sunnah.now" || edition.revision != "v0.1.1" ||
+        edition.editionId != "sunnah-now-$collectionId-ar" ||
+        collectionId !in sunnahNowSectionCollections || !volumeId.startsWith("volume-")
+    ) {
+        return null
+    }
+    return volumeId.removePrefix("volume-").toIntOrNull()?.takeIf { it > 0 }
+}
+
 /** One Reader session pins an Arabic revision. Only a deliberate reopen chooses a newer base. */
 internal class LayeredReaderSession(
     private val selection: LayeredSelection,
@@ -364,7 +388,12 @@ internal class LayeredReaderSession(
                         title = title.takeIf { volume == opening }.orEmpty(),
                         hadithCount = indexesByVolume[volume].orEmpty().sumOf {
                             shards[it].count
-                        }.toDouble()
+                        }.toDouble(),
+                        sourceSectionNumber = sourceSectionNumber(
+                            referenceEdition,
+                            selection.arabic.manifest.collectionId,
+                            volume
+                        )
                     )
                 }
             )

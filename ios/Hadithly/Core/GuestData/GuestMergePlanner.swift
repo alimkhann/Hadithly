@@ -1434,7 +1434,7 @@ struct LibraryAccountDeletion {
     let invalidate: () -> Void
     let prepare: () async throws -> SyncDeletionAuthorization
     let erase: (String) async throws -> SyncDeletionResult
-    let cleanup: (String) -> Void
+    let cleanup: (String) throws -> Void
     let deleteIdentity: (LibrarySyncSession) async throws -> Void
 
     func run(_ captured: LibrarySyncSession) async throws {
@@ -1450,7 +1450,7 @@ struct LibraryAccountDeletion {
             guard result.subject == captured.subject else { throw LibrarySyncFailure.ownerMismatch }
             try await store.markDeletionBackendComplete(subject: captured.subject, namespace: namespace)
         }
-        cleanup(captured.subject)
+        try cleanup(captured.subject)
         guard currentSession() == captured else { throw LibrarySyncFailure.sessionChanged }
         try await deleteIdentity(captured)
         try store.clearDeletion(subject: captured.subject, namespace: namespace)

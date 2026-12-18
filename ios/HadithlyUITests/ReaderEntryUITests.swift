@@ -93,6 +93,65 @@ final class ReaderEntryUITests: XCTestCase {
         add(attachment)
     }
 
+    func testNumericSectionJumpAndContentsUseSourceDivisionLabels() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-ReaderEntryJourneyFixture", "-IsolatedReaderFixture", "-OpenNumericSection",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1"]
+        app.launch()
+        defer { app.terminate() }
+
+        app.buttons["reader.entry.collection"].tap()
+        let jump = app.buttons["reader.jump.openVolume"]
+        XCTAssertTrue(jump.waitForExistence(timeout: 8))
+        jump.tap()
+
+        let division = app.staticTexts["reader.jump.division"]
+        XCTAssertTrue(division.waitForExistence(timeout: 5))
+        XCTAssertEqual(division.label.lowercased(), "section")
+        let wheel = app.pickerWheels.element(boundBy: 0)
+        XCTAssertEqual(wheel.value as? String, "4")
+        wheel.adjust(toPickerWheelValue: "Introduction")
+        let contentsDivision = NSPredicate(format: "label ==[c] %@", "contents")
+        expectation(for: contentsDivision, evaluatedWith: division)
+        waitForExpectations(timeout: 5)
+        app.buttons["reader.jump.close"].tap()
+
+        let menu = app.buttons["reader.menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["reader.menu.contents"].tap()
+        let start = app.buttons["reader.contents.volumeStart.volume-4"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertTrue(start.label.contains("Start of section"))
+    }
+
+    func testFirstReadingRejectsWrongProviderAndRetriesExactPassage() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ReaderEntryJourneyFixture", "-IsolatedReaderFixture", "-OpenFirstReading"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1"]
+        app.launch()
+        defer { app.terminate() }
+
+        let credits = app.buttons["onboarding.readingCredits"]
+        XCTAssertTrue(credits.waitForExistence(timeout: 8))
+        credits.tap()
+        app.buttons["onboarding.openReading"].tap()
+
+        let retry = app.buttons["reader.opening.retry"]
+        let label = app.buttons.matching(identifier: "reader.hadithLabel").firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 8))
+        XCTAssertFalse(label.exists)
+        retry.tap()
+        XCTAssertTrue(label.waitForExistence(timeout: 8))
+        XCTAssertTrue(label.label.contains("1"))
+        XCTAssertFalse(retry.exists)
+    }
+
     /// Exercise the real sheet and Liquid Glass controls, not only the Paper swatch or palette.
     func testPaperNativeReaderChromeRemainsReadableAfterRelaunch() throws {
         let app = XCUIApplication()

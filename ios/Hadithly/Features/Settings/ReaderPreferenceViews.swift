@@ -310,6 +310,9 @@ struct ReaderPreferenceSections: View {
                 AutomaticTranslationControl(store: store, prefix: prefix)
                     .padding(Theme.Spacing.lg)
                     .background(.thinMaterial, in: Theme.Shape.control)
+                publisherExplanationToggle
+                    .padding(Theme.Spacing.lg)
+                    .background(.thinMaterial, in: Theme.Shape.control)
                 if !unifiedReading {
                     Text("Show on page").font(.subheadline).foregroundStyle(palette.textSecondary).padding(
                         .top, Theme.Spacing.sm)
@@ -338,12 +341,24 @@ struct ReaderPreferenceSections: View {
             Section {
                 visibilityToggle("Arabic", arabic: true)
                 visibilityToggle("Translation", arabic: false)
+                publisherExplanationToggle
             } header: {
                 Text("Show on page")
             } footer: {
                 Text("At least one text layer stays visible.")
             }
         }
+    }
+
+    private var publisherExplanationToggle: some View {
+        Toggle(
+            "Show publisher explanations",
+            isOn: Binding(
+                get: { store.preferences.showsPublisherExplanation },
+                set: { store.setShowsPublisherExplanation($0) }
+            )
+        )
+        .accessibilityIdentifier("\(prefix).publisherExplanation")
     }
 
     private func link(_ panel: ReaderPreferencePanel, value: String) -> some View {

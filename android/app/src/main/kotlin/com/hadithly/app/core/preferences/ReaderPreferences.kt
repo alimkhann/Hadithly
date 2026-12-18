@@ -224,6 +224,7 @@ data class ReaderPreferences(
     @Transient val typography: ReaderTypography = ReaderTypography(),
     @Transient val automaticTranslationChoice: Boolean? = null,
     @Transient val readerStyle: ReaderStyle? = null,
+    @Transient val showPublisherExplanations: Boolean = false
 ) {
     companion object {
         const val SCHEMA_VERSION = 2
@@ -254,7 +255,7 @@ data class ReaderPreferences(
             typography.arabicMargin.toString(),
             typography.translationBold.toString(), typography.translationSpacing.toString(),
             typography.translationMargin.toString(), typography.translationTracking.toString(), typography.translationWordSpacing.toString(), typography.translationJustified.toString(), typography.arabicJustified.toString(), typography.arabicWordSpacing.toString(),
-        ).joinToString("|")
+        ).joinToString("|") + if (showPublisherExplanations) "|publisher-explanations" else ""
 }
 
 object ReaderPreferencesValidator {

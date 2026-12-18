@@ -21,8 +21,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
@@ -41,17 +43,21 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.core.data.AuthenticityClaim
 import com.hadithly.app.core.data.CollectionOutlineResult
+import com.hadithly.app.core.data.FirstReadingResult
 import com.hadithly.app.core.data.GuestDataStore
 import com.hadithly.app.core.data.HadithRef
+import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.data.ReaderHadith
@@ -60,18 +66,25 @@ import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.UserLibraryModel
 import com.hadithly.app.core.links.CanonicalHadithLink
+import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.LocalizedPreview
 import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.features.onboarding.FirstReadingContent
+import com.hadithly.app.features.onboarding.FirstReadingPhase
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -79,6 +92,232 @@ import org.junit.Test
 
 class ReaderEntryJourneyTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun firstReadingRejectsSameNumberFromWrongProviderAndRetriesExactPassage() {
+        val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
+        val directory = File(app.cacheDir, "first-entry-${UUID.randomUUID()}").apply { mkdirs() }
+        val context = object : ContextWrapper(app) {
+            override fun getFilesDir() = directory
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val library = UserLibraryModel(GuestDataStore(context), scope)
+        val store = OfflineStore(File(directory, "offline"), ioScope = scope)
+        val target = mutableStateOf<ReaderOpenTarget?>(null)
+        val allowExact = AtomicBoolean(false)
+        val pageLoads = AtomicInteger()
+        val fixture = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("first-reading/starter-ru.json").bufferedReader().use {
+                Json.decodeFromString<FirstReadingResult>(it.readText())
+            } as FirstReadingResult.Ready
+        val exact = page("1").copy(totalPages = 1.0)
+        val wrong = exact.copy(
+            items = exact.items.map {
+                it.copy(provider = "sunnah_com", canonicalId = "sunnah_com:bukhari:1")
+            }
+        )
+        try {
+            compose.setContent {
+                LocalizedPreview(ReaderTheme.DARK, "en") {
+                    Box {
+                        if (target.value == null) {
+                            FirstReadingContent(FirstReadingPhase.Result(fixture), {}, {}, {
+                                target.value = ReaderOpenTarget.firstReading(it, null)
+                            })
+                        }
+                        target.value?.let { open ->
+                            ReaderEntry(open, content = {
+                                viewModel<ReaderViewModel>(key = "reader-${open.instanceKey}") {
+                                    ReaderViewModel(
+                                        app = app,
+                                        collectionSlug = open.slug,
+                                        openVolumeId = open.volumeId,
+                                        openHadithNumber = open.hadithNumber,
+                                        openPosition = open.position,
+                                        targetSource = open.source,
+                                        exactPassage = open.exactPassage,
+                                        library = library,
+                                        offlineStore = store,
+                                        hasDefaultNetwork = { true },
+                                        outlineLoader = {
+                                            CollectionOutlineResult(
+                                                listOf(
+                                                    OutlineVolume(
+                                                        "1",
+                                                        "Volume 1",
+                                                        hadithCount = 1.0
+                                                    )
+                                                ),
+                                                canonicalVolumeId = "1"
+                                            )
+                                        },
+                                        pageLoader = { _, _, _ ->
+                                            pageLoads.incrementAndGet()
+                                            if (allowExact.get()) exact else wrong
+                                        },
+                                        translationReads = ReaderTranslationReads(
+                                            defaults = { _, _ -> emptyList() },
+                                            publications = { emptyFlow() }
+                                        )
+                                    )
+                                }
+                                ReaderScreen(
+                                    open.slug,
+                                    open.name,
+                                    open.volumeId,
+                                    open.hadithNumber,
+                                    open.position,
+                                    open.source,
+                                    open.instanceKey,
+                                    { target.value = null },
+                                    exactPassage = open.exactPassage
+                                )
+                            })
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithTag("onboarding.readingCredits").performScrollTo().performClick()
+            compose.onNodeWithTag("onboarding.openReading").performScrollTo().performClick()
+            val retry = compose.onNodeWithTag("reader.opening.retry")
+            compose.waitUntil(6_000) { retry.isDisplayed() }
+            compose.onNodeWithTag("reader.hadithLabel").assertDoesNotExist()
+            assertEquals(1, pageLoads.get())
+            allowExact.set(true)
+            retry.performClick()
+            val exactPassage = compose.onNodeWithTag(
+                "reader.exactPassage.sunnah_now:bukhari:1",
+                useUnmergedTree = true
+            )
+            compose.waitUntil(6_000) { exactPassage.isDisplayed() }
+            assertEquals(2, pageLoads.get())
+            compose.onNodeWithTag(
+                "reader.exactPassage.sunnah_com:bukhari:1",
+                useUnmergedTree = true
+            ).assertDoesNotExist()
+            retry.assertDoesNotExist()
+        } finally {
+            scope.cancel()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun numericSectionHeadingAndContentsKeepTheSourceTitleAndFullOpening() {
+        val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
+        val directory = File(app.cacheDir, "section-heading-${UUID.randomUUID()}").apply {
+            mkdirs()
+        }
+        val context = object : ContextWrapper(app) {
+            override fun getFilesDir() = directory
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val library = UserLibraryModel(GuestDataStore(context), scope)
+        val store = OfflineStore(File(directory, "offline"), ioScope = scope)
+        val sourceTitle = "كتاب التجربة"
+        val outline = CollectionOutlineResult(
+            listOf(
+                OutlineVolume(
+                    "volume-1",
+                    "1",
+                    hadithCount = 1.0,
+                    sourceSectionNumber = 1,
+                    chapters = listOf(
+                        OutlineChapter(title = "Opening chapter", firstProviderHadithId = "1")
+                    )
+                ),
+                OutlineVolume(
+                    "volume-4",
+                    sourceTitle,
+                    hadithCount = 1.0,
+                    sourceSectionNumber = 4,
+                    chapters = listOf(
+                        OutlineChapter(
+                            title = "Separate chapter",
+                            arabicTitle = "فصل آخر",
+                            firstProviderHadithId = "4"
+                        )
+                    )
+                )
+            )
+        )
+        try {
+            compose.setContent {
+                LocalizedPreview(ReaderTheme.DARK, "en") {
+                    viewModel<ReaderViewModel>(key = "reader-26") {
+                        ReaderViewModel(
+                            app = app,
+                            collectionSlug = "bukhari",
+                            openVolumeId = "volume-4",
+                            openHadithNumber = null,
+                            openPosition = null,
+                            targetSource = ReaderTargetSource.COLLECTION,
+                            library = library,
+                            offlineStore = store,
+                            hasDefaultNetwork = { true },
+                            outlineLoader = { outline },
+                            pageLoader = { volume, _, _ ->
+                                page(
+                                    volume.substringAfter('-'),
+                                    volume
+                                ).copy(page = 1.0, totalPages = 1.0)
+                            },
+                            translationReads = ReaderTranslationReads(
+                                defaults = { _, _ -> emptyList() },
+                                publications = { emptyFlow() }
+                            )
+                        )
+                    }
+                    ReaderScreen(
+                        collectionSlug = "bukhari",
+                        collectionName = "Sahih al-Bukhari",
+                        openVolumeId = "volume-4",
+                        openHadithNumber = null,
+                        openPosition = null,
+                        targetSource = ReaderTargetSource.COLLECTION,
+                        instanceKey = 26L,
+                        onClose = {}
+                    )
+                }
+            }
+            val openingTitle = hasTestTag("reader.volumeStartTitle")
+            compose.waitUntil(6_000) {
+                compose.onNode(openingTitle and hasText(sourceTitle)).isDisplayed()
+            }
+            compose.onNodeWithTag("reader.volumeEyebrow").assertTextContains("Section 4")
+            compose.onNodeWithTag("reader.unfocusedVolumeBar")
+                .assertContentDescriptionEquals("Section 4")
+                .assertTextContains("Section")
+                .performClick()
+            compose.onNodeWithText("SECTION").assertExists()
+            compose.onNodeWithTag("reader.jump.volume").assertContentDescriptionEquals("Section")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4"))
+            compose.onNodeWithTag("reader.jump.close").performClick()
+            compose.onNodeWithContentDescription("Open reader menu").performClick()
+            compose.onNodeWithTag("reader.menu.contents").performClick()
+            compose.onNodeWithText("Section 4: $sourceTitle").assertExists()
+            val chapter = hasAnyAncestor(hasTestTag("reader.contents.chapter.volume-4.4"))
+            compose.onNode(
+                chapter and hasText("Separate chapter"),
+                useUnmergedTree = true
+            ).assertExists()
+            compose.onNode(chapter and hasText("فصل آخر"), useUnmergedTree = true).assertExists()
+            compose.onNodeWithTag("reader.contents.volume.volume-1").performClick()
+            compose.onNodeWithTag("reader.contents.volumeStart.volume-1")
+                .assertTextContains("Start of section").performClick()
+            val firstPassage =
+                hasTestTag("reader.hadithLabel") and
+                    hasContentDescription("Bukhari – 1", substring = true)
+            compose.waitUntil(6_000) {
+                compose.onNode(openingTitle and hasText("Sahih al-Bukhari")).isDisplayed() &&
+                    compose.onNode(firstPassage).isDisplayed()
+            }
+            compose.onNodeWithTag("reader.volumeEyebrow").assertTextContains("Section 1")
+        } finally {
+            scope.cancel()
+            directory.deleteRecursively()
+        }
+    }
 
     @Test
     fun freshContinueSavedAndLinkLandAndReturnToTheirSource() = journey(false)

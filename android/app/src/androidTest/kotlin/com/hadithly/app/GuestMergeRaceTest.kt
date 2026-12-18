@@ -2652,6 +2652,90 @@ class GuestMergeRaceTest {
         }
     }
 
+    @Test
+    fun deletionRetriesOwnedEvidenceFilesWithoutRepeatingServerOrIdentity() = runBlocking {
+        isolated { store, reopen, directory ->
+            val base = InstrumentationRegistry.getInstrumentation().targetContext
+            val context = object : ContextWrapper(base) {
+                override fun getFilesDir(): File = directory
+            }
+            val evidence = File(directory, "evidenceDrafts").apply { mkdirs() }
+            val removedFirst = File(evidence, "first").apply { writeText("fixture") }
+            val blocked = File(evidence, "blocked").apply { mkdir() }
+            val blocker = File(blocked, "fixture").apply { writeText("synthetic obstruction") }
+            val other = File(evidence, "other").apply { writeText("synthetic other attachment") }
+            val session = LibrarySyncSession("session-a", "evidence-${directory.name}")
+            val ownedKey = "evidence.draft.${session.subject}.fixture"
+            val otherKey = "evidence.draft.other-${directory.name}.fixture"
+            val prefs = context.getSharedPreferences(EvidenceLocalDrafts.PREFERENCES_NAME, 0)
+            fun draft(vararg files: File) = Json.encodeToString(
+                LocalEvidenceDraft(
+                    draftKey = "fixture",
+                    proposedContent = "",
+                    urlInput = "",
+                    choices = files.map { file ->
+                        LocalEvidenceChoice(file.name, "file", file.name, filePath = file.path)
+                    },
+                    createdAt = 1_000
+                )
+            )
+            val ownedDraft = draft(removedFirst, blocked)
+            val otherDraft = draft(other)
+            prefs.edit().putString(ownedKey, ownedDraft).putString(otherKey, otherDraft).commit()
+            var preparations = 0
+            var erases = 0
+            var identities = 0
+            fun flow(target: GuestDataStore) = LibraryAccountDeletion(
+                target,
+                "fixture",
+                { session },
+                {},
+                prepare = {
+                    preparations++
+                    val expiry = System.currentTimeMillis() + 60_000.0
+                    SyncDeletionAuthorization(session.subject, "fixture", expiry)
+                },
+                erase = {
+                    erases++
+                    SyncDeletionResult(session.subject, true)
+                },
+                cleanup = { EvidenceLocalDrafts.clearForAccount(context, it) },
+                deleteIdentity = { identities++ }
+            )
+            try {
+                try {
+                    flow(store).run(session)
+                    fail("Deletion advanced despite a nonempty owned attachment path")
+                } catch (error: java.io.IOException) {
+                    assertEquals("Couldn't remove evidence attachments. Try again.", error.message)
+                    assertNull(error.cause)
+                    val pending = store.deletionPhase(session.subject, "fixture")
+                    assertEquals(LibraryDeletionPhase.IDENTITY_PENDING, pending)
+                }
+                assertEquals(1, preparations)
+                assertEquals(1, erases)
+                assertEquals(0, identities)
+                assertEquals(ownedDraft, prefs.getString(ownedKey, null))
+                assertTrue(blocker.exists())
+                assertFalse(removedFirst.exists())
+
+                assertTrue(blocker.delete())
+                val reopened = reopen()
+                flow(reopened).run(session)
+                assertEquals(1, preparations)
+                assertEquals(1, erases)
+                assertEquals(1, identities)
+                assertNull(reopened.deletionPhase(session.subject, "fixture"))
+                assertNull(prefs.getString(ownedKey, null))
+                assertFalse(blocked.exists())
+                assertEquals(otherDraft, prefs.getString(otherKey, null))
+                assertTrue(other.exists())
+            } finally {
+                prefs.edit().remove(ownedKey).remove(otherKey).commit()
+            }
+        }
+    }
+
     private suspend fun assertDeletionBlocksBootstrap(store: GuestDataStore, session: LibrarySyncSession) {
         var opens = 0
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

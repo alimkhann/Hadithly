@@ -9,6 +9,8 @@ import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.data.ReaderPrefetch.EntryFetch
+import com.hadithly.app.core.offline.LayeredEdition
+import com.hadithly.app.core.offline.sourceSectionNumber
 import com.hadithly.app.features.reader.BookmarkPlacement
 import com.hadithly.app.features.reader.CONFIRMED_TAP_TIMEOUT_MILLIS
 import com.hadithly.app.features.reader.ReaderHapticKind
@@ -26,6 +28,8 @@ import com.hadithly.app.features.reader.isConfirmedTap
 import com.hadithly.app.features.reader.narratorForMode
 import com.hadithly.app.features.reader.pagePillFillFraction
 import com.hadithly.app.features.reader.relativeTimeLabel
+import com.hadithly.app.features.reader.sourceSectionTitle
+import com.hadithly.app.features.reader.volumeCornerTitle
 import com.hadithly.app.features.reader.volumeHeaderNumber
 import com.hadithly.app.features.reader.volumeHeaderTitle
 import com.hadithly.app.features.reader.volumePillFillFraction
@@ -45,6 +49,53 @@ import org.junit.Test
  * relative-time rows, and the progress-bar fractions.
  */
 class ReaderR6Round3Test {
+    @Test
+    fun numericSectionsRequireThePinnedArabicEditionAndKeepOnlyGenuineSectionNames() {
+        val edition = LayeredEdition(
+            "sunnah-now-bukhari-ar",
+            "Sunnah.now",
+            "https://example.invalid",
+            "v0.1.1",
+            "a".repeat(64)
+        )
+        assertEquals(2, sourceSectionNumber(edition, "bukhari", "volume-2"))
+        assertNull(sourceSectionNumber(edition.copy(revision = "v0.1.2"), "bukhari", "volume-2"))
+        assertNull(sourceSectionNumber(edition.copy(publisher = "Other"), "bukhari", "volume-2"))
+        assertNull(
+            sourceSectionNumber(
+                edition.copy(editionId = "sunnah-now-bukhari-en"),
+                "bukhari",
+                "volume-2"
+            )
+        )
+        assertNull(
+            sourceSectionNumber(
+                edition.copy(editionId = "sunnah-now-nawawi-ar"),
+                "nawawi",
+                "volume-2"
+            )
+        )
+        assertNull(sourceSectionNumber(edition, "bukhari", "volume-0"))
+        val volume =
+            OutlineVolume("volume-2", " كتاب التجربة ", firstChapterTitle = "Not the section")
+        val labels = listOf("Section", "Volume", "Book", "Раздел", "قسم")
+        assertEquals("كتاب التجربة", sourceSectionTitle(volume, labels))
+        for (placeholder in listOf(
+            "",
+            "volume-2",
+            "٢",
+            "Volume 2",
+            "Section ٢",
+            "Раздел 2",
+            "قسم ٢"
+        )) {
+            assertNull(placeholder, sourceSectionTitle(volume.copy(title = placeholder), labels))
+        }
+        assertEquals(
+            "Names in section 2",
+            sourceSectionTitle(volume.copy(title = "Names in section 2"), labels)
+        )
+    }
 
     private val json = Json { ignoreUnknownKeys = true }
 

@@ -428,18 +428,22 @@ class ConvexRepository internal constructor(
             )
         }
 
-    suspend fun getDailyWidgetPayload(translationLocale: String, arabicVisible: Boolean = true, translationVisible: Boolean = true): DailyWidgetPayload? =
-        withContext(Dispatchers.IO) {
-            convex.action<DailyWidgetPayload?>(
-                "actions/daily:getDailyWidgetPayload",
-                mapOf(
-                    "timezone" to ZoneId.systemDefault().id,
-                    "translationLocale" to translationLocale,
-                    "arabicVisible" to arabicVisible,
-                    "translationVisible" to translationVisible,
-                ),
+    suspend fun getDailyWidgetPayload(
+        translationLocale: String,
+        arabicVisible: Boolean,
+        translationVisible: Boolean,
+        timezone: String
+    ): DailyWidgetPayload? = withContext(Dispatchers.IO) {
+        convex.action<DailyWidgetPayload?>(
+            "actions/daily:getDailyWidgetPayload",
+            mapOf(
+                "timezone" to timezone,
+                "translationLocale" to translationLocale,
+                "arabicVisible" to arabicVisible,
+                "translationVisible" to translationVisible
             )
-        }
+        )
+    }
 
     /**
      * R6 reader-menu search over cached provider English text only (no AI,

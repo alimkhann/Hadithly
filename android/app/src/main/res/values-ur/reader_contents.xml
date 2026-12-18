@@ -1,3 +1,7 @@
 <resources>
     <string name="reader_contents_books">کتابیں</string>
+    <string name="reader_section_label">حصہ</string>
+    <string name="reader_sections">حصے</string>
+    <string name="reader_start_of_section">حصے کا آغاز</string>
+    <string name="reader_show_publisher_explanations">ناشر کی تشریحات دکھائیں</string>
 </resources>

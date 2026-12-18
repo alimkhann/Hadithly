@@ -317,20 +317,46 @@ private struct LocalEvidenceDraft: Codable {
 }
 
 enum EvidenceLocalDrafts {
-    static func clear(for accountId: String) {
+    static func clear(
+        for accountId: String,
+        defaults: UserDefaults = .standard,
+        directory: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appending(path: "EvidenceDrafts", directoryHint: .isDirectory),
+        removeFile: (URL) throws -> Void = FileManager.default.removeItem(at:)
+    ) throws {
         let prefix = "evidence.draft.\(accountId)."
-        let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appending(path: "EvidenceDrafts", directoryHint: .isDirectory).standardizedFileURL
-        for (key, value) in UserDefaults.standard.dictionaryRepresentation() where key.hasPrefix(prefix) {
+        let drafts = defaults.dictionaryRepresentation().filter { $0.key.hasPrefix(prefix) }
+        guard !drafts.isEmpty else { return }
+
+        func resolvedAncestors(of path: URL) -> URL {
+            path.deletingLastPathComponent().resolvingSymlinksInPath()
+                .appending(path: path.lastPathComponent)
+        }
+        let staging = resolvedAncestors(of: directory.standardizedFileURL)
+        let files = FileManager.default
+        let redirectedStaging = (try? files.destinationOfSymbolicLink(atPath: staging.path)) != nil
+        for value in drafts.values {
             if let data = value as? Data, let draft = try? JSONDecoder().decode(LocalEvidenceDraft.self, from: data) {
                 for choice in draft.choices {
-                    guard let file = choice.fileURL?.standardizedFileURL,
-                          file.deletingLastPathComponent() == directory else { continue }
-                    try? FileManager.default.removeItem(at: file)
+                    guard let file = choice.fileURL?.standardizedFileURL, file.isFileURL,
+                        resolvedAncestors(of: file.deletingLastPathComponent()).path == staging.path
+                    else { continue }
+                    let attachment = staging.appending(path: file.lastPathComponent)
+                    guard !redirectedStaging, (try? files.destinationOfSymbolicLink(atPath: attachment.path)) == nil
+                    else {
+                        throw CocoaError(.fileWriteUnknown)
+                    }
+                    do {
+                        try removeFile(attachment)
+                    } catch CocoaError.fileNoSuchFile {
+                        continue
+                    } catch {
+                        throw CocoaError(.fileWriteUnknown)
+                    }
                 }
             }
-            UserDefaults.standard.removeObject(forKey: key)
         }
+        for key in drafts.keys { defaults.removeObject(forKey: key) }
     }
 }
 

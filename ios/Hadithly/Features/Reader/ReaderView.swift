@@ -43,6 +43,7 @@ struct ReaderView: View {
     var guestPosition: GuestLayeredReadingPosition?
     var dailyTarget: DailyReaderTarget?
     var savedHadithId: String?
+    var firstReadingAnchor: ReadingPositionAnchor?
 
     private var reduceMotion: Bool {
 #if DEBUG
@@ -339,6 +340,7 @@ environment.readerExperience.pageTransition == .fastFade
                 model?.installedTopicLanding = installedTopicLanding
                 model?.guestPosition = guestPosition
                 model?.dailyTarget = dailyTarget
+                model?.firstReadingAnchor = firstReadingAnchor
                 model?.savedHadithId = savedHadithId
                 model?.updateReadingBinding(currentLibrarySession())
                 model?.offlineStore = environment.offline
@@ -2501,12 +2503,22 @@ struct ReaderPageView: View {
                     case .failed(let failure): translation = ["failed", String(describing: failure)]
                     case .none: translation = ["idle"]
                     }
+                    let explanation: [String]
+                    if preferences.showsPublisherExplanation,
+                        case .loaded(let value) = model.translations[hadith.internalId]
+                    {
+                        explanation = [
+                            value.layeredPublisherDetails?.explanation ?? "", value.layeredDisplayCredit ?? "",
+                        ]
+                    } else {
+                        explanation = []
+                    }
                     return [
                         hadith.arabicText, hadith.englishText ?? "",
                         hadith.narrator ?? "", hadith.narratorAr ?? "", hadith.chapterName ?? "",
                         hadith.referenceDisplay,
                         String(describing: model.translationAllowances[hadith.internalId]),
-                    ] + translation
+                    ] + translation + explanation
                 }
                 let layout = ReaderViewportLayout(projection: preferences.layoutProjection + "|\(topContentInset)|\(horizontalSafeInset)|\(dynamicTypeSize)|\(locale.identifier)|\(preferences.uiLocale)",
                     width: viewport.size.width, height: viewport.size.height,
@@ -2908,7 +2920,11 @@ struct ReaderVolumeHeaderView: View {
     private var title: String {
         if let collectionTitle { return collectionTitle }
         if sourceDivisionKey == "Section", let sourceBookID {
-            return "\(AppLocalization.string(sourceDivisionKey, locale: locale)) \(sourceBookID)"
+            let labels = ["Section", "Volume", "Book"]
+            return ReaderVolumeHeaderTitle.sectionTitle(
+                volume: volume,
+                placeholderLabels: labels + labels.map { AppLocalization.string($0, locale: locale) }
+            ) ?? "\(AppLocalization.string(sourceDivisionKey, locale: locale)) \(sourceBookID)"
         }
         return localizedVolumeTitle(
             ReaderVolumeHeaderTitle.actualTitle(
@@ -3708,6 +3724,22 @@ struct HadithBlock: View {
             if let translation = activeTranslation {
                 translationText(translation.translation, storedTranslation: translation)
                     .accessibilityIdentifier("reader.publishedText")
+                if preferences.showsPublisherExplanation,
+                    case .available(let primary) = displayedMain,
+                    let explanation = primary.publisherExplanation(
+                        for: translation, locale: language, now: Date.now.timeIntervalSince1970 * 1000)
+                {
+                    Text(verbatim: explanation)
+                        .font(.callout)
+                        .foregroundStyle(palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(Theme.Spacing.md)
+                        .background(palette.surface, in: Theme.Shape.control)
+                        .environment(\.layoutDirection, LocaleFallback.isRTL(language) ? .rightToLeft : .leftToRight)
+                        .accessibilityIdentifier("reader.publisherExplanation")
+                }
                 if sizingPublication?.fallback ?? model.fallbackPassages.contains(hadith.internalId) {
                     Text("Fallback edition for this passage").font(.caption)
                 }

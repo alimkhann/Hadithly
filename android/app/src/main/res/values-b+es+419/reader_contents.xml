@@ -1,3 +1,7 @@
 <resources>
     <string name="reader_contents_books">Libros</string>
+    <string name="reader_section_label">Sección</string>
+    <string name="reader_sections">Secciones</string>
+    <string name="reader_start_of_section">Inicio de la sección</string>
+    <string name="reader_show_publisher_explanations">Mostrar las explicaciones de la editorial</string>
 </resources>

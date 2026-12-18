@@ -73,6 +73,7 @@
 		2E62B3BBC81C661AE2046E1B /* ReaderPaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FB5D22070D52F531616DFE7 /* ReaderPaging.swift */; };
 		2E65001F6F40C6BE3B3FF181 /* PushNotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA7143E72E104DB258A51D0D /* PushNotificationManager.swift */; };
 		30294ABF4E7DB591107A201E /* HadithReadingText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B140C0BDBAF6651255EAE52 /* HadithReadingText.swift */; };
+		30D0250A27C76943E693B18F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 964196096D49D1C302D478C6 /* LaunchScreen.storyboard */; };
 		31B1ABBA7B854C2E3D11D394 /* cover_tirmidhi.png in Resources */ = {isa = PBXBuildFile; fileRef = D107B2FAEF96D16E16F442F1 /* cover_tirmidhi.png */; };
 		31B30CBEDC4959D04D8F4A7E /* PreferencesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54DF2AF5CB3DBB296C2C4D48 /* PreferencesStore.swift */; };
 		33E72FB10246BB0288D3BE0C /* OfflineDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8AD20B54ED84BAF93B64CFD /* OfflineDownloader.swift */; };
@@ -532,6 +533,7 @@
 		8F7C43C52F2B9697E8FB25E4 /* PrivateTranslationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateTranslationSheet.swift; sourceTree = "<group>"; };
 		8F8E9194B862D190FF4DE06E /* cover_bukhari.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = cover_bukhari.png; sourceTree = "<group>"; };
 		953C07A8784BB31BDBB3C9F7 /* NativePresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePresentationTests.swift; sourceTree = "<group>"; };
+		964196096D49D1C302D478C6 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		9910C3CDB5264655FBE53631 /* OfflineStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineStoreTests.swift; sourceTree = "<group>"; };
 		9AFED8F05C26C2BACA28D6EB /* FawazImportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FawazImportView.swift; sourceTree = "<group>"; };
 		9B9217D189C1B12C8B150804 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -730,6 +732,14 @@
 				4E4A81105796435BE09EA95D /* Widgets */,
 			);
 			path = Core;
+			sourceTree = "<group>";
+		};
+		2F7D043C0EB85564535D430F /* HadithlyLaunch */ = {
+			isa = PBXGroup;
+			children = (
+				964196096D49D1C302D478C6 /* LaunchScreen.storyboard */,
+			);
+			path = HadithlyLaunch;
 			sourceTree = "<group>";
 		};
 		34FE17F5201A45AE43AD458C /* Fonts */ = {
@@ -1192,6 +1202,7 @@
 				A1077899138E77FA2D7C5589 /* checkout */,
 				ADA0BB2FEB29EC535A0983C4 /* FawazPreview */,
 				A2687033B936988259F247A4 /* Hadithly */,
+				2F7D043C0EB85564535D430F /* HadithlyLaunch */,
 				C16688B2966273C233A5DCDA /* HadithlyTests */,
 				C918DD37F5803755173A116F /* HadithlyUITests */,
 				CFDC93ECC66F26B682E106BD /* HadithlyWidgets */,
@@ -1460,6 +1471,7 @@
 				C1F626D5B41D06DEE825390D /* Amiri-OFL.txt in Resources */,
 				EBA822D4B4D7CDB2C57F045E /* Amiri-Regular.ttf in Resources */,
 				B964844B020F66F129D08B53 /* Assets.xcassets in Resources */,
+				30D0250A27C76943E693B18F /* LaunchScreen.storyboard in Resources */,
 				A94D12000000000000000001 /* WadiBooks in Resources */,
 				8615F52F91EC7B14FB2B7E7C /* Literata-OFL.txt in Resources */,
 				344A074772C2DE2C6BE75268 /* Literata.ttf in Resources */,

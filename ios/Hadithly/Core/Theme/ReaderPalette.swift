@@ -200,6 +200,7 @@ extension ReaderPreferences {
             String(Int(translationFontSize * 1000)),
             translationFont.rawValue,
         ]
+        if showsPublisherExplanation { parts.append("publisherExplanation=1") }
         let typography = localTypography
         if typography.arabicSpacing != 0 { parts.append("arabicSpacing=\(typography.arabicSpacing)") }
         if typography.arabicMargin != 0 { parts.append("arabicMargin=\(typography.arabicMargin)") }

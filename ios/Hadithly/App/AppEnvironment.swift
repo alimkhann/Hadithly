@@ -93,6 +93,7 @@ final class AppEnvironment {
     let savedSafety: SavedSafetyPreferences
     let offline: OfflineStore
     let widgetProgress = LibraryModel()
+    private let dailyWidgetWrites = DailyWidgetWriteFence()
     let links = LinkRouter()
 
     /// Summary of the last completed sign-in sync, surfaced in Settings.
@@ -390,7 +391,7 @@ final class AppEnvironment {
             if AutomationContext.allows("-NativePolishFixture") || AutomationContext.allows("-NativeFinishingFixture") { return }
 #endif
             self.syncPreferences(updated)
-            Task { await self.refreshDailyWidget(updated) }
+            self.startDailyWidgetRefresh()
         }
 
         // Personal-data subscriptions must follow the Convex session: a
@@ -521,8 +522,8 @@ final class AppEnvironment {
             }, erase: { authorization in
                 try await client.mutation("users:deleteCurrentUser", with: ["authorization": authorization])
             }, cleanup: { subject in
+                try EvidenceLocalDrafts.clear(for: subject)
                 self.preferences.clearAutomaticTranslation(subject: subject)
-                EvidenceLocalDrafts.clear(for: subject)
                 UserDefaults.standard.removeObject(forKey: "q1.appAttest.\(subject)")
             }, deleteIdentity: { expected in
                 guard currentLibrarySession() == expected else { throw LibrarySyncFailure.sessionChanged }
@@ -548,17 +549,58 @@ final class AppEnvironment {
         }
     }
 
-    private func refreshDailyWidget(_ prefs: ReaderPreferences) async {
-        let payload: DailyWidgetPayload? = try? await convex.action(
-            "actions/daily:getDailyWidgetPayload",
-            with: [
-                "timezone": TimeZone.current.identifier,
-                "translationLocale": prefs.translationLocale,
-                "arabicVisible": prefs.arabicVisible,
-                "translationVisible": prefs.translationVisible,
-            ]
+    private var dailyWidgetProjection: DailyWidgetProjection {
+        let prefs = preferences.preferences
+        return DailyWidgetProjection(
+            locale: prefs.translationLocale, timezone: TimeZone.current.identifier,
+            arabicVisible: prefs.arabicVisible, translationVisible: prefs.translationVisible
         )
-        WidgetSnapshotStore.saveDaily(payload?.snapshot())
+    }
+
+    func observeDailyWidgetProjection() -> DailyWidgetWriteFence.Request {
+        dailyWidgetWrites.observe(dailyWidgetProjection)
+    }
+
+    @discardableResult
+    func startDailyWidgetRefresh(after observation: DailyWidgetWriteFence.Request? = nil) -> Task<Void, Never>? {
+        let projection = dailyWidgetProjection
+        if let observation, !dailyWidgetWrites.isCurrent(observation, projection: projection) { return nil }
+        let request = dailyWidgetWrites.begin(projection)
+        return Task { await refreshDailyWidget(request) }
+    }
+
+    private func refreshDailyWidget(_ request: DailyWidgetWriteFence.Request) async {
+        defer { dailyWidgetWrites.finish(request) }
+        guard dailyWidgetWrites.isCurrent(request, projection: dailyWidgetProjection) else { return }
+        let projection = request.projection
+        do {
+            let payload: DailyWidgetPayload? = try await convex.action(
+                "actions/daily:getDailyWidgetPayload",
+                with: [
+                    "timezone": projection.timezone,
+                    "translationLocale": projection.locale,
+                    "arabicVisible": projection.arabicVisible,
+                    "translationVisible": projection.translationVisible,
+                ]
+            )
+            dailyWidgetWrites.applyIfCurrent(request, projection: dailyWidgetProjection) {
+                let snapshot = payload?.snapshot()
+                guard snapshot.map(projection.matches) ?? true else { return }
+                WidgetSnapshotStore.saveDaily(snapshot)
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            dailyWidgetWrites.applyIfCurrent(request, projection: dailyWidgetProjection) {
+                _ = WidgetSnapshotStore.markDailyOffline(projection)
+            }
+        }
+    }
+
+    func markDailyWidgetOffline(after observation: DailyWidgetWriteFence.Request) {
+        dailyWidgetWrites.applyOfflineIfIdle(observation, projection: dailyWidgetProjection) {
+            _ = WidgetSnapshotStore.markDailyOffline(observation.projection)
+        }
     }
 
     /// Adopts the authoritative stored preferences when the server row is

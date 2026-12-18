@@ -609,6 +609,9 @@ fun ReaderScreen(
                                     onFillMissing = viewModel::setPublishedFallback,
                                     estimateOffline = viewModel::downloadEstimate,
                                     downloadOffline = viewModel::downloadReference,
+                                    onShowPublisherExplanations = {
+                                        app.preferences.setShowPublisherExplanations(it)
+                                    },
                                     onReference = { edition ->
                                         if (viewModel.rememberReferenceEdition(edition.slug)) {
                                             viewModel.closeReaderSession()
@@ -1233,9 +1236,8 @@ private fun ReadingView(
     // fills with the intra-page scroll fraction; the Volume pill fills with
     // the current page fraction within the volume (static outline fraction
     // only until the backend reports a page total).
-    val unfocusedVolumeNumber = state.volumes
-        .firstOrNull { it.volumeId == state.selectedVolumeId }
-        ?.let(::volumeHeaderNumber)
+    val activeOutlineVolume = state.volumes.firstOrNull { it.volumeId == state.selectedVolumeId }
+    val unfocusedVolumeNumber = activeOutlineVolume?.let(::volumeHeaderNumber)
         ?: state.volumes
             .indexOfFirst { it.volumeId == state.selectedVolumeId }
             .takeIf { it >= 0 }
@@ -1314,6 +1316,7 @@ private fun ReadingView(
                 key(previewPage.volume, previewPage.index, previewPage.page) {
                     ReaderPage(
                         viewModel = viewModel, state = previewState,
+                        collectionName = collectionName,
                         hadiths = previewPage.window?.rows ?: previewPage.page.items,
                         arabicFontSize = arabicFontSize, preferences = preferences, pagingPolicy = pagingPolicy,
                         pageIndex = previewPage.index, isActivePage = false, pillState = frozenPills,
@@ -1386,6 +1389,7 @@ private fun ReadingView(
                 ReaderPage(
                     viewModel = viewModel,
                     state = pageState,
+                    collectionName = collectionName,
                     hadiths = context.window?.rows ?: context.page.items,
                     window = context.window,
                     mayExtend = active && slot == 1 && windowFocused && !touching &&
@@ -1579,7 +1583,8 @@ private fun ReadingView(
                 progressHeaderHeight =
                     maxOf(progressHeaderHeight, it + 8.dp)
             },
-            onOpenJump = if (currentPage != null) onOpenPageJump else null
+            onOpenJump = if (currentPage != null) onOpenPageJump else null,
+            unfocusedSectionNumber = activeOutlineVolume?.sourceSectionNumber
         )
 
         AnimatedVisibility(
@@ -1896,7 +1901,8 @@ internal fun ReaderProgressHUD(
     chromeVisible: Boolean,
     reduceMotion: Boolean,
     onHeaderHeight: (androidx.compose.ui.unit.Dp) -> Unit = {},
-    onOpenJump: (() -> Unit)? = null
+    onOpenJump: (() -> Unit)? = null,
+    unfocusedSectionNumber: Int? = null
 ) {
     val density = LocalDensity.current
     val focused = !chromeVisible
@@ -1986,13 +1992,28 @@ internal fun ReaderProgressHUD(
                     onClick = onOpenJump,
                     interactive = chromeVisible
                 )
-                if (unfocusedVolumeNumber != null) {
+                val divisionNumber = unfocusedSectionNumber ?: unfocusedVolumeNumber
+                if (divisionNumber != null) {
+                    val number = java.text.NumberFormat.getIntegerInstance(
+                        LocalConfiguration.current.locales[0]
+                    ).format(divisionNumber)
+                    val section = unfocusedSectionNumber != null
+                    val suffix = if (section) {
+                        stringResource(R.string.reader_section_label)
+                    } else {
+                        stringResource(R.string.reader_volume_pill_suffix)
+                    }
                     ReaderProgressPill(
-                        number = java.text.NumberFormat.getIntegerInstance(
-                            LocalConfiguration.current.locales[0]
-                        ).format(unfocusedVolumeNumber),
-                        suffix = stringResource(R.string.reader_volume_pill_suffix),
-                        accessibilityLabel = nativeText("Volume %lld", unfocusedVolumeNumber),
+                        number = number,
+                        suffix = suffix,
+                        accessibilityLabel = if (section) {
+                            "$suffix $number"
+                        } else {
+                            nativeText(
+                                "Volume %lld",
+                                divisionNumber
+                            )
+                        },
                         fraction = unfocusedVolumeFill,
                         testTag = "reader.unfocusedVolumeBar",
                         reduceMotion = reduceMotion,
@@ -2473,6 +2494,7 @@ private class PassageProbe(val row: ReaderHadith, val publication: LayeredPublis
 private fun ReaderPage(
     viewModel: ReaderViewModel,
     state: ReaderViewModel.ReaderState,
+    collectionName: String,
     hadiths: List<ReaderHadith>,
     arabicFontSize: Float,
     preferences: ReaderPreferences,
@@ -2580,7 +2602,10 @@ private fun ReaderPage(
         readingResources.getString(R.string.reader_volume_title, number)
     }
     val collectionTitle = fawazWrapperTitle(hadiths.firstOrNull(), state.volumes)
-    val cornerTitle = collectionTitle ?: selectedVolume?.title?.let {
+    val section = remember(selectedVolume, readingResources) {
+        selectedVolume?.let { sourceSectionHeading(it, readingResources) }
+    }
+    val cornerTitle = collectionTitle ?: section?.label ?: selectedVolume?.title?.let {
         volumeCornerTitle(it, localizedVolumeName)
     }
     val latchedRanges = remember { mutableMapOf<String, Pair<Int, Int>>() }
@@ -2605,13 +2630,20 @@ private fun ReaderPage(
     // (firstChapterTitle, else first chapter, else outline title). The
     // localized `Volume N` survives only as a small quiet eyebrow above it;
     // corner label and volume-edge pills keep `Volume N` untouched.
-    val volumeHeading = selectedVolume?.takeIf { collectionTitle == null }?.let {
+    val volumeHeading = selectedVolume?.takeIf { collectionTitle == null && section == null }?.let {
         volumeHeading(it, readingResources, arabicResources, preferences.arabicVisible)
     }
-    val volumeStartTitle = collectionTitle ?: volumeHeading?.title
-    val volumeStartEyebrow = selectedVolume
-        ?.let(::volumeHeaderNumber)
-        ?.let(localizedVolumeName)
+    val fullOpening = selectedVolume?.sourceSectionNumber == 1
+    val volumeStartTitle = when {
+        fullOpening -> collectionName
+        section != null -> section.title ?: section.label
+        else -> collectionTitle ?: volumeHeading?.title
+    }
+    val volumeStartEyebrow = (
+        section?.label ?: selectedVolume
+            ?.let(::volumeHeaderNumber)
+            ?.let(localizedVolumeName)
+        )
         ?.takeUnless { it == volumeStartTitle }
 
     LaunchedEffect(listState, isActivePage) {
@@ -3790,7 +3822,8 @@ internal fun VolumeStartHeader(
             fontSize = (20 * typeScale).sp,
             fontWeight = FontWeight.SemiBold,
             color = colors.textPrimary,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag("reader.volumeStartTitle")
         )
         if (arabicTitle != null) {
             Text(
@@ -4219,8 +4252,9 @@ internal fun HadithBlock(
         )
 
         val arabicOnly = showsArabic && !showsTranslation
-        val displayLocale = publishedPassage?.locale
-            ?: searchSelection?.locale?.takeUnless { it == "ar" } ?: language
+        val requestedTranslationLocale =
+            translationLocaleForSearch(language, searchSelection?.locale)
+        val displayLocale = publishedPassage?.locale ?: requestedTranslationLocale
         val narratorText = narratorForMode(hadith, arabicOnly, displayLocale)
         if (arabicOnly) {
             NarratorLine(narratorText, preferences, arabicAligned = true)
@@ -4250,6 +4284,11 @@ internal fun HadithBlock(
                     startingCuratedGeneration = startingCuratedGeneration,
                     onCancelCuratedGeneration = onCancelCuratedGeneration,
                     language = displayLocale,
+                    publisherExplanationLocale = if (preferences.showPublisherExplanations) {
+                        requestedTranslationLocale
+                    } else {
+                        null
+                    },
                     fontSize = preferences.translationFontSize,
                     font = preferences.translationFont,
                     bold = preferences.typography.translationBold,
@@ -4984,7 +5023,8 @@ internal fun TranslationSection(
     onCancelCuratedGeneration: () -> Unit = {},
     publishedPassage: LayeredPublishedPassage? = null,
     openedTranslation: LayeredAiStage.Complete? = null,
-    onShowSource: (() -> Unit)? = null
+    onShowSource: (() -> Unit)? = null,
+    publisherExplanationLocale: String? = null
 ) {
     val colors = LocalHadithlyColors.current
     if (hadith.provider == "layered") {
@@ -5005,6 +5045,34 @@ internal fun TranslationSection(
                                 if (comparison) "reader.comparisonText" else "reader.publishedText"
                             )
                         )
+                        if (!comparison && publisherExplanationLocale == locale) {
+                            value.publisherExplanation(
+                                locale,
+                                System.currentTimeMillis()
+                            )?.let { note ->
+                                Box(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(
+                                            start = margin.dp,
+                                            top = Spacing.md,
+                                            end = margin.dp
+                                        )
+                                        .testTag("reader.publisherExplanation")
+                                        .background(colors.surface, ChromeShapes.panel)
+                                        .padding(Spacing.md)
+                                ) {
+                                    TranslationText(
+                                        note, fontSize = fontSize, font = font,
+                                        spacing = spacing, tracking = tracking,
+                                        wordSpacing = wordSpacing, justified = justified,
+                                        modifier = Modifier.testTag(
+                                            "reader.publisherExplanation.text"
+                                        ),
+                                        color = colors.textSecondary
+                                    )
+                                }
+                            }
+                        }
                         if (comparison) {
                             Text(
                                 value.text.sourceLabel,
@@ -5539,9 +5607,9 @@ internal fun TranslationText(
     tracking: Int = 0,
     wordSpacing: Int = 0,
     justified: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    color: Color = LocalHadithlyColors.current.textPrimary.copy(alpha = 0.92f)
 ) {
-    val colors = LocalHadithlyColors.current
     val inherited = androidx.compose.material3.LocalTextStyle.current.letterSpacing
     val spacedText = remember(text, inherited, fontSize, tracking, wordSpacing) {
         com.hadithly.app.core.theme.readerWordSpacedText(
@@ -5570,7 +5638,7 @@ internal fun TranslationText(
                 tracking
             ),
             textAlign = if (justified) TextAlign.Justify else TextAlign.Start,
-            color = colors.textPrimary.copy(alpha = 0.92f),
+            color = color,
             onTextLayout = { ink?.onTextLayout?.invoke(it) }
         )
     }
@@ -5763,6 +5831,26 @@ private fun volumeResources(locale: String): android.content.res.Resources {
 
 private data class VolumeHeading(val title: String, val arabicTitle: String?)
 
+private data class SourceSectionHeading(val label: String, val title: String?)
+
+private fun sourceSectionHeading(
+    volume: OutlineVolume,
+    resources: android.content.res.Resources
+): SourceSectionHeading? {
+    val number = volume.sourceSectionNumber ?: return null
+    val label = resources.getString(R.string.reader_section_label)
+    val formatted = java.text.NumberFormat.getIntegerInstance(
+        resources.configuration.locales[0]
+    ).format(number)
+    return SourceSectionHeading(
+        "$label $formatted",
+        sourceSectionTitle(
+            volume,
+            listOf("Section", "Volume", "Book", label, resources.nativeText("volume"))
+        )
+    )
+}
+
 private fun volumeHeading(
     volume: OutlineVolume,
     reading: android.content.res.Resources,
@@ -5802,6 +5890,7 @@ internal fun ContentsSheet(
     val arabicResources = volumeResources("ar")
     val colors = LocalHadithlyColors.current
     val booksOnly = presentsFawazBooks(source, volumes)
+    val usesSourceSections = volumes.any { it.sourceSectionNumber != null }
     val rowDirection = if (booksOnly) LocalLayoutDirection.current else LayoutDirection.Ltr
     var expandedVolumeId by remember(selectedVolumeId) { mutableStateOf(selectedVolumeId) }
     val locale = LocalConfiguration.current.locales[0]
@@ -5943,7 +6032,13 @@ internal fun ContentsSheet(
         if (!booksOnly) {
             item(key = "contents-volumes-label") {
                 Text(
-                    nativeText("VOLUMES"),
+                    if (usesSourceSections) {
+                        stringResource(
+                            R.string.reader_sections
+                        )
+                    } else {
+                        nativeText("VOLUMES")
+                    },
                     style = ChromeType.caption,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textSecondary,
@@ -5965,16 +6060,34 @@ internal fun ContentsSheet(
                         val titleWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                         val titleColor = if (selected) colors.interactive else colors.textPrimary
                         val background = if (selected) colors.interactiveSoft else Color.Transparent
-                        val heading = volumeHeading(volume, reading, arabicResources, arabicVisible)
-                        val name = heading.title
-                        val number = volumeHeaderNumber(volume)?.takeIf { it > 0 }
-                        val generic = ReaderViewModel.volumeTitleNumber(volumeHeaderTitle(volume))
-                        val title = if (booksOnly) {
-                            stringResource(R.string.reader_contents_books)
-                        } else if (generic != null || number == null) {
-                            name
+                        val section = remember(volume, reading) {
+                            sourceSectionHeading(volume, reading)
+                        }
+                        val heading = if (section ==
+                            null
+                        ) {
+                            volumeHeading(volume, reading, arabicResources, arabicVisible)
                         } else {
-                            "${numbers.format(number)}. $name"
+                            null
+                        }
+                        val title = when {
+                            booksOnly -> stringResource(R.string.reader_contents_books)
+                            section != null -> section.title?.let { "${section.label}: $it" }
+                                ?: section.label
+                            heading != null -> {
+                                val number = volumeHeaderNumber(volume)?.takeIf { it > 0 }
+                                val generic = ReaderViewModel.volumeTitleNumber(
+                                    volumeHeaderTitle(volume)
+                                )
+                                if (generic != null ||
+                                    number == null
+                                ) {
+                                    heading.title
+                                } else {
+                                    "${numbers.format(number)}. ${heading.title}"
+                                }
+                            }
+                            else -> volume.displayTitle
                         }
                         ListItem(
                             headlineContent = {
@@ -5987,7 +6100,9 @@ internal fun ContentsSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             },
-                            supportingContent = heading.arabicTitle?.takeUnless { booksOnly }?.let {
+                            supportingContent = heading?.arabicTitle?.takeUnless {
+                                booksOnly
+                            }?.let {
                                 {
                                     Text(
                                         it,
@@ -6042,7 +6157,11 @@ internal fun ContentsSheet(
                             ListItem(
                                 headlineContent = {
                                     Text(
-                                        nativeText("Start of volume"),
+                                        if (section != null) {
+                                            stringResource(R.string.reader_start_of_section)
+                                        } else {
+                                            nativeText("Start of volume")
+                                        },
                                         color = colors.textSecondary
                                     )
                                 },

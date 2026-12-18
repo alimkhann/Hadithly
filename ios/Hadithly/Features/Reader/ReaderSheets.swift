@@ -77,6 +77,15 @@ struct ReaderJumpSheet: View {
         counts[selection.volumeId]?.count ?? 0
     }
 
+    private var divisionTitleKey: String {
+        guard model.usesSourceBookLabels else { return "volume" }
+        guard model.sourceDivisionKey == "Section" else { return model.sourceDivisionKey }
+        guard let volume = model.volumes.first(where: { $0.volumeId == selection.volumeId }),
+            model.sourceSectionNumber(volume) != nil
+        else { return "Contents" }
+        return model.sourceDivisionKey
+    }
+
     var body: some View {
         VStack(spacing: Theme.Spacing.sm) {
             Capsule()
@@ -100,7 +109,8 @@ struct ReaderJumpSheet: View {
             }
             .padding(.top, 2)
             HStack {
-                Text(AppLocalization.string(model.isLocalPreview ? "Book" : "volume", locale: locale))
+                Text(AppLocalization.string(divisionTitleKey, locale: locale))
+                    .accessibilityIdentifier("reader.jump.division")
                     .frame(maxWidth: .infinity)
                 Text(AppLocalization.string("page", locale: locale)).frame(maxWidth: .infinity)
             }
@@ -118,7 +128,7 @@ struct ReaderJumpSheet: View {
                 rowColor: palette.textPrimary,
                 pageEnabled: !pending && !failed,
                 sourceBookLabels: model.usesSourceBookLabels ? model.volumes.map(model.sourceBookLabel) : nil,
-                sourceDivisionKey: model.sourceDivisionKey,
+                sourceDivisionKey: divisionTitleKey,
                 onVolume: { chooseVolume($0) },
                 onPage: pageWheelChanged
             )
@@ -683,11 +693,13 @@ struct CollectionOutlineSheet: View {
     }
 
     private func volumeStartRow(_ volume: OutlineVolume) -> some View {
-        Button {
+        let title: LocalizedStringKey =
+            model.sourceSectionNumber(volume) == nil ? "Start of volume" : "Start of section"
+        return Button {
             model.selectVolume(volume.volumeId)
             dismiss()
         } label: {
-            Label("Start of volume", systemImage: "arrow.up.to.line")
+            Label(title, systemImage: "arrow.up.to.line")
                 .font(.subheadline)
                 .foregroundStyle(outlineSecondary)
                 .padding(.leading, Theme.Spacing.lg)
