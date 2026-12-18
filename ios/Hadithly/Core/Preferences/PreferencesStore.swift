@@ -71,8 +71,8 @@ final class PreferencesStore {
             legacyArabicFontSize: legacySize
         )
         self.preferences = result.preferences
-        self.preferences.showsPublisherExplanation = userDefaults.bool(forKey: Self.publisherExplanationKey)
         self.automaticChoices = userDefaults.dictionary(forKey: Self.automaticKey) as? [String: Bool] ?? [:]
+        self.preferences.showsPublisherExplanation = userDefaults.bool(forKey: Self.publisherExplanationKey)
         self.preferences.appScene = userDefaults.string(forKey: Self.appSceneKey).flatMap(ReaderPreset.init(rawValue:))
         if let data = userDefaults.data(forKey: Self.localTypographyKey),
            let typography = try? JSONDecoder().decode(ReaderLocalTypography.self, from: data) {
