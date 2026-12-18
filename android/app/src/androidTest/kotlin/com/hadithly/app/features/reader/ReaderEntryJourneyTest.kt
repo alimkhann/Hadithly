@@ -72,6 +72,7 @@ import com.hadithly.app.features.onboarding.FirstReadingPhase
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -101,6 +102,7 @@ class ReaderEntryJourneyTest {
         val store = OfflineStore(File(directory, "offline"), ioScope = scope)
         val target = mutableStateOf<ReaderOpenTarget?>(null)
         val allowExact = AtomicBoolean(false)
+        val pageLoads = AtomicInteger()
         val fixture = InstrumentationRegistry.getInstrumentation().context.assets
             .open("first-reading/starter-ru.json").bufferedReader().use {
                 Json.decodeFromString<FirstReadingResult>(it.readText())
@@ -147,6 +149,7 @@ class ReaderEntryJourneyTest {
                                             )
                                         },
                                         pageLoader = { _, _, _ ->
+                                            pageLoads.incrementAndGet()
                                             if (allowExact.get()) exact else wrong
                                         },
                                         translationReads = ReaderTranslationReads(
@@ -176,6 +179,7 @@ class ReaderEntryJourneyTest {
             val retry = compose.onNodeWithTag("reader.opening.retry")
             compose.waitUntil(6_000) { retry.isDisplayed() }
             compose.onNodeWithTag("reader.hadithLabel").assertDoesNotExist()
+            assertEquals(1, pageLoads.get())
             allowExact.set(true)
             retry.performClick()
             val exactPassage = compose.onNodeWithTag(
@@ -183,6 +187,7 @@ class ReaderEntryJourneyTest {
                 useUnmergedTree = true
             )
             compose.waitUntil(6_000) { exactPassage.isDisplayed() }
+            assertEquals(2, pageLoads.get())
             compose.onNodeWithTag(
                 "reader.exactPassage.sunnah_com:bukhari:1",
                 useUnmergedTree = true

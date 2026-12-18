@@ -78,6 +78,13 @@ class ReaderPageContentStore(
         }
     }
 
+    internal fun discardRejectedPage(collection: String, volume: String, page: ReaderPageResult) {
+        val index = (page.pageNumber - 1).coerceAtLeast(0)
+        if (entries[Slot(collection, volume, index)]?.page === page) {
+            discardPage(collection, volume, index)
+        }
+    }
+
     fun peekLast(collection: String, volume: String): ReaderPageResult? {
         val slot = entries.filter { (slot, entry) -> slot.collection == collection && slot.volume == volume &&
             slot.index == entry.page.totalPagesInt - 1 }.maxByOrNull { it.value.sequence }?.key ?: return null
