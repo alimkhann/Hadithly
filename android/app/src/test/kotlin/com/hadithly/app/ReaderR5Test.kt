@@ -128,6 +128,21 @@ class ReaderR5Test {
     }
 
     @Test
+    fun `copy formatter omits AI credit when a blank translation is not copied`() {
+        val text = ReaderShare.formatCopyText(
+            arabicText = "نَصّ الحديث",
+            translationText = " \n\t",
+            translationIsAi = true,
+            collectionName = "Bukhari",
+            providerHadithId = "57",
+            sourceName = "Sunnah.now",
+            hadithLabel = "حديث",
+            aiLabel = "ترجمة آلية"
+        )
+        assertEquals("نَصّ الحديث\n\n— Bukhari · حديث 57 · Sunnah.now", text)
+    }
+
+    @Test
     fun `copy formatter never includes the url`() {
         val text = ReaderShare.formatCopyText(
             arabicText = "حَدَّثَنَا",
