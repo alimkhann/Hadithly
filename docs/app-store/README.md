@@ -44,3 +44,30 @@ Placeholders are written in square brackets and must never be submitted.
 - Support: `https://hadithly.app/support/`
 - Marketing: `https://hadithly.app/`
 - Terms of Use: Apple's standard EULA unless a custom EULA is adopted
+
+## External TestFlight on the approved sandbox backend
+
+`Hadithly` still archives production-only `Release`. For an approved beta
+that tests purchases, archive with `HadithlyExternalBeta` instead. Its
+non-Debug `TestFlightBeta` configuration requires the named Cloud Development
+HTTPS origin, its Development Clerk issuer/key and the approved public
+RevenueCat iOS key. Copy `ios/TestFlightSecrets.xcconfig.example` into the
+ignored `ios/TestFlightSecrets.xcconfig`. Do not copy production or LAN
+credentials. This checks build inputs; it does not grant a tester corpus
+access or prove the vendor project mapping.
+
+Before upload, authorize the exact test audience and cloud environment. Use
+only releases and language packs cleared for that audience; keep private QA
+content and live AI spending off. Check the exported app and widget signatures,
+App Store provisioning, matching unique build numbers, App Groups, production
+APNs and App Attest, and confirm the app's `Info.plist` has the
+`external-beta` release-channel marker and no LAN access key. Never promote
+a sandbox-backed archive to a public App Store release.
+
+First validate on a spare device/account: this beta uses the same bundle
+identifier and app group as the normal app and can replace a private LAN
+build. Supply current beta test information and a dedicated reviewer account
+if sign-in is needed. Do not use the Internal Only upload option for an
+external group. Submit to Beta App Review only with approval, then confirm
+an actual TestFlight install outside the LAN and compare purchase and restore
+with the server's entitlement. A simulator run is not store acceptance.

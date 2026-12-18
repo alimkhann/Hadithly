@@ -14,6 +14,7 @@ ios/build/
 ios/DerivedData/
 ios/Secrets.xcconfig
 ios/ProductionSecrets.xcconfig
+ios/TestFlightSecrets.xcconfig
 ios/**/xcuserdata/
 ios/**/*.xcuserstate
 
