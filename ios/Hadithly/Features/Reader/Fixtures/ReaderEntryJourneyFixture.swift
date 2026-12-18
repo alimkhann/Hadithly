@@ -134,15 +134,26 @@ private struct EntryDestination: View {
         }
         .task {
             guard model == nil else { return }
+            let numericSections = ProcessInfo.processInfo.arguments.contains("-OpenNumericSection")
             let reader = ReaderModel(
                 convex: ConvexClientWithAuth(
                     deploymentUrl: "https://example.invalid", authProvider: ClerkConvexAuthProvider()
                 ),
                 collectionSlug: target.slug, collectionName: target.name, language: "en", isSignedIn: { false },
-                openVolumeId: target.volumeId, openHadithNumber: target.hadithNumber, openPosition: target.position,
+                openVolumeId: numericSections ? "volume-4" : target.volumeId,
+                openHadithNumber: target.hadithNumber, openPosition: target.position,
                 targetSource: target.source
             )
+            reader.numericSectionsForUITest = numericSections
             reader.outlineFetchForUITest = {
+                if numericSections {
+                    return CollectionOutlineResult(volumes: [
+                        .init(volumeId: "volume-0", title: "Introduction", hadithCount: 1),
+                        .init(
+                            volumeId: "volume-4", title: "كتاب التجربة", hadithCount: 1,
+                            chapters: [.init(title: "Fixture chapter", hadithCount: 1, firstProviderHadithId: "4")]),
+                    ])
+                }
                 if target.firstReadingAnchor != nil {
                     return CollectionOutlineResult(
                         volumes: [.init(volumeId: "1", title: "Volume 1", hadithCount: 1)],
@@ -162,6 +173,9 @@ private struct EntryDestination: View {
             reader.firstReadingAnchor = target.firstReadingAnchor
             var firstReadingAttempts = 0
             reader.pageFetchForUITest = { _, volume, number in
+                if numericSections {
+                    return ReaderFixturePage.contents(volume == "volume-4" ? "4" : "1", volume: volume)
+                }
                 if target.firstReadingAnchor != nil {
                     firstReadingAttempts += 1
                     return ReaderFixturePage.contents(

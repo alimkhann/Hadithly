@@ -366,9 +366,16 @@ final class ReaderModel {
     private let localContent: LocalReaderContent?
     var isLocalPreview: Bool { localContent != nil }
 
-    var usesSourceBookLabels: Bool { isLocalPreview || layeredSession?.usesNumericSections == true }
+    private var usesNumericSections: Bool {
+        #if DEBUG
+        if numericSectionsForUITest { return true }
+        #endif
+        return layeredSession?.usesNumericSections == true
+    }
 
-    var sourceDivisionKey: String { layeredSession?.usesNumericSections == true ? "Section" : "Book" }
+    var usesSourceBookLabels: Bool { isLocalPreview || usesNumericSections }
+
+    var sourceDivisionKey: String { usesNumericSections ? "Section" : "Book" }
 
     var currentSourceBookLabel: String? {
         guard usesSourceBookLabels, let volume = volumes.first(where: { $0.volumeId == selectedVolumeId }) else {
@@ -377,16 +384,20 @@ final class ReaderModel {
         return sourceBookLabel(volume)
     }
 
-    func sourceBookLabel(_ volume: OutlineVolume) -> String {
-        if layeredSession?.usesNumericSections == true, volume.volumeId.hasPrefix("volume-"),
+    func sourceSectionNumber(_ volume: OutlineVolume) -> Int? {
+        guard usesNumericSections, volume.volumeId.hasPrefix("volume-"),
             let number = Int(volume.volumeId.dropFirst("volume-".count)), number > 0
-        {
-            return String(number)
-        }
+        else { return nil }
+        return number
+    }
+
+    func sourceBookLabel(_ volume: OutlineVolume) -> String {
+        if let number = sourceSectionNumber(volume) { return String(number) }
         return volume.title == "Introduction" ? volume.title : volume.volumeId
     }
     private(set) var localTranslationSources: [String: String] = [:]
 #if DEBUG
+    var numericSectionsForUITest = false
     var navigationTraceForUITest: ((String) -> Void)?
     var searchForUITest: ((String) -> [EnglishSearchResult])?
     var outlineFetchForUITest: (() async throws -> CollectionOutlineResult)?

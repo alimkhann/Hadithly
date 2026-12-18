@@ -93,6 +93,42 @@ final class ReaderEntryUITests: XCTestCase {
         add(attachment)
     }
 
+    func testNumericSectionJumpAndContentsUseSourceDivisionLabels() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-ReaderEntryJourneyFixture", "-IsolatedReaderFixture", "-OpenNumericSection",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1"]
+        app.launch()
+        defer { app.terminate() }
+
+        app.buttons["reader.entry.collection"].tap()
+        let jump = app.buttons["reader.jump.openVolume"]
+        XCTAssertTrue(jump.waitForExistence(timeout: 8))
+        jump.tap()
+
+        let division = app.staticTexts["reader.jump.division"]
+        XCTAssertTrue(division.waitForExistence(timeout: 5))
+        XCTAssertEqual(division.label.lowercased(), "section")
+        let wheel = app.pickerWheels.element(boundBy: 0)
+        XCTAssertEqual(wheel.value as? String, "4")
+        wheel.adjust(toPickerWheelValue: "Introduction")
+        let contentsDivision = NSPredicate(format: "label ==[c] %@", "contents")
+        expectation(for: contentsDivision, evaluatedWith: division)
+        waitForExpectations(timeout: 5)
+        app.buttons["reader.jump.close"].tap()
+
+        let menu = app.buttons["reader.menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["reader.menu.contents"].tap()
+        let start = app.buttons["reader.contents.volumeStart.volume-4"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertTrue(start.label.contains("Start of section"))
+    }
+
     func testFirstReadingRejectsWrongProviderAndRetriesExactPassage() {
         continueAfterFailure = false
         let app = XCUIApplication()
