@@ -3,4 +3,6 @@
     <string name="reader_section_label">Бөлім</string>
     <string name="reader_sections">Бөлімдер</string>
     <string name="reader_start_of_section">Бөлімнің басы</string>
+    <string name="reader_show_publisher_explanations">Баспаның түсіндірмелерін көрсету</string>
+    <string name="reader_publisher_explanation">Баспаның түсіндірмесі</string>
 </resources>

@@ -3,4 +3,6 @@
     <string name="reader_section_label">अनुभाग</string>
     <string name="reader_sections">अनुभाग</string>
     <string name="reader_start_of_section">अनुभाग की शुरुआत</string>
+    <string name="reader_show_publisher_explanations">प्रकाशक की व्याख्याएँ दिखाएँ</string>
+    <string name="reader_publisher_explanation">प्रकाशक की व्याख्या</string>
 </resources>

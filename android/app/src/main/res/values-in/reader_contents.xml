@@ -3,4 +3,6 @@
     <string name="reader_section_label">Bagian</string>
     <string name="reader_sections">Bagian</string>
     <string name="reader_start_of_section">Awal bagian</string>
+    <string name="reader_show_publisher_explanations">Tampilkan penjelasan penerbit</string>
+    <string name="reader_publisher_explanation">Penjelasan penerbit</string>
 </resources>

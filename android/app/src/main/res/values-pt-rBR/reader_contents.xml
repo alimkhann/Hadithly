@@ -3,4 +3,6 @@
     <string name="reader_section_label">Seção</string>
     <string name="reader_sections">Seções</string>
     <string name="reader_start_of_section">Início da seção</string>
+    <string name="reader_show_publisher_explanations">Mostrar as explicações da editora</string>
+    <string name="reader_publisher_explanation">Explicação da editora</string>
 </resources>
