@@ -1,3 +1,6 @@
 <resources>
     <string name="reader_contents_books">Livros</string>
+    <string name="reader_section_label">Seção</string>
+    <string name="reader_sections">Seções</string>
+    <string name="reader_start_of_section">Início da seção</string>
 </resources>
