@@ -254,7 +254,7 @@ class ReaderEntryJourneyTest {
                             offlineStore = store,
                             hasDefaultNetwork = { true },
                             outlineLoader = { outline },
-                            pageLoader = { _, volume, _ ->
+                            pageLoader = { volume, _, _ ->
                                 page(
                                     volume.substringAfter('-'),
                                     volume
