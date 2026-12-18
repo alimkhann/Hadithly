@@ -56143,6 +56143,78 @@
             "state": "needs_review",
             "value": "Показывать пояснения издателя"
           }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Баспаның түсіндірмелерін көрсету"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Басып чыгаруучунун түшүндүрмөлөрүн көрсөтүү"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Nashriyot izohlarini ko‘rsatish"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Yayıncının açıklamalarını göster"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Tampilkan penjelasan penerbit"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ناشر کی تشریحات دکھائیں"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Afficher les explications de l’éditeur"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Mostrar las explicaciones de la editorial"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Mostrar as explicações da editora"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Onyesha maelezo ya mchapishaji"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "प्रकाशक की व्याख्याएँ दिखाएँ"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "প্রকাশকের ব্যাখ্যা দেখান"
+          }
         }
       }
     },
