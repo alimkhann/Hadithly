@@ -522,8 +522,8 @@ final class AppEnvironment {
             }, erase: { authorization in
                 try await client.mutation("users:deleteCurrentUser", with: ["authorization": authorization])
             }, cleanup: { subject in
+                try EvidenceLocalDrafts.clear(for: subject)
                 self.preferences.clearAutomaticTranslation(subject: subject)
-                EvidenceLocalDrafts.clear(for: subject)
                 UserDefaults.standard.removeObject(forKey: "q1.appAttest.\(subject)")
             }, deleteIdentity: { expected in
                 guard currentLibrarySession() == expected else { throw LibrarySyncFailure.sessionChanged }

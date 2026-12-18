@@ -64,40 +64,143 @@ final class EvidenceLocalDraftTests: XCTestCase {
         }
     }
 
-    func testAccountDeletionClearsOnlyOwnedDraftsAndFiles() throws {
-        let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appending(path: "EvidenceDrafts", directoryHint: .isDirectory)
+    @MainActor func testAccountDeletionClearsOnlyOwnedDraftsAndFiles() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(
+            path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let first = directory.appending(path: UUID().uuidString)
-        let second = directory.appending(path: UUID().uuidString)
-        try Data([1]).write(to: first)
-        try Data([2]).write(to: second)
-        let firstOwner = "test-\(UUID().uuidString)"
-        let secondOwner = "test-\(UUID().uuidString)"
-        let firstKey = "evidence.draft.\(firstOwner).hadith"
-        let secondKey = "evidence.draft.\(secondOwner).hadith"
-        defer {
-            UserDefaults.standard.removeObject(forKey: firstKey)
-            UserDefaults.standard.removeObject(forKey: secondKey)
-            try? FileManager.default.removeItem(at: first)
-            try? FileManager.default.removeItem(at: second)
-        }
-        for (key, file) in [(firstKey, first), (secondKey, second)] {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let suite = "evidence-delete-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let a = LibrarySyncSession(id: "fixture-session", subject: "fixture-a")
+        let aKey = "evidence.draft.\(a.subject).first"
+        let aSecondKey = "evidence.draft.\(a.subject).second"
+        let bKey = "evidence.draft.fixture-b.hadith"
+        let aFile = directory.appending(path: "a-first")
+        let aSecondFile = directory.appending(path: "a-second")
+        let bFile = directory.appending(path: "b")
+        for (key, files) in [(aKey, [aFile]), (aSecondKey, [aSecondFile]), (bKey, [bFile])] {
+            for file in files { try Data([1]).write(to: file) }
             let payload: [String: Any] = [
                 "draftKey": UUID().uuidString,
                 "proposedContent": "Private suggestion",
                 "urlInput": "",
-                "choices": [["id": "file", "kind": "file", "label": "Evidence", "fileURL": file.absoluteString]],
+                "choices": files.map {
+                    ["id": $0.lastPathComponent, "kind": "file", "label": "Evidence", "fileURL": $0.absoluteString]
+                },
                 "createdAt": 1_000.0,
             ]
-            UserDefaults.standard.set(try JSONSerialization.data(withJSONObject: payload), forKey: key)
+            defaults.set(try JSONSerialization.data(withJSONObject: payload), forKey: key)
         }
 
-        EvidenceLocalDrafts.clear(for: firstOwner)
+        let store = GuestDataStore(inMemory: true)
+        var failRemoval = true
+        var firstRemovedFile: URL?
+        var serverCalls = 0
+        var identityCalls = 0
+        let flow = LibraryAccountDeletion(
+            store: store, namespace: "fixture", currentSession: { a }, invalidate: {},
+            prepare: {
+                .init(
+                    subject: a.subject, authorization: "fixture", validUntil: Date.now.millisecondsSinceEpoch + 60_000)
+            },
+            erase: { _ in
+                serverCalls += 1
+                return .init(subject: a.subject, deleted: true)
+            },
+            cleanup: { subject in
+                try EvidenceLocalDrafts.clear(for: subject, defaults: defaults, directory: directory) { file in
+                    if failRemoval {
+                        if firstRemovedFile != nil { throw CocoaError(.fileWriteNoPermission) }
+                        firstRemovedFile = file
+                    }
+                    try FileManager.default.removeItem(at: file)
+                }
+            }, deleteIdentity: { _ in identityCalls += 1 })
+        do {
+            try await flow.run(a)
+            XCTFail("An undeleted attachment must stop account deletion")
+        } catch let error as CocoaError {
+            XCTAssertEqual(error.code, .fileWriteUnknown)
+        }
+        XCTAssertEqual(serverCalls, 1)
+        XCTAssertEqual(identityCalls, 0)
+        XCTAssertEqual(try store.deletionPhase(subject: a.subject, namespace: "fixture"), .identityPending)
+        XCTAssertNotNil(defaults.data(forKey: aKey))
+        XCTAssertNotNil(defaults.data(forKey: aSecondKey))
+        let removedName = try XCTUnwrap(firstRemovedFile).lastPathComponent
+        for file in [aFile, aSecondFile] {
+            XCTAssertEqual(FileManager.default.fileExists(atPath: file.path), file.lastPathComponent != removedName)
+        }
+        XCTAssertNotNil(defaults.data(forKey: bKey))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: bFile.path))
 
-        XCTAssertNil(UserDefaults.standard.data(forKey: firstKey))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: first.path))
-        XCTAssertNotNil(UserDefaults.standard.data(forKey: secondKey))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: second.path))
+        failRemoval = false
+        try await flow.run(a)
+        XCTAssertEqual(serverCalls, 1)
+        XCTAssertEqual(identityCalls, 1)
+        XCTAssertNil(try store.deletionPhase(subject: a.subject, namespace: "fixture"))
+        XCTAssertNil(defaults.data(forKey: aKey))
+        XCTAssertNil(defaults.data(forKey: aSecondKey))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: aFile.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: aSecondFile.path))
+        XCTAssertNotNil(defaults.data(forKey: bKey))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: bFile.path))
+    }
+
+    func testAccountCleanupAcceptsAncestorAliasButRejectsStagingSymlinks() throws {
+        let files = FileManager.default
+        let temporary = files.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let parent = temporary.appending(path: "parent", directoryHint: .isDirectory)
+        let stage = parent.appending(path: "stage", directoryHint: .isDirectory)
+        try files.createDirectory(at: stage, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: temporary) }
+        let alias = temporary.appending(path: "alias", directoryHint: .isDirectory)
+        try files.createSymbolicLink(at: alias, withDestinationURL: parent)
+        let aliasedStage = alias.appending(path: "stage", directoryHint: .isDirectory)
+        let suite = "evidence-paths-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = "evidence.draft.fixture-a.hadith"
+        func save(_ url: URL) throws {
+            let payload: [String: Any] = [
+                "draftKey": "fixture", "proposedContent": "", "urlInput": "", "createdAt": 1_000.0,
+                "choices": [["id": "file", "kind": "file", "label": "Evidence", "fileURL": url.absoluteString]],
+            ]
+            defaults.set(try JSONSerialization.data(withJSONObject: payload), forKey: key)
+        }
+
+        let attachment = stage.appending(path: "attachment")
+        try Data([1]).write(to: attachment)
+        try save(aliasedStage.appending(path: "attachment"))
+        try EvidenceLocalDrafts.clear(for: "fixture-a", defaults: defaults, directory: aliasedStage)
+        XCTAssertFalse(files.fileExists(atPath: attachment.path))
+        XCTAssertNil(defaults.data(forKey: key))
+
+        let outside = temporary.appending(path: "outside")
+        let outsideBytes = Data([2])
+        try outsideBytes.write(to: outside)
+        try save(outside)
+        try EvidenceLocalDrafts.clear(for: "fixture-a", defaults: defaults, directory: aliasedStage)
+        XCTAssertEqual(try Data(contentsOf: outside), outsideBytes)
+
+        let linkedFile = stage.appending(path: "linked")
+        try files.createSymbolicLink(at: linkedFile, withDestinationURL: outside)
+        try save(linkedFile)
+        XCTAssertThrowsError(
+            try EvidenceLocalDrafts.clear(for: "fixture-a", defaults: defaults, directory: aliasedStage))
+        XCTAssertNotNil(defaults.data(forKey: key))
+        XCTAssertEqual(try Data(contentsOf: outside), outsideBytes)
+
+        let linkedStage = parent.appending(path: "redirected", directoryHint: .isDirectory)
+        try files.createSymbolicLink(at: linkedStage, withDestinationURL: temporary)
+        try save(linkedStage.appending(path: "outside"))
+        XCTAssertThrowsError(
+            try EvidenceLocalDrafts.clear(for: "fixture-a", defaults: defaults, directory: linkedStage))
+        XCTAssertNotNil(defaults.data(forKey: key))
+        defaults.set(Data([0]), forKey: key)
+        try EvidenceLocalDrafts.clear(for: "fixture-a", defaults: defaults, directory: linkedStage)
+        XCTAssertNil(defaults.data(forKey: key))
+        XCTAssertEqual(try Data(contentsOf: outside), outsideBytes)
     }
 }
