@@ -468,7 +468,7 @@ class LayeredContentTest {
                     slug,
                     grant.manifestSHA256,
                     "en",
-                    translationGrant.manifestSHA256,
+                    packGrant.manifestSHA256,
                     "fixture-account-a"
                 )
                 val installation = LayeredInstallation(directory, "0.1.0")
@@ -493,12 +493,12 @@ class LayeredContentTest {
                 )
                 val exact = checkNotNull(installation.installedTopicSelection(scope))
                 assertEquals(
-                    translationGrant.manifestSHA256,
+                    packGrant.manifestSHA256,
                     exact.translation?.access?.manifestSHA256
                 )
                 val replacement = pack.copy(
                     manifest = pack.manifest.copy(edition = edition.copy(editionId = "other")),
-                    access = translationGrant.copy(manifestSHA256 = "e".repeat(64))
+                    access = packGrant.copy(manifestSHA256 = "e".repeat(64))
                 )
                 activate(pack, replacement)
                 val effectiveDigest = checkNotNull(
@@ -506,7 +506,7 @@ class LayeredContentTest {
                 ).access.manifestSHA256
                 assertEquals(replacement.access.manifestSHA256, effectiveDigest)
                 assertEquals(
-                    translationGrant.manifestSHA256,
+                    packGrant.manifestSHA256,
                     installation.installedTopicSelection(scope)?.translation?.access?.manifestSHA256
                 )
                 assertFalse(scope == scope.copy(topicDigest = effectiveDigest))
