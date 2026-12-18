@@ -40,6 +40,8 @@ targets:
       - path: Hadithly/Resources/WadiBooks
         type: folder
         buildPhase: resources
+      - path: HadithlyLaunch/LaunchScreen.storyboard
+        buildPhase: resources
       - path: ../testdata/unified-reading-work-catalog.json
         buildPhase: resources
     dependencies:
@@ -66,8 +68,7 @@ targets:
         CFBundleShortVersionString: "0.1.1"
         CFBundleVersion: "1"
         ITSAppUsesNonExemptEncryption: false
-        UILaunchScreen:
-          UIColorName: RedEarthLaunchTone
+        UILaunchStoryboardName: LaunchScreen
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
