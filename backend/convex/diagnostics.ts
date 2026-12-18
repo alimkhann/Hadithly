@@ -2,8 +2,7 @@ import { v } from "convex/values";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { operation, surface, failureReason, MONTHLY_REPORT_CAP, REPORT_INTERVAL_MS, HEALTH_WINDOW_MS,
-  HEARTBEAT_STALE_MS, diagnosticsEnvironment } from "./lib/diagnosticsPolicy";
-import { DIAGNOSTICS_RELEASE } from "./lib/diagnosticsRelease";
+  HEARTBEAT_STALE_MS, diagnosticsEnvironment, diagnosticsRelease } from "./lib/diagnosticsPolicy";
 
 export const recordFailure = internalMutation({
   args: { operation, surface, webRelease: v.optional(v.string()), failureReason: v.optional(failureReason) },
@@ -60,7 +59,7 @@ export const health = internalQuery({
     const unhealthy = !enabled || (args.component === "alert_test" ? (row?.alertTestUntil ?? 0) > now
       : args.component === "notifications" ? !row || now - row.heartbeatAt > HEARTBEAT_STALE_MS
       : quota || (row && row.failures >= 5 && now - row.lastFailureAt < HEALTH_WINDOW_MS));
-    return { status: unhealthy ? "degraded" : "ready", release: DIAGNOSTICS_RELEASE,
+    return { status: unhealthy ? "degraded" : "ready", release: diagnosticsRelease(),
       environment: diagnosticsEnvironment(), component: args.component };
   },
 });
