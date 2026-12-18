@@ -6106,7 +6106,10 @@ internal fun ContentsSheet(
                         ) {
                             ListItem(
                                 headlineContent = {
-                                    Text(nativeText("Start of volume"), color = colors.textSecondary)
+                                    Text(
+                                        nativeText("Start of volume"),
+                                        color = colors.textSecondary
+                                    )
                                 },
                                 leadingContent = {
                                     Icon(
