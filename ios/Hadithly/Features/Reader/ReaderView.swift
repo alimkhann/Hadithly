@@ -3559,23 +3559,16 @@ struct HadithBlock: View {
                     let explanation = primary.publisherExplanation(
                         for: translation, locale: language, now: Date.now.timeIntervalSince1970 * 1000)
                 {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        Text(verbatim: explanation.body)
-                            .font(.callout)
-                            .foregroundStyle(palette.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(verbatim: explanation.credit)
-                            .font(.caption)
-                            .foregroundStyle(palette.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(Theme.Spacing.md)
-                    .background(palette.surface, in: Theme.Shape.control)
-                    .environment(\.layoutDirection, LocaleFallback.isRTL(language) ? .rightToLeft : .leftToRight)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("reader.publisherExplanation")
+                    Text(verbatim: explanation)
+                        .font(.callout)
+                        .foregroundStyle(palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(Theme.Spacing.md)
+                        .background(palette.surface, in: Theme.Shape.control)
+                        .environment(\.layoutDirection, LocaleFallback.isRTL(language) ? .rightToLeft : .leftToRight)
+                        .accessibilityIdentifier("reader.publisherExplanation")
                 }
                 if sizingPublication?.fallback ?? model.fallbackPassages.contains(hadith.internalId) {
                     Text("Fallback edition for this passage").font(.caption)

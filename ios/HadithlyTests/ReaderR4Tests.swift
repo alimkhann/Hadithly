@@ -57,8 +57,7 @@ final class ReaderR4Tests: XCTestCase {
         let text = translation()
         let block = PublishedReadingBlock(
             text: text, locale: "en", digest: "verified", expiresAt: 12, sourceReference: "")
-        XCTAssertEqual(block.publisherExplanation(for: text, locale: "en", now: 11)?.body, "Verified explanation")
-        XCTAssertEqual(block.publisherExplanation(for: text, locale: "en", now: 11)?.credit, "Publisher")
+        XCTAssertEqual(block.publisherExplanation(for: text, locale: "en", now: 11), "Verified explanation")
         XCTAssertNil(block.publisherExplanation(for: translation(id: "other"), locale: "en", now: 11))
         XCTAssertNil(block.publisherExplanation(for: translation(source: "gemini_ai"), locale: "en", now: 11))
         XCTAssertNil(block.publisherExplanation(for: text, locale: "ru", now: 11))
