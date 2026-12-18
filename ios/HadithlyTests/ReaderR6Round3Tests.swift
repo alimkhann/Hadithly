@@ -696,6 +696,23 @@ final class ReaderR6Round3Tests: XCTestCase {
         XCTAssertEqual(ReaderVolumeHeaderTitle.actualTitle(volume: bare), "Volume 3")
     }
 
+    func testNumericSectionHeaderUsesOnlyTheSourceOutlineTitle() {
+        let labels = ["Section", "Volume", "Book", "Раздел", "قسم"]
+        func heading(_ title: String) -> String? {
+            ReaderVolumeHeaderTitle.sectionTitle(
+                volume: OutlineVolume(
+                    volumeId: "2", title: title, firstChapterTitle: "Chapter only", hadithCount: 7
+                ),
+                placeholderLabels: labels
+            )
+        }
+        XCTAssertEqual(heading("  كتاب الإيمان  "), "كتاب الإيمان")
+        XCTAssertEqual(heading("Names in section 2"), "Names in section 2")
+        for placeholder in ["", "2", "٢", "Volume 2", "Section ٢", "Раздел 2", "قسم ٢"] {
+            XCTAssertNil(heading(placeholder), placeholder)
+        }
+    }
+
     func testVolumePositionFollowsOutlineOrder() {
         let volumes = (1...4).map {
             OutlineVolume(volumeId: "\($0)", title: "Volume \($0)", hadithCount: 1)
