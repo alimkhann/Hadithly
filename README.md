@@ -14,6 +14,8 @@
 
 ![The Hadithly welcome screen in the website’s 3D iPhone frame, set inside a sandstone canyon.](docs/images/hadithly-readme.webp)
 
+<sub>Adapted [iPhone model by Ranguel](https://sketchfab.com/3d-models/iphone-18-pro-max-00c7189b1cb84cc79dc4d919400f3f03) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)</sub>
+
 The website is live. The iOS and Android apps are in development.
 
 ## How reading works
