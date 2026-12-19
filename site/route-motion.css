@@ -1,0 +1,107 @@
+.home-wordmark {
+  position: absolute;
+  z-index: 2;
+  inset: max(calc(7.25svh - .5em), calc(env(safe-area-inset-top) + 5px)) 0 auto;
+  margin: 0;
+  color: var(--ink);
+  font-size: clamp(1.35rem, 3.45vw, 2rem);
+  line-height: 1;
+  text-align: center;
+  text-shadow: 0 1px 12px #05060ac9;
+  pointer-events: none;
+}
+
+@media (max-height: 460px) {
+  .home-wordmark {
+    inset-block-start: max(calc(8svh - .5em), calc(env(safe-area-inset-top) + 4px));
+    font-size: clamp(.95rem, 4svh, 1.22rem);
+  }
+}
+
+[data-page=waitlist] .route-mast { display: grid; justify-items: center; }
+
+@media (prefers-reduced-motion:no-preference) {
+  :root {
+    --reveal-ease: cubic-bezier(.25,.46,.30,1);
+    --reveal-duration: 680ms;
+  }
+  html[data-home-ui=intro]:not([data-return]) :is(.dock,.optical-button),html[data-home-ui=intro] .home-foot {
+    visibility: hidden;
+  }
+  html[data-home-ui=intro] .home-wordmark { opacity: 0; }
+  html[data-home-ui=reveal]:not([data-return]) :is(.dock,.optical-button),html[data-home-ui=reveal] :is(.home-wordmark,.home-foot) {
+    animation: route-detail-in var(--reveal-duration) var(--reveal-ease) var(--reveal,0ms) both;
+  }
+  html[data-home-ui=reveal] .dock { --reveal: 115ms; }
+  html[data-home-ui=reveal] .optical-button { --reveal: 215ms; }
+  html[data-home-ui=reveal] .home-foot {
+    animation-name: route-entry-end;
+    --reveal: 305ms;
+  }
+  [data-enter] .sheet { animation: route-sheet-in 495ms var(--ease) 90ms both; --sheet-lift: 12px; }
+  [data-enter] .route-mast {
+    animation: wordmark-dock 590ms cubic-bezier(.65,0,.25,1) 480ms both;
+  }
+  [data-enter] .route-mast .brand,
+  html[data-home-ui=reveal] .home-wordmark {
+    mask-image: linear-gradient(to right, #000 42%, transparent 58%);
+    mask-size: 240% 100%;
+    mask-repeat: no-repeat;
+    animation: wordmark-sweep 570ms var(--reveal-ease) both;
+  }
+  [data-page=waitlist][data-enter] :is(h1,.lede,.join,.sheet-foot),
+  .notes-view[data-enter] :is(h1,.lede,.notes-footer),
+  .notes-view[data-enter] .timeline > .milestone {
+    animation: route-detail-in var(--reveal-duration) var(--reveal-ease) var(--reveal) both;
+  }
+  [data-enter] h1 { --reveal: 900ms; }
+  [data-enter] .lede { --reveal: 1035ms; }
+  [data-page=waitlist][data-enter] .join { --reveal: 1140ms; }
+  [data-page=waitlist][data-enter] .sheet-foot {
+    animation-name: route-entry-end;
+    --reveal: 1295ms;
+  }
+  .notes-view[data-enter] .timeline { animation: timeline-in 435ms var(--reveal-ease) 1160ms both; }
+  .notes-view[data-enter] .timeline > .milestone { --reveal: calc(1170ms + min(var(--row,0),6) * 105ms); }
+  .notes-view[data-enter] .notes-footer {
+    animation-name: route-entry-end;
+    --reveal: calc(1280ms + min(var(--rows,3),7) * 105ms);
+  }
+}
+
+@keyframes route-sheet-in {
+  from { opacity: 0; transform: translateY(var(--sheet-lift,29px)); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes wordmark-dock {
+  from { transform: translateY(var(--wordmark-travel,0px)); }
+  to { transform: none; }
+}
+@keyframes wordmark-sweep {
+  0% { opacity: 0; mask-position: right; transform: translateY(9px); filter: blur(6px); }
+  43% { opacity: .79; filter: blur(3px); }
+  100% { opacity: 1; mask-position: left; transform: none; filter: none; }
+}
+@keyframes route-detail-in {
+  from { opacity: 0; transform: translateY(12px); filter: blur(11px); }
+  38% { opacity: .69; filter: blur(5px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@keyframes timeline-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes route-entry-end {
+  from { opacity: 0; transform: translateY(10px); filter: blur(9px); }
+  38% { opacity: .67; filter: blur(4px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+@media (max-width: 640px) {
+  .sheet-foot .sheet-links {
+    flex-wrap: nowrap;
+    column-gap: clamp(5px, 1.6vw, 11px);
+    white-space: nowrap;
+  }
+  .home-legal { margin-inline-start: .12em; }
+}

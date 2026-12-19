@@ -5,15 +5,37 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Hadithly privacy policy.">
     <title>Privacy policy · Hadithly</title>
-    <link rel="stylesheet" href="/styles.css">
-      <link rel="icon" href="/assets/logo-black.svg" type="image/svg+xml">
-  </head>
-  <body>
-    <a class="skip-link" href="#main">Skip to content</a>
-    <div class="shell">
-      <header class="site-header"><a class="brand" href="/" aria-label="Hadithly home"><img src="/assets/logo-black.svg" width="28" height="28" alt="">Hadithly</a><nav aria-label="Main navigation"><a href="/#collections">Features</a><a href="/support/">Support</a><a href="/status/">Status</a></nav></header>
-      <main tabindex="-1" id="main" class="document">
-        <p class="eyebrow">Policy</p>
+    <link rel="stylesheet" href="/scene.css">
+    <link rel="stylesheet" href="/documents.css">
+
+      <link rel="icon" href="/assets/hadithly-wadi-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="/assets/hadithly-wadi-64.png" type="image/png" sizes="64x64">
+    <link rel="apple-touch-icon" href="/assets/hadithly-wadi-180.png">
+    <link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/route-motion.css?v=lens-3">
+  <link rel="stylesheet" href="/glass.css?v=verify-1">
+  <script type="module" src="/glass.js?v=verify-1"></script>
+  <script defer src="/vercel-analytics.js"></script>
+</head>
+  <body class="document-body legal-document">
+    <a class="skip" href="#main">Skip to content</a>
+
+  <div class="island">
+    <nav class="dock" aria-label="Main navigation"><span class="dock-lens" aria-hidden="true"></span>
+    <a href="/" data-route="home" aria-label="Home">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m3 10 9-7 9 7v10h-6v-6H9v6H3Z" fill="currentColor"/></svg>
+    </a>
+    <a href="/waitlist/" data-route="waitlist" aria-label="Waitlist">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="1.5"/><path d="m4 7 8 6 8-6" stroke-linejoin="round"/></svg>
+    </a>
+    <a href="/release-notes/" data-route="notes" aria-label="Release notes">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M8 4v16m4-11h4m-4 4h4"/></svg>
+    </a>
+  </nav>
+  </div>
+      <main tabindex="-1" id="main" class="subpage-content frame document">
+
+        <a href="/" class="legal-brand" aria-label="Hadithly home"><span class="brand-name">HADITHLY</span></a>
         <h1>Privacy policy</h1>
         <p class="meta">Effective September 3, 2026</p>
         <p>Hadithly can be used without an account. Hadithly is operated by the developer identified as the seller on its store listing. This policy explains what we collect when you use Hadithly, why it is needed, and how you can delete it.</p>
@@ -26,6 +48,11 @@
         <h2>How we use data</h2>
         <p>We use this data to authenticate your account, sync private reading data, deliver requested notifications, provide subscription access, enforce AI translation limits, review translation proposals, prevent abuse, answer support requests, and keep the service secure.</p>
         <p>Hadithly has no ads. We do not sell personal data or use it for cross-company tracking.</p>
+
+        <h2 id="waitlist-privacy">Waitlist</h2>
+        <p>Joining signs you up immediately. We use your email address to welcome you, invite you to the beta if there’s a spot, and tell you when Hadithly launches. For new signups, we use the browser type reported at signup to put your email address on an invite list: iPhone, iPad, or Mac for iOS; Android for Android; and Windows, Linux, or other browsers for both. We use this category only for beta and launch emails.</p>
+        <p>We keep weekly signup totals to help plan the beta and launch. We count country, browser platform, and primary browser language separately. Cloudflare estimates country from your connection. We use information your browser already sends to estimate platform and language. We don’t store IP addresses or full browser headers for invite routing or weekly totals. We don’t attach the totals to email addresses. We clear these totals from the active database on a 90-day schedule.</p>
+        <p>Cloudflare hosts the waitlist and checks for spam. Resend delivers the emails. Joining does not create a Hadithly account. Unsubscribe from any waitlist email to remove your email and invite category. New entries expire one year after signup and are removed by daily cleanup.</p>
 
         <h2>AI translations</h2>
         <p>When you request an AI translation, Hadithly sends the hadith text and target language to Google Gemini through the Hadithly backend. A community proposal can also include the proposed translation. These requests do not include your email address or profile name. AI text is labeled and is not presented as authoritative religious guidance.</p>
@@ -44,7 +71,12 @@
         <h2>Private usage statistics</h2>
         <p>Hadithly can share grouped outcomes to help improve onboarding, reading reliability, offline downloads, translations and purchases. This setting is separate from crash reporting and can be turned off in Settings, Privacy &amp; data, Share private usage statistics. It does not collect reading text, searches, notes, saved items, evidence, hadith or collection identifiers, exact positions, languages, account identifiers, device identifiers, email, or notification tokens.</p>
         <p>The apps calculate short flow outcomes locally and send bounded counter summaries through Convex. Summaries have a random batch identifier for retry deduplication only; it is never joined to an account or exported. Pending summaries expire within 24 hours. Receipt cleanup runs hourly, with bounded batches drained during the same cleanup cycle. Convex groups the counts by day and platform before sending them to PostHog's EU service. Small unpublished buckets expire after seven days and published aggregate counts in Convex expire after 90 days. PostHog's free service retains aggregate analytics for at least one year and may retain them longer; Hadithly does not promise a shorter vendor retention period.</p>
-        <p>Signing in does not identify you to analytics. Account deletion or opting out clears pending statistics and stops new collection on that device. A request already sent may complete. Published grouped totals have no account binding and cannot be located or removed as your individual history. Hadithly does not enable session replay, person profiles, advertising attribution, or analytics on this website.</p>
+        <p>Signing in does not identify you to analytics. Account deletion or opting out clears pending statistics and stops new collection on that device. A request already sent may complete. Published grouped totals have no account binding and cannot be located or removed as your individual history. Hadithly does not enable session replay, person profiles, or advertising attribution.</p>
+        <label><input type="checkbox" id="page-error-consent"> Send page error reports</label>
+        <p>This optional browser choice sends one fixed page-failure code and build information per page. It sends no page path, query, reading text or account data. It is separate from the native crash setting.</p>
+        <h2 id="website-analytics">Website analytics</h2>
+        <p>Vercel Web Analytics counts visits to our Home, Waitlist and Release Notes pages. PostHog EU counts when someone opens the phone demo, views the waitlist or completes the form. A random identifier in memory connects these events for that page visit only. We do not send email addresses, form entries, full URL parameters, reading history or recordings to website analytics.</p>
+        <p><button type="button" id="website-analytics-opt-out">Toggle website analytics</button> <span id="website-analytics-opt-out-status" role="status"></span></p>
         <h2>Your choices</h2>
         <p>You can read without an account, decline notifications, restore or cancel store purchases, edit your account details, and delete your account. Depending on where you live, you may also have rights to access, correct, export, restrict, or object to processing of your personal data.</p>
 
@@ -57,13 +89,13 @@
         <p>Native crash reporting starts off. If you enable Send crash reports in Privacy &amp; data, Hadithly sends redacted code stacks, build identifiers and coarse failure codes to Sentry. We remove exception messages, account identifiers, reading text, notes, evidence, queries, URLs, screenshots and breadcrumbs. Reports are not joined to your account. Sentry also receives your network address while delivering a report; provider privacy and security terms apply.</p>
         <p>Turning reporting off stops new reports and clears this device's pending crash files. A request already in flight may complete. Already received events follow Sentry's 30-day event retention; uploaded build symbols are retained separately for crash diagnosis. Account deletion cannot locate anonymous reports by account identity. For a provider deletion request, contact support.</p>
         <p>Backend diagnostics contain fixed failure codes and release/environment information, with no account or content data. Google Cloud Monitoring checks fixed public health URLs. These checks never generate translations or notifications.</p>
-        <label><input type="checkbox" id="page-error-consent"> Send page error reports</label>
-        <p>This optional browser choice sends one fixed page-failure code and build information per page. It sends no page path, query, reading text or account data. It is separate from the native crash setting.</p>
+
       </main>
-      <footer class="site-footer"><a class="brand" href="/"><img src="/assets/logo-black.svg" width="24" height="24" alt="">Hadithly</a><nav aria-label="Legal and support"><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/support/">Support</a><a href="/status/">Status</a><a href="/delete-account/">Delete an account</a></nav><span class="copyright">© 2026 Hadithly</span></footer>
-    </div>
+
+  <footer class="document-foot"><a href="/credits/">Credits</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></footer>
+
     <script src="/diagnostics-config.js"></script>
-    <script src="/diagnostics-release.js"></script>
-    <script src="/diagnostics.js"></script>
+  <script src="/diagnostics-release.js"></script>
+  <script src="/diagnostics.js"></script>
   </body>
 </html>

@@ -1,0 +1,272 @@
+import {websiteEvent} from './website-events.js';
+const previews={iphone:{dimensions:[660,1434],label:'iPhone'},android:{dimensions:[540,1170],label:'Android'}};
+
+function file(directory,name){
+  return typeof name==='string'&&/^[a-z0-9][a-z0-9\-_.]*\.(webp|png|mp4)$/i.test(name)?new URL(name,directory).href:null;
+}
+
+function parse(data,directory){
+  const states=new Map();
+  if(data?.version!==1||!data.states)return null;
+  for(const [id,value] of Object.entries(data.states)){
+    if(!/^[a-z0-9-]+$/.test(id)||!file(directory,value?.still))continue;
+    states.set(id,{still:file(directory,value.still),loop:file(directory,value.loop),actions:[]});
+  }
+  for(const [id,state] of states){
+    const actions=Array.isArray(data.states[id].actions)?data.states[id].actions:[];
+    for(const action of actions){
+      const waitlist=data.welcomeOnly===true&&id===data.initial&&action?.to==='waitlist';
+      if(!action||(!waitlist&&!states.has(action.to))||id===action.to||typeof action.label!=='string'||!action.label.trim())continue;
+      const r=action.rect;
+      if(Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[0]>=0&&r[1]>=0&&r[2]>0&&r[3]>0&&r[0]+r[2]<=1.0001&&r[1]+r[3]<=1.0001){
+        state.actions.push({rect:r,to:action.to,label:action.label.trim(),waitlist});
+      }
+    }
+  }
+  return states.has(data.initial)?{states,initial:data.initial,transitions:data.transitions??{}}:null;
+}
+
+export function createPhonePreview(stage,handset,calm,onFrame){
+  const directory=new URL('./assets/app-preview/',import.meta.url);
+  const {dimensions,label}=previews[handset];
+  const stills=new Map();
+  const stillFirst=matchMedia('(pointer:coarse)');
+  const conserve=()=>navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType);
+  const surface=document.createElement('canvas');
+  const video=document.createElement('video');
+  const controls=document.createElement('div');
+  const live=document.createElement('span');
+  surface.width=dimensions[0];
+  surface.height=dimensions[1];
+  const ctx=surface.getContext('2d',{alpha:false});
+  if(!ctx)return null;
+
+  video.muted=true;
+  video.defaultMuted=true;
+  video.playsInline=true;
+  video.setAttribute('playsinline','');
+  video.setAttribute('aria-hidden','true');
+  video.inert=true;
+  Object.assign(video.style,{position:'absolute',width:'1px',height:'1px',opacity:'0',pointerEvents:'none'});
+
+  controls.setAttribute('role','group');
+  controls.setAttribute('aria-label','Hadithly on '+label);
+  controls.hidden=true;
+  const hidden={inlineSize:'1px',blockSize:'1px',padding:'0',overflow:'hidden',clipPath:'inset(50%)',whiteSpace:'nowrap'};
+  Object.assign(controls.style,{position:'absolute',zIndex:'3',inset:'auto auto 10px 10px',...hidden});
+  const focus=()=>Object.assign(controls.style,{inlineSize:'min(260px, calc(100% - 20px))',blockSize:'auto',padding:'.5rem',overflow:'visible',clipPath:'none',whiteSpace:'normal',color:'#fff',background:'#141414',borderRadius:'10px'});
+  controls.addEventListener('focusin',focus);
+  controls.addEventListener('focusout',event=>{
+    if(!controls.contains(event.relatedTarget))Object.assign(controls.style,hidden);
+  });
+  live.setAttribute('aria-live','polite');
+  live.setAttribute('aria-atomic','true');
+  Object.assign(live.style,{position:'absolute',...hidden});
+  stage.append(video,controls,live);
+
+  let manifest,state,active=false,facing=false,unlocked=false,serial=0,working=false,clip=null,frame=0,started=false,attemptedLoop=null;
+  const shown=()=>active&&facing&&!document.hidden;
+  const paint=source=>{
+    ctx.save();
+    ctx.globalCompositeOperation='copy';
+    ctx.drawImage(source,0,0,surface.width,surface.height);
+    ctx.restore();
+    onFrame(surface);
+  };
+  function cancelFrame(){
+    if(frame){
+      if(video.cancelVideoFrameCallback)video.cancelVideoFrameCallback(frame);
+      else cancelAnimationFrame(frame);
+      frame=0;
+    }
+  }
+  function nextFrame(){
+    if(frame||!clip||!shown()||video.paused)return;
+    const update=()=>{
+      frame=0;
+      if(!clip||!shown()||video.paused)return;
+      if(video.readyState>=2)paint(video);
+      nextFrame();
+    };
+    frame=video.requestVideoFrameCallback?video.requestVideoFrameCallback(update):requestAnimationFrame(update);
+  }
+  function stop(){
+    cancelFrame();
+    if(!clip)return;
+    clearTimeout(clip.timer);
+    clip=null;
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  }
+  function play(){
+    if(!clip||!shown())return;
+    const current=clip;
+    video.play().then(()=>{
+      if(clip!==current)return;
+      clearTimeout(current.timer);
+      if(video.readyState>=2)paint(video);
+      nextFrame();
+    }).catch(()=>{
+      if(clip===current&&shown())current.finish();
+    });
+  }
+  function start(url,loop,finish){
+    if(!url||calm.matches||conserve()||stillFirst.matches||!shown())return false;
+    stop();
+    clip={loop,finish,timer:setTimeout(finish,2800)};
+    video.loop=loop;
+    video.src=url;
+    play();
+    return true;
+  }
+  video.addEventListener('ended',()=>{if(clip&&!clip.loop)clip.finish();});
+  video.addEventListener('error',()=>{clip?.finish();});
+
+  function still(id){
+    if(!stills.has(id)){
+      const image=new Image();
+      image.decoding='async';
+      image.src=manifest.states.get(id).still;
+      stills.set(id,image.decode().then(()=>image).catch(()=>{
+        stills.delete(id);
+        return null;
+      }));
+    }
+    return stills.get(id);
+  }
+  function renderControls(restoreFocus=false){
+    const actions=manifest.states.get(state).actions;
+    controls.replaceChildren(...actions.map(action=>{
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=action.label;
+      Object.assign(button.style,{display:'block',width:'100%',minHeight:'36px',marginBlock:'.2rem',color:'#fff',background:'#252525',border:'1px solid #777',borderRadius:'8px'});
+      button.addEventListener('click',()=>take(action,true));
+      return button;
+    }));
+    controls.hidden=!active||!unlocked||!started||actions.length===0;
+    if(restoreFocus){
+      (controls.querySelector('button')||stage).focus({preventScroll:true});
+      if(controls.contains(document.activeElement))focus();
+    }
+  }
+  function sync(){
+    if(!active||!started)return;
+    if(calm.matches||conserve()||stillFirst.matches){
+      if(clip&&!clip.loop){clip.finish();return;}
+      if(clip){
+        const token=serial;
+        stop();
+        still(state).then(img=>{if(img&&!clip&&token===serial)paint(img);});
+      }
+      return;
+    }
+    if(!shown()){
+      video.pause();
+      cancelFrame();
+      return;
+    }
+    if(clip){if(video.paused)play();return;}
+    const loop=manifest.states.get(state).loop;
+    if(!working&&loop&&attemptedLoop!==state){
+      attemptedLoop=state;
+      start(loop,true,stop);
+    }
+  }
+  async function show(id,token,restoreFocus=false){
+    const image=await still(id);
+    if(token!==serial)return false;
+    if(!image)return false;
+    state=id;
+    stage.dataset.previewState=state;
+    started=true;
+    paint(image);
+    renderControls(restoreFocus);
+    return true;
+  }
+  async function take(action,keyboard=false){
+    if(!started||!active||!unlocked||working)return false;
+    if(action.waitlist){
+      const link=document.querySelector('.dock a[data-route="waitlist"]');
+      if(link)link.click();
+      else location.assign('/waitlist/');
+      return true;
+    }
+    const token=++serial;
+    const from=state;
+    if(from===manifest.initial&&action.to==='home')websiteEvent('web_phone_preview_opened');
+    working=true;
+    attemptedLoop=null;
+    stop();
+    for(const button of controls.children)button.setAttribute('aria-disabled','true');
+    const image=await still(action.to);
+    if(token!==serial)return false;
+    if(!image){
+      working=false;
+      still(from).then(previous=>{if(previous&&token===serial)paint(previous);});
+      renderControls(keyboard);
+      sync();
+      return false;
+    }
+    const finish=async()=>{
+      if(token!==serial)return;
+      stop();
+      await show(action.to,token,keyboard);
+      if(token!==serial)return;
+      working=false;
+      live.textContent=action.label;
+      sync();
+    };
+    if(!start(file(directory,manifest.transitions[from+':'+action.to]),false,finish))void finish();
+    return true;
+  }
+
+  fetch(new URL(handset+'-manifest.json',directory),{mode:'same-origin',signal:AbortSignal.timeout(3000)})
+    .then(response=>response.ok?response.json():null)
+    .then(async data=>{
+      manifest=parse(data,directory);
+      if(!manifest)return;
+      if(await show(manifest.initial,serial))sync();
+    }).catch(()=>{});
+  calm.addEventListener('change',sync);
+  stillFirst.addEventListener('change',()=>{attemptedLoop=null;sync();});
+  document.addEventListener('visibilitychange',sync);
+  return {
+    active(enabled){
+      active=enabled;
+      controls.hidden=!enabled||!unlocked||!started||manifest.states.get(state).actions.length===0;
+      if(!enabled){
+        ++serial;
+        working=false;
+        facing=false;
+        unlocked=false;
+        attemptedLoop=null;
+        stop();
+        if(manifest)void show(manifest.initial,serial);
+      }
+      sync();
+    },
+    facing(value,ready){
+      if(facing===value&&unlocked===ready)return;
+      facing=value;
+      unlocked=ready;
+      controls.hidden=!ready||!active||!started||manifest.states.get(state).actions.length===0;
+      sync();
+    },
+    isWelcome(){
+      return started&&!working&&state===manifest.initial&&manifest.states.get(state).actions.some(action=>action.to==='home');
+    },
+    welcomeCue(){
+      if(!this.isWelcome()||!unlocked||!shown())return null;
+      return manifest.states.get(state).actions.find(action=>action.to==='home')?.rect??null;
+    },
+    tap(x,y){
+      if(!started||!shown()||working)return;
+      const action=manifest.states.get(state).actions.find(({rect:[l,t,w,h]})=>x>=l&&x<=l+w&&y>=t&&y<=t+h);
+      if(!action||!unlocked||!active)return false;
+      void take(action);
+      return true;
+    }
+  };
+}
