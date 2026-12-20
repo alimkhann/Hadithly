@@ -21,7 +21,7 @@ let scene, paused=false, pendingHome=false;
 const staticOnly=()=>reduce.matches||net?.saveData||/(^|-)2g$/.test(net?.effectiveType);
 const waiting=()=>document.body.dataset.view==='home'&&root.hasAttribute('data-home-ui');
 function announce() {
-  const playingScene=['revealing','loop','ambient'].includes(host.dataset.state);
+  const playingScene=['revealing','loop','ambient','motion'].includes(host.dataset.state);
   const needsGesture=host.dataset.state==='gesture';
   const available=!!scene&&!staticOnly()&&!forced.matches&&!off&&host.dataset.state!=='poster';
   toggle.disabled=!available||(!playingScene&&!paused&&!needsGesture);
@@ -49,6 +49,7 @@ function player(key,vertical,still) {
   const ac=new AbortController();
   const poster=new Image();
   let intro,loop,ext,loopURL,loopLoading=false,failed=false,step='idle',timer,serial=0,active,retryVideo;
+  let motionImage,motionTimer,motionPhase='reveal';
   const dead=()=>ac.signal.aborted;
   function state(value){
     step=host.dataset.state=value;announce();
@@ -58,23 +59,59 @@ function player(key,vertical,still) {
     active?.removeAttribute('data-visible');
     active=el;el?.setAttribute('data-visible','');frame(el);
   }
-  function fallback(retry=null){
-    if(dead()||step==='poster')return;
-    clearTimeout(timer);serial++;
-    intro?.pause();loop?.pause();
-    retryVideo=retry;
-    state(retry?'gesture':'poster');
+  function showPoster(){
     if(!poster.isConnected){
       poster.alt='';
-      poster.onload=()=>{if(step==='gesture'||step==='poster')show(poster);};
+      poster.onload=()=>{if(step==='gesture'||step==='poster'||paused)show(poster);};
       host.append(poster);poster.src=path+'.webp';
     }
     if(poster.complete&&poster.naturalWidth)show(poster);
   }
+  function stopMotion(){
+    clearTimeout(motionTimer);
+    if(active?.hasAttribute('data-canyon-motion-image'))show(null);
+    for(const image of host.querySelectorAll('[data-canyon-motion-image]'))image.remove();
+    motionImage=undefined;
+  }
+  function fallback(retry=null){
+    if(dead()||step==='poster')return;
+    clearTimeout(timer);serial++;
+    intro?.pause();loop?.pause();stopMotion();
+    retryVideo=retry;
+    state(retry?'gesture':'poster');showPoster();
+  }
   const allowed=()=>!dead()&&!document.hidden&&!paused&&!waiting()&&step!=='poster'&&step!=='gesture';
+  function startMotion(){
+    if(step!=='motion'||!allowed()||motionImage)return;
+    const phase=motionPhase;
+    const img=new Image();
+    motionImage=img;
+    img.alt='';img.setAttribute('data-canyon-motion-image','');
+    img.onload=()=>{
+      if(motionImage!==img||step!=='motion'||!allowed())return;
+      const previous=active;
+      show(img);
+      if(previous?.hasAttribute('data-canyon-motion-image'))previous.remove();
+      if(phase==='reveal'){
+        motionTimer=setTimeout(()=>{
+          motionPhase='loop';motionImage=undefined;startMotion();
+        },10000);
+      }
+    };
+    img.onerror=()=>{if(motionImage===img)fallback(retryVideo);};
+    host.append(img);img.src=path+'-'+phase+'-motion-v1.webp';
+  }
+  function useMotion(video){
+    if(dead()||still||step==='motion'){fallback();return;}
+    clearTimeout(timer);serial++;
+    intro?.pause();loop?.pause();
+    retryVideo=video;
+    motionPhase=video&&video===loop?'loop':'reveal';
+    state('motion');startMotion();
+  }
   function timeout(){
     clearTimeout(timer);
-    timer=setTimeout(()=>fallback(step==='waiting'?intro:step==='loop'?loop:null),6500);
+    timer=setTimeout(()=>useMotion(step==='waiting'?intro:loop),6500);
   }
   function movie(repeat){
     const v=document.createElement('video');
@@ -86,7 +123,7 @@ function player(key,vertical,still) {
       if(dead()||step==='poster')return;
       if(!repeat && ext==='.av1.mp4' && step==='waiting'){
         ext='.mp4';v.src=path+'-reveal'+ext;run(v);
-      }else if(!repeat || step==='loop'||step==='ambient')fallback();
+      }else if(!repeat || step==='loop'||step==='ambient')useMotion(v);
       else failed=true;
     });
     host.append(v);return v;
@@ -109,10 +146,10 @@ function player(key,vertical,still) {
       else v.addEventListener('loadeddata',commit,{once:true});
     }).catch(err=>{
       if(!allowed()||serial!==id||err.name==='AbortError')return;
-      if(err.name==='NotAllowedError')fallback(v);
+      if(err.name==='NotAllowedError')useMotion(v);
       else if(v===intro&&ext==='.av1.mp4'&&step==='waiting'){
         ext='.mp4';v.src=path+'-reveal'+ext;run(v);
-      }else fallback();
+      }else useMotion(v);
     });
   }
   function prepareLoop(){
@@ -121,13 +158,14 @@ function player(key,vertical,still) {
     fetch(path+'-loop'+ext,{priority:'low',signal:ac.signal})
       .then(r=>{if(!r.ok)throw Error('No continuation');return r.blob();})
       .then(blob=>{
-        if(dead()||step==='poster')return;
+        if(dead()||step==='poster'||step==='motion')return;
         loop=movie(true);loopURL=URL.createObjectURL(blob);loop.src=loopURL;
         if(step==='loop')run(loop);
       }).catch(()=>{if(dead())return;failed=true;if(step==='loop')fallback();});
   }
   function begin(){
-    if(still||!document.createElement('video').canPlayType('video/mp4')){fallback();return;}
+    if(still){fallback();return;}
+    if(!document.createElement('video').canPlayType('video/mp4')){useMotion();return;}
     state('choosing');
     extension(vertical).then(value=>{
       if(dead())return;
@@ -140,7 +178,7 @@ function player(key,vertical,still) {
       });
       intro.addEventListener('ended',()=>{
         if(dead()||step!=='revealing'||!intro.ended)return;
-        if(failed)return fallback();
+        if(failed)return useMotion(loop);
         state('loop');prepareLoop();
         if(allowed()){timeout();if(loop)run(loop);}
       });
@@ -151,10 +189,12 @@ function player(key,vertical,still) {
   function hold(){
     clearTimeout(timer);
     intro?.pause();loop?.pause();
+    if(step==='motion'&&motionImage){stopMotion();if(paused)showPoster();}
   }
   function replay(){
     if(still||step==='poster'||step==='gesture'||paused)return;
     hold();serial++;show(null);
+    if(step==='motion'){motionPhase='reveal';return;}
     if(loop?.readyState)loop.currentTime=0;
     if(intro){
       if(intro.readyState)intro.currentTime=0;
@@ -172,6 +212,7 @@ function player(key,vertical,still) {
   function sync(){
     if(!allowed())return hold();
     if(step==='idle')begin();
+    else if(step==='motion')startMotion();
     else if(step==='loop'||step==='ambient'){if(loop)run(loop);else timeout();}
     else if(intro)run(intro);
   }
@@ -209,9 +250,6 @@ toggle.addEventListener('click',e=>{
   if(scene?.retry())return;
   paused=!paused;reconcile();
 });
-document.addEventListener('click',event=>{
-  if(event.isTrusted&&event.detail>0&&!event.target.closest('.canyon-motion-toggle'))scene?.retry();
-},true);
 window.addEventListener('hadithly:view',({detail:{next,old}})=>{
   pendingHome=next==='home'&&!!old;
   if(pendingHome&&!paused){scene?.replay();pendingHome=false;}

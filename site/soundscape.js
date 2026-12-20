@@ -164,20 +164,15 @@ if (AudioContextClass) {
   });
 
   function startAmbient(event) {
-    if(!event.isTrusted || !inside() || event.defaultPrevented ||
-      event.target.closest?.('.optical-button, input, textarea, select, [contenteditable]') ||
-      (event.type==='keydown' && (event.repeat || !['Enter',' '].includes(event.key)))) return;
-    document.removeEventListener('click',startAmbient,true);
-    document.removeEventListener('keydown',startAmbient,true);
-    if(preference==='off'||wanted)return;
-    wanted=true;
+    if (!event.isTrusted || event.detail === 0 || !inside() ||
+      event.composedPath().includes(button)) return;
+    document.removeEventListener('click', startAmbient, true);
+    if (preference === 'off' || wanted) return;
+    wanted = true;
     enable();
   }
-  document.addEventListener('click',startAmbient,true);
-  document.addEventListener('keydown',startAmbient,true);
+  document.addEventListener('click', startAmbient, true);
   motionPreference.addEventListener('change',()=>refreshMeter(playing()));
-  // Only start on load when the browser explicitly says audible Web Audio is allowed.
-  if(preference!=='off' && navigator.getAutoplayPolicy?.('audiocontext')==='allowed') wanted=true;
   document.addEventListener('visibilitychange',sync);
   window.addEventListener('pagehide',()=>context?.suspend().catch(()=>{}));
   window.addEventListener('pageshow',sync);
