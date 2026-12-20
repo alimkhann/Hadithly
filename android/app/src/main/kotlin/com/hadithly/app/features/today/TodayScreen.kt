@@ -683,7 +683,17 @@ internal fun DailyCard(
 
 private fun Modifier.dailyPanel(colors: HadithlyColors, opaque: Boolean): Modifier =
     clip(ChromeShapes.panel)
-        .background(if (opaque) colors.surface else lerp(colors.surface, colors.textPrimary, .038f).copy(alpha = .94f))
+        .background(
+            if (opaque) {
+                colors.surface
+            } else {
+                lerp(
+                    colors.surface,
+                    colors.textPrimary,
+                    .038f
+                ).copy(alpha = .94f)
+            }
+        )
         .border(.65.dp, colors.textPrimary.copy(alpha = .09f), ChromeShapes.panel)
 
 @Composable private fun CardShell(colors: HadithlyColors, content: @Composable () -> Unit) = Box(

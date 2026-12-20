@@ -125,7 +125,7 @@ fun WelcomeScreen() {
             Spacer(Modifier.height(if (compact) 6.dp else 30.dp))
             HadithlyWordmark(
                 color = colors.textPrimary,
-                modifier = Modifier.width(wordmarkWidth),
+                modifier = Modifier.width(wordmarkWidth)
             )
             Spacer(Modifier.weight(1f))
             WelcomeShelf(
@@ -169,11 +169,18 @@ private fun WelcomeShelf(modifier: Modifier) {
             val height = size.height * 1.58f
             val top = (size.height - height) * .5f
             val shade = Brush.verticalGradient(
-                colors = listOf(Color.Transparent, Color.Black.copy(alpha = .37f), Color.Black.copy(alpha = .42f), Color.Transparent),
+                colors = listOf(
+                    Color.Transparent,
+                    Color.Black.copy(alpha = .37f),
+                    Color.Black.copy(alpha = .42f),
+                    Color.Transparent
+                ),
                 startY = top,
                 endY = top + height
             )
-            onDrawBehind { drawRect(shade, topLeft = Offset(0f, top), size = Size(size.width, height)) }
+            onDrawBehind {
+                drawRect(shade, topLeft = Offset(0f, top), size = Size(size.width, height))
+            }
         }
     ) {
         val width = minOf(maxWidth * .424f, maxHeight * .55f)

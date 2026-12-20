@@ -7,7 +7,6 @@ import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.text.ExperimentalTextApi
-
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
@@ -16,10 +15,15 @@ import com.hadithly.app.R
 import java.util.Locale
 
 private val PlatformTypography = Typography()
-@OptIn(ExperimentalTextApi::class)
 
+@OptIn(ExperimentalTextApi::class)
 private val Sora = FontFamily(
-    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { weight ->
+    listOf(
+        FontWeight.Normal,
+        FontWeight.Medium,
+        FontWeight.SemiBold,
+        FontWeight.Bold
+    ).map { weight ->
         Font(
             resId = R.font.sora_variable,
             weight = weight,
@@ -43,7 +47,7 @@ private val SoraTypography = PlatformTypography.run {
         bodySmall = bodySmall.copy(fontFamily = Sora),
         labelLarge = labelLarge.copy(fontFamily = Sora),
         labelMedium = labelMedium.copy(fontFamily = Sora),
-        labelSmall = labelSmall.copy(fontFamily = Sora),
+        labelSmall = labelSmall.copy(fontFamily = Sora)
     )
 }
 
@@ -53,10 +57,8 @@ internal fun chromeTypography(locale: Locale): Typography =
         else -> PlatformTypography
     }
 
-
 @Composable
-internal fun chromeTypeface(weight: FontWeight): Typeface =
-    LocalFontFamilyResolver.current.resolve(
-        MaterialTheme.typography.bodyMedium.fontFamily,
-        fontWeight = weight,
-    ).value as Typeface
+internal fun chromeTypeface(weight: FontWeight): Typeface = LocalFontFamilyResolver.current.resolve(
+    MaterialTheme.typography.bodyMedium.fontFamily,
+    fontWeight = weight
+).value as Typeface

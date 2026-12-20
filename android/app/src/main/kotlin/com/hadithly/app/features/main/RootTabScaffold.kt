@@ -71,15 +71,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.R
+import com.hadithly.app.core.theme.ChromeType
+import com.hadithly.app.core.theme.InterfaceMotion
+import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.ProvideFlatBackdrop
 import com.hadithly.app.core.theme.WadiBackdrop
 import com.hadithly.app.core.theme.WadiBackdropProfile
 import com.hadithly.app.core.theme.dockBackdropLayer
 import com.hadithly.app.core.theme.dockGlass
 import com.hadithly.app.core.theme.rememberDockBackdrop
-import com.hadithly.app.core.theme.ChromeType
-import com.hadithly.app.core.theme.InterfaceMotion
-import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.rememberMotionAllowed
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -296,17 +296,28 @@ private fun HadithlyBottomNavigation(
                                     paintPill = !travelling,
                                     onSelect = {
                                         if (index != actualSelection) {
-                                            val start = if (pillMoving) pillX else hitTargets.boundsFor(actualSelection)?.center?.x
+                                            val start = if (pillMoving) {
+                                                pillX
+                                            } else {
+                                                hitTargets.boundsFor(
+                                                    actualSelection
+                                                )?.center?.x
+                                            }
                                             val end = hitTargets.boundsFor(index)?.center?.x
                                             settleJob?.cancel()
-                                            if (allowMotion && singleRow && start != null && end != null) {
+                                            if (allowMotion && singleRow && start != null &&
+                                                end != null
+                                            ) {
                                                 pillX = start
                                                 pillMoving = true
                                                 settleJob = scope.launch {
                                                     animate(
                                                         initialValue = start,
                                                         targetValue = end,
-                                                        animationSpec = tween(InterfaceMotion.STEP, easing = FastOutSlowInEasing)
+                                                        animationSpec = tween(
+                                                            InterfaceMotion.STEP,
+                                                            easing = FastOutSlowInEasing
+                                                        )
                                                     ) { x, _ -> pillX = x }
                                                     pillMoving = false
                                                 }

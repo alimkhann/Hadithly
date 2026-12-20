@@ -13,12 +13,12 @@ import com.hadithly.app.R
 internal fun HadithlyWordmark(
     color: Color,
     modifier: Modifier = Modifier,
-    contentDescription: String? = "Hadithly",
+    contentDescription: String? = "Hadithly"
 ) {
     Image(
         painterResource(R.drawable.wadi_wordmark),
         contentDescription,
         modifier.aspectRatio(420f / 55f),
-        colorFilter = ColorFilter.tint(color),
+        colorFilter = ColorFilter.tint(color)
     )
 }

@@ -51,7 +51,9 @@ internal fun homeReadingProgress(
     if (hadith.collectionSlug != entry.collectionSlug ||
         (anchor?.collectionSlug ?: hadith.collectionSlug) != entry.collectionSlug ||
         (anchor?.provider ?: hadith.provider) != "sunnah_now"
-    ) return null
+    ) {
+        return null
+    }
     val printedNumber = anchor?.providerHadithId ?: hadith.hadithNumber ?: return null
     val ordinal = printedNumber.takeIf { it.all { digit -> digit in '0'..'9' } }
         ?.toIntOrNull()?.takeIf { it > 0 }?.toDouble() ?: return null
@@ -61,7 +63,9 @@ internal fun homeReadingProgress(
     val guestPosition = summary.state == "unopened" && summary.readOrdinal == null
     if (summary.collectionSlug != entry.collectionSlug || total != total.toInt().toDouble() ||
         ordinal > total || (!accurateStoredPosition && !guestPosition)
-    ) return null
+    ) {
+        return null
+    }
     return summary.copy(state = "in_progress", readOrdinal = ordinal)
 }
 
@@ -95,7 +99,9 @@ internal fun HomeContinueSection(
         )
         Column(
             modifier = Modifier.widthIn(max = coverWidth).fillMaxWidth().testTag(cardTag)
-                .clickable(onClickLabel = continueLabel, role = Role.Button) { onOpen(origin.capture()) },
+                .clickable(onClickLabel = continueLabel, role = Role.Button) {
+                    onOpen(origin.capture())
+                },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {

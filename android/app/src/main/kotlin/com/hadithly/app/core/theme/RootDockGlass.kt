@@ -53,7 +53,9 @@ internal fun rememberDockBackdrop(): DockBackdrop? {
     }
     if (Build.VERSION.SDK_INT < 31 || !LocalView.current.isHardwareAccelerated ||
         rememberStrongGlassContrast() || lowRam
-    ) return null
+    ) {
+        return null
+    }
     val layer = rememberGraphicsLayer()
     return remember(layer) { DockBackdrop(layer) }
 }
@@ -73,11 +75,13 @@ internal fun Modifier.dockGlass(shape: Shape, source: DockBackdrop?): Modifier {
     if (rememberStrongGlassContrast()) return clipped.background(colors.surfaceElevated)
     val dark = colors.background.luminance() < .5f
     val rim = remember(dark) {
-        Brush.linearGradient(listOf(
-            Color.White.copy(alpha = if (dark) .31f else .75f),
-            Color.White.copy(alpha = if (dark) .07f else .28f),
-            Color.White.copy(alpha = if (dark) .19f else .56f)
-        ))
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = if (dark) .31f else .75f),
+                Color.White.copy(alpha = if (dark) .07f else .28f),
+                Color.White.copy(alpha = if (dark) .19f else .56f)
+            )
+        )
     }
     val sheen = remember(dark) {
         Brush.verticalGradient(
@@ -86,7 +90,15 @@ internal fun Modifier.dockGlass(shape: Shape, source: DockBackdrop?): Modifier {
             1f to Color.White.copy(alpha = if (dark) .085f else .16f)
         )
     }
-    val tint = colors.surface.copy(alpha = if (source == null) .88f else if (dark) .55f else .68f)
+    val tint = colors.surface.copy(
+        alpha = if (source == null) {
+            .88f
+        } else if (dark) {
+            .55f
+        } else {
+            .68f
+        }
+    )
     if (source == null) return clipped.background(tint).background(sheen).border(.65.dp, rim, shape)
     val filtered = rememberGraphicsLayer()
     var dockPosition by remember { mutableStateOf<Offset?>(null) }
@@ -95,12 +107,17 @@ internal fun Modifier.dockGlass(shape: Shape, source: DockBackdrop?): Modifier {
         .drawWithCache {
             val radius = 8.dp.toPx()
             val pad = ceil(radius * 2f).toInt()
-            val extent = IntSize(ceil(size.width).toInt() + pad * 2, ceil(size.height).toInt() + pad * 2)
+            val extent = IntSize(
+                ceil(size.width).toInt() + pad * 2,
+                ceil(size.height).toInt() + pad * 2
+            )
             filtered.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
             onDrawWithContent {
                 val sourcePosition = source.position
                 val targetPosition = dockPosition
-                if (sourcePosition != null && targetPosition != null && source.layer.size.width > 0) {
+                if (sourcePosition != null && targetPosition != null &&
+                    source.layer.size.width > 0
+                ) {
                     val delta = sourcePosition - targetPosition
                     filtered.record(size = extent) {
                         translate(left = delta.x + pad, top = delta.y + pad) {

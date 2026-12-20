@@ -227,25 +227,30 @@ internal fun ProvideFlatBackdrop(enabled: Boolean, content: @Composable () -> Un
 }
 
 @Composable
-internal fun WadiBackdrop(
-    modifier: Modifier = Modifier,
-    profile: WadiBackdropProfile? = null
-) {
+internal fun WadiBackdrop(modifier: Modifier = Modifier, profile: WadiBackdropProfile? = null) {
     val field = LocalLightField.current
     val background = LocalHadithlyColors.current.background
     val dim = LocalScenery.current.dim
     val dark = background.luminance() < .5f
     val veil = remember(background, profile, dark, dim) {
-        val stops = profile?.stops ?: listOf(0f to .60f, .44f to if (dark) .86f else .62f, 1f to .10f)
-        Brush.verticalGradient(*stops.map { (at, visible) ->
-            at to background.copy(alpha = 1f - visible * (1f - dim))
-        }.toTypedArray())
+        val stops =
+            profile?.stops ?: listOf(0f to .60f, .44f to if (dark) .86f else .62f, 1f to .10f)
+        Brush.verticalGradient(
+            *stops.map { (at, visible) ->
+                at to background.copy(alpha = 1f - visible * (1f - dim))
+            }.toTypedArray()
+        )
     }
     BoxWithConstraints(modifier.fillMaxSize().background(background)) {
         if (field != null && profile != WadiBackdropProfile.Flat) {
             val height = profile?.height(maxHeight.value)?.dp ?: maxHeight
             Box(Modifier.fillMaxWidth().height(height)) {
-                Image(field.photo, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                Image(
+                    field.photo,
+                    null,
+                    Modifier.matchParentSize(),
+                    contentScale = ContentScale.Crop
+                )
                 Box(Modifier.matchParentSize().background(veil))
             }
         }

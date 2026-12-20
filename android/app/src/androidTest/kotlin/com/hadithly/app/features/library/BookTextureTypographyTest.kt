@@ -4,8 +4,8 @@ import android.graphics.Typeface
 import android.os.Build
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.font.FontWeight
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.LocalizedPreview
 import com.hadithly.app.core.theme.chromeTypeface

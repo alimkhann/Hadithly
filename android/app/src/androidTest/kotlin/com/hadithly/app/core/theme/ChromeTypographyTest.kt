@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -68,9 +68,18 @@ class ChromeTypographyTest {
         val typography = chromeTypography(Locale.US)
         val family = typography.bodyLarge.fontFamily
         assertNotEquals(defaults.bodyLarge.fontFamily, family)
-        assertEquals(defaults.headlineLarge, typography.headlineLarge.copy(fontFamily = defaults.headlineLarge.fontFamily))
-        assertEquals(defaults.bodyMedium, typography.bodyMedium.copy(fontFamily = defaults.bodyMedium.fontFamily))
-        assertEquals(defaults.labelSmall, typography.labelSmall.copy(fontFamily = defaults.labelSmall.fontFamily))
+        assertEquals(
+            defaults.headlineLarge,
+            typography.headlineLarge.copy(fontFamily = defaults.headlineLarge.fontFamily)
+        )
+        assertEquals(
+            defaults.bodyMedium,
+            typography.bodyMedium.copy(fontFamily = defaults.bodyMedium.fontFamily)
+        )
+        assertEquals(
+            defaults.labelSmall,
+            typography.labelSmall.copy(fontFamily = defaults.labelSmall.fontFamily)
+        )
         assertEquals(family, typography.displayLarge.fontFamily)
         assertEquals(family, typography.titleSmall.fontFamily)
         assertEquals(family, typography.labelLarge.fontFamily)
@@ -87,13 +96,18 @@ class ChromeTypographyTest {
     }
 
     @Test fun latinFacesResolveAllWeightsAndKeepMixedScriptFallback() {
-        val weights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
+        val weights =
+            listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
         var faces = emptyList<Typeface>()
         compose.setContent {
             val family = chromeTypography(Locale.US).bodyLarge.fontFamily
             val resolver = LocalFontFamilyResolver.current
             val resolved = weights.map {
-                resolver.resolve(family, fontWeight = it, fontSynthesis = FontSynthesis.None).value as Typeface
+                resolver.resolve(
+                    family,
+                    fontWeight = it,
+                    fontSynthesis = FontSynthesis.None
+                ).value as Typeface
             }
             SideEffect { faces = resolved }
         }
@@ -129,16 +143,22 @@ class ChromeTypographyTest {
                 var dialogOpen by remember { mutableStateOf(false) }
                 Surface(color = colors.background) {
                     Column {
-                        Column(Modifier.fillMaxWidth().padding(20.dp).testTag("sora.chrome.proof")) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(20.dp).testTag("sora.chrome.proof")
+                        ) {
                             RootTabHeading("Settings")
                             Text("Translation Font", style = ChromeType.section)
                             PreferenceChoice(
-                                "Literata", true, "sora.font.literata",
+                                "Literata",
+                                true,
+                                "sora.font.literata",
                                 sampleFontFamily = sampleFont,
                                 sample = "Aa"
                             ) {}
                             PreferenceChoice(
-                                "Monospace", false, "sora.font.monospace",
+                                "Monospace",
+                                false,
+                                "sora.font.monospace",
                                 sampleFontFamily = FontFamily.Monospace,
                                 sample = "Aa"
                             ) {}
@@ -161,18 +181,36 @@ class ChromeTypographyTest {
         }
         val chrome = chromeTypography(Locale.US).bodyLarge.fontFamily
         assertNotEquals(sampleFont, chrome)
-        assertEquals(chrome, compose.onNodeWithText("Literata", useUnmergedTree = true).renderedFont())
-        assertEquals(chrome, compose.onNodeWithText("Monospace", useUnmergedTree = true).renderedFont())
-        assertEquals(chrome, compose.onNodeWithTag("tabs.today.label", useUnmergedTree = true).renderedFont())
-        assertEquals(chrome, compose.onNodeWithText("Settings", useUnmergedTree = true).renderedFont())
+        assertEquals(
+            chrome,
+            compose.onNodeWithText("Literata", useUnmergedTree = true).renderedFont()
+        )
+        assertEquals(
+            chrome,
+            compose.onNodeWithText("Monospace", useUnmergedTree = true).renderedFont()
+        )
+        assertEquals(
+            chrome,
+            compose.onNodeWithTag("tabs.today.label", useUnmergedTree = true).renderedFont()
+        )
+        assertEquals(
+            chrome,
+            compose.onNodeWithText("Settings", useUnmergedTree = true).renderedFont()
+        )
         val image = compose.onNodeWithTag("sora.chrome.proof").captureToImage().asAndroidBitmap()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         File(context.cacheDir, "sora-chrome-proof.png").outputStream().use {
             assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
         compose.onNodeWithText("Open dialog").performClick()
-        assertEquals(chrome, compose.onNodeWithText("Dialog title", useUnmergedTree = true).renderedFont())
-        assertEquals(chrome, compose.onNodeWithText("Dialog message", useUnmergedTree = true).renderedFont())
+        assertEquals(
+            chrome,
+            compose.onNodeWithText("Dialog title", useUnmergedTree = true).renderedFont()
+        )
+        assertEquals(
+            chrome,
+            compose.onNodeWithText("Dialog message", useUnmergedTree = true).renderedFont()
+        )
     }
 
     private fun SemanticsNodeInteraction.renderedFont(): FontFamily? {
@@ -191,11 +229,14 @@ class ChromeTypographyTest {
             CompositionLocalProvider(
                 LocalConfiguration provides configuration,
                 LocalLayoutDirection provides LayoutDirection.Rtl,
-                LocalDensity provides Density(LocalDensity.current.density, 2f),
+                LocalDensity provides Density(LocalDensity.current.density, 2f)
             ) {
                 HadithlyTheme {
                     Box(Modifier.width(176.dp)) {
-                        Text(title, style = MaterialTheme.typography.titleLarge, onTextLayout = { layout = it })
+                        Text(title, style = MaterialTheme.typography.titleLarge, onTextLayout = {
+                            layout =
+                                it
+                        })
                     }
                 }
             }

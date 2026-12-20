@@ -125,8 +125,8 @@ import com.hadithly.app.core.push.PushRegistrationState
 import com.hadithly.app.core.session.currentLibrarySession
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
-import com.hadithly.app.core.theme.HadithlyWordmark
 import com.hadithly.app.core.theme.HadithlyColors
+import com.hadithly.app.core.theme.HadithlyWordmark
 import com.hadithly.app.core.theme.LocalAppScenery
 import com.hadithly.app.core.theme.LocalEditScenery
 import com.hadithly.app.core.theme.LocalHadithlyColors
@@ -1982,7 +1982,7 @@ private fun AboutLegalDestination() {
                 Box(Modifier.weight(1f)) {
                     HadithlyWordmark(
                         color = colors.textPrimary,
-                        modifier = Modifier.width(with(LocalDensity.current) { 107.sp.toDp() }),
+                        modifier = Modifier.width(with(LocalDensity.current) { 107.sp.toDp() })
                     )
                 }
                 Text(

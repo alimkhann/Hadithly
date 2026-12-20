@@ -49,19 +49,20 @@ class HomeContinueTest {
         )
     }
 
-    private fun entry(number: String, updatedAt: Double, provider: String = "sunnah_now") = ProgressEntry(
-        collectionSlug = "bukhari",
-        hadith = HadithRef(
-            hadithId = "hadith-$number",
+    private fun entry(number: String, updatedAt: Double, provider: String = "sunnah_now") =
+        ProgressEntry(
             collectionSlug = "bukhari",
-            collectionName = "Sahih al-Bukhari",
-            volumeId = "volume",
-            hadithNumber = number,
-            arabicText = "",
-            englishText = null,
-            referenceDisplay = "Sahih al-Bukhari $number",
-            provider = provider
-        ),
-        updatedAt = updatedAt
-    )
+            hadith = HadithRef(
+                hadithId = "hadith-$number",
+                collectionSlug = "bukhari",
+                collectionName = "Sahih al-Bukhari",
+                volumeId = "volume",
+                hadithNumber = number,
+                arabicText = "",
+                englishText = null,
+                referenceDisplay = "Sahih al-Bukhari $number",
+                provider = provider
+            ),
+            updatedAt = updatedAt
+        )
 }

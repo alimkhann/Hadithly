@@ -274,15 +274,21 @@ internal fun ReaderPreferenceContent(
                         if (arabic) {
                             ArabicFont.entries.forEach { font ->
                                 PreferenceChoice(
-                                    readerFontLabel(font), edited.arabicFont == font,
-                                    "$prefix.customize.font.${font.wire}", sampleFontFamily = ArabicTypefaces.forFont(font), sample = "الحديث",
+                                        readerFontLabel(font),
+                                        edited.arabicFont == font,
+                                        "$prefix.customize.font.${font.wire}",
+                                        sampleFontFamily = ArabicTypefaces.forFont(font),
+                                        sample = "الحديث"
                                 ) { draft = edited.copy(arabicFont = font) }
                             }
                         } else {
                             TranslationFont.entries.forEach { font ->
                                 PreferenceChoice(
-                                    font.displayName, edited.translationFont == font,
-                                    "$prefix.customize.translationFont.${font.wire}", sampleFontFamily = TranslationTypefaces.forFont(font), sample = "Aa",
+                                        font.displayName,
+                                        edited.translationFont == font,
+                                        "$prefix.customize.translationFont.${font.wire}",
+                                        sampleFontFamily = TranslationTypefaces.forFont(font),
+                                        sample = "Aa"
                                 ) { draft = edited.copy(translationFont = font) }
                             }
                         }
@@ -545,8 +551,13 @@ internal fun ReaderPreferenceContent(
                         fontsExpanded = !fontsExpanded
                     }
                     if (fontsExpanded) ArabicFont.entries.forEach { font ->
-                        PreferenceChoice(readerFontLabel(font), preferences.arabicFont == font, "$prefix.font.${font.wire}",
-                            sampleFontFamily = ArabicTypefaces.forFont(font), sample = "الحديث") { onArabicFont(font) }
+                            PreferenceChoice(
+                                readerFontLabel(font),
+                                preferences.arabicFont == font,
+                                "$prefix.font.${font.wire}",
+                                sampleFontFamily = ArabicTypefaces.forFont(font),
+                                sample = "الحديث"
+                            ) { onArabicFont(font) }
                     }
                 }
             }
