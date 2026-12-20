@@ -167,8 +167,8 @@ struct OnboardingFlowView: View {
         case .reminder: OnboardingReminder()
         case .account:
             OnboardingPage {
-                Text("la2.account_title").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                Text("la2.account_body").font(.body)
+                Text("la2.account_title").appFont(.largeTitle, weight: .bold).accessibilityAddTraits(.isHeader)
+                Text("la2.account_body").appFont(.body)
                 if replayLanguage == nil, !showingSignIn, let choice = environment.preferences.translationDisclosure() {
                     AutomaticTranslationControl(
                         store: environment.preferences, prefix: "onboarding",
@@ -326,7 +326,7 @@ private struct OnboardingBackButton: View {
 @MainActor private func secondary(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
     Button(action: action) {
         Text(title)
-            .font(.body.weight(.medium))
+            .appFont(.body, weight: .medium)
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
     }
@@ -343,7 +343,7 @@ struct OnboardingPrimaryButton: View {
     var body: some View {
         if #available(iOS 26.0, *) {
             Button(action: action) {
-                Text(title).font(.headline).frame(maxWidth: .infinity, minHeight: 39)
+                Text(title).appFont(.headline).frame(maxWidth: .infinity, minHeight: 39)
             }
             .buttonStyle(.glassProminent)
             .buttonBorderShape(.capsule)
@@ -425,7 +425,7 @@ private struct CenteredOnboardingPage<Card: View>: View {
             FeatheredScroll { height in
                 CenteredCardLayout(midpoint: target, viewport: height) {
                     Text(title)
-                        .font(.largeTitle.bold())
+                        .appFont(.largeTitle, weight: .bold)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier(identifier + ".title")
@@ -492,7 +492,7 @@ private struct OnboardingAppearance: View {
 
     var body: some View {
         OnboardingPage {
-            Text("Choose a theme").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            Text("Choose a theme").appFont(.largeTitle, weight: .bold).accessibilityAddTraits(.isHeader)
             Spacer(minLength: Theme.Spacing.lg)
             ScenicThemePicker(selection: $selection)
                 .padding(.horizontal, -Theme.Spacing.xl)
@@ -571,7 +571,7 @@ struct ScenicThemePicker: View {
                     shape.strokeBorder(palette.textPrimary.opacity(selected ? 0.94 : 0.19), lineWidth: selected ? 2 : 1)
                 }
             Text(preset.sceneName)
-                .font(.headline)
+                .appFont(.headline)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
                 .frame(width: width, height: labelHeight)
@@ -665,9 +665,9 @@ private struct OnboardingWeeklyGoal: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 Stepper(value: $minutes, in: 1...60) {
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        Text("Minutes per day").font(.headline)
+                        Text("Minutes per day").appFont(.headline)
                         Text(minutes, format: .number)
-                            .font(.system(.largeTitle, design: .rounded, weight: .semibold))
+                            .appFont(.largeTitle, weight: .semibold)
                             .monospacedDigit()
                             .contentTransition(.numericText())
                     }
@@ -675,10 +675,10 @@ private struct OnboardingWeeklyGoal: View {
                 .accessibilityIdentifier("onboarding.readingMinutes")
                 Divider()
                 HStack {
-                    Text("Reading days").font(.headline)
+                    Text("Reading days").appFont(.headline)
                     Spacer()
                     Text("\(weekdays.nonzeroBitCount) / 7")
-                        .font(.headline)
+                        .appFont(.headline)
                         .monospacedDigit()
                         .contentTransition(.numericText())
                         .accessibilityIdentifier("onboarding.weeklyGoal")
@@ -703,7 +703,7 @@ private struct OnboardingWeeklyGoal: View {
             weekdays ^= flag
         } label: {
             Text(localizedCalendar.veryShortStandaloneWeekdaySymbols[day])
-                .font(.headline)
+                .appFont(.headline)
                 .foregroundStyle(active ? palette.onInteractive : palette.textPrimary)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background {
@@ -997,11 +997,11 @@ struct FirstReadingContent: View {
                     ContentSkeleton(kind: .daily, label: "Loading…")
                         .accessibilityIdentifier("onboarding.dailyLoading")
                 case .failed:
-                    Text("Reading could not load").font(.headline)
+                    Text("Reading could not load").appFont(.headline)
                     Button("Try again", action: onRetry).frame(minHeight: 44)
                         .accessibilityIdentifier("onboarding.dailyRetry")
                 case .result(.unavailable):
-                    Text("No reading in this language is available yet.").font(.headline)
+                    Text("No reading in this language is available yet.").appFont(.headline)
                         .accessibilityIdentifier("onboarding.readingUnavailable")
                     if store == nil {
                         Button("Choose another language", action: onChooseLanguage).frame(minHeight: 44)
@@ -1027,7 +1027,7 @@ struct FirstReadingContent: View {
             HStack(spacing: Theme.Spacing.sm) {
                 Circle().fill(ReaderGradeDot.color(for: kind, palette: palette))
                     .frame(width: 8, height: 8)
-                Text("\(shortName) – \(item.providerHadithId)").font(.subheadline.weight(.semibold))
+                Text("\(shortName) – \(item.providerHadithId)").appFont(.subheadline, weight: .semibold)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isHeader)
@@ -1044,7 +1044,7 @@ struct FirstReadingContent: View {
             }
             if !item.text.credits.isEmpty {
                 Button("Sources") { detailsVisible.toggle() }
-                    .font(.footnote)
+                    .appFont(.footnote)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("onboarding.readingCredits")
             }
@@ -1073,7 +1073,7 @@ struct FirstReadingContent: View {
                 grade: item.authenticity.normalizedGrade,
                 sourceName: item.authenticity.sourceName, locale: locale)
         )
-        .font(.footnote)
+        .appFont(.footnote)
         if let raw = item.referenceUrl, let url = URL(string: raw) {
             Link(item.referenceDisplay, destination: url).frame(minHeight: 44)
         }
@@ -1093,12 +1093,12 @@ struct FirstReadingContent: View {
                     credit.scope == .original
                         ? LocalizedStringKey("Original source") : LocalizedStringKey("Translation source")
                 )
-                .font(.caption)
-                Text(credit.attribution).font(.footnote)
+                .appFont(.caption)
+                Text(credit.attribution).appFont(.footnote)
                 if let raw = credit.url, let url = URL(string: raw) {
                     Link(credit.licenseName, destination: url).frame(minHeight: 44)
                 } else {
-                    Text(credit.licenseName).font(.footnote)
+                    Text(credit.licenseName).appFont(.footnote)
                 }
             }
         }

@@ -80,7 +80,7 @@
     <string name="q1_remaining" formatted="false">Límite de siete días: quedan %1$d de %2$d</string>
     <string name="q1_retry_at" formatted="false">Disponible de nuevo %1$s</string>
     <string name="q1_quota_exhausted">Usaste tu cuota de siete días. La lectura y las traducciones existentes siguen siendo gratuitas.</string>
-    <string name="app_today">Hoy</string>
+    <string name="app_today">Inicio</string>
     <string name="app_library">Biblioteca</string>
     <string name="app_saved">Guardado</string>
     <string name="app_settings">Configuración</string>

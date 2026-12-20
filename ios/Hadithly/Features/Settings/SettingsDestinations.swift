@@ -94,7 +94,7 @@ private struct SettingsLinkRow: View {
                         .foregroundStyle(Theme.textPrimary)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -134,10 +134,7 @@ struct ProfileView: View {
     @State private var firstName = ""
     @State private var lastName = ""
     @State private var isSigningOut = false
-    @State private var showDeleteConfirmation = false
-    @State private var pendingDeletionSession: LibrarySyncSession?
     @State private var isDeletingAccount = false
-    @State private var deletionError: String?
     @State private var notice: String?
     @State private var isSaving = false
     @State private var photoItem: PhotosPickerItem?
@@ -152,16 +149,16 @@ struct ProfileView: View {
                     avatar
                     VStack(alignment: .leading, spacing: 2) {
                         Text(displayName)
-                            .font(.headline)
+                            .appFont(.headline)
                             .foregroundStyle(Theme.textPrimary)
                         if let email = clerk.user?.primaryEmailAddress?.emailAddress {
                             Text(email)
-                                .font(.footnote)
+                                .appFont(.footnote)
                                 .foregroundStyle(Theme.textSecondary)
                         }
                         if clerk.user?.hasImage != true {
                             Text("Avatar is set by your sign-in method.")
-                                .font(.caption2)
+                                .appFont(.caption2)
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     }
@@ -219,24 +216,8 @@ struct ProfileView: View {
                 }
                 .disabled(endingSession || isSaving || isUploadingPhoto)
 
-                if session.status == .active {
-                    Section {
-                        Button(role: .destructive) {
-                            pendingDeletionSession = currentLibrarySession()
-                            showDeleteConfirmation = pendingDeletionSession != nil
-                        } label: {
-                            if isDeletingAccount {
-                                ProgressView().frame(maxWidth: .infinity)
-                            } else {
-                                Label("Delete account", systemImage: "trash")
-                            }
-                        }
-                        .accessibilityIdentifier("settings.deleteAccount")
-                    } footer: {
-                        AccountDeletionWarning()
-                    }
-                    .disabled(endingSession || isSaving || isUploadingPhoto)
-                }
+                AccountDeletionSection(
+                    isDeleting: $isDeletingAccount, isBusy: isSigningOut || isSaving || isUploadingPhoto)
             }
         }
         .task {
@@ -246,28 +227,7 @@ struct ProfileView: View {
         }
         .onChange(of: clerk.session?.id) { _, _ in
             owner = nil
-            showDeleteConfirmation = false
-            pendingDeletionSession = nil
-            deletionError = nil
             dismiss()
-        }
-        .modifier(
-            AccountDeletionConfirmation(isPresented: $showDeleteConfirmation) {
-                guard let captured = pendingDeletionSession else { return }
-                pendingDeletionSession = nil
-                Task { await deleteAccount(captured) }
-            }
-        )
-        .alert(
-            "Account deletion failed",
-            isPresented: Binding(
-                get: { deletionError != nil },
-                set: { if !$0 { deletionError = nil } }
-            )
-        ) {
-            Button("OK") { deletionError = nil }
-        } message: {
-            RuntimeStatusNotice(source: deletionError ?? "Please try again.")
         }
     }
 
@@ -304,7 +264,7 @@ struct ProfileView: View {
         ZStack {
             Theme.surfaceElevated
             Text(initials)
-                .font(.title3.weight(.semibold))
+                .appFont(.title3, weight: .semibold)
                 .foregroundStyle(Theme.textSecondary)
         }
     }
@@ -324,16 +284,6 @@ struct ProfileView: View {
             if clerk.session == nil { environment.handleSignOut() }
         } catch {
             notice = ProfileNotice.retry.rawValue
-        }
-    }
-
-    private func deleteAccount(_ captured: LibrarySyncSession) async {
-        isDeletingAccount = true
-        defer { isDeletingAccount = false }
-        do {
-            try await environment.deleteAccount(captured)
-        } catch {
-            deletionError = error.localizedDescription
         }
     }
 
@@ -522,7 +472,7 @@ private struct SceneImageControls: View {
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .accessibilityHidden(true)
                 Slider(value: dim, in: 0...1)
                     .accessibilityLabel("Dimming")
@@ -606,7 +556,7 @@ struct ReadingTypeView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Confirm before removing")
                             Text("Ask before removing saved items")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(palette.textSecondary)
                         }
                     }
@@ -665,12 +615,12 @@ struct OfflineStorageView: View {
                 .accessibilityIdentifier("settings.offline.learnMore")
                 if let actionNotice {
                     Text(actionNotice)
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }
                 if let lastError = environment.offline.lastError {
                     OfflineStatusNotice(source: lastError)
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }
             } footer: {
@@ -710,7 +660,7 @@ struct OfflineStorageView: View {
                 .accessibilityIdentifier("settings.offline.clearCache")
                 if let clearNotice {
                     OfflineStatusNotice(source: clearNotice)
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }
             } header: {
@@ -755,7 +705,7 @@ struct OfflineStorageView: View {
     private func usage(_ title: LocalizedStringKey, icon: String, bytes: Int64) -> some View {
         LabeledContent {
             Text(bytes == 0 ? "0 KB" : OfflineModels.format(bytes: bytes))
-                .font(.body.weight(.semibold))
+                .appFont(.body, weight: .semibold)
                 .monospacedDigit()
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: true, vertical: false)
@@ -835,7 +785,7 @@ struct OfflineCollectionRow: View {
                 VStack(alignment: .leading, spacing: 0) {
                     layeredButtons(for: status, store: store)
                 }
-                .font(.subheadline.weight(.medium))
+                .appFont(.subheadline, weight: .medium)
                 .labelStyle(.titleAndIcon)
                 .multilineTextAlignment(.leading)
             } else if typeSize.isAccessibilitySize {
@@ -854,10 +804,10 @@ struct OfflineCollectionRow: View {
     private func details(_ status: OfflineCollectionStatus, store: OfflineStore, layered: Bool) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text(name)
-                .font(.body.weight(.medium))
+                .appFont(.body, weight: .medium)
                 .foregroundStyle(Theme.textPrimary)
             Text(statusLine(for: status, store: store))
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(Theme.textPrimary.opacity(0.76))
             if layered && status == .verifying {
                 ProgressView()
@@ -988,7 +938,7 @@ struct OfflineCollectionRow: View {
         Button(role: role, action: perform) {
             Label(title, systemImage: icon)
                 .labelStyle(.iconOnly)
-                .font(.title2)
+                .appFont(.title2)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -1023,7 +973,7 @@ struct OfflineCollectionRow: View {
             }
         case .verifying:
             Text("Checking…")
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(Theme.textSecondary)
         case .failed:
             HStack(spacing: Theme.Spacing.xs) {
@@ -1103,12 +1053,12 @@ struct DailyReminderCard: View {
                 .background(.thinMaterial, in: .circle)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text("One hadith a day").font(.headline)
+                Text("One hadith a day").appFont(.headline)
                     .accessibilityIdentifier(onboarding ? "onboarding.reminder.title" : "settings.notifications.title")
                 if signedIn {
-                    Text("One quiet reminder with the selected translation.").font(.subheadline)
+                    Text("One quiet reminder with the selected translation.").appFont(.subheadline)
                 } else {
-                    Text("Sign in to receive the daily hadith on this device.").font(.subheadline)
+                    Text("Sign in to receive the daily hadith on this device.").appFont(.subheadline)
                         .accessibilityIdentifier("settings.notifications.signedOut")
                 }
             }
@@ -1139,7 +1089,7 @@ struct NotificationsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 Text("Daily hadith")
-                    .font(.largeTitle.bold())
+                    .appFont(.largeTitle, weight: .bold)
                     .accessibilityAddTraits(.isHeader)
                 DailyReminderCard(signedIn: clerk.session != nil, onboarding: false)
                 if clerk.session != nil {
@@ -1205,7 +1155,7 @@ struct NotificationsView: View {
                 RuntimeStatusNotice(
                     source: statusLine, fallback: "Could not register this device. Check your connection and try again."
                 )
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
             }
         }
@@ -1430,8 +1380,10 @@ struct SubscriptionView: View {
                     .accessibilityIdentifier("settings.subscription.restore")
                     Link("Manage subscription", destination: status?.store == "play_store" ? URL(string: "https://play.google.com/store/account/subscriptions")! : SettingsLinks.appleSubscriptions)
                     Text("q2.manage")
-                        .font(.footnote)
-                    if let message = environment.purchases.errorMessage { RuntimeStatusNotice(source: message).font(.footnote) }
+                        .appFont(.footnote)
+                    if let message = environment.purchases.errorMessage {
+                        RuntimeStatusNotice(source: message).appFont(.footnote)
+                    }
                 }
             } else {
                 Section {
@@ -1471,6 +1423,75 @@ struct AccountDeletionConfirmation: ViewModifier {
     }
 }
 
+private struct AccountDeletionSection: View {
+    @Environment(Clerk.self) private var clerk
+    @Environment(AppEnvironment.self) private var environment
+    @Binding var isDeleting: Bool
+    let isBusy: Bool
+
+    @State private var showConfirmation = false
+    @State private var pendingSession: LibrarySyncSession?
+    @State private var deletionError: String?
+
+    var body: some View {
+        if clerk.session?.status == .active {
+            Section {
+                Button(role: .destructive) {
+                    pendingSession = currentLibrarySession()
+                    showConfirmation = pendingSession != nil
+                } label: {
+                    if isDeleting {
+                        ProgressView().frame(maxWidth: .infinity)
+                    } else {
+                        Label("Delete account", systemImage: "trash")
+                    }
+                }
+                .accessibilityIdentifier("settings.deleteAccount")
+            } footer: {
+                AccountDeletionWarning()
+            }
+            .disabled(isBusy || isDeleting)
+            .onChange(of: clerk.session?.id) { _, _ in
+                pendingSession = nil
+                showConfirmation = false
+                deletionError = nil
+            }
+            .modifier(
+                AccountDeletionConfirmation(isPresented: $showConfirmation) {
+                    guard !isBusy, !isDeleting, let captured = pendingSession,
+                        currentLibrarySession() == captured
+                    else { return }
+                    pendingSession = nil
+                    isDeleting = true
+                    Task { await delete(captured) }
+                }
+            )
+            .alert(
+                "Account deletion failed",
+                isPresented: Binding(
+                    get: { deletionError != nil },
+                    set: { if !$0 { deletionError = nil } }
+                )
+            ) {
+                Button("OK") { deletionError = nil }
+            } message: {
+                RuntimeStatusNotice(source: deletionError ?? "Please try again.")
+            }
+        }
+    }
+
+    private func delete(_ captured: LibrarySyncSession) async {
+        defer { isDeleting = false }
+        do {
+            try await environment.deleteAccount(captured)
+        } catch {
+            if currentLibrarySession() == captured {
+                deletionError = error.localizedDescription
+            }
+        }
+    }
+}
+
 #if DEBUG
 struct AccountDeletionCopyAuditFixture: View {
     @State private var showConfirmation = false
@@ -1497,6 +1518,7 @@ struct PrivacyDataView: View {
     @State private var showExportConfirm = false
     @State private var pendingExportContext: LibraryWriteContext?
     @State private var isExporting = false
+    @State private var isDeletingAccount = false
     @State private var exportTask: Task<Void, Never>?
     @State private var preparedExport: LibraryPreparedExport?
     private var exportURL: URL? { preparedExport?.url }
@@ -1527,7 +1549,7 @@ struct PrivacyDataView: View {
                     } label: {
                         Text(LocalizedStringKey(isExporting ? "Preparing…" : "Export my data"))
                     }
-                    .disabled(isExporting)
+                    .disabled(isExporting || isDeletingAccount)
                     .accessibilityIdentifier("settings.export")
                     if let exportURL {
                         ShareLink(item: exportURL) {
@@ -1537,7 +1559,7 @@ struct PrivacyDataView: View {
                     }
                     if let exportError {
                         RuntimeStatusNotice(source: exportError)
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.red)
                     }
                 } else {
@@ -1549,6 +1571,8 @@ struct PrivacyDataView: View {
             } footer: {
                 Text("Download your profile, settings, saved items, folders, reading progress and contributions. Guest data stays on this device.")
             }
+
+            AccountDeletionSection(isDeleting: $isDeletingAccount, isBusy: isExporting || showExportConfirm)
 
             Section("Policies") {
                 SettingsLinkRow(
@@ -1718,16 +1742,21 @@ struct HelpSupportView: View {
 
 struct AboutLegalView: View {
     @Environment(AppEnvironment.self) private var environment
+    @ScaledMetric(relativeTo: .subheadline) private var wordmarkWidth = 107.0
 
     var body: some View {
         SettingsList("About & legal") {
             Section {
                 LabeledContent("Version", value: SettingsLinks.appVersion)
                 Text("A quiet reader for the seven major hadith collections. Arabic text is licensed from its sources; AI translations are always labeled.")
-                    .font(.subheadline)
+                .appFont(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
             } header: {
-                Text("Hadithly")
+                Image("HadithlyWordmark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: wordmarkWidth)
+                    .accessibilityLabel(Text(verbatim: "Hadithly"))
             }
 
             Section("Legal") {
@@ -1773,7 +1802,7 @@ struct ProfileStatusNotice: View {
                 RuntimeStatusNotice(source: source)
             }
         }
-        .font(.footnote)
+        .appFont(.footnote)
         .foregroundStyle(Theme.textSecondary)
         .accessibilityIdentifier("settings.profile.notice")
     }
@@ -1862,7 +1891,7 @@ struct OfflineStatusNotice: View {
     @Environment(\.locale) private var locale
     let source: String
     var body: some View {
-        Text(OfflineCopy.message(source, locale: locale)).font(.caption).foregroundStyle(Theme.textSecondary)
+        Text(OfflineCopy.message(source, locale: locale)).appFont(.caption).foregroundStyle(Theme.textSecondary)
             .accessibilityIdentifier("settings.offline.notice")
     }
 }
@@ -1877,7 +1906,8 @@ struct OfflineNoticeCopyAuditFixture: View {
         SettingsList("Offline storage") {
             Section {
                 Text(name).accessibilityIdentifier("offlineAudit.name")
-                Text(rendered).font(.caption).foregroundStyle(Theme.textSecondary).accessibilityIdentifier("offlineAudit.notice")
+                Text(rendered).appFont(.caption).foregroundStyle(Theme.textSecondary).accessibilityIdentifier(
+                    "offlineAudit.notice")
                 Button("Next fixture notice") { index = (index + 1) % OfflineCopy.keys.count }
                     .accessibilityIdentifier("offlineAudit.next")
                 Button("Local callback") { callbacks += 1 }.accessibilityIdentifier("offlineAudit.callback")

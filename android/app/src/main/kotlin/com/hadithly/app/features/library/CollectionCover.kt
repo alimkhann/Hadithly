@@ -12,6 +12,8 @@ import com.hadithly.app.R
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.SampledArtwork
 
+internal const val LIBRARY_COVER_ASPECT = 0.66f
+
 @Composable
 fun CollectionCover(
     position: Int,

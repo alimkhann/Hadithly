@@ -50,7 +50,6 @@ enum Theme {
 
     enum Typography {
         static let actionSymbol = Font.body.weight(.medium)
-        static let captionLabel = Font.caption.weight(.semibold)
     }
 
     // Canvas & surfaces
@@ -111,7 +110,7 @@ struct TabHeading: View {
 
     var body: some View {
         Text(title)
-            .font(.largeTitle.bold())
+            .appFont(.largeTitle, weight: .bold)
             .accessibilityAddTraits(.isHeader)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }

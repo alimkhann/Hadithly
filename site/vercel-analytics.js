@@ -1,0 +1,37 @@
+function webAnalyticsAllowed(){
+  if(location.hostname!=='hadithly.app'||navigator.globalPrivacyControl||navigator.doNotTrack==='1')return false;
+  try{return localStorage.getItem('hadithly.website-analytics')!=='off';}catch{return true;}
+}
+if(webAnalyticsAllowed()){
+  window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments);};
+  window.va('beforeSend',event=>{
+    if(!webAnalyticsAllowed())return null;
+    const url=new URL(event.url,location.origin);
+    if(url.origin!==location.origin||!['/','/waitlist','/release-notes'].includes(url.pathname.replace(/\/$/,'')||'/'))return null;
+    url.search='';url.hash='';
+    const next={...event,url:url.href};
+    if(typeof next.referrer==='string'&&next.referrer){
+      try{next.referrer=new URL(next.referrer).origin;}catch{delete next.referrer;}
+    }
+    return next;
+  });
+  const script=document.createElement('script');
+  script.src='/_vercel/insights/script.js';
+  script.defer=true;document.head.append(script);
+}
+const analyticsToggle=document.querySelector('#website-analytics-opt-out');
+if(analyticsToggle){
+  const status=document.querySelector('#website-analytics-opt-out-status');
+  function update(){
+    const allowed=webAnalyticsAllowed();
+    analyticsToggle.setAttribute('aria-pressed',String(!allowed));
+    status.textContent=navigator.globalPrivacyControl||navigator.doNotTrack==='1'
+      ?'Analytics is off because of your browser privacy preference.'
+      :allowed?'Website analytics is on in this browser.':'Website analytics is off in this browser.';
+  }
+  analyticsToggle.addEventListener('click',()=>{
+    try{localStorage.setItem('hadithly.website-analytics',webAnalyticsAllowed()?'off':'on');update();}
+    catch{status.textContent='This browser did not let us save your preference.';}
+  });
+  update();
+}

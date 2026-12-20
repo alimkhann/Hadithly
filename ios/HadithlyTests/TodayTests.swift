@@ -5,10 +5,35 @@ final class TodayTests: XCTestCase {
     @MainActor
     func testContinueCoverUsesOnlyTheExactEdition() {
         for (index, collection) in ReaderModels.collections.enumerated() {
-            XCTAssertEqual(ContinueReadingRail.coverPosition(for: collection.slug), index + 1)
+            XCTAssertEqual(ContinueReadingHero.coverPosition(for: collection.slug), index + 1)
         }
-        XCTAssertEqual(ContinueReadingRail.coverPosition(for: "samt-bukhari"), 0)
-        XCTAssertEqual(ContinueReadingRail.coverPosition(for: "samt-muwatta-malik"), 0)
+        XCTAssertEqual(ContinueReadingHero.coverPosition(for: "samt-bukhari"), 0)
+        XCTAssertEqual(ContinueReadingHero.coverPosition(for: "samt-muwatta-malik"), 0)
+    }
+
+    func testContinueHeroSelectsNewestUsableEntryAndHidesAnEmptyHistory() {
+        let hadith = HadithRef(
+            hadithId: "h1", collectionSlug: "bukhari", collectionName: "Sahih al-Bukhari",
+            volumeId: "v1", hadithNumber: "1", arabicText: "", englishText: nil,
+            referenceDisplay: "Sahih al-Bukhari 1")
+        let earlier = ProgressEntry(
+            collectionSlug: "bukhari", hadith: hadith, updatedAt: Date(timeIntervalSince1970: 1))
+        let newest = ProgressEntry(collectionSlug: "bukhari", hadith: hadith, updatedAt: Date(timeIntervalSince1970: 2))
+        let missing = ProgressEntry(collectionSlug: "muslim", hadith: nil, updatedAt: Date(timeIntervalSince1970: 3))
+        XCTAssertNil(ContinueReadingHero.newest(in: []))
+        XCTAssertNil(ContinueReadingHero.newest(in: [missing]))
+        XCTAssertEqual(ContinueReadingHero.newest(in: [missing, earlier, newest]), newest)
+    }
+
+    func testContinueHeroProgressRequiresAVerifiedWholeHadithOrdinalAndTotal() throws {
+        let progress = try XCTUnwrap(ContinueReadingProgress(ordinal: "4", total: 10))
+        XCTAssertEqual(progress.fraction, 0.4, accuracy: 0.0001)
+        XCTAssertEqual(ContinueReadingProgress(ordinal: "10", total: 10)?.fraction, 1)
+        XCTAssertNil(ContinueReadingProgress(ordinal: "4a", total: 10))
+        XCTAssertNil(ContinueReadingProgress(ordinal: "٤", total: 10))
+        XCTAssertNil(ContinueReadingProgress(ordinal: "4", total: nil))
+        XCTAssertNil(ContinueReadingProgress(ordinal: "4", total: .infinity))
+        XCTAssertNil(ContinueReadingProgress(ordinal: "4", total: 3))
     }
 
     func testWelcomeStripEmphasisIsContinuousInBothDirections() {

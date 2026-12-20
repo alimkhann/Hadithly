@@ -68,7 +68,7 @@ struct SavedView: View {
                         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                             if let heading = row.heading {
                                 Text(verbatim: heading)
-                                    .font(.headline)
+                                    .appFont(.headline)
                                     .foregroundStyle(palette.textPrimary)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -222,13 +222,13 @@ struct SavedView: View {
                 }
                 VStack(spacing: Theme.Spacing.sm) {
                     Text(LocalizedStringKey(emptyFolder ? "This folder is empty" : filter.emptyTitle))
-                        .font(.title2.bold())
+                        .appFont(.title2, weight: .bold)
                     Text(
                         LocalizedStringKey(
                             emptyFolder
                                 ? "Move saved hadiths into this folder from their menu." : filter.emptyMessage)
                     )
-                    .font(.subheadline)
+                    .appFont(.subheadline)
                     .foregroundStyle(palette.textPrimary.opacity(0.84))
                     .lineSpacing(3)
                 }
@@ -248,7 +248,7 @@ struct SavedView: View {
                 } else if let openLibrary {
                     Button(action: openLibrary) {
                         Label("Library", systemImage: "books.vertical")
-                            .font(.headline)
+                            .appFont(.headline)
                             .padding(.horizontal, Theme.Spacing.lg)
                             .frame(minHeight: 44)
                             .readerControlSurface(in: Capsule())
@@ -321,9 +321,9 @@ struct SavedView: View {
                         .font(.title3)
                     Spacer(minLength: Theme.Spacing.md)
                     Text(count, format: .number)
-                        .font(.subheadline.monospacedDigit())
+                        .appFont(.subheadline, monospacedDigits: true)
                 }
-                name.font(.subheadline.weight(.semibold)).lineLimit(1)
+                name.appFont(.subheadline, weight: .semibold).lineLimit(1)
             }
             .padding(Theme.Spacing.lg)
             .frame(width: typeSize.isAccessibilitySize ? 220 : 144, alignment: .leading)

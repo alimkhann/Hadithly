@@ -35,19 +35,21 @@ enum AppLocalization {
 private struct AppNavigationTitle: ViewModifier {
     @Environment(\.locale) private var locale
     let key: String
+    let tabs: Bool
 
     func body(content: Content) -> some View {
         content.navigationTitle(AppLocalization.string(key, locale: locale))
+            .appBarTypography(tabs: tabs)
     }
 }
 
 extension View {
     func appNavigationTitle(_ key: String) -> some View {
-        modifier(AppNavigationTitle(key: key))
+        modifier(AppNavigationTitle(key: key, tabs: false))
     }
 
     func appTabTitle(_ key: String) -> some View {
-        appNavigationTitle(key)
+        modifier(AppNavigationTitle(key: key, tabs: true))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
     }

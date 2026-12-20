@@ -542,23 +542,23 @@ environment.readerExperience.pageTransition == .fastFade
             CollectionCover(position: position)
                 .frame(width: coverWidth)
             Text(verbatim: collectionName)
-                .font(.title2.weight(.semibold))
+                .appFont(.title2, weight: .semibold)
                 .foregroundStyle(palette.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("reader.opening.collection")
             if let recovery {
                 Text(openingErrorTitle(recovery.failure))
-                    .font(.headline)
+                    .appFont(.headline)
                     .foregroundStyle(palette.textPrimary)
                     .accessibilityIdentifier("reader.opening.error")
                 if recovery.failure == .connection {
                     Text("Check your connection and try again.")
-                        .font(.footnote)
+                        .appFont(.footnote)
                         .foregroundStyle(palette.textSecondary)
                 }
             } else {
                 Text("Loading…")
-                    .font(.subheadline)
+                    .appFont(.subheadline)
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("reader.loading")
             }
@@ -597,7 +597,7 @@ environment.readerExperience.pageTransition == .fastFade
                 Text("Retry").hidden()
                 Text(title)
             }
-            .font(.subheadline.weight(.semibold))
+            .appFont(.subheadline, weight: .semibold)
             .foregroundStyle(palette.onInteractive)
             .frame(minWidth: 76, minHeight: 30)
         }
@@ -804,7 +804,7 @@ environment.readerExperience.pageTransition == .fastFade
                     !model.isLocalPreview, environment.readerExperience.showsActionHint
                 {
                     HStack(spacing: Theme.Spacing.md) {
-                        Text("Touch and hold a hadith to bookmark, add a note or share.").font(.caption)
+                            Text("Touch and hold a hadith to bookmark, add a note or share.").appFont(.caption)
                         Button { environment.readerExperience.dismissActionHint() } label: {
                             Image(systemName: "xmark").frame(width: 32, height: 32)
                         }.accessibilityLabel("Dismiss hint")
@@ -1653,7 +1653,7 @@ private struct ReaderPerformanceProbe: View {
     let progress: ReaderScrollProgress
     var body: some View {
         Text("\(ReaderRenderProbe.rootEvaluations):\(progress.fraction)")
-            .font(.caption2).accessibilityIdentifier("reader.performance.root").allowsHitTesting(false)
+            .appFont(.caption2).accessibilityIdentifier("reader.performance.root").allowsHitTesting(false)
     }
 }
 #endif
@@ -1832,9 +1832,10 @@ struct ReaderMenuStack: View {
         Button(action: action) {
             HStack(spacing: Theme.Spacing.sm) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(LocalizedStringKey(title)).font(.headline).foregroundStyle(palette.textPrimary).fixedSize(horizontal: false, vertical: true)
+                    Text(LocalizedStringKey(title)).appFont(.headline).foregroundStyle(palette.textPrimary).fixedSize(
+                        horizontal: false, vertical: true)
                     if let subtitle {
-                        Text(verbatim: subtitle).font(.caption).foregroundStyle(palette.textSecondary)
+                        Text(verbatim: subtitle).appFont(.caption).foregroundStyle(palette.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -1930,7 +1931,7 @@ private struct ReaderUnfocusedProgressPills: View {
             }
             if isPartialEdition {
                 Label("Partial edition", systemImage: "book.closed")
-                    .font(Theme.Typography.captionLabel)
+                    .appFont(.caption, weight: .semibold)
                     .foregroundStyle(palette.textPrimary)
                     .accessibilityIdentifier("reader.partialEdition")
             }
@@ -1976,9 +1977,10 @@ private struct ReaderUnfocusedProgressPills: View {
     private func pillContent(number: String, suffix: String, fill: Double) -> some View {
         let clamped = min(1, max(0, fill))
         return HStack(spacing: Theme.Spacing.xs) {
-            Text(number).font(.caption.weight(.bold)).foregroundStyle(palette.textPrimary).fixedSize(horizontal: false, vertical: true)
+            Text(number).appFont(.caption, weight: .bold).foregroundStyle(palette.textPrimary).fixedSize(
+                horizontal: false, vertical: true)
             // The progress fill can brighten dark glass under the caption; keep the smaller text readable.
-            Text(suffix).font(.caption).foregroundStyle(
+            Text(suffix).appFont(.caption).foregroundStyle(
                 colorScheme == .dark ? palette.textPrimary : palette.textSecondary
             )
             .fixedSize(horizontal: false, vertical: true)
@@ -2849,10 +2851,12 @@ struct ReaderPageView: View {
 #if DEBUG
         .overlay(alignment: .bottomLeading) {
             if ProcessInfo.processInfo.environment["PAGING_RECENT"] == "1", isActive {
-                Text(debugViewport).font(.caption2).accessibilityIdentifier("paging.viewport").allowsHitTesting(false)
+                Text(debugViewport).appFont(.caption2).accessibilityIdentifier("paging.viewport").allowsHitTesting(
+                    false)
             }
             if ProcessInfo.processInfo.environment["PAGING_CONTINUE"] == "1", isActive {
-                Text(debugContinueViewport).font(.caption2).accessibilityIdentifier("paging.continueViewport").allowsHitTesting(false)
+                Text(debugContinueViewport).appFont(.caption2).accessibilityIdentifier("paging.continueViewport")
+                .allowsHitTesting(false)
             }
         }
 #endif
@@ -2877,7 +2881,7 @@ struct ReaderVolumeCornerLabel: View {
 
     var body: some View {
         Text(text ?? " ")
-            .font(.system(size: captionSize * typeScale, weight: .medium))
+            .appFont(scaledSize: captionSize * typeScale, weight: .medium)
             // Single line always: appending the `: first–last` range once
             // the volume is fully cached must not change the slot height.
             .lineLimit(1)
@@ -2956,16 +2960,16 @@ struct ReaderVolumeHeaderView: View {
         VStack(spacing: 6) {
             if let eyebrow {
                 Text(eyebrow)
-                    .font(.system(size: eyebrowSize * typeScale, weight: .semibold))
+                    .appFont(scaledSize: eyebrowSize * typeScale, weight: .semibold)
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityHidden(true)
             }
             Text(title)
-                .font(.system(size: titleSize * typeScale, weight: .semibold))
+                .appFont(scaledSize: titleSize * typeScale, weight: .semibold)
                 .foregroundStyle(palette.textPrimary)
                 .multilineTextAlignment(.center)
             Text(passageCount)
-                .font(.system(size: countSize * typeScale))
+                .appFont(scaledSize: countSize * typeScale)
                 .foregroundStyle(palette.textSecondary)
         }
         .frame(maxWidth: .infinity)
@@ -2988,11 +2992,11 @@ private struct ReaderVolumeHeaderPlaceholder: View {
     var body: some View {
         VStack(spacing: 6) {
             Text(verbatim: " ")
-                .font(.system(size: eyebrowSize * typeScale, weight: .semibold))
+                .appFont(scaledSize: eyebrowSize * typeScale, weight: .semibold)
             Text(verbatim: " ")
-                .font(.system(size: titleSize * typeScale, weight: .semibold))
+                .appFont(scaledSize: titleSize * typeScale, weight: .semibold)
             Text(verbatim: " ")
-                .font(.system(size: countSize * typeScale))
+                .appFont(scaledSize: countSize * typeScale)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, Theme.Spacing.sm)
@@ -3039,7 +3043,7 @@ struct ReaderChapterHeader: View {
     var body: some View {
         VStack(spacing: Theme.Spacing.xs) {
             Text(title)
-                .font(.system(size: titleSize * typeScale, weight: .semibold))
+                .appFont(scaledSize: titleSize * typeScale, weight: .semibold)
                 .foregroundStyle(palette.textPrimary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -3132,7 +3136,7 @@ struct ReaderVolumePills: View {
                     chevron(turn)
                 }
                 Text(label)
-                    .font(.caption.weight(.medium))
+                    .appFont(.caption, weight: .medium)
                     .foregroundStyle(palette.textSecondary)
                     .lineLimit(1)
                 if turn == .next {
@@ -3163,7 +3167,7 @@ struct ReaderVolumePills: View {
 
     private func chevron(_ turn: ReaderPageTurn) -> some View {
         Image(systemName: ReaderPagePills.chevronImage(for: turn, pageDirection: policy.pageDirection))
-            .font(Theme.Typography.captionLabel)
+            .font(.caption.weight(.semibold))
             .foregroundStyle(palette.textSecondary)
             .frame(width: 24, height: 44)
     }
@@ -3415,7 +3419,7 @@ struct HadithBlock: View {
                         .fill(ReaderGradeDot.color(for: kind, palette: palette))
                         .frame(width: 8, height: 8)
                     Text(verbatim: ReaderSourceLabel.headerText(for: hadith))
-                        .font(Theme.Typography.captionLabel)
+                        .appFont(.caption, weight: .semibold)
                         .foregroundStyle(palette.textPrimary)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -3717,7 +3721,7 @@ struct HadithBlock: View {
                 }
             }
             if let source = model.localTranslationSources[hadith.internalId], language != "ar" {
-                Text(verbatim: source).font(.caption).foregroundStyle(palette.textSecondary)
+                Text(verbatim: source).appFont(.caption).foregroundStyle(palette.textSecondary)
             }
         } else if hadith.provider == "layered" {
             if let translation = activeTranslation {
@@ -3729,7 +3733,7 @@ struct HadithBlock: View {
                         for: translation, locale: language, now: Date.now.timeIntervalSince1970 * 1000)
                 {
                     Text(verbatim: explanation)
-                        .font(.callout)
+                        .appFont(.callout)
                         .foregroundStyle(palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
@@ -3740,7 +3744,7 @@ struct HadithBlock: View {
                         .accessibilityIdentifier("reader.publisherExplanation")
                 }
                 if sizingPublication?.fallback ?? model.fallbackPassages.contains(hadith.internalId) {
-                    Text("Fallback edition for this passage").font(.caption)
+                    Text("Fallback edition for this passage").appFont(.caption)
                 }
             } else if language != "ar" {
                 if case .result(let result) = model.openedTranslation(for: hadith) {
@@ -3752,7 +3756,7 @@ struct HadithBlock: View {
                             Text("Private AI translation")
                         }
                     }
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("reader.openedTranslationSource")
                 } else if case .unavailable(let reason) = displayedMain {
@@ -3780,7 +3784,7 @@ struct HadithBlock: View {
                                     block.text.layeredPrimaryNumber,
                                 ]
                                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                            ).font(.caption)
+                            ).appFont(.caption)
                                 .accessibilityIdentifier("reader.comparisonPublisher")
                         }.environment(
                             \.layoutDirection, LocaleFallback.isRTL(block.locale) ? .rightToLeft : .leftToRight)
@@ -3796,7 +3800,7 @@ struct HadithBlock: View {
             if let edition = editions[language]?.first, let translation = edition.text {
                 translationText(translation)
                 Text(edition.source.label)
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("reader.publisherEdition")
             } else if language != "ar" {
@@ -3804,7 +3808,7 @@ struct HadithBlock: View {
                 if let shared = state?.translation {
                     translationText(shared.content)
                     Text(shared.kind == "gemini_ai" ? "AI translation" : "Community")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(palette.textSecondary)
                         .accessibilityIdentifier("reader.sharedTranslationSource")
                 } else {
@@ -3858,7 +3862,7 @@ struct HadithBlock: View {
                                     .accessibilityIdentifier("reader.translationSources")
                                 }
                             }
-                            .font(.caption)
+                            .appFont(.caption)
                         }
                         if !translation.glossaryNotes.isEmpty { glossaryNotes(translation.glossaryNotes) }
                     }
@@ -3914,12 +3918,12 @@ struct HadithBlock: View {
         {
             translationText(draft.content)
             Text("AI translation")
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(palette.textSecondary)
                 .accessibilityIdentifier("reader.privateTranslationSource")
             if let url = draft.comparison?.sourceUrl, url.scheme == "https" {
                 Link("Sources", destination: url)
-                    .font(.caption)
+                    .appFont(.caption)
                     .accessibilityIdentifier("reader.privateTranslationCitation")
             }
         } else if state?.generationAvailable == true {
@@ -4035,25 +4039,25 @@ struct HadithBlock: View {
                     Text(LocalizedStringKey(translationStatusTitle(at: now)))
                 }
             }
-            .font(.subheadline.weight(.medium))
+            .appFont(.subheadline, weight: .medium)
             .accessibilityIdentifier(isPreparingTranslation ? "reader.translationLoading" : "reader.translationTitle")
             if case .failed(.requiresSignIn) = translationState {
                 Text("Sign in from Settings to translate this hadith.")
-                    .font(.footnote).foregroundStyle(palette.textSecondary)
+                    .appFont(.footnote).foregroundStyle(palette.textSecondary)
             }
             if case .failed(.quotaExceeded) = translationState {
                 Text("Existing translations are still available.")
-                    .font(.footnote).foregroundStyle(palette.textSecondary)
+                    .appFont(.footnote).foregroundStyle(palette.textSecondary)
             }
 
             if let allowance = translationAllowance {
                 Text(String(format: AppLocalization.string("%1$@ of %2$@ translations left", locale: locale), Int(allowance.remaining).formatted(.number.locale(locale)), Int(allowance.limit).formatted(.number.locale(locale))))
-                    .font(.caption).foregroundStyle(palette.textSecondary)
+                .appFont(.caption).foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("reader.translationAllowance")
             }
             if waiting, let retryAt = translationRetryAt {
                 Text(String(format: AppLocalization.string("Try again %@", locale: locale), Date(timeIntervalSince1970: retryAt / 1000).formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale))))
-                    .font(.caption).foregroundStyle(palette.textSecondary)
+                .appFont(.caption).foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("reader.translationRetryAt")
             }
 
@@ -4083,7 +4087,7 @@ struct HadithBlock: View {
 
     private func translationAction(_ title: LocalizedStringKey, id: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.subheadline.weight(.medium))
+            Text(title).appFont(.subheadline, weight: .medium)
         }
         .buttonStyle(.bordered)
         .frame(minHeight: 44)
@@ -4101,7 +4105,7 @@ struct HadithBlock: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             ForEach(notes, id: \.self) { note in
                 Text("· \(note)")
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(palette.textSecondary)
             }
         }
@@ -4261,13 +4265,13 @@ struct HadithSourceSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     Text(verbatim: ReaderSourceLabel.headerText(for: hadith))
-                        .font(.title3.weight(.semibold))
+                        .appFont(.title3, weight: .semibold)
                         .foregroundStyle(palette.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("reader.sourceSheet.reference")
                     Text("Grade", tableName: "ReaderContents")
-                        .font(.headline).accessibilityAddTraits(.isHeader)
+                        .appFont(.headline).accessibilityAddTraits(.isHeader)
                     if let grades = hadith.layeredGrades, grades.count > 1 {
                         DisclosureGroup {
                             assessments(grades)
@@ -4288,21 +4292,21 @@ struct HadithSourceSheet: View {
                                 scope: hadith.authenticity.claimScope, grade: hadith.authenticity.normalizedGrade,
                                 sourceName: hadith.authenticity.sourceName, locale: locale)
                         )
-                        .font(.subheadline)
+                        .appFont(.subheadline)
                         .foregroundStyle(palette.textSecondary)
                         .accessibilityIdentifier("reader.sourceSheet.scope")
                     }
                     sectionTitle("la2.source")
                     if hadith.layeredArabicEdition == nil {
                         Text(verbatim: hadith.authenticity.sourceName)
-                            .font(.subheadline)
+                            .appFont(.subheadline)
                             .foregroundStyle(palette.textPrimary)
                             .accessibilityIdentifier("reader.sourceSheet.name")
                     }
                     if hadith.provider == "fawaz_private" {
-                        Text(verbatim: hadith.referenceDisplay).font(.subheadline)
+                        Text(verbatim: hadith.referenceDisplay).appFont(.subheadline)
                         Text(verbatim: hadith.authenticity.sourceLabel)
-                            .font(.footnote).foregroundStyle(palette.textSecondary)
+                            .appFont(.footnote).foregroundStyle(palette.textSecondary)
                     }
                     if hadith.layeredGrades?.isEmpty != false, let url = sourceURL {
                         ReaderSourceWebsiteLink(url: url, purpose: .legacy)
@@ -4320,7 +4324,7 @@ struct HadithSourceSheet: View {
                     }
                     if let edition = hadith.layeredArabicEdition {
                         Text(verbatim: edition.publisher)
-                            .font(.footnote).foregroundStyle(palette.textSecondary)
+                            .appFont(.footnote).foregroundStyle(palette.textSecondary)
                             .accessibilityIdentifier("reader.arabicEdition")
                         layeredSourceCitation(edition.sourceUrl, purpose: .edition)
                             .accessibilityIdentifier("reader.sourceSheet.editionURL")
@@ -4342,7 +4346,7 @@ struct HadithSourceSheet: View {
                             translation.citations.isEmpty, let reference = translation.sourceReferenceUrl
                         {
                             Text(verbatim: credit)
-                                .font(.subheadline).foregroundStyle(palette.textPrimary)
+                                .appFont(.subheadline).foregroundStyle(palette.textPrimary)
                                 .accessibilityIdentifier(translationCreditID)
                             layeredSourceCitation(reference, purpose: .translation)
                                 .accessibilityIdentifier("reader.sourceSheet.translationURL")
@@ -4351,7 +4355,7 @@ struct HadithSourceSheet: View {
                                 translation: translation, showsTranslation: false, showsReferenceHost: true)
                         }
                         if let license = translation.layeredLicenseLabel, !license.isEmpty {
-                            Text(verbatim: license).font(.footnote)
+                            Text(verbatim: license).appFont(.footnote)
                         }
                     }
                     let originalReference = ReaderSourceLabel.text(for: hadith)
@@ -4363,11 +4367,11 @@ struct HadithSourceSheet: View {
                             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                                 Text(verbatim: originalReference)
                                 if !translatedReference.isEmpty {
-                                    Text("Translation source").font(.caption.bold())
+                                    Text("Translation source").appFont(.caption, weight: .bold)
                                     Text(verbatim: translatedReference)
                                 }
                             }
-                            .font(.footnote)
+                            .appFont(.footnote)
                             .foregroundStyle(palette.textSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         } label: {
@@ -4395,6 +4399,7 @@ struct HadithSourceSheet: View {
                 .padding(Theme.Spacing.lg)
             }
             .navigationTitle("Sources")
+            .appBarTypography()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -4450,7 +4455,7 @@ struct HadithSourceSheet: View {
     private func sectionTitle(_ title: LocalizedStringKey) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Divider().overlay(palette.divider)
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(title).appFont(.headline).accessibilityAddTraits(.isHeader)
         }
         .foregroundStyle(palette.textPrimary)
     }
@@ -4459,8 +4464,8 @@ struct HadithSourceSheet: View {
     private func assessments(_ grades: [LayeredPassage.Grade]) -> some View {
         ForEach(Array(grades.enumerated()), id: \.offset) { index, grade in
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text(verbatim: grade.authority).font(.headline).foregroundStyle(palette.textPrimary)
-                Text(verbatim: grade.label).font(.subheadline).foregroundStyle(palette.textSecondary)
+                Text(verbatim: grade.authority).appFont(.headline).foregroundStyle(palette.textPrimary)
+                Text(verbatim: grade.label).appFont(.subheadline).foregroundStyle(palette.textSecondary)
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("reader.sourceSheet.grade.\(index)")
@@ -4492,7 +4497,7 @@ struct HadithSourceSheet: View {
                 Text(verbatim: details.attribution)
             }
         }
-        .font(.subheadline)
+        .appFont(.subheadline)
         .foregroundStyle(palette.textPrimary)
         .tint(palette.interactive)
         .accessibilityIdentifier("reader.publisherDetails")
@@ -4505,9 +4510,9 @@ struct HadithSourceSheet: View {
         }
         if !lines.isEmpty {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text(verbatim: scope).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(verbatim: scope).appFont(.headline).accessibilityAddTraits(.isHeader)
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    Text(verbatim: line).font(.subheadline)
+                    Text(verbatim: line).appFont(.subheadline)
                 }
             }
             .foregroundStyle(palette.textPrimary)
@@ -4521,7 +4526,7 @@ struct HadithSourceSheet: View {
             DisclosureGroup {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     ForEach(Array(notes.enumerated()), id: \.offset) { _, line in
-                        Text(verbatim: line).font(.subheadline).foregroundStyle(palette.textPrimary)
+                        Text(verbatim: line).appFont(.subheadline).foregroundStyle(palette.textPrimary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -4530,7 +4535,7 @@ struct HadithSourceSheet: View {
                     verbatim: AppLocalization.format(
                         "%@: %@", locale: locale, AppLocalization.string("Read more", locale: locale), scope)
                 )
-                .font(.subheadline).foregroundStyle(palette.interactive)
+                .appFont(.subheadline).foregroundStyle(palette.interactive)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minHeight: 44, alignment: .leading)
             }
@@ -4575,17 +4580,18 @@ private struct NoteEditorSheet: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 TextEditor(text: $content)
                     .focused($isFocused)
-                    .font(.body)
+                    .appFont(.body)
                     .foregroundStyle(palette.textPrimary)
                     .scrollContentBackground(.hidden)
                     .padding(Theme.Spacing.sm)
                     .frame(minHeight: 160)
                     .background { ReaderSheetRow() }
                     .clipShape(Theme.Shape.control)
-                if saveFailed { Text("Try again").font(.footnote).foregroundStyle(palette.destructive) }
+                if saveFailed { Text("Try again").appFont(.footnote).foregroundStyle(palette.destructive) }
             }
             .padding(Theme.Spacing.lg)
             .navigationTitle("Note")
+            .appBarTypography()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

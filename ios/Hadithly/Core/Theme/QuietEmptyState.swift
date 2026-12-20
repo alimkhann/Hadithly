@@ -17,9 +17,9 @@ struct QuietEmptyState: View {
                     .padding(.bottom, Theme.Spacing.xs)
                     .accessibilityHidden(true)
             }
-            Text(LocalizedStringKey(title)).font(.title3.weight(.semibold)).multilineTextAlignment(.center)
+            Text(LocalizedStringKey(title)).appFont(.title3, weight: .semibold).multilineTextAlignment(.center)
                 .foregroundStyle(palette.textPrimary)
-            Text(LocalizedStringKey(message)).font(.subheadline).foregroundStyle(palette.textSecondary)
+            Text(LocalizedStringKey(message)).appFont(.subheadline).foregroundStyle(palette.textSecondary)
                 .multilineTextAlignment(.center).lineSpacing(3)
         }
         .frame(maxWidth: 300).padding(Theme.Spacing.xl)

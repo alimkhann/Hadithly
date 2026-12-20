@@ -63,6 +63,34 @@ final class VisualPolishUITests: XCTestCase {
         XCTAssertTrue(app.buttons["library.collection.bukhari"].waitForExistence(timeout: 5))
     }
 
+    func testFreshGuestHomeOmitsContinueReading() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NativePolishFixture", "-IsolatedReaderFixture"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "POLISH_SCREEN": "today-ready", "POLISH_LOCALE": "en"]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.descendants(matching: .any)["today.homeHeading"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Continue reading"].exists)
+        XCTAssertFalse(
+            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "today.continueCard.")).firstMatch
+                .exists)
+        XCTAssertFalse(app.staticTexts["today.continueUnavailable"].exists)
+    }
+
+    func testHomeGreetingDoesNotShowDate() {
+        for (locale, large) in [("en", false), ("ar", true)] {
+            let app = launchPolish("today-ready", theme: "light", locale: locale, large: large)
+            let greeting = app.staticTexts["today.greeting"]
+            let legacyDate = Date.now.formatted(
+                .dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(Locale(identifier: locale)))
+            XCTAssertTrue(greeting.waitForExistence(timeout: 10))
+            XCTAssertTrue(greeting.isHittable)
+            XCTAssertFalse(greeting.label.contains(legacyDate))
+            XCTAssertFalse(app.staticTexts[legacyDate].exists)
+            app.terminate()
+        }
+    }
+
     func testTabHeaderScrollStates() {
         for screen in ["today-ready", "library-ready", "saved-ready", "settings"] {
             let app = XCUIApplication()
@@ -84,10 +112,13 @@ final class VisualPolishUITests: XCTestCase {
             } else if screen == "settings" {
                 XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 10))
             } else {
-                XCTAssertTrue(app.staticTexts["Today"].waitForExistence(timeout: 10))
+                XCTAssertTrue(
+                    app.descendants(matching: .any)["today.homeHeading"].firstMatch.waitForExistence(timeout: 10))
             }
             XCTAssertEqual(app.navigationBars.firstMatch.isHittable, screen == "settings")
             capture("header-\(screen)-top", app)
+            let homeHeading = app.descendants(matching: .any)["today.homeHeading"].firstMatch
+            let initialHomeY = screen == "today-ready" ? homeHeading.frame.midY : 0
             let initialToggleY = screen == "library-ready" ? app.buttons["library.layoutToggle"].frame.midY : 0
             app.swipeUp()
             capture("header-\(screen)-scrolled", app)
@@ -95,7 +126,8 @@ final class VisualPolishUITests: XCTestCase {
                 XCTAssertTrue(app.navigationBars["Settings"].exists)
             }
             if screen == "today-ready" {
-                XCTAssertFalse(app.staticTexts["Today"].isHittable)
+                XCTAssertLessThan(homeHeading.frame.midY, initialHomeY - 8)
+                XCTAssertFalse(app.navigationBars.firstMatch.isHittable)
             }
             if screen == "library-ready" {
                 let toggle = app.buttons["library.layoutToggle"]
@@ -109,7 +141,8 @@ final class VisualPolishUITests: XCTestCase {
             app.swipeDown()
             capture("header-\(screen)-return", app)
             if screen == "today-ready" {
-                XCTAssertTrue(app.staticTexts["Today"].isHittable)
+                XCTAssertTrue(homeHeading.isHittable)
+                XCTAssertEqual(homeHeading.frame.midY, initialHomeY, accuracy: 8)
             }
             if screen == "library-ready" {
                 XCTAssertTrue(app.staticTexts["Library"].isHittable)
@@ -1153,6 +1186,7 @@ final class VisualPolishUITests: XCTestCase {
             let app = launchPolish("privacy", locale: locale)
             let usageSwitch = app.switches["settings.usageStatistics"]
             XCTAssertTrue(usageSwitch.waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["settings.deleteAccount"].exists)
             XCTAssertTrue(usageSwitch.label.contains(usage))
             let crashSwitch = app.switches["settings.crashReports"]
             XCTAssertTrue(crashSwitch.exists)

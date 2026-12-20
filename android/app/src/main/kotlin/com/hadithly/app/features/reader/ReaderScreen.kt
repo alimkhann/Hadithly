@@ -447,7 +447,13 @@ fun ReaderScreen(
                         .graphicsLayer { renderEffect = sheetBackdrop?.effect }
                         .background(colors.background)
                 ) {
-                    com.hadithly.app.core.theme.WadiBackdrop(reader = true)
+                    com.hadithly.app.core.theme.WadiBackdrop(
+                        profile = if (preferences.usesSeparateReaderTheme) {
+                            com.hadithly.app.core.theme.WadiBackdropProfile.Reader
+                        } else {
+                            com.hadithly.app.core.theme.WadiBackdropProfile.Flat
+                        }
+                    )
                     when (val phase = state.phase) {
                         is ReaderViewModel.Phase.LoadingOutline,
                         is ReaderViewModel.Phase.Failed -> ReaderOpeningView(

@@ -95,7 +95,7 @@
     <string name="q1_remaining" formatted="false">متبقي %1$d من %2$d ترجمة جديدة خلال سبعة أيام</string>
     <string name="q1_retry_at" formatted="false">متاح مجددًا %1$s</string>
     <string name="q1_quota_exhausted">استخدمت حصة الأيام السبعة المتحركة. تبقى القراءة والترجمات الموجودة مجانية.</string>
-    <string name="app_today">اليوم</string>
+    <string name="app_today">الرئيسية</string>
     <string name="app_library">المكتبة</string>
     <string name="app_saved">المحفوظات</string>
     <string name="app_settings">الإعدادات</string>
