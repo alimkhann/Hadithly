@@ -41,17 +41,20 @@ enum AppTypography {
     }
 
     static let postScriptName = "Sora-Regular"
-    private static let weightAxis = NSNumber(value: 0x77676874)
+    private static let weightAxis = NSNumber(value: 0x7767_6874)
     private static let baseFont = CTFontCreateWithName(postScriptName as CFString, 17, nil)
     private static let registeredFace = CTFontCopyPostScriptName(baseFont) as String == postScriptName
 
     static func pointSize(_ style: Style, for category: UIContentSizeCategory) -> CGFloat {
-        UIFont.preferredFont(forTextStyle: style.platform, compatibleWith: UITraitCollection(preferredContentSizeCategory: category)).pointSize
+        UIFont.preferredFont(
+            forTextStyle: style.platform, compatibleWith: UITraitCollection(preferredContentSizeCategory: category)
+        ).pointSize
     }
 
     static func face(size: CGFloat, weight: Weight) -> CTFont {
         guard registeredFace else {
-            return CTFontCreateWithName(UIFont.systemFont(ofSize: size, weight: weight.platform).fontName as CFString, size, nil)
+            return CTFontCreateWithName(
+                UIFont.systemFont(ofSize: size, weight: weight.platform).fontName as CFString, size, nil)
         }
         let descriptor = CTFontDescriptorCreateCopyWithVariation(
             CTFontCopyFontDescriptor(baseFont), weightAxis, CGFloat(weight.rawValue)
@@ -69,7 +72,8 @@ private struct AppFontModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let pointSize = size ?? AppTypography.pointSize(style, for: UIContentSizeCategory(dynamicTypeSize))
-        let font = Font(AppTypography.face(size: pointSize, weight: weight ?? (style == .headline ? .semibold : .regular)))
+        let font = Font(
+            AppTypography.face(size: pointSize, weight: weight ?? (style == .headline ? .semibold : .regular)))
         content.font(monospacedDigits ? font.monospacedDigit() : font)
     }
 }
@@ -98,8 +102,10 @@ enum AppBarTypography {
         let selectedTab: UIFont
 
         init(category: UIContentSizeCategory) {
-            inline = AppTypography.face(size: AppTypography.pointSize(.body, for: category), weight: .semibold) as UIFont
-            large = AppTypography.face(size: AppTypography.pointSize(.largeTitle, for: category), weight: .bold) as UIFont
+            inline =
+                AppTypography.face(size: AppTypography.pointSize(.body, for: category), weight: .semibold) as UIFont
+            large =
+                AppTypography.face(size: AppTypography.pointSize(.largeTitle, for: category), weight: .bold) as UIFont
             let traits = UITraitCollection(preferredContentSizeCategory: category)
             let size = min(13, UIFontMetrics(forTextStyle: .caption2).scaledValue(for: 10, compatibleWith: traits))
             tab = AppTypography.face(size: size, weight: .medium) as UIFont
@@ -119,8 +125,9 @@ enum AppBarTypography {
     static func apply(category: UIContentSizeCategory, to bar: UINavigationBar) {
         let font = fonts(for: category)
         func styled(_ original: UINavigationBarAppearance) -> UINavigationBarAppearance? {
-            guard original.titleTextAttributes[.font] as? UIFont != font.inline
-                || original.largeTitleTextAttributes[.font] as? UIFont != font.large
+            guard
+                original.titleTextAttributes[.font] as? UIFont != font.inline
+                    || original.largeTitleTextAttributes[.font] as? UIFont != font.large
             else { return nil }
             let updated = original.copy()
             updated.titleTextAttributes[.font] = font.inline
@@ -136,7 +143,9 @@ enum AppBarTypography {
             if let updated = item.standardAppearance.flatMap(styled) { item.standardAppearance = updated }
             if let updated = item.compactAppearance.flatMap(styled) { item.compactAppearance = updated }
             if let updated = item.scrollEdgeAppearance.flatMap(styled) { item.scrollEdgeAppearance = updated }
-            if let updated = item.compactScrollEdgeAppearance.flatMap(styled) { item.compactScrollEdgeAppearance = updated }
+            if let updated = item.compactScrollEdgeAppearance.flatMap(styled) {
+                item.compactScrollEdgeAppearance = updated
+            }
         }
     }
 
@@ -144,13 +153,21 @@ enum AppBarTypography {
         let font = fonts(for: category)
 
         func layouts(_ appearance: UITabBarAppearance) -> [UITabBarItemAppearance] {
-            [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance]
+            [
+                appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance,
+                appearance.compactInlineLayoutAppearance,
+            ]
         }
         func states(_ layout: UITabBarItemAppearance) -> [(UITabBarItemStateAppearance, UIFont)] {
-            [(layout.normal, font.tab), (layout.selected, font.selectedTab), (layout.disabled, font.tab), (layout.focused, font.selectedTab)]
+            [
+                (layout.normal, font.tab), (layout.selected, font.selectedTab), (layout.disabled, font.tab),
+                (layout.focused, font.selectedTab),
+            ]
         }
         func styled(_ original: UITabBarAppearance) -> UITabBarAppearance? {
-            guard layouts(original).flatMap(states).contains(where: { $0.0.titleTextAttributes[.font] as? UIFont != $0.1 })
+            guard
+                layouts(original).flatMap(states).contains(where: { $0.0.titleTextAttributes[.font] as? UIFont != $0.1 }
+                )
             else { return nil }
             let updated = original.copy()
             for (state, font) in layouts(updated).flatMap(states) { state.titleTextAttributes[.font] = font }

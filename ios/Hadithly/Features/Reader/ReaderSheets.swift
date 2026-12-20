@@ -165,7 +165,7 @@ struct ReaderJumpSheet: View {
                 model.jumpToPage(.init(volumeId: selection.volumeId, pageIndex: selection.pageIndex, pageCount: count))
             } label: {
                 Text(AppLocalization.string("Go", locale: locale))
-                    .appFont(.headline)
+                .appFont(.headline)
                     .foregroundStyle(palette.onInteractive)
                     .frame(maxWidth: .infinity)
                 .padding(.vertical, Theme.Spacing.lg)
@@ -259,7 +259,8 @@ private struct ReaderJumpWheels: UIViewRepresentable {
         context.coordinator.parent = self
         let volumeIndex = volumes.firstIndex(of: volumeId) ?? 0
         let pageRows = max(pageCount, 1) * Self.blocks
-        let needsReload = context.coordinator.category != category || picker.numberOfRows(inComponent: 0) != volumes.count
+        let needsReload =
+            context.coordinator.category != category || picker.numberOfRows(inComponent: 0) != volumes.count
             || picker.numberOfRows(inComponent: 1) != pageRows
         let needsSync = context.coordinator.syncGeneration != generation
         guard needsReload || needsSync else { return }
@@ -740,7 +741,9 @@ struct CollectionOutlineSheet: View {
                 }
                 .padding(.leading, chapter.isLayeredHeading && !chapter.isBookHeading ? 32 : 16)
                 Spacer()
-                Text(chapter.hadithCount.formatted(.number.locale(locale))).appFont(.subheadline, monospacedDigits: true)
+                Text(chapter.hadithCount.formatted(.number.locale(locale))).appFont(
+                    .subheadline, monospacedDigits: true
+                )
                     .foregroundStyle(outlineSecondary)
             }
             .frame(minHeight: 44).contentShape(Rectangle())
@@ -1109,7 +1112,7 @@ struct TranslationReportSheet: View {
                             .appFont(.caption)
                             .foregroundStyle(palette.textSecondary)
                         Text("Describe a meaning, wording, or attribution concern. Reports are private and are not votes or ratings.")
-                            .appFont(.caption)
+                        .appFont(.caption)
                             .foregroundStyle(palette.textSecondary)
                         TextEditor(text: $reason)
                             .focused($isFocused)

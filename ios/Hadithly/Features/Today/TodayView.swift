@@ -358,11 +358,12 @@ struct TodayView: View {
             ) {
                 readingRouteTask?.cancel()
                 if let local = renderedGuest, local.collection == entry.collectionSlug, local.canonicalID == hadith.id,
-                   entry.position == nil
+                    entry.position == nil
                 {
                     readerEntry.open(.resumeGuest(local, entrySource: .continueReading(entry.collectionSlug)))
                 } else {
-                    readerEntry.open(.resume(entry, hadith: hadith, entrySource: .continueReading(entry.collectionSlug)))
+                    readerEntry.open(
+                        .resume(entry, hadith: hadith, entrySource: .continueReading(entry.collectionSlug)))
                 }
             }
         }
@@ -371,8 +372,8 @@ struct TodayView: View {
     private func continueProgress(_ entry: ProgressEntry, hadith: HadithRef) -> ContinueReadingProgress? {
         let anchor = entry.position?.anchor
         guard hadith.collectionSlug == entry.collectionSlug,
-              (anchor?.collectionSlug ?? hadith.collectionSlug) == entry.collectionSlug,
-              (anchor?.provider ?? hadith.provider) == "sunnah_now"
+            (anchor?.collectionSlug ?? hadith.collectionSlug) == entry.collectionSlug,
+            (anchor?.provider ?? hadith.provider) == "sunnah_now"
         else { return nil }
         return .init(
             ordinal: anchor?.providerHadithId ?? hadith.hadithNumber,
@@ -508,7 +509,7 @@ struct TodayView: View {
                     Text(String(format: AppLocalization.string("Hadith %1$@ of %2$@", locale: locale), locale: locale,
                                 Int(read).formatted(.number.locale(locale)), Int(total).formatted(.number.locale(locale))))
                 } else { Text("Not started") }
-            }.appFont(.caption2).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                }.appFont(.caption2).foregroundStyle(Theme.textSecondary).lineLimit(1)
             }
         }
     }
@@ -659,7 +660,8 @@ private struct DailyHadithCard: View {
                 textColor: palette.textPrimary
             )
             if preferences.translationVisible && hadith.translation == nil {
-                Text("No \(preferences.translationLocale) translation is available yet.").appFont(.caption).foregroundStyle(palette.textSecondary)
+                Text("No \(preferences.translationLocale) translation is available yet.").appFont(.caption)
+                    .foregroundStyle(palette.textSecondary)
             }
             if shouldCollapse {
                 Button {
@@ -701,6 +703,11 @@ private struct TodayNoteEditor: View {
     let initialContent: String?; let onSave: (String) -> Void
     @Environment(\.dismiss) private var dismiss; @State private var content = ""
     var body: some View {
-        NavigationStack { TextEditor(text: $content).padding().navigationTitle("Note").appBarTypography().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Save") { onSave(content) } } }.onAppear { content = initialContent ?? "" } }
+        NavigationStack {
+            TextEditor(text: $content).padding().navigationTitle("Note").appBarTypography().toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { onSave(content) } }
+            }.onAppear { content = initialContent ?? "" }
+        }
     }
 }

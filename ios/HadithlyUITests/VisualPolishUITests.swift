@@ -71,7 +71,9 @@ final class VisualPolishUITests: XCTestCase {
         defer { app.terminate() }
         XCTAssertTrue(app.descendants(matching: .any)["today.homeHeading"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Continue reading"].exists)
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "today.continueCard.")).firstMatch.exists)
+        XCTAssertFalse(
+            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "today.continueCard.")).firstMatch
+                .exists)
         XCTAssertFalse(app.staticTexts["today.continueUnavailable"].exists)
     }
 
@@ -110,7 +112,8 @@ final class VisualPolishUITests: XCTestCase {
             } else if screen == "settings" {
                 XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 10))
             } else {
-                XCTAssertTrue(app.descendants(matching: .any)["today.homeHeading"].firstMatch.waitForExistence(timeout: 10))
+                XCTAssertTrue(
+                    app.descendants(matching: .any)["today.homeHeading"].firstMatch.waitForExistence(timeout: 10))
             }
             XCTAssertEqual(app.navigationBars.firstMatch.isHittable, screen == "settings")
             capture("header-\(screen)-top", app)

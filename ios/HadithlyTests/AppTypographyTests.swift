@@ -12,7 +12,7 @@ final class AppTypographyTests: XCTestCase {
     }
 
     func testUsesTheVariableWeightAxisWithoutFallingBackToAnotherFamily() {
-        let axis = NSNumber(value: 0x77676874)
+        let axis = NSNumber(value: 0x7767_6874)
         for weight: AppTypography.Weight in [.regular, .medium, .semibold, .bold] {
             let font = AppTypography.face(size: 22, weight: weight)
             XCTAssertEqual(CTFontCopyFamilyName(font) as String, "Sora")
@@ -91,7 +91,9 @@ final class AppTypographyTests: XCTestCase {
 
         AppBarTypography.apply(category: .large, to: bar)
         let updated = bar.standardAppearance
-        for layout in [updated.stackedLayoutAppearance, updated.inlineLayoutAppearance, updated.compactInlineLayoutAppearance] {
+        for layout in [
+            updated.stackedLayoutAppearance, updated.inlineLayoutAppearance, updated.compactInlineLayoutAppearance,
+        ] {
             for state in [layout.normal, layout.selected, layout.focused, layout.disabled] {
                 let font = try XCTUnwrap(state.titleTextAttributes[.font] as? UIFont)
                 XCTAssertEqual(font.familyName, "Sora")
@@ -99,10 +101,10 @@ final class AppTypographyTests: XCTestCase {
             }
         }
         XCTAssertEqual(updated.backgroundColor, appearance.backgroundColor)
-        XCTAssertEqual(updated.stackedLayoutAppearance.selected.titleTextAttributes[.foregroundColor] as? UIColor, .systemBlue)
+        XCTAssertEqual(
+            updated.stackedLayoutAppearance.selected.titleTextAttributes[.foregroundColor] as? UIColor, .systemBlue)
         XCTAssertNil(bar.scrollEdgeAppearance)
     }
-
 
     @MainActor
     func testSwiftUIPlatformTabAndNavigationLabelsRenderInSora() async throws {
@@ -126,7 +128,9 @@ final class AppTypographyTests: XCTestCase {
             found = labels(in: window)
             if ["Home", "Library", "Saved", "Settings"].allSatisfy({ title in
                 found.contains(where: { $0.text == title && $0.font.familyName == "Sora" })
-            }) { break }
+            }) {
+                break
+            }
         }
         let visibleLabels = found.map { "\($0.text ?? "<empty>"): \($0.font.familyName)" }.joined(separator: ", ")
         for title in ["Home", "Library", "Saved", "Settings"] {
@@ -140,9 +144,7 @@ final class AppTypographyTests: XCTestCase {
         proof.lifetime = .keepAlways
         add(proof)
     }
-
 }
-
 
 private struct AppTypographyRenderedChromeFixture: View {
     private var tabs: some View {

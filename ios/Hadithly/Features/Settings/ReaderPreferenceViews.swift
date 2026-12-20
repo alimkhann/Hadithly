@@ -322,7 +322,8 @@ struct ReaderPreferenceSections: View {
                         visibilityToggle("Translation", arabic: false).padding(Theme.Spacing.lg)
                 }
                     .background(.thinMaterial, in: Theme.Shape.control)
-                Text("At least one text layer stays visible.").appFont(.caption).foregroundStyle(palette.textSecondary)
+                    Text("At least one text layer stays visible.").appFont(.caption).foregroundStyle(
+                        palette.textSecondary)
                 }
             }
         } else {

@@ -567,7 +567,7 @@ struct LibraryView: View {
                 }
             }
             .frame(height: 3)
-            Text(label).appFont(.caption2).foregroundStyle(Theme.textSecondary)
+                Text(label).appFont(.caption2).foregroundStyle(Theme.textSecondary)
             }
         }
     }

@@ -12,10 +12,12 @@ final class TodayTests: XCTestCase {
     }
 
     func testContinueHeroSelectsNewestUsableEntryAndHidesAnEmptyHistory() {
-        let hadith = HadithRef(hadithId: "h1", collectionSlug: "bukhari", collectionName: "Sahih al-Bukhari",
-                              volumeId: "v1", hadithNumber: "1", arabicText: "", englishText: nil,
-                              referenceDisplay: "Sahih al-Bukhari 1")
-        let earlier = ProgressEntry(collectionSlug: "bukhari", hadith: hadith, updatedAt: Date(timeIntervalSince1970: 1))
+        let hadith = HadithRef(
+            hadithId: "h1", collectionSlug: "bukhari", collectionName: "Sahih al-Bukhari",
+            volumeId: "v1", hadithNumber: "1", arabicText: "", englishText: nil,
+            referenceDisplay: "Sahih al-Bukhari 1")
+        let earlier = ProgressEntry(
+            collectionSlug: "bukhari", hadith: hadith, updatedAt: Date(timeIntervalSince1970: 1))
         let newest = ProgressEntry(collectionSlug: "bukhari", hadith: hadith, updatedAt: Date(timeIntervalSince1970: 2))
         let missing = ProgressEntry(collectionSlug: "muslim", hadith: nil, updatedAt: Date(timeIntervalSince1970: 3))
         XCTAssertNil(ContinueReadingHero.newest(in: []))

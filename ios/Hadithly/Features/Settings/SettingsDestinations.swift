@@ -1431,7 +1431,9 @@ struct SubscriptionView: View {
                     Link("Manage subscription", destination: status?.store == "play_store" ? URL(string: "https://play.google.com/store/account/subscriptions")! : SettingsLinks.appleSubscriptions)
                     Text("q2.manage")
                         .appFont(.footnote)
-                    if let message = environment.purchases.errorMessage { RuntimeStatusNotice(source: message).appFont(.footnote) }
+                    if let message = environment.purchases.errorMessage {
+                        RuntimeStatusNotice(source: message).appFont(.footnote)
+                    }
                 }
             } else {
                 Section {
@@ -1725,7 +1727,7 @@ struct AboutLegalView: View {
             Section {
                 LabeledContent("Version", value: SettingsLinks.appVersion)
                 Text("A quiet reader for the seven major hadith collections. Arabic text is licensed from its sources; AI translations are always labeled.")
-                    .appFont(.subheadline)
+                .appFont(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
             } header: {
                 Image("HadithlyWordmark")
@@ -1882,7 +1884,8 @@ struct OfflineNoticeCopyAuditFixture: View {
         SettingsList("Offline storage") {
             Section {
                 Text(name).accessibilityIdentifier("offlineAudit.name")
-                Text(rendered).appFont(.caption).foregroundStyle(Theme.textSecondary).accessibilityIdentifier("offlineAudit.notice")
+                Text(rendered).appFont(.caption).foregroundStyle(Theme.textSecondary).accessibilityIdentifier(
+                    "offlineAudit.notice")
                 Button("Next fixture notice") { index = (index + 1) % OfflineCopy.keys.count }
                     .accessibilityIdentifier("offlineAudit.next")
                 Button("Local callback") { callbacks += 1 }.accessibilityIdentifier("offlineAudit.callback")

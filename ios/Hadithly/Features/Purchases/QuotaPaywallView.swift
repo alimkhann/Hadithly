@@ -66,12 +66,17 @@ struct QuotaPaywallView: View {
                         }
                     }
                     if environment.purchases.isPurchasing {
-                        HStack { ProgressView(); Text("la2.checking") }.appFont(.subheadline)
+                        HStack {
+                            ProgressView()
+                            Text("la2.checking")
+                        }.appFont(.subheadline)
                     }
                     outcomeNotice
                     if environment.purchases.outcome != .pending && environment.purchases.outcome != .cancelled,
                        let message = environment.purchases.errorMessage {
-                        RuntimeStatusNotice(source: message).appFont(.subheadline).foregroundStyle(palette.textSecondary).multilineTextAlignment(.center)
+                        RuntimeStatusNotice(source: message).appFont(.subheadline).foregroundStyle(
+                            palette.textSecondary
+                        ).multilineTextAlignment(.center)
                     }
                     if !environment.purchases.isLoading && displayedPackages.isEmpty {
                         Button("la2.retry") { Task { await loadPlans() } }

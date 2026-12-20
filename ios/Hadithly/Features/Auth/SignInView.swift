@@ -434,7 +434,7 @@ struct SignInView: View {
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .appFont(.body)
+                    .appFont(.body)
                     .modifier(AuthFieldSurface(palette: palette))
                         .accessibilityIdentifier("signup.email.field")
 
@@ -443,7 +443,7 @@ struct SignInView: View {
                         .textContentType(.newPassword)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .appFont(.body)
+                    .appFont(.body)
                     .modifier(AuthFieldSurface(palette: palette))
                         .accessibilityIdentifier("signup.password.field")
 
@@ -452,13 +452,13 @@ struct SignInView: View {
                         .textContentType(.newPassword)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .appFont(.body)
+                    .appFont(.body)
                     .modifier(AuthFieldSurface(palette: palette))
                         .accessibilityIdentifier("signup.confirmPassword.field")
 
                     if !confirmPassword.isEmpty && confirmPassword != password {
                         Text("Passwords do not match.")
-                            .appFont(.footnote)
+                        .appFont(.footnote)
                         .foregroundStyle(palette.destructive)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }

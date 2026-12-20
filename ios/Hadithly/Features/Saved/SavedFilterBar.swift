@@ -84,7 +84,8 @@ struct SavedFilterBar: View {
                                 VStack(spacing: Theme.Spacing.xs) {
                                 Image(systemName: filter.symbol + (selection == filter && filter != .notes ? ".fill" : ""))
                                     .font(Theme.Typography.actionSymbol)
-                                Text(LocalizedStringKey(filter.title)).appFont(.caption2, weight: selection == filter ? .semibold : .regular)
+                                    Text(LocalizedStringKey(filter.title)).appFont(
+                                        .caption2, weight: selection == filter ? .semibold : .regular)
                             }
                             .foregroundStyle(selection == filter ? palette.textPrimary : palette.textSecondary)
                             .frame(maxWidth: .infinity, minHeight: 48)

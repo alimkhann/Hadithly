@@ -704,7 +704,7 @@ environment.readerExperience.pageTransition == .fastFade
                     !model.isLocalPreview, environment.readerExperience.showsActionHint
                 {
                     HStack(spacing: Theme.Spacing.md) {
-                        Text("Touch and hold a hadith to bookmark, add a note or share.").appFont(.caption)
+                            Text("Touch and hold a hadith to bookmark, add a note or share.").appFont(.caption)
                         Button { environment.readerExperience.dismissActionHint() } label: {
                             Image(systemName: "xmark").frame(width: 32, height: 32)
                         }.accessibilityLabel("Dismiss hint")
@@ -1674,7 +1674,8 @@ struct ReaderMenuStack: View {
         Button(action: action) {
             HStack(spacing: Theme.Spacing.sm) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(LocalizedStringKey(title)).appFont(.headline).foregroundStyle(palette.textPrimary).fixedSize(horizontal: false, vertical: true)
+                    Text(LocalizedStringKey(title)).appFont(.headline).foregroundStyle(palette.textPrimary).fixedSize(
+                        horizontal: false, vertical: true)
                     if let subtitle {
                         Text(verbatim: subtitle).appFont(.caption).foregroundStyle(palette.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1818,7 +1819,8 @@ private struct ReaderUnfocusedProgressPills: View {
     private func pillContent(number: String, suffix: String, fill: Double) -> some View {
         let clamped = min(1, max(0, fill))
         return HStack(spacing: Theme.Spacing.xs) {
-            Text(number).appFont(.caption, weight: .bold).foregroundStyle(palette.textPrimary).fixedSize(horizontal: false, vertical: true)
+            Text(number).appFont(.caption, weight: .bold).foregroundStyle(palette.textPrimary).fixedSize(
+                horizontal: false, vertical: true)
             // The progress fill can brighten dark glass under the caption; keep the smaller text readable.
             Text(suffix).appFont(.caption).foregroundStyle(
                 colorScheme == .dark ? palette.textPrimary : palette.textSecondary
@@ -2681,10 +2683,12 @@ struct ReaderPageView: View {
 #if DEBUG
         .overlay(alignment: .bottomLeading) {
             if ProcessInfo.processInfo.environment["PAGING_RECENT"] == "1", isActive {
-                Text(debugViewport).appFont(.caption2).accessibilityIdentifier("paging.viewport").allowsHitTesting(false)
+                Text(debugViewport).appFont(.caption2).accessibilityIdentifier("paging.viewport").allowsHitTesting(
+                    false)
             }
             if ProcessInfo.processInfo.environment["PAGING_CONTINUE"] == "1", isActive {
-                Text(debugContinueViewport).appFont(.caption2).accessibilityIdentifier("paging.continueViewport").allowsHitTesting(false)
+                Text(debugContinueViewport).appFont(.caption2).accessibilityIdentifier("paging.continueViewport")
+                .allowsHitTesting(false)
             }
         }
 #endif
@@ -3878,12 +3882,12 @@ struct HadithBlock: View {
 
             if let allowance = translationAllowance {
                 Text(String(format: AppLocalization.string("%1$@ of %2$@ translations left", locale: locale), Int(allowance.remaining).formatted(.number.locale(locale)), Int(allowance.limit).formatted(.number.locale(locale))))
-                    .appFont(.caption).foregroundStyle(palette.textSecondary)
+                .appFont(.caption).foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("reader.translationAllowance")
             }
             if waiting, let retryAt = translationRetryAt {
                 Text(String(format: AppLocalization.string("Try again %@", locale: locale), Date(timeIntervalSince1970: retryAt / 1000).formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale))))
-                    .appFont(.caption).foregroundStyle(palette.textSecondary)
+                .appFont(.caption).foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("reader.translationRetryAt")
             }
 

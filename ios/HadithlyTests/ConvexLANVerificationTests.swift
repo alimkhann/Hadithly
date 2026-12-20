@@ -15,7 +15,7 @@ final class ConvexLANVerificationTests: XCTestCase {
             ("https://deployment.convex.cloud", true),
             ("https://", false),
             ("file:///tmp", false),
-            ("", false)
+            ("", false),
         ]
         for (endpoint, expected) in cases {
             XCTAssertEqual(AppConfig.hasBackendEndpoint(endpoint), expected, endpoint)

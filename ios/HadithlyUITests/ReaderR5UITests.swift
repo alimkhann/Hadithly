@@ -177,7 +177,8 @@ final class ReaderR5UITests: XCTestCase {
         app.tabBars.buttons["Home"].tap()
         let resume = app.buttons["today.continueCard.muslim"]
         XCTAssertTrue(resume.waitForExistence(timeout: 10))
-        let continueCovers = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "today.continueCard."))
+        let continueCovers = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "today.continueCard."))
         XCTAssertEqual(continueCovers.count, 1)
         XCTAssertTrue(resume.isHittable)
         resume.tap()

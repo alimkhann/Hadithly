@@ -110,24 +110,26 @@ struct EvidenceProcessingStatusView: View {
             VStack(spacing: Theme.Spacing.md) {
             if status == "awaiting_processing" {
                 ProgressView().accessibilityLabel("Processing evidence").accessibilityIdentifier("submission.processing")
-                Text("Evidence received; awaiting checks.").appFont(.headline).accessibilityIdentifier("submission.confirmation")
+                    Text("Evidence received; awaiting checks.").appFont(.headline).accessibilityIdentifier(
+                        "submission.confirmation")
                 Text("Processing evidence. Your suggestion stays private and has not been reviewed or published.")
-                    .appFont(.subheadline).foregroundStyle(palette.textSecondary)
+                        .appFont(.subheadline).foregroundStyle(palette.textSecondary)
             } else if ["under_review", "approved", "held", "rejected", "review_unavailable", "revoked"].contains(status) {
-                Text(reviewTitle).appFont(.headline).accessibilityIdentifier("submission.\(status)")
-                Text(reviewMessage).appFont(.subheadline).foregroundStyle(palette.textSecondary)
+                    Text(reviewTitle).appFont(.headline).accessibilityIdentifier("submission.\(status)")
+                    Text(reviewMessage).appFont(.subheadline).foregroundStyle(palette.textSecondary)
                 if status == "under_review" { ProgressView().accessibilityLabel("e3.reviewing") }
             } else if status == "evidence_ready" {
                 Image(systemName: "checkmark.circle").font(.largeTitle)
-                Text("Evidence checks complete").appFont(.headline).accessibilityIdentifier("submission.ready")
+                    Text("Evidence checks complete").appFont(.headline).accessibilityIdentifier("submission.ready")
                 Text("e3.waiting")
-                    .appFont(.subheadline).foregroundStyle(palette.textSecondary)
+                        .appFont(.subheadline).foregroundStyle(palette.textSecondary)
             } else {
                 Image(systemName: "exclamationmark.circle").font(.largeTitle)
                 Text(LocalizedStringKey(status == "infected" ? "Evidence cannot be used" : "Evidence processing failed"))
-                    .appFont(.headline).accessibilityIdentifier(status == "infected" ? "submission.infected" : "submission.failed")
+                    .appFont(.headline).accessibilityIdentifier(
+                        status == "infected" ? "submission.infected" : "submission.failed")
                 Text("Your suggestion remains private. Withdraw it and submit different evidence if needed.")
-                    .appFont(.subheadline).foregroundStyle(palette.textSecondary)
+                        .appFont(.subheadline).foregroundStyle(palette.textSecondary)
             }
             if ["awaiting_processing", "processing_failed"].contains(status) {
                 ForEach(retryItems, id: \.self) { itemId in
@@ -136,16 +138,19 @@ struct EvidenceProcessingStatusView: View {
                     }.accessibilityIdentifier("submission.retryProcessing")
                 }
             }
-            if let errorMessage { RuntimeStatusNotice(source: errorMessage).appFont(.caption).foregroundStyle(palette.textSecondary).accessibilityIdentifier("submission.error") }
+                if let errorMessage {
+                    RuntimeStatusNotice(source: errorMessage).appFont(.caption).foregroundStyle(palette.textSecondary)
+                        .accessibilityIdentifier("submission.error")
+                }
             EvidenceAppealContent(appeal: appeal, onAppeal: onAppeal)
             if !citations.isEmpty {
-                Text("e3.sources").appFont(.headline)
+                    Text("e3.sources").appFont(.headline)
                 ForEach(Array(citations.enumerated()), id: \.offset) { index, citation in
                     if let url = EvidenceClientPolicy.httpsURL(citation.url) {
                         Link(destination: url) {
                                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                                 Text(citation.title).multilineTextAlignment(.leading)
-                                Text(citation.location).appFont(.caption).foregroundStyle(palette.textSecondary)
+                                    Text(citation.location).appFont(.caption).foregroundStyle(palette.textSecondary)
                             }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                         }.accessibilityIdentifier("submission.citation.\(index)")
                     }
