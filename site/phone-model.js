@@ -78,7 +78,7 @@ export function preparePhone(device){
   const pending=Promise.all([
     import('./assets/three/loaders/GLTFLoader.js'),
     import('./assets/meshopt/decoder.js'),
-    readPublicAsset(source.url,response=>response.arrayBuffer(),{signal:AbortSignal.timeout(10000),priority:'high'})
+    readPublicAsset(source.url,response=>response.arrayBuffer(),{timeoutMs:10000,priority:'high'})
   ]);
   chosen={device,pending};
   return pending;

@@ -108,7 +108,7 @@ if (AudioContextClass) {
 
   function load() {
     if (!wanted || !inside() || !running() || loading || buffer) return;
-    loading = readPublicAsset(audioURL,response=>response.arrayBuffer(),{signal:AbortSignal.timeout(8000)})
+    loading = readPublicAsset(audioURL,response=>response.arrayBuffer(),{timeoutMs:8000})
       .then(bytes => context.decodeAudioData(bytes))
       .then(result => { buffer = result; refresh(); })
       .catch(() => {wanted=false;refresh();})

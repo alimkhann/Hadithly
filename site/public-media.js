@@ -10,28 +10,61 @@ export function publicAssetURL(path){
   return hash?new URL('/v1/'+hash+source.pathname,'https://assets.hadithly.app').href:null;
 }
 
-export async function readPublicAsset(path,read,{signal,priority='auto'}={}){
+const cdnIdleTimeoutMs=3000;
+const timedOut=()=>new DOMException('Media request timed out','TimeoutError');
+
+async function readMedia(url,read,{cdn,signal,timeoutMs,priority}){
+  if(signal?.aborted)throw signal.reason;
+  if(timeoutMs!==undefined&&timeoutMs<=0)throw timedOut();
+  const attempt=new AbortController();
+  const cancel=()=>attempt.abort(signal.reason);
+  const timeout=()=>attempt.abort(timedOut());
+  const deadline=timeoutMs===undefined?null:setTimeout(timeout,timeoutMs);
+  let idle;
+  function progress(){
+    clearTimeout(idle);
+    idle=setTimeout(timeout,cdnIdleTimeoutMs);
+  }
+  signal?.addEventListener('abort',cancel,{once:true});
+  if(cdn)progress();
+  try{
+    const response=await fetch(url,{
+      mode:cdn?'cors':'same-origin',credentials:cdn?'omit':'same-origin',
+      redirect:cdn?'error':'follow',signal:attempt.signal,priority
+    });
+    if(!response.ok)throw Error('Media unavailable');
+    if(!cdn||!response.body)return await read(response);
+    progress();
+    const monitored=response.body.pipeThrough(new TransformStream({
+      transform(chunk,controller){
+        if(chunk.byteLength)progress();
+        controller.enqueue(chunk);
+      }
+    }));
+    return await read(new Response(monitored,{headers:response.headers,status:response.status,statusText:response.statusText}));
+  }finally{
+    clearTimeout(idle);
+    clearTimeout(deadline);
+    signal?.removeEventListener('abort',cancel);
+  }
+}
+
+export async function readPublicAsset(path,read,{signal,timeoutMs,priority='auto'}={}){
+  const started=performance.now();
+  const remaining=()=>timeoutMs===undefined?undefined:timeoutMs-(performance.now()-started);
   const cdn=publicAssetURL(path);
-  if(cdn){
-    const attempt=new AbortController();
-    const cancel=()=>attempt.abort(signal?.reason);
-    const timer=setTimeout(cancel,3000);
-    signal?.addEventListener('abort',cancel,{once:true});
-    if(signal?.aborted)cancel();
+  const connection=navigator.connection;
+  const knownSlow=connection?.saveData||connection?.downlink>0&&connection.downlink<3;
+  if(cdn&&(timeoutMs===undefined||!knownSlow)){
     try{
-      const response=await fetch(cdn,{
-        credentials:'omit',mode:'cors',redirect:'error',signal:attempt.signal,priority
-      });
-      clearTimeout(timer);
-      if(response.ok)return await read(response);
-    }catch{}finally{
-      clearTimeout(timer);
-      signal?.removeEventListener('abort',cancel);
+      const budget=remaining();
+      return await readMedia(cdn,read,{cdn:true,signal,
+        timeoutMs:budget===undefined?undefined:budget/2,priority});
+    }catch{
+      if(signal?.aborted)throw signal.reason;
     }
   }
-  const response=await fetch(path,{mode:'same-origin',signal,priority});
-  if(!response.ok)throw Error('Media unavailable');
-  return read(response);
+  return readMedia(path,read,{cdn:false,signal,timeoutMs:remaining(),priority});
 }
 
 export function loadPublicImage(image,path,onError=null){
