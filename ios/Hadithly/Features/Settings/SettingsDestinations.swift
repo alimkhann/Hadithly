@@ -94,7 +94,7 @@ private struct SettingsLinkRow: View {
                         .foregroundStyle(Theme.textPrimary)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -152,16 +152,16 @@ struct ProfileView: View {
                     avatar
                     VStack(alignment: .leading, spacing: 2) {
                         Text(displayName)
-                            .font(.headline)
+                            .appFont(.headline)
                             .foregroundStyle(Theme.textPrimary)
                         if let email = clerk.user?.primaryEmailAddress?.emailAddress {
                             Text(email)
-                                .font(.footnote)
+                                .appFont(.footnote)
                                 .foregroundStyle(Theme.textSecondary)
                         }
                         if clerk.user?.hasImage != true {
                             Text("Avatar is set by your sign-in method.")
-                                .font(.caption2)
+                                .appFont(.caption2)
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     }
@@ -304,7 +304,7 @@ struct ProfileView: View {
         ZStack {
             Theme.surfaceElevated
             Text(initials)
-                .font(.title3.weight(.semibold))
+                .appFont(.title3, weight: .semibold)
                 .foregroundStyle(Theme.textSecondary)
         }
     }
@@ -522,7 +522,7 @@ private struct SceneImageControls: View {
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .accessibilityHidden(true)
                 Slider(value: dim, in: 0...1)
                     .accessibilityLabel("Dimming")
@@ -606,7 +606,7 @@ struct ReadingTypeView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Confirm before removing")
                             Text("Ask before removing saved items")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(palette.textSecondary)
                         }
                     }
@@ -665,12 +665,12 @@ struct OfflineStorageView: View {
                 .accessibilityIdentifier("settings.offline.learnMore")
                 if let actionNotice {
                     Text(actionNotice)
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }
                 if let lastError = environment.offline.lastError {
                     OfflineStatusNotice(source: lastError)
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }
             } footer: {
@@ -710,7 +710,7 @@ struct OfflineStorageView: View {
                 .accessibilityIdentifier("settings.offline.clearCache")
                 if let clearNotice {
                     OfflineStatusNotice(source: clearNotice)
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }
             } header: {
@@ -755,7 +755,7 @@ struct OfflineStorageView: View {
     private func usage(_ title: LocalizedStringKey, icon: String, bytes: Int64) -> some View {
         LabeledContent {
             Text(bytes == 0 ? "0 KB" : OfflineModels.format(bytes: bytes))
-                .font(.body.weight(.semibold))
+                .appFont(.body, weight: .semibold)
                 .monospacedDigit()
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: true, vertical: false)
@@ -835,7 +835,7 @@ struct OfflineCollectionRow: View {
                 VStack(alignment: .leading, spacing: 0) {
                     layeredButtons(for: status, store: store)
                 }
-                .font(.subheadline.weight(.medium))
+                .appFont(.subheadline, weight: .medium)
                 .labelStyle(.titleAndIcon)
                 .multilineTextAlignment(.leading)
             } else if typeSize.isAccessibilitySize {
@@ -854,10 +854,10 @@ struct OfflineCollectionRow: View {
     private func details(_ status: OfflineCollectionStatus, store: OfflineStore, layered: Bool) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text(name)
-                .font(.body.weight(.medium))
+                .appFont(.body, weight: .medium)
                 .foregroundStyle(Theme.textPrimary)
             Text(statusLine(for: status, store: store))
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(Theme.textPrimary.opacity(0.76))
             if layered && status == .verifying {
                 ProgressView()
@@ -988,7 +988,7 @@ struct OfflineCollectionRow: View {
         Button(role: role, action: perform) {
             Label(title, systemImage: icon)
                 .labelStyle(.iconOnly)
-                .font(.title2)
+                .appFont(.title2)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -1023,7 +1023,7 @@ struct OfflineCollectionRow: View {
             }
         case .verifying:
             Text("Checking…")
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(Theme.textSecondary)
         case .failed:
             HStack(spacing: Theme.Spacing.xs) {
@@ -1103,12 +1103,12 @@ struct DailyReminderCard: View {
                 .background(.thinMaterial, in: .circle)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text("One hadith a day").font(.headline)
+                Text("One hadith a day").appFont(.headline)
                     .accessibilityIdentifier(onboarding ? "onboarding.reminder.title" : "settings.notifications.title")
                 if signedIn {
-                    Text("One quiet reminder with the selected translation.").font(.subheadline)
+                    Text("One quiet reminder with the selected translation.").appFont(.subheadline)
                 } else {
-                    Text("Sign in to receive the daily hadith on this device.").font(.subheadline)
+                    Text("Sign in to receive the daily hadith on this device.").appFont(.subheadline)
                         .accessibilityIdentifier("settings.notifications.signedOut")
                 }
             }
@@ -1139,7 +1139,7 @@ struct NotificationsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 Text("Daily hadith")
-                    .font(.largeTitle.bold())
+                    .appFont(.largeTitle, weight: .bold)
                     .accessibilityAddTraits(.isHeader)
                 DailyReminderCard(signedIn: clerk.session != nil, onboarding: false)
                 if clerk.session != nil {
@@ -1205,7 +1205,7 @@ struct NotificationsView: View {
                 RuntimeStatusNotice(
                     source: statusLine, fallback: "Could not register this device. Check your connection and try again."
                 )
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
             }
         }
@@ -1430,8 +1430,10 @@ struct SubscriptionView: View {
                     .accessibilityIdentifier("settings.subscription.restore")
                     Link("Manage subscription", destination: status?.store == "play_store" ? URL(string: "https://play.google.com/store/account/subscriptions")! : SettingsLinks.appleSubscriptions)
                     Text("q2.manage")
-                        .font(.footnote)
-                    if let message = environment.purchases.errorMessage { RuntimeStatusNotice(source: message).font(.footnote) }
+                        .appFont(.footnote)
+                    if let message = environment.purchases.errorMessage {
+                        RuntimeStatusNotice(source: message).appFont(.footnote)
+                    }
                 }
             } else {
                 Section {
@@ -1537,7 +1539,7 @@ struct PrivacyDataView: View {
                     }
                     if let exportError {
                         RuntimeStatusNotice(source: exportError)
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.red)
                     }
                 } else {
@@ -1718,16 +1720,21 @@ struct HelpSupportView: View {
 
 struct AboutLegalView: View {
     @Environment(AppEnvironment.self) private var environment
+    @ScaledMetric(relativeTo: .subheadline) private var wordmarkWidth = 107.0
 
     var body: some View {
         SettingsList("About & legal") {
             Section {
                 LabeledContent("Version", value: SettingsLinks.appVersion)
                 Text("A quiet reader for the seven major hadith collections. Arabic text is licensed from its sources; AI translations are always labeled.")
-                    .font(.subheadline)
+                .appFont(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
             } header: {
-                Text("Hadithly")
+                Image("HadithlyWordmark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: wordmarkWidth)
+                    .accessibilityLabel(Text(verbatim: "Hadithly"))
             }
 
             Section("Legal") {
@@ -1773,7 +1780,7 @@ struct ProfileStatusNotice: View {
                 RuntimeStatusNotice(source: source)
             }
         }
-        .font(.footnote)
+        .appFont(.footnote)
         .foregroundStyle(Theme.textSecondary)
         .accessibilityIdentifier("settings.profile.notice")
     }
@@ -1862,7 +1869,7 @@ struct OfflineStatusNotice: View {
     @Environment(\.locale) private var locale
     let source: String
     var body: some View {
-        Text(OfflineCopy.message(source, locale: locale)).font(.caption).foregroundStyle(Theme.textSecondary)
+        Text(OfflineCopy.message(source, locale: locale)).appFont(.caption).foregroundStyle(Theme.textSecondary)
             .accessibilityIdentifier("settings.offline.notice")
     }
 }
@@ -1877,7 +1884,8 @@ struct OfflineNoticeCopyAuditFixture: View {
         SettingsList("Offline storage") {
             Section {
                 Text(name).accessibilityIdentifier("offlineAudit.name")
-                Text(rendered).font(.caption).foregroundStyle(Theme.textSecondary).accessibilityIdentifier("offlineAudit.notice")
+                Text(rendered).appFont(.caption).foregroundStyle(Theme.textSecondary).accessibilityIdentifier(
+                    "offlineAudit.notice")
                 Button("Next fixture notice") { index = (index + 1) % OfflineCopy.keys.count }
                     .accessibilityIdentifier("offlineAudit.next")
                 Button("Local callback") { callbacks += 1 }.accessibilityIdentifier("offlineAudit.callback")

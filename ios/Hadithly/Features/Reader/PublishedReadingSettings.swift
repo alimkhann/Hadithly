@@ -36,7 +36,7 @@ struct PublishedReadingSettings: View {
                     Text(
                         "A fallback is used only for a verified gap, in the same language. A connection or access error never changes your source."
                     )
-                    .font(.footnote)
+                    .appFont(.footnote)
                     .foregroundStyle(.secondary)
                     if reader.publishedProfile.comparison != nil {
                         Button("Stop comparison") { reader.comparePublished(nil) }
@@ -88,6 +88,7 @@ struct PublishedReadingSettings: View {
         }
         .scrollContentBackground(.hidden)
         .navigationTitle("Text and translations")
+        .appBarTypography()
         .alert(
             "Open a different edition?",
             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending
@@ -143,7 +144,7 @@ private struct DownloadReadingLayer: View {
                 Label(LocalizedStringKey(title), systemImage: "arrow.down.circle")
             }.disabled(busy)
             if busy { ProgressView().accessibilityLabel("Downloading") }
-            if let message { Text(LocalizedStringKey(message)).font(.caption) }
+            if let message { Text(LocalizedStringKey(message)).appFont(.caption) }
         }
     }
 }
@@ -182,7 +183,7 @@ struct ReaderTranslationChoices: View {
                                 if let localName = locale.localizedString(forIdentifier: language.code),
                                     localName.localizedCaseInsensitiveCompare(language.name) != .orderedSame
                                 {
-                                    Text(verbatim: localName).font(.caption).foregroundStyle(palette.textSecondary)
+                                    Text(verbatim: localName).appFont(.caption).foregroundStyle(palette.textSecondary)
                                 }
                             }
                             Spacer()
@@ -212,6 +213,7 @@ struct ReaderTranslationChoices: View {
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
             .navigationTitle("Translation")
+            .appBarTypography()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

@@ -84,6 +84,7 @@ targets:
           - NotoNaskhArabic.ttf
           - Literata.ttf
           - NotoSans.ttf
+          - Sora.ttf
         CFBundleURLTypes:
           - CFBundleURLName: com.hadithly.app
             CFBundleURLSchemes:
@@ -175,6 +176,7 @@ targets:
           - NotoNaskhArabic.ttf
           - Literata.ttf
           - NotoSans.ttf
+          - Sora.ttf
         ConvexURL: http://127.0.0.1:1
         ClerkPublishableKey: unused
     settings:

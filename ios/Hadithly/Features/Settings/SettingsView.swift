@@ -39,11 +39,11 @@ struct SettingsView: View {
                             profileBadge
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(accountName)
-                                    .font(.headline)
+                                        .appFont(.headline)
                                     .foregroundStyle(Theme.textPrimary)
                                 if let email = clerk.user?.primaryEmailAddress?.emailAddress {
                                     Text(email)
-                                        .font(.caption)
+                                            .appFont(.caption)
                                         .foregroundStyle(Theme.textSecondary)
                                 }
                             }
@@ -60,14 +60,14 @@ struct SettingsView: View {
                                     .foregroundStyle(palette.textSecondary)
                                     .accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                                Text("Sign in").font(.headline).foregroundStyle(palette.textPrimary)
+                                    Text("Sign in").appFont(.headline).foregroundStyle(palette.textPrimary)
                                     Text("Sync bookmarks and notes across devices.")
-                                        .font(.subheadline)
+                                        .appFont(.subheadline)
                                         .foregroundStyle(palette.textPrimary.opacity(0.84))
                             }
                             Spacer(minLength: 4)
                                 Image(systemName: "chevron.forward")
-                                    .font(Theme.Typography.captionLabel)
+                                    .font(.caption.weight(.semibold))
                                     .foregroundStyle(palette.textSecondary)
                                     .accessibilityHidden(true)
                             }
@@ -168,7 +168,7 @@ struct SettingsView: View {
     private func sectionHeading(_ title: LocalizedStringKey) -> some View {
         Text(title)
             .foregroundStyle(palette.textPrimary)
-            .font(.subheadline.weight(.semibold))
+            .appFont(.subheadline, weight: .semibold)
     }
 
     private var accountName: String {
@@ -225,7 +225,7 @@ private struct SettingsLinkRow: View {
                 Spacer()
                 if let value {
                     Text(value)
-                        .font(.subheadline)
+                        .appFont(.subheadline)
                         .foregroundStyle(Theme.textPrimary.opacity(0.84))
                 }
             }

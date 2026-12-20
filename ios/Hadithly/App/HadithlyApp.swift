@@ -50,6 +50,7 @@ private struct LocalizedAppRoot: View {
             if phase == .background { environment.analytics.flush() }
         }
         #endif
+        .appFont(.body)
         .environment(\.locale, Locale(identifier: uiLocale))
         .environment(
             \.layoutDirection,

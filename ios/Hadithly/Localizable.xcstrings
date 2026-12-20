@@ -20211,100 +20211,99 @@
         }
       }
     },
-    "Today": {
+    "Home": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Today"
+            "value": "Home"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "اليوم"
+            "value": "الرئيسية"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "آج"
+            "value": "ہوم"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Сегодня"
+            "value": "Главная"
           }
         },
         "kk": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Бүгін"
+            "value": "Басты бет"
           }
         },
         "ky": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Бүгүн"
+            "value": "Башкы бет"
           }
         },
         "uz": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Bugun"
+            "value": "Bosh sahifa"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Bugün"
+            "value": "Ana sayfa"
           }
         },
         "id": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Hari ini"
+            "value": "Beranda"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Aujourd’hui"
+            "value": "Accueil"
           }
         },
         "es-419": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Hoy"
+            "value": "Inicio"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Hoje"
+            "value": "Início"
           }
         },
         "sw": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Leo"
+            "value": "Mwanzo"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "आज"
+            "value": "होम"
           }
         },
         "bn": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "আজ"
+            "value": "হোম"
           }
         }
-      },
-      "extractionState": "stale"
+      }
     },
     "Library": {
       "localizations": {

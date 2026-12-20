@@ -9,16 +9,14 @@ final class FawazPreviewUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         waitFor(app.tabBars.buttons["Library"])
-        waitFor(app.tabBars.buttons["Today"])
+        waitFor(app.tabBars.buttons["Home"])
         waitFor(app.tabBars.buttons["Saved"])
-        waitFor(app.tabBars.buttons["Settings"])
         importFixture(in: app)
         let collection = app.buttons["library.collection.fawaz-example"]
         waitFor(collection)
         capture("Hadithly Library with the synthetic Fawaz collection")
 
-        let settings = app.tabBars.buttons["Settings"]
-        settings.tap()
+        openSettings(in: app)
         XCTAssertFalse(app.buttons["settings.signin"].exists)
         let importButton = app.buttons["fawaz.import"]
         reveal(importButton, in: app)
@@ -85,8 +83,15 @@ final class FawazPreviewUITests: XCTestCase {
         file.tap()
     }
 
+    private func openSettings(in app: XCUIApplication) {
+        app.tabBars.buttons["Home"].tap()
+        let settings = app.buttons["today.settings"]
+        waitFor(settings)
+        settings.tap()
+    }
+
     private func remove(in app: XCUIApplication) {
-        app.tabBars.buttons["Settings"].tap()
+        openSettings(in: app)
         let remove = app.buttons["fawaz.remove"]
         reveal(remove, in: app)
         remove.tap()

@@ -45,6 +45,7 @@ struct PrivateTranslationSheet: View {
             }
             .scrollContentBackground(.hidden)
             .navigationTitle(sharedTitle ?? "Private AI translation")
+            .appBarTypography()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
