@@ -1186,6 +1186,7 @@ final class VisualPolishUITests: XCTestCase {
             let app = launchPolish("privacy", locale: locale)
             let usageSwitch = app.switches["settings.usageStatistics"]
             XCTAssertTrue(usageSwitch.waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["settings.deleteAccount"].exists)
             XCTAssertTrue(usageSwitch.label.contains(usage))
             let crashSwitch = app.switches["settings.crashReports"]
             XCTAssertTrue(crashSwitch.exists)

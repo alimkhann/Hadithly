@@ -134,10 +134,7 @@ struct ProfileView: View {
     @State private var firstName = ""
     @State private var lastName = ""
     @State private var isSigningOut = false
-    @State private var showDeleteConfirmation = false
-    @State private var pendingDeletionSession: LibrarySyncSession?
     @State private var isDeletingAccount = false
-    @State private var deletionError: String?
     @State private var notice: String?
     @State private var isSaving = false
     @State private var photoItem: PhotosPickerItem?
@@ -219,24 +216,8 @@ struct ProfileView: View {
                 }
                 .disabled(endingSession || isSaving || isUploadingPhoto)
 
-                if session.status == .active {
-                    Section {
-                        Button(role: .destructive) {
-                            pendingDeletionSession = currentLibrarySession()
-                            showDeleteConfirmation = pendingDeletionSession != nil
-                        } label: {
-                            if isDeletingAccount {
-                                ProgressView().frame(maxWidth: .infinity)
-                            } else {
-                                Label("Delete account", systemImage: "trash")
-                            }
-                        }
-                        .accessibilityIdentifier("settings.deleteAccount")
-                    } footer: {
-                        AccountDeletionWarning()
-                    }
-                    .disabled(endingSession || isSaving || isUploadingPhoto)
-                }
+                AccountDeletionSection(
+                    isDeleting: $isDeletingAccount, isBusy: isSigningOut || isSaving || isUploadingPhoto)
             }
         }
         .task {
@@ -246,28 +227,7 @@ struct ProfileView: View {
         }
         .onChange(of: clerk.session?.id) { _, _ in
             owner = nil
-            showDeleteConfirmation = false
-            pendingDeletionSession = nil
-            deletionError = nil
             dismiss()
-        }
-        .modifier(
-            AccountDeletionConfirmation(isPresented: $showDeleteConfirmation) {
-                guard let captured = pendingDeletionSession else { return }
-                pendingDeletionSession = nil
-                Task { await deleteAccount(captured) }
-            }
-        )
-        .alert(
-            "Account deletion failed",
-            isPresented: Binding(
-                get: { deletionError != nil },
-                set: { if !$0 { deletionError = nil } }
-            )
-        ) {
-            Button("OK") { deletionError = nil }
-        } message: {
-            RuntimeStatusNotice(source: deletionError ?? "Please try again.")
         }
     }
 
@@ -324,16 +284,6 @@ struct ProfileView: View {
             if clerk.session == nil { environment.handleSignOut() }
         } catch {
             notice = ProfileNotice.retry.rawValue
-        }
-    }
-
-    private func deleteAccount(_ captured: LibrarySyncSession) async {
-        isDeletingAccount = true
-        defer { isDeletingAccount = false }
-        do {
-            try await environment.deleteAccount(captured)
-        } catch {
-            deletionError = error.localizedDescription
         }
     }
 
@@ -1473,6 +1423,75 @@ struct AccountDeletionConfirmation: ViewModifier {
     }
 }
 
+private struct AccountDeletionSection: View {
+    @Environment(Clerk.self) private var clerk
+    @Environment(AppEnvironment.self) private var environment
+    @Binding var isDeleting: Bool
+    let isBusy: Bool
+
+    @State private var showConfirmation = false
+    @State private var pendingSession: LibrarySyncSession?
+    @State private var deletionError: String?
+
+    var body: some View {
+        if clerk.session?.status == .active {
+            Section {
+                Button(role: .destructive) {
+                    pendingSession = currentLibrarySession()
+                    showConfirmation = pendingSession != nil
+                } label: {
+                    if isDeleting {
+                        ProgressView().frame(maxWidth: .infinity)
+                    } else {
+                        Label("Delete account", systemImage: "trash")
+                    }
+                }
+                .accessibilityIdentifier("settings.deleteAccount")
+            } footer: {
+                AccountDeletionWarning()
+            }
+            .disabled(isBusy || isDeleting)
+            .onChange(of: clerk.session?.id) { _, _ in
+                pendingSession = nil
+                showConfirmation = false
+                deletionError = nil
+            }
+            .modifier(
+                AccountDeletionConfirmation(isPresented: $showConfirmation) {
+                    guard !isBusy, !isDeleting, let captured = pendingSession,
+                        currentLibrarySession() == captured
+                    else { return }
+                    pendingSession = nil
+                    isDeleting = true
+                    Task { await delete(captured) }
+                }
+            )
+            .alert(
+                "Account deletion failed",
+                isPresented: Binding(
+                    get: { deletionError != nil },
+                    set: { if !$0 { deletionError = nil } }
+                )
+            ) {
+                Button("OK") { deletionError = nil }
+            } message: {
+                RuntimeStatusNotice(source: deletionError ?? "Please try again.")
+            }
+        }
+    }
+
+    private func delete(_ captured: LibrarySyncSession) async {
+        defer { isDeleting = false }
+        do {
+            try await environment.deleteAccount(captured)
+        } catch {
+            if currentLibrarySession() == captured {
+                deletionError = error.localizedDescription
+            }
+        }
+    }
+}
+
 #if DEBUG
 struct AccountDeletionCopyAuditFixture: View {
     @State private var showConfirmation = false
@@ -1499,6 +1518,7 @@ struct PrivacyDataView: View {
     @State private var showExportConfirm = false
     @State private var pendingExportContext: LibraryWriteContext?
     @State private var isExporting = false
+    @State private var isDeletingAccount = false
     @State private var exportTask: Task<Void, Never>?
     @State private var preparedExport: LibraryPreparedExport?
     private var exportURL: URL? { preparedExport?.url }
@@ -1529,7 +1549,7 @@ struct PrivacyDataView: View {
                     } label: {
                         Text(LocalizedStringKey(isExporting ? "Preparing…" : "Export my data"))
                     }
-                    .disabled(isExporting)
+                    .disabled(isExporting || isDeletingAccount)
                     .accessibilityIdentifier("settings.export")
                     if let exportURL {
                         ShareLink(item: exportURL) {
@@ -1551,6 +1571,8 @@ struct PrivacyDataView: View {
             } footer: {
                 Text("Download your profile, settings, saved items, folders, reading progress and contributions. Guest data stays on this device.")
             }
+
+            AccountDeletionSection(isDeleting: $isDeletingAccount, isBusy: isExporting || showExportConfirm)
 
             Section("Policies") {
                 SettingsLinkRow(
