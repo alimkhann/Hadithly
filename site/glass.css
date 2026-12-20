@@ -2123,10 +2123,10 @@ body {
 
 .home-preloader {
   --glass-home-preloader-ink: #ffffff32;
-  --glass-home-preloader-scrim-fade: 420ms;
-  --glass-home-preloader-scrim-ease: cubic-bezier(0.22, 0.72, 0.22, 1);
-  --glass-home-preloader-mark-enter: 390ms;
-  --glass-home-preloader-mark-exit: 270ms;
+  --glass-home-preloader-scrim-fade: 850ms;
+  --glass-home-preloader-scrim-ease: cubic-bezier(0.32, 0.12, 0.32, 1);
+  --glass-home-preloader-mark-enter: 640ms;
+  --glass-home-preloader-mark-exit: 580ms;
   --glass-home-preloader-mark-blur: 9px;
   --glass-home-preloader-mark-rise: 5px;
 
@@ -2177,9 +2177,9 @@ body {
   filter: blur(var(--glass-home-preloader-mark-blur));
   transform: translateY(var(--glass-home-preloader-mark-rise));
   transition:
-    opacity var(--glass-home-preloader-mark-exit) var(--soft),
-    filter var(--glass-home-preloader-mark-exit) var(--soft),
-    transform var(--glass-home-preloader-mark-exit) var(--soft);
+    opacity var(--glass-home-preloader-mark-exit) var(--glass-home-preloader-scrim-ease),
+    filter var(--glass-home-preloader-mark-exit) var(--glass-home-preloader-scrim-ease),
+    transform var(--glass-home-preloader-mark-exit) var(--glass-home-preloader-scrim-ease);
 }
 
 .home-preloader[data-active] span {

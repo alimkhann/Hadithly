@@ -1,4 +1,4 @@
-import {finishPreloader} from './home-preloader.js';
+import {finishPreloader} from './home-preloader.js?v=loader-pace-1';
 import {websiteEvent} from './website-events.js';
 import {startWaitlist} from './join.js?v=verify-1';
 import {handset} from './device.js';
