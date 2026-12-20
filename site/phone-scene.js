@@ -2,7 +2,7 @@ import * as THREE from './assets/three/three.module.min.js';
 import { RectAreaLightUniformsLib } from './assets/three/RectAreaLightUniformsLib.js';
 import { downloadedPhone } from './phone-model.js';
 import { handset } from './device.js';
-import { createPhonePreview } from './phone-preview.js?v=preview-2';
+import { createPhonePreview } from './phone-preview.js?v=touch-video-1';
 import {pulse} from './tactile.js?v=route-settle-1';
 import { installDisplayCue } from './display-cue.js';
 
