@@ -1,4 +1,8 @@
 .home-sound {
+  --sound-home-sound-stroke: 1px solid #ffffff28;
+  --sound-home-sound-fill: #171717;
+  --sound-home-sound-ink: #c7c7c7;
+
   pointer-events: auto;
   display: grid;
   place-items: center;
@@ -8,10 +12,10 @@
   inline-size: 44px;
   block-size: 44px;
   padding: 0;
-  border: 1px solid #ffffff28;
-  border-radius: 50%;
-  background: #171717;
-  color: #c7c7c7;
+  border: var(--sound-home-sound-stroke);
+  border-radius: var(--scene-curve-circle);
+  background: var(--sound-home-sound-fill);
+  color: var(--sound-home-sound-ink);
   z-index: 2;
 }
 
@@ -34,14 +38,18 @@
 }
 
 .home-sound[aria-pressed="true"] {
-  color: #fff;
-  background: #222;
+  --sound-mute-fill: #222;
+
+  color: var(--scene-tone-white);
+  background: var(--sound-mute-fill);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .home-sound:hover {
-    color: #fff;
-    border-color: #fff6;
+    --sound-home-sound-hover-pointer-rim: #fff6;
+
+    color: var(--scene-tone-white);
+    border-color: var(--sound-home-sound-hover-pointer-rim);
   }
 }
 

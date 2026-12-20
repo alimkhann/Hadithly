@@ -22,3 +22,11 @@ The assembler copies the pinned files only, after verifying every hash; it does
 not fetch material, publish the output, or overwrite a directory. Website
 analytics uses the existing private `HADITHLY_WEB_POSTHOG_TOKEN` deployment
 variable when configured; no token belongs in source or preview evidence.
+
+## Scene styles
+
+The dark scene routes share their palette, spacing, corners, and interface font
+roles in scene.css. Keep light support and status pages on their existing
+separate stylesheet. The glass, motion, and scene styles own their individual
+shadows, gradients, and responsive artwork recipes. The bundled font-face CSS
+registers only the two font resources; apply them through scene typography roles.

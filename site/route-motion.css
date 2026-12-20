@@ -1,23 +1,28 @@
 .home-wordmark {
+  --route-home-wordmark-type-size: clamp(1.35rem, 3.45vw, 2rem);
+  --route-home-wordmark-text-lift: 0 1px 12px #05060ac9;
+
   position: absolute;
   z-index: 2;
   inset: max(calc(7.25svh - 0.5em), calc(env(safe-area-inset-top) + 5px)) 0 auto;
   margin: 0;
   color: var(--ink);
-  font-size: clamp(1.35rem, 3.45vw, 2rem);
+  font-size: var(--route-home-wordmark-type-size);
   line-height: 1;
   text-align: center;
-  text-shadow: 0 1px 12px #05060ac9;
+  text-shadow: var(--route-home-wordmark-text-lift);
   pointer-events: none;
 }
 
 @media (height <= 460px) {
   .home-wordmark {
+    --route-home-wordmark-short-type-size: clamp(0.95rem, 4svh, 1.22rem);
+
     inset-block-start: max(
       calc(8svh - 0.5em),
       calc(env(safe-area-inset-top) + 4px)
     );
-    font-size: clamp(0.95rem, 4svh, 1.22rem);
+    font-size: var(--route-home-wordmark-short-type-size);
   }
 }
 
@@ -78,7 +83,13 @@
 
   [data-enter] .route-mast .brand,
   html[data-home-ui="reveal"] .home-wordmark {
-    mask-image: linear-gradient(to right, #000 42%, transparent 58%);
+    --route-mast-brand-motion-mask: linear-gradient(
+      to right,
+      #000 42%,
+      transparent 58%
+    );
+
+    mask-image: var(--route-mast-brand-motion-mask);
     mask-size: 240% 100%;
     mask-repeat: no-repeat;
     animation: wordmark-sweep 570ms var(--reveal-ease) both;
@@ -229,12 +240,16 @@
 
 @media (width <= 640px) {
   .sheet-foot .sheet-links {
+    --route-sheet-foot-sheet-links-compact-column-gap: clamp(5px, 1.6vw, 11px);
+
     flex-wrap: nowrap;
-    column-gap: clamp(5px, 1.6vw, 11px);
+    column-gap: var(--route-sheet-foot-sheet-links-compact-column-gap);
     white-space: nowrap;
   }
 
   .home-legal {
-    margin-inline-start: 0.12em;
+    --route-home-legal-compact-margin-inline-start: 0.12em;
+
+    margin-inline-start: var(--route-home-legal-compact-margin-inline-start);
   }
 }
