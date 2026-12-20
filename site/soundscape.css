@@ -15,26 +15,66 @@
   z-index: 2;
 }
 
-.home-sound svg { inline-size: 19px; block-size: 19px; stroke: currentColor; stroke-width: 1.45; stroke-linecap: round; stroke-linejoin: round; }
-.home-sound .sound-waves, .home-sound[aria-pressed=true] .sound-muted { display: none; }
-.home-sound[aria-pressed=true] .sound-waves { display: initial; }
-.home-sound[aria-pressed=true] { color: #fff; background: #222; }
-@media (hover:hover) and (pointer:fine) { .home-sound:hover { color: #fff; border-color: #fff6; } }
-@media (max-width:640px) {
-  body[data-view=home] {
+.home-sound svg {
+  inline-size: 19px;
+  block-size: 19px;
+  stroke: currentcolor;
+  stroke-width: 1.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.home-sound .sound-waves,
+.home-sound[aria-pressed="true"] .sound-muted {
+  display: none;
+}
+
+.home-sound[aria-pressed="true"] .sound-waves {
+  display: initial;
+}
+
+.home-sound[aria-pressed="true"] {
+  color: #fff;
+  background: #222;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .home-sound:hover {
+    color: #fff;
+    border-color: #fff6;
+  }
+}
+
+@media (width <= 640px) {
+  body[data-view="home"] {
     --home-sound-size: 44px;
     --home-sound-bottom: calc(max(14px, env(safe-area-inset-bottom)) + 52px);
     --home-sound-gap: 14px;
   }
-  body[data-view=home] .dock {
-    --dock-mobile-y: min(79.5dvh, calc(100dvh - var(--home-sound-bottom) - var(--home-sound-size) - var(--dock-half) - var(--home-sound-gap)));
+
+  body[data-view="home"] .dock {
+    --dock-mobile-y: min(
+      79.5dvh,
+      calc(
+        100dvh - var(--home-sound-bottom) - var(--home-sound-size) -
+          var(--dock-half) - var(--home-sound-gap)
+      )
+    );
   }
+
   .home-sound {
     position: fixed;
-    inset-inline-end: calc(var(--dock-edge) + (var(--dock-width) - var(--home-sound-size)) / 2);
+    inset-inline-end: calc(
+      var(--dock-edge) + (var(--dock-width) - var(--home-sound-size)) / 2
+    );
     inset-block-end: var(--home-sound-bottom);
   }
 }
-@media (forced-colors:active) {
-  .home-sound { background: ButtonFace; border-color: ButtonText; color: ButtonText; }
+
+@media (forced-colors: active) {
+  .home-sound {
+    background: ButtonFace;
+    border-color: ButtonText;
+    color: ButtonText;
+  }
 }

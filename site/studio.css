@@ -1,22 +1,24 @@
+/* stylelint-disable no-descending-specificity -- Scene and media-state overrides keep the verified cascade order. */
 :root {
   --ink: #f7f7f7;
   --muted: #d5d5d5;
   --subtle: #a5a5a5;
-  --neutral-rim: rgb(255 255 255 / .19);
+  --neutral-rim: rgb(255 255 255 / 19%);
   --nav-top: max(16px, env(safe-area-inset-top));
   --nav-height: 60px;
 }
 
-body, .document-body { background: #000; }
+body,
+.document-body {
+  background: #000;
+}
 
 .dock {
   --slot: -1;
   --lens-x: 28%;
+
   position: fixed;
-  top: var(--nav-top);
-  right: auto;
-  bottom: auto;
-  left: 50%;
+  inset: var(--nav-top) auto auto 50%;
   translate: -50% 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -26,12 +28,18 @@ body, .document-body { background: #000; }
   width: clamp(248px, 38vw, 310px);
   min-height: var(--nav-height);
   border-radius: 50px;
-  border: 1px solid rgb(255 255 255 / .25);
-  background: linear-gradient(155deg, #fff2, transparent 62%), rgb(21 21 21 / .59);
-  box-shadow: inset 0 1px 1px #fffb, inset 0 -1px 1px #fff3, 0 9px 20px #0008;
+  border: 1px solid rgb(255 255 255 / 25%);
+  background:
+    linear-gradient(155deg, #fff2, transparent 62%), rgb(21 21 21 / 59%);
+  box-shadow:
+    inset 0 1px 1px #fffb,
+    inset 0 -1px 1px #fff3,
+    0 9px 20px #0008;
   backdrop-filter: blur(22px) saturate(120%);
+  /* stylelint-disable-next-line property-no-vendor-prefix -- Preserve the WebKit fallback. */
   -webkit-backdrop-filter: blur(22px) saturate(120%);
 }
+
 .dock::after {
   content: "";
   position: absolute;
@@ -39,8 +47,13 @@ body, .document-body { background: #000; }
   z-index: -1;
   border-radius: inherit;
   pointer-events: none;
-  background: radial-gradient(ellipse 49% 88% at var(--lens-x) -19%, #fff4, transparent 73%);
+  background: radial-gradient(
+    ellipse 49% 88% at var(--lens-x) -19%,
+    #fff4,
+    transparent 73%
+  );
 }
+
 .dock .dock-lens {
   display: block !important;
   inset: 5px auto 5px 5px;
@@ -51,11 +64,18 @@ body, .document-body { background: #000; }
   border-radius: 999px;
   border: 1px solid #fff3;
   background: linear-gradient(150deg, #fff4, #fff1 64%);
-  box-shadow: inset 0 1px 1px #fff5, inset 0 -1px 3px #0005, 0 3px 9px #0005;
+  box-shadow:
+    inset 0 1px 1px #fff5,
+    inset 0 -1px 3px #0005,
+    0 3px 9px #0005;
   transform: translateX(calc((100% + 4px) * var(--slot)));
-  transition: transform 320ms cubic-bezier(.22, 1.2, .36, 1);
+  transition: transform 320ms cubic-bezier(0.22, 1.2, 0.36, 1);
 }
-.dock:not(:has(a[aria-current=page])) .dock-lens { visibility: hidden; }
+
+.dock:not(:has(a[aria-current="page"])) .dock-lens {
+  visibility: hidden;
+}
+
 .dock a span {
   display: block !important;
   position: static;
@@ -67,28 +87,41 @@ body, .document-body { background: #000; }
   font-size: 10px;
   line-height: 1.25;
 }
+
 .dock a {
   width: 100%;
   height: auto;
   min-height: 48px;
   grid-template-rows: 22px 1em;
-  align-content: center;
-  justify-content: center;
+  place-content: center center;
   gap: 3px;
   border-radius: 999px;
   color: #ccc;
 }
-.dock a svg { width: 19px; height: 19px; }
-.dock a[aria-current=page] { background: none; color: #fff; }
-@media(hover:hover) and (pointer:fine) {
-  .dock a:hover { background: #fff1; color: #fff; }
+
+.dock a svg {
+  width: 19px;
+  height: 19px;
+}
+
+.dock a[aria-current="page"] {
+  background: none;
+  color: #fff;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dock a:hover {
+    background: #fff1;
+    color: #fff;
+  }
 }
 
 .home-view {
   display: grid;
-  grid-template-rows: minmax(260px,1fr);
+  grid-template-rows: minmax(260px, 1fr);
   padding: calc(var(--nav-top) + var(--nav-height)) 0 0;
 }
+
 .phone-stage {
   pointer-events: auto;
   position: relative;
@@ -103,8 +136,15 @@ body, .document-body { background: #000; }
   outline-offset: -6px;
   cursor: default;
 }
-.phone-stage[data-device=ready][data-phase=settled] { cursor: grab; }
-.phone-stage[data-dragging] { cursor: grabbing; }
+
+.phone-stage[data-device="ready"][data-phase="settled"] {
+  cursor: grab;
+}
+
+.phone-stage[data-dragging] {
+  cursor: grabbing;
+}
+
 .phone-stage canvas {
   display: block;
   position: absolute;
@@ -114,7 +154,11 @@ body, .document-body { background: #000; }
   mask-image: linear-gradient(#000 0 88%, #000e 93%, #0007 98%, transparent);
   visibility: hidden;
 }
-.phone-stage[data-device=ready] canvas { visibility: visible; }
+
+.phone-stage[data-device="ready"] canvas {
+  visibility: visible;
+}
+
 .phone-fallback {
   position: absolute;
   top: 8%;
@@ -129,6 +173,7 @@ body, .document-body { background: #000; }
   visibility: hidden;
   overflow: hidden;
 }
+
 .phone-fallback img {
   display: block;
   width: 100%;
@@ -136,7 +181,11 @@ body, .document-body { background: #000; }
   object-fit: cover;
   border-radius: 9% / 4.2%;
 }
-.phone-stage[data-device=fallback] .phone-fallback { visibility: visible; }
+
+.phone-stage[data-device="fallback"] .phone-fallback {
+  visibility: visible;
+}
+
 .home-foot {
   position: relative;
   inset: auto;
@@ -149,40 +198,80 @@ body, .document-body { background: #000; }
   padding-bottom: max(19px, env(safe-area-inset-bottom));
   gap: 0;
   color: #aaa;
-  font: 400 12px/1.5 Sora, system-ui, sans-serif;
+  font:
+    400 12px/1.5 Sora,
+    system-ui,
+    sans-serif;
 }
+
 .home-foot::before {
   content: "";
   position: absolute;
   inset: -34px 0 0;
   z-index: -1;
-  background: linear-gradient(180deg, transparent, rgb(0 0 0 / .32) 52%, rgb(0 0 0 / .68));
+  background: linear-gradient(
+    180deg,
+    transparent,
+    rgb(0 0 0 / 32%) 52%,
+    rgb(0 0 0 / 68%)
+  );
 }
-.home-foot p { max-width: 72ch; text-wrap: pretty; margin-inline: auto; text-shadow: 0 1px 5px #000; }
-.home-legal { white-space: nowrap; }
-.home-legal a { color: inherit; text-decoration-color: currentColor; }
 
-.card-view { padding-top: max(102px, calc(var(--nav-top) + var(--nav-height) + 25px)); }
-.sheet, .document-body main {
+.home-foot p {
+  max-width: 72ch;
+  text-wrap: pretty;
+  margin-inline: auto;
+  text-shadow: 0 1px 5px #000;
+}
+
+.home-legal {
+  white-space: nowrap;
+}
+
+.home-legal a {
+  color: inherit;
+  text-decoration-color: currentcolor;
+}
+
+.card-view {
+  padding-top: max(102px, calc(var(--nav-top) + var(--nav-height) + 25px));
+}
+
+.sheet,
+.document-body main {
   background: linear-gradient(150deg, #171717, #0e0e0e 76%);
   border: 1px solid #ffffff25;
   box-shadow: 0 14px 42px #0008;
 }
-.sheet h1,.document-body h1,.document-body h2 {
+
+.sheet h1,
+.document-body h1,
+.document-body h2 {
   font-family: inherit;
   font-weight: 700;
   text-transform: none;
-  letter-spacing: -.045em;
+  letter-spacing: -0.045em;
 }
-.waitlist-sheet h1 { text-transform: none; }
-#waitlist-form,.join-done,.document-body .button:not(.primary) {
+
+.waitlist-sheet h1 {
+  text-transform: none;
+}
+
+#waitlist-form,
+.join-done,
+.document-body .button:not(.primary) {
   background: linear-gradient(155deg, #ffffff1a, #ffffff06);
   border: 1px solid var(--neutral-rim);
   box-shadow: inset 0 1px 1px #ffffff24;
   backdrop-filter: blur(16px);
 }
-#waitlist-form:focus-within { outline-color: #eee; }
-#join-button,.document-body .button.primary {
+
+#waitlist-form:focus-within {
+  outline-color: #eee;
+}
+
+#join-button,
+.document-body .button.primary {
   color: #101010;
   background: linear-gradient(150deg, #fff, #e3e3e3);
   border: 1px solid #fff;
@@ -191,40 +280,97 @@ body, .document-body { background: #000; }
   font-weight: 650;
   text-transform: none;
 }
-.join-done svg, .note-tag { color: #f2f2f2; }
-.document-body { padding-top: max(102px, calc(var(--nav-top) + var(--nav-height) + 25px)); }
-.document-body::before { display: none; }
 
-@media(max-width:640px) {
-  .phone-fallback { height: min(74%, calc((100cqw - 12px) * 150 / 71.9)); }
-  .home-foot { padding: 0 18px max(15px, env(safe-area-inset-bottom)); }
-  .view[data-page=waitlist] { padding-inline: 16px; }
-  .waitlist-sheet .sheet-inner { width: calc(100% - 34px); }
+.join-done svg,
+.note-tag {
+  color: #f2f2f2;
+}
+
+.document-body {
+  padding-top: max(102px, calc(var(--nav-top) + var(--nav-height) + 25px));
+}
+
+.document-body::before {
+  display: none;
+}
+
+@media (width <= 640px) {
+  .phone-fallback {
+    height: min(74%, calc((100cqw - 12px) * 150 / 71.9));
+  }
+
+  .home-foot {
+    padding: 0 18px max(15px, env(safe-area-inset-bottom));
+  }
+
+  .view[data-page="waitlist"] {
+    padding-inline: 16px;
+  }
+
+  .waitlist-sheet .sheet-inner {
+    width: calc(100% - 34px);
+  }
+
   #waitlist-form {
     background: none;
     border: 0;
     box-shadow: none;
     backdrop-filter: none;
   }
-  #waitlist-form:focus-within { outline: none; }
-  #waitlist-form input[type=email] {
+
+  #waitlist-form:focus-within {
+    outline: none;
+  }
+
+  #waitlist-form input[type="email"] {
     background: linear-gradient(155deg, #ffffff12, #ffffff08);
     border: 1px solid var(--neutral-rim);
     box-shadow: inset 0 1px 1px #ffffff1e;
   }
 }
-@media(max-height:520px) {
-  .home-view { grid-template-rows: minmax(260px,1fr) auto; }
-  .home-foot { grid-area: 2 / 1; }
-}
-@media(prefers-reduced-transparency:reduce) {
-  .dock,.join-done { background: #262626; backdrop-filter: none; -webkit-backdrop-filter: none; }
-  .home-foot::before { inset-block-start: -6px; background: #080808; }
-}
-@media(forced-colors:active) {
-  .dock,.dock .dock-lens,.dock a[aria-current=page] { background: Canvas; color: CanvasText; border-color: CanvasText; }
-  .dock a[aria-current=page] { outline: 1px solid Highlight; outline-offset: -2px; }
+
+@media (height <= 520px) {
+  .home-view {
+    grid-template-rows: minmax(260px, 1fr) auto;
+  }
+
+  .home-foot {
+    grid-area: 2 / 1;
+  }
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  .dock,
+  .join-done {
+    background: #262626;
+    backdrop-filter: none;
+    /* stylelint-disable-next-line property-no-vendor-prefix -- Preserve the WebKit fallback. */
+    -webkit-backdrop-filter: none;
+  }
 
-html[data-handset=android] .phone-fallback { border-color:#687b89; background:#182028; border-radius:8% / 4%; }
+  .home-foot::before {
+    inset-block-start: -6px;
+    background: #080808;
+  }
+}
+
+@media (forced-colors: active) {
+  .dock,
+  .dock .dock-lens,
+  .dock a[aria-current="page"] {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+  }
+
+  .dock a[aria-current="page"] {
+    outline: 1px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+html[data-handset="android"] .phone-fallback {
+  border-color: #687b89;
+  background: #182028;
+  border-radius: 8% / 4%;
+}

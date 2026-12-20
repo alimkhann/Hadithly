@@ -28,7 +28,13 @@ export default [
   },
   {
     files: ["site/**/*.js"],
-    languageOptions: { sourceType: "script", globals: globals.browser },
+    languageOptions: { sourceType: "module", globals: globals.browser },
+  },
+  {
+    files: [
+      "site/{canonical,convex-config,diagnostics-config,diagnostics-release,diagnostics,landing,operations-config,status,support,vercel-analytics,waitlist-config}.js",
+    ],
+    languageOptions: { sourceType: "script" },
   },
   {
     files: ["scripts/verify-marketing-preview.js"],

@@ -1,4 +1,11 @@
-body[data-splat-lab] { margin: 0; min-height: 100svh; isolation: isolate; background: #000; color: #e9ddd7; }
+body[data-splat-lab] {
+  margin: 0;
+  min-height: 100svh;
+  isolation: isolate;
+  background: #000;
+  color: #e9ddd7;
+}
+
 .wadi-splat-frame {
   position: fixed;
   inset: 0;
@@ -7,40 +14,95 @@ body[data-splat-lab] { margin: 0; min-height: 100svh; isolation: isolate; backgr
   opacity: 0;
   pointer-events: none;
 }
+
 .wadi-splat-frame::before {
   content: "";
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(ellipse 38% 11% at 51% 48%, #452d5b53 0%, #2d1f3e35 34%, transparent 100%),
-    radial-gradient(ellipse 68% 9% at 49% 49%, #30203a36 0%, #1b15272b 46%, transparent 100%);
+    radial-gradient(
+      ellipse 38% 11% at 51% 48%,
+      #452d5b53 0%,
+      #2d1f3e35 34%,
+      transparent 100%
+    ),
+    radial-gradient(
+      ellipse 68% 9% at 49% 49%,
+      #30203a36 0%,
+      #1b15272b 46%,
+      transparent 100%
+    );
 }
-.wadi-splat-frame canvas { position: relative; display: block; width: 100%; height: 100%; }
+
+.wadi-splat-frame canvas {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .wadi-splat-frame[data-active][data-splat-ready] {
   visibility: visible;
   opacity: calc(var(--scenery-opacity, 1) * var(--wadi-splat-strength, 1));
 }
+
 @media (prefers-reduced-motion: no-preference) {
-  .wadi-splat-frame[data-active][data-splat-ready] { animation: wadi-splat-in 180ms ease-out backwards; }
-  .wadi-splat-frame[data-active][data-splat-ready]::before { animation: wadi-haze-in 900ms ease-out 420ms backwards; }
+  .wadi-splat-frame[data-active][data-splat-ready] {
+    animation: wadi-splat-in 180ms ease-out backwards;
+  }
+
+  .wadi-splat-frame[data-active][data-splat-ready]::before {
+    animation: wadi-haze-in 900ms ease-out 420ms backwards;
+  }
 }
-@keyframes wadi-haze-in { from { opacity: 0; } to { opacity: 1; } }
+
+@keyframes wadi-haze-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
 @keyframes wadi-splat-in {
-  from { opacity: 0; }
-  to { opacity: calc(var(--scenery-opacity, 1) * var(--wadi-splat-strength, 1)); }
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: calc(var(--scenery-opacity, 1) * var(--wadi-splat-strength, 1));
+  }
 }
-body:has(>.wadi-splat-frame[data-active][data-splat-ready])::before { visibility: hidden !important; }
-body[data-view=home] .wadi-splat-frame {
-  --wadi-splat-strength: .88;
+
+body:has(> .wadi-splat-frame[data-active][data-splat-ready])::before {
+  visibility: hidden !important;
+}
+
+body[data-view="home"] .wadi-splat-frame {
+  --wadi-splat-strength: 0.88;
+
   mask-image: linear-gradient(black 0 72%, #000c 85%, transparent 99%);
 }
-body:is([data-view=waitlist],[data-view=notes]) .wadi-splat-frame {
-  --wadi-splat-strength: .55;
-  mask-image: radial-gradient(ellipse 38% 44% at 50% 49%, #0003, #000a 75%, #000 140%);
+
+body:is([data-view="waitlist"], [data-view="notes"]) .wadi-splat-frame {
+  --wadi-splat-strength: 0.55;
+
+  mask-image: radial-gradient(
+    ellipse 38% 44% at 50% 49%,
+    #0003,
+    #000a 75%,
+    #000 140%
+  );
 }
-@media(max-width:640px) {
-  body:is([data-view=waitlist],[data-view=notes]) .wadi-splat-frame { --wadi-splat-strength: .39; }
+
+@media (width <= 640px) {
+  body:is([data-view="waitlist"], [data-view="notes"]) .wadi-splat-frame {
+    --wadi-splat-strength: 0.39;
+  }
 }
+
 .lab-label {
   position: fixed;
   display: flex;
@@ -48,7 +110,13 @@ body:is([data-view=waitlist],[data-view=notes]) .wadi-splat-frame {
   justify-content: space-between;
   gap: 16px;
   margin: 0;
-  font: 500 13px/1.4 system-ui,sans-serif;
-  letter-spacing: .02em;
+  font:
+    500 13px/1.4 system-ui,
+    sans-serif;
+  letter-spacing: 0.02em;
 }
-.lab-label a { color: inherit; text-underline-offset: 4px; }
+
+.lab-label a {
+  color: inherit;
+  text-underline-offset: 4px;
+}

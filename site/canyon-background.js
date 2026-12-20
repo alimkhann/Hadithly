@@ -17,7 +17,7 @@ toggle.className='optical-button canyon-motion-toggle';
 toggle.disabled=true;
 toggle.innerHTML='<svg viewBox="0 0 28 28" aria-hidden="true"><g class="pause"><rect x="7.75" y="6.5" width="4.25" height="15" rx="1.8"/><rect x="16" y="6.5" width="4.25" height="15" rx="1.8"/></g><path class="play" d="M9 6.35a1.5 1.5 0 0 1 2.24-1.23l12 7.36a1.8 1.8 0 0 1 0 3.04l-12 7.36A1.5 1.5 0 0 1 9 21.65Z"/></svg>';
 document.querySelector('.island').prepend(toggle);
-let scene, paused=false, visit=0, pendingHome=false;
+let scene, paused=false, pendingHome=false;
 const staticOnly=()=>reduce.matches||net?.saveData||/(^|-)2g$/.test(net?.effectiveType);
 const waiting=()=>document.body.dataset.view==='home'&&root.hasAttribute('data-home-ui');
 function announce() {

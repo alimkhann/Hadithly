@@ -1,4 +1,4 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -56,9 +56,9 @@
   </div>
   <main id="main" tabindex="-1">
     <section class="view home-view" data-page="home" aria-labelledby="home-title">
-      <h1 class="home-wordmark brand-name" id="home-title" aria-label="Hadithly">HADITHLY</h1>
-      <figure class="phone-stage" id="phone-stage" tabindex="0" aria-label="Hadithly phone preview">
-        <div class="phone-fallback"><img data-src="/assets/app-preview/iphone-welcome.webp" width="660" height="1434" alt="Hadithly welcome screen preview"></div>
+      <h1 class="home-wordmark brand-name" id="home-title">HADITHLY</h1>
+      <figure class="phone-stage" id="phone-stage" tabindex="0" role="group" aria-label="Hadithly phone preview">
+        <div class="phone-fallback"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-src="/assets/app-preview/iphone-welcome.webp" width="660" height="1434" alt="Hadithly welcome screen preview"></div>
         <canvas id="phone-canvas" aria-hidden="true"></canvas>
       </figure>
       <footer class="home-foot">
@@ -81,7 +81,7 @@
                 <form id="waitlist-form" hidden>
                   <label class="sr" for="email">Email address</label>
                   <input type="email" name="email" id="email" autocomplete="email" maxlength="254" required placeholder="Enter your email" aria-describedby="waitlist-details">
-                  <div class="sr" aria-hidden="true"><label for="website">Leave this field empty</label><input id="website" name="website" autocomplete="off" tabindex="-1"></div>
+                  <div class="sr" aria-hidden="true"><label for="website">Leave this field empty</label><input type="text" id="website" name="website" autocomplete="off" tabindex="-1"></div>
                   <button id="join-button" type="submit" aria-describedby="waitlist-details">Join<span> waitlist</span></button>
                 </form>
                 <div class="join-done" id="join-done" tabindex="-1" role="group" aria-labelledby="join-done-title" aria-describedby="join-status" inert>
