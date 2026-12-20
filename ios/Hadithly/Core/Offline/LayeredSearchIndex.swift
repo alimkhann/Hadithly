@@ -69,8 +69,10 @@ struct LayeredSearchIndex {
 
     static func arabicTopic(_ query: String) -> String? {
         switch key(query) {
-        case "النوايا", "niyyah", "intention", "intentions", "намерение", "намерения": "الأعمال بالنيات"
-        case "ضبط الغضب", "la taghdab", "control your anger", "do not get angry", "не гневайся": "لا تغضب"
+        case "النوايا", "niyyah", "intention", "intentions", "намерение", "намерения", "ниет": "الأعمال بالنيات"
+        case "ضبط الغضب", "la taghdab", "control your anger", "do not get angry", "не гневайся", "ашуланба":
+            "لا تغضب"
+        case "purity is half of faith", "тазалық иманның жартысы": "الطهور شطر الإيمان"
         case "la darar wa la dirar", "do no harm": "لا ضرر ولا ضرار"
         case "five pillars of islam", "пять столпов ислама": "بني الإسلام على خمس"
         case "speak good or remain silent", "говори благое или молчи": "فليقل خيرا أو ليصمت"

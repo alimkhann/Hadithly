@@ -72,3 +72,13 @@ three transliterations, four of seven English queries and three of four Russian
 queries. All three Kazakh probes missed. Kazakh expansion, open-ended semantic
 search and hosted indexing remain off. No translation or religious review is
 implied.
+
+## Exact Kazakh phrase follow-up
+
+HAD-101 adds three exact Kazakh queries for intention, anger, and purity, plus
+the equivalent English purity phrase. On the same pinned 42-passage Nawawi
+benchmark, topic top-one recall rose from 18/25 to 22/25. The three known Kazakh
+probes went from 0/3 to 3/3, with no false hits on the same seven abstentions.
+These are known-query checks, not generalization or a language review. Exact
+and lexical results still take priority; no model, hosted lookup, or new corpus
+ships.
