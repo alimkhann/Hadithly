@@ -16,7 +16,6 @@ function approach(to,duration){
 }
 if(first){
   fill=loader.querySelector('b');
-  // Establish the hidden wordmark style before enabling its first transition.
   loader.getBoundingClientRect();
   started=performance.now();
   loader.dataset.active='';
