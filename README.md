@@ -1,33 +1,41 @@
-# Hadithly
+<p align="center">
+  <img src="site/assets/hadithly-icon.png" width="72" height="72" alt="">
+</p>
+<h1 align="center">Hadithly</h1>
+<p align="center">
+  <strong>Read hadith in your language.</strong><br>
+  Read the Arabic alongside a translation, with the source close at hand.
+</p>
+<p align="center">
+  <a href="https://hadithly.app">Website</a> ·
+  <a href="#how-reading-works">How reading works</a> ·
+  <a href="#run-locally">Run locally</a>
+</p>
 
-Read hadith collections in your language. Clean, calm, and true to the sources.
+![The Hadithly welcome screen in the website’s 3D iPhone frame, set inside a sandstone canyon.](docs/images/hadithly-readme.webp)
 
-[hadithly.app](https://hadithly.app) is live. The apps themselves are still in development.
+<sub>Adapted [iPhone model by Ranguel](https://sketchfab.com/3d-models/iphone-18-pro-max-00c7189b1cb84cc79dc4d919400f3f03) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)</sub>
 
-[![hadithly.app](docs/screenshot-site.png)](https://hadithly.app)
+The website is live. The iOS and Android apps are in development.
 
-- **iOS** — SwiftUI (`ios/`), iOS 17+
-- **Android** — Jetpack Compose (`android/`), minSdk 26
-- **Backend** — Convex (`backend/`): hadith data, AI translations, reading data
+## How reading works
 
-## Why I built this
+- **Read for free, without an account.** Browse collections, search for a passage, and download available editions for offline reading.
+- **See where the text comes from.** Published translations carry source credits. When a published translation isn't available in your language, Hadithly can offer a labeled AI translation where permitted. A paid plan raises the AI usage limit, not the price of reading published texts.
+- **Keep your place.** Save passages and notes, then pick up where you left off. An account adds private sync across devices.
 
-Most hadith apps are cluttered or mix weak sources with strong ones. I wanted one reading app that stays close to the source texts and tells you plainly when a translation came from AI.
+## In this repository
 
-## How it works
+| Directory | What it contains |
+| --- | --- |
+| [`ios/`](ios/) | Native SwiftUI app · iOS 17+ |
+| [`android/`](android/) | Native Jetpack Compose app · Android API 26+ |
+| [`backend/`](backend/) | Shared Convex backend for reading, translations, and sync |
+| [`site/`](site/) | Public website, support, and hadith reference pages |
 
-Hadithly obtains hadiths through its shared Convex backend. It shows
-source attribution and labels AI translations. Routine translation evidence is
-checked by automated policy and review. Operators handle exceptions.
+## Run locally
 
-Core reading works signed out. Accounts add private sync. Upgrade applies to
-AI allowances, while approved and cached text remains available when eligible.
-See [the product boundaries](CONTEXT.md#product-boundaries).
-
-## Quickstart
-
-Run the backend check from the repository root with Node 22. It uses synthetic
-Reader data and needs no Convex deployment, sign-in, or provider keys.
+From the repository root, run the backend Reader smoke test with Node.js 22. It uses synthetic data and needs no provider keys, sign-in, or Convex deployment.
 
 ```sh
 npm ci --prefix backend
@@ -36,33 +44,6 @@ npm --prefix backend run typecheck
 npm --prefix backend test -- convex/readerVolumePage.test.ts
 ```
 
-For a running backend, follow the [local Convex setup](backend/README.md#local-development).
-For iOS and Android, see the [native tools and build checks](docs/CODE_GUIDE.md#run-the-quality-checks).
-The [architecture map](docs/ARCHITECTURE.md#where-to-start) points to the Reader entry
-points and fixtures.
+For the native apps, start with the [build and quality checks](docs/CODE_GUIDE.md#run-the-quality-checks). For a running backend, follow the [local Convex setup](backend/README.md#local-development).
 
-## Product principles
-
-1. Keep reading and private progress at the center.
-2. Use attributed sources and label AI translations.
-3. Allow personal reading goals and streaks without competition or public progress.
-
-## Built with
-
-- SwiftUI and xcodegen on iOS
-- Jetpack Compose (Material 3) on Android
-- Convex for the backend, Clerk for auth, Gemini for grounded translation drafts
-- Sunnah.now as the source-text provider
-
-## Development
-
-[AGENTS.md](AGENTS.md) describes the Codex workflow. The active roadmap and
-work queue live in the private Hadithly Linear workspace.
-See [the code guide](docs/CODE_GUIDE.md), [design contract](DESIGN.md), and
-[backend setup](backend/README.md).
-
-## Contact
-
-Alimkhan Yergebayev — alimkhan.yergebayev@gmail.com
-
-Project link: [https://github.com/alimkhann/Hadithly](https://github.com/alimkhann/Hadithly). The archived Expo monorepo lives on the `archive/legacy` branch.
+[Architecture](docs/ARCHITECTURE.md#where-to-start) · [Design](DESIGN.md) · [Product boundaries](CONTEXT.md#product-boundaries) · [Project workflow](AGENTS.md)
