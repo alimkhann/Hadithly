@@ -12,6 +12,12 @@ struct RootView: View {
 
     @State private var showSignIn = false
     @State private var hasSyncedLaunchSession = false
+    @State private var guestActivity = ReadingActivity()
+
+    private var readingActivityAllowed: Bool {
+        guard let clerk, clerk.isLoaded, !AppMode.isPrivatePreview else { return false }
+        return onboardingCompleted && !showSignIn && clerk.session == nil && clerk.user == nil
+    }
 
     @ViewBuilder
     var body: some View {
@@ -89,6 +95,14 @@ struct RootView: View {
                     guard !onboardingCompleted else { return }
                     onboardingCompleted = true
                 }
+            }
+        }
+        .environment(readingActivityAllowed && guestActivity.isBound ? guestActivity : nil)
+        .onChange(of: readingActivityAllowed, initial: true) { _, allowed in
+            if allowed {
+                guestActivity.bind(account: nil)
+            } else if guestActivity.isBound {
+                guestActivity.unbind()
             }
         }
         .task {

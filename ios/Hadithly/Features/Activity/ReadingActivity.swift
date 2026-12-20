@@ -49,6 +49,9 @@ final class ReadingActivity {
     @ObservationIgnored private var account: String?
     @ObservationIgnored private var file: URL
     @ObservationIgnored private var pendingOptOuts: [URL: ReadingLedger] = [:]
+    private var pendingResets: Set<URL> = []
+    var optOutPending: Bool { isBound && pendingOptOuts[file] != nil }
+    var resetPending: Bool { isBound && pendingResets.contains(file) }
     private let now: () -> ReadingMoment
     private let root: URL
     private static let storage = DispatchQueue(label: "app.hadithly.private-reading", qos: .utility)
@@ -94,7 +97,7 @@ final class ReadingActivity {
     }
 
     func setTracking(_ enabled: Bool) {
-        guard isBound else { return }
+        guard isBound, !resetPending else { return }
         let stamp = now()
         if let pendingOptOut = pendingOptOuts[file] {
             guard !enabled else { return }
@@ -153,8 +156,14 @@ final class ReadingActivity {
         guard isBound else { return false }
         generation += 1
         lastSample = nil
-        storageUnavailable = !erase(file)
-        if !storageUnavailable { pendingOptOuts.removeValue(forKey: file) }
+        let erased = erase(file)
+        pendingOptOuts.removeValue(forKey: file)
+        if erased {
+            pendingResets.remove(file)
+        } else {
+            pendingResets.insert(file)
+        }
+        storageUnavailable = !erased
         ledger = ReadingLedger()
         refresh(now())
         return !storageUnavailable
@@ -169,6 +178,7 @@ final class ReadingActivity {
         let destination = root.appendingPathComponent(Self.key(account))
         guard erase(destination) else { return false }
         pendingOptOuts.removeValue(forKey: destination)
+        pendingResets.remove(destination)
         return true
     }
 
@@ -215,7 +225,7 @@ final class ReadingActivity {
     }
 
     private func load() {
-        if pendingOptOuts[file] != nil {
+        if resetPending || optOutPending {
             ledger = ReadingLedger()
             storageUnavailable = true
             refresh(now())

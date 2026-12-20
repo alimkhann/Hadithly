@@ -1,0 +1,27 @@
+<resources>
+    <string name="activity_activity">Reading activity</string>
+    <string name="activity_goal">Reading goal</string>
+    <string name="activity_today">Reading today</string>
+    <string name="activity_goal_met">Goal met</string>
+    <string name="activity_rest">No goal today</string>
+    <string name="activity_week">This week</string>
+    <string name="activity_goal_days">Goals met this week</string>
+    <string name="activity_streak">Consecutive goal days</string>
+    <string name="activity_all">All time</string>
+    <string name="activity_days_read">Days read</string>
+    <string name="activity_track">Track reading time</string>
+    <string name="activity_set">Set goal</string>
+    <string name="activity_edit">Edit goal</string>
+    <string name="activity_remove">Remove goal</string>
+    <string name="activity_reset">Reset activity</string>
+    <string name="activity_reset_detail">This clears your reading time and goal. Saved items and reading positions stay intact.</string>
+    <string name="activity_purpose">Count active time in the Reader. Time away and long pauses don’t count.</string>
+    <string name="activity_guest">Guest activity stays on this device.</string>
+    <string name="activity_skip">Not now</string>
+    <string name="activity_minutes">Minutes per day</string>
+    <string name="activity_weekdays">Reading days</string>
+    <string name="activity_increase">Increase minutes</string>
+    <string name="activity_decrease">Decrease minutes</string>
+    <string name="activity_storage_error">Couldn’t read or save activity on this device.</string>
+    <string name="activity_opt_out_pending">Tracking is paused. Turning it off couldn’t be saved. Retry before closing the app.</string>
+</resources>

@@ -45,6 +45,7 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
     private var account: String? = null
     private var file = File(root, "guest")
     private val pendingOptOuts = mutableMapOf<File, ReadingLedger>()
+    private var pendingResets by mutableStateOf(emptySet<File>())
     private var visible = false
     private var lastSample: ReadingMoment? = null
     private var idleAt = 0L
@@ -56,9 +57,16 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
 
     var isBound by mutableStateOf(false)
         private set
+    val optOutPending: Boolean get() = isBound && file in pendingOptOuts
+    val resetPending: Boolean get() = isBound && file in pendingResets
 
-    fun unbind() {
-        readerVisible(false)
+    fun unbind(discardUnconfirmedTail: Boolean = false) {
+        if (discardUnconfirmedTail) {
+            visible = false
+            lastSample = null
+        } else {
+            readerVisible(false)
+        }
         account = null
         isBound = false
         ledger = ReadingLedger()
@@ -90,7 +98,7 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
     }
 
     fun setTracking(enabled: Boolean) {
-        if (!isBound) return
+        if (!isBound || resetPending) return
         val stamp = now()
         pendingOptOuts[file]?.let { pendingOptOut ->
             if (!enabled) {
@@ -148,8 +156,10 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
     fun reset(): Boolean {
         if (!isBound) return false
         lastSample = null
-        storageUnavailable = !erase(file)
-        if (!storageUnavailable) pendingOptOuts.remove(file)
+        val erased = erase(file)
+        pendingOptOuts.remove(file)
+        pendingResets = if (erased) pendingResets - file else pendingResets + file
+        storageUnavailable = !erased
         ledger = ReadingLedger()
         progress = ledger.progress(now().day)
         pending = null
@@ -164,6 +174,7 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
         val destination = accountFile(account)
         if (!erase(destination)) return false
         pendingOptOuts.remove(destination)
+        pendingResets = pendingResets - destination
         return true
     }
 
@@ -200,7 +211,7 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
 
     private fun load() {
         val source = file
-        if (source in pendingOptOuts) {
+        if (resetPending || optOutPending) {
             pending = null
             ledger = ReadingLedger()
             storageUnavailable = true
