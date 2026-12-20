@@ -23,7 +23,10 @@ enum ContinueWidgetRoute {
     }
 
     static func exactLibraryEntries(from entries: [ProgressEntry]) -> [ProgressEntry] {
-        entries.filter { $0.hadith != nil && $0.position != nil }
+        entries.filter { entry in
+            entry.hadith?.collectionSlug == entry.collectionSlug
+                && entry.position?.anchor.collectionSlug == entry.collectionSlug
+        }
     }
 
     static func destination(
