@@ -2122,28 +2122,44 @@ body {
 }
 
 .home-preloader {
-  --glass-home-preloader-fill: #070606;
   --glass-home-preloader-ink: #ffffff32;
+  --glass-home-preloader-scrim-fade: 420ms;
+  --glass-home-preloader-scrim-ease: cubic-bezier(0.22, 0.72, 0.22, 1);
+  --glass-home-preloader-mark-enter: 390ms;
+  --glass-home-preloader-mark-exit: 270ms;
+  --glass-home-preloader-mark-blur: 9px;
+  --glass-home-preloader-mark-rise: 5px;
 
   position: fixed;
   inset: 0;
   z-index: 30;
+  isolation: isolate;
   display: grid;
   place-items: center;
-  background: var(--glass-home-preloader-fill);
   color: var(--glass-home-preloader-ink);
-  opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition:
-    opacity 240ms cubic-bezier(0.22, 0.72, 0.22, 1),
-    visibility 0s 240ms;
+  transition: visibility 0s var(--glass-home-preloader-scrim-fade);
+}
+
+.home-preloader::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--scene-tone-black);
+  opacity: 0;
+  transition: opacity var(--glass-home-preloader-scrim-fade) var(--glass-home-preloader-scrim-ease);
 }
 
 .home-preloader[data-active] {
-  opacity: 1;
   visibility: visible;
   transition-delay: 0s;
+}
+
+.home-preloader[data-active]::before {
+  opacity: 1;
+  transition-duration: 0s;
 }
 
 .home-preloader span {
@@ -2157,6 +2173,20 @@ body {
   font-weight: var(--glass-home-preloader-type-weight);
   letter-spacing: -0.035em;
   line-height: 1;
+  opacity: 0;
+  filter: blur(var(--glass-home-preloader-mark-blur));
+  transform: translateY(var(--glass-home-preloader-mark-rise));
+  transition:
+    opacity var(--glass-home-preloader-mark-exit) var(--soft),
+    filter var(--glass-home-preloader-mark-exit) var(--soft),
+    transform var(--glass-home-preloader-mark-exit) var(--soft);
+}
+
+.home-preloader[data-active] span {
+  opacity: 1;
+  filter: blur(0);
+  transform: translateY(0);
+  transition-duration: var(--glass-home-preloader-mark-enter);
 }
 
 .home-preloader b {
