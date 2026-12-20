@@ -80,7 +80,7 @@
     <string name="q1_remaining" formatted="false">Жеті күндік лимит: %2$d ішінен %1$d қалды</string>
     <string name="q1_retry_at" formatted="false">Қайта қолжетімді: %1$s</string>
     <string name="q1_quota_exhausted">Жылжымалы жеті күндік лимитіңіз қолданылды. Бар аудармалар мен оқу тегін болып қалады.</string>
-    <string name="app_today">Бүгін</string>
+    <string name="app_today">Басты бет</string>
     <string name="app_library">Кітапхана</string>
     <string name="app_saved">Сақталғандар</string>
     <string name="app_settings">Баптаулар</string>

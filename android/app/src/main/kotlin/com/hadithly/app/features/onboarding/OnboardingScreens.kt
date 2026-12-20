@@ -216,7 +216,10 @@ fun OnboardingFlow(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val stepDistance = with(LocalDensity.current) { 22.dp.roundToPx() } * if (rtl) -1 else 1
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        WadiBackdrop(Modifier.matchParentSize())
+        WadiBackdrop(
+            Modifier.matchParentSize(),
+            profile = com.hadithly.app.core.theme.WadiBackdropProfile.Welcome
+        )
         Column(
             Modifier.widthIn(max = 620.dp).fillMaxSize().readerEntryBackdrop(opened != null)
                 .statusBarsPadding().navigationBarsPadding()

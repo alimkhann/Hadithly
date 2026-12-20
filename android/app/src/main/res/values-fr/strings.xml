@@ -80,7 +80,7 @@
     <string name="q1_remaining" formatted="false">Quota de sept jours : %1$d sur %2$d restants</string>
     <string name="q1_retry_at" formatted="false">À nouveau disponible %1$s</string>
     <string name="q1_quota_exhausted">Votre quota de sept jours est épuisé. La lecture et les traductions existantes restent gratuites.</string>
-    <string name="app_today">Aujourd’hui</string>
+    <string name="app_today">Accueil</string>
     <string name="app_library">Bibliothèque</string>
     <string name="app_saved">Enregistrés</string>
     <string name="app_settings">Réglages</string>

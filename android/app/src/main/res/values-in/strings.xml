@@ -80,7 +80,7 @@
     <string name="q1_remaining" formatted="false">Jatah tujuh hari: tersisa %1$d dari %2$d</string>
     <string name="q1_retry_at" formatted="false">Tersedia lagi %1$s</string>
     <string name="q1_quota_exhausted">Jatah bergulir tujuh hari Anda telah digunakan. Terjemahan yang ada dan bacaan tetap gratis.</string>
-    <string name="app_today">Hari ini</string>
+    <string name="app_today">Beranda</string>
     <string name="app_library">Pustaka</string>
     <string name="app_saved">Tersimpan</string>
     <string name="app_settings">Pengaturan</string>
