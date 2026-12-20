@@ -80,7 +80,7 @@
     <string name="q1_remaining" formatted="false">Yetti kunlik limit: %2$d tadan %1$d tasi qoldi</string>
     <string name="q1_retry_at" formatted="false">Qayta mavjud: %1$s</string>
     <string name="q1_quota_exhausted">Yetti kunlik harakatlanuvchi limitingiz ishlatildi. Mavjud tarjimalar va o‘qish bepul qoladi.</string>
-    <string name="app_today">Bugun</string>
+    <string name="app_today">Bosh sahifa</string>
     <string name="app_library">Kutubxona</string>
     <string name="app_saved">Saqlanganlar</string>
     <string name="app_settings">Sozlamalar</string>

@@ -80,7 +80,7 @@
     <string name="q1_remaining" formatted="false">Kiwango cha siku saba: %1$d kati ya %2$d kimesalia</string>
     <string name="q1_retry_at" formatted="false">Inapatikana tena %1$s</string>
     <string name="q1_quota_exhausted">Kikomo chako cha siku saba kimetumika. Kusoma na tafsiri zilizopo bado ni bure.</string>
-    <string name="app_today">Leo</string>
+    <string name="app_today">Mwanzo</string>
     <string name="app_library">Maktaba</string>
     <string name="app_saved">Vilivyohifadhiwa</string>
     <string name="app_settings">Mipangilio</string>

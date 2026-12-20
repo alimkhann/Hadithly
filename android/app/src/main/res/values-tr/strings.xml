@@ -80,7 +80,7 @@
     <string name="q1_remaining" formatted="false">Yedi günlük hak: %2$d üzerinden %1$d kaldı</string>
     <string name="q1_retry_at" formatted="false">Tekrar kullanılabilir: %1$s</string>
     <string name="q1_quota_exhausted">Kayan yedi günlük hakkınız kullanıldı. Mevcut çeviriler ve okuma ücretsiz kalır.</string>
-    <string name="app_today">Bugün</string>
+    <string name="app_today">Ana sayfa</string>
     <string name="app_library">Kitaplık</string>
     <string name="app_saved">Kayıtlılar</string>
     <string name="app_settings">Ayarlar</string>

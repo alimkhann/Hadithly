@@ -8,6 +8,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,11 +23,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.MenuBook
@@ -49,15 +50,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
@@ -75,7 +78,6 @@ import com.hadithly.app.core.data.ReaderEntryPassage
 import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.UserLibraryModel
-import com.hadithly.app.core.data.latestContinueEntry
 import com.hadithly.app.core.links.CanonicalHadithUrl
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.preferences.ReaderPreferences
@@ -84,18 +86,15 @@ import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.ContentSkeleton
 import com.hadithly.app.core.theme.HadithlyColors
+import com.hadithly.app.core.theme.HadithlyWordmark
 import com.hadithly.app.core.theme.InterfaceMotion
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.QuietEmptyState
 import com.hadithly.app.core.theme.ReaderPalettes
 import com.hadithly.app.core.theme.SkeletonKind
 import com.hadithly.app.core.theme.Spacing
-import com.hadithly.app.core.theme.wadiGlass
-import com.hadithly.app.features.library.ContinueReadingRail
+import com.hadithly.app.core.theme.rememberStrongGlassContrast
 import com.hadithly.app.features.library.LibraryViewModel
-import com.hadithly.app.features.library.SectionTitleRow
-import com.hadithly.app.features.library.continueReadingEntries
-import com.hadithly.app.features.main.RootTabHeading
 import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.reader.ReaderGrade
@@ -105,7 +104,6 @@ import com.hadithly.app.features.reader.gradeDotColor
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -241,27 +239,32 @@ fun TodayScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
             ) {
-                RootTabHeading(stringResource(R.string.app_today), Modifier.weight(1f))
+                Box(
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                        .semantics(mergeDescendants = true) { heading() }
+                        .testTag("today.homeHeading"),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    HadithlyWordmark(
+                        color = homeColors.textPrimary,
+                        modifier = Modifier.widthIn(max = 142.dp * LocalDensity.current.fontScale)
+                            .fillMaxWidth(),
+                        contentDescription = stringResource(R.string.app_today)
+                    )
+                }
                 if (onOpenSettings != null) TodaySettingsButton(onOpenSettings)
             }
             val name = Clerk.user?.username?.takeIf { it.isNotBlank() }
                 ?: Clerk.user?.firstName?.takeIf { it.isNotBlank() }
-            val locale = LocalConfiguration.current.locales[0]
-            val date = LocalDate.now().format(
-                DateTimeFormatter.ofPattern(
-                    android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEMMMd"),
-                    locale
-                )
-            )
             Text(
-                listOf(todayGreeting(name), date).joinToString(" · "),
+                todayGreeting(name),
                 style = ChromeType.label,
-                color = homeColors.textSecondary
+                color = homeColors.textSecondary,
+                modifier = Modifier.testTag("today.greeting")
             )
         }
         val readingOwner = app.library.actionScope
-        val entries = continueReadingEntries(progress)
-        val latest = latestContinueEntry(progress)
+        val latest = lastHomeReadingEntry(progress)
         val guest = guestProgress?.takeIf {
             !wadiFixture && previewState == null &&
                 it.position.updatedAt.toDouble() > (latest?.updatedAt ?: 0.0) &&
@@ -273,65 +276,45 @@ fun TodayScreen(
                     ?: Collections.all.firstOrNull { it.first == collection }?.second
             }
         }
-        val positionUnavailable = latest?.isUnavailable == true && guest == null
-        if (entries.isNotEmpty() || collectionName != null || positionUnavailable) {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                SectionTitleRow(
-                    nativeText("Continue reading"),
-                    Modifier.padding(horizontal = Spacing.lg)
-                )
-                if (guest != null && collectionName != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                        modifier = Modifier
-                            .padding(horizontal = Spacing.lg)
-                            .fillMaxWidth()
-                            .wadiGlass()
-                            .clickable {
-                                app.guestContinue.targetFor(guest)?.let { exact ->
-                                    onOpenTarget(
-                                        ReaderOpenTarget.guestResume(
-                                            exact,
-                                            collectionName,
-                                            guest.epoch
-                                        )
-                                    )
-                                }
-                            }
-                            .padding(Spacing.md)
-                            .testTag("today.guestContinue")
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.MenuBook,
-                            contentDescription = null,
-                            tint = homeColors.textSecondary
-                        )
-                        Text(
-                            collectionName,
-                            style = ChromeType.body,
-                            color = homeColors.textPrimary
-                        )
-                    }
+        when {
+            guest != null && collectionName != null -> HomeContinueSection(
+                slug = guest.position.collectionId,
+                collectionName = collectionName,
+                cardTag = "today.guestContinue"
+            ) { origin ->
+                app.guestContinue.targetFor(guest)?.let { exact ->
+                    onOpenTarget(
+                        ReaderOpenTarget.guestResume(exact, collectionName, guest.epoch)
+                            .copy(entryOrigin = origin)
+                    )
                 }
-                if (positionUnavailable) {
-                    Text(
-                        stringResource(R.string.continue_passage_unavailable),
-                        style = ChromeType.body,
-                        color = homeColors.textSecondary,
-                        modifier = Modifier.padding(horizontal = Spacing.lg)
-                            .testTag("today.continueUnavailable")
-                    )
-                } else {
-                    ContinueReadingRail(
-                        entries.filterNot {
-                            collectionName != null &&
-                                it.collectionSlug == guest?.position?.collectionId
-                        },
-                        onOpen = {
-                            if (app.library.isActionCurrent(readingOwner)) onOpenTarget(it)
+            }
+            latest?.isUnavailable == true -> Column(
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                modifier = Modifier.padding(horizontal = Spacing.lg)
+            ) {
+                SectionTitle(nativeText("Continue reading"), homeColors)
+                Text(
+                    stringResource(R.string.continue_passage_unavailable),
+                    style = ChromeType.body,
+                    color = homeColors.textSecondary,
+                    modifier = Modifier.testTag("today.continueUnavailable")
+                )
+            }
+            latest != null -> {
+                val hadith = latest.hadith
+                if (hadith != null && ReaderOpenTarget.resume(latest) != null) {
+                    HomeContinueSection(
+                        slug = latest.collectionSlug,
+                        collectionName = hadith.collectionName,
+                        reference = hadith.referenceDisplay,
+                        progress = homeReadingProgress(latest, summaries[latest.collectionSlug]),
+                        cardTag = "continue.card.${latest.collectionSlug}"
+                    ) { origin ->
+                        if (app.library.isActionCurrent(readingOwner)) {
+                            ReaderOpenTarget.resume(latest, origin)?.let(onOpenTarget)
                         }
-                    )
+                    }
                 }
             }
         }
@@ -627,7 +610,7 @@ internal fun DailyCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(origin.modifier)
-                .wadiGlass()
+                .dailyPanel(colors, rememberStrongGlassContrast())
                 .animateContentSize(
                     if (motionAllowed) {
                         tween(com.hadithly.app.core.theme.InterfaceMotion.STEP)
@@ -698,8 +681,23 @@ internal fun DailyCard(
     if (note) AlertDialog(onDismissRequest = { note = false }, title = { Text(nativeText("Note")) }, text = { OutlinedTextField(noteText, { noteText = it }) }, confirmButton = { TextButton(onClick = { library.saveNote(reference, noteText); note = false }) { Text(nativeText("Save")) } }, dismissButton = { TextButton(onClick = { note = false }) { Text(nativeText("Cancel")) } })
 }
 
+private fun Modifier.dailyPanel(colors: HadithlyColors, opaque: Boolean): Modifier =
+    clip(ChromeShapes.panel)
+        .background(
+            if (opaque) {
+                colors.surface
+            } else {
+                lerp(
+                    colors.surface,
+                    colors.textPrimary,
+                    .038f
+                ).copy(alpha = .94f)
+            }
+        )
+        .border(.65.dp, colors.textPrimary.copy(alpha = .09f), ChromeShapes.panel)
+
 @Composable private fun CardShell(colors: HadithlyColors, content: @Composable () -> Unit) = Box(
-    Modifier.fillMaxWidth().wadiGlass().padding(Spacing.lg)
+    Modifier.fillMaxWidth().dailyPanel(colors, rememberStrongGlassContrast()).padding(Spacing.lg)
 ) {
     content()
 }

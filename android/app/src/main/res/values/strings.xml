@@ -88,7 +88,7 @@
     <string name="q1_remaining" formatted="false">Seven-day allowance: %1$d of %2$d left</string>
     <string name="q1_retry_at" formatted="false">Available again %1$s</string>
     <string name="q1_quota_exhausted">You’ve used your allowance. Reading and existing translations stay free.</string>
-    <string name="app_today">Today</string>
+    <string name="app_today">Home</string>
     <string name="app_library">Library</string>
     <string name="app_saved">Saved</string>
     <string name="app_settings">Settings</string>
