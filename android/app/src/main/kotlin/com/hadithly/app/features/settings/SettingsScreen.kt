@@ -448,6 +448,7 @@ private fun ProfileDestination(onBack: () -> Unit) {
     var lastName by remember { mutableStateOf(user.lastName.orEmpty()) }
     var notice by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var deletingAccount by remember { mutableStateOf(false) }
 
     ScrollColumn {
         CardColumn {
@@ -477,14 +478,28 @@ private fun ProfileDestination(onBack: () -> Unit) {
         }
         CardColumn {
             Text(nativeText("Name"), style = ChromeType.section, color = colors.textPrimary)
-            OutlinedTextField(value = firstName, onValueChange = {
-                firstName = it
-            }, label = { Text(nativeText("First name")) }, singleLine = true, enabled = !busy)
-            OutlinedTextField(value = lastName, onValueChange = {
-                lastName = it
-            }, label = { Text(nativeText("Last name")) }, singleLine = true, enabled = !busy)
+            OutlinedTextField(
+                value = firstName,
+                onValueChange = {
+                    firstName = it
+                },
+                label = { Text(nativeText("First name")) },
+                singleLine = true,
+                enabled =
+                !busy && !deletingAccount
+            )
+            OutlinedTextField(
+                value = lastName,
+                onValueChange = {
+                    lastName = it
+                },
+                label = { Text(nativeText("Last name")) },
+                singleLine = true,
+                enabled =
+                !busy && !deletingAccount
+            )
             Button(
-                enabled = !busy,
+                enabled = !busy && !deletingAccount,
                 onClick = {
                     busy = true
                     notice = null
@@ -505,7 +520,7 @@ private fun ProfileDestination(onBack: () -> Unit) {
             ) { Text(nativeText("Save name")) }
         }
         TextButton(
-            enabled = !busy,
+            enabled = !busy && !deletingAccount,
             onClick = {
                 busy = true
                 notice = null
@@ -520,6 +535,7 @@ private fun ProfileDestination(onBack: () -> Unit) {
             },
             modifier = Modifier.testTag("settings.signout")
         ) { Text(nativeText("Sign out"), color = colors.textPrimary) }
+        AccountDeletionSection(owner, busy, deletingAccount) { deletingAccount = it }
         notice?.let { ProfileStatusNotice(it) }
     }
 }
@@ -1631,16 +1647,12 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
     var exportScope by remember { mutableStateOf<LibraryWriteContext?>(null) }
     var exporting by remember { mutableStateOf(false) }
     var exportNotice by remember { mutableStateOf<String?>(null) }
-    var showDeleteConfirmation by remember { mutableStateOf(false) }
-    var deletionSession by remember { mutableStateOf<com.hadithly.app.core.data.LibrarySyncSession?>(null) }
     var deletingAccount by remember { mutableStateOf(false) }
-    var deletionError by remember { mutableStateOf<String?>(null) }
     var crashConsent by remember { mutableStateOf(com.hadithly.app.core.diagnostics.CrashReporting.hasConsent) }
     val usageSharing by app.analytics.sharing.collectAsStateWithLifecycle()
 
     LaunchedEffect(activeSession?.id, activeSession?.user?.id) {
         exportScope = null; exportNotice = null; showExportConfirm = false
-        deletionSession = null; showDeleteConfirmation = false; deletionError = null
     }
 
     val saveDocument =
@@ -1726,7 +1738,7 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
                     color = colors.textSecondary
                 )
                 Button(
-                    enabled = !exporting,
+                    enabled = !exporting && !deletingAccount,
                     onClick = {
                         try {
                             exportScope = app.librarySync.captureWriteContext()
@@ -1760,6 +1772,14 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
                 ) { Text(nativeText("Sign in"), fontWeight = FontWeight.SemiBold) }
             }
         }
+        if (signedIn) {
+            currentLibrarySession()?.let { session ->
+                AccountDeletionSection(session, exporting || showExportConfirm, deletingAccount) {
+                    deletingAccount =
+                        it
+                }
+            }
+        }
         CardColumn {
             PolicyRow(title = "Privacy Policy", onClick = { uriHandler.openUri(SettingsLinks.PRIVACY) })
             PolicyRow(title = "Terms of Use", onClick = { uriHandler.openUri(SettingsLinks.TERMS) })
@@ -1768,24 +1788,6 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
                 onClick = { uriHandler.openUri(SettingsLinks.DELETE_ACCOUNT_INFO) },
                 modifier = Modifier.testTag("settings.deletionInfo"),
             )
-        }
-        if (signedIn) {
-            CardColumn {
-                AccountDeletionWarning(style = ChromeType.caption, color = colors.textSecondary)
-                TextButton(
-                    enabled = !deletingAccount,
-                    onClick = {
-                        deletionSession = com.hadithly.app.core.session.currentLibrarySession()
-                        showDeleteConfirmation = deletionSession != null
-                    },
-                    modifier = Modifier.testTag("settings.deleteAccount"),
-                ) {
-                    Text(
-                        nativeText(if (deletingAccount) "Deleting…" else "Delete account"),
-                        color = SemanticInk.error.on(colors.surface)
-                    )
-                }
-            }
         }
     }
 
@@ -1815,33 +1817,65 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
             containerColor = colors.surface,
         )
     }
-    if (showDeleteConfirmation) {
+}
+
+@Composable
+private fun AccountDeletionSection(
+    owner: LibrarySyncSession,
+    busy: Boolean,
+    deleting: Boolean,
+    onDeletingChange: (Boolean) -> Unit
+) {
+    val app = rememberApp()
+    val colors = LocalHadithlyColors.current
+    val scope = rememberCoroutineScope()
+    var pending by remember(owner) { mutableStateOf<LibrarySyncSession?>(null) }
+    var error by remember(owner) { mutableStateOf<String?>(null) }
+    CardColumn {
+        TextButton(
+            enabled = !busy && !deleting,
+            onClick = { pending = currentLibrarySession()?.takeIf { it == owner } },
+            modifier = Modifier.testTag("settings.deleteAccount")
+        ) {
+            Text(
+                nativeText(if (deleting) "Deleting…" else "Delete account"),
+                color = SemanticInk.error.on(colors.surface)
+            )
+        }
+        AccountDeletionWarning(style = ChromeType.caption, color = colors.textSecondary)
+    }
+    if (pending != null || deleting) {
         AccountDeletionConfirmation(
-            deleting = deletingAccount,
-            onDismiss = { showDeleteConfirmation = false },
+            deleting = deleting,
+            onDismiss = { pending = null },
             onDelete = confirmDeletion@{
-                val captured = deletionSession ?: return@confirmDeletion
-                deletionSession = null
-                deletingAccount = true
+                val captured = pending ?: return@confirmDeletion
+                pending = null
+                if (busy || deleting || currentLibrarySession() != captured) return@confirmDeletion
+                onDeletingChange(true)
                 scope.launch {
-                    app.session.deleteAccount(captured)
-                        .onSuccess { showDeleteConfirmation = false }
-                        .onFailure {
-                            showDeleteConfirmation = false
-                            deletionError = it.message ?: "Please try again."
+                    try {
+                        app.session.deleteAccount(captured).onFailure {
+                            if (currentLibrarySession() ==
+                                captured
+                            ) {
+                                error = it.message ?: "Please try again."
+                            }
                         }
-                    deletingAccount = false
+                    } finally {
+                        onDeletingChange(false)
+                    }
                 }
             },
         )
     }
-    deletionError?.let { message ->
+    error?.let { message ->
         AlertDialog(
-            onDismissRequest = { deletionError = null },
+            onDismissRequest = { error = null },
             title = { Text(nativeText("Account deletion failed")) },
             text = { Text(runtimeNoticeText(message)) },
-            confirmButton = { TextButton(onClick = { deletionError = null }) { Text(nativeText("OK")) } },
-            containerColor = colors.surface,
+            confirmButton = { TextButton(onClick = { error = null }) { Text(nativeText("OK")) } },
+            containerColor = colors.surface
         )
     }
 }
