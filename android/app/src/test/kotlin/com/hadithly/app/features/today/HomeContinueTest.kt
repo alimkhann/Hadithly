@@ -16,13 +16,25 @@ class HomeContinueTest {
         assertEquals(last, lastHomeReadingEntry(listOf(first, last)))
     }
 
+    @Test fun malformedNewerRowsDoNotMaskAPreciseReading() {
+        val precise = entry("2", 4.0)
+        val numberOnly = entry("5", 8.0).copy(position = null)
+        val wrongAnchorWork = entry("6", 9.0).copy(
+            position = ReadingPosition.legacy("muslim", "6", "volume", 9.0)
+        )
+        val wrongReferenceWork = entry("7", 10.0).let { entry ->
+            entry.copy(hadith = entry.hadith?.copy(collectionSlug = "muslim"))
+        }
+        val malformed = listOf(numberOnly, wrongAnchorWork, wrongReferenceWork)
+        assertNull(lastHomeReadingEntry(malformed))
+        assertEquals(precise, lastHomeReadingEntry(malformed + precise))
+    }
+
     @Test fun unavailableNewestReadingDoesNotSilentlyResumeAnOlderPassage() {
         val older = entry("2", 4.0)
-        val unavailable = entry("5", 8.0).copy(
-            hadith = null,
-            position = ReadingPosition.legacy("bukhari", "5", "volume", 8.0)
-        )
-        assertEquals(unavailable, lastHomeReadingEntry(listOf(older, unavailable)))
+        val tied = entry("3", 8.0)
+        val unavailable = entry("5", 8.0).copy(hadith = null)
+        assertEquals(unavailable, lastHomeReadingEntry(listOf(older, unavailable, tied)))
     }
 
     @Test fun progressOnlyRendersWhenTheSummaryMatchesTheActualReadingAnchor() {
@@ -63,6 +75,7 @@ class HomeContinueTest {
                 referenceDisplay = "Sahih al-Bukhari $number",
                 provider = provider
             ),
+            position = ReadingPosition.legacy("bukhari", number, "volume", updatedAt, provider),
             updatedAt = updatedAt
         )
 }

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.hadithly.app.core.data.CollectionProgressSummary
 import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.data.latestContinueEntry
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
@@ -39,8 +40,12 @@ import com.hadithly.app.features.reader.ReaderEntryOrigin
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 
 internal fun lastHomeReadingEntry(progress: List<ProgressEntry>): ProgressEntry? =
-    progress.filter { it.hadith != null || it.isUnavailable }
-        .maxWithOrNull(compareBy<ProgressEntry> { it.updatedAt }.thenBy { it.isUnavailable })
+    latestContinueEntry(
+        progress.filter { entry ->
+            entry.position?.anchor?.collectionSlug == entry.collectionSlug &&
+                (entry.isUnavailable || entry.hadith?.collectionSlug == entry.collectionSlug)
+        }
+    )
 
 internal fun homeReadingProgress(
     entry: ProgressEntry,
