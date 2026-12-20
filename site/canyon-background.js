@@ -174,7 +174,9 @@ function player(key,vertical,still) {
         if(!allowed()||step!=='revealing'||!Number.isFinite(intro.duration))return;
         const left=intro.duration-intro.currentTime;
         const ahead=intro.buffered.length?intro.buffered.end(intro.buffered.length-1)-intro.currentTime:0;
-        if(left<=2.8 || (intro.currentTime>=2.6 && (ahead>=3||ahead>=left-.25)))prepareLoop();
+        const fastConnection=net?.effectiveType==='4g'&&net.downlink>=10;
+        const lead=fastConnection?5:Infinity;
+        if(left<=2.8 || (left<=lead && intro.currentTime>=2.6 && (ahead>=3||ahead>=left-.25)))prepareLoop();
       });
       intro.addEventListener('ended',()=>{
         if(dead()||step!=='revealing'||!intro.ended)return;

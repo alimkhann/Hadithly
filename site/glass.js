@@ -1,7 +1,7 @@
 import {makeOptics} from './optics.js?v=splash-1';
 import {pulse} from './tactile.js?v=route-settle-1';
-import './soundscape.js?v=visual-autoplay-1';
-import './canyon-background.js?v=visual-autoplay-1';
+import './soundscape.js?v=transfer-1';
+import './canyon-background.js?v=transfer-1';
 
 const dock=document.querySelector('.dock');
 const lens=dock.querySelector('.dock-lens');
