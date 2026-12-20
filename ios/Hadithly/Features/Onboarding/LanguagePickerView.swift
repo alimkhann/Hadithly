@@ -59,7 +59,7 @@ struct LanguagePickerView: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             if let title, !searchFocused && !filtering {
                 Text(title)
-                    .font(.largeTitle.bold())
+                    .appFont(.largeTitle, weight: .bold)
                     .contentTransition(.opacity)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.horizontal, Theme.Spacing.xl)
@@ -258,9 +258,9 @@ struct LanguagePickerView: View {
     private func languageRow(_ language: ReadingLanguage, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: Theme.Spacing.md) {
-                Text(language.flag).font(.title2).frame(width: 32, alignment: .leading).accessibilityHidden(true)
+                Text(language.flag).appFont(.title2).frame(width: 32, alignment: .leading).accessibilityHidden(true)
                 Text(language.name)
-                    .font(.headline)
+                    .appFont(.headline)
                     .multilineTextAlignment(.leading)
                     .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.76)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)

@@ -20,7 +20,7 @@ final class LanguageSwitchUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         capture("language-english-interface-urdu-translation")
         XCTAssertLessThan(
-            app.tabBars.buttons["Today"].frame.midX,
+            app.tabBars.buttons["Home"].frame.midX,
             app.tabBars.buttons["Library"].frame.midX)
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
@@ -47,9 +47,9 @@ final class LanguageSwitchUITests: XCTestCase {
         app.buttons["settings.uiLanguage.en"].tap()
         capture("language-english-picker")
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.tabBars.buttons["Today"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Home"].exists)
         XCTAssertLessThan(
-            app.tabBars.buttons["Today"].frame.midX,
+            app.tabBars.buttons["Home"].frame.midX,
             app.tabBars.buttons["Library"].frame.midX)
         app.terminate()
         app.launch()
@@ -63,12 +63,12 @@ final class LanguageSwitchUITests: XCTestCase {
         let pickerTitleLocalized = app.navigationBars["لغة التطبيق"].exists
         app.navigationBars.buttons.element(boundBy: 0).tap()
         capture("language-arabic-settings")
-        let localizedToday = app.tabBars.buttons["اليوم"]
+        let localizedHome = app.tabBars.buttons["الرئيسية"]
         // Always restore English, even when the regression assertion fails.
-        let hasArabicLabel = localizedToday.exists
+        let hasArabicLabel = localizedHome.exists
         if hasArabicLabel {
             XCTAssertGreaterThan(
-                localizedToday.frame.midX,
+                localizedHome.frame.midX,
                 app.tabBars.buttons["المكتبة"].frame.midX)
         }
         app.buttons["settings.row.appLanguage"].tap()
@@ -80,7 +80,7 @@ final class LanguageSwitchUITests: XCTestCase {
         XCTAssertTrue(hasArabicLabel, "Arabic app language still displays English shell labels")
         XCTAssertTrue(pickerTitleLocalized, "Navigation title retained the previous language")
         XCTAssertLessThan(
-            app.tabBars.buttons["Today"].frame.midX,
+            app.tabBars.buttons["Home"].frame.midX,
             app.tabBars.buttons["Library"].frame.midX)
         app.buttons["today.settings"].tap()
         XCTAssertTrue(app.buttons["settings.row.appLanguage"].waitForExistence(timeout: 5))
@@ -92,7 +92,7 @@ final class LanguageSwitchUITests: XCTestCase {
         app.buttons["today.settings"].tap()
         XCTAssertTrue(app.buttons["settings.row.appLanguage"].waitForExistence(timeout: 5))
         XCTAssertLessThan(
-            app.tabBars.buttons["Today"].frame.midX,
+            app.tabBars.buttons["Home"].frame.midX,
             app.tabBars.buttons["Library"].frame.midX)
         capture("language-english-settings-relaunch")
         assertEnglishRowOrientation(app.buttons["settings.row.appLanguage"].screenshot().image, baseline: englishRow)

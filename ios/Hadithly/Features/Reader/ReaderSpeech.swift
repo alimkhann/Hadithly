@@ -409,7 +409,7 @@ struct ReaderSpeechDock: View {
             } label: {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     Text(verbatim: reference)
-                        .font(Theme.Typography.captionLabel)
+                        .appFont(.caption, weight: .semibold)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                     rail(0)
@@ -497,7 +497,7 @@ struct ReaderSpeechDock: View {
                         Image(systemName: "forward.end.fill").font(.caption2)
                     }
                 }
-                .font(Theme.Typography.captionLabel)
+                .appFont(.caption, weight: .semibold)
                 .foregroundStyle(index == 1 ? palette.textPrimary : palette.interactive)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 rail(1)
@@ -517,7 +517,7 @@ struct ReaderSpeechDock: View {
             if let first = queue.first {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     Text(verbatim: SupportedLanguages.language(for: first.locale).name)
-                        .font(Theme.Typography.captionLabel)
+                        .appFont(.caption, weight: .semibold)
                     rail(0)
                 }
                 .accessibilityElement(children: .combine)
@@ -543,7 +543,7 @@ struct ReaderSpeechDock: View {
                     Spacer()
                     closeButton.readerControlSurface(in: Circle())
                 }
-                .font(.headline)
+                .appFont(.headline)
                 timeline
                 HStack(spacing: Theme.Spacing.xl) {
                     Button {
@@ -590,7 +590,7 @@ struct ReaderSpeechDock: View {
                     }.disabled(active)
                 }
                 if speaker.state == .unavailable { Text("Playback unavailable. Check the voice and audio output.") }
-                Text("Synthetic speech. Pronunciation may be inaccurate.").font(.footnote).foregroundStyle(
+                Text("Synthetic speech. Pronunciation may be inaccurate.").appFont(.footnote).foregroundStyle(
                     palette.textSecondary)
             }
             .padding(.horizontal, Theme.Spacing.lg)
@@ -615,7 +615,7 @@ struct ReaderSpeechDock: View {
             HStack {
                 Image(systemName: queue.indices.contains(index) && track == queue[index] ? "waveform" : "globe")
                 VStack(alignment: .leading) {
-                    Text(verbatim: language + " · " + track.label).font(.caption)
+                    Text(verbatim: language + " · " + track.label).appFont(.caption)
                     if let current = voice(track) {
                         Text(verbatim: current.name + " · " + current.language)
                     } else {

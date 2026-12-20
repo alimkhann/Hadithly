@@ -92,11 +92,11 @@ final class LocalizationCatalogTests: XCTestCase {
     }
 
     func testSelectedLocaleResolvesShellAndDynamicNavigationTitles() {
-        XCTAssertEqual(AppLocalization.string("Today", locale: Locale(identifier: "ar")), "اليوم")
+        XCTAssertEqual(AppLocalization.string("Home", locale: Locale(identifier: "ar")), "الرئيسية")
         XCTAssertEqual(AppLocalization.string("Settings", locale: Locale(identifier: "ur")), "ترتیبات")
         XCTAssertEqual(AppLocalization.string("App language", locale: Locale(identifier: "ar")), "لغة التطبيق")
-        XCTAssertEqual(AppLocalization.string("Today", locale: Locale(identifier: "en")), "Today")
-        XCTAssertEqual(AppLocalization.string("Today", locale: Locale(identifier: "fr")), "Aujourd’hui")
+        XCTAssertEqual(AppLocalization.string("Home", locale: Locale(identifier: "en")), "Home")
+        XCTAssertEqual(AppLocalization.string("Home", locale: Locale(identifier: "fr")), "Accueil")
     }
 
     private func catalogJSON() throws -> [String: Any] {

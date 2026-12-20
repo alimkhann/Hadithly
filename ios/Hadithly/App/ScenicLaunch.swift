@@ -109,7 +109,7 @@ private struct LaunchArtwork: View {
                     .resizable()
                     .scaledToFit()
                     .foregroundStyle(palette.textPrimary)
-                    .frame(width: min(min(size.width * 0.54, size.height * 0.68), 320))
+                    .frame(width: min(min(size.width * 0.62, size.height * 0.68), 320))
                     .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
                     .mask {
                         let edge = 2.2 * ramp(0.095, 0.455)
@@ -259,7 +259,7 @@ private struct IconStudio: View {
                 VStack(spacing: Theme.Spacing.md) {
                     carousel
                     Text(candidate.sceneName)
-                        .font(.title2.weight(.semibold))
+                        .appFont(.title2, weight: .semibold)
                         .contentTransition(.opacity)
                         .animation(reducedMotion ? nil : .easeOut(duration: 0.16), value: candidate)
                     HStack(spacing: Theme.Spacing.sm) {
@@ -284,6 +284,7 @@ private struct IconStudio: View {
             }
             .background { if opaque { Theme.background.ignoresSafeArea() } }
             .navigationTitle("App icon")
+            .appBarTypography()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

@@ -467,7 +467,7 @@ final class NativeFinishingUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         for (screen, probe) in [
-            ("wadi-today", "Today"), ("wadi-library", "Library"), ("wadi-settings", "settings.signin"),
+            ("wadi-today", "Home"), ("wadi-library", "Library"), ("wadi-settings", "settings.signin"),
             ("welcome", "onboarding.getStarted"),
         ] {
             let app = launch(screen)
@@ -526,7 +526,7 @@ final class NativeFinishingUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
-        XCTAssertTrue(app.tabBars.buttons["Today"].isSelected)
+        XCTAssertTrue(app.tabBars.buttons["Home"].isSelected)
     }
 
     func testLegacyAccountRecoveryCanCloseWithoutSubmitting() {

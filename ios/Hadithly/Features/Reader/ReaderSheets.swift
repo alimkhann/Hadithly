@@ -114,7 +114,7 @@ struct ReaderJumpSheet: View {
                     .frame(maxWidth: .infinity)
                 Text(AppLocalization.string("page", locale: locale)).frame(maxWidth: .infinity)
             }
-            .font(Theme.Typography.captionLabel)
+            .appFont(.caption, weight: .semibold)
             .foregroundStyle(palette.textSecondary)
             .textCase(.uppercase)
             .frame(maxWidth: .infinity)
@@ -165,7 +165,7 @@ struct ReaderJumpSheet: View {
                 model.jumpToPage(.init(volumeId: selection.volumeId, pageIndex: selection.pageIndex, pageCount: count))
             } label: {
                 Text(AppLocalization.string("Go", locale: locale))
-                    .font(.headline)
+                    .appFont(.headline)
                     .foregroundStyle(palette.onInteractive)
                     .frame(maxWidth: .infinity)
                 .padding(.vertical, Theme.Spacing.lg)
@@ -220,6 +220,7 @@ struct ReaderJumpSheet: View {
 
 /// Both components share the system's single selection highlight.
 private struct ReaderJumpWheels: UIViewRepresentable {
+    @Environment(\.dynamicTypeSize) private var dynamicType
     let volumes: [String]
     let volumeId: String
     let pageCount: Int
@@ -234,6 +235,12 @@ private struct ReaderJumpWheels: UIViewRepresentable {
     let onPage: (Int) -> Void
 
     static let blocks = 200
+
+    private var category: UIContentSizeCategory { .init(dynamicType) }
+
+    private var rowFont: UIFont {
+        AppTypography.face(size: AppTypography.pointSize(.title3, for: category), weight: .regular) as UIFont
+    }
 
     static func rawIndex(page: Int, pageCount: Int) -> Int { (blocks / 2) * pageCount + page }
 
@@ -252,21 +259,21 @@ private struct ReaderJumpWheels: UIViewRepresentable {
         context.coordinator.parent = self
         let volumeIndex = volumes.firstIndex(of: volumeId) ?? 0
         let pageRows = max(pageCount, 1) * Self.blocks
-        if picker.numberOfRows(inComponent: 0) != volumes.count ||
-            picker.numberOfRows(inComponent: 1) != pageRows {
-            picker.reloadAllComponents()
-        }
-        if context.coordinator.syncGeneration != generation {
-            context.coordinator.syncGeneration = generation
-            if !volumes.isEmpty { picker.selectRow(volumeIndex, inComponent: 0, animated: false) }
-            picker.selectRow(Self.rawIndex(page: page, pageCount: max(pageCount, 1)), inComponent: 1, animated: false)
-            picker.reloadAllComponents()
-        }
+        let needsReload = context.coordinator.category != category || picker.numberOfRows(inComponent: 0) != volumes.count
+            || picker.numberOfRows(inComponent: 1) != pageRows
+        let needsSync = context.coordinator.syncGeneration != generation
+        guard needsReload || needsSync else { return }
+        context.coordinator.category = category
+        context.coordinator.syncGeneration = generation
+        picker.reloadAllComponents()
+        if !volumes.isEmpty { picker.selectRow(volumeIndex, inComponent: 0, animated: false) }
+        picker.selectRow(Self.rawIndex(page: page, pageCount: max(pageCount, 1)), inComponent: 1, animated: false)
     }
 
     final class Coordinator: NSObject, UIPickerViewDataSource, UIPickerViewAccessibilityDelegate {
         var parent: ReaderJumpWheels
         var syncGeneration = -1
+        var category: UIContentSizeCategory?
 
         init(_ parent: ReaderJumpWheels) { self.parent = parent }
 
@@ -276,7 +283,9 @@ private struct ReaderJumpWheels: UIViewRepresentable {
             component == 0 ? parent.volumes.count : max(parent.pageCount, 1) * ReaderJumpWheels.blocks
         }
 
-        func pickerView(_ pickerView: UIPickerView, rowHeightForComponent component: Int) -> CGFloat { 40 }
+        func pickerView(_ pickerView: UIPickerView, rowHeightForComponent component: Int) -> CGFloat {
+            max(40, ceil(parent.rowFont.lineHeight) + 12)
+        }
 
         func pickerView(_ pickerView: UIPickerView, accessibilityLabelForComponent component: Int) -> String? {
             let title = component == 0 ? (parent.sourceBookLabels != nil ? parent.sourceDivisionKey : "volume") : "page"
@@ -286,8 +295,7 @@ private struct ReaderJumpWheels: UIViewRepresentable {
         func pickerView(_ pickerView: UIPickerView, viewForRow row: Int, forComponent component: Int, reusing view: UIView?) -> UIView {
             let label = (view as? UILabel) ?? UILabel()
             label.textAlignment = .center
-            label.font = .preferredFont(forTextStyle: .title3)
-            label.adjustsFontForContentSizeCategory = true
+            label.font = parent.rowFont
             label.textColor = UIColor(parent.rowColor)
             if component == 0, let books = parent.sourceBookLabels, books.indices.contains(row) {
                 let labelValue = books[row]
@@ -353,7 +361,7 @@ struct ReaderSheetChrome<Content: View>: View {
         NavigationStack {
             VStack(spacing: 0) {
                 if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle).font(.caption)
+                    Text(subtitle).appFont(.caption)
                         .foregroundStyle(showsScenery ? palette.textPrimary : palette.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, Theme.Spacing.lg).padding(.vertical, Theme.Spacing.sm)
@@ -365,10 +373,11 @@ struct ReaderSheetChrome<Content: View>: View {
             }
             .toolbarBackground(showsScenery ? .hidden : .automatic, for: .navigationBar)
             .navigationTitle(AppLocalization.string(title, locale: locale))
+            .appBarTypography()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text(AppLocalization.string(title, locale: locale)).font(.headline)
+                    Text(AppLocalization.string(title, locale: locale)).appFont(.headline)
                         .foregroundStyle(palette.textPrimary).accessibilityIdentifier(titleIdentifier ?? "")
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -394,7 +403,7 @@ struct ReaderSheetSectionLabel: View {
 
     var body: some View {
         Text(text)
-            .font(.caption2.weight(.semibold))
+            .appFont(.caption2, weight: .semibold)
             .foregroundStyle(palette.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Theme.Spacing.xs)
@@ -503,7 +512,7 @@ struct CollectionOutlineSheet: View {
                                 } label: {
                                     Text(verbatim: edition.publisher).frame(minHeight: 44)
                                 }
-                                .font(.footnote)
+                                .appFont(.footnote)
                                 .foregroundStyle(palette.textPrimary)
                                 .tint(palette.interactive)
                                 .listRowBackground(Color.clear)
@@ -596,7 +605,7 @@ struct CollectionOutlineSheet: View {
                 .onSubmit { submitJump() }
                 .onChange(of: jumpText) { _, _ in jumpError = nil }
             Button("Go", action: submitJump)
-                .font(.body.weight(.semibold))
+                .appFont(.body, weight: .semibold)
                 .foregroundStyle(canSubmit ? palette.interactive : outlineSecondary)
                 .frame(minWidth: 44, minHeight: 44)
                 .buttonStyle(.borderless)
@@ -664,17 +673,17 @@ struct CollectionOutlineSheet: View {
             HStack(spacing: Theme.Spacing.sm) {
                 if booksOnly {
                     Text("Books", tableName: "ReaderContents")
-                        .font(.subheadline.weight(.semibold))
+                        .appFont(.subheadline, weight: .semibold)
                         .foregroundStyle(palette.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text(volume.hadithCount.formatted(.number.locale(locale)))
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption, monospacedDigits: true)
                         .foregroundStyle(outlineSecondary)
                 } else {
                     volumeLabel(volume, isSelected: volume.volumeId == model.selectedVolumeId)
                 }
                 Image(systemName: expansion.wrappedValue ? "chevron.up" : "chevron.down")
-                    .font(Theme.Typography.captionLabel)
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(outlineSecondary)
                     .accessibilityHidden(true)
             }
@@ -697,7 +706,7 @@ struct CollectionOutlineSheet: View {
             dismiss()
         } label: {
             Label("Start of volume", systemImage: "arrow.up.to.line")
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .foregroundStyle(outlineSecondary)
                 .padding(.leading, Theme.Spacing.lg)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -718,7 +727,7 @@ struct CollectionOutlineSheet: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text(display).fontWeight(chapter.isBookHeading ? .semibold : .regular).foregroundStyle(
+                    Text(display).appFont(.body, weight: chapter.isBookHeading ? .semibold : .regular).foregroundStyle(
                         palette.textPrimary)
                     if let subtitle = ReaderChapterLine.arabicSubtitle(
                         title: display, arabicTitle: arabic, arabicVisible: arabicVisible)
@@ -731,7 +740,7 @@ struct CollectionOutlineSheet: View {
                 }
                 .padding(.leading, chapter.isLayeredHeading && !chapter.isBookHeading ? 32 : 16)
                 Spacer()
-                Text(chapter.hadithCount.formatted(.number.locale(locale))).font(.subheadline.monospacedDigit())
+                Text(chapter.hadithCount.formatted(.number.locale(locale))).appFont(.subheadline, monospacedDigits: true)
                     .foregroundStyle(outlineSecondary)
             }
             .frame(minHeight: 44).contentShape(Rectangle())
@@ -789,21 +798,21 @@ struct CollectionOutlineSheet: View {
         } else { title = name }
         return HStack {
             Text(title)
-                .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                .appFont(.subheadline, weight: isSelected ? .semibold : .regular)
                 .foregroundStyle(palette.textPrimary)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .environment(\.layoutDirection, hasArabicTitle ? .rightToLeft : .leftToRight)
             Text(volume.hadithCount.formatted(.number.locale(locale)))
-                .font(.caption.monospacedDigit())
+                .appFont(.caption, monospacedDigits: true)
                 .foregroundStyle(outlineSecondary)
             if isSelected {
                 Image(systemName: "checkmark")
-                    .font(Theme.Typography.captionLabel)
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(palette.interactive)
             } else if showsChevron {
                 Image(systemName: "chevron.right")
-                    .font(Theme.Typography.captionLabel)
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(outlineSecondary)
             }
         }
@@ -902,6 +911,7 @@ struct TranslationCitationsSheet: View {
         NavigationStack {
             ScrollView { TranslationSourceDetails(translation: translation).padding(Theme.Spacing.lg) }
                 .navigationTitle("Sources")
+                .appBarTypography()
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
@@ -931,7 +941,7 @@ struct ReaderSourceWebsiteLink: View {
                     Text("Sources")
                 }
             }
-            .font(.footnote)
+            .appFont(.footnote)
             .foregroundStyle(palette.interactive)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -988,7 +998,7 @@ struct TranslationSourceDetails: View {
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
-                        .font(.footnote)
+                        .appFont(.footnote)
                         .foregroundStyle(palette.interactive)
                     }
                     .buttonStyle(.plain)
@@ -1000,7 +1010,7 @@ struct TranslationSourceDetails: View {
 
                 if translation.citations.isEmpty {
                     Text("No external sources were cited for this translation.")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(palette.textSecondary)
                 } else {
                     ForEach(Array(translation.citations.enumerated()), id: \.offset) { index, citation in
@@ -1011,14 +1021,14 @@ struct TranslationSourceDetails: View {
 
             if translation.source == "gemini_ai" {
             Text(AppLocalization.format("This translation was generated by AI (%@). It is not an authoritative rendering; verify important meanings against a qualified source.", locale: locale, translation.aiModel ?? AppLocalization.string("model unavailable", locale: locale)))
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(palette.textSecondary)
                 .padding(.top, Theme.Spacing.xs)
                 .accessibilityIdentifier("translation.sources.ai")
             } else if translation.source == "official" {
-                Text(verbatim: translation.sourceLabel).font(.caption2).foregroundStyle(palette.textSecondary)
+                Text(verbatim: translation.sourceLabel).appFont(.caption2).foregroundStyle(palette.textSecondary)
             } else {
-                Text("e3.community_sources_message").font(.caption2).foregroundStyle(palette.textSecondary)
+                Text("e3.community_sources_message").appFont(.caption2).foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("translation.sources.community")
             }
         }
@@ -1033,17 +1043,17 @@ struct TranslationSourceDetails: View {
         } label: {
             HStack(alignment: .top, spacing: Theme.Spacing.md) {
                 Text(index.formatted(.number.locale(locale)))
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption, monospacedDigits: true)
                     .foregroundStyle(palette.textSecondary)
                     .frame(width: 20)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(citation.title ?? citation.url)
-                        .font(.footnote)
+                        .appFont(.footnote)
                         .foregroundStyle(palette.textPrimary)
                         .multilineTextAlignment(.leading)
                     if let domain = citation.domain {
                         Text(domain)
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(palette.interactive)
                     }
                 }
@@ -1085,10 +1095,10 @@ struct TranslationReportSheet: View {
                             .font(.title2)
                             .foregroundStyle(palette.interactive)
                         Text("Report sent privately")
-                            .font(.headline)
+                            .appFont(.headline)
                             .foregroundStyle(palette.textPrimary)
                         Text("e3.report_saved_detail")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(palette.textSecondary)
                     }
                     .padding(Theme.Spacing.xxl)
@@ -1096,14 +1106,14 @@ struct TranslationReportSheet: View {
                 } else {
                     VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                         Text(referenceDisplay)
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(palette.textSecondary)
                         Text("Describe a meaning, wording, or attribution concern. Reports are private and are not votes or ratings.")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(palette.textSecondary)
                         TextEditor(text: $reason)
                             .focused($isFocused)
-                            .font(.body)
+                            .appFont(.body)
                             .foregroundStyle(palette.textPrimary)
                             .scrollContentBackground(.hidden)
                             .padding(Theme.Spacing.sm)
@@ -1119,14 +1129,14 @@ struct TranslationReportSheet: View {
                                     RuntimeStatusNotice(source: errorMessage)
                                 }
                             }
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(palette.textSecondary)
                         }
                         Button {
                             Task { await submit() }
                         } label: {
                             Text(LocalizedStringKey(isSubmitting ? "Sending…" : "Send private report"))
-                                .font(.subheadline.weight(.semibold))
+                                .appFont(.subheadline, weight: .semibold)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, Theme.Spacing.md)
                                 .background(canSubmit ? palette.interactive : palette.surfaceElevated)
@@ -1142,6 +1152,7 @@ struct TranslationReportSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle("Report translation")
+            .appBarTypography()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -1274,7 +1285,7 @@ struct ReaderSearchSheet: View {
             Text(title)
             Text(locales.map { locale.localizedString(forIdentifier: $0) ?? $0 }.joined(separator: " · "))
         }
-        .font(.caption)
+        .appFont(.caption)
         .foregroundStyle(palette.textSecondary)
     }
 
@@ -1286,15 +1297,15 @@ struct ReaderSearchSheet: View {
                         Task { await onOpen(result) }
                     } label: {
                         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                            Text(result.referenceDisplay).font(.subheadline.weight(.semibold)).foregroundStyle(
+                            Text(result.referenceDisplay).appFont(.subheadline, weight: .semibold).foregroundStyle(
                                 palette.textPrimary)
                             if !result.snippet.isEmpty {
                                 Text(Self.highlightedSnippet(result.snippet, query: results.query, palette: palette))
-                                    .font(.subheadline)
+                                    .appFont(.subheadline)
                                     .lineLimit(3)
                             }
                             if let source = result.searchSource {
-                                Text(source).font(.caption).foregroundStyle(palette.textSecondary)
+                                Text(source).appFont(.caption).foregroundStyle(palette.textSecondary)
                             }
                         }.padding(.vertical, Theme.Spacing.xs).frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(
@@ -1474,7 +1485,7 @@ struct ReaderSavedShortcutSheet: View {
                     ContentSkeleton(kind: .rows, label: "Loading saved items").padding(.top, Theme.Spacing.lg)
                 } else if library.savedItems.isEmpty && library.loadState == .failed {
                     VStack(spacing: Theme.Spacing.md) {
-                        Text("Saved items could not load").font(.subheadline).foregroundStyle(palette.textSecondary)
+                        Text("Saved items could not load").appFont(.subheadline).foregroundStyle(palette.textSecondary)
                         Button("Retry") { library.refresh() }.buttonStyle(.bordered)
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if visible.isEmpty {
@@ -1546,7 +1557,7 @@ struct ReaderSavedShortcutSheet: View {
             }
         } label: {
             Label(savedFolderFilterTitle(library.folders.first(where: { $0.id == folderId })?.name, locale: locale), systemImage: "folder")
-            .font(.subheadline.weight(.medium))
+            .appFont(.subheadline, weight: .medium)
             .padding(.horizontal, Theme.Spacing.lg)
             .frame(minHeight: 44)
             .readerControlSurface(in: Capsule())

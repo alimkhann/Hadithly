@@ -74,7 +74,7 @@ struct SavedFilterBar: View {
                     }
                 } label: {
                     Label(LocalizedStringKey(selection.title), systemImage: selection.symbol)
-                        .font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 48)
+                        .appFont(.body, weight: .medium).frame(maxWidth: .infinity, minHeight: 48)
                 }.buttonStyle(.plain).accessibilityIdentifier(identifier)
             } else {
                 GeometryReader { geometry in
@@ -84,7 +84,7 @@ struct SavedFilterBar: View {
                                 VStack(spacing: Theme.Spacing.xs) {
                                 Image(systemName: filter.symbol + (selection == filter && filter != .notes ? ".fill" : ""))
                                     .font(Theme.Typography.actionSymbol)
-                                Text(LocalizedStringKey(filter.title)).font(.caption2.weight(selection == filter ? .semibold : .regular))
+                                Text(LocalizedStringKey(filter.title)).appFont(.caption2, weight: selection == filter ? .semibold : .regular)
                             }
                             .foregroundStyle(selection == filter ? palette.textPrimary : palette.textSecondary)
                             .frame(maxWidth: .infinity, minHeight: 48)

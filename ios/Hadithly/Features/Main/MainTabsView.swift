@@ -220,7 +220,7 @@ struct MainTabsView: View {
     @available(iOS 18.0, *)
     private var adaptableTabs: some View {
         TabView(selection: $selection) {
-            Tab("Today", systemImage: "sun.max", value: 0) { todayStack }
+            Tab("Home", systemImage: "sun.max", value: 0) { todayStack }
             Tab("Library", systemImage: "books.vertical", value: 1) { libraryStack }
             Tab("Saved", systemImage: "bookmark", value: 2) { savedStack }
         }
@@ -235,7 +235,7 @@ struct MainTabsView: View {
             adaptableTabs
         } else {
             TabView(selection: $selection) {
-                todayStack.tabItem { Label("Today", systemImage: "sun.max") }.tag(0)
+                todayStack.tabItem { Label("Home", systemImage: "sun.max") }.tag(0)
                 libraryStack.tabItem { Label("Library", systemImage: "books.vertical") }.tag(1)
                 savedStack.tabItem { Label("Saved", systemImage: "bookmark") }.tag(2)
             }

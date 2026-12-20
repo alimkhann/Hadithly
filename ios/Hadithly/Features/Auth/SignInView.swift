@@ -175,6 +175,7 @@ struct SignInView: View {
         .navigationTitle(
             mode == .forgotPasswordEntry || mode == .resetPassword ? Text("Reset password") : Text("Sign in")
         )
+        .appBarTypography()
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .tabBar)
@@ -234,7 +235,7 @@ struct SignInView: View {
     private var methodsScreen: some View {
         VStack(spacing: Theme.Spacing.xl) {
             Text("Sync bookmarks and notes across devices.")
-                .font(.largeTitle.bold())
+                .appFont(.largeTitle, weight: .bold)
                 .foregroundStyle(palette.textPrimary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
@@ -298,7 +299,7 @@ struct SignInView: View {
                 Text(title)
                     .multilineTextAlignment(.center)
             }
-            .font(.headline)
+            .appFont(.headline)
             .opacity(activeProvider == provider ? 0 : 1)
             .frame(maxWidth: .infinity, minHeight: 38)
             .overlay {
@@ -341,11 +342,11 @@ struct SignInView: View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
                 Text("Continue with email")
-                    .font(.title.bold())
+                    .appFont(.title, weight: .bold)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("Sign in with your email or username.")
-                    .font(.subheadline)
+                    .appFont(.subheadline)
                     .foregroundStyle(palette.textSecondary)
             }
             .padding(.top, Theme.Spacing.xl)
@@ -354,7 +355,7 @@ struct SignInView: View {
                 .accessibilityLabel("Email or username")
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .font(.body)
+                .appFont(.body)
                 .modifier(AuthFieldSurface(palette: palette))
                 .padding(.horizontal, Theme.Spacing.lg)
                 .padding(.top, Theme.Spacing.xl)
@@ -364,7 +365,7 @@ struct SignInView: View {
                 .accessibilityLabel("Password")
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .font(.body)
+                .appFont(.body)
                 .modifier(AuthFieldSurface(palette: palette))
                 .padding(.horizontal, Theme.Spacing.lg)
                 .padding(.top, Theme.Spacing.md)
@@ -385,7 +386,7 @@ struct SignInView: View {
                 errorMessage = nil
                 mode = .forgotPasswordEntry
             }
-            .font(.subheadline)
+            .appFont(.subheadline)
             .foregroundStyle(palette.textSecondary)
             .frame(minHeight: 44)
             .disabled(isBusy)
@@ -394,7 +395,7 @@ struct SignInView: View {
                 errorMessage = nil
                 mode = .emailEntry
             }
-            .font(.subheadline.weight(.medium))
+            .appFont(.subheadline, weight: .medium)
             .foregroundStyle(palette.interactive)
             .frame(minHeight: 44)
             .disabled(isBusy)
@@ -417,11 +418,11 @@ struct SignInView: View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
                 Text("Create your account")
-                    .font(.title.bold())
+                    .appFont(.title, weight: .bold)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("Carry your bookmarks and notes across devices.")
-                    .font(.subheadline)
+                    .appFont(.subheadline)
                     .foregroundStyle(palette.textSecondary)
             }
             .padding(.top, Theme.Spacing.xl)
@@ -433,7 +434,7 @@ struct SignInView: View {
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .font(.body)
+                        .appFont(.body)
                     .modifier(AuthFieldSurface(palette: palette))
                         .accessibilityIdentifier("signup.email.field")
 
@@ -442,7 +443,7 @@ struct SignInView: View {
                         .textContentType(.newPassword)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .font(.body)
+                        .appFont(.body)
                     .modifier(AuthFieldSurface(palette: palette))
                         .accessibilityIdentifier("signup.password.field")
 
@@ -451,13 +452,13 @@ struct SignInView: View {
                         .textContentType(.newPassword)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .font(.body)
+                        .appFont(.body)
                     .modifier(AuthFieldSurface(palette: palette))
                         .accessibilityIdentifier("signup.confirmPassword.field")
 
                     if !confirmPassword.isEmpty && confirmPassword != password {
                         Text("Passwords do not match.")
-                            .font(.footnote)
+                            .appFont(.footnote)
                         .foregroundStyle(palette.destructive)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -501,11 +502,11 @@ struct SignInView: View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
                 Text("What's your email?")
-                    .font(.title.bold())
+                    .appFont(.title, weight: .bold)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("We'll send a six-digit sign-in code.")
-                    .font(.subheadline)
+                    .appFont(.subheadline)
                     .foregroundStyle(palette.textSecondary)
             }
             .padding(.top, Theme.Spacing.xl)
@@ -516,7 +517,7 @@ struct SignInView: View {
                 .keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .font(.body)
+                .appFont(.body)
                 .modifier(AuthFieldSurface(palette: palette))
                 .padding(.horizontal, Theme.Spacing.lg)
                 .padding(.top, Theme.Spacing.xl)
@@ -551,11 +552,11 @@ struct SignInView: View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
                 Text("Check your email")
-                    .font(.title.bold())
+                    .appFont(.title, weight: .bold)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("Enter the code we sent to \(email).")
-                    .font(.subheadline)
+                    .appFont(.subheadline)
                     .foregroundStyle(palette.textSecondary)
                     .multilineTextAlignment(.center)
             }
@@ -566,7 +567,7 @@ struct SignInView: View {
                 .textContentType(.oneTimeCode)
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.center)
-                .font(.title.monospacedDigit())
+                .appFont(.title, monospacedDigits: true)
                 .tracking(6)
                 .modifier(AuthFieldSurface(palette: palette))
                 .padding(.horizontal, Theme.Spacing.lg)
@@ -591,7 +592,7 @@ struct SignInView: View {
             Button("Resend code") {
                 Task { await resendCode(isSignUp: isSignUp) }
             }
-            .font(.subheadline)
+            .appFont(.subheadline)
             .foregroundStyle(palette.interactive)
             .padding(.top, Theme.Spacing.md)
             .disabled(isBusy)
@@ -614,11 +615,11 @@ struct SignInView: View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
                 Text("Reset your password")
-                    .font(.title.bold())
+                    .appFont(.title, weight: .bold)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("We'll send a code to your email address.")
-                    .font(.subheadline)
+                    .appFont(.subheadline)
                     .foregroundStyle(palette.textSecondary)
             }
             .padding(.top, Theme.Spacing.xl)
@@ -630,7 +631,7 @@ struct SignInView: View {
                 .keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .font(.body)
+                .appFont(.body)
                 .modifier(AuthFieldSurface(palette: palette))
                 .padding(.horizontal, Theme.Spacing.lg)
                 .padding(.top, Theme.Spacing.xl)
@@ -661,11 +662,11 @@ struct SignInView: View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
                 Text("Choose a new password")
-                    .font(.title.bold())
+                    .appFont(.title, weight: .bold)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("Enter the code sent to \(email) and your new password.")
-                    .font(.subheadline)
+                    .appFont(.subheadline)
                     .foregroundStyle(palette.textSecondary)
                     .multilineTextAlignment(.center)
             }
@@ -677,7 +678,7 @@ struct SignInView: View {
                 .textContentType(.oneTimeCode)
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.center)
-                .font(.title.monospacedDigit())
+                .appFont(.title, monospacedDigits: true)
                 .tracking(6)
                 .modifier(AuthFieldSurface(palette: palette))
                 .padding(.horizontal, Theme.Spacing.lg)
@@ -692,7 +693,7 @@ struct SignInView: View {
                 .textContentType(.newPassword)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .font(.body)
+                .appFont(.body)
                 .modifier(AuthFieldSurface(palette: palette))
                 .padding(.horizontal, Theme.Spacing.lg)
                 .padding(.top, Theme.Spacing.md)
@@ -724,7 +725,7 @@ struct SignInView: View {
             if isBusy {
                 ProgressView().tint(palette.onInteractive)
             } else {
-                Text(title).font(.headline)
+                Text(title).appFont(.headline)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 36)
@@ -1041,7 +1042,7 @@ struct AuthErrorBanner: View {
 
     var body: some View {
         Text(LocalizedStringKey(AuthFailureMessage.local(message).rawValue))
-            .font(.footnote)
+            .appFont(.footnote)
             .foregroundStyle(palette.destructive)
             .multilineTextAlignment(.center)
             .padding(Theme.Spacing.md)
@@ -1080,7 +1081,7 @@ private struct LegalText: View {
         }
         return Text(text)
             .accessibilityIdentifier("signin.legal")
-            .font(.caption)
+            .appFont(.caption)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
     }

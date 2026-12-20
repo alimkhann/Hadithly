@@ -283,7 +283,7 @@ private struct FinishingSavedTabs: View {
     var body: some View {
         ReaderEntryPreview { readerEntry in
             TabView(selection: .constant(2)) {
-                Color.clear.tabItem { Label("Today", systemImage: "sun.max") }.tag(0)
+                Color.clear.tabItem { Label("Home", systemImage: "sun.max") }.tag(0)
                 Color.clear.tabItem { Label("Library", systemImage: "books.vertical") }.tag(1)
                 NavigationStack { SavedView(readerEntry: readerEntry, previewState: .ready) }
                     .tabItem { Label("Saved", systemImage: "bookmark") }.tag(2)
