@@ -117,6 +117,8 @@ final class VisualPolishUITests: XCTestCase {
             }
             XCTAssertEqual(app.navigationBars.firstMatch.isHittable, screen == "settings")
             capture("header-\(screen)-top", app)
+            let homeHeading = app.descendants(matching: .any)["today.homeHeading"].firstMatch
+            let initialHomeY = screen == "today-ready" ? homeHeading.frame.midY : 0
             let initialToggleY = screen == "library-ready" ? app.buttons["library.layoutToggle"].frame.midY : 0
             app.swipeUp()
             capture("header-\(screen)-scrolled", app)
@@ -124,7 +126,8 @@ final class VisualPolishUITests: XCTestCase {
                 XCTAssertTrue(app.navigationBars["Settings"].exists)
             }
             if screen == "today-ready" {
-                XCTAssertFalse(app.descendants(matching: .any)["today.homeHeading"].firstMatch.isHittable)
+                XCTAssertLessThan(homeHeading.frame.midY, initialHomeY - 8)
+                XCTAssertFalse(app.navigationBars.firstMatch.isHittable)
             }
             if screen == "library-ready" {
                 let toggle = app.buttons["library.layoutToggle"]
@@ -138,7 +141,8 @@ final class VisualPolishUITests: XCTestCase {
             app.swipeDown()
             capture("header-\(screen)-return", app)
             if screen == "today-ready" {
-                XCTAssertTrue(app.descendants(matching: .any)["today.homeHeading"].firstMatch.isHittable)
+                XCTAssertTrue(homeHeading.isHittable)
+                XCTAssertEqual(homeHeading.frame.midY, initialHomeY, accuracy: 8)
             }
             if screen == "library-ready" {
                 XCTAssertTrue(app.staticTexts["Library"].isHittable)
