@@ -1,0 +1,134 @@
+body[data-splat-lab] {
+  --splat-body-fill: #000;
+  --splat-body-ink: #e9ddd7;
+
+  margin: 0;
+  min-height: 100svh;
+  isolation: isolate;
+  background: var(--splat-body-fill);
+  color: var(--splat-body-ink);
+}
+
+.wadi-splat-frame {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wadi-splat-frame::before {
+  --splat-wadi-splat-frame-before-fill:
+    radial-gradient(
+      ellipse 38% 11% at 51% 48%,
+      #452d5b53 0%,
+      #2d1f3e35 34%,
+      transparent 100%
+    ),
+    radial-gradient(
+      ellipse 68% 9% at 49% 49%,
+      #30203a36 0%,
+      #1b15272b 46%,
+      transparent 100%
+    );
+
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--splat-wadi-splat-frame-before-fill);
+}
+
+.wadi-splat-frame canvas {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.wadi-splat-frame[data-active][data-splat-ready] {
+  visibility: visible;
+  opacity: calc(var(--scenery-opacity, 1) * var(--wadi-splat-strength, 1));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wadi-splat-frame[data-active][data-splat-ready] {
+    animation: wadi-splat-in 180ms ease-out backwards;
+  }
+
+  .wadi-splat-frame[data-active][data-splat-ready]::before {
+    animation: wadi-haze-in 900ms ease-out 420ms backwards;
+  }
+}
+
+@keyframes wadi-haze-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes wadi-splat-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: calc(var(--scenery-opacity, 1) * var(--wadi-splat-strength, 1));
+  }
+}
+
+body:has(> .wadi-splat-frame[data-active][data-splat-ready])::before {
+  visibility: hidden !important;
+}
+
+body[data-view="home"] .wadi-splat-frame {
+  --wadi-splat-strength: 0.88;
+  --splat-body-home-wadi-splat-frame-mask: linear-gradient(
+    black 0 72%,
+    #000c 85%,
+    transparent 99%
+  );
+
+  mask-image: var(--splat-body-home-wadi-splat-frame-mask);
+}
+
+body:is([data-view="waitlist"], [data-view="notes"]) .wadi-splat-frame {
+  --wadi-splat-strength: 0.55;
+  --splat-body-waitlist-notes-wadi-splat-frame-mask: radial-gradient(
+    ellipse 38% 44% at 50% 49%,
+    #0003,
+    #000a 75%,
+    #000 140%
+  );
+
+  mask-image: var(--splat-body-waitlist-notes-wadi-splat-frame-mask);
+}
+
+@media (width <= 640px) {
+  body:is([data-view="waitlist"], [data-view="notes"]) .wadi-splat-frame {
+    --wadi-splat-strength: 0.39;
+  }
+}
+
+.lab-label {
+  --splat-lab-label-gap: 16px;
+  --splat-lab-label-type: 500 13px/1.4 system-ui, sans-serif;
+
+  position: fixed;
+  display: flex;
+  inset: max(18px, env(safe-area-inset-top)) 22px auto;
+  justify-content: space-between;
+  gap: var(--splat-lab-label-gap);
+  margin: 0;
+  font: var(--splat-lab-label-type);
+  letter-spacing: 0.02em;
+}
+
+.lab-label a {
+  color: inherit;
+  text-underline-offset: 4px;
+}
