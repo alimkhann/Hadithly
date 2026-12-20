@@ -1,8 +1,9 @@
 import * as THREE from './assets/three/three.module.min.js';
 import { RectAreaLightUniformsLib } from './assets/three/RectAreaLightUniformsLib.js';
-import { downloadedPhone } from './phone-model.js';
-import { handset } from './device.js';
-import { createPhonePreview } from './phone-preview.js?v=touch-video-1';
+import { downloadedPhone } from './phone-model.js?v=r2-1';
+import { handset } from './device.js?v=r2-1';
+import { loadPublicImage } from './public-media.js?v=r2-1';
+import { createPhonePreview } from './phone-preview.js?v=r2-1';
 import {pulse} from './tactile.js?v=route-settle-1';
 import { installDisplayCue } from './display-cue.js';
 
@@ -168,7 +169,7 @@ export async function createPhoneScene(stage){
   const android=handset==='android';
   const staticScenery=document.documentElement.dataset.homeScenery==='wadi'&&!matchMedia('(forced-colors: active)').matches;
   const image=stage.querySelector('.phone-fallback img');
-  if(image?.dataset.src&&!image.hasAttribute('src'))image.src=image.dataset.src;
+  if(image?.dataset.src&&!image.hasAttribute('src'))loadPublicImage(image,image.dataset.src);
   const face=new THREE.Texture(image);
   face.colorSpace=THREE.SRGBColorSpace;
   face.generateMipmaps=false;

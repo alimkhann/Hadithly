@@ -36,7 +36,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' https://challenges.cloudflare.com 'sha256-4EKXDYaOf/XMw4TlYy9dFTRP9qeUbSQqp9iF9ldNRF8=' 'sha256-95+ZmkowjCwdDxLvfAxh2abESqhdr/pKYLGsXFVzLgY='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self' blob: https://hadithly-waitlist.alimkhan-ergebayev.workers.dev https://challenges.cloudflare.com https://giddy-ox-648.eu-west-1.convex.cloud https://festive-cobra-664.eu-west-1.convex.site; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+          "value": "default-src 'self'; script-src 'self' https://challenges.cloudflare.com 'sha256-4EKXDYaOf/XMw4TlYy9dFTRP9qeUbSQqp9iF9ldNRF8=' 'sha256-95+ZmkowjCwdDxLvfAxh2abESqhdr/pKYLGsXFVzLgY='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://assets.hadithly.app; font-src 'self'; media-src 'self' blob: https://assets.hadithly.app; connect-src 'self' blob: https://assets.hadithly.app https://hadithly-waitlist.alimkhan-ergebayev.workers.dev https://challenges.cloudflare.com https://giddy-ox-648.eu-west-1.convex.cloud https://festive-cobra-664.eu-west-1.convex.site; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
         },
         {
           "key": "X-Content-Type-Options",

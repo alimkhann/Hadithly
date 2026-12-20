@@ -1,3 +1,5 @@
+import {loadPublicImage} from './public-media.js?v=r2-1';
+
 const explicit=new URL(location.href).searchParams.get('device')?.toLowerCase();
 const platform=navigator.userAgentData?.platform?.toLowerCase();
 export const handset=explicit==='android'||explicit==='samsung'?'android'
@@ -11,6 +13,6 @@ if(stage){
   const image=stage.querySelector('.phone-fallback img');
   if(image){
     image.dataset.src='/assets/app-preview/'+handset+'-welcome.webp';
-    if(/^\/?$/.test(location.pathname))image.src=image.dataset.src;
+    if(/^\/?$/.test(location.pathname))loadPublicImage(image,image.dataset.src);
   }
 }

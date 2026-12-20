@@ -1,3 +1,5 @@
+import {readPublicAsset} from './public-media.js?v=r2-1';
+
 function studioGlass(THREE){
   return new THREE.ShaderMaterial({
     transparent:true,depthWrite:false,
@@ -76,8 +78,7 @@ export function preparePhone(device){
   const pending=Promise.all([
     import('./assets/three/loaders/GLTFLoader.js'),
     import('./assets/meshopt/decoder.js'),
-    fetch(source.url,{mode:'same-origin',signal:AbortSignal.timeout(10000),priority:'high'})
-      .then(response => response.ok ? response.arrayBuffer() : null)
+    readPublicAsset(source.url,response=>response.arrayBuffer(),{signal:AbortSignal.timeout(10000),priority:'high'})
   ]);
   chosen={device,pending};
   return pending;

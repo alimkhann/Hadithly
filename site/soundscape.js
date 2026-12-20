@@ -1,4 +1,5 @@
 import {pulse} from './tactile.js?v=route-settle-1';
+import {readPublicAsset} from './public-media.js?v=r2-1';
 
 const sound = document.createElement('button');
 sound.type='button';
@@ -107,11 +108,7 @@ if (AudioContextClass) {
 
   function load() {
     if (!wanted || !inside() || !running() || loading || buffer) return;
-    loading = fetch(audioURL, {signal: AbortSignal.timeout(8000)})
-      .then(response => {
-        if (!response.ok) throw Error('Ambient sound unavailable');
-        return response.arrayBuffer();
-      })
+    loading = readPublicAsset(audioURL,response=>response.arrayBuffer(),{signal:AbortSignal.timeout(8000)})
       .then(bytes => context.decodeAudioData(bytes))
       .then(result => { buffer = result; refresh(); })
       .catch(() => {wanted=false;refresh();})

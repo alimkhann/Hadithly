@@ -1,4 +1,5 @@
 import {pulse} from './tactile.js?v=route-settle-1';
+import {loadPublicImage,publicAssetURL,readPublicAsset} from './public-media.js?v=r2-1';
 
 const root = document.documentElement;
 const portrait = matchMedia('(orientation:portrait)');
@@ -49,7 +50,7 @@ function player(key,vertical,still) {
   const ac=new AbortController();
   const poster=new Image();
   let intro,loop,ext,loopURL,loopLoading=false,failed=false,step='idle',timer,serial=0,active,retryVideo;
-  let motionImage,motionTimer,motionPhase='reveal';
+  let motionImage,motionTimer,motionPhase='reveal',localIntro;
   const dead=()=>ac.signal.aborted;
   function state(value){
     step=host.dataset.state=value;announce();
@@ -63,7 +64,7 @@ function player(key,vertical,still) {
     if(!poster.isConnected){
       poster.alt='';
       poster.onload=()=>{if(step==='gesture'||step==='poster'||paused)show(poster);};
-      host.append(poster);poster.src=path+'.webp';
+      host.append(poster);loadPublicImage(poster,path+'.webp');
     }
     if(poster.complete&&poster.naturalWidth)show(poster);
   }
@@ -98,8 +99,8 @@ function player(key,vertical,still) {
         },10000);
       }
     };
-    img.onerror=()=>{if(motionImage===img)fallback(retryVideo);};
-    host.append(img);img.src=path+'-'+phase+'-motion-v1.webp';
+    host.append(img);
+    loadPublicImage(img,path+'-'+phase+'-motion-v1.webp',()=>{if(motionImage===img)fallback(retryVideo);});
   }
   function useMotion(video){
     if(dead()||still||step==='motion'){fallback();return;}
@@ -109,20 +110,39 @@ function player(key,vertical,still) {
     motionPhase=video&&video===loop?'loop':'reveal';
     state('motion');startMotion();
   }
+  function setIntroSource(){
+    const local=path+'-reveal'+ext;
+    const cdn=publicAssetURL(local);
+    localIntro=cdn?local:null;
+    intro.src=cdn||local;
+  }
+  function retryLocalIntro(v){
+    if(v!==intro||step!=='waiting'||!localIntro)return false;
+    serial++;
+    const local=localIntro;
+    localIntro=null;
+    v.src=local;
+    run(v);
+    return true;
+  }
   function timeout(){
     clearTimeout(timer);
-    timer=setTimeout(()=>useMotion(step==='waiting'?intro:loop),6500);
+    timer=setTimeout(()=>{
+      if(!retryLocalIntro(intro))useMotion(step==='waiting'?intro:loop);
+    },6500);
   }
   function movie(repeat){
     const v=document.createElement('video');
+    v.crossOrigin='anonymous';
     v.defaultMuted=v.muted=v.playsInline=v.disablePictureInPicture=v.disableRemotePlayback=true;
     v.loop=repeat;v.preload='auto';
     v.addEventListener('waiting',()=>{if(allowed()&&active===v)timeout();});
     v.addEventListener('playing',()=>{if(active===v)clearTimeout(timer);});
     v.addEventListener('error',()=>{
       if(dead()||step==='poster')return;
+      if(!repeat && retryLocalIntro(v))return;
       if(!repeat && ext==='.av1.mp4' && step==='waiting'){
-        ext='.mp4';v.src=path+'-reveal'+ext;run(v);
+        ext='.mp4';setIntroSource();run(v);
       }else if(!repeat || step==='loop'||step==='ambient')useMotion(v);
       else failed=true;
     });
@@ -147,16 +167,16 @@ function player(key,vertical,still) {
     }).catch(err=>{
       if(!allowed()||serial!==id||err.name==='AbortError')return;
       if(err.name==='NotAllowedError')useMotion(v);
+      else if(retryLocalIntro(v))return;
       else if(v===intro&&ext==='.av1.mp4'&&step==='waiting'){
-        ext='.mp4';v.src=path+'-reveal'+ext;run(v);
+        ext='.mp4';setIntroSource();run(v);
       }else useMotion(v);
     });
   }
   function prepareLoop(){
     if(loopLoading||loop||failed)return;
     loopLoading=true;
-    fetch(path+'-loop'+ext,{priority:'low',signal:ac.signal})
-      .then(r=>{if(!r.ok)throw Error('No continuation');return r.blob();})
+    readPublicAsset(path+'-loop'+ext,response=>response.blob(),{priority:'low',signal:ac.signal})
       .then(blob=>{
         if(dead()||step==='poster'||step==='motion')return;
         loop=movie(true);loopURL=URL.createObjectURL(blob);loop.src=loopURL;
@@ -184,7 +204,7 @@ function player(key,vertical,still) {
         state('loop');prepareLoop();
         if(allowed()){timeout();if(loop)run(loop);}
       });
-      intro.src=path+'-reveal'+value;
+      setIntroSource();
       state('waiting');run(intro);
     });
   }
