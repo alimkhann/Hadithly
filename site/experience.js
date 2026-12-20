@@ -67,7 +67,7 @@ function enterPhone(keyboard) {
   if (player) { player.active(true); return; }
   if (!pending) {
     import('./phone-model.js').then(({preparePhone})=>preparePhone(handset)).catch(()=>{});
-    pending=import('./phone-scene.js?v=route-settle-1').then(({createPhoneScene})=>createPhoneScene(phoneStage))
+    pending=import('./phone-scene.js?v=touch-video-1').then(({createPhoneScene})=>createPhoneScene(phoneStage))
       .then(async scene=>{
         player=scene;
         await finishPreloader();

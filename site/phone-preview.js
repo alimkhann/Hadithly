@@ -30,20 +30,23 @@ export function createPhonePreview(stage,handset,calm,onFrame){
   const directory=new URL('./assets/app-preview/',import.meta.url);
   const {dimensions,label}=previews[handset];
   const stills=new Map();
-  const stillFirst=matchMedia('(pointer:coarse)');
-  const conserve=()=>navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType);
+  const touch=matchMedia('(pointer:coarse)').matches;
+  const connection=navigator.connection;
+  const staticOnly=()=>calm.matches||connection?.saveData||/(^|-)2g$/.test(connection?.effectiveType);
   const surface=document.createElement('canvas');
   const video=document.createElement('video');
   const controls=document.createElement('div');
   const live=document.createElement('span');
-  surface.width=dimensions[0];
-  surface.height=dimensions[1];
+  const scale=touch?Math.min(1,540/dimensions[0]):1;
+  surface.width=Math.round(dimensions[0]*scale);
+  surface.height=Math.round(dimensions[1]*scale);
   const ctx=surface.getContext('2d',{alpha:false});
   if(!ctx)return null;
 
   video.muted=true;
   video.defaultMuted=true;
   video.playsInline=true;
+  video.preload='none';
   video.setAttribute('playsinline','');
   video.setAttribute('aria-hidden','true');
   video.inert=true;
@@ -112,7 +115,7 @@ export function createPhonePreview(stage,handset,calm,onFrame){
     });
   }
   function start(url,loop,finish){
-    if(!url||calm.matches||conserve()||stillFirst.matches||!shown())return false;
+    if(!url||staticOnly()||!shown())return false;
     stop();
     clip={loop,finish,timer:setTimeout(finish,2800)};
     video.loop=loop;
@@ -153,7 +156,7 @@ export function createPhonePreview(stage,handset,calm,onFrame){
   }
   function sync(){
     if(!active||!started)return;
-    if(calm.matches||conserve()||stillFirst.matches){
+    if(staticOnly()){
       if(clip&&!clip.loop){clip.finish();return;}
       if(clip){
         const token=serial;
@@ -185,7 +188,7 @@ export function createPhonePreview(stage,handset,calm,onFrame){
     renderControls(restoreFocus);
     return true;
   }
-  async function take(action,keyboard=false){
+  function take(action,keyboard=false){
     if(!started||!active||!unlocked||working)return false;
     if(action.waitlist){
       const link=document.querySelector('.dock a[data-route="waitlist"]');
@@ -200,22 +203,20 @@ export function createPhonePreview(stage,handset,calm,onFrame){
     attemptedLoop=null;
     stop();
     for(const button of controls.children)button.setAttribute('aria-disabled','true');
-    const image=await still(action.to);
-    if(token!==serial)return false;
-    if(!image){
-      working=false;
-      still(from).then(previous=>{if(previous&&token===serial)paint(previous);});
-      renderControls(keyboard);
-      sync();
-      return false;
-    }
+    void still(action.to);
     const finish=async()=>{
       if(token!==serial)return;
       stop();
-      await show(action.to,token,keyboard);
+      const displayed=await show(action.to,token,keyboard);
       if(token!==serial)return;
+      if(displayed)live.textContent=action.label;
+      else {
+        const previous=await still(from);
+        if(token!==serial)return;
+        if(previous)paint(previous);
+        renderControls(keyboard);
+      }
       working=false;
-      live.textContent=action.label;
       sync();
     };
     if(!start(file(directory,manifest.transitions[from+':'+action.to]),false,finish))void finish();
@@ -229,8 +230,9 @@ export function createPhonePreview(stage,handset,calm,onFrame){
       if(!manifest)return;
       if(await show(manifest.initial,serial))sync();
     }).catch(()=>{});
-  calm.addEventListener('change',sync);
-  stillFirst.addEventListener('change',()=>{attemptedLoop=null;sync();});
+  function updateMotion(){attemptedLoop=null;sync();}
+  calm.addEventListener('change',updateMotion);
+  connection?.addEventListener?.('change',updateMotion);
   document.addEventListener('visibilitychange',sync);
   return {
     active(enabled){
@@ -265,7 +267,7 @@ export function createPhonePreview(stage,handset,calm,onFrame){
       if(!started||!shown()||working)return;
       const action=manifest.states.get(state).actions.find(({rect:[l,t,w,h]})=>x>=l&&x<=l+w&&y>=t&&y<=t+h);
       if(!action||!unlocked||!active)return false;
-      void take(action);
+      take(action);
       return true;
     }
   };
