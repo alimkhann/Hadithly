@@ -212,16 +212,17 @@ struct TodayView: View {
             return [ProgressEntry(collectionSlug: sample.collectionSlug, hadith: sample.ref, updatedAt: .now)]
         }
         #endif
-        guard let local = guestContinue else { return library.progress }
+        let exactEntries = ContinueWidgetRoute.exactLibraryEntries(from: library.progress)
+        guard let local = guestContinue else { return exactEntries }
         let date = Date(timeIntervalSince1970: local.updatedAt / 1000)
-        if library.progress.contains(where: { $0.collectionSlug == local.collection && $0.updatedAt >= date }) {
-            return library.progress
+        if exactEntries.contains(where: { $0.collectionSlug == local.collection && $0.updatedAt >= date }) {
+            return exactEntries
         }
         let ref = HadithRef(
             hadithId: local.canonicalID, collectionSlug: local.collection, collectionName: local.collectionName,
             volumeId: local.volumeID, hadithNumber: nil, arabicText: "", englishText: nil,
             referenceDisplay: local.reference)
-        return library.progress.filter { $0.collectionSlug != local.collection }
+        return exactEntries.filter { $0.collectionSlug != local.collection }
             + [ProgressEntry(collectionSlug: local.collection, hadith: ref, updatedAt: date)]
     }
 

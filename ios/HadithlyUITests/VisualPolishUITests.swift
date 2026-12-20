@@ -69,7 +69,7 @@ final class VisualPolishUITests: XCTestCase {
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "POLISH_SCREEN": "today-ready", "POLISH_LOCALE": "en"]
         app.launch()
         defer { app.terminate() }
-        XCTAssertTrue(app.staticTexts["Home"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["today.homeHeading"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Continue reading"].exists)
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "today.continueCard.")).firstMatch.exists)
         XCTAssertFalse(app.staticTexts["today.continueUnavailable"].exists)
@@ -110,7 +110,7 @@ final class VisualPolishUITests: XCTestCase {
             } else if screen == "settings" {
                 XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 10))
             } else {
-                XCTAssertTrue(app.staticTexts["Home"].waitForExistence(timeout: 10))
+                XCTAssertTrue(app.descendants(matching: .any)["today.homeHeading"].firstMatch.waitForExistence(timeout: 10))
             }
             XCTAssertEqual(app.navigationBars.firstMatch.isHittable, screen == "settings")
             capture("header-\(screen)-top", app)
@@ -121,7 +121,7 @@ final class VisualPolishUITests: XCTestCase {
                 XCTAssertTrue(app.navigationBars["Settings"].exists)
             }
             if screen == "today-ready" {
-                XCTAssertFalse(app.staticTexts["Home"].isHittable)
+                XCTAssertFalse(app.descendants(matching: .any)["today.homeHeading"].firstMatch.isHittable)
             }
             if screen == "library-ready" {
                 let toggle = app.buttons["library.layoutToggle"]
@@ -135,7 +135,7 @@ final class VisualPolishUITests: XCTestCase {
             app.swipeDown()
             capture("header-\(screen)-return", app)
             if screen == "today-ready" {
-                XCTAssertTrue(app.staticTexts["Home"].isHittable)
+                XCTAssertTrue(app.descendants(matching: .any)["today.homeHeading"].firstMatch.isHittable)
             }
             if screen == "library-ready" {
                 XCTAssertTrue(app.staticTexts["Library"].isHittable)

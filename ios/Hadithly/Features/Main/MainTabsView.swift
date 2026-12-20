@@ -22,12 +22,15 @@ enum ContinueWidgetRoute {
         }
     }
 
+    static func exactLibraryEntries(from entries: [ProgressEntry]) -> [ProgressEntry] {
+        entries.filter { $0.hadith != nil && $0.position != nil }
+    }
+
     static func destination(
         from entries: [ProgressEntry], guest: GuestLayeredReadingPosition?,
         unavailable: [SyncPositionsSnapshotUnavailableTargetsItem] = []
     ) -> Destination? {
-        let newest = entries.filter { $0.hadith != nil && $0.position != nil }
-            .max { $0.updatedAt < $1.updatedAt }
+        let newest = exactLibraryEntries(from: entries).max { $0.updatedAt < $1.updatedAt }
         let newestTime = newest?.updatedAt.millisecondsSinceEpoch ?? 0
         if let blocked = unavailable.max(by: { $0.position.updatedAt < $1.position.updatedAt }),
             blocked.position.updatedAt >= max(newestTime, guest?.updatedAt ?? 0)
