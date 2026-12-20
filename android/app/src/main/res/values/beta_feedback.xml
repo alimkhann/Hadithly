@@ -1,0 +1,9 @@
+<resources>
+    <string name="beta_description">What happened?</string>
+    <string name="beta_privacy">Check the screenshot for private details. You choose what to share and when.</string>
+    <string name="beta_send">Send feedback</string>
+    <string name="beta_share_draft">Share draft</string>
+    <string name="beta_shake">Shake to report a bug</string>
+    <string name="beta_remove">Remove screenshot</string>
+    <string name="beta_failed">Could not open the draft. Try again.</string>
+</resources>

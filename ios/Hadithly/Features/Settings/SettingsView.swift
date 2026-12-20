@@ -14,6 +14,7 @@ struct SettingsView: View {
     @Environment(Clerk.self) private var clerk
     @Environment(UserLibraryModel.self) private var library
     @Environment(\.readerPalette) private var palette
+    @AppStorage("betaFeedback.shake") private var shakeFeedback = true
     @Environment(\.openBetaFeedback) private var openBetaFeedback
 
     @Environment(ReadingActivity.self) private var guestActivity: ReadingActivity?
@@ -129,6 +130,7 @@ struct SettingsView: View {
                 SettingsLinkRow(destination: .privacyAndData)
                 SettingsLinkRow(destination: .helpAndSupport)
                     if let openBetaFeedback {
+                        Toggle(isOn: $shakeFeedback) { Text("shake", tableName: "BetaFeedback") }
                         Button(action: openBetaFeedback) {
                             Label {
                                 Text("send", tableName: "BetaFeedback")

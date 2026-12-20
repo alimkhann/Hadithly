@@ -1,0 +1,9 @@
+<resources>
+    <string name="beta_description">Эмне болду?</string>
+    <string name="beta_privacy">Скриншотту текшериңиз. Эмнени качан жөнөтүүнү өзүңүз чечиңиз.</string>
+    <string name="beta_send">Пикир жөнөтүү</string>
+    <string name="beta_share_draft">Нусканы бөлүшүү</string>
+    <string name="beta_shake">Ката билдирүү үчүн силкиңиз</string>
+    <string name="beta_remove">Скриншотту алып салуу</string>
+    <string name="beta_failed">Долбоор ачылган жок.</string>
+</resources>

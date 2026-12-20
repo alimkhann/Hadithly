@@ -1,0 +1,9 @@
+<resources>
+    <string name="beta_description">Что случилось?</string>
+    <string name="beta_privacy">Проверьте, нет ли на снимке личных данных. Вы сами решаете, что и когда отправить.</string>
+    <string name="beta_send">Оставить отзыв</string>
+    <string name="beta_share_draft">Поделиться черновиком</string>
+    <string name="beta_shake">Встряхнуть для отзыва</string>
+    <string name="beta_remove">Убрать снимок экрана</string>
+    <string name="beta_failed">Не удалось открыть черновик. Попробуйте ещё раз.</string>
+</resources>

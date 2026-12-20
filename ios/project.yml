@@ -97,6 +97,7 @@ targets:
         TermsOfUseURL: $(TERMS_OF_USE_URL)
         DiagnosticsDSN: $(DIAGNOSTICS_DSN)
         DiagnosticsEnvironment: $(DIAGNOSTICS_ENVIRONMENT)
+        HadithlyReleaseChannel: $(HADITHLY_RELEASE_CHANNEL)
     settings:
       base:
         SWIFT_OBJC_BRIDGING_HEADER: Hadithly/Hadithly-Bridging-Header.h

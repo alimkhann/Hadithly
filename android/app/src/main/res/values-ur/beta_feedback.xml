@@ -1,0 +1,9 @@
+<resources>
+    <string name="beta_description">کیا ہوا؟</string>
+    <string name="beta_privacy">اسکرین شاٹ دیکھیں۔ کیا اور کب بھیجنا ہے آپ طے کریں۔</string>
+    <string name="beta_send">رائے بھیجیں</string>
+    <string name="beta_share_draft">مسودہ شیئر کریں</string>
+    <string name="beta_shake">مسئلہ بتانے کے لیے ہلائیں</string>
+    <string name="beta_remove">اسکرین شاٹ ہٹائیں</string>
+    <string name="beta_failed">مسودہ نہیں کھل سکا۔</string>
+</resources>

@@ -1,0 +1,9 @@
+<resources>
+    <string name="beta_description">কী ঘটেছিল?</string>
+    <string name="beta_privacy">স্ক্রিনশট যাচাই করুন। কী কখন পাঠাবেন তা আপনার সিদ্ধান্ত।</string>
+    <string name="beta_send">মতামত পাঠান</string>
+    <string name="beta_share_draft">খসড়া শেয়ার করুন</string>
+    <string name="beta_shake">সমস্যা জানাতে ঝাঁকান</string>
+    <string name="beta_remove">স্ক্রিনশট সরান</string>
+    <string name="beta_failed">খসড়াটি খোলা যায়নি।</string>
+</resources>

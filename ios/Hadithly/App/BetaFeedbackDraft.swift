@@ -19,17 +19,4 @@ struct BetaFeedbackDraft {
 
     var canOpen: Bool { !text.isEmpty }
     var body: String { "\(text)\r\n\r\n\(build)" }
-
-    func mailURL(to recipient: String) -> URL? {
-        guard canOpen else { return nil }
-        var components = URLComponents()
-        components.scheme = "mailto"
-        components.path = recipient
-        components.queryItems = [
-            URLQueryItem(name: "subject", value: "Hadithly beta feedback"),
-            URLQueryItem(name: "body", value: body),
-        ]
-        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        return components.url
-    }
 }

@@ -225,13 +225,15 @@ fun RootApp(
         GuestReadingActivityScope(allowed = !showSignIn) {
             val overlaySemantics = if (showSignIn) Modifier.clearAndSetSemantics {} else Modifier
             Box(Modifier.fillMaxSize().then(overlaySemantics)) {
-                MainTabs(
-                    onShowSignIn = { showSignIn = true },
-                    signInVisible = showSignIn,
-                    canonicalTarget = canonicalTarget,
-                    notificationTarget = notificationTarget,
-                    continueWidgetRequest = continueWidgetRequest
-                )
+                BetaFeedbackHost(active = !showSignIn) {
+                    MainTabs(
+                        onShowSignIn = { showSignIn = true },
+                        signInVisible = showSignIn,
+                        canonicalTarget = canonicalTarget,
+                        notificationTarget = notificationTarget,
+                        continueWidgetRequest = continueWidgetRequest
+                    )
+                }
             }
         }
     } else {

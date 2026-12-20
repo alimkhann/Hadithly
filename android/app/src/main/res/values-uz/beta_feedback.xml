@@ -1,0 +1,9 @@
+<resources>
+    <string name="beta_description">Nima bo‘ldi?</string>
+    <string name="beta_privacy">Skrinshotni tekshiring. Nimani qachon yuborishni siz tanlaysiz.</string>
+    <string name="beta_send">Fikr bildirish</string>
+    <string name="beta_share_draft">Qoralamani ulashish</string>
+    <string name="beta_shake">Xato haqida xabar berish uchun silkiting</string>
+    <string name="beta_remove">Skrinshotni olib tashlash</string>
+    <string name="beta_failed">Qoralamani ochib boʻlmadi.</string>
+</resources>

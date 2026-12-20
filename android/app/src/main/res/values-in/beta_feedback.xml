@@ -1,0 +1,9 @@
+<resources>
+    <string name="beta_description">Apa yang terjadi?</string>
+    <string name="beta_privacy">Periksa tangkapan layar. Anda memilih apa dan kapan akan berbagi.</string>
+    <string name="beta_send">Kirim masukan</string>
+    <string name="beta_share_draft">Bagikan draf</string>
+    <string name="beta_shake">Goyang untuk melaporkan masalah</string>
+    <string name="beta_remove">Hapus tangkapan layar</string>
+    <string name="beta_failed">Draf tidak dapat dibuka.</string>
+</resources>

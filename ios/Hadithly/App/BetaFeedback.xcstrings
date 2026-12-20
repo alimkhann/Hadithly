@@ -194,94 +194,94 @@
     "privacy": {
       "extractionState": "manual",
       "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "لا يُرفق سوى رسالتك وإصدار التطبيق. لا يُرسل شيء تلقائيًا."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "শুধু আপনার বার্তা ও অ্যাপের সংস্করণ অন্তর্ভুক্ত হয়। কিছুই স্বয়ংক্রিয়ভাবে পাঠানো হয় না।"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only your message and the app version are included. Nothing is sent automatically."
-          }
-        },
-        "es-419": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Solo se incluyen tu mensaje y la versión de la app. No se envía nada automáticamente."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seuls votre message et la version de l’app sont inclus. Rien n’est envoyé automatiquement."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "सिर्फ़ आपका संदेश और ऐप का वर्शन शामिल हैं। कुछ भी अपने-आप नहीं भेजा जाता।"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hanya pesan Anda dan versi aplikasi yang disertakan. Tidak ada yang dikirim secara otomatis."
-          }
-        },
-        "kk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Тек хабарламаңыз бен қолданба нұсқасы қосылады. Ештеңе автоматты түрде жіберілмейді."
-          }
-        },
-        "ky": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Билдирүүңүз жана колдонмонун версиясы гана кошулат. Эч нерсе автоматтык түрдө жөнөтүлбөйт."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Somente sua mensagem e a versão do app são incluídas. Nada é enviado automaticamente."
+            "value": "Check the screenshot for private details. You choose what to share and when."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "В черновике только ваше сообщение и версия приложения. Ничего не отправляется автоматически."
+            "value": "Проверьте, нет ли на снимке личных данных. Вы сами решаете, что и когда отправить."
           }
         },
-        "sw": {
+        "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ujumbe wako na toleo la programu pekee ndivyo vinavyojumuishwa. Hakuna chochote kinachotumwa kiotomatiki."
+            "value": "تحقق من خصوصية لقطة الشاشة. أنت تختار ما ترسله ومتى."
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скриншотты тексеріңіз. Нені және қашан жіберуді өзіңіз шешесіз."
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скриншотту текшериңиз. Эмнени качан жөнөтүүнү өзүңүз чечиңиз."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez la capture. Vous choisissez quoi partager et quand."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yalnızca mesajınız ve uygulama sürümü eklenir. Hiçbir şey otomatik olarak gönderilmez."
-          }
-        },
-        "ur": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "صرف آپ کا پیغام اور ایپ کا ورژن شامل ہیں۔ کچھ بھی خود بخود نہیں بھیجا جاتا۔"
+            "value": "Ekran görüntüsünü kontrol edin. Neyi ne zaman paylaşacağınıza siz karar verin."
           }
         },
         "uz": {
           "stringUnit": {
             "state": "translated",
-            "value": "Faqat xabaringiz va ilova versiyasi qo‘shiladi. Hech narsa avtomatik yuborilmaydi."
+            "value": "Skrinshotni tekshiring. Nimani qachon yuborishni siz tanlaysiz."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Periksa tangkapan layar. Anda memilih apa dan kapan akan berbagi."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्क्रीनशॉट जाँचें। क्या और कब भेजना है यह आप तय करते हैं।"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "স্ক্রিনশট যাচাই করুন। কী কখন পাঠাবেন তা আপনার সিদ্ধান্ত।"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسکرین شاٹ دیکھیں۔ کیا اور کب بھیجنا ہے آپ طے کریں۔"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kagua picha ya skrini. Unachagua cha kutuma na wakati wake."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisa la captura. Tú decides qué compartir y cuándo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confira a captura. Você decide o que compartilhar e quando."
           }
         }
       }
@@ -472,6 +472,196 @@
           "stringUnit": {
             "state": "translated",
             "value": "Qoralamani ulashish"
+          }
+        }
+      }
+    },
+    "shake": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shake to report a bug"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встряхнуть для отзыва"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هز للإبلاغ عن مشكلة"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Қате туралы хабарлау үшін шайқау"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ката билдирүү үчүн силкиңиз"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secouer pour signaler un problème"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hata bildirmek için salla"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xato haqida xabar berish uchun silkiting"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goyang untuk melaporkan masalah"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "समस्या बताने के लिए हिलाएँ"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সমস্যা জানাতে ঝাঁকান"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مسئلہ بتانے کے لیے ہلائیں"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tikisa kuripoti tatizo"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agitar para informar de un problema"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agitar para relatar um problema"
+          }
+        }
+      }
+    },
+    "remove": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove screenshot"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Убрать снимок экрана"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إزالة لقطة الشاشة"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скриншотты алып тастау"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скриншотту алып салуу"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer la capture"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekran görüntüsünü kaldır"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skrinshotni olib tashlash"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hapus tangkapan layar"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्क्रीनशॉट हटाएँ"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "স্ক্রিনশট সরান"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسکرین شاٹ ہٹائیں"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ondoa picha ya skrini"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar captura"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover captura"
           }
         }
       }

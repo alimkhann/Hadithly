@@ -35,16 +35,18 @@
 	<string>$(CLERK_PUBLISHABLE_KEY)</string>
 	<key>ConvexURL</key>
 	<string>$(CONVEX_URL)</string>
-	<key>ProtectedCorpusEnabled</key>
-	<string>$(HADITHLY_PROTECTED_CORPUS_ENABLED)</string>
 	<key>DiagnosticsDSN</key>
 	<string>$(DIAGNOSTICS_DSN)</string>
 	<key>DiagnosticsEnvironment</key>
 	<string>$(DIAGNOSTICS_ENVIRONMENT)</string>
+	<key>HadithlyReleaseChannel</key>
+	<string>$(HADITHLY_RELEASE_CHANNEL)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>PrivacyPolicyURL</key>
 	<string>$(PRIVACY_POLICY_URL)</string>
+	<key>ProtectedCorpusEnabled</key>
+	<string>$(HADITHLY_PROTECTED_CORPUS_ENABLED)</string>
 	<key>RevenueCatAPIKey</key>
 	<string>$(REVENUECAT_API_KEY)</string>
 	<key>TermsOfUseURL</key>
