@@ -1,4 +1,4 @@
-import {pulse} from './tactile.js?v=verify-1';
+import {pulse} from './tactile.js?v=route-settle-1';
 
 const root = document.documentElement;
 const portrait = matchMedia('(orientation:portrait)');

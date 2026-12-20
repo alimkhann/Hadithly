@@ -3,7 +3,7 @@ import { RectAreaLightUniformsLib } from './assets/three/RectAreaLightUniformsLi
 import { downloadedPhone } from './phone-model.js';
 import { handset } from './device.js';
 import { createPhonePreview } from './phone-preview.js?v=preview-2';
-import {pulse} from './tactile.js?v=verify-1';
+import {pulse} from './tactile.js?v=route-settle-1';
 import { installDisplayCue } from './display-cue.js';
 
 const turn = [[0,179],[.45,176],[.8,163],[1,151],[1.2,132],[1.4,113],[1.6,92],[1.8,73],[2,55],[2.2,38],[2.4,21],[2.6,9],[2.8,3],[3.05,0]];

@@ -2,7 +2,7 @@ import {finishPreloader} from './home-preloader.js';
 import {websiteEvent} from './website-events.js';
 import {startWaitlist} from './join.js?v=verify-1';
 import {handset} from './device.js';
-import {pulse} from './tactile.js?v=verify-1';
+import {pulse} from './tactile.js?v=route-settle-1';
 
 const root = document.documentElement;
 const pages = new Map(Array.from(document.querySelectorAll('[data-page]'), el => [el.dataset.page,el]));
@@ -67,7 +67,7 @@ function enterPhone(keyboard) {
   if (player) { player.active(true); return; }
   if (!pending) {
     import('./phone-model.js').then(({preparePhone})=>preparePhone(handset)).catch(()=>{});
-    pending=import('./phone-scene.js?v=preview-2').then(({createPhoneScene})=>createPhoneScene(phoneStage))
+    pending=import('./phone-scene.js?v=route-settle-1').then(({createPhoneScene})=>createPhoneScene(phoneStage))
       .then(async scene=>{
         player=scene;
         await finishPreloader();
@@ -110,7 +110,7 @@ function show(next,{focus=false,keyboard=false}={}){
   if(next==='home') enterPhone(keyboard);
   else{
     player?.active(false);
-    if(!keyboard&&!reduce.matches&&!location.hash)playEntry(active);
+    if(!keyboard&&!reduce.matches&&!location.hash&&(old||root.hasAttribute('data-route-pending')))playEntry(active);
   }
   document.body.dataset.visit=String(++ticket);
   window.dispatchEvent(new CustomEvent('hadithly:view',{detail:{next,old,keyboard}}));
@@ -129,5 +129,6 @@ document.addEventListener('click',event=>{
 window.addEventListener('popstate',()=>show(route(),{focus:true}));
 
 show(route());
+delete root.dataset.routePending;
 document.body.dataset.experienceReady='';
 startWaitlist();

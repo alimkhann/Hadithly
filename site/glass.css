@@ -1064,16 +1064,6 @@ body[data-keyboard] .island > * {
 }
 
 @media (width <= 640px) {
-  body[data-view="home"] .dock {
-    --dock-mobile-y: min(
-      79.5dvh,
-      calc(
-        100dvh - max(14px, env(safe-area-inset-bottom)) - 110px -
-          var(--dock-half)
-      )
-    );
-  }
-
   body:not([data-view="home"]) .home-canyon::after {
     background: linear-gradient(#000a, #0008 52%, #000b);
   }

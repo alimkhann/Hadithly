@@ -67,6 +67,11 @@
     --sheet-lift: 12px;
   }
 
+  /* Keep the first card paint quiet until the router owns its entry sequence. */
+  html[data-route-pending] .card-view:not([hidden]) .sheet {
+    opacity: 0;
+  }
+
   [data-enter] .route-mast {
     animation: wordmark-dock 590ms cubic-bezier(0.65, 0, 0.25, 1) 480ms both;
   }
@@ -79,8 +84,8 @@
     animation: wordmark-sweep 570ms var(--reveal-ease) both;
   }
 
-  [data-page="waitlist"][data-enter] :is(h1, .lede, .join, .sheet-foot),
-  .notes-view[data-enter] :is(h1, .lede, .notes-footer),
+  [data-page="waitlist"][data-enter] :is(h1, .join, .sheet-foot),
+  .notes-view[data-enter] :is(h1, .notes-footer),
   .notes-view[data-enter] .timeline > .milestone {
     animation: route-detail-in var(--reveal-duration) var(--reveal-ease)
       var(--reveal) both;
@@ -90,8 +95,8 @@
     --reveal: 900ms;
   }
 
-  [data-enter] .lede {
-    --reveal: 1035ms;
+  .card-view[data-enter] .lede {
+    animation: route-lede-in 560ms var(--reveal-ease) 1035ms both;
   }
 
   [data-page="waitlist"][data-enter] .join {
@@ -178,6 +183,18 @@
     opacity: 1;
     transform: none;
     filter: none;
+  }
+}
+
+@keyframes route-lede-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 

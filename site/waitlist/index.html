@@ -16,23 +16,29 @@
   <link rel="stylesheet" href="/scene.css?v=single-row-waitlist">
   <script src="/waitlist-config.js?v=lens-3" defer></script>
   <script>
-    if (/^\/?$/.test(location.pathname) && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const root = document.documentElement;
-      root.dataset.homeUi = 'intro';
-      window.addEventListener('load', () => setTimeout(() => {
-        if (!document.body.hasAttribute('data-experience-ready')) delete root.dataset.homeUi;
-      }, 600));
+      const route = location.pathname.replace(/\/+$/, '');
+      if (!route) {
+        root.dataset.homeUi = 'intro';
+        window.addEventListener('load', () => setTimeout(() => {
+          if (!document.body.hasAttribute('data-experience-ready')) delete root.dataset.homeUi;
+        }, 600));
+      } else if (route === '/waitlist' || route === '/release-notes') {
+        root.dataset.routePending = '';
+        setTimeout(() => { delete root.dataset.routePending; }, 2500);
+      }
     }
   </script>
   <script type="module" src="/device.js"></script>
-  <script type="module" src="/experience.js?v=launch-1"></script>
+  <script type="module" src="/experience.js?v=route-settle-1"></script>
   <script defer src="/vercel-analytics.js"></script>
   <link rel="stylesheet" href="/studio.css?v=cardless">
   <link rel="stylesheet" href="/join-motion.css?v=auto-audience">
   <script type="module" src="/roadmap.js?v=lens-3"></script>
-  <link rel="stylesheet" href="/route-motion.css?v=lens-3">
-  <link rel="stylesheet" href="/glass.css?v=verify-1">
-  <script type="module" src="/glass.js?v=verify-1"></script>
+  <link rel="stylesheet" href="/route-motion.css?v=route-settle-1">
+  <link rel="stylesheet" href="/glass.css?v=route-settle-1">
+  <script type="module" src="/glass.js?v=route-settle-1"></script>
 </head>
 <body data-view="waitlist">
   <a class="skip" href="#main">Skip to content</a>
