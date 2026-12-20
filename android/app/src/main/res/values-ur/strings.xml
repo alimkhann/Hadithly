@@ -87,7 +87,7 @@
     <string name="q1_remaining" formatted="false">سات دنوں میں %2$d میں سے %1$d نئے ترجمے باقی ہیں</string>
     <string name="q1_retry_at" formatted="false">دوبارہ دستیاب: %1$s</string>
     <string name="q1_quota_exhausted">آپ کی گزشتہ سات دنوں کی حد استعمال ہو چکی ہے۔ موجودہ ترجمے اور مطالعہ مفت رہیں گے۔</string>
-    <string name="app_today">آج</string>
+    <string name="app_today">ہوم</string>
     <string name="app_library">کتب خانہ</string>
     <string name="app_saved">محفوظ کردہ</string>
     <string name="app_settings">ترتیبات</string>

@@ -62,6 +62,7 @@ fun HadithReadingText(
                 text = translation,
                 modifier = Modifier.testTag("hadith.text.translation"),
                 style = MaterialTheme.typography.bodyLarge.copy(
+                    fontFamily = FontFamily.Default,
                     fontSize = translationFontSize,
                     lineHeight = translationLineHeight,
                     textAlign = TextAlign.Start,

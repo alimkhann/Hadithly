@@ -6,6 +6,7 @@ import static android.opengl.GLES20.*;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.SurfaceTexture;
+import android.graphics.Typeface;
 import android.opengl.EGLConfig;
 import android.opengl.EGLContext;
 import android.opengl.EGLDisplay;
@@ -61,6 +62,7 @@ final class ShelfRenderer {
     private volatile int width, height;
     private String[] titles = {};
     private int[] covers = {};
+    private Typeface spineTypeface = Typeface.DEFAULT;
     private EGLDisplay display = EGL_NO_DISPLAY;
     private EGLContext context = EGL_NO_CONTEXT;
     private EGLSurface surface = EGL_NO_SURFACE;
@@ -78,12 +80,13 @@ final class ShelfRenderer {
         });
     }
 
-    void catalog(String[] titles, int[] covers) {
+    void catalog(String[] titles, int[] covers, Typeface spineTypeface) {
         worker.post(() -> {
             if (closed) return;
             textures.evictAll();
             this.titles = titles;
             this.covers = covers;
+            this.spineTypeface = spineTypeface;
             request();
         });
     }
@@ -194,7 +197,7 @@ final class ShelfRenderer {
     private int texture(int index) {
         Integer known = textures.get(index);
         if (known != null) return known;
-        Bitmap atlas = BookTexture.create(resources, covers[index], titles[index], index);
+        Bitmap atlas = BookTexture.create(resources, covers[index], titles[index], index, spineTypeface);
         int[] handle = new int[1];
         glGenTextures(1, handle, 0);
         glBindTexture(GL_TEXTURE_2D, handle[0]);

@@ -1,0 +1,27 @@
+<resources>
+    <string name="activity_activity">Статистика чтения</string>
+    <string name="activity_goal">Цель чтения</string>
+    <string name="activity_today">Сегодня за чтением</string>
+    <string name="activity_goal_met">Цель достигнута</string>
+    <string name="activity_rest">Сегодня без цели</string>
+    <string name="activity_week">На этой неделе</string>
+    <string name="activity_goal_days">Цели за неделю</string>
+    <string name="activity_streak">Дней подряд по плану</string>
+    <string name="activity_all">За всё время</string>
+    <string name="activity_days_read">Дней с чтением</string>
+    <string name="activity_track">Учитывать время чтения</string>
+    <string name="activity_set">Задать цель</string>
+    <string name="activity_edit">Изменить цель</string>
+    <string name="activity_remove">Убрать цель</string>
+    <string name="activity_reset">Сбросить статистику</string>
+    <string name="activity_reset_detail">Время чтения и цель будут удалены. Сохранённое и позиции чтения останутся.</string>
+    <string name="activity_purpose">Учитывается время активного чтения. Долгие паузы и время вне читалки не учитываются.</string>
+    <string name="activity_guest">Статистика гостя хранится только на этом устройстве.</string>
+    <string name="activity_skip">Не сейчас</string>
+    <string name="activity_minutes">Минут в день</string>
+    <string name="activity_weekdays">Дни чтения</string>
+    <string name="activity_increase">Добавить минуту</string>
+    <string name="activity_decrease">Убавить минуту</string>
+    <string name="activity_storage_error">Не удалось прочитать или сохранить статистику на этом устройстве.</string>
+    <string name="activity_opt_out_pending">Учёт времени чтения приостановлен. Не удалось сохранить отключение. Повторите попытку, прежде чем закрыть приложение.</string>
+</resources>

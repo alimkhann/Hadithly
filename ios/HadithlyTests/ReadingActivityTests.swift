@@ -194,6 +194,7 @@ final class ReadingActivityTests: XCTestCase {
         try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: root.path)
         reader.setTracking(false)
         XCTAssertTrue(reader.storageUnavailable)
+        XCTAssertTrue(reader.optOutPending)
         XCTAssertFalse(reader.progress.trackingEnabled)
 
         try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
@@ -201,6 +202,7 @@ final class ReadingActivityTests: XCTestCase {
         reader.unbind()
         reader.bind(account: nil)
         XCTAssertTrue(reader.storageUnavailable)
+        XCTAssertTrue(reader.optOutPending)
         XCTAssertFalse(reader.progress.trackingEnabled)
         reader.readerVisible(true)
         reader.interact()
@@ -211,12 +213,78 @@ final class ReadingActivityTests: XCTestCase {
 
         reader.setTracking(false)
         XCTAssertFalse(reader.storageUnavailable)
+        XCTAssertFalse(reader.optOutPending)
         let reopened = ReadingActivity(root: root) { now }
         reopened.bind(account: nil)
         XCTAssertFalse(reopened.storageUnavailable)
         XCTAssertFalse(reopened.progress.trackingEnabled)
         XCTAssertNil(reopened.progress.goal)
         XCTAssertEqual(reopened.progress.totalMillis, 15_000)
+    }
+
+    @MainActor
+    func testFailedGuestResetQuarantinesActivityThroughAuthLossUntilResetRetry() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let ledger = root.appendingPathComponent("guest")
+        let marker = ledger.appendingPathExtension("committed")
+        defer {
+            try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+            try? files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: marker.path)
+            try? files.removeItem(at: root)
+        }
+        var now = ReadingMoment(wall: 0, uptime: 0, zone: .gmt)
+        let reader = ReadingActivity(root: root) { now }
+        reader.bind(account: nil)
+        reader.setGoal(ReadingGoal(minutes: 5, weekdays: 127))
+        reader.readerVisible(true)
+        now.advance(15_000)
+        reader.unbind()
+        reader.bind(account: nil)
+        XCTAssertEqual(reader.progress.totalMillis, 15_000)
+
+        try files.setAttributes([.posixPermissions: 0o400], ofItemAtPath: marker.path)
+        try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: root.path)
+        XCTAssertFalse(reader.reset())
+        XCTAssertTrue(reader.storageUnavailable)
+        XCTAssertTrue(reader.resetPending)
+        XCTAssertFalse(reader.optOutPending)
+        XCTAssertFalse(reader.progress.trackingEnabled)
+        reader.unbind()
+
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: marker.path)
+        reader.bind(account: nil)
+        XCTAssertTrue(reader.storageUnavailable)
+        XCTAssertTrue(reader.resetPending)
+        XCTAssertFalse(reader.optOutPending)
+        XCTAssertFalse(reader.progress.trackingEnabled)
+        XCTAssertNil(reader.progress.goal)
+        reader.setTracking(false)
+        reader.setTracking(true)
+        reader.setGoal(ReadingGoal(minutes: 10, weekdays: 127))
+        reader.readerVisible(true)
+        reader.interact()
+        now.advance(30_000)
+        reader.checkpoint()
+        XCTAssertTrue(reader.storageUnavailable)
+        XCTAssertTrue(reader.resetPending)
+        XCTAssertFalse(reader.optOutPending)
+        XCTAssertFalse(reader.progress.trackingEnabled)
+        XCTAssertEqual(reader.progress.totalMillis, 0)
+        XCTAssertEqual(try Data(contentsOf: marker), Data([1]))
+
+        XCTAssertTrue(reader.reset())
+        XCTAssertFalse(reader.storageUnavailable)
+        XCTAssertFalse(reader.resetPending)
+        XCTAssertFalse(files.fileExists(atPath: ledger.path))
+        XCTAssertFalse(files.fileExists(atPath: marker.path))
+        let reopened = ReadingActivity(root: root) { now }
+        reopened.bind(account: nil)
+        XCTAssertFalse(reopened.storageUnavailable)
+        XCTAssertFalse(reopened.progress.trackingEnabled)
+        XCTAssertNil(reopened.progress.goal)
+        XCTAssertEqual(reopened.progress.totalMillis, 0)
     }
 
     func testDuplicateAndOverlappingDeviceTimeIsOrderIndependentAcrossLocalDayLabels() {

@@ -144,21 +144,8 @@ struct TodayView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: portrait ? Theme.Spacing.xl : TabHeading.contentGap) {
                 header
+                continueReadingSection
                 layout {
-                    if case .unavailable = ContinueWidgetRoute.destination(
-                        from: library.progress, guest: guestContinue, unavailable: library.unavailableTargets)
-                    {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                            sectionTitle("Continue reading")
-                            homeShell {
-                                Text(WidgetContinueSnapshot.unavailableMessage(locale: preferences.uiLocale))
-                                    .foregroundStyle(readerPalette.textSecondary)
-                                    .accessibilityIdentifier("today.continueUnavailable")
-                            }
-                        }
-                    } else if continueEntries.contains(where: { $0.hadith != nil }) {
-                        continueReadingSection(cardWidth: portrait ? max(234, (width - Theme.Spacing.md) / 2) : 234)
-                    }
                     dailySection.layoutValue(key: DailyPassageColumn.self, value: true)
                     libraryShelf(tileWidth: tileWidth)
                 }
@@ -195,6 +182,7 @@ struct TodayView: View {
     @State private var isOffline = false
     @State private var noteTarget: DailyHadith?
     @State private var showingDailySource = false
+    @ScaledMetric(relativeTo: .title2) private var wordmarkWidth: CGFloat = 142
     @State private var readingRouteTask: Task<Void, Never>?
 
 #if DEBUG
@@ -224,16 +212,17 @@ struct TodayView: View {
             return [ProgressEntry(collectionSlug: sample.collectionSlug, hadith: sample.ref, updatedAt: .now)]
         }
         #endif
-        guard let local = guestContinue else { return library.progress }
+        let exactEntries = ContinueWidgetRoute.exactLibraryEntries(from: library.progress)
+        guard let local = guestContinue else { return exactEntries }
         let date = Date(timeIntervalSince1970: local.updatedAt / 1000)
-        if library.progress.contains(where: { $0.collectionSlug == local.collection && $0.updatedAt >= date }) {
-            return library.progress
+        if exactEntries.contains(where: { $0.collectionSlug == local.collection && $0.updatedAt >= date }) {
+            return exactEntries
         }
         let ref = HadithRef(
             hadithId: local.canonicalID, collectionSlug: local.collection, collectionName: local.collectionName,
             volumeId: local.volumeID, hadithNumber: nil, arabicText: "", englishText: nil,
             referenceDisplay: local.reference)
-        return library.progress.filter { $0.collectionSlug != local.collection }
+        return exactEntries.filter { $0.collectionSlug != local.collection }
             + [ProgressEntry(collectionSlug: local.collection, hadith: ref, updatedAt: date)]
     }
 
@@ -249,7 +238,7 @@ struct TodayView: View {
         .environment(\.presentSavedUndo) { notice in
             withAnimation(reducedMotion ? nil : .easeOut(duration: InterfaceMotion.step)) { undoNotice = notice }
         }
-        .appTabTitle("Today")
+        .appTabTitle("Home")
         .task(id: "\(preferences.translationLocale)|\(preferences.arabicVisible)|\(preferences.translationVisible)") {
             if AppMode.isPrivatePreview {
                 isLoadingDaily = false
@@ -285,22 +274,22 @@ struct TodayView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             HStack(spacing: Theme.Spacing.md) {
-                TabHeading("Today")
+                Image("HadithlyWordmark")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(maxWidth: wordmarkWidth)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .accessibilityLabel(Text("Home"))
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("today.homeHeading")
                 profileButton
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    greeting
-                    Text(verbatim: "·")
-                    date
-                }.fixedSize()
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    greeting
-                    date
-                }
-            }
-            .font(.subheadline)
-            .foregroundStyle(Theme.textPrimary.opacity(0.92))
+            greeting
+                .appFont(.subheadline)
+                .foregroundStyle(Theme.textPrimary.opacity(0.92))
+                .accessibilityIdentifier("today.greeting")
         }
         .shadow(color: Theme.background.opacity(0.40), radius: 4, y: 1)
     }
@@ -345,28 +334,50 @@ struct TodayView: View {
             .foregroundStyle(readerPalette.textPrimary)
     }
 
-    private var date: some View {
-        Text(Date.now.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(locale)))
-    }
-
     private var greeting: some View {
         TodayGreetingText(name: clerk?.user?.firstName)
     }
 
-    private func continueReadingSection(cardWidth: CGFloat) -> some View {
+    @ViewBuilder private var continueReadingSection: some View {
         let renderedGuest = guestContinue
-        return ContinueReadingRail(
-            entries: continueEntries, showsTitle: true, readerEntry: readerEntry.namespace, cardWidth: cardWidth
-        ) { entry, hadith in
-            readingRouteTask?.cancel()
-            if let local = renderedGuest, local.collection == entry.collectionSlug, local.canonicalID == hadith.id,
-                entry.position == nil
-            {
-                readerEntry.open(.resumeGuest(local, entrySource: .continueReading(entry.collectionSlug)))
-            } else {
-                readerEntry.open(.resume(entry, hadith: hadith, entrySource: .continueReading(entry.collectionSlug)))
+        if case .unavailable = ContinueWidgetRoute.destination(
+            from: library.progress, guest: renderedGuest, unavailable: library.unavailableTargets)
+        {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                sectionTitle("Continue reading")
+                homeShell {
+                    Text(WidgetContinueSnapshot.unavailableMessage(locale: preferences.uiLocale))
+                        .foregroundStyle(readerPalette.textSecondary)
+                        .accessibilityIdentifier("today.continueUnavailable")
+                }
+            }
+        } else if let entry = ContinueReadingHero.newest(in: continueEntries), let hadith = entry.hadith {
+            ContinueReadingHero(
+                entry: entry, hadith: hadith, progress: continueProgress(entry, hadith: hadith),
+                readerEntry: readerEntry.namespace
+            ) {
+                readingRouteTask?.cancel()
+                if let local = renderedGuest, local.collection == entry.collectionSlug, local.canonicalID == hadith.id,
+                    entry.position == nil
+                {
+                    readerEntry.open(.resumeGuest(local, entrySource: .continueReading(entry.collectionSlug)))
+                } else {
+                    readerEntry.open(
+                        .resume(entry, hadith: hadith, entrySource: .continueReading(entry.collectionSlug)))
+                }
             }
         }
+    }
+
+    private func continueProgress(_ entry: ProgressEntry, hadith: HadithRef) -> ContinueReadingProgress? {
+        let anchor = entry.position?.anchor
+        guard hadith.collectionSlug == entry.collectionSlug,
+            (anchor?.collectionSlug ?? hadith.collectionSlug) == entry.collectionSlug,
+            (anchor?.provider ?? hadith.provider) == "sunnah_now"
+        else { return nil }
+        return .init(
+            ordinal: anchor?.providerHadithId ?? hadith.hadithNumber,
+            total: environment.widgetProgress.progressSummaries[entry.collectionSlug]?.totalHadiths)
     }
 
     private var dailySection: some View {
@@ -400,8 +411,8 @@ struct TodayView: View {
             } else if loadFailed {
                 homeShell {
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        Text("Today's hadith could not load").font(.subheadline.weight(.medium))
-                        Text("Pull down to try again.").font(.caption).foregroundStyle(Theme.textSecondary)
+                        Text("Today's hadith could not load").appFont(.subheadline, weight: .medium)
+                        Text("Pull down to try again.").appFont(.caption).foregroundStyle(Theme.textSecondary)
                     }
                 }
             } else {
@@ -498,14 +509,14 @@ struct TodayView: View {
                     Text(String(format: AppLocalization.string("Hadith %1$@ of %2$@", locale: locale), locale: locale,
                                 Int(read).formatted(.number.locale(locale)), Int(total).formatted(.number.locale(locale))))
                 } else { Text("Not started") }
-            }.font(.caption2).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                }.appFont(.caption2).foregroundStyle(Theme.textSecondary).lineLimit(1)
             }
         }
     }
 
     private func sectionTitle(_ title: LocalizedStringKey) -> some View {
         Text(title)
-            .font(.headline.weight(.semibold))
+            .appFont(.headline, weight: .semibold)
             .foregroundStyle(Theme.textPrimary)
             .shadow(color: Theme.background.opacity(0.65), radius: 4, y: 1)
     }
@@ -555,6 +566,7 @@ struct TodayView: View {
         isLoadingDaily = dailyHadith == nil
         defer { isLoadingDaily = false }
         do {
+            guard environment.hasConfiguredBackend else { throw URLError(.unsupportedURL) }
             let result: DailyHadith? = try await environment.convex.action(
                 "actions/daily:getDailyHadith",
                 with: ["timezone": TimeZone.current.identifier, "translationLocale": preferences.translationLocale]
@@ -624,11 +636,11 @@ private struct DailyHadithCard: View {
                         )
                         .frame(width: 8, height: 8)
                         .accessibilityHidden(true)
-                    Text(hadith.readingReference ?? hadith.collectionName).font(Theme.Typography.captionLabel)
+                    Text(hadith.readingReference ?? hadith.collectionName).appFont(.caption, weight: .semibold)
                         .foregroundStyle(palette.textPrimary)
                     Spacer(minLength: 0)
                     if offline {
-                        Text("Offline").font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)
+                        Text("Offline").appFont(.caption2, weight: .medium).foregroundStyle(palette.textSecondary)
                     }
                 }
                 .frame(minHeight: 44)
@@ -648,14 +660,15 @@ private struct DailyHadithCard: View {
                 textColor: palette.textPrimary
             )
             if preferences.translationVisible && hadith.translation == nil {
-                Text("No \(preferences.translationLocale) translation is available yet.").font(.caption).foregroundStyle(palette.textSecondary)
+                Text("No \(preferences.translationLocale) translation is available yet.").appFont(.caption)
+                    .foregroundStyle(palette.textSecondary)
             }
             if shouldCollapse {
                 Button {
                     expanded.toggle()
                 } label: {
                     Text(LocalizedStringKey(expanded ? "Show less" : "Read more"))
-                        .font(Theme.Typography.captionLabel)
+                        .appFont(.caption, weight: .semibold)
                         .foregroundStyle(palette.interactive)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
@@ -690,6 +703,11 @@ private struct TodayNoteEditor: View {
     let initialContent: String?; let onSave: (String) -> Void
     @Environment(\.dismiss) private var dismiss; @State private var content = ""
     var body: some View {
-        NavigationStack { TextEditor(text: $content).padding().navigationTitle("Note").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Save") { onSave(content) } } }.onAppear { content = initialContent ?? "" } }
+        NavigationStack {
+            TextEditor(text: $content).padding().navigationTitle("Note").appBarTypography().toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { onSave(content) } }
+            }.onAppear { content = initialContent ?? "" }
+        }
     }
 }

@@ -2,117 +2,155 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Read hadiths in Arabic with a translation. Browse collections, save a passage, and pick up where you left off in Hadithly.">
-  <meta name="theme-color" content="#211411">
-  <meta name="page-type" content="landing">
-  <meta name="site-kind" content="software">
-  <title>Hadithly · Read hadiths in your language</title>
-  <link rel="icon" href="/assets/hadithly-icon.png" type="image/png">
-  <link rel="apple-touch-icon" href="/assets/hadithly-icon.png">
-  <link rel="preload" href="/assets/literata.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/landing.css">
-  <script src="/landing.js" defer></script>
+  <script>
+    const bg = new URLSearchParams(location.search).get('bg');
+    if (bg !== 'black') document.documentElement.dataset.homeScenery = 'wadi';
+  </script>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="Hadithly is a hadith reader for iPhone and Android. Read in Arabic and in your language.">
+  <title>Hadithly</title>
+  <link rel="icon" href="/assets/hadithly-wadi-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="/assets/hadithly-wadi-64.png" type="image/png" sizes="64x64">
+  <link rel="apple-touch-icon" href="/assets/hadithly-wadi-180.png">
+  <link rel="stylesheet" href="/assets/fonts/scene-font-faces.css">
+  <link rel="stylesheet" href="/scene.css?v=scene-tokens-1">
+  <script src="/waitlist-config.js?v=lens-3" defer></script>
+  <script>
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const root = document.documentElement;
+      const route = location.pathname.replace(/\/+$/, '');
+      if (!route) {
+        root.dataset.homeUi = 'intro';
+        window.addEventListener('load', () => setTimeout(() => {
+          if (!document.body.hasAttribute('data-experience-ready')) delete root.dataset.homeUi;
+        }, 600));
+      } else if (route === '/waitlist' || route === '/release-notes') {
+        root.dataset.routePending = '';
+        setTimeout(() => { delete root.dataset.routePending; }, 2500);
+      }
+    }
+  </script>
+  <link rel="modulepreload" href="/assets/three/three.module.min.js">
+  <link rel="modulepreload" href="/assets/three/three.core.min.js">
+  <link rel="modulepreload" href="/assets/three/RectAreaLightTexturesLib.js">
+  <link rel="modulepreload" href="/phone-scene.js?v=touch-video-1">
+  <script type="module" src="/device.js"></script>
+  <script type="module" src="/experience.js?v=touch-video-1"></script>
+  <script defer src="/vercel-analytics.js"></script>
+  <link rel="stylesheet" href="/studio.css?v=scene-tokens-1">
+  <link rel="stylesheet" href="/join-motion.css?v=scene-tokens-1">
+  <script type="module" src="/roadmap.js?v=lens-3"></script>
+  <link rel="stylesheet" href="/route-motion.css?v=scene-tokens-1">
+  <link rel="stylesheet" href="/glass.css?v=loader-pace-1">
+  <script type="module" src="/glass.js?v=visual-autoplay-1"></script>
 </head>
-<body class="preview" data-type="software">
-  <a class="skip-link" href="#main">Skip to content</a>
-  <header class="mast frame">
-    <a href="/" aria-label="Hadithly home">
-      <img class="wordmark" src="/assets/hadithly-wordmark.webp" alt="Hadithly" width="420" height="115">
+<body data-view="home">
+  <div class="home-preloader" aria-hidden="true"><span>HADITHLY<b>HADITHLY</b></span></div>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="island">
+    <nav class="dock" aria-label="Main navigation"><span class="dock-lens" aria-hidden="true"></span>
+    <a href="/" data-route="home" aria-current="page" aria-label="Home">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m3 10 9-7 9 7v10h-6v-6H9v6H3Z" fill="currentColor"/></svg>
     </a>
-    <nav aria-label="Main navigation">
-      <a href="#collections">Library</a>
-      <a href="#reading">Reader</a>
-      <a href="#saved">Saved</a>
-      <a class="glass help" href="/support/">Support</a>
-    </nav>
-  </header>
-  <main id="main" class="landing" tabindex="-1">
-    <section class="vista" aria-labelledby="hero-title">
-      <img class="landscape" src="/assets/wadi-rum.webp" width="1024" height="1536" fetchpriority="high" alt="">
-      <div class="frame introduction">
-        <div class="invitation">
-          <h1 id="hero-title">Read hadiths<br> in your language.</h1>
-          <p>Find a hadith by chapter or number. Read the Arabic with a translation beneath it.</p>
-          <div class="actions">
-            <a class="glass cream" href="#collections">Explore the app</a>
-            <a class="glass play" href="/assets/library-preview.mp4" aria-label="Watch preview of the library">
-              Watch preview
-            </a>
+    <a href="/waitlist/" data-route="waitlist" aria-label="Waitlist">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="1.5"/><path d="m4 7 8 6 8-6" stroke-linejoin="round"/></svg>
+    </a>
+    <a href="/release-notes/" data-route="notes" aria-label="Release notes">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M8 4v16m4-11h4m-4 4h4"/></svg>
+    </a>
+  </nav>
+  </div>
+  <main id="main" tabindex="-1">
+    <section class="view home-view" data-page="home" aria-labelledby="home-title">
+      <h1 class="home-wordmark brand-name" id="home-title">HADITHLY</h1>
+      <figure class="phone-stage" id="phone-stage" tabindex="0" role="group" aria-label="Hadithly phone preview">
+        <div class="phone-fallback"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-src="/assets/app-preview/iphone-welcome.webp" width="660" height="1434" alt="Hadithly welcome screen preview"></div>
+        <canvas id="phone-canvas" aria-hidden="true"></canvas>
+      </figure>
+      <footer class="home-foot">
+        <p>Read and save hadiths in your language on iPhone and Android. <span class="home-legal"><a href="/credits/">Credits</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></span></p>
+      </footer>
+    </section>
+    <section class="view card-view" data-page="waitlist" aria-labelledby="waitlist-title" hidden inert>
+      <div class="sheet waitlist-sheet">
+        <div class="sheet-inner">
+          <div class="waitlist-content">
+            <div class="waitlist-mast route-mast entrance">
+              <a href="/" class="brand" data-route="home" aria-label="Hadithly home">
+                <span class="brand-name">HADITHLY</span>
+              </a>
+            </div>
+            <h1 id="waitlist-title" class="entrance step-one">Join the waitlist</h1>
+            <p class="lede entrance step-two" id="waitlist-details">Join for a possible beta invite and an email when Hadithly launches. Unsubscribe anytime.</p>
+            <div class="join entrance step-three" id="join">
+              <div class="join-capsule" id="join-capsule">
+                <form id="waitlist-form" hidden>
+                  <label class="sr" for="email">Email address</label>
+                  <input type="email" name="email" id="email" autocomplete="email" maxlength="254" required placeholder="Enter your email" aria-describedby="waitlist-details">
+                  <div class="sr" aria-hidden="true"><label for="website">Leave this field empty</label><input type="text" id="website" name="website" autocomplete="off" tabindex="-1"></div>
+                  <button id="join-button" type="submit" aria-describedby="waitlist-details">Join<span> waitlist</span></button>
+                </form>
+                <div class="join-done" id="join-done" tabindex="-1" role="group" aria-labelledby="join-done-title" aria-describedby="join-status" inert>
+                  <span id="join-done-title">You’re on the waitlist</span>
+                </div>
+              </div>
+              <div class="join-check-slot" inert><div id="join-check"></div></div>
+              <button type="button" id="join-check-retry" hidden>Retry spam check</button>
+              <p id="join-status" role="status" aria-atomic="true">Signups aren’t available here yet</p>
+            </div>
           </div>
+          <footer class="sheet-foot entrance step-four">
+            <span>For iPhone and Android</span>
+            <nav class="sheet-links" aria-label="Waitlist legal"><a href="/credits/">Credits</a><a href="/privacy/#waitlist-privacy">Privacy</a><a href="/terms/">Terms</a></nav>
+          </footer>
         </div>
-        <img class="today" src="/assets/phone-today.webp" width="900" height="1744" fetchpriority="high"
-          alt="Hadithly Today on iPhone, with the daily hadith in Arabic and English, a reading shortcut, and a row of books.">
       </div>
     </section>
-    <section class="tour" aria-label="Explore Hadithly">
-      <img class="sand" src="/assets/red-earth.webp" alt="" width="960" height="960" loading="lazy">
-      <div class="frame showcase">
-        <span id="collections" class="destination"></span>
-        <span id="reading" class="destination"></span>
-        <span id="saved" class="destination"></span>
-        <nav class="switcher" aria-label="App screens">
-          <a href="#collections">Library</a>
-          <a href="#reading">Reader</a>
-          <a href="#saved">Saved</a>
-        </nav>
-        <section class="collections" aria-labelledby="library-title">
-          <div>
-            <h2 id="library-title">Open a collection.</h2>
-            <p>Browse Sahih al-Bukhari, Sahih Muslim, and other collections. Come back to the page you last read.</p>
+    <section class="view card-view notes-view" data-page="notes" aria-labelledby="notes-title" hidden inert>
+      <div class="sheet notes-sheet">
+        <div class="sheet-inner">
+          <div class="route-mast"><a href="/" class="brand entrance" data-route="home" aria-label="Hadithly home"><span class="brand-name">HADITHLY</span></a></div>
+          <h1 class="entrance step-one" id="notes-title">Release notes</h1>
+          <p class="lede entrance step-two">What’s next and how we got here</p>
+          <div class="timeline entrance step-three">
+            <section class="milestone roadmap" aria-label="Coming soon">
+              <button class="roadmap-trigger milestone-row" type="button" aria-expanded="false" aria-controls="roadmap-details">
+                <span class="milestone-meta"><small>Coming soon</small></span>
+                <span class="milestone-copy"><strong class="milestone-title">TestFlight and open beta</strong></span>
+                <span class="roadmap-more">See what’s coming <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></span>
+              </button>
+              <div class="roadmap-reveal" id="roadmap-details" inert>
+                <div class="roadmap-track">
+                  <div class="roadmap-body">
+                    <p>We’ll invite readers from the waitlist to try Hadithly before launch.</p>
+                    <a href="/waitlist/" data-route="waitlist">Join the waitlist <span aria-hidden="true">↗</span></a>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <article class="milestone note milestone-current">
+              <span class="milestone-pulse" aria-hidden="true"></span>
+              <div class="milestone-row">
+                <div class="milestone-meta"><span class="note-tag">In development</span></div>
+                <div class="milestone-copy"><h2 class="milestone-title">Building Hadithly for iOS and Android</h2><p>We’re working on the reader, library, and saved hadiths on both platforms.</p></div>
+              </div>
+            </article>
+            <article class="milestone note">
+              <div class="milestone-row">
+                <div class="milestone-meta"><span class="note-tag">Day 1</span><time datetime="2026-05-24">May 24, 2026</time></div>
+                <div class="milestone-copy"><h2 class="milestone-title">First commit</h2><p>We set up one repository for the apps and shared code.</p></div>
+              </div>
+            </article>
           </div>
-          <img src="/assets/phone-library.webp" width="900" height="1873" loading="lazy"
-            alt="Hadithly Library showing the covers of Sahih al-Bukhari, Sahih Muslim, Sunan an-Nasa’i, and Sunan Abi Dawud.">
-        </section>
-        <section class="reading" aria-labelledby="reader-title">
-          <div>
-            <h2 id="reader-title">Read both texts.</h2>
-            <p>Choose a translation and adjust the size of the Arabic text. Tap the reference to check the source.</p>
-            <p class="note">Translations vary by hadith. AI translations are labeled and can contain mistakes.</p>
-          </div>
-          <img src="/assets/phone-reader.webp" width="900" height="1873" loading="lazy"
-            alt="The first hadith in Sahih al-Bukhari with its English translation below the Arabic.">
-        </section>
-        <section class="saved" aria-labelledby="saved-title">
-          <div>
-            <h2 id="saved-title">Keep a passage.</h2>
-            <p>Bookmark a hadith, add a note, or put it in a folder with others you want to read again.</p>
-          </div>
-          <img src="/assets/phone-saved.webp" width="900" height="1873" loading="lazy"
-            alt="An example Saved screen with bookmarked hadiths, a note, and a folder named To revisit.">
-        </section>
+          <footer class="sheet-foot notes-footer">
+            <div class="notes-credit"><span>© Hadithly 2026</span><span>Made in Kazakhstan</span></div>
+            <nav class="sheet-links" aria-label="Release notes legal"><a href="/credits/">Credits</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a></nav>
+          </footer>
+        </div>
       </div>
     </section>
   </main>
-  <footer class="colophon frame">
-    <a href="/"><img class="wordmark" src="/assets/hadithly-wordmark.webp" alt="Hadithly" width="420" height="115" loading="lazy"></a>
-    <nav aria-label="Legal and support">
-      <a href="/support/">Support</a>
-      <a href="/status/">Status</a>
-      <a href="/privacy/">Privacy</a>
-      <a href="/terms/">Terms</a>
-      <a href="/delete-account/">Delete an account</a>
-    </nav>
-    <details>
-      <summary>Credits</summary>
-      <p><a href="https://sketchfab.com/3d-models/iphone-17-pro-max-87fc1df741384124a8ce0226d2b2058d">iPhone 17 Pro Max</a> by MajdyModels (@MG990),
-        <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Adapted frame finish, lighting and screen textures for Hadithly.
-        <a href="/assets/literata-OFL.txt">Literata type license</a>.</p>
-    </details>
-    <span>© 2026 Hadithly</span>
-  </footer>
-  <dialog aria-labelledby="preview-title">
-    <div class="cinema">
-      <h2 id="preview-title">Library preview</h2>
-      <form method="dialog">
-        <button type="submit" aria-label="Close preview">
-          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        </button>
-      </form>
-      <video src="/assets/library-preview.mp4" controls playsinline muted preload="none" width="540" height="1174"
-        aria-label="Silent recording of the Hadithly Library. The reader swipes across the book spines and switches to a grid of covers."></video>
-    </div>
-  </dialog>
+  <noscript><p class="no-js">The waitlist form needs JavaScript. You can still read our <a href="/privacy/">privacy policy</a> and <a href="/terms/">terms</a>.</p></noscript>
 </body>
 </html>

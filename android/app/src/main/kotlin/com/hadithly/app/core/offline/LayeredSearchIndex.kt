@@ -308,10 +308,11 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
         }
 
         fun arabicTopic(query: String): String? = when (key(query)) {
-            "النوايا", "niyyah", "intention", "intentions", "намерение", "намерения" ->
+            "النوايا", "niyyah", "intention", "intentions", "намерение", "намерения", "ниет" ->
                 "الأعمال بالنيات"
-            "ضبط الغضب", "la taghdab", "control your anger", "do not get angry", "не гневайся" ->
-                "لا تغضب"
+            "ضبط الغضب", "la taghdab", "control your anger", "do not get angry",
+            "не гневайся", "ашуланба" -> "لا تغضب"
+            "purity is half of faith", "тазалық иманның жартысы" -> "الطهور شطر الإيمان"
             "la darar wa la dirar", "do no harm" -> "لا ضرر ولا ضرار"
             "five pillars of islam", "пять столпов ислама" -> "بني الإسلام على خمس"
             "speak good or remain silent", "говори благое или молчи" -> "فليقل خيرا أو ليصمت"

@@ -15,7 +15,13 @@ struct SettingsView: View {
     @Environment(UserLibraryModel.self) private var library
     @Environment(\.readerPalette) private var palette
 
+    @Environment(ReadingActivity.self) private var guestActivity: ReadingActivity?
+    @State private var showingReadingActivity = false
     @State private var plan = SettingsPlan()
+
+    private var canEditGuestActivity: Bool {
+        guestActivity?.isBound == true && clerk.isLoaded && clerk.session == nil && clerk.user == nil && !showSignIn
+    }
     #if DEBUG
     @AppStorage(DebugPlan.key) private var debugPlan = DebugPlan.account
     #endif
@@ -39,11 +45,11 @@ struct SettingsView: View {
                             profileBadge
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(accountName)
-                                    .font(.headline)
+                                        .appFont(.headline)
                                     .foregroundStyle(Theme.textPrimary)
                                 if let email = clerk.user?.primaryEmailAddress?.emailAddress {
                                     Text(email)
-                                        .font(.caption)
+                                            .appFont(.caption)
                                         .foregroundStyle(Theme.textSecondary)
                                 }
                             }
@@ -60,14 +66,14 @@ struct SettingsView: View {
                                     .foregroundStyle(palette.textSecondary)
                                     .accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                                Text("Sign in").font(.headline).foregroundStyle(palette.textPrimary)
+                                    Text("Sign in").appFont(.headline).foregroundStyle(palette.textPrimary)
                                     Text("Sync bookmarks and notes across devices.")
-                                        .font(.subheadline)
+                                        .appFont(.subheadline)
                                         .foregroundStyle(palette.textPrimary.opacity(0.84))
                             }
                             Spacer(minLength: 4)
                                 Image(systemName: "chevron.forward")
-                                    .font(Theme.Typography.captionLabel)
+                                    .font(.caption.weight(.semibold))
                                     .foregroundStyle(palette.textSecondary)
                                     .accessibilityHidden(true)
                             }
@@ -92,6 +98,20 @@ struct SettingsView: View {
                     value: languageName(for: environment.preferences.preferences.translationLocale)
                 )
                 SettingsLinkRow(destination: .readingAndType)
+                    if canEditGuestActivity {
+                        Button {
+                            showingReadingActivity = true
+                        } label: {
+                            Label {
+                                Text("activity", tableName: "ReadingActivity")
+                            } icon: {
+                                Image(systemName: "calendar")
+                            }
+                            .foregroundStyle(palette.textPrimary)
+                            .frame(minHeight: 44)
+                        }
+                        .accessibilityIdentifier("settings.row.activity")
+                    }
                 } header: {
                     sectionHeading("Reading")
                 }
@@ -128,6 +148,19 @@ struct SettingsView: View {
             }
             .scenicSettingsRows()
 
+        }
+        .onChange(of: canEditGuestActivity) { _, allowed in
+            if !allowed { showingReadingActivity = false }
+        }
+        .sheet(isPresented: $showingReadingActivity) {
+            if let guestActivity, canEditGuestActivity {
+                ReadingActivitySheet(
+                    activity: guestActivity,
+                    canEdit: { canEditGuestActivity },
+                    onDismiss: { showingReadingActivity = false }
+                )
+                .onAppear { guestActivity.checkpoint() }
+            }
         }
         // UIKit can retain the hidden list's RTL cell transform after a live switch.
         // Keep the navigation owner stable while replacing that native list.
@@ -168,7 +201,7 @@ struct SettingsView: View {
     private func sectionHeading(_ title: LocalizedStringKey) -> some View {
         Text(title)
             .foregroundStyle(palette.textPrimary)
-            .font(.subheadline.weight(.semibold))
+            .appFont(.subheadline, weight: .semibold)
     }
 
     private var accountName: String {
@@ -225,7 +258,7 @@ private struct SettingsLinkRow: View {
                 Spacer()
                 if let value {
                     Text(value)
-                        .font(.subheadline)
+                        .appFont(.subheadline)
                         .foregroundStyle(Theme.textPrimary.opacity(0.84))
                 }
             }

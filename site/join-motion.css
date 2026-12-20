@@ -1,0 +1,91 @@
+#join[data-state="done"] #join-done {
+  --join-confirmation-fill: linear-gradient(158deg, #2a2b29, #181918 75%);
+  --join-confirmation-rim: #ffffff24;
+  --join-confirmation-shadow: inset 0 1px 0 #ffffff1d;
+
+  display: flex;
+  place-self: start stretch;
+  overflow: hidden;
+  isolation: isolate;
+  position: relative;
+  min-block-size: max(
+    clamp(60px, calc(var(--base-height) * 0.096), 86px),
+    calc(clamp(42px, calc(var(--base-height) * 0.073), 66px) + 18px)
+  );
+  background: var(--join-confirmation-fill);
+  border-color: var(--join-confirmation-rim);
+  box-shadow: var(--join-confirmation-shadow);
+}
+
+#join[data-morph] #waitlist-form {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  visibility: visible;
+  pointer-events: none;
+}
+
+#join[data-morph] #join-done::after {
+  --join-confirmation-after-fill: linear-gradient(
+    105deg,
+    transparent 35%,
+    #d8ead400 41%,
+    #e7f2e12b 50%,
+    #e7f2e100 61%,
+    transparent 65%
+  );
+
+  content: "";
+  position: absolute;
+  inset: -55% -25%;
+  pointer-events: none;
+  background: var(--join-confirmation-after-fill);
+  animation: receipt-sweep 540ms var(--ease) 115ms both;
+}
+
+@keyframes receipt-sweep {
+  0%,
+  12% {
+    opacity: 0;
+    transform: translateX(-55%);
+  }
+
+  42% {
+    opacity: 0.88;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateX(54%);
+  }
+}
+
+@media (width <= 640px) {
+  #join[data-state="done"] {
+    min-block-size: var(--join-reserved-height, 0);
+  }
+
+  #join[data-state="done"] #join-done {
+    min-block-size: 62px;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  #join[data-state="done"] #join-done {
+    --join-confirmation-active-fill: #242524;
+
+    background: var(--join-confirmation-active-fill);
+    backdrop-filter: none;
+    /* stylelint-disable-next-line property-no-vendor-prefix -- Preserve the WebKit fallback. */
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (forced-colors: active) {
+  #join[data-state="done"] #join-done {
+    color: CanvasText;
+    background: Canvas;
+    border-color: ButtonText;
+    box-shadow: none;
+  }
+}

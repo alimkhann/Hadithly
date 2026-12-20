@@ -107,10 +107,10 @@ struct LibraryView: View {
                         .foregroundStyle(Theme.textSecondary).accessibilityIdentifier("fawaz.catalog.counts")
                         NavigationLink("Fawaz editions and coverage") { FawazEditionsView() }
                     }
-                    .font(.footnote)
+                    .appFont(.footnote)
                 } else {
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        Text("Private Fawaz catalog").font(.headline)
+                        Text("Private Fawaz catalog").appFont(.headline)
                         FawazCatalogControls()
                     }
                 }
@@ -284,7 +284,7 @@ struct LibraryView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                         Text(book.title)
-                            .font(.headline)
+                            .appFont(.headline)
                             .multilineTextAlignment(.leading)
                             .foregroundStyle(Theme.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -396,7 +396,7 @@ struct LibraryView: View {
                     .frame(width: 56, height: 82)
                     .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    CollectionTitle(number: position, name: name, font: .body)
+                    CollectionTitle(number: position, name: name, typeStyle: .body)
                     collectionCaption(group)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -497,13 +497,13 @@ struct LibraryView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                             Text(edition.source)
-                                .font(.body.weight(.semibold))
+                                .appFont(.body, weight: .semibold)
                             Text(edition.name)
-                                .font(.subheadline)
+                                .appFont(.subheadline)
                                 .foregroundStyle(.secondary)
                             if edition.isUnvocalizedFawaz {
                                 Text("Without diacritics")
-                                    .font(.caption)
+                                    .appFont(.caption)
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -513,6 +513,7 @@ struct LibraryView: View {
                 }
                 .accessibilityIdentifier("library.editions")
                 .navigationTitle(group.primary.name)
+                .appBarTypography()
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -527,7 +528,7 @@ struct LibraryView: View {
     private func collectionCaption(_ group: LibraryEditionGroup) -> some View {
         #if FAWAZ_PREVIEW
         if let count = preview.collection(for: group.primary.slug)?.editions.count {
-            Text("\(count) editions").font(.caption2).foregroundStyle(Theme.textSecondary)
+            Text("\(count) editions").appFont(.caption2).foregroundStyle(Theme.textSecondary)
         }
         #else
         let (edition, language, preference) = readingSelection(group)
@@ -566,7 +567,7 @@ struct LibraryView: View {
                 }
             }
             .frame(height: 3)
-            Text(label).font(.caption2).foregroundStyle(Theme.textSecondary)
+                Text(label).appFont(.caption2).foregroundStyle(Theme.textSecondary)
             }
         }
     }
@@ -589,15 +590,15 @@ struct CollectionTitle: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let number: Int
     let name: String
-    var font: Font = .subheadline
+    var typeStyle: AppTypography.Style = .subheadline
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
             Text("\(number)")
-                .font(.caption.monospacedDigit())
+                .appFont(.caption, monospacedDigits: true)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize()
             Text(name)
-                .font(font.weight(.semibold))
+                .appFont(typeStyle, weight: .semibold)
                 .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.leading)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
@@ -636,7 +637,7 @@ private struct PublishedCoverageCaption: View {
                 Text("· Coverage not loaded")
             }
         }
-        .font(.caption2)
+        .appFont(.caption2)
         .foregroundStyle(Theme.textSecondary)
         .task(id: scope) {
             coverage = nil
@@ -1078,9 +1079,11 @@ private enum ShelfBinding {
             context.translateBy(x: size.width / 2, y: size.height / 2)
             context.rotate(by: .pi / 2)
             let title = book.title as NSString
-            let face = UIFont.systemFont(ofSize: 52, weight: .semibold)
+            let baseSize: CGFloat = 52
+            let face = AppTypography.face(size: baseSize, weight: .semibold) as UIFont
             let measured = title.size(withAttributes: [.font: face])
-            let font = face.withSize(face.pointSize * min(1, 652 / max(1, measured.width)))
+            let fontSize = baseSize * min(1, 652 / max(1, measured.width))
+            let font = AppTypography.face(size: fontSize, weight: .semibold) as UIFont
             let style: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink]
             let bounds = title.size(withAttributes: style)
             title.draw(at: CGPoint(x: -bounds.width / 2, y: -bounds.height / 2), withAttributes: style)
@@ -1118,11 +1121,12 @@ private struct InstalledTopicsSheet: View {
                                 .accessibilityIdentifier("library.publisherTopic.passage.\(passage.id)")
                             }
                             .navigationTitle(topic.category.title)
+                            .appBarTypography()
                         } label: {
                             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                                 Text(verbatim: topic.category.title)
                                 if let parent = topic.category.parentId.flatMap({ titles[$0] }) {
-                                    Text(verbatim: parent).font(.caption).foregroundStyle(.secondary)
+                                    Text(verbatim: parent).appFont(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         }
@@ -1135,6 +1139,7 @@ private struct InstalledTopicsSheet: View {
                 }
             }
             .navigationTitle("HadeethEnc topics")
+            .appBarTypography()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }

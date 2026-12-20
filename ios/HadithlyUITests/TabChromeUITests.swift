@@ -13,7 +13,7 @@ final class TabChromeUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        XCTAssertTrue(app.tabBars.buttons["Today"].waitForExistence(timeout: timeout))
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: timeout))
         takeScreenshot(named: "chrome-today")
 
         app.tabBars.buttons["Library"].tap()

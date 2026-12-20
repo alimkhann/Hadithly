@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "initial": "welcome",
+  "welcomeOnly": true,
+  "states": {
+    "welcome": {
+      "still": "iphone-welcome.webp",
+      "actions": [
+        {
+          "label": "Join the waitlist",
+          "to": "waitlist",
+          "rect": [
+            0.05454545454545454,
+            0.8838912133891214,
+            0.8909090909090909,
+            0.05543933054393305
+          ]
+        }
+      ],
+      "loop": "iphone-welcome-loop.mp4"
+    }
+  }
+}

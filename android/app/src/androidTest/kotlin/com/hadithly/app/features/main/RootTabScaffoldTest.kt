@@ -179,6 +179,37 @@ class RootTabScaffoldTest {
     }
 
     @Test
+    fun ordinaryTouchCommitsAndSlidesThePillWithoutMovingTouchTargets() {
+        val commits = mutableListOf<Int>()
+        compose.setContent {
+            LocalizedPreview(ReaderTheme.DARK, "en") {
+                var selected by remember { mutableIntStateOf(0) }
+                RootTabScaffold(selected = selected, onSelect = {
+                    commits += it
+                    selected = it
+                }) {}
+            }
+        }
+        val before = bounds("tabs.today")
+        val destination = bounds("tabs.saved")
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onRoot().performTouchInput { click(destination.center) }
+            compose.mainClock.advanceTimeBy(112)
+            val x = bounds("tabs.travellingPill").center.x
+            assertTrue(x > before.center.x + 2f && x < destination.center.x - 2f)
+            assertEquals(destination, bounds("tabs.saved"))
+            compose.onNode(hasTestTag("tabs.saved")).assertIsSelected()
+            compose.mainClock.advanceTimeBy(400)
+            compose.onNode(hasTestTag("tabs.travellingPill")).assertDoesNotExist()
+            assertPillEncloses("tabs.saved")
+            compose.runOnIdle { assertEquals(listOf(2), commits) }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
     fun singleRowPillTracksBetweenTabsBeforeTheReleaseCommits() {
         val commits = mutableListOf<Int>()
         compose.setContent {

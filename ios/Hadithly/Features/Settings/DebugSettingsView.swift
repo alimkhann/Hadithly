@@ -48,11 +48,12 @@ struct DebugSettingsView: View {
                         .disabled(remaining == 0)
                     if remaining == 0 {
                         Text("Existing translations are still available.")
-                            .font(.footnote)
+                            .appFont(.footnote)
                         if plan == .free {
                             NavigationLink("Preview paywall") {
                                 FinishingPaywallOptions(showTotal: true)
                                     .navigationTitle("Sample prices")
+                                    .appBarTypography()
                                     .navigationBarTitleDisplayMode(.inline)
                             }
                             .accessibilityIdentifier("debug.paywall")

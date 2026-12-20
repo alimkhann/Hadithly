@@ -22,12 +22,18 @@ enum ContinueWidgetRoute {
         }
     }
 
+    static func exactLibraryEntries(from entries: [ProgressEntry]) -> [ProgressEntry] {
+        entries.filter { entry in
+            entry.hadith?.collectionSlug == entry.collectionSlug
+                && entry.position?.anchor.collectionSlug == entry.collectionSlug
+        }
+    }
+
     static func destination(
         from entries: [ProgressEntry], guest: GuestLayeredReadingPosition?,
         unavailable: [SyncPositionsSnapshotUnavailableTargetsItem] = []
     ) -> Destination? {
-        let newest = entries.filter { $0.hadith != nil && $0.position != nil }
-            .max { $0.updatedAt < $1.updatedAt }
+        let newest = exactLibraryEntries(from: entries).max { $0.updatedAt < $1.updatedAt }
         let newestTime = newest?.updatedAt.millisecondsSinceEpoch ?? 0
         if let blocked = unavailable.max(by: { $0.position.updatedAt < $1.position.updatedAt }),
             blocked.position.updatedAt >= max(newestTime, guest?.updatedAt ?? 0)
@@ -220,7 +226,7 @@ struct MainTabsView: View {
     @available(iOS 18.0, *)
     private var adaptableTabs: some View {
         TabView(selection: $selection) {
-            Tab("Today", systemImage: "sun.max", value: 0) { todayStack }
+            Tab("Home", systemImage: "sun.max", value: 0) { todayStack }
             Tab("Library", systemImage: "books.vertical", value: 1) { libraryStack }
             Tab("Saved", systemImage: "bookmark", value: 2) { savedStack }
         }
@@ -235,7 +241,7 @@ struct MainTabsView: View {
             adaptableTabs
         } else {
             TabView(selection: $selection) {
-                todayStack.tabItem { Label("Today", systemImage: "sun.max") }.tag(0)
+                todayStack.tabItem { Label("Home", systemImage: "sun.max") }.tag(0)
                 libraryStack.tabItem { Label("Library", systemImage: "books.vertical") }.tag(1)
                 savedStack.tabItem { Label("Saved", systemImage: "bookmark") }.tag(2)
             }

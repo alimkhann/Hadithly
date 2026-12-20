@@ -35,10 +35,16 @@ final class ContinueWidgetRouteTests: XCTestCase {
                 updatedAt: Date(timeIntervalSince1970: updatedAt)
             )
         }
-        XCTAssertEqual(
-            ContinueWidgetRoute.target(from: [
-                entry(number: "21", updatedAt: 1_000), entry(number: "57", updatedAt: 2_000),
-            ])?.position?.anchor.providerHadithId, "57")
+        let expected = entry(number: "57", updatedAt: 2_000)
+        var numberOnly = entry(number: "92", updatedAt: 3_000)
+        numberOnly.position = nil
+        var wrongCollection = entry(number: "93", updatedAt: 4_000)
+        wrongCollection.position = ReadingPosition.legacy(
+            collectionSlug: "muslim", providerHadithId: "93", volumeId: "2", updatedAt: 4_000)
+        let history = [numberOnly, wrongCollection, entry(number: "21", updatedAt: 1_000), expected]
+
+        XCTAssertEqual(ContinueWidgetRoute.exactLibraryEntries(from: history).count, 2)
+        XCTAssertEqual(ContinueWidgetRoute.target(from: history)?.position, expected.position)
     }
     func testOlderPositionsSnapshotStillDecodesWithoutUnavailableTargets() throws {
         let data = Data(#"{"ownerKey":"owner","version":1,"rows":[]}"#.utf8)

@@ -1,0 +1,88 @@
+.home-sound {
+  --sound-home-sound-stroke: 1px solid #ffffff28;
+  --sound-home-sound-fill: #171717;
+  --sound-home-sound-ink: #c7c7c7;
+
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset-inline-end: max(15px, env(safe-area-inset-right));
+  inset-block-end: max(19px, env(safe-area-inset-bottom));
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  border: var(--sound-home-sound-stroke);
+  border-radius: var(--scene-curve-circle);
+  background: var(--sound-home-sound-fill);
+  color: var(--sound-home-sound-ink);
+  z-index: 2;
+}
+
+.home-sound svg {
+  inline-size: 19px;
+  block-size: 19px;
+  stroke: currentcolor;
+  stroke-width: 1.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.home-sound .sound-waves,
+.home-sound[aria-pressed="true"] .sound-muted {
+  display: none;
+}
+
+.home-sound[aria-pressed="true"] .sound-waves {
+  display: initial;
+}
+
+.home-sound[aria-pressed="true"] {
+  --sound-mute-fill: #222;
+
+  color: var(--scene-tone-white);
+  background: var(--sound-mute-fill);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .home-sound:hover {
+    --sound-home-sound-hover-pointer-rim: #fff6;
+
+    color: var(--scene-tone-white);
+    border-color: var(--sound-home-sound-hover-pointer-rim);
+  }
+}
+
+@media (width <= 640px) {
+  body[data-view="home"] {
+    --home-sound-size: 44px;
+    --home-sound-bottom: calc(max(14px, env(safe-area-inset-bottom)) + 52px);
+    --home-sound-gap: 14px;
+  }
+
+  body[data-view="home"] .dock {
+    --dock-mobile-y: min(
+      79.5dvh,
+      calc(
+        100dvh - var(--home-sound-bottom) - var(--home-sound-size) -
+          var(--dock-half) - var(--home-sound-gap)
+      )
+    );
+  }
+
+  .home-sound {
+    position: fixed;
+    inset-inline-end: calc(
+      var(--dock-edge) + (var(--dock-width) - var(--home-sound-size)) / 2
+    );
+    inset-block-end: var(--home-sound-bottom);
+  }
+}
+
+@media (forced-colors: active) {
+  .home-sound {
+    background: ButtonFace;
+    border-color: ButtonText;
+    color: ButtonText;
+  }
+}

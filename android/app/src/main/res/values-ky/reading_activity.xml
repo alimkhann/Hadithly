@@ -1,0 +1,27 @@
+<resources>
+    <string name="activity_activity">Окуу статистикасы</string>
+    <string name="activity_goal">Окуу максаты</string>
+    <string name="activity_today">Бүгүнкү окуу</string>
+    <string name="activity_goal_met">Максат аткарылды</string>
+    <string name="activity_rest">Бүгүн максат жок</string>
+    <string name="activity_week">Бул аптада</string>
+    <string name="activity_goal_days">Аптада аткарылган максаттар</string>
+    <string name="activity_streak">Максат аткарылган күндөр катары</string>
+    <string name="activity_all">Бардык убакыт</string>
+    <string name="activity_days_read">Окуган күндөр</string>
+    <string name="activity_track">Окуу убактысын эсептөө</string>
+    <string name="activity_set">Максат коюу</string>
+    <string name="activity_edit">Максатты өзгөртүү</string>
+    <string name="activity_remove">Максатты алып салуу</string>
+    <string name="activity_reset">Статистиканы өчүрүү</string>
+    <string name="activity_reset_detail">Окуу убактысы жана максат өчүрүлөт. Сакталгандар жана окуган жерлериңиз калат.</string>
+    <string name="activity_purpose">Окурманда жигердүү окуган убакыт гана эсептелет. Узак тыныгуулар эсептелбейт.</string>
+    <string name="activity_guest">Коноктун статистикасы бул түзмөктө гана сакталат.</string>
+    <string name="activity_skip">Азыр эмес</string>
+    <string name="activity_minutes">Күнүнө мүнөт</string>
+    <string name="activity_weekdays">Окуу күндөрү</string>
+    <string name="activity_increase">Мүнөт кошуу</string>
+    <string name="activity_decrease">Мүнөт азайтуу</string>
+    <string name="activity_storage_error">Бул түзмөктө окуу статистикасын окуу же сактоо мүмкүн болгон жок.</string>
+    <string name="activity_opt_out_pending">Окуу убактысын эсептөө убактылуу токтотулду. Өчүрүү сакталган жок. Колдонмону жабардан мурда кайра аракет кылыңыз.</string>
+</resources>

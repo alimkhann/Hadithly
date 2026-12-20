@@ -148,6 +148,7 @@ final class ReaderPagingPanHandler: NSObject, UIGestureRecognizerDelegate {
     /// or nil to cancel back to the current page. Defaults to driving
     /// `onTurn`, so discrete-swipe callers keep working unchanged.
     var onRelease: ((ReaderPageTurn?) -> Void)?
+    var onBegin: (() -> Void)?
     var onTouchActivity: ((Bool) -> Void)?
     private weak var touchObserver: ReaderTouchObserver?
     private(set) var axisLock: ReaderAxisLock = .undecided
@@ -159,6 +160,7 @@ final class ReaderPagingPanHandler: NSObject, UIGestureRecognizerDelegate {
         onTurn: @escaping (ReaderPageTurn) -> Void,
         onProgress: @escaping (CGFloat) -> Void = { _ in },
         onRelease: ((ReaderPageTurn?) -> Void)? = nil,
+        onBegin: (() -> Void)? = nil,
         onTouchActivity: ((Bool) -> Void)? = nil
     ) {
         self.pageDirection = pageDirection
@@ -166,6 +168,7 @@ final class ReaderPagingPanHandler: NSObject, UIGestureRecognizerDelegate {
         self.onTurn = onTurn
         self.onProgress = onProgress
         self.onRelease = onRelease
+        self.onBegin = onBegin
         self.onTouchActivity = onTouchActivity
     }
 
@@ -210,6 +213,7 @@ final class ReaderPagingPanHandler: NSObject, UIGestureRecognizerDelegate {
         case .began:
             // A new gesture always re-arbitrates its axis from scratch.
             axisLock = .undecided
+            onBegin?()
             onProgress(0)
             return
         case .changed:

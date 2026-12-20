@@ -5,7 +5,7 @@ struct WideWelcomeView<Actions: View>: View {
     let division: ClosedRange<CGFloat>?
     @ViewBuilder let actions: () -> Actions
     @Environment(\.readerPalette) private var palette
-    @ScaledMetric(relativeTo: .title2) private var wordmarkWidth = 136.0
+    @ScaledMetric(relativeTo: .title2) private var wordmarkWidth = 163.0
 
     var body: some View {
         GeometryReader { viewport in
@@ -35,7 +35,7 @@ struct WideWelcomeView<Actions: View>: View {
                             .padding(.horizontal, Theme.Spacing.xl)
                             .padding(.bottom, Theme.Spacing.xxl)
                         Text("la2.welcome")
-                            .font(.largeTitle.bold())
+                            .appFont(.largeTitle, weight: .bold)
                             .tracking(-0.8)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
@@ -58,7 +58,7 @@ struct WelcomeView: View {
     @Environment(\.readerPalette) private var palette
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var widthClass
-    @ScaledMetric(relativeTo: .title2) private var wordmarkWidth = 103.0
+    @ScaledMetric(relativeTo: .title2) private var wordmarkWidth = 137.0
     @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = 44
 
     var body: some View {
@@ -80,7 +80,7 @@ struct WelcomeView: View {
                         .frame(height: shelfHeight)
                     Spacer(minLength: Theme.Spacing.md)
                     Text("la2.welcome")
-                        .font(regular ? .system(size: heroSize, weight: .bold) : .largeTitle.bold())
+                        .appFont(.largeTitle, scaledSize: regular ? heroSize : nil, weight: .bold)
                         .tracking(-0.8)
                         .lineSpacing(1)
                         .accessibilityAddTraits(.isHeader)
@@ -129,7 +129,7 @@ private struct WelcomeShelf: View {
     var body: some View {
         GeometryReader { viewport in
             let width = min(viewport.size.width * 0.43, viewport.size.height * 0.65)
-            let middle = viewport.size.width / 2
+            let viewportCenter = viewport.frame(in: .global).midX
             let stride = width + Theme.Spacing.md
             let reduced = reduceMotion || voiceOver
             ScrollView(.horizontal) {
@@ -138,7 +138,7 @@ private struct WelcomeShelf: View {
                         WadiShelfBook(position: WelcomeStrip.volumes[index % WelcomeStrip.volumes.count])
                             .frame(width: width, height: viewport.size.height)
                             .visualEffect { cover, frame in
-                                let offset = frame.frame(in: .scrollView(axis: .horizontal)).midX - middle
+                                let offset = frame.frame(in: .global).midX - viewportCenter
                                 return cover.scaleEffect(
                                     WelcomeStrip.scale(offset: offset, stride: stride, reduced: reduced))
                             }

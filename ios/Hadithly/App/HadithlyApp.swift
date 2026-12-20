@@ -50,6 +50,7 @@ private struct LocalizedAppRoot: View {
             if phase == .background { environment.analytics.flush() }
         }
         #endif
+        .appFont(.body)
         .environment(\.locale, Locale(identifier: uiLocale))
         .environment(
             \.layoutDirection,
@@ -111,6 +112,7 @@ final class ReaderOrientation {
     fileprivate(set) var isResizing = false
 
     var isLocked: Bool { lockedMask != nil }
+    var windowScene: UIWindowScene? { scene }
     var windowSafeInsets: UIEdgeInsets? { scene?.keyWindow?.safeAreaInsets }
     fileprivate var currentOrientation: UIInterfaceOrientation? { scene?.effectiveGeometry.interfaceOrientation }
 

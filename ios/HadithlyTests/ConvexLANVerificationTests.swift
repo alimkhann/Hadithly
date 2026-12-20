@@ -4,6 +4,24 @@ import XCTest
 @testable import Hadithly
 
 final class ConvexLANVerificationTests: XCTestCase {
+
+    func testBackendEndpointRejectsPlaceholdersWithoutRejectingDevelopmentHosts() {
+        let cases = [
+            ("https://example.invalid", false),
+            ("https://a.EXAMPLE.INVALID.", false),
+            ("https://invalid", false),
+            ("https://invalid.example", true),
+            ("http://127.0.0.1:3210", true),
+            ("https://deployment.convex.cloud", true),
+            ("https://", false),
+            ("file:///tmp", false),
+            ("", false),
+        ]
+        for (endpoint, expected) in cases {
+            XCTAssertEqual(AppConfig.hasBackendEndpoint(endpoint), expected, endpoint)
+        }
+    }
+
     func testPhysicalDebugBuildReadsFromPrivateLAN() async throws {
         #if targetEnvironment(simulator)
         throw XCTSkip("Requires an iPhone connected to the Mac's local network")

@@ -110,24 +110,26 @@ struct EvidenceProcessingStatusView: View {
             VStack(spacing: Theme.Spacing.md) {
             if status == "awaiting_processing" {
                 ProgressView().accessibilityLabel("Processing evidence").accessibilityIdentifier("submission.processing")
-                Text("Evidence received; awaiting checks.").font(.headline).accessibilityIdentifier("submission.confirmation")
+                    Text("Evidence received; awaiting checks.").appFont(.headline).accessibilityIdentifier(
+                        "submission.confirmation")
                 Text("Processing evidence. Your suggestion stays private and has not been reviewed or published.")
-                    .font(.subheadline).foregroundStyle(palette.textSecondary)
+                        .appFont(.subheadline).foregroundStyle(palette.textSecondary)
             } else if ["under_review", "approved", "held", "rejected", "review_unavailable", "revoked"].contains(status) {
-                Text(reviewTitle).font(.headline).accessibilityIdentifier("submission.\(status)")
-                Text(reviewMessage).font(.subheadline).foregroundStyle(palette.textSecondary)
+                    Text(reviewTitle).appFont(.headline).accessibilityIdentifier("submission.\(status)")
+                    Text(reviewMessage).appFont(.subheadline).foregroundStyle(palette.textSecondary)
                 if status == "under_review" { ProgressView().accessibilityLabel("e3.reviewing") }
             } else if status == "evidence_ready" {
                 Image(systemName: "checkmark.circle").font(.largeTitle)
-                Text("Evidence checks complete").font(.headline).accessibilityIdentifier("submission.ready")
+                    Text("Evidence checks complete").appFont(.headline).accessibilityIdentifier("submission.ready")
                 Text("e3.waiting")
-                    .font(.subheadline).foregroundStyle(palette.textSecondary)
+                        .appFont(.subheadline).foregroundStyle(palette.textSecondary)
             } else {
                 Image(systemName: "exclamationmark.circle").font(.largeTitle)
                 Text(LocalizedStringKey(status == "infected" ? "Evidence cannot be used" : "Evidence processing failed"))
-                    .font(.headline).accessibilityIdentifier(status == "infected" ? "submission.infected" : "submission.failed")
+                    .appFont(.headline).accessibilityIdentifier(
+                        status == "infected" ? "submission.infected" : "submission.failed")
                 Text("Your suggestion remains private. Withdraw it and submit different evidence if needed.")
-                    .font(.subheadline).foregroundStyle(palette.textSecondary)
+                        .appFont(.subheadline).foregroundStyle(palette.textSecondary)
             }
             if ["awaiting_processing", "processing_failed"].contains(status) {
                 ForEach(retryItems, id: \.self) { itemId in
@@ -136,16 +138,19 @@ struct EvidenceProcessingStatusView: View {
                     }.accessibilityIdentifier("submission.retryProcessing")
                 }
             }
-            if let errorMessage { RuntimeStatusNotice(source: errorMessage).font(.caption).foregroundStyle(palette.textSecondary).accessibilityIdentifier("submission.error") }
+                if let errorMessage {
+                    RuntimeStatusNotice(source: errorMessage).appFont(.caption).foregroundStyle(palette.textSecondary)
+                        .accessibilityIdentifier("submission.error")
+                }
             EvidenceAppealContent(appeal: appeal, onAppeal: onAppeal)
             if !citations.isEmpty {
-                Text("e3.sources").font(.headline)
+                    Text("e3.sources").appFont(.headline)
                 ForEach(Array(citations.enumerated()), id: \.offset) { index, citation in
                     if let url = EvidenceClientPolicy.httpsURL(citation.url) {
                         Link(destination: url) {
                                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                                 Text(citation.title).multilineTextAlignment(.leading)
-                                Text(citation.location).font(.caption).foregroundStyle(palette.textSecondary)
+                                    Text(citation.location).appFont(.caption).foregroundStyle(palette.textSecondary)
                             }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                         }.accessibilityIdentifier("submission.citation.\(index)")
                     }
@@ -197,7 +202,7 @@ struct EvidenceAppealContent: View {
     var body: some View {
         if let appeal {
             if appeal.canRequest {
-                Text("e4.appeal_window").font(.caption)
+                Text("e4.appeal_window").appFont(.caption)
                 TextField("e4.appeal_reason", text: $reason, axis: .vertical)
                     .lineLimit(3...8).textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("submission.appealReason")
@@ -206,7 +211,7 @@ struct EvidenceAppealContent: View {
                     .accessibilityIdentifier("submission.appeal")
             } else if appeal.status != "not_requested" {
                 Text(LocalizedStringKey(appeal.status == "processing" ? "e4.appeal_processing" : "e4.appeal_resolved"))
-                    .font(.subheadline).accessibilityIdentifier("submission.appealStatus")
+                    .appFont(.subheadline).accessibilityIdentifier("submission.appealStatus")
             }
         }
     }
@@ -534,10 +539,10 @@ struct TranslationSubmissionSheet: View {
                         .accessibilityIdentifier("submission.signInRequired")
                 } else if draft?.status == "expired" {
                     VStack(spacing: Theme.Spacing.md) {
-                        Text("Evidence expired").font(.headline)
+                        Text("Evidence expired").appFont(.headline)
                             .accessibilityIdentifier("submission.expired")
                         Text("The private files were removed before processing. You can start a new suggestion.")
-                            .font(.subheadline).foregroundStyle(palette.textSecondary)
+                            .appFont(.subheadline).foregroundStyle(palette.textSecondary)
                         Button("Start a new suggestion") { Task { await deleteDraft() } }
                             .frame(minHeight: 44)
                     }
@@ -549,6 +554,7 @@ struct TranslationSubmissionSheet: View {
                 }
             }
             .navigationTitle("Suggest a translation")
+            .appBarTypography()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -614,17 +620,17 @@ struct TranslationSubmissionSheet: View {
                     .frame(width: 44, height: 44)
                     .background(palette.interactiveSoft, in: Theme.Shape.control)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(hadith.referenceDisplay).font(.headline)
+                    Text(hadith.referenceDisplay).appFont(.headline)
                     let name = SupportedLanguages.all.first(where: { $0.code == submissionLanguage })?.name
                     Text(name ?? submissionLanguage)
-                        .font(.subheadline).foregroundStyle(palette.textSecondary)
+                        .appFont(.subheadline).foregroundStyle(palette.textSecondary)
                 }
                 Spacer(minLength: 0)
             }
             .accessibilityElement(children: .combine)
 
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text("Proposed translation").font(.headline)
+                Text("Proposed translation").appFont(.headline)
                 TextEditor(text: $content)
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 170)
@@ -636,9 +642,9 @@ struct TranslationSubmissionSheet: View {
             }
 
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                Text("Evidence").font(.headline)
+                Text("Evidence").appFont(.headline)
                 Text("Add one to three public source links or files. Evidence stays private while checked.")
-                    .font(.subheadline).foregroundStyle(palette.textSecondary)
+                    .appFont(.subheadline).foregroundStyle(palette.textSecondary)
 
                 HStack(spacing: Theme.Spacing.sm) {
                     Image(systemName: "link").foregroundStyle(palette.textSecondary)
@@ -650,7 +656,7 @@ struct TranslationSubmissionSheet: View {
                         .disabled(!localReady)
                         .accessibilityIdentifier("submission.evidence.url")
                     Button("Add link") { addURL() }
-                        .fontWeight(.semibold)
+                        .appFont(.body, weight: .semibold)
                         .frame(minHeight: 44)
                         .disabled(!localReady || evidence.count >= 3)
                 }
@@ -673,7 +679,7 @@ struct TranslationSubmissionSheet: View {
                             .foregroundStyle(palette.interactive)
                             .frame(width: 36, height: 36)
                             .background(palette.interactiveSoft, in: Theme.Shape.control)
-                        Text(item.label).font(.subheadline).lineLimit(2)
+                        Text(item.label).appFont(.subheadline).lineLimit(2)
                         Spacer(minLength: 0)
                         if draft == nil {
                             Button("Remove") { remove(item) }
@@ -689,7 +695,7 @@ struct TranslationSubmissionSheet: View {
                     ForEach(draft.items) { item in
                         HStack {
                             EvidenceItemStatusLine(name: item.displayName ?? item.url, state: item.state)
-                                .font(.caption).foregroundStyle(palette.textSecondary)
+                                .appFont(.caption).foregroundStyle(palette.textSecondary)
                             if item.kind == "file" && item.state != "quarantined_unscanned" && evidence.first(where: { $0.id == item.clientItemKey })?.fileURL.map({ !FileManager.default.fileExists(atPath: $0.path) }) != false {
                                 Button("Select again") {
                                     pickFiles(replacing: item.clientItemKey)
@@ -704,7 +710,7 @@ struct TranslationSubmissionSheet: View {
                 EvidenceUploadProgressView(progress: progress)
             }
             if let errorMessage {
-                RuntimeStatusNotice(source: errorMessage).font(.caption).foregroundStyle(palette.textSecondary)
+                RuntimeStatusNotice(source: errorMessage).appFont(.caption).foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("submission.error")
             }
             if isSubmitting {
@@ -716,14 +722,14 @@ struct TranslationSubmissionSheet: View {
                 Button(LocalizedStringKey(draft == nil ? "Submit with evidence" : "Retry evidence upload")) {
                     activeUpload = Task { await submit() }
                 }
-                .fontWeight(.semibold)
+                .appFont(.body, weight: .semibold)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(palette.interactive, in: Theme.Shape.control)
                 .foregroundStyle(palette.onInteractive)
                 .disabled(!localReady || isSubmitting || content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (draft == nil && evidence.isEmpty))
                 .opacity(!localReady || isSubmitting || content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (draft == nil && evidence.isEmpty) ? 0.45 : 1)
                 .accessibilityIdentifier("submission.submit")
-                Text("e3.consent").font(.caption).foregroundStyle(palette.textSecondary)
+                Text("e3.consent").appFont(.caption).foregroundStyle(palette.textSecondary)
                 if draft != nil && !isSubmitting {
                     Button("Delete draft") { Task { await deleteDraft() } }
                         .frame(minHeight: 44)

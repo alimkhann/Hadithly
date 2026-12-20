@@ -1,0 +1,27 @@
+<resources>
+    <string name="activity_activity">Activité de lecture</string>
+    <string name="activity_goal">Objectif de lecture</string>
+    <string name="activity_today">Lecture du jour</string>
+    <string name="activity_goal_met">Objectif atteint</string>
+    <string name="activity_rest">Pas d’objectif aujourd’hui</string>
+    <string name="activity_week">Cette semaine</string>
+    <string name="activity_goal_days">Objectifs atteints cette semaine</string>
+    <string name="activity_streak">Jours prévus consécutifs réussis</string>
+    <string name="activity_all">Temps total</string>
+    <string name="activity_days_read">Jours de lecture</string>
+    <string name="activity_track">Mesurer le temps de lecture</string>
+    <string name="activity_set">Définir un objectif</string>
+    <string name="activity_edit">Modifier l’objectif</string>
+    <string name="activity_remove">Supprimer l’objectif</string>
+    <string name="activity_reset">Réinitialiser l’activité</string>
+    <string name="activity_reset_detail">Le temps de lecture et l’objectif seront effacés. Vos éléments enregistrés et positions de lecture seront conservés.</string>
+    <string name="activity_purpose">Seul le temps actif dans le lecteur est compté, sans les longues pauses.</string>
+    <string name="activity_guest">L’activité en mode invité reste sur cet appareil.</string>
+    <string name="activity_skip">Plus tard</string>
+    <string name="activity_minutes">Minutes par jour</string>
+    <string name="activity_weekdays">Jours de lecture</string>
+    <string name="activity_increase">Ajouter une minute</string>
+    <string name="activity_decrease">Retirer une minute</string>
+    <string name="activity_storage_error">Impossible de lire ou d’enregistrer l’activité sur cet appareil.</string>
+    <string name="activity_opt_out_pending">Le suivi de lecture est en pause. Sa désactivation n’a pas pu être enregistrée. Réessayez avant de fermer l’application.</string>
+</resources>
