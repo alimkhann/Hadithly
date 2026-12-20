@@ -22,17 +22,19 @@ const staticOnly=()=>reduce.matches||net?.saveData||/(^|-)2g$/.test(net?.effecti
 const waiting=()=>document.body.dataset.view==='home'&&root.hasAttribute('data-home-ui');
 function announce() {
   const playingScene=['revealing','loop','ambient'].includes(host.dataset.state);
+  const needsGesture=host.dataset.state==='gesture';
   const available=!!scene&&!staticOnly()&&!forced.matches&&!off&&host.dataset.state!=='poster';
-  toggle.disabled=!available||(!playingScene&&!paused);
+  toggle.disabled=!available||(!playingScene&&!paused&&!needsGesture);
   const label=toggle.disabled?(available?'Background animation loading':'Background animation unavailable')
-    :paused?'Play background':'Pause background';
+    :paused||needsGesture?'Play background':'Pause background';
   toggle.title=label;toggle.setAttribute('aria-label',label);
-  toggle.toggleAttribute('data-paused',paused);
+  toggle.toggleAttribute('data-paused',paused||needsGesture);
 }
 function frame(media=null){
   document.dispatchEvent(new CustomEvent('canyon:media',{detail:media}));
 }
 async function extension(vertical) {
+  if (/iPhone|iPod/.test(navigator.userAgent)) return '.mp4';
   const video={contentType:'video/mp4; codecs="av01.0.08M.08"',width:vertical?864:1920,
     height:vertical?1536:1080,bitrate:vertical?1100000:1450000,framerate:24};
   if(!navigator.mediaCapabilities?.decodingInfo || !document.createElement('video').canPlayType(video.contentType))return '.mp4';
@@ -46,7 +48,7 @@ function player(key,vertical,still) {
   const path='/assets/canyon/'+(vertical?'portrait':'desktop');
   const ac=new AbortController();
   const poster=new Image();
-  let intro,loop,ext,loopURL,loopLoading=false,failed=false,step='idle',timer,serial=0,active;
+  let intro,loop,ext,loopURL,loopLoading=false,failed=false,step='idle',timer,serial=0,active,retryVideo;
   const dead=()=>ac.signal.aborted;
   function state(value){
     step=host.dataset.state=value;announce();
@@ -56,18 +58,23 @@ function player(key,vertical,still) {
     active?.removeAttribute('data-visible');
     active=el;el?.setAttribute('data-visible','');frame(el);
   }
-  function fallback(){
+  function fallback(retry=null){
     if(dead()||step==='poster')return;
     clearTimeout(timer);serial++;
     intro?.pause();loop?.pause();
-    state('poster');
-    poster.alt='';
-    poster.onload=()=>show(poster);
-    host.append(poster);poster.src=path+'.webp';
+    retryVideo=retry;
+    state(retry?'gesture':'poster');
+    if(!poster.isConnected){
+      poster.alt='';
+      poster.onload=()=>{if(step==='gesture'||step==='poster')show(poster);};
+      host.append(poster);poster.src=path+'.webp';
+    }
+    if(poster.complete&&poster.naturalWidth)show(poster);
   }
-  const allowed=()=>!dead()&&!document.hidden&&!paused&&!waiting()&&step!=='poster';
+  const allowed=()=>!dead()&&!document.hidden&&!paused&&!waiting()&&step!=='poster'&&step!=='gesture';
   function timeout(){
-    clearTimeout(timer);timer=setTimeout(fallback,6500);
+    clearTimeout(timer);
+    timer=setTimeout(()=>fallback(step==='waiting'?intro:step==='loop'?loop:null),6500);
   }
   function movie(repeat){
     const v=document.createElement('video');
@@ -100,7 +107,13 @@ function player(key,vertical,still) {
       if(v.readyState>=2)commit();
       else if(v.requestVideoFrameCallback)v.requestVideoFrameCallback(commit);
       else v.addEventListener('loadeddata',commit,{once:true});
-    }).catch(err=>{if(allowed()&&serial===id&&err.name!=='AbortError')fallback();});
+    }).catch(err=>{
+      if(!allowed()||serial!==id||err.name==='AbortError')return;
+      if(err.name==='NotAllowedError')fallback(v);
+      else if(v===intro&&ext==='.av1.mp4'&&step==='waiting'){
+        ext='.mp4';v.src=path+'-reveal'+ext;run(v);
+      }else fallback();
+    });
   }
   function prepareLoop(){
     if(loopLoading||loop||failed)return;
@@ -140,13 +153,21 @@ function player(key,vertical,still) {
     intro?.pause();loop?.pause();
   }
   function replay(){
-    if(still||step==='poster'||paused)return;
+    if(still||step==='poster'||step==='gesture'||paused)return;
     hold();serial++;show(null);
     if(loop?.readyState)loop.currentTime=0;
     if(intro){
       if(intro.readyState)intro.currentTime=0;
       state('waiting');
     }
+  }
+  function retry(){
+    if(step!=='gesture'||!retryVideo||paused||waiting()||document.hidden)return false;
+    const video=retryVideo;
+    retryVideo=null;
+    state(video===intro?'waiting':'loop');
+    run(video);
+    return true;
   }
   function sync(){
     if(!allowed())return hold();
@@ -160,14 +181,17 @@ function player(key,vertical,still) {
     if(loopURL)URL.revokeObjectURL(loopURL);
     host.replaceChildren();delete host.dataset.state;frame();
   }
-  return {key,sync,replay,dispose,hold};
+  function prime(){
+    if(step==='idle'&&!still&&document.createElement('video').canPlayType('video/mp4'))begin();
+  }
+  return {key,sync,replay,retry,dispose,hold,prime};
 }
 function reconcile(){
   const hidden=forced.matches||off;
   host.hidden=hidden;
   const still=!!staticOnly();
   if(hidden){scene?.dispose();scene=undefined;announce();return;}
-  if(waiting()||document.hidden){scene?.hold();announce();return;}
+  if(document.hidden){scene?.hold();announce();return;}
   const key=String(portrait.matches)+String(still);
   if(scene?.key!==key){
     if(paused&&!still&&scene)return;
@@ -175,14 +199,19 @@ function reconcile(){
     if(still)paused=false;
     scene=player(key,portrait.matches,still);
   }
+  if(waiting()){scene.prime();scene.hold();announce();return;}
   if(pendingHome&&!paused){scene.replay();pendingHome=false;}
   scene.sync();announce();
 }
 toggle.addEventListener('click',e=>{
   if(toggle.disabled)return;
   if(e.detail)pulse('light');
+  if(scene?.retry())return;
   paused=!paused;reconcile();
 });
+document.addEventListener('click',event=>{
+  if(event.isTrusted&&event.detail>0&&!event.target.closest('.canyon-motion-toggle'))scene?.retry();
+},true);
 window.addEventListener('hadithly:view',({detail:{next,old}})=>{
   pendingHome=next==='home'&&!!old;
   if(pendingHome&&!paused){scene?.replay();pendingHome=false;}
