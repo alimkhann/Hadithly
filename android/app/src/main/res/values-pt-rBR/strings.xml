@@ -80,7 +80,7 @@
     <string name="q1_remaining" formatted="false">Cota de sete dias: restam %1$d de %2$d</string>
     <string name="q1_retry_at" formatted="false">Disponível novamente %1$s</string>
     <string name="q1_quota_exhausted">Sua cota de sete dias foi usada. A leitura e as traduções existentes continuam gratuitas.</string>
-    <string name="app_today">Hoje</string>
+    <string name="app_today">Início</string>
     <string name="app_library">Biblioteca</string>
     <string name="app_saved">Salvos</string>
     <string name="app_settings">Ajustes</string>

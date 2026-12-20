@@ -7,7 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
@@ -26,7 +25,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -34,7 +32,6 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -123,12 +120,10 @@ internal fun WadiLaunch(skip: Boolean) {
                 }
             )
         }
-        Image(
-            painterResource(R.drawable.wadi_wordmark),
+        HadithlyWordmark(
+            color = Color(0xFFFFF7EA),
             contentDescription = null,
-            colorFilter = ColorFilter.tint(Color(0xFFFFF7EA)),
-            modifier = Modifier.widthIn(max = 625.dp).fillMaxWidth(.52f)
-                .aspectRatio(420f / 115f)
+            modifier = Modifier.widthIn(max = 625.dp).fillMaxWidth(.62f)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithCache {
                     val ramp = Brush.horizontalGradient(

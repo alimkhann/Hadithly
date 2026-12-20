@@ -16,14 +16,14 @@ final class BookTexture {
         0xff29292a, 0xffb9b9b6, 0xff1b3059, 0xff611821, 0xff1b3a29, 0xff492a39, 0xff533425
     };
 
-    static Bitmap create(Resources resources, int cover, String title, int index) {
+    static Bitmap create(Resources resources, int cover, String title, int index, Typeface spineTypeface) {
         int base = index < CLOTH.length ? CLOTH[index] : 0xff39332e;
         int ink = index == 1 ? 0xff242321 : 0xfff5ede2;
         Bitmap atlas = Bitmap.createBitmap(BookMesh.WIDTH, BookMesh.HEIGHT, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(atlas);
         canvas.drawColor(base);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        paint.setTypeface(spineTypeface);
         if (cover != 0) {
             Bitmap raw = BitmapFactory.decodeResource(resources, cover);
             // The shared PNG includes transparent margin and a bookmark under the jacket.

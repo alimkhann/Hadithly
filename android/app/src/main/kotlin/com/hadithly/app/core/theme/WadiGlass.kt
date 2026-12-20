@@ -9,7 +9,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -226,38 +229,25 @@ internal fun ProvideFlatBackdrop(enabled: Boolean, content: @Composable () -> Un
 @Composable
 internal fun WadiBackdrop(
     modifier: Modifier = Modifier,
-    library: Boolean = false,
-    reader: Boolean = false
+    profile: WadiBackdropProfile? = null
 ) {
     val field = LocalLightField.current
     val background = LocalHadithlyColors.current.background
     val dim = LocalScenery.current.dim
     val dark = background.luminance() < .5f
-    val veil = remember(background, library, reader, dark, dim) {
-        fun scrim(fraction: Float) = background.copy(alpha = 1f - (1f - fraction) * (1f - dim))
-        if (reader) {
-            Brush.verticalGradient(0f to scrim(.74f), .44f to scrim(.65f), 1f to scrim(.88f))
-        } else if (library) {
-            Brush.verticalGradient(
-                0f to scrim(.46f),
-                .18f to scrim(if (dark) .16f else .40f),
-                .38f to scrim(.23f),
-                .53f to scrim(.54f),
-                .71f to scrim(.82f),
-                1f to scrim(.91f)
-            )
-        } else {
-            Brush.verticalGradient(
-                0f to scrim(.40f),
-                .44f to scrim(if (dark) .14f else .38f),
-                1f to scrim(.90f)
-            )
-        }
+    val veil = remember(background, profile, dark, dim) {
+        val stops = profile?.stops ?: listOf(0f to .60f, .44f to if (dark) .86f else .62f, 1f to .10f)
+        Brush.verticalGradient(*stops.map { (at, visible) ->
+            at to background.copy(alpha = 1f - visible * (1f - dim))
+        }.toTypedArray())
     }
-    Box(modifier.fillMaxSize().background(background)) {
-        if (field != null) {
-            Image(field.photo, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.matchParentSize().background(veil))
+    BoxWithConstraints(modifier.fillMaxSize().background(background)) {
+        if (field != null && profile != WadiBackdropProfile.Flat) {
+            val height = profile?.height(maxHeight.value)?.dp ?: maxHeight
+            Box(Modifier.fillMaxWidth().height(height)) {
+                Image(field.photo, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                Box(Modifier.matchParentSize().background(veil))
+            }
         }
     }
 }

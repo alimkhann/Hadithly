@@ -80,7 +80,7 @@
     <string name="q1_remaining" formatted="false">सात दिन की सीमा: %2$d में से %1$d शेष</string>
     <string name="q1_retry_at" formatted="false">फिर उपलब्ध: %1$s</string>
     <string name="q1_quota_exhausted">आपकी सात-दिन की सीमा पूरी हो गई है। पढ़ना और मौजूदा अनुवाद मुफ़्त रहेंगे।</string>
-    <string name="app_today">आज</string>
+    <string name="app_today">होम</string>
     <string name="app_library">पुस्तकालय</string>
     <string name="app_saved">सहेजे गए</string>
     <string name="app_settings">सेटिंग्स</string>

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -84,6 +85,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -91,6 +93,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -122,6 +125,7 @@ import com.hadithly.app.core.push.PushRegistrationState
 import com.hadithly.app.core.session.currentLibrarySession
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
+import com.hadithly.app.core.theme.HadithlyWordmark
 import com.hadithly.app.core.theme.HadithlyColors
 import com.hadithly.app.core.theme.LocalAppScenery
 import com.hadithly.app.core.theme.LocalEditScenery
@@ -1975,12 +1979,12 @@ private fun AboutLegalDestination() {
     ScrollColumn {
         CardColumn {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Hadithly",
-                    style = ChromeType.section,
-                    color = colors.textPrimary,
-                    modifier = Modifier.weight(1f)
-                )
+                Box(Modifier.weight(1f)) {
+                    HadithlyWordmark(
+                        color = colors.textPrimary,
+                        modifier = Modifier.width(with(LocalDensity.current) { 107.sp.toDp() }),
+                    )
+                }
                 Text(
                     "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     style = ChromeType.caption,

@@ -9,10 +9,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.activity.ComponentActivity
@@ -317,6 +319,8 @@ fun HadithlyTheme(
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
+    val locale = LocalConfiguration.current.locales[0]
+    val typography = remember(locale) { chromeTypography(locale) }
     val colors = ReaderPalettes.resolved(theme, systemDark)
     val dark = when (theme) {
         com.hadithly.app.core.preferences.ReaderTheme.SYSTEM -> systemDark
@@ -339,6 +343,7 @@ fun HadithlyTheme(
     androidx.compose.runtime.CompositionLocalProvider(LocalHadithlyColors provides colors) {
         MaterialTheme(
             colorScheme = nativeColorScheme(colors, dark),
+            typography = typography,
             content = content,
         )
     }

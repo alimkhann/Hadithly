@@ -1,8 +1,10 @@
 package com.hadithly.app.features.main
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,8 +73,12 @@ import androidx.compose.ui.unit.dp
 import com.hadithly.app.R
 import com.hadithly.app.core.theme.ProvideFlatBackdrop
 import com.hadithly.app.core.theme.WadiBackdrop
-import com.hadithly.app.core.theme.wadiGlass
+import com.hadithly.app.core.theme.WadiBackdropProfile
+import com.hadithly.app.core.theme.dockBackdropLayer
+import com.hadithly.app.core.theme.dockGlass
+import com.hadithly.app.core.theme.rememberDockBackdrop
 import com.hadithly.app.core.theme.ChromeType
+import com.hadithly.app.core.theme.InterfaceMotion
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.rememberMotionAllowed
 import kotlin.math.roundToInt
@@ -130,8 +136,14 @@ internal fun RootTabScaffold(
     aboveDock: @Composable () -> Unit = {},
     content: @Composable () -> Unit
 ) {
+    val blur = rememberDockBackdrop()
+    val profile = when (selected) {
+        0 -> WadiBackdropProfile.Home
+        1 -> WadiBackdropProfile.Library
+        else -> WadiBackdropProfile.Flat
+    }
     ProvideFlatBackdrop(enabled = selected == 2) {
-        WadiBackdrop(library = selected == 1)
+        WadiBackdrop(profile = profile)
         Scaffold(
             modifier = modifier,
             containerColor = Color.Transparent,
@@ -139,7 +151,7 @@ internal fun RootTabScaffold(
                 Box {
                     Column {
                         aboveDock()
-                        HadithlyBottomNavigation(selected, onSelect)
+                        HadithlyBottomNavigation(selected, blur, onSelect)
                     }
                 }
             }
@@ -151,6 +163,7 @@ internal fun RootTabScaffold(
                     .padding(viewportPadding)
                     .consumeWindowInsets(viewportPadding)
                     .imePadding()
+                    .dockBackdropLayer(blur)
                     .testTag("tabs.viewport")
             ) {
                 CompositionLocalProvider(LocalTabDock provides measuredDock) {
@@ -163,6 +176,15 @@ internal fun RootTabScaffold(
 
 @Composable
 internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
+    HadithlyBottomNavigation(selected, null, onSelect)
+}
+
+@Composable
+private fun HadithlyBottomNavigation(
+    selected: Int,
+    blur: com.hadithly.app.core.theme.DockBackdrop?,
+    onSelect: (Int) -> Unit
+) {
     val colors = LocalHadithlyColors.current
     val destinations = listOf(
         RootDestination(stringResource(R.string.app_today), Icons.Filled.WbSunny, "tabs.today"),
@@ -207,17 +229,7 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
         Surface(
             modifier = Modifier.widthIn(
                 max = if (largeText) 840.dp else 280.dp
-            ).fillMaxWidth().wadiGlass(
-                CircleShape,
-                1.22f,
-                translucentFallback = true
-            ).then(
-                if (selected == 2) {
-                    Modifier.border(1.dp, colors.divider, CircleShape)
-                } else {
-                    Modifier
-                }
-            ).testTag("tabs.bar"),
+            ).fillMaxWidth().dockGlass(CircleShape, blur).testTag("tabs.bar"),
             shape = RoundedCornerShape(DockCornerRadius),
             color = Color.Transparent
         ) {
@@ -283,9 +295,26 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
                                     highlighted = (preview ?: selected) == index,
                                     paintPill = !travelling,
                                     onSelect = {
-                                        settleJob?.cancel()
-                                        pillMoving = false
-                                        onSelect(index)
+                                        if (index != actualSelection) {
+                                            val start = if (pillMoving) pillX else hitTargets.boundsFor(actualSelection)?.center?.x
+                                            val end = hitTargets.boundsFor(index)?.center?.x
+                                            settleJob?.cancel()
+                                            if (allowMotion && singleRow && start != null && end != null) {
+                                                pillX = start
+                                                pillMoving = true
+                                                settleJob = scope.launch {
+                                                    animate(
+                                                        initialValue = start,
+                                                        targetValue = end,
+                                                        animationSpec = tween(InterfaceMotion.STEP, easing = FastOutSlowInEasing)
+                                                    ) { x, _ -> pillX = x }
+                                                    pillMoving = false
+                                                }
+                                            } else {
+                                                pillMoving = false
+                                            }
+                                        }
+                                        selectTab(index)
                                     },
                                     modifier = with(hitTargets) {
                                         Modifier.weight(1f).recordTab(index)
@@ -303,7 +332,7 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
 @Composable
 private fun dockCapsuleColor(dark: Boolean): Color {
     val colors = LocalHadithlyColors.current
-    return if (dark) colors.background.copy(alpha = 0.86f) else colors.interactiveSoft
+    return if (dark) colors.background.copy(alpha = .68f) else colors.interactiveSoft
 }
 
 @Composable

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="22%" android:insetRight="22%"
+    android:insetTop="46.33%" android:insetBottom="46.33%">
+    <bitmap android:src="@drawable/wadi_wordmark" android:gravity="fill" android:filter="true" android:tint="#FFFFF7EA" />
+</inset>

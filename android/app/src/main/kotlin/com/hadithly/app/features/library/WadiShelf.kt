@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -36,6 +37,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.chromeTypeface
 import com.hadithly.app.core.theme.rememberMotionAllowed
 import com.hadithly.app.core.theme.wadiGlass
 
@@ -62,6 +64,7 @@ internal fun WadiShelf(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val motion = rememberMotionAllowed()
     val colors = LocalHadithlyColors.current
+    val spineTypeface = chromeTypeface(FontWeight.Medium)
     var renderer by remember { mutableStateOf<ShelfView?>(null) }
 
     Column(
@@ -92,7 +95,7 @@ internal fun WadiShelf(
             },
             update = { view ->
                 view.contentDescription = selectedBook.title
-                view.bind(titles, covers, selectedIndex, rtl, motion)
+                view.bind(titles, covers, selectedIndex, rtl, motion, spineTypeface)
             }
         )
         Row(

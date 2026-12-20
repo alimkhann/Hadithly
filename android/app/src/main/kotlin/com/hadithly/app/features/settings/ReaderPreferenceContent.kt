@@ -275,14 +275,14 @@ internal fun ReaderPreferenceContent(
                             ArabicFont.entries.forEach { font ->
                                 PreferenceChoice(
                                     readerFontLabel(font), edited.arabicFont == font,
-                                    "$prefix.customize.font.${font.wire}", fontFamily = ArabicTypefaces.forFont(font), sample = "الحديث",
+                                    "$prefix.customize.font.${font.wire}", sampleFontFamily = ArabicTypefaces.forFont(font), sample = "الحديث",
                                 ) { draft = edited.copy(arabicFont = font) }
                             }
                         } else {
                             TranslationFont.entries.forEach { font ->
                                 PreferenceChoice(
                                     font.displayName, edited.translationFont == font,
-                                    "$prefix.customize.translationFont.${font.wire}", fontFamily = TranslationTypefaces.forFont(font), sample = "Aa",
+                                    "$prefix.customize.translationFont.${font.wire}", sampleFontFamily = TranslationTypefaces.forFont(font), sample = "Aa",
                                 ) { draft = edited.copy(translationFont = font) }
                             }
                         }
@@ -546,7 +546,7 @@ internal fun ReaderPreferenceContent(
                     }
                     if (fontsExpanded) ArabicFont.entries.forEach { font ->
                         PreferenceChoice(readerFontLabel(font), preferences.arabicFont == font, "$prefix.font.${font.wire}",
-                            fontFamily = ArabicTypefaces.forFont(font), sample = "الحديث") { onArabicFont(font) }
+                            sampleFontFamily = ArabicTypefaces.forFont(font), sample = "الحديث") { onArabicFont(font) }
                     }
                 }
             }
@@ -603,7 +603,8 @@ internal fun ReaderPreferenceContent(
                                     font.displayName,
                                     preferences.translationFont == font,
                                     "$prefix.translationFont.${font.wire}",
-                                    fontFamily = TranslationTypefaces.forFont(font)
+                                    sampleFontFamily = TranslationTypefaces.forFont(font),
+                                    sample = "Aa"
                                 ) {
                                     onTranslationFont(font)
                                 }
@@ -923,7 +924,7 @@ internal fun PreferenceChoice(
     selected: Boolean,
     tag: String,
     flag: String? = null,
-    fontFamily: FontFamily? = null,
+    sampleFontFamily: FontFamily? = null,
     sample: String? = null,
     onClick: () -> Unit
 ) {
@@ -940,14 +941,14 @@ internal fun PreferenceChoice(
         } else {
             null
         },
-        headlineContent = { Text(nativeText(title), color = colors.textPrimary, fontFamily = fontFamily) },
+        headlineContent = { Text(nativeText(title), color = colors.textPrimary) },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (sample != null) {
                     Text(
                         sample,
                         fontSize = 23.sp,
-                        fontFamily = fontFamily,
+                        fontFamily = sampleFontFamily,
                         color = colors.textSecondary,
                         maxLines = 1,
                         modifier = Modifier.padding(end = Spacing.sm).clearAndSetSemantics {}

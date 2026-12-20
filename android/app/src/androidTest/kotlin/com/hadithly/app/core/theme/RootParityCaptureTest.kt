@@ -39,7 +39,7 @@ class RootParityCaptureTest {
                     ProvideScenery(Scenery()) {
                         val screen = current.value
                         Box(Modifier.fillMaxSize()) {
-                            WadiBackdrop(library = screen.startsWith("library"))
+                            WadiBackdrop(profile = if (screen.startsWith("library")) WadiBackdropProfile.Library else WadiBackdropProfile.Home)
                             Box(Modifier.fillMaxSize().statusBarsPadding()) {
                                 key(screen) {
                                     when (screen) {

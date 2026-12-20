@@ -84,15 +84,3 @@ fun ContinueReadingRail(
         }
     }
 }
-
-@Composable
-fun SectionTitleRow(title: String, modifier: Modifier = Modifier) =
-    Text(
-        title,
-        style = ChromeType.section,
-        color = LocalHadithlyColors.current.textPrimary,
-        modifier = modifier,
-    )
-
-fun continueReadingEntries(progress: List<ProgressEntry>): List<ProgressEntry> =
-    progress.filter { it.hadith != null }.sortedByDescending { it.updatedAt }.take(3)
