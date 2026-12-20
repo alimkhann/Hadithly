@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<inset xmlns:android="http://schemas.android.com/apk/res/android"
-    android:insetLeft="22%" android:insetRight="22%"
-    android:insetTop="42.33%" android:insetBottom="42.33%">
-    <bitmap android:src="@drawable/wadi_wordmark" android:gravity="fill" android:filter="true" android:tint="#FFFFF7EA" />
-</inset>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="60" android:viewportHeight="60">
+    <path android:pathData="M7 14c8-3.7 17-3.5 21 1.2V47c-5.4-3.4-13-4.2-21-1.4V14Z"
+        android:fillColor="#FFFFFFFF" />
+    <path android:pathData="M53 14c-8-3.7-17-3.5-21 1.2V47c5.4-3.4 13-4.2 21-1.4V14Z"
+        android:fillColor="#FFFFFFFF" />
+    <path android:pathData="M7 51c8-2.5 15.3-2 21.4 1.2M53 51c-8-2.5-15.3-2-21.4 1.2"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.7"
+        android:strokeLineCap="round" />
+</vector>

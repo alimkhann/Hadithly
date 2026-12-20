@@ -4,7 +4,6 @@ import android.app.ActivityManager
 import android.content.res.Resources
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -60,12 +59,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
@@ -77,7 +78,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -93,6 +93,7 @@ import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
+import com.hadithly.app.core.theme.HadithlyWordmark
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.LocalWadiScene
 import com.hadithly.app.core.theme.LocalWadiSelect
@@ -116,16 +117,15 @@ fun WelcomeScreen() {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxHeight < 420.dp || LocalDensity.current.fontScale > 1.6f
         val available = maxHeight
+        val wordmarkWidth = minOf(maxWidth * .68f, with(LocalDensity.current) { 137.sp.toDp() })
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = available),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.height(if (compact) 6.dp else 30.dp))
-            Image(
-                painterResource(R.drawable.wadi_wordmark),
-                "Hadithly",
-                Modifier.size(103.dp, 32.dp),
-                colorFilter = ColorFilter.tint(colors.textPrimary)
+            HadithlyWordmark(
+                color = colors.textPrimary,
+                modifier = Modifier.width(wordmarkWidth)
             )
             Spacer(Modifier.weight(1f))
             WelcomeShelf(
@@ -164,15 +164,32 @@ private fun WelcomeShelf(modifier: Modifier) {
             pager.animateScrollToPage(pager.currentPage + 1, animationSpec = tween(740))
         }
     }
-    BoxWithConstraints(modifier.clearAndSetSemantics {}) {
+    BoxWithConstraints(
+        modifier.clearAndSetSemantics {}.drawWithCache {
+            val height = size.height * 1.58f
+            val top = (size.height - height) * .5f
+            val shade = Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.Black.copy(alpha = .37f),
+                    Color.Black.copy(alpha = .42f),
+                    Color.Transparent
+                ),
+                startY = top,
+                endY = top + height
+            )
+            onDrawBehind {
+                drawRect(shade, topLeft = Offset(0f, top), size = Size(size.width, height))
+            }
+        }
+    ) {
         val width = minOf(maxWidth * .424f, maxHeight * .55f)
-        val light = LocalHadithlyColors.current.background
         val fade = remember {
             Brush.horizontalGradient(
-                0f to Color.Transparent,
-                .19f to Color.Black,
-                .81f to Color.Black,
-                1f to Color.Transparent
+                0f to Color.Black.copy(alpha = .16f),
+                .185f to Color.Black,
+                .815f to Color.Black,
+                1f to Color.Black.copy(alpha = .16f)
             )
         }
         HorizontalPager(
@@ -182,11 +199,6 @@ private fun WelcomeShelf(modifier: Modifier) {
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen
             }.drawWithContent {
-                drawRect(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, light.copy(alpha = .33f), Color.Transparent)
-                    )
-                )
                 drawContent()
                 drawRect(fade, blendMode = BlendMode.DstIn)
             }

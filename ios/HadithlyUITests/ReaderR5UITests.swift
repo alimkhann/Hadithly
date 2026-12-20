@@ -174,9 +174,13 @@ final class ReaderR5UITests: XCTestCase {
         let reference = app.buttons.matching(identifier: "reader.hadithLabel").firstMatch.label
         app.buttons["reader.close"].tap()
 
-        app.tabBars.buttons["Today"].tap()
+        app.tabBars.buttons["Home"].tap()
         let resume = app.buttons["today.continueCard.muslim"]
         XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        let continueCovers = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "today.continueCard."))
+        XCTAssertEqual(continueCovers.count, 1)
+        XCTAssertTrue(resume.isHittable)
         resume.tap()
         XCTAssertTrue(text.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons.matching(identifier: "reader.hadithLabel")

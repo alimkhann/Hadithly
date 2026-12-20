@@ -14,6 +14,15 @@ struct AppConfig {
     let termsOfUseURL: URL?
     let protectedCorpusEnabled: Bool
 
+    static func hasBackendEndpoint(_ endpoint: String) -> Bool {
+        guard let url = URLComponents(string: endpoint),
+            let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+            let hostName = url.host?.lowercased()
+        else { return false }
+        let host = hostName.hasSuffix(".") ? String(hostName.dropLast()) : hostName
+        return !host.isEmpty && host != "invalid" && !host.hasSuffix(".invalid")
+    }
+
     init(infoDictionary: [String: Any]? = Bundle.main.infoDictionary) {
         let info = infoDictionary ?? [:]
         guard
@@ -80,6 +89,7 @@ final class AppEnvironment {
     static weak var activeForStoreVerification: AppEnvironment?
     #endif
     let config: AppConfig
+    let hasConfiguredBackend: Bool
     let convex: ConvexClientWithAuth<String>
     let readerPages: ReaderPageContentStore
     let guestData: GuestDataStore
@@ -112,6 +122,7 @@ final class AppEnvironment {
         let dataURL =
             AppMode.isPrivatePreview
             ? "http://127.0.0.1:1" : isolatedReading ? "https://example.invalid" : config.convexURL
+        self.hasConfiguredBackend = AppConfig.hasBackendEndpoint(dataURL)
         #if DEBUG
         if AutomationContext.allows("-FreshInstallForUITest"), let bundleID = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: bundleID)

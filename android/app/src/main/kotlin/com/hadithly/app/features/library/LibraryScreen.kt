@@ -278,7 +278,6 @@ internal fun LibraryScreen(
 
 private val LibraryGridEndPadding = Spacing.xl
 private val LibraryGridWideWidth = 688.dp // Three 208dp or two 320dp cards, with gutters and gaps.
-private const val LIBRARY_COVER_ASPECT = 0.66f
 
 @Composable
 internal fun LibraryContent(

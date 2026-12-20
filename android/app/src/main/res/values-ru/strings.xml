@@ -80,7 +80,7 @@
     <string name="q1_remaining" formatted="false">Лимит на семь дней: осталось %1$d из %2$d</string>
     <string name="q1_retry_at" formatted="false">Снова доступно %1$s</string>
     <string name="q1_quota_exhausted">Ваш скользящий семидневный лимит использован. Существующие переводы и чтение остаются бесплатными.</string>
-    <string name="app_today">Сегодня</string>
+    <string name="app_today">Главная</string>
     <string name="app_library">Библиотека</string>
     <string name="app_saved">Сохранённое</string>
     <string name="app_settings">Настройки</string>

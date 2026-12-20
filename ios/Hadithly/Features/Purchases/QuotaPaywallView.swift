@@ -46,7 +46,7 @@ struct QuotaPaywallView: View {
                     PaywallHeading()
                     if environment.purchases.isLoading { ProgressView() }
                     else if environment.purchases.hasProEntitlement {
-                        Text("Hadithly Pro is active").font(.headline)
+                        Text("Hadithly Pro is active").appFont(.headline)
                     } else {
                         VStack(spacing: Theme.Spacing.sm) {
                             ForEach(orderedPackages, id: \.identifier) { option in
@@ -66,12 +66,17 @@ struct QuotaPaywallView: View {
                         }
                     }
                     if environment.purchases.isPurchasing {
-                        HStack { ProgressView(); Text("la2.checking") }.font(.subheadline)
+                        HStack {
+                            ProgressView()
+                            Text("la2.checking")
+                        }.appFont(.subheadline)
                     }
                     outcomeNotice
                     if environment.purchases.outcome != .pending && environment.purchases.outcome != .cancelled,
                        let message = environment.purchases.errorMessage {
-                        RuntimeStatusNotice(source: message).font(.subheadline).foregroundStyle(palette.textSecondary).multilineTextAlignment(.center)
+                        RuntimeStatusNotice(source: message).appFont(.subheadline).foregroundStyle(
+                            palette.textSecondary
+                        ).multilineTextAlignment(.center)
                     }
                     if !environment.purchases.isLoading && displayedPackages.isEmpty {
                         Button("la2.retry") { Task { await loadPlans() } }
@@ -81,7 +86,7 @@ struct QuotaPaywallView: View {
                     Button("la2.keep_reading") { environment.analytics.record(.paywallResultDismissed); dismiss() }
                         .frame(minHeight: 44).accessibilityIdentifier("paywall.keepReading")
                     PaywallRenewalNotice()
-                    Text("q2.devices").font(.footnote).foregroundStyle(palette.textSecondary).multilineTextAlignment(
+                    Text("q2.devices").appFont(.footnote).foregroundStyle(palette.textSecondary).multilineTextAlignment(
                         .center)
                 }.padding(Theme.Spacing.xl).foregroundStyle(palette.textPrimary)
             }
@@ -116,9 +121,9 @@ struct QuotaPaywallView: View {
     }
     @ViewBuilder private var outcomeNotice: some View {
         switch environment.purchases.outcome {
-        case .cancelled: Text("la2.cancelled").font(.subheadline)
-        case .pending: Text("la2.pending").font(.subheadline)
-        case .syncing: Text("q2.wait").font(.subheadline)
+        case .cancelled: Text("la2.cancelled").appFont(.subheadline)
+        case .pending: Text("la2.pending").appFont(.subheadline)
+        case .syncing: Text("q2.wait").appFont(.subheadline)
         default: EmptyView()
         }
     }
@@ -188,14 +193,14 @@ struct PaywallHeading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             Text(verbatim: "Hadithly Pro")
-                .font(.subheadline.weight(.semibold))
+                .appFont(.subheadline, weight: .semibold)
                 .foregroundStyle(palette.textSecondary)
             Text("la2.more_translations")
-                .font(.largeTitle.bold())
+                .appFont(.largeTitle, weight: .bold)
                 .foregroundStyle(palette.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Text("q1.quota_exhausted")
-                .font(.subheadline)
+                .appFont(.subheadline)
                 .foregroundStyle(palette.textSecondary)
                 .accessibilityIdentifier("paywall.quotaReason")
             VStack(spacing: Theme.Spacing.md) {
@@ -205,7 +210,7 @@ struct PaywallHeading: View {
             .padding(.vertical, Theme.Spacing.sm)
             .accessibilityElement(children: .contain)
             Text("la2.allowance")
-                .font(.footnote)
+                .appFont(.footnote)
                 .foregroundStyle(palette.textSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -213,7 +218,7 @@ struct PaywallHeading: View {
 
     private func allowance(_ title: Text, count: Int) -> some View {
         HStack(spacing: Theme.Spacing.md) {
-            title.font(.subheadline.weight(.medium))
+            title.appFont(.subheadline, weight: .medium)
                 .frame(minWidth: 44, alignment: .leading)
             if !size.isAccessibilitySize {
                 Canvas { context, bounds in
@@ -235,7 +240,7 @@ struct PaywallHeading: View {
                 Spacer(minLength: 0)
             }
             Text(count.formatted(.number.locale(locale)))
-                .font(.headline.monospacedDigit())
+                .appFont(.headline, monospacedDigits: true)
                 .frame(minWidth: 40, alignment: .trailing)
         }
         .foregroundStyle(palette.textPrimary)
@@ -245,7 +250,7 @@ struct PaywallHeading: View {
 struct PaywallRenewalNotice: View {
     @Environment(\.readerPalette) private var palette
     var body: some View {
-        Text("la2.renewal").font(.footnote).foregroundStyle(palette.textSecondary)
+        Text("la2.renewal").appFont(.footnote).foregroundStyle(palette.textSecondary)
             .multilineTextAlignment(.center).padding(Theme.Spacing.sm).frame(maxWidth: .infinity)
             .background(palette.background.opacity(0.94))
     }
@@ -282,7 +287,7 @@ struct PaywallPlanOption: View {
                             HStack(spacing: Theme.Spacing.xs) { billing }.fixedSize()
                             VStack(alignment: .leading, spacing: Theme.Spacing.xs) { billing }
                         }
-                        .font(.subheadline)
+                        .appFont(.subheadline)
                     }
                     if typeSize.isAccessibilitySize { rate }
                 }
@@ -304,10 +309,10 @@ struct PaywallPlanOption: View {
     }
 
     @ViewBuilder private var planTitle: some View {
-        Text(LocalizedStringKey(annual ? "la2.annual" : "la2.monthly")).font(.headline)
+        Text(LocalizedStringKey(annual ? "la2.annual" : "la2.monthly")).appFont(.headline)
         if annual, let savings = savingsPercent {
             Text(String(format: AppLocalization.string("q2.savings_percent", locale: locale), locale: locale, savings))
-                .font(.caption.weight(.semibold))
+                .appFont(.caption, weight: .semibold)
                 .padding(.horizontal, Theme.Spacing.sm)
                 .padding(.vertical, Theme.Spacing.xs)
                 .background(foreground.opacity(0.11), in: Capsule())
@@ -321,8 +326,8 @@ struct PaywallPlanOption: View {
 
     private var rate: some View {
         VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: Theme.Spacing.xs) {
-            Text(annualTotal ?? price).font(.title3.weight(.semibold))
-            Text(LocalizedStringKey(annualTotal == nil ? "q2.per_month" : "q2.billed_yearly")).font(.caption)
+            Text(annualTotal ?? price).appFont(.title3, weight: .semibold)
+            Text(LocalizedStringKey(annualTotal == nil ? "q2.per_month" : "q2.billed_yearly")).appFont(.caption)
         }
     }
 }

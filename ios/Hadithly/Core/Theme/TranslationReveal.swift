@@ -111,7 +111,7 @@ struct ArticleLoadingView: View {
     @Environment(\.readerPalette) private var palette
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
-            Text(title).font(.subheadline).foregroundStyle(palette.textSecondary)
+            Text(title).appFont(.subheadline).foregroundStyle(palette.textSecondary)
             ContentSkeleton(kind: .article, label: title)
                 .accessibilityHidden(true)
             Spacer(minLength: 0)
@@ -132,7 +132,7 @@ struct PrimaryActionStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let down = configuration.isPressed
         return configuration.label
-            .font(.headline)
+            .appFont(.headline)
             .frame(maxWidth: .infinity, minHeight: 54)
             .foregroundStyle(enabled ? palette.onInteractive : palette.textSecondary)
             .background {

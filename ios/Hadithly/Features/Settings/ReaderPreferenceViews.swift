@@ -52,7 +52,7 @@ struct ReaderQuickSettings: View {
                     Text(verbatim: current.name).foregroundStyle(palette.textSecondary)
                 }
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(Theme.Typography.captionLabel)
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(palette.textSecondary)
             }
             .foregroundStyle(palette.textPrimary)
@@ -131,7 +131,7 @@ struct ReaderQuickSettings: View {
                                     Text("ع").font(Theme.arabic(21, preset.fonts.arabic))
                                 }
                                 .accessibilityHidden(true)
-                                Text(preset.sceneName).font(.caption)
+                                Text(preset.sceneName).appFont(.caption)
                                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                             }
                             .foregroundStyle(sample.textPrimary)
@@ -271,9 +271,9 @@ struct AutomaticTranslationControl: View {
             .disabled(audience == nil)
             .accessibilityIdentifier("\(prefix).automaticTranslation")
             Text("Translate missing text automatically, within your allowance. Turn off to translate on request.")
-                .font(.footnote)
+                .appFont(.footnote)
             Text("AI translations are labeled and may contain errors. Source details appear when available.")
-                .font(.footnote)
+                .appFont(.footnote)
         }
     }
 }
@@ -314,7 +314,7 @@ struct ReaderPreferenceSections: View {
                     .padding(Theme.Spacing.lg)
                     .background(.thinMaterial, in: Theme.Shape.control)
                 if !unifiedReading {
-                    Text("Show on page").font(.subheadline).foregroundStyle(palette.textSecondary).padding(
+                    Text("Show on page").appFont(.subheadline).foregroundStyle(palette.textSecondary).padding(
                         .top, Theme.Spacing.sm)
                 VStack(spacing: 0) {
                         visibilityToggle("Arabic", arabic: true).padding(Theme.Spacing.lg)
@@ -322,7 +322,8 @@ struct ReaderPreferenceSections: View {
                         visibilityToggle("Translation", arabic: false).padding(Theme.Spacing.lg)
                 }
                     .background(.thinMaterial, in: Theme.Shape.control)
-                Text("At least one text layer stays visible.").font(.caption).foregroundStyle(palette.textSecondary)
+                    Text("At least one text layer stays visible.").appFont(.caption).foregroundStyle(
+                        palette.textSecondary)
                 }
             }
         } else {
@@ -379,7 +380,7 @@ struct ReaderPreferenceSections: View {
         HStack {
             Text(LocalizedStringKey(unifiedReading && panel == .translation ? "Text and translations" : panel.rawValue))
             Spacer()
-            Text(value).font(.subheadline).foregroundStyle(palette.textSecondary)
+            Text(value).appFont(.subheadline).foregroundStyle(palette.textSecondary)
                 .multilineTextAlignment(.trailing)
             if inQuickSettings {
                 Image(systemName: "chevron.forward")
@@ -548,8 +549,8 @@ struct ReaderPreferenceDetail: View {
         Button { expanded.wrappedValue.toggle() } label: {
             HStack(spacing: Theme.Spacing.md) {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text(title).font(.body.weight(.medium)).foregroundStyle(palette.textPrimary)
-                    Text(LocalizedStringKey(value)).font(.subheadline).foregroundStyle(palette.textSecondary)
+                    Text(title).appFont(.body, weight: .medium).foregroundStyle(palette.textPrimary)
+                    Text(LocalizedStringKey(value)).appFont(.subheadline).foregroundStyle(palette.textSecondary)
                 }
                 Spacer(minLength: 8)
                 Image(systemName: expanded.wrappedValue ? "chevron.up" : "chevron.down")
@@ -570,7 +571,7 @@ struct ReaderPreferenceDetail: View {
             Section {
                 Button { showingCustomization = true } label: {
                     Label("Customize", systemImage: "slider.horizontal.3")
-                        .font(.body.weight(.semibold))
+                        .appFont(.body, weight: .semibold)
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .readerControlSurface(in: Capsule())
                 }
@@ -841,7 +842,7 @@ private struct ReaderTypeCustomizationSheet: View {
                 Section {
                     Button(action: reset) {
                         Label("Reset", systemImage: "arrow.counterclockwise")
-                            .font(.body.weight(.medium))
+                            .appFont(.body, weight: .medium)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
                     }

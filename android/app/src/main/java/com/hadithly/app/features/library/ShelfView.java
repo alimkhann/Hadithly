@@ -3,6 +3,7 @@ package com.hadithly.app.features.library;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.SurfaceTexture;
+import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.TextureView;
 import android.view.VelocityTracker;
@@ -19,6 +20,7 @@ public final class ShelfView extends TextureView implements TextureView.SurfaceT
     private final Listener listener;
     private String[] titles = {};
     private int[] covers = {};
+    private Typeface spineTypeface = Typeface.DEFAULT;
     private ShelfRenderer renderer;
     private VelocityTracker tracker;
     private ValueAnimator glide;
@@ -35,18 +37,19 @@ public final class ShelfView extends TextureView implements TextureView.SurfaceT
         setClickable(true);
     }
 
-    public void bind(String[] titles, int[] covers, int selected, boolean rtl, boolean animated) {
+    public void bind(String[] titles, int[] covers, int selected, boolean rtl, boolean animated, Typeface spineTypeface) {
         if (titles.length == 0 || covers.length != titles.length) throw new IllegalArgumentException("Invalid catalog");
         this.animated = animated;
-        boolean reload = this.titles != titles || this.covers != covers;
+        boolean reload = this.titles != titles || this.covers != covers || !this.spineTypeface.equals(spineTypeface);
         if (!reload && this.rtl == rtl) return;
         this.rtl = rtl;
         if (reload) {
             cancelGlide();
             this.titles = titles;
             this.covers = covers;
+            this.spineTypeface = spineTypeface;
             cursor = active = ShelfPose.wrap(selected, titles.length);
-            if (renderer != null) renderer.catalog(titles, covers);
+            if (renderer != null) renderer.catalog(titles, covers, spineTypeface);
         }
         update(cursor);
     }
@@ -56,7 +59,7 @@ public final class ShelfView extends TextureView implements TextureView.SurfaceT
                 () -> post(() -> { if (getSurfaceTexture() == texture) listener.unavailable(); }));
         renderer.resize(width, height);
         renderer.seek(cursor, rtl);
-        renderer.catalog(titles, covers);
+        renderer.catalog(titles, covers, spineTypeface);
     }
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int width, int height) {
         if (renderer != null) renderer.resize(width, height);

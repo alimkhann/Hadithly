@@ -45,14 +45,14 @@ struct SavedUndoBanner: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.md) {
             Image(systemName: "arrow.uturn.backward.circle.fill").foregroundStyle(palette.textSecondary)
-            Text(notice.message).font(.subheadline.weight(.medium))
+            Text(notice.message).appFont(.subheadline, weight: .medium)
             Spacer()
             Button {
                 notice.undo()
                 withAnimation(reducedMotion ? nil : .easeOut(duration: InterfaceMotion.quick)) { onExpire?() }
             } label: {
                 HStack(spacing: Theme.Spacing.sm) {
-                    Text("Undo").fontWeight(.semibold)
+                    Text("Undo").appFont(.body, weight: .semibold)
                     CountdownRing(deadline: notice.deadline)
                 }
             }
@@ -121,7 +121,7 @@ struct SharedSavedItemRow: View {
                     Button { onOpen(ref) } label: {
                         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                             Text(ref.referenceDisplay.isEmpty ? ref.collectionName : ref.referenceDisplay)
-                                .font(.headline)
+                                .appFont(.headline)
                                 .foregroundStyle(palette.textPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
                             HStack(spacing: Theme.Spacing.sm) {
@@ -135,7 +135,7 @@ struct SharedSavedItemRow: View {
                                 }
                                 if item.noteContent != nil { Image(systemName: "note.text").foregroundStyle(palette.textPrimary).accessibilityLabel("Has note") }
                                 Text(SavedRelativeTime.string(since: item.sortDate, locale: locale))
-                            }.font(.caption).foregroundStyle(palette.textSecondary)
+                            }.appFont(.caption).foregroundStyle(palette.textSecondary)
                         }
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
@@ -163,7 +163,7 @@ struct SharedSavedItemRow: View {
 
                 if let note = item.noteContent, !note.isEmpty {
                     Text(verbatim: note)
-                        .font(.body)
+                        .appFont(.body)
                         .foregroundStyle(palette.textPrimary)
                         .lineLimit(expanded ? nil : 3)
                         .padding(.leading, Theme.Spacing.md)
@@ -172,7 +172,7 @@ struct SharedSavedItemRow: View {
                         }
                 }
                 if showsFolder, let folderName {
-                    Label(folderName, systemImage: "folder").font(.caption).foregroundStyle(palette.textSecondary)
+                    Label(folderName, systemImage: "folder").appFont(.caption).foregroundStyle(palette.textSecondary)
                 }
                 if expanded {
                     Divider()
