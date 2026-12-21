@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from local_convex import CLOUD_DEVELOPMENT, PRODUCTION
 
@@ -43,6 +44,22 @@ class LocalConvexTests(unittest.TestCase):
         self.assertTrue(self.key not in result.stdout + result.stderr)
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stdout.strip()
+
+    def test_only_closed_beta_debug_builds_request_feedback_permissions(self):
+        for channel in ("", "external-beta-preview", "external-beta"):
+            with self.subTest(channel=channel), patch.dict(os.environ, HADITHLY_RELEASE_CHANNEL=channel):
+                self.command("ios", override=CLOUD_DEVELOPMENT)
+                info = plistlib.loads(self.output.read_bytes())
+                enabled = channel == "external-beta"
+                self.assertEqual(info.get("HadithlyReleaseChannel"), channel if enabled else None)
+                self.assertEqual("NSMicrophoneUsageDescription" in info, enabled)
+                self.assertEqual("NSSpeechRecognitionUsageDescription" in info, enabled)
+        with patch.dict(os.environ, HADITHLY_RELEASE_CHANNEL="external-beta"):
+            self.command("ios", configuration="Release", override=PRODUCTION)
+            info = plistlib.loads(self.output.read_bytes())
+            self.assertNotIn("HadithlyReleaseChannel", info)
+            self.assertNotIn("NSMicrophoneUsageDescription", info)
+            self.assertNotIn("NSSpeechRecognitionUsageDescription", info)
 
     def test_shared_profile_and_isolated_overrides(self):
         self.assertEqual(self.command("android"), "http://127.0.0.1:3210")
@@ -93,6 +110,7 @@ class LocalConvexTests(unittest.TestCase):
             "REVENUECAT_API_KEY": "appl_FixtureBetaKey",
             "APP_ATTEST_ENVIRONMENT": "production",
             "HADITHLY_PROTECTED_CORPUS_ENABLED": "NO",
+            "HADITHLY_RELEASE_CHANNEL": "external-beta",
             "DIAGNOSTICS_DSN": "",
             "LOCAL_QA_KEY": "",
             "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "",
@@ -101,9 +119,11 @@ class LocalConvexTests(unittest.TestCase):
         self.command("ios", configuration="TestFlightBeta", override=CLOUD_DEVELOPMENT, settings=flags)
         info = plistlib.loads(self.output.read_bytes())
         self.assertEqual(info["ConvexURL"], CLOUD_DEVELOPMENT)
-        self.assertEqual(info["HadithlyReleaseChannel"], "external-beta")
+        self.assertEqual(info["HadithlyReleaseChannel"], "testflight-beta")
         self.assertNotIn("LocalQaKey", info)
         self.assertNotIn("NSAppTransportSecurity", info)
+        self.assertNotIn("NSMicrophoneUsageDescription", info)
+        self.assertNotIn("NSSpeechRecognitionUsageDescription", info)
         for origin in (URL, PRODUCTION):
             self.command("ios", configuration="TestFlightBeta", override=origin, settings=flags, success=False)
         for key, value in (

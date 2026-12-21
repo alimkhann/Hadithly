@@ -68,6 +68,27 @@ manifest. No route changes Saved identity or the selected reference edition.
 
 Play in the passage context menu opens a foreground player for that passage. VoiceOver and TalkBack expose the same action. Tapping the reference expands the compact player. Progress is read-only. The Reader supplies the visible Arabic or selected published text, passage identity, locale, edition and expiry. A track ends at the passage boundary. Changing tracks requires a new voice choice and Play. The sheet owns the iOS speech synthesizer and audio session. The Android sheet owns speech synthesis, audio focus and a media player. Android unlinks each temporary file after submitting the chunk and keeps an open descriptor for playback. Neither app stores listening history or requests server audio.
 
+## Closed beta feedback
+
+Only builds explicitly marked `external-beta` expose feedback. Set
+`HADITHLY_RELEASE_CHANNEL=external-beta` in Xcode Debug or pass
+`-PhadithlyChannel=external-beta` to Gradle. The iOS root and full-screen
+Reader each host the sheet. The iOS build script adds dictation purpose strings only to the beta plist. Android hosts it around MainTabs. Settings opens
+the same editor when the persisted shake preference is off.
+
+Each draft owns its text, app version and optional image. Shake captures the
+window before presentation. Settings starts empty and offers a single image
+through the system picker without library access. Only the current selection
+can update that draft. Both paths preview the removable image in memory.
+Opening the system composer is explicit. Android writes a private
+cache file only for that handoff, grants read access to the selected recipient,
+schedules deletion after ten minutes and prunes expired files on re-entry.
+The microphone starts dictation only on request. iOS requires on-device
+recognition. Android opens the system speech activity with offline recognition
+preferred. The recognizer controls processing. Only editable text returns to
+the draft. Hadithly never includes audio in the report.
+Neither feedback path submits data to Convex, Sentry or PostHog.
+
 ## Presentation tokens
 
 The platform themes own colors and control recipes. App appearance resolves app

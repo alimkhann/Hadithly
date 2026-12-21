@@ -354,6 +354,7 @@ private fun SettingsRoot(
             ),
             onOpen,
         )
+        com.hadithly.app.BetaFeedbackSettings()
         SettingsGroup(
             header = "Support",
             rows = listOf(

@@ -43,7 +43,7 @@ struct AppConfig {
         self.privacyPolicyURL = (info["PrivacyPolicyURL"] as? String).flatMap(URL.init(string:))
         self.termsOfUseURL = (info["TermsOfUseURL"] as? String).flatMap(URL.init(string:))
         self.protectedCorpusEnabled = info["ProtectedCorpusEnabled"] as? String == "YES"
-        self.isExternalTestFlight = info["HadithlyReleaseChannel"] as? String == "external-beta"
+        self.isExternalTestFlight = info["HadithlyReleaseChannel"] as? String == "testflight-beta"
     }
 }
 

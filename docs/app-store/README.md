@@ -64,8 +64,9 @@ only releases and language packs cleared for that audience; keep private QA
 content and live AI spending off. Check the exported app and widget signatures,
 App Store provisioning, matching unique build numbers, App Groups, production
 APNs and App Attest, and confirm the app's `Info.plist` has the
-`external-beta` release-channel marker and no LAN access key. Never promote
-a sandbox-backed archive to a public App Store release.
+`testflight-beta` release-channel marker and no LAN access key. Feedback,
+microphone access and speech recognition stay disabled in this profile.
+Never promote a sandbox-backed archive to a public App Store release.
 
 First validate on a spare device/account: this beta uses the same bundle
 identifier and app group as the normal app and can replace a private LAN

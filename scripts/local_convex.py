@@ -93,7 +93,7 @@ def configure_testflight_beta(settings, endpoint, env):
     ):
         raise ValueError("TestFlightBeta needs its approved iOS RevenueCat public SDK key.")
     settings["ConvexURL"] = endpoint
-    settings["HadithlyReleaseChannel"] = "external-beta"
+    settings["HadithlyReleaseChannel"] = "testflight-beta"
 
 
 def ios():
@@ -102,6 +102,8 @@ def ios():
     settings = plistlib.loads(source.read_bytes())
     override = os.environ.get("CONVEX_URL", "")
     if os.environ["CONFIGURATION"] == "Debug":
+        if os.environ.get("HADITHLY_RELEASE_CHANNEL") == "external-beta":
+            settings["HadithlyReleaseChannel"] = "external-beta"
         url, key = debug_profile(override)
         settings["ConvexURL"] = url
         if key:
@@ -112,6 +114,9 @@ def ios():
         configure_testflight_beta(settings, override, os.environ)
     elif override != PRODUCTION:
         raise ValueError
+    if settings.get("HadithlyReleaseChannel") == "external-beta":
+        settings["NSMicrophoneUsageDescription"] = "Dictate feedback into a draft. Audio is not attached."
+        settings["NSSpeechRecognitionUsageDescription"] = "Convert your feedback to editable text on this device."
     target.write_bytes(plistlib.dumps(settings, sort_keys=False))
 
 
