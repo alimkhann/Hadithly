@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import plistlib
@@ -24,7 +25,7 @@ class LocalConvexTests(unittest.TestCase):
         self.output = self.home / "Info.plist"
         self.key = secrets.token_hex(32)
 
-    def command(self, *args, override="", configuration="Debug", success=True):
+    def command(self, *args, override="", configuration="Debug", success=True, settings=None):
         result = subprocess.run(
             [sys.executable, str(ROOT / "scripts/local_convex.py"), *args],
             env={
@@ -34,6 +35,7 @@ class LocalConvexTests(unittest.TestCase):
                 "CONFIGURATION": configuration,
                 "SCRIPT_INPUT_FILE_0": str(ROOT / "ios/Hadithly/Info.plist"),
                 "SCRIPT_OUTPUT_FILE_0": str(self.output),
+                **(settings or {}),
             },
             text=True,
             input=self.key,
@@ -96,6 +98,50 @@ class LocalConvexTests(unittest.TestCase):
         info = plistlib.loads(self.output.read_bytes())
         self.assertTrue("LocalQaKey" not in info)
         self.assertNotIn("NSAppTransportSecurity", info)
+        self.assertNotIn("HadithlyReleaseChannel", info)
+        self.command("ios", override=CLOUD_DEVELOPMENT, configuration="Release", success=False)
+
+    def test_testflight_beta_uses_a_separate_verified_build_profile(self):
+        issuer = "fixture-qa.clerk.accounts.dev"
+        clerk = "pk_test_" + base64.urlsafe_b64encode((issuer + "$").encode()).decode().rstrip("=")
+        flags = {
+            "CLERK_PUBLISHABLE_KEY": clerk,
+            "CLERK_FRONTEND_API_URL": "https://" + issuer,
+            "REVENUECAT_API_KEY": "appl_FixtureBetaKey",
+            "APP_ATTEST_ENVIRONMENT": "production",
+            "HADITHLY_PROTECTED_CORPUS_ENABLED": "NO",
+            "HADITHLY_RELEASE_CHANNEL": "external-beta",
+            "DIAGNOSTICS_DSN": "",
+            "LOCAL_QA_KEY": "",
+            "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "",
+        }
+        self.command("configure", URL)
+        self.command("ios", configuration="TestFlightBeta", override=CLOUD_DEVELOPMENT, settings=flags)
+        info = plistlib.loads(self.output.read_bytes())
+        self.assertEqual(info["ConvexURL"], CLOUD_DEVELOPMENT)
+        self.assertEqual(info["HadithlyReleaseChannel"], "testflight-beta")
+        self.assertNotIn("LocalQaKey", info)
+        self.assertNotIn("NSAppTransportSecurity", info)
+        self.assertNotIn("NSMicrophoneUsageDescription", info)
+        self.assertNotIn("NSSpeechRecognitionUsageDescription", info)
+        for origin in (URL, PRODUCTION):
+            self.command("ios", configuration="TestFlightBeta", override=origin, settings=flags, success=False)
+        for key, value in (
+            ("APP_ATTEST_ENVIRONMENT", "development"),
+            ("HADITHLY_PROTECTED_CORPUS_ENABLED", "YES"),
+            ("DIAGNOSTICS_DSN", "fixture"),
+            ("LOCAL_QA_KEY", self.key),
+            ("CLERK_PUBLISHABLE_KEY", clerk.replace("pk_test_", "pk_live_")),
+            ("CLERK_FRONTEND_API_URL", "https://another.clerk.accounts.dev"),
+            ("REVENUECAT_API_KEY", ""),
+            ("REVENUECAT_API_KEY", "appl_your_key"),
+            ("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "DEBUG"),
+            ("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "DIAGNOSTICS_VERIFICATION"),
+            ("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "FAWAZ_PREVIEW"),
+        ):
+            with self.subTest(key=key):
+                self.command("ios", configuration="TestFlightBeta", override=CLOUD_DEVELOPMENT,
+                             settings={**flags, key: value}, success=False)
 
 
 if __name__ == "__main__":
