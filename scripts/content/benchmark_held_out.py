@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from time import perf_counter, process_time
 from typing import NamedTuple
 
-from benchmark_discovery import ALIASES, ROOT, checked
+from benchmark_discovery import ROOT, checked
 from ingest import digest, encode
 from ingest_fawaz import arabic_projection, identities, layer_descriptor
 from ingest_layered import (
@@ -83,9 +83,15 @@ class Case(NamedTuple):
     query: str
 
 
+def historical_aliases():
+    topics = json.loads(checked(
+        ROOT / "testdata/nawawi-retrieval-v1-topics.json",
+        "a5ccacf70f8bffac4990a0e5c6feddb98ca01bc5b1c7fae173fe361fd2279e70",
+    ))
+    return {alias: phrase for phrase, aliases in topics.items() for alias in aliases}
+
+
 def cases():
-    checked(ROOT / "testdata/search-topics.json",
-            "a5ccacf70f8bffac4990a0e5c6feddb98ca01bc5b1c7fae173fe361fd2279e70")
     data = checked(ROOT / "testdata/nawawi-retrieval-v1.tsv",
                    "9971baff6a86df6aa9bb9b83be16361b1e9678690059680f549a12db13d10aa5")
     rows = list(csv.reader(data.decode().splitlines(), delimiter="\t"))
@@ -153,7 +159,7 @@ def lexical(db, translation, query, topics):
     hits = search(translation, query, "en", 5) if translation else []
     hits.extend(search(db, query, "ar", 5))
     if topics and not hits:
-        phrase = ALIASES.get(search_text(query.strip(), "ar"))
+        phrase = topics.get(search_text(query.strip(), "ar"))
         if phrase:
             hits = search(db, phrase, "ar", 5)
     return list(dict.fromkeys(row[0] for row in hits))[:5]
@@ -202,6 +208,7 @@ def evaluate(name, items, ids, retrieve):
 
 def run(folder, root, model, paired):
     items = cases()
+    aliases = historical_aliases()
     rows = indexes(folder, root, paired)
     ids = {row["sourceRecordId"]: row["canonicalId"] for manifest, row in rows if manifest == ARABIC}
     require(all(c.target == "0" or c.target in ids for c in items), "Missing relevance target")
@@ -210,10 +217,10 @@ def run(folder, root, model, paired):
     with closing(sqlite3.connect(root / "ar/search.sqlite")) as db, (
         closing(sqlite3.connect(root / "en/search.sqlite")) if paired else nullcontext()
     ) as translation:
-        lexical(db, translation, items[0].query, False)
+        lexical(db, translation, items[0].query, {})
         print("first FTS4 ms", 1000 * (perf_counter() - start))
-        evaluate("FTS4", test, ids, lambda q: lexical(db, translation, q, False))
-        evaluate("topics", test, ids, lambda q: lexical(db, translation, q, True))
+        evaluate("FTS4", test, ids, lambda q: lexical(db, translation, q, {}))
+        evaluate("topics", test, ids, lambda q: lexical(db, translation, q, aliases))
         print("lexical peak KiB", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
         if model == "lexical":
             return
@@ -247,7 +254,7 @@ def run(folder, root, model, paired):
 
         def retrieve(query, hybrid, threshold):
             if hybrid or query.isdecimal():
-                hits = lexical(db, translation, query, True)
+                hits = lexical(db, translation, query, aliases)
                 if hits or query.isdecimal():
                     return hits
             return [key for score, key in ranked(query)[:5] if score > threshold]

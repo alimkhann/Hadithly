@@ -1,11 +1,14 @@
 from unittest import TestCase
 
-from benchmark_held_out import ARABIC, ENGLISH, Case, cases, metrics, refresh
+from benchmark_held_out import ARABIC, ENGLISH, Case, cases, historical_aliases, metrics, refresh
 
 
 class HeldOutTest(TestCase):
     def test_balanced_questions_and_separate_reference_controls(self):
         rows = cases()
+        aliases = historical_aliases()
+        self.assertEqual(aliases["intentions"], "الأعمال بالنيات")
+        self.assertNotIn("purity is half of faith", aliases)
         self.assertEqual(len({row.query for row in rows}), len(rows))
         for language in ("ar", "en", "ru", "kk"):
             selected = [r for r in rows if r.locale == language and r.kind != "reference"]
