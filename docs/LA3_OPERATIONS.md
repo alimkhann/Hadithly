@@ -261,6 +261,38 @@ seal and custody, encrypted off-device storage, operator authorization and a
 timed isolated recovery with current subscriber and license reconciliation.
 Do not reopen production from the fixture evidence.
 
+### Verify independent QA recovery
+
+On December 21, 2026, against `fef55a4f`, the standalone Convex source
+exported a 50,745-byte ZIP including both synthetic attachments. The encrypted
+database and separate corpus-object copies made a verified round trip to
+another machine; the key stayed with the operator. The source instance and
+origin were stopped before restoration. The new instance had separate state and
+identity and passed ten emptiness checks, including file storage. It imported
+the returned archive in 3.513 seconds without replacing an existing database.
+
+The restored catalog and manifest matched. The restored origin served the
+exact synthetic pack with no fallback. In quarantine both backup blobs
+matched; replaying the recorded erasure twice kept the erased account's
+Saved, Continue and attachment inaccessible. The control account's Saved
+and Continue references, note, anchor and attachment matched, and a second
+account could not retrieve the control attachment.
+
+For the next drill, pin the non-production source, new destination, fixture
+identities and object origin before export. Retrieve the encrypted copy from
+independent custody, not the original export, and verify it against a digest
+kept separately. Check application tables and file storage before import; a
+restore into an existing deployment can retain files and mask an incomplete
+backup. Keep authentication and outbound jobs disabled until post-snapshot
+erasures and revocations are replayed. Check the allowlisted catalog and exact
+Saved/Continue identities, attachment ownership and bytes, and the new object
+origin with source and fallback unavailable.
+
+This run proves independent synthetic QA recovery, not a hosted Convex/R2
+restore, native acceptance, recurring custody, or a production RPO/RTO. Keep
+[transfer measurements](HAD-63_RELEASE_DECISION.md#measured-split-route-rehearsal-goal-12)
+separate from backup traffic and provider bills.
+
 ## Budget operation
 
 `LA3_COST_LEDGER.json` records each provider, unit, boundary, evidence, recipient,
