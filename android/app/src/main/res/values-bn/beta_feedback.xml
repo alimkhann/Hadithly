@@ -8,4 +8,6 @@
     <string name="beta_failed">খসড়াটি খোলা যায়নি।</string>
     <string name="beta_hint">এখানে বন্ধ করতে পারেন</string>
     <string name="beta_support">সহায়তা নিন</string>
+    <string name="beta_dictate">মুখে বলুন</string>
+    <string name="beta_unavailable">কথা বলে লেখা যাচ্ছে না। টাইপ করুন।</string>
 </resources>

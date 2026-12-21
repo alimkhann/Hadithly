@@ -8,4 +8,6 @@
     <string name="beta_failed">No se pudo abrir el borrador.</string>
     <string name="beta_hint">Desactívalo aquí</string>
     <string name="beta_support">Contactar al equipo de soporte</string>
+    <string name="beta_dictate">Dictar</string>
+    <string name="beta_unavailable">El dictado no está disponible. Puedes escribir.</string>
 </resources>

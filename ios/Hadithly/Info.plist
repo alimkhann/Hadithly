@@ -43,6 +43,10 @@
 	<string>$(HADITHLY_RELEASE_CHANNEL)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Dictate feedback into a draft. Audio is not attached.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Convert your feedback to editable text on this device.</string>
 	<key>PrivacyPolicyURL</key>
 	<string>$(PRIVACY_POLICY_URL)</string>
 	<key>ProtectedCorpusEnabled</key>

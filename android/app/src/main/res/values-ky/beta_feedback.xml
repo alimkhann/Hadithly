@@ -8,4 +8,6 @@
     <string name="beta_failed">Долбоор ачылган жок.</string>
     <string name="beta_hint">Бул жерден өчүрө аласыз</string>
     <string name="beta_support">Колдоого кайрылуу</string>
+    <string name="beta_dictate">Үн менен жазуу</string>
+    <string name="beta_unavailable">Үн менен жазуу жеткиликсиз. Текстти териңиз.</string>
 </resources>

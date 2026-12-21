@@ -8,4 +8,6 @@
     <string name="beta_failed">ड्राफ़्ट नहीं खुल सका।</string>
     <string name="beta_hint">यहाँ बंद कर सकते हैं</string>
     <string name="beta_support">सहायता से संपर्क करें</string>
+    <string name="beta_dictate">बोलकर लिखें</string>
+    <string name="beta_unavailable">बोलकर लिखना उपलब्ध नहीं है। टाइप कर सकते हैं।</string>
 </resources>

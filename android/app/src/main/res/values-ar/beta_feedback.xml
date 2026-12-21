@@ -8,4 +8,6 @@
     <string name="beta_failed">تعذر فتح المسودة. حاول مرة أخرى.</string>
     <string name="beta_hint">أوقف الخيار لتعطيله</string>
     <string name="beta_support">تواصل مع الدعم</string>
+    <string name="beta_dictate">إملاء</string>
+    <string name="beta_unavailable">الإملاء غير متاح. يمكنك الكتابة.</string>
 </resources>

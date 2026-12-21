@@ -8,4 +8,6 @@
     <string name="beta_failed">Qoralamani ochib boʻlmadi.</string>
     <string name="beta_hint">Shu yerda oʻchirish mumkin</string>
     <string name="beta_support">Yordam xizmatiga yozish</string>
+    <string name="beta_dictate">Ovoz bilan yozish</string>
+    <string name="beta_unavailable">Ovozli kiritish ishlamayapti. Matnni tering.</string>
 </resources>

@@ -8,4 +8,6 @@
     <string name="beta_failed">Жоба ашылмады.</string>
     <string name="beta_hint">Осы жерден өшіруге болады</string>
     <string name="beta_support">Қолдау қызметіне жазу</string>
+    <string name="beta_dictate">Диктант</string>
+    <string name="beta_unavailable">Диктант қолжетімсіз. Мәтінді теріңіз.</string>
 </resources>

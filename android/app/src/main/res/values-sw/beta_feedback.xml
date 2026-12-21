@@ -8,4 +8,6 @@
     <string name="beta_failed">Rasimu haikufunguka.</string>
     <string name="beta_hint">Zima hapa</string>
     <string name="beta_support">Wasiliana na usaidizi</string>
+    <string name="beta_dictate">Tamka</string>
+    <string name="beta_unavailable">Uandishi wa sauti haupatikani. Andika hapa.</string>
 </resources>

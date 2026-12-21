@@ -8,4 +8,6 @@
     <string name="beta_failed">Impossible d’ouvrir le brouillon.</string>
     <string name="beta_hint">Désactivez pour arrêter</string>
     <string name="beta_support">Contacter le support</string>
+    <string name="beta_dictate">Dicter</string>
+    <string name="beta_unavailable">Dictée indisponible. Saisissez le texte.</string>
 </resources>

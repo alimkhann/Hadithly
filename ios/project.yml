@@ -97,6 +97,8 @@ targets:
         TermsOfUseURL: $(TERMS_OF_USE_URL)
         DiagnosticsDSN: $(DIAGNOSTICS_DSN)
         DiagnosticsEnvironment: $(DIAGNOSTICS_ENVIRONMENT)
+        NSMicrophoneUsageDescription: Dictate feedback into a draft. Audio is not attached.
+        NSSpeechRecognitionUsageDescription: Convert your feedback to editable text on this device.
         HadithlyReleaseChannel: $(HADITHLY_RELEASE_CHANNEL)
     settings:
       base:

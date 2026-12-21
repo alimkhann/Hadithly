@@ -1,4 +1,6 @@
+import AVFoundation
 import MessageUI
+import Speech
 import SwiftUI
 import UIKit
 
@@ -57,6 +59,9 @@ private struct BetaFeedbackView: View {
     @Binding var screenshot: UIImage?
     @Binding var shake: Bool
     @State private var text = ""
+    @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var voice = FeedbackDictation()
     @State private var composing = false
 
     private var draft: BetaFeedbackDraft { BetaFeedbackDraft(text: text, info: Bundle.main.infoDictionary) }
@@ -82,13 +87,37 @@ private struct BetaFeedbackView: View {
                                     .accessibilityLabel(Text("remove", tableName: "BetaFeedback"))
                                 }
                         }
-                        TextField(text: $text, axis: .vertical) {
-                            Text("description", tableName: "BetaFeedback")
+                        HStack(alignment: .bottom, spacing: 4) {
+                            TextField(text: $text, axis: .vertical) {
+                                Text("description", tableName: "BetaFeedback")
+                            }
+                            .lineLimit(2...7)
+                            .accessibilityIdentifier("betaFeedback.description")
+                            .onChange(of: text) { _, value in
+                                text = String(value.prefix(BetaFeedbackDraft.maximumCharacters))
+                            }
+                            .disabled(voice.active)
+                            Button {
+                                if voice.active {
+                                    voice.stop()
+                                } else {
+                                    let prefix = text.isEmpty || text.last?.isWhitespace == true ? text : text + " "
+                                    Task {
+                                        await voice.start(locale: locale) { words in
+                                            text = String((prefix + words).prefix(BetaFeedbackDraft.maximumCharacters))
+                                        }
+                                    }
+                                }
+                            } label: {
+                                Image(systemName: voice.active ? "stop.circle.fill" : "mic")
+                                    .font(.title2)
+                                    .frame(width: 44, height: 44)
+                            }
+                            .accessibilityLabel(Text(voice.active ? "stop" : "dictate", tableName: "BetaFeedback"))
+                            .disabled(!voice.active && text.count >= BetaFeedbackDraft.maximumCharacters)
                         }
-                        .lineLimit(2...7)
-                        .accessibilityIdentifier("betaFeedback.description")
-                        .onChange(of: text) { _, value in
-                            text = String(value.prefix(BetaFeedbackDraft.maximumCharacters))
+                        if voice.unavailable {
+                            Text("unavailable", tableName: "BetaFeedback").font(.footnote)
                         }
                     }
                     .padding(14)
@@ -114,7 +143,7 @@ private struct BetaFeedbackView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(Color(uiColor: .systemBackground))
                     .background(.primary.opacity(draft.canOpen ? 1 : 0.68), in: Capsule())
-                    .disabled(!draft.canOpen)
+                    .disabled(!draft.canOpen || voice.active)
                     .accessibilityIdentifier("betaFeedback.openEmail")
                     VStack(spacing: 2) {
                         Text("privacy", tableName: "BetaFeedback")
@@ -144,6 +173,10 @@ private struct BetaFeedbackView: View {
             .sheet(isPresented: $composing) {
                 FeedbackComposer(bodyText: draft.body, screenshot: screenshot, close: { composing = false })
             }
+        }
+        .onDisappear { voice.stop() }
+        .onChange(of: phase) { _, value in
+            if value == .background { voice.stop() }
         }
         .presentationDetents([.height(510), .large])
     }
@@ -267,5 +300,93 @@ private struct BetaShakeListener: UIViewRepresentable {
         private func hasFirstResponder(in view: UIView) -> Bool {
             (view.isFirstResponder && !(view is Receiver)) || view.subviews.contains(where: hasFirstResponder(in:))
         }
+    }
+}
+
+@MainActor
+private final class FeedbackDictation: ObservableObject {
+    @Published private(set) var active = false
+    @Published private(set) var unavailable = false
+    private var restoreAudio: (() -> Void)?
+    private var engine: AVAudioEngine?
+    private var task: SFSpeechRecognitionTask?
+    private var sessionID = UUID()
+
+    func start(locale: Locale, update: @escaping (String) -> Void) async {
+        guard !active else { return }
+        unavailable = false
+        guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.supportsOnDeviceRecognition,
+            recognizer.isAvailable
+        else {
+            unavailable = true
+            return
+        }
+        active = true
+        let id = sessionID
+        let permission = await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+        }
+        guard sessionID == id else { return }
+        guard permission == .authorized, await AVAudioApplication.requestRecordPermission() else {
+            if sessionID == id { stop(failed: true) }
+            return
+        }
+        guard sessionID == id, UIApplication.shared.applicationState == .active else {
+            if sessionID == id { stop() }
+            return
+        }
+        do {
+            let audio = AVAudioSession.sharedInstance()
+            let input = AVAudioEngine()
+            let category = audio.category
+            let mode = audio.mode
+            let options = audio.categoryOptions
+            restoreAudio = {
+                try? audio.setActive(false, options: .notifyOthersOnDeactivation)
+                try? audio.setCategory(category, mode: mode, options: options)
+            }
+            try audio.setCategory(.record, mode: .measurement)
+            try audio.setActive(true)
+            let request = SFSpeechAudioBufferRecognitionRequest()
+            request.requiresOnDeviceRecognition = true
+            request.shouldReportPartialResults = true
+            let node = input.inputNode
+            let format = node.outputFormat(forBus: 0)
+            guard format.sampleRate > 0, format.channelCount > 0 else {
+                stop(failed: true)
+                return
+            }
+            node.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+                request.append(buffer)
+            }
+            engine = input
+            input.prepare()
+            try input.start()
+            task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+                let words = result?.bestTranscription.formattedString
+                let final = result?.isFinal == true
+                let failed = error != nil
+                Task { @MainActor in
+                    guard let self, self.sessionID == id else { return }
+                    if let words, !words.isEmpty { update(words) }
+                    if final || failed { self.stop(failed: failed) }
+                }
+            }
+        } catch {
+            stop(failed: true)
+        }
+    }
+
+    func stop(failed: Bool = false) {
+        sessionID = UUID()
+        active = false
+        unavailable = failed
+        task?.cancel()
+        task = nil
+        engine?.stop()
+        engine?.inputNode.removeTap(onBus: 0)
+        engine = nil
+        restoreAudio?()
+        restoreAudio = nil
     }
 }

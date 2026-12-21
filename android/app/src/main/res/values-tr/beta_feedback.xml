@@ -8,4 +8,6 @@
     <string name="beta_failed">Taslak açılamadı.</string>
     <string name="beta_hint">Kapatmak için dokunun</string>
     <string name="beta_support">Destek ekibine ulaşın</string>
+    <string name="beta_dictate">Dikte et</string>
+    <string name="beta_unavailable">Dikte kullanılamıyor. Yazabilirsiniz.</string>
 </resources>

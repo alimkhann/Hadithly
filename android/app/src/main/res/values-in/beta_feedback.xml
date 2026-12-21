@@ -8,4 +8,6 @@
     <string name="beta_failed">Draf tidak dapat dibuka.</string>
     <string name="beta_hint">Matikan untuk menonaktifkan</string>
     <string name="beta_support">Hubungi dukungan</string>
+    <string name="beta_dictate">Dikte</string>
+    <string name="beta_unavailable">Dikte tidak tersedia. Anda dapat mengetik.</string>
 </resources>

@@ -8,4 +8,6 @@
     <string name="beta_failed">مسودہ نہیں کھل سکا۔</string>
     <string name="beta_hint">یہاں سے بند کریں</string>
     <string name="beta_support">سپورٹ سے رابطہ کریں</string>
+    <string name="beta_dictate">بول کر لکھیں</string>
+    <string name="beta_unavailable">صوتی اندراج دستیاب نہیں۔ ٹائپ کریں۔</string>
 </resources>

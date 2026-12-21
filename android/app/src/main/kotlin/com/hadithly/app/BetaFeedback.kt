@@ -7,13 +7,17 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.speech.RecognizerIntent
 import android.view.PixelCopy
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -25,11 +29,13 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MicNone
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -212,6 +218,22 @@ private fun FeedbackSheet(
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var voiceUnavailable by remember { mutableStateOf(false) }
+    val dictate =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            if (result.resultCode == android.app.Activity.RESULT_OK) {
+                val words = result.data?.getStringArrayListExtra(
+                    RecognizerIntent.EXTRA_RESULTS
+                )?.firstOrNull()
+                if (!words.isNullOrBlank()) {
+                    text = appendDictation(text, words)
+                } else {
+                    voiceUnavailable = true
+                }
+            }
+        }
     var failed by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = close,
@@ -263,27 +285,54 @@ private fun FeedbackSheet(
                         }
                     }
                     val color = MaterialTheme.colorScheme.onSurface
-                    BasicTextField(
-                        value = text,
-                        onValueChange = { text = it.take(1000) },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy,
-                        cursorBrush = SolidColor(color),
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = color),
-                        minLines = 2,
-                        maxLines = 7,
-                        decorationBox = { field ->
-                            Box {
-                                if (text.isEmpty()) {
-                                    Text(
-                                        stringResource(R.string.beta_description),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        BasicTextField(
+                            value = text,
+                            onValueChange = { text = it.take(1000) },
+                            modifier = Modifier.weight(1f),
+                            enabled = !busy,
+                            cursorBrush = SolidColor(color),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = color),
+                            minLines = 2,
+                            maxLines = 7,
+                            decorationBox = { field ->
+                                Box {
+                                    if (text.isEmpty()) {
+                                        Text(
+                                            stringResource(R.string.beta_description),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    field()
                                 }
-                                field()
                             }
+                        )
+                        IconButton(onClick = {
+                            voiceUnavailable = false
+                            val speech = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(
+                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                                )
+                                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                            }
+                            try {
+                                dictate.launch(speech)
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                voiceUnavailable = true
+                            } catch (_: SecurityException) {
+                                voiceUnavailable = true
+                            }
+                        }, enabled = !busy && text.length < 1000) {
+                            Icon(Icons.Default.MicNone, stringResource(R.string.beta_dictate))
                         }
-                    )
+                    }
+                    if (voiceUnavailable) {
+                        Text(
+                            stringResource(R.string.beta_unavailable),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
             controls.Toggle()
@@ -335,6 +384,11 @@ private fun FeedbackSheet(
             }
         }
     }
+}
+
+internal fun appendDictation(text: String, words: String): String {
+    val separator = if (text.isEmpty() || text.last().isWhitespace()) "" else " "
+    return (text + separator + words.trim()).take(1000)
 }
 
 private const val ATTACHMENT_LIFETIME = 10 * 60 * 1000L

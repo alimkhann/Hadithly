@@ -5,6 +5,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShakeDetectorTest {
+    @Test fun dictationPreservesTypedText() {
+        org.junit.Assert.assertEquals("Test пример", appendDictation("Test", " пример "))
+        org.junit.Assert.assertEquals("abc\nسلام", appendDictation("abc\n", "سلام"))
+        org.junit.Assert.assertEquals(1000, appendDictation("x".repeat(995), "another word").length)
+    }
+
     @Test fun requiresThreeDistinctPeaksInQuickSuccession() {
         val detector = ShakeDetector()
         fun peak(time: Long): Boolean {

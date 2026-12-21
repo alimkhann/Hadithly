@@ -8,4 +8,6 @@
     <string name="beta_failed">Не удалось открыть черновик. Попробуйте ещё раз.</string>
     <string name="beta_hint">Можно отключить здесь</string>
     <string name="beta_support">Связаться с поддержкой</string>
+    <string name="beta_dictate">Продиктовать</string>
+    <string name="beta_unavailable">Диктовка недоступна. Можно ввести текст вручную.</string>
 </resources>

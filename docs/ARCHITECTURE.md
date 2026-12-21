@@ -80,6 +80,10 @@ The draft holds user text, app version and an optional in-memory window
 snapshot. Opening the system composer is explicit. Android writes a private
 cache file only for that handoff, grants read access to the selected recipient,
 schedules deletion after ten minutes and prunes expired files on re-entry.
+The microphone starts dictation only on request. iOS requires on-device
+recognition. Android opens the system speech activity with offline recognition
+preferred. The recognizer controls processing. Only editable text returns to
+the draft. Hadithly never includes audio in the report.
 Neither feedback path submits data to Convex, Sentry or PostHog.
 
 ## Presentation tokens

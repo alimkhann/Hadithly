@@ -8,4 +8,6 @@
     <string name="beta_failed">Could not open the draft. Try again.</string>
     <string name="beta_hint">Toggle off to disable</string>
     <string name="beta_support">Contact support</string>
+    <string name="beta_dictate">Dictate</string>
+    <string name="beta_unavailable">Dictation is unavailable. You can still type.</string>
 </resources>

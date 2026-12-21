@@ -8,4 +8,6 @@
     <string name="beta_failed">Não foi possível abrir o rascunho.</string>
     <string name="beta_hint">Desative aqui</string>
     <string name="beta_support">Falar com o suporte</string>
+    <string name="beta_dictate">Ditar</string>
+    <string name="beta_unavailable">Ditado indisponível. Você pode digitar.</string>
 </resources>
