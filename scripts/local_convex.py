@@ -63,6 +63,8 @@ def ios():
     settings = plistlib.loads(source.read_bytes())
     override = os.environ.get("CONVEX_URL", "")
     if os.environ["CONFIGURATION"] == "Debug":
+        if os.environ.get("HADITHLY_RELEASE_CHANNEL") == "external-beta":
+            settings["HadithlyReleaseChannel"] = "external-beta"
         url, key = debug_profile(override)
         settings["ConvexURL"] = url
         if key:
@@ -71,6 +73,9 @@ def ios():
         settings["NSLocalNetworkUsageDescription"] = "Connect to the local Hadithly development server."
     elif override != PRODUCTION:
         raise ValueError
+    if settings.get("HadithlyReleaseChannel") == "external-beta":
+        settings["NSMicrophoneUsageDescription"] = "Dictate feedback into a draft. Audio is not attached."
+        settings["NSSpeechRecognitionUsageDescription"] = "Convert your feedback to editable text on this device."
     target.write_bytes(plistlib.dumps(settings, sort_keys=False))
 
 

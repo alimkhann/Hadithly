@@ -71,9 +71,9 @@ Play in the passage context menu opens a foreground player for that passage. Voi
 ## Closed beta feedback
 
 Only builds explicitly marked `external-beta` expose feedback. Set
-`HADITHLY_RELEASE_CHANNEL=external-beta` in Xcode or pass
+`HADITHLY_RELEASE_CHANNEL=external-beta` in Xcode Debug or pass
 `-PhadithlyChannel=external-beta` to Gradle. The iOS root and full-screen
-Reader each host the sheet. Android hosts it around MainTabs. Settings opens
+Reader each host the sheet. The iOS build script adds dictation purpose strings only to the beta plist. Android hosts it around MainTabs. Settings opens
 the same editor when the persisted shake preference is off.
 
 Each draft owns its text, app version and optional image. Shake captures the
