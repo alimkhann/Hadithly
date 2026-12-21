@@ -57,6 +57,27 @@ Its private artifact service checks the grant before requesting an object and
 verifies its size and SHA-256 before reading or slicing the bytes. Local
 staging and previously registered Convex storage objects use the same registry.
 
+Before opening a hosted staging window, count verified local objects and bytes:
+
+```sh
+node scripts/content/stage-layered-release.mjs --plan --manifest "$sealed_manifest"
+```
+
+Add `--object-dir "$sealed_objects"` only when the digest-named files are kept
+apart from the manifest. The plan re-hashes each layer object without contacting
+Convex or R2. It reports an upper bound on new objects, not the actual bucket
+delta, current quota, search-index size, or permission to distribute. It never
+selects a deployment.
+
+Storage in R2 is not direct delivery: schema 3 still relays artifact response
+bodies through the authorized Convex site endpoint. Plan a separate one-edition
+Dev test for direct private edge delivery. Keep Convex for grant checks, account
+data, and exact references. Verify the same digest, Range, conditional requests,
+and offline install; check that a withdrawn or unauthorized grant fails even
+on a warm cache before widening Dev or preparing a separate Production cutover.
+Retain the prior route for rollback; do not delete a healthy Convex object to
+force a storage move.
+
 Configure the selected hosted Convex deployment with
 `HADITHLY_LAYERED_CONTENT_ENABLED`, `HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY`,
 and `HADITHLY_LAYERED_R2_ENABLED` set to `true` for the acceptance window.

@@ -347,6 +347,40 @@ test("delivers a verified search index only with its exact grant and withdraws i
   await f.publish(base.id);
   const views = await authorized.query(reader.getLayeredSearchIndexes, args);
   expect(views).toMatchObject([{ index, locale: "ar", access: { protectedAccountSubject: owner.subject } }]);
+  const manifestArgs = { ...wire, collectionId: f.base.collectionId };
+  const row = f.volumes[0].passages[0];
+  const address = { kind: "legacy", provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId: "1" } as const;
+  await t.run(ctx => ctx.db.insert("hadiths", {
+    provider: address.provider, collectionSlug: address.collectionSlug, providerHadithId: address.providerHadithId,
+    arabicText: "Synthetic", referenceDisplay: "Synthetic 1", collectionName: "Synthetic", createdAt: fixtureTime,
+  }));
+  await t.mutation(admin.recordLayerAlias, {
+    arabicManifestSHA256: base.sha256, address, canonicalId: row.canonicalId, reviewRef: "fixture-link",
+  });
+  const linkArgs = { ...args, target: address };
+  const pack = f.base.shards[0].pack;
+  const packPath = asset(base.sha256, base.sha256, pack.sha256);
+  expect((await authorized.query(reader.listLayeredCatalog, wire)).items)
+    .toMatchObject([{ collectionId: f.base.collectionId }]);
+  expect((await authorized.query(reader.getLayeredManifest, manifestArgs))?.arabic.manifest).toEqual(f.base);
+  expect(await authorized.query(reader.locateLayeredPassage, linkArgs))
+    .toMatchObject({ canonicalId: row.canonicalId, row: 0 });
+  const download = await authorized.fetch(packPath);
+  expect(download.status).toBe(200);
+  const downloadedBytes = new Uint8Array(await download.arrayBuffer());
+  expect(await describeArtifact(downloadedBytes)).toEqual(pack);
+  expect(JSON.parse(new TextDecoder().decode(downloadedBytes))[0]).toEqual(row);
+
+  await t.run(ctx => ctx.db.patch("licenseRecords", base.licenseId, { terms: { kind: "unverified" } }));
+  expect(await authorized.query(reader.listLayeredCatalog, wire)).toEqual({ items: [], next: null });
+  expect(await authorized.query(reader.getLayeredManifest, manifestArgs)).toBeNull();
+  expect(await authorized.query(reader.getLayeredSearchIndexes, args)).toEqual([]);
+  expect(await authorized.query(reader.locateLayeredPassage, linkArgs)).toBeNull();
+  expect((await authorized.fetch(target)).status).toBe(404);
+  expect((await authorized.fetch(packPath, { headers: { "If-None-Match": `"${pack.sha256}"` } })).status)
+    .toBe(404);
+  await t.run(ctx => ctx.db.patch("licenseRecords", base.licenseId, { terms: f.base.license.terms }));
+
   expect(await authorized.query(reader.getLayeredSearchIndexes, { ...args, locale: "en" })).toEqual(views);
   expect(await authorized.query(reader.getLayeredSearchIndexes, { ...args, locale: "ENG" })).toEqual([]);
   expect(await t.query(reader.getLayeredSearchIndexes, args)).toEqual([]);
@@ -801,6 +835,10 @@ test("requires grant scope and independently verified rights before opening arti
   expect((await t.fetch(path)).status).toBe(200);
   await t.run(ctx => ctx.db.patch("licenseRecords", base.licenseId, { terms: { kind: "unverified" } }));
   expect((await t.fetch(path, { headers: { "If-None-Match": `"${f.base.shards[0].pack.sha256}"` } })).status).toBe(404);
+  await t.run(ctx => ctx.db.delete("licenseRecords", base.licenseId));
+  expect(await t.query(reader.listLayeredCatalog, wire)).toEqual({ items: [], next: null });
+  expect(await t.query(reader.getLayeredManifest, { ...wire, collectionId: f.base.collectionId })).toBeNull();
+  expect((await t.fetch(path)).status).toBe(404);
 });
 
 test("registers and activates exact R2 artifacts, then denies unauthorized or corrupted reads", async () => {
