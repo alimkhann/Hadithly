@@ -1,0 +1,16 @@
+<resources>
+    <string name="beta_description">Опишите проблему и как её повторить</string>
+    <string name="beta_privacy">Команда Hadithly может изучить ваш отзыв, чтобы улучшить приложение. Перед отправкой проверьте, нет ли в нём личных данных.</string>
+    <string name="beta_send">Сообщить о проблеме</string>
+    <string name="beta_share_draft">Поделиться черновиком</string>
+    <string name="beta_shake">Встряхнуть для отзыва</string>
+    <string name="beta_remove">Убрать изображение</string>
+    <string name="beta_failed">Не удалось открыть черновик. Попробуйте ещё раз.</string>
+    <string name="beta_hint">Можно отключить здесь</string>
+    <string name="beta_support">Связаться с поддержкой</string>
+    <string name="beta_dictate">Продиктовать</string>
+    <string name="beta_unavailable">Диктовка недоступна. Можно ввести текст вручную.</string>
+    <string name="beta_voice_privacy">Системная служба распознавания может обрабатывать голос онлайн. Hadithly получит только текст. Можно отменить и ввести текст вручную.</string>
+    <string name="beta_add_image">Добавить изображение</string>
+    <string name="beta_image_error">Не удалось загрузить изображение. Выберите другое.</string>
+</resources>

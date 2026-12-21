@@ -1,0 +1,16 @@
+<resources>
+    <string name="beta_description">Ne oldu?</string>
+    <string name="beta_privacy">Ekibimiz Hadithly’yi geliştirmek için bildiriminizi inceleyebilir. Paylaşmadan önce özel bilgileri kontrol edin.</string>
+    <string name="beta_send">Geri bildirim gönder</string>
+    <string name="beta_share_draft">Taslağı paylaş</string>
+    <string name="beta_shake">Hata bildirmek için salla</string>
+    <string name="beta_remove">Görseli kaldır</string>
+    <string name="beta_failed">Taslak açılamadı.</string>
+    <string name="beta_hint">Kapatmak için dokunun</string>
+    <string name="beta_support">Destek ekibine ulaşın</string>
+    <string name="beta_dictate">Dikte et</string>
+    <string name="beta_unavailable">Dikte kullanılamıyor. Yazabilirsiniz.</string>
+    <string name="beta_voice_privacy">Cihazınızın konuşma hizmeti sesinizi çevrimiçi işleyebilir. Hadithly yalnızca metni alır. İptal edip yazabilirsiniz.</string>
+    <string name="beta_add_image">Görsel ekle</string>
+    <string name="beta_image_error">Görsel yüklenemedi. Başka bir görsel seçin.</string>
+</resources>

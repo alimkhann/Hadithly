@@ -1,0 +1,16 @@
+<resources>
+    <string name="beta_description">Nima bo‘ldi?</string>
+    <string name="beta_privacy">Jamoamiz Hadithly ilovasini yaxshilash uchun xabaringizni koʻrib chiqishi mumkin. Yuborishdan oldin shaxsiy maʼlumotlarni tekshiring.</string>
+    <string name="beta_send">Fikr bildirish</string>
+    <string name="beta_share_draft">Qoralamani ulashish</string>
+    <string name="beta_shake">Xato haqida xabar berish uchun silkiting</string>
+    <string name="beta_remove">Rasmni olib tashlash</string>
+    <string name="beta_failed">Qoralamani ochib boʻlmadi.</string>
+    <string name="beta_hint">Shu yerda oʻchirish mumkin</string>
+    <string name="beta_support">Yordam xizmatiga yozish</string>
+    <string name="beta_dictate">Ovoz bilan yozish</string>
+    <string name="beta_unavailable">Ovozli kiritish ishlamayapti. Matnni tering.</string>
+    <string name="beta_voice_privacy">Qurilmangiz ovozingizni onlayn qayta ishlashi mumkin. Hadithly faqat matnni oladi. Bekor qilib, matn terishingiz mumkin.</string>
+    <string name="beta_add_image">Rasm qoʻshish</string>
+    <string name="beta_image_error">Rasm yuklanmadi. Boshqasini tanlang.</string>
+</resources>

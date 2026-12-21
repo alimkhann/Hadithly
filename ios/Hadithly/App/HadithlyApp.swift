@@ -39,6 +39,7 @@ private struct LocalizedAppRoot: View {
             RootView()
                 #if !FAWAZ_PREVIEW
             .modifier(ScenicLaunch(scene: preferences.appScene ?? .original))
+            .modifier(BetaFeedbackHost())
                 #endif
         }
         .environment(environment.guestData)
