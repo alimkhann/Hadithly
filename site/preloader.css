@@ -1,0 +1,112 @@
+.home-preloader {
+  --glass-home-preloader-backdrop: var(--scene-tone-black, #000);
+  --glass-home-preloader-ink: #ffffff32;
+  --glass-home-preloader-scrim-fade: 850ms;
+  --glass-home-preloader-scrim-ease: cubic-bezier(0.32, 0.12, 0.32, 1);
+  --glass-home-preloader-mark-enter: 640ms;
+  --glass-home-preloader-mark-exit: 580ms;
+  --glass-home-preloader-mark-blur: 9px;
+  --glass-home-preloader-mark-rise: 5px;
+
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  color: var(--glass-home-preloader-ink);
+  visibility: hidden;
+  pointer-events: none;
+  transition: visibility 0s var(--glass-home-preloader-scrim-fade);
+}
+
+.home-preloader::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--glass-home-preloader-backdrop);
+  opacity: 0;
+  transition: opacity var(--glass-home-preloader-scrim-fade) var(--glass-home-preloader-scrim-ease);
+}
+
+.home-preloader[data-active] {
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.home-preloader[data-active]::before {
+  opacity: 1;
+  transition-duration: 0s;
+}
+
+.home-preloader span {
+  --glass-home-preloader-type-family: "HadithlyWordmark", "Sora", sans-serif;
+  --glass-home-preloader-type-size: clamp(1.6rem, 6vw, 3rem);
+  --glass-home-preloader-type-weight: 700;
+
+  position: relative;
+  font-family: var(--glass-home-preloader-type-family);
+  font-size: var(--glass-home-preloader-type-size);
+  font-weight: var(--glass-home-preloader-type-weight);
+  letter-spacing: -0.06em;
+  line-height: 1;
+  opacity: 0;
+  filter: blur(var(--glass-home-preloader-mark-blur));
+  transform: translateY(var(--glass-home-preloader-mark-rise)) scale(var(--preloader-wordmark-scale, 1));
+  transition:
+    opacity var(--glass-home-preloader-mark-exit) var(--glass-home-preloader-scrim-ease),
+    filter var(--glass-home-preloader-mark-exit) var(--glass-home-preloader-scrim-ease),
+    transform var(--glass-home-preloader-mark-exit) var(--glass-home-preloader-scrim-ease);
+}
+
+.home-preloader[data-active] span {
+  opacity: 1;
+  filter: blur(0);
+  transform: translateY(0) scale(var(--preloader-wordmark-scale, 1));
+  transition-duration: var(--glass-home-preloader-mark-enter);
+}
+
+.home-preloader b {
+  --glass-home-preloader-fill-ink: white;
+
+  position: absolute;
+  inset: 0;
+  color: var(--glass-home-preloader-fill-ink);
+  font: inherit;
+  clip-path: inset(0 95% 0 0);
+}
+
+@media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+  .home-preloader:not([data-done]) { visibility: visible; }
+
+  .home-preloader:not([data-done])::before {
+    opacity: 1;
+    transition-duration: 0s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-preloader { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+  .home-preloader:not([data-active], [data-done]) {
+    animation: loader-failsafe 1ms linear 5.2s both;
+  }
+}
+
+@keyframes loader-failsafe {
+  to { visibility: hidden; }
+}
+
+.home-preloader[data-active][data-landing]::before {
+  opacity: 0;
+  transition-duration: var(--glass-home-preloader-scrim-fade);
+}
+
+.home-preloader[data-landed] span { visibility: hidden; }
+
+body:has(.home-preloader[data-active][data-landing]) :is(.dock, .optical-button, .optics) {
+  visibility: hidden;
+}

@@ -1,21 +1,36 @@
-import {makeOptics} from './optics.js?v=splash-1';
+import {makeOptics} from './optics.js?v=rail-lift-1';
+import {createDockInk,dockArtwork} from './dock-glyphs.js?v=legal-pill-1';
 import {pulse} from './tactile.js?v=route-settle-1';
-import './soundscape.js?v=r2-1';
-import './canyon-background.js?v=r2-1';
+import {focusGlassEdge,isTabFocus} from './glass-edge.js?v=3';
+import './soundscape.js?v=cold-intro-1';
+import './canyon-background.js?v=home-paced-1';
 
 const dock=document.querySelector('.dock');
 const lens=dock.querySelector('.dock-lens');
 const links=[...dock.querySelectorAll('a')];
+const focusPills=new Map(links.map(link=>{
+  const pill=document.createElement('i');
+  pill.className='dock-focus-pill';
+  pill.setAttribute('aria-hidden','true');
+  link.append(pill);
+  return [link,pill];
+}));
 const island=dock.closest('.island');
 const audio=island.querySelector('.home-sound');
 const motion=island.querySelector('.canyon-motion-toggle');
-const glass=makeOptics({bar:dock,lens,audio,motion});
+const artwork=dockArtwork(links);
+const glass=makeOptics({bar:dock,lens,artwork});
+const glyphInk=createDockInk(dock,links,lens,artwork);
 const reduced=matchMedia('(prefers-reduced-motion:reduce)');
 const flat=matchMedia('(prefers-reduced-transparency:reduce), (forced-colors:active)');
 const clamp=(a,min,max)=>Math.min(max,Math.max(a,min));
-const pageIndex=()=>links.findIndex(a=>a.getAttribute('aria-current')==='page');
+const pageIndex=()=>links.findIndex(a=>dock.dataset.routeTarget!==undefined
+  ?a.dataset.route===dock.dataset.routeTarget:a.getAttribute('aria-current')==='page');
 let points=[],pos=0,v=0,goal=0,press=0,pressureV=0;
 let deformation=0,rate=0,selection=pageIndex();
+let presence=selection>=0?1:0;
+const lensTarget=()=>selection>=0||drag?1:0;
+dock.setAttribute('data-lens-motion','');
 let drag=null,moving=0,last=0,suppress=0,preview=selection,holdUntil=0;
 const quiet=()=>reduced.matches||flat.matches;
 function step(x,dx,target,k,damping,dt) {
@@ -29,7 +44,12 @@ function step(x,dx,target,k,damping,dt) {
 }
 function measure(){
   points=links.map(el=>el.offsetTop-links[0].offsetTop);
-  if(!drag)pos=goal=points[Math.max(selection,0)];
+  if(lens.offsetWidth&&lens.offsetHeight){
+    dock.style.setProperty('--dock-focus-width',lens.offsetWidth+'px');
+    dock.style.setProperty('--dock-focus-height',lens.offsetHeight+'px');
+  }
+  glyphInk.measure();
+  if(!drag&&selection>=0)pos=goal=points[selection];
   paint();
 }
 function updatePreview(i){
@@ -39,11 +59,14 @@ function updatePreview(i){
 function paint(){
   const lift=clamp(press,0,1.11);
   const glide=v;
-  const x=1+lift*.367-deformation*.68;
-  const y=1+lift*.18+deformation;
+  dock.style.scale=lift?`${1+lift*.13} ${1+lift*.06}`:'';
+  const size=.82+.18*presence;
+  const x=size*(1+lift*.367-deformation*.68);
+  const y=size*(1+lift*.18+deformation);
   lens.style.transform='translate3d(0,'+pos+'px,0) scale('+x+','+y+')';
-  dock.style.setProperty('--rail-scale',1+lift*.16);
-  lens.hidden=selection<0&&!drag;
+  lens.hidden=presence===0;
+  lens.style.opacity=presence;
+  glyphInk.paint(pos,x,y,presence);
   glass.render(lift,clamp(glide*.0033,-5.9,5.9));
 
 }
@@ -51,6 +74,9 @@ function tick(ts){
   const dt=last?clamp((ts-last)/1000,.001,.034):.012;
   last=ts;moving=0;
   const held=drag||ts<holdUntil?1:0;
+  const target=lensTarget();
+  presence=quiet()?target:target+(presence-target)*Math.exp(-dt*(target?23:19));
+  if(Math.abs(presence-target)<.002)presence=target;
   if(quiet()){
     pos=goal;v=press=pressureV=deformation=rate=0;
   }else{
@@ -62,7 +88,7 @@ function tick(ts){
   }
   if(!quiet()&&(ts<holdUntil||Math.abs(v)>.19||Math.abs(goal-pos)>.075||
      Math.abs(press-held)>.002||Math.abs(pressureV)>.04||
-     Math.abs(deformation)>.001||Math.abs(rate)>.021))schedule();
+     Math.abs(deformation)>.001||Math.abs(rate)>.021||presence!==target))schedule();
   else {
     last=0;pos=goal;v=pressureV=0;press=quiet()?0:held;deformation=rate=0;
   }
@@ -73,26 +99,31 @@ function settle(keyboard=false){
   selection=pageIndex();
   if(drag)return;
   updatePreview(selection);
-  goal=points[Math.max(selection,0)]||0;
-  if(keyboard||quiet()){v=0;pos=goal;}
+  if(selection<0){goal=pos;v=0;}
+  else{
+    goal=points[selection]||0;
+    if(keyboard||quiet()||presence<.12){v=0;pos=goal;}
+  }
   schedule();
 }
 const unit=(r,x,y)=>[clamp((x-r.left)/r.width,0,1),clamp((y-r.top)/r.height,0,1)];
 function hit(raw){return clamp(Math.round(raw/(points[1]||44)),0,links.length-1);}
 dock.addEventListener('pointerdown',event=>{
   const link=event.target.closest('a');
-  if(!link||drag||!event.isPrimary||event.button!==0||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey)return;
+  if(drag||!event.isPrimary||event.button!==0||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey)return;
   suppress=0;holdUntil=performance.now()+97;
   const box=dock.getBoundingClientRect();
-  const idx=links.indexOf(link);
+  const idx=link?links.indexOf(link):hit(event.clientY-box.top-links[0].offsetHeight/2);
   const now=performance.now();
   drag={id:event.pointerId,x:event.clientX,y:event.clientY,lastY:event.clientY,time:now,speed:0,
     tracking:false,origin:idx===selection?pos:points[idx],box};
   goal=drag.origin;
+  if(presence<.12){pos=goal;v=0;}
   if(!quiet())rate-=1.65;
   dock.dataset.pressed='';
-  glass.press(dock,...unit(box,event.clientX,event.clientY),1);
-  updatePreview(idx);schedule();
+  glass.press(lens,...unit(box,event.clientX,event.clientY),1);
+  updatePreview(idx);
+  schedule();
 });
 dock.addEventListener('dragstart',e=>e.preventDefault());
 window.addEventListener('pointermove',e=>{
@@ -105,7 +136,7 @@ window.addEventListener('pointermove',e=>{
   const now=performance.now(),dt=clamp(now-drag.time,4,74);
   drag.speed=clamp(drag.speed*.48+(e.clientY-drag.lastY)*520/dt,-2030,2030);
   drag.lastY=e.clientY;drag.time=now;
-  const raw=drag.origin+dy/(1+.16*clamp(press,0,1.11)),limit=clamp(raw,0,points.at(-1));
+  const raw=drag.origin+dy,limit=clamp(raw,0,points.at(-1));
   const residual=raw-limit;
 
   const idx=hit(raw);
@@ -132,7 +163,7 @@ function release(commit,e){
       delete target.dataset.dragCommit;
     }
   }
-  glass.press(dock,...unit(held.box,held.x,held.lastY),0);
+  glass.press(lens,...unit(held.box,held.x,held.lastY),0);
   settle();
 }
 window.addEventListener('pointerup',e=>release(true,e));
@@ -145,14 +176,19 @@ dock.addEventListener('click',e=>{
 },true);
 window.addEventListener('hadithly:view',e=>{if(drag)release(false);settle(e.detail.keyboard);});
 const observer=new MutationObserver(()=>settle());
+observer.observe(dock,{attributes:true,attributeFilter:['data-route-target']});
 for(const link of links){
   link.draggable=false;
   observer.observe(link,{attributes:true,attributeFilter:['aria-current']});
 
 }
-// Pull the circular controls toward the finger. A short tap still completes its lift.
-for(const el of [audio,motion]){
-  let pointer,box,dx=0,dy=0,x=0,y=0,vx=0,vy=0,p=0,dp=0,pressedUntil=0,id=0,time=0;
+function registerGlassPress(el,{
+  optical=true,stretch=.16,travel=1,bendFactor=.014,accepts=()=>true,pointerFocus=null,focus=true,releaseOnVerticalPan=false,capturePress=false
+}={}){
+  const controller=new AbortController();
+  const {signal}=controller;
+  const unregister=optical?glass.addButton(el):()=>{};
+  let pointer,box,startX,startY,dx=0,dy=0,x=0,y=0,vx=0,vy=0,p=0,dp=0,pressedUntil=0,id=0,time=0;
   function request(){if(!id)id=requestAnimationFrame(animate);}
   function animate(t){
     id=0;
@@ -163,32 +199,176 @@ for(const el of [audio,motion]){
     [x,vx]=step(x,vx,dx,830,.78,dt);
     [y,vy]=step(y,vy,dy,830,.78,dt);
     if(quiet()){p=x=y=dp=vx=vy=0;}
-    const bend=clamp((Math.abs(y)-Math.abs(x))*.014,-.055,.055);
-    el.style.transform='translate3d('+x+'px,'+y+'px,0) scale('+(1+.16*p-bend)+','+(1+.16*p+bend)+')';
+    const bend=clamp((Math.abs(y)-Math.abs(x))*bendFactor,-.055,.055);
+    el.style.transform='translate3d('+x+'px,'+y+'px,0) scale('+(1+stretch*p-bend)+','+(1+stretch*p+bend)+')';
     el.style.setProperty('--pressure',Math.max(0,p));
-    glass.refresh();
+    if(optical)glass.refresh();
     if(!quiet()&&(t<pressedUntil||Math.abs(target-p)+Math.abs(x-dx)+Math.abs(y-dy)>.002||Math.abs(dp)+Math.abs(vx)+Math.abs(vy)>.04))request();
     else time=0;
   }
   el.addEventListener('pointerdown',e=>{
-    if(el.disabled||!e.isPrimary||e.button!==0)return;
+    if(el.disabled||el.getAttribute('aria-disabled')==='true'||!accepts(e)||!e.isPrimary||e.button!==0)return;
     pointer=e.pointerId;box=el.getBoundingClientRect();
+    startX=e.clientX;startY=e.clientY;
     pressedUntil=performance.now()+97;
-    glass.press(el,...unit(box,e.clientX,e.clientY),1);request();
-  });
+    el.dataset.glassHeld='';
+    if(capturePress&&e.isTrusted&&e.target instanceof Element)e.target.setPointerCapture?.(e.pointerId);
+    if(pointerFocus&&e.target.matches(pointerFocus))focusGlassEdge(el,true);
+    if(optical)glass.press(el,...unit(box,e.clientX,e.clientY),1);
+    request();
+  },{signal});
   window.addEventListener('pointermove',e=>{
     if(pointer!==e.pointerId)return;
-    dx=3*Math.tanh((e.clientX-box.left-box.width/2)/26);
-    dy=4*Math.tanh((e.clientY-box.top-box.height/2)/26);
-    glass.follow(...unit(box,e.clientX,e.clientY));request();
-  },{passive:true});
+    if(releaseOnVerticalPan&&e.pointerType==='touch'&&el.closest('[data-dial]')){
+      const vertical=Math.abs(e.clientY-startY);
+      if(vertical>=7&&vertical>Math.abs(e.clientX-startX)){releaseTool(e);return;}
+    }
+    dx=travel*3*Math.tanh((e.clientX-box.left-box.width/2)/26);
+    dy=travel*4*Math.tanh((e.clientY-box.top-box.height/2)/26);
+    if(optical)glass.follow(...unit(box,e.clientX,e.clientY));
+    request();
+  },{passive:true,signal});
   function releaseTool(e){
     if(pointer==null||e.type!=='blur'&&e.pointerId!==pointer)return;
     pointer=undefined;dx=dy=0;
-    glass.press(el,.5,.5,0);request();
+    delete el.dataset.glassHeld;
+    if(optical)glass.press(el,.5,.5,0);
+    request();
   }
-  for(const event of ['pointerup','pointercancel','blur'])window.addEventListener(event,releaseTool);
+  if(focus){
+    el.addEventListener('focusin',e=>{
+      if(accepts(e)&&(isTabFocus()||(pointerFocus&&e.target.matches(pointerFocus))))focusGlassEdge(el,true);
+    },{signal});
+    el.addEventListener('focusout',()=>focusGlassEdge(el,false),{signal});
+  }
+  for(const event of ['pointerup','pointercancel','blur'])window.addEventListener(event,releaseTool,{signal});
+  return ()=>{
+    controller.abort();
+    if(id)cancelAnimationFrame(id);
+    unregister();
+  };
 }
+export function registerOpticalButton(el,options){return registerGlassPress(el,options);}
+
+export function registerWaitlistGlass(form){
+  const button=form.querySelector('#join-button');
+  registerGlassPress(form,{optical:false,stretch:.018,travel:.3,pointerFocus:'#email',capturePress:true,accepts:e=>!button.contains(e.target)});
+  registerGlassPress(button,{optical:false,stretch:.09,travel:.65});
+}
+
+const creditControls=new WeakSet();
+export function registerCreditsGlass(page){
+  for(const link of page.querySelectorAll('.credit-links a')){
+    if(creditControls.has(link))continue;
+    creditControls.add(link);
+    link.draggable=false;
+    registerGlassPress(link,{optical:false,stretch:.07,travel:.55});
+  }
+}
+
+for(const el of [audio,motion])registerOpticalButton(el);
+
+const previewControlNames={
+  ar:'عناصر التحكم في المعاينة',bn:'প্রিভিউ নিয়ন্ত্রণ',de:'Vorschausteuerung',es:'Controles de la vista previa',
+  'es-419':'Controles de la vista previa',fr:'Commandes de l’aperçu',hi:'पूर्वावलोकन नियंत्रण',id:'Kontrol pratinjau',
+  it:'Controlli dell’anteprima',ja:'プレビューの操作',kk:'Алдын ала қарауды басқару',ko:'미리보기 제어',
+  ky:'Алдын ала көрүүнү башкаруу',ms:'Kawalan pratonton',nl:'Voorbeeldbediening','pt-BR':'Controles da prévia',
+  ru:'Управление предпросмотром',sw:'Vidhibiti vya onyesho la kukagua',tr:'Önizleme kontrolleri',
+  uk:'Керування попереднім переглядом',ur:'پیش منظر کے کنٹرول',uz:'Ko‘rib chiqishni boshqarish',
+  'yue-Hant':'預覽控制項','zh-Hans':'预览控制'
+};
+const compactTools=matchMedia('(max-width:640px)');
+const extras=document.createElement('div');
+extras.id='corner-controls';
+extras.className='corner-controls';
+const more=document.createElement('button');
+more.type='button';
+more.className='optical-button corner-controls-toggle';
+function namePreviewControls(){
+  const name=previewControlNames[document.documentElement.lang]||'Preview controls';
+  more.setAttribute('aria-label',name);
+  more.title=name;
+}
+namePreviewControls();
+window.addEventListener('hadithly:language',namePreviewControls);
+more.setAttribute('aria-controls',extras.id);
+more.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M5 7h5m4 0h5M5 12h9m4 0h1M5 17h1m4 0h9M10 5v4m4 1v4M6 15v4"/></svg>';
+island.append(more,extras);
+extras.append(audio,motion);
+registerOpticalButton(more);
+let homeTools,phoneLock,phoneStage;
+function showExtraControls(open,restore=false){
+  more.setAttribute('aria-expanded',String(open));
+  extras.inert=compactTools.matches&&!open;
+  extras.toggleAttribute('data-open',open);
+  if(restore)more.focus({preventScroll:true});
+  glass.refresh();
+}
+function arrangeCornerControls(){
+  const language=document.querySelector('.language-trigger');
+  const before=homeTools?.querySelector('.phone-stage');
+  const host=homeTools||island;
+  const controls=compactTools.matches?[language,more,extras]:[more,extras,language];
+  for(const control of controls)if(control)host.insertBefore(control,before||null);
+  placePhoneLock();
+  glass.refresh();
+}
+function placePhoneLock(){
+  if(!phoneLock)return;
+  if(compactTools.matches){
+    if(phoneLock.parentNode!==extras)extras.prepend(phoneLock);
+  }else{
+    const next=homeTools===phoneStage.parentNode?extras:phoneStage;
+    if(phoneLock.nextElementSibling!==next)next.before(phoneLock);
+  }
+}
+export function placeCornerControls(home){
+  if(homeTools===home)return;
+  showExtraControls(false,extras.contains(document.activeElement)&&compactTools.matches);
+  homeTools=home;
+  arrangeCornerControls();
+}
+export function mountPhoneRotationLock(stage,lock){
+  phoneStage=stage;
+  phoneLock=lock;
+  placePhoneLock();
+  return ()=>{
+    phoneLock=phoneStage=null;
+    lock.remove();
+  };
+}
+showExtraControls(false);
+compactTools.addEventListener('change',()=>{
+  const active=document.activeElement;
+  arrangeCornerControls();
+  showExtraControls(compactTools.matches&&extras.contains(active));
+  if(active===more&&!compactTools.matches)document.querySelector('.language-trigger')?.focus({preventScroll:true});
+  else if(active?.isConnected&&active!==document.body&&active!==document.activeElement)active.focus({preventScroll:true});
+});
+more.addEventListener('click',()=>showExtraControls(!extras.hasAttribute('data-open')));
+document.addEventListener('pointerdown',event=>{
+  if(!extras.hasAttribute('data-open')||more.contains(event.target)||extras.contains(event.target))return;
+  showExtraControls(false,extras.contains(document.activeElement));
+},true);
+document.addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||!extras.hasAttribute('data-open')||document.querySelector('.language-panel:popover-open, dialog.language-panel[open]'))return;
+  event.preventDefault();
+  showExtraControls(false,true);
+});
+dock.addEventListener('focusin',event=>{
+  const link=event.target;
+  const rim=focusPills.get(link);
+  if(!rim||!isTabFocus())return;
+  focusGlassEdge(rim,true);
+  link.toggleAttribute('data-edge-focus',rim.hasAttribute('data-edge-focus'));
+});
+dock.addEventListener('focusout',event=>{
+  const link=event.target;
+  const rim=focusPills.get(link);
+  if(!rim)return;
+  focusGlassEdge(rim,false);
+  delete link.dataset.edgeFocus;
+});
 document.addEventListener('click',e=>{
   if(e.detail&&e.target.closest('.roadmap-trigger'))pulse('light');
 });

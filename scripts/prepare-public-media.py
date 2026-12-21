@@ -11,7 +11,10 @@ REPO = Path(__file__).resolve().parents[1]
 PREVIEW = REPO / "docs/evidence/HAD-94-web-preview.json"
 ORIGIN = "https://assets.hadithly.app"
 TAG = '<meta name="hadithly-public-media" content="r2-v1">'
-ROUTES = ("index.html", "waitlist/index.html", "release-notes/index.html")
+ROUTES = (
+    "index.html", "waitlist/index.html", "release-notes/index.html",
+    "terms/index.html", "privacy/index.html", "credits/index.html",
+)
 MEDIA_PATH = re.compile(r"/assets/(?:canyon|app-preview|handsets|audio)/[a-z0-9][a-z0-9_.-]*\.(?:mp4|webp|png|glb|m4a)")
 HASH = re.compile(r"[a-f0-9]{64}")
 INDEX_FORMAT = re.compile(r"export const publicAssetHashes=Object\.freeze\(Object\.assign\(Object\.create\(null\),(\{.*\})\)\);\n?", re.DOTALL)

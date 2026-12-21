@@ -1,0 +1,29 @@
+.phone-rotation-lock[hidden] {
+  display: none;
+}
+
+.optical-button.phone-rotation-lock {
+  right: calc(var(--tool-end) + var(--tool-size) + var(--tool-gap) + var(--tool-size) + var(--tool-gap));
+}
+
+.phone-rotation-lock[aria-pressed="false"] .shackle-closed,
+.phone-rotation-lock[aria-pressed="true"] .shackle-open {
+  display: none;
+}
+
+@media (width <= 640px) {
+  .optical-button.phone-rotation-lock {
+    right: var(--tool-end);
+    top: calc(
+      max(10px, env(safe-area-inset-top)) + 2 * (var(--tool-size) + var(--tool-gap))
+    );
+  }
+}
+
+@media (width <= 365px) {
+  .optical-button.phone-rotation-lock {
+    top: calc(
+      max(7px, env(safe-area-inset-top)) + 2 * (var(--tool-size) + var(--tool-gap))
+    );
+  }
+}

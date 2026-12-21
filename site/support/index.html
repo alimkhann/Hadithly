@@ -5,12 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Get help with Hadithly.">
     <title>Support · Hadithly</title>
+    <link rel="canonical" href="https://hadithly.app/support/">
     <link rel="stylesheet" href="/styles.css">
     <script src="/operations-config.js" defer></script>
     <script src="/support.js" defer></script>
       <link rel="icon" href="/assets/logo-black.svg" type="image/svg+xml">
-  </head>
+      <link rel="stylesheet" href="/assets/fonts/scene-font-faces.css">
+    <link rel="stylesheet" href="/preloader.css?v=canonical-mark-1">
+    <script type="module" src="/page-preloader.js?v=canonical-mark-1"></script>
+  <script type="module" src="/standalone-language.js?v=rail-lift-1"></script>
+</head>
   <body>
+    <div class="home-preloader" aria-hidden="true"><span>HADITHLY<b>HADITHLY</b></span></div>
     <a class="skip-link" href="#main">Skip to content</a>
     <div class="shell">
       <header class="site-header"><a class="brand" href="/" aria-label="Hadithly home"><img src="/assets/logo-black.svg" width="28" height="28" alt="">Hadithly</a><nav aria-label="Main navigation"><a href="/">App preview</a><a aria-current="page" href="/support/">Support</a><a href="/status/">Status</a></nav></header>
@@ -28,13 +34,13 @@
           <p id="form-unavailable">The support form is temporarily unavailable. You can email support above.</p>
           <form id="support-form" hidden>
             <label for="email">Your reply email</label>
-            <input id="email" name="email" type="email" autocomplete="email" maxlength="254" required>
+            <input id="email" name="email" type="email" dir="ltr" autocomplete="email" maxlength="254" required>
             <label for="topic">What do you need help with?</label>
             <select id="topic" name="topic"><option value="account">Account</option><option value="subscription">Subscription</option><option value="reading">Reading</option><option value="accessibility">Accessibility</option><option value="other">Other</option></select>
             <label for="platform">Platform</label>
             <select id="platform" name="platform"><option value="ios">iOS</option><option value="android">Android</option><option value="web">Website</option></select>
             <label for="message">How can we help?</label>
-            <textarea id="message" name="message" minlength="10" maxlength="2000" rows="6" aria-describedby="privacy-note" required></textarea>
+            <textarea dir="auto" id="message" name="message" minlength="10" maxlength="2000" rows="6" aria-describedby="privacy-note" required></textarea>
             <p id="privacy-note" class="meta">Include your app version if useful. Do not include passwords, codes, notes, reading history, evidence, or payment details. No attachments. Your message stays in our private support inbox; only a request reference is emailed to our operator. Cloudflare Turnstile checks this form for spam. Requests expire from our support database after 30 days. Email sent directly to support is kept for up to 90 days after closure.</p>
             <div class="honeypot" aria-hidden="true"><label for="website">Leave this empty</label><input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></div>
             <div id="support-challenge"></div>

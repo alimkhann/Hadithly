@@ -7,8 +7,13 @@
     <title>Open a hadith · Hadithly</title>
     <link rel="stylesheet" href="/styles.css">
       <link rel="icon" href="/assets/logo-black.svg" type="image/svg+xml">
-  </head>
+      <link rel="stylesheet" href="/assets/fonts/scene-font-faces.css">
+    <link rel="stylesheet" href="/preloader.css?v=canonical-mark-1">
+    <script type="module" src="/page-preloader.js?v=canonical-mark-1"></script>
+  <script type="module" src="/standalone-language.js?v=rail-lift-1"></script>
+</head>
   <body>
+    <div class="home-preloader" aria-hidden="true"><span>HADITHLY<b>HADITHLY</b></span></div>
     <a class="skip-link" href="#main">Skip to content</a>
     <div class="shell">
       <header class="site-header"><a class="brand" href="/" aria-label="Hadithly home"><img src="/assets/logo-black.svg" width="28" height="28" alt="">Hadithly</a><nav aria-label="Main navigation"><a href="/">App preview</a><a href="/support/">Support</a><a href="/status/">Status</a></nav></header>
@@ -18,14 +23,14 @@
           <p class="lede" id="canonical-status">Opening this hadith…</p>
 
           <article id="canonical-resolved" hidden>
-            <h1 id="canonical-reference">Hadith</h1>
-            <p class="lede" id="canonical-meta"></p>
-            <p class="scope-line" id="canonical-scope"></p>
+            <h1 id="canonical-reference" translate="no">Hadith</h1>
+            <p class="lede" id="canonical-meta" translate="no"></p>
+            <p class="scope-line" id="canonical-scope" translate="no"></p>
 
             <section id="canonical-text" hidden aria-label="Hadith text">
-              <p class="arabic" id="canonical-arabic" dir="rtl" lang="ar"></p>
+              <p class="arabic" id="canonical-arabic" translate="no" dir="rtl" lang="ar"></p>
               <section id="canonical-translation-block" hidden>
-                <p class="translation" id="canonical-translation"></p>
+                <p class="translation" id="canonical-translation" translate="no"></p>
                 <p class="fallback-note" id="canonical-fallback-note" hidden>
                   This link requested a translation we do not have yet, so the
                   provider English text is shown instead.

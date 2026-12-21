@@ -162,6 +162,7 @@ if (AudioContextClass) {
 
   function startAmbient(event) {
     if (!event.isTrusted || event.detail === 0 || !inside() ||
+      document.documentElement.dataset.homeUi==='intro' ||
       event.composedPath().includes(button)) return;
     document.removeEventListener('click', startAmbient, true);
     if (preference === 'off' || wanted) return;
