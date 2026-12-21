@@ -89,7 +89,8 @@ private struct BetaFeedbackView: View {
                         }
                         HStack(alignment: .bottom, spacing: 4) {
                             TextField(text: $text, axis: .vertical) {
-                                Text("description", tableName: "BetaFeedback")
+                                Text("description", tableName: "BetaFeedback").foregroundStyle(
+                                    Color(uiColor: .label).opacity(0.65))
                             }
                             .lineLimit(2...7)
                             .accessibilityIdentifier("betaFeedback.description")
@@ -125,7 +126,8 @@ private struct BetaFeedbackView: View {
                     Toggle(isOn: $shake) {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("shake", tableName: "BetaFeedback")
-                            Text("hint", tableName: "BetaFeedback").font(.footnote).foregroundStyle(.secondary)
+                            Text("hint", tableName: "BetaFeedback").font(.footnote).foregroundStyle(
+                                Color(uiColor: .label).opacity(0.76))
                         }
                     }
                     .tint(.blue)
@@ -142,7 +144,7 @@ private struct BetaFeedbackView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Color(uiColor: .systemBackground))
-                    .background(.primary.opacity(draft.canOpen ? 1 : 0.68), in: Capsule())
+                    .background(Color(uiColor: .label).opacity(draft.canOpen ? 1 : 0.70), in: Capsule())
                     .disabled(!draft.canOpen || voice.active)
                     .accessibilityIdentifier("betaFeedback.openEmail")
                     VStack(spacing: 2) {
@@ -152,7 +154,7 @@ private struct BetaFeedbackView: View {
                         }
                     }
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(uiColor: .label).opacity(0.76))
                     .multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 24)
@@ -178,6 +180,8 @@ private struct BetaFeedbackView: View {
         .onChange(of: phase) { _, value in
             if value == .background { voice.stop() }
         }
+        .presentationDragIndicator(.hidden)
+        .presentationBackground(Color(uiColor: .systemBackground))
         .presentationDetents([.height(510), .large])
     }
 }

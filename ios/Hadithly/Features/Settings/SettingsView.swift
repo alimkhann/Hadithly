@@ -131,6 +131,7 @@ struct SettingsView: View {
                 SettingsLinkRow(destination: .helpAndSupport)
                     if let openBetaFeedback {
                         Toggle(isOn: $shakeFeedback) { Text("shake", tableName: "BetaFeedback") }
+                            .tint(.blue)
                         Button(action: openBetaFeedback) {
                             Label {
                                 Text("send", tableName: "BetaFeedback")
