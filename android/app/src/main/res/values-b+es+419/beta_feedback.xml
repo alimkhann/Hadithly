@@ -1,0 +1,16 @@
+<resources>
+    <string name="beta_description">¿Qué pasó?</string>
+    <string name="beta_privacy">Nuestro equipo puede revisar tu informe para mejorar Hadithly. Comprueba si contiene datos privados antes de enviarlo.</string>
+    <string name="beta_send">Enviar comentarios</string>
+    <string name="beta_share_draft">Compartir borrador</string>
+    <string name="beta_shake">Agitar para informar de un problema</string>
+    <string name="beta_remove">Quitar imagen</string>
+    <string name="beta_failed">No se pudo abrir el borrador.</string>
+    <string name="beta_hint">Desactívalo aquí</string>
+    <string name="beta_support">Contactar al equipo de soporte</string>
+    <string name="beta_dictate">Dictar</string>
+    <string name="beta_unavailable">El dictado no está disponible. Puedes escribir.</string>
+    <string name="beta_voice_privacy">El servicio de voz del dispositivo puede procesar tu voz en línea. Hadithly solo recibe el texto. Puedes cancelar y escribir.</string>
+    <string name="beta_add_image">Agregar imagen</string>
+    <string name="beta_image_error">No se pudo cargar la imagen. Elige otra.</string>
+</resources>

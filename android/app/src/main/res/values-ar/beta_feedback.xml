@@ -1,0 +1,16 @@
+<resources>
+    <string name="beta_description">صف المشكلة وخطوات تكرارها</string>
+    <string name="beta_privacy">قد يراجع فريقنا بلاغك لتحسين Hadithly. تأكد من خلوه من المعلومات الخاصة قبل مشاركته.</string>
+    <string name="beta_send">الإبلاغ عن مشكلة</string>
+    <string name="beta_share_draft">مشاركة المسودة</string>
+    <string name="beta_shake">هز للإبلاغ عن مشكلة</string>
+    <string name="beta_remove">إزالة الصورة</string>
+    <string name="beta_failed">تعذر فتح المسودة. حاول مرة أخرى.</string>
+    <string name="beta_hint">أوقف الخيار لتعطيله</string>
+    <string name="beta_support">تواصل مع الدعم</string>
+    <string name="beta_dictate">إملاء</string>
+    <string name="beta_unavailable">الإملاء غير متاح. يمكنك الكتابة.</string>
+    <string name="beta_voice_privacy">قد تعالج خدمة الكلام على جهازك صوتك عبر الإنترنت. يستلم Hadithly النص فقط. يمكنك الإلغاء والكتابة.</string>
+    <string name="beta_add_image">إضافة صورة</string>
+    <string name="beta_image_error">تعذر تحميل الصورة. اختر صورة أخرى.</string>
+</resources>

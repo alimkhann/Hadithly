@@ -1,0 +1,16 @@
+<resources>
+    <string name="beta_description">Не болды?</string>
+    <string name="beta_privacy">Командамыз Hadithly қолданбасын жақсарту үшін пікіріңізді қарай алады. Жібермес бұрын жеке мәліметтерді тексеріңіз.</string>
+    <string name="beta_send">Пікір жіберу</string>
+    <string name="beta_share_draft">Нобаймен бөлісу</string>
+    <string name="beta_shake">Қате туралы хабарлау үшін шайқау</string>
+    <string name="beta_remove">Суретті алып тастау</string>
+    <string name="beta_failed">Жоба ашылмады.</string>
+    <string name="beta_hint">Осы жерден өшіруге болады</string>
+    <string name="beta_support">Қолдау қызметіне жазу</string>
+    <string name="beta_dictate">Диктант</string>
+    <string name="beta_unavailable">Диктант қолжетімсіз. Мәтінді теріңіз.</string>
+    <string name="beta_voice_privacy">Құрылғының сөйлеу қызметі дауысыңызды онлайн өңдеуі мүмкін. Hadithly тек мәтінді алады. Бас тартып, мәтінді тере аласыз.</string>
+    <string name="beta_add_image">Сурет қосу</string>
+    <string name="beta_image_error">Сурет жүктелмеді. Басқасын таңдаңыз.</string>
+</resources>

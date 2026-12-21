@@ -13,6 +13,7 @@ struct AppConfig {
     let privacyPolicyURL: URL?
     let termsOfUseURL: URL?
     let protectedCorpusEnabled: Bool
+    let isExternalTestFlight: Bool
 
     static func hasBackendEndpoint(_ endpoint: String) -> Bool {
         guard let url = URLComponents(string: endpoint),
@@ -42,6 +43,7 @@ struct AppConfig {
         self.privacyPolicyURL = (info["PrivacyPolicyURL"] as? String).flatMap(URL.init(string:))
         self.termsOfUseURL = (info["TermsOfUseURL"] as? String).flatMap(URL.init(string:))
         self.protectedCorpusEnabled = info["ProtectedCorpusEnabled"] as? String == "YES"
+        self.isExternalTestFlight = info["HadithlyReleaseChannel"] as? String == "testflight-beta"
     }
 }
 
@@ -158,7 +160,8 @@ final class AppEnvironment {
             }
         }
         self.config = config
-        self.analytics = UsageStatistics(cloudURL: dataURL, defaults: defaults)
+        self.analytics = UsageStatistics(
+            cloudURL: dataURL, defaults: defaults, collectionAllowed: !config.isExternalTestFlight)
         self.guestData = guestData ?? GuestDataStore(inMemory: isolatedReading)
         if !AppMode.isPrivatePreview {
             Clerk.configure(
@@ -166,7 +169,7 @@ final class AppEnvironment {
                 options: isolatedReading
                     ? .init(
                         telemetryEnabled: false, keychainConfig: .init(service: fixtureNamespace), proxyUrl: dataURL)
-                    : .init())
+                    : .init(telemetryEnabled: !config.isExternalTestFlight))
         }
         self.purchases = PurchaseManager(
             apiKey: isolatedReading ? "" : config.revenueCatAPIKey,

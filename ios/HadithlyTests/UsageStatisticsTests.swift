@@ -71,11 +71,13 @@ import XCTest
     func testCorruptRetryStateCannotOverflowOrRestoreUnboundedAttempts() throws {
         let hour = Int(Date().timeIntervalSince1970 / 3600)
         let summary: [String: Any] = ["version": 1, "platform": "ios", "batchId": UUID().uuidString.lowercased(), "hour": hour,
-            "counters": [["metric": "reader_open_result.guest_online", "count": 1]]]
+            "counters": [["metric": "reader_open_result.guest_online", "count": 1]],
+        ]
         for invalidHour in [hour, Int.max] {
             defaults.set(true, forKey: "analytics.sharing")
             let raw: [String: Any] = ["day": hour / 24, "admitted": 0, "hour": invalidHour, "counts": [:],
-                "pending": [["summary": summary, "attempts": -100]]]
+                "pending": [["summary": summary, "attempts": -100]],
+            ]
             defaults.set(try JSONSerialization.data(withJSONObject: raw), forKey: "analytics.counts.v1")
             let store = UsageStatistics(cloudURL: "invalid", defaults: defaults)
             store.record(.readerOpenResultGuestOnline)
@@ -93,6 +95,21 @@ import XCTest
         defaults.set(true, forKey: "analytics.sharing")
         XCTAssertTrue(UsageStatistics(cloudURL: "invalid", defaults: defaults).sharing)
     }
+    func testExternalBetaDoesNotResumeOrChangeStoredAnalytics() {
+        let pending = Data("existing counters".utf8)
+        defaults.set(true, forKey: "analytics.sharing")
+        defaults.set(pending, forKey: "analytics.counts.v1")
+        let store = UsageStatistics(
+            cloudURL: "https://fixture.convex.cloud", defaults: defaults, collectionAllowed: false)
+        store.setSharing(true)
+        store.record(.readerOpenResultGuestOnline)
+        store.flush()
+        store.clearPending()
+        XCTAssertFalse(store.sharing)
+        XCTAssertTrue(defaults.bool(forKey: "analytics.sharing"))
+        XCTAssertEqual(defaults.data(forKey: "analytics.counts.v1"), pending)
+    }
+
     func testClosedCatalogAndPreparedExamples() {
         XCTAssertEqual(Set(AnalyticsMetric.allCases.map { $0.rawValue.split(separator: ".")[0] }).count, 10)
         XCTAssertEqual(Set(PreparedTranslationExample.translations.keys), Set(SupportedLanguages.all.map(\.code)))

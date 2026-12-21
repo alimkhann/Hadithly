@@ -1,4 +1,6 @@
 import argparse
+import base64
+import binascii
 import getpass
 import ipaddress
 import json
@@ -57,20 +59,64 @@ def debug_profile(override):
     return validate(profile["url"], key), key
 
 
+def configure_testflight_beta(settings, endpoint, env):
+    if endpoint != CLOUD_DEVELOPMENT:
+        raise ValueError("TestFlightBeta requires the named Cloud Development endpoint.")
+    private_flags = ("HADITHLY_PROTECTED_CORPUS_ENABLED", "LOCAL_QA_KEY", "DIAGNOSTICS_DSN")
+    if (
+        env.get(private_flags[0], "") not in ("", "NO")
+        or any(env.get(key) for key in private_flags[1:])
+        or any(key in settings for key in ("LocalQaKey", "NSAppTransportSecurity", "NSLocalNetworkUsageDescription"))
+        or {"DEBUG", "FAWAZ_PREVIEW", "DIAGNOSTICS_VERIFICATION"} & set(
+            env.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "").split()
+        )
+    ):
+        raise ValueError("TestFlightBeta cannot include private or debug configuration.")
+    if env.get("APP_ATTEST_ENVIRONMENT") != "production":
+        raise ValueError("TestFlightBeta requires distribution App Attest.")
+    clerk = env.get("CLERK_PUBLISHABLE_KEY", "")
+    issuer = env.get("CLERK_FRONTEND_API_URL", "")
+    encoded = clerk.removeprefix("pk_test_")
+    if not re.fullmatch(r"https://[a-z0-9-]+\.clerk\.accounts\.dev", issuer) or not re.fullmatch(
+        r"pk_test_[A-Za-z0-9_-]{1,254}={0,2}", clerk
+    ):
+        raise ValueError("TestFlightBeta needs the approved Development Clerk issuer and public SDK key.")
+    try:
+        decoded = base64.b64decode(encoded + "=" * (-len(encoded) % 4), altchars=b"-_", validate=True)
+    except binascii.Error:
+        raise ValueError("TestFlightBeta Clerk SDK key is malformed.") from None
+    if decoded != (issuer.removeprefix("https://") + "$").encode("ascii"):
+        raise ValueError("TestFlightBeta Clerk SDK key does not match the configured development issuer.")
+    revenuecat = env.get("REVENUECAT_API_KEY", "")
+    if not re.fullmatch(r"appl_[A-Za-z0-9_-]+", revenuecat) or any(
+        marker in revenuecat.casefold() for marker in ("your_", "placeholder", "example")
+    ):
+        raise ValueError("TestFlightBeta needs its approved iOS RevenueCat public SDK key.")
+    settings["ConvexURL"] = endpoint
+    settings["HadithlyReleaseChannel"] = "testflight-beta"
+
+
 def ios():
     source = Path(os.environ["SCRIPT_INPUT_FILE_0"])
     target = Path(os.environ["SCRIPT_OUTPUT_FILE_0"])
     settings = plistlib.loads(source.read_bytes())
     override = os.environ.get("CONVEX_URL", "")
     if os.environ["CONFIGURATION"] == "Debug":
+        if os.environ.get("HADITHLY_RELEASE_CHANNEL") == "external-beta":
+            settings["HadithlyReleaseChannel"] = "external-beta"
         url, key = debug_profile(override)
         settings["ConvexURL"] = url
         if key:
             settings["LocalQaKey"] = key
         settings["NSAppTransportSecurity"] = {"NSAllowsLocalNetworking": True}
         settings["NSLocalNetworkUsageDescription"] = "Connect to the local Hadithly development server."
+    elif os.environ["CONFIGURATION"] == "TestFlightBeta":
+        configure_testflight_beta(settings, override, os.environ)
     elif override != PRODUCTION:
         raise ValueError
+    if settings.get("HadithlyReleaseChannel") == "external-beta":
+        settings["NSMicrophoneUsageDescription"] = "Dictate feedback into a draft. Audio is not attached."
+        settings["NSSpeechRecognitionUsageDescription"] = "Convert your feedback to editable text on this device."
     target.write_bytes(plistlib.dumps(settings, sort_keys=False))
 
 
@@ -89,7 +135,9 @@ def main():
             print(debug_profile(os.environ.get("CONVEX_URL"))[0])
         else:
             ios()
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        if isinstance(error, ValueError) and str(error).startswith("TestFlightBeta "):
+            sys.exit(str(error))
         sys.exit("Invalid Hadithly Convex configuration. Check the build override and private local profile.")
 
 

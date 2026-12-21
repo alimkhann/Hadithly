@@ -14,6 +14,8 @@ struct SettingsView: View {
     @Environment(Clerk.self) private var clerk
     @Environment(UserLibraryModel.self) private var library
     @Environment(\.readerPalette) private var palette
+    @AppStorage("betaFeedback.shake") private var shakeFeedback = true
+    @Environment(\.openBetaFeedback) private var openBetaFeedback
 
     @Environment(ReadingActivity.self) private var guestActivity: ReadingActivity?
     @State private var showingReadingActivity = false
@@ -127,6 +129,20 @@ struct SettingsView: View {
                 Section {
                 SettingsLinkRow(destination: .privacyAndData)
                 SettingsLinkRow(destination: .helpAndSupport)
+                    if let openBetaFeedback {
+                        Toggle(isOn: $shakeFeedback) { Text("shake", tableName: "BetaFeedback") }
+                            .tint(.blue)
+                        Button(action: openBetaFeedback) {
+                            Label {
+                                Text("send", tableName: "BetaFeedback")
+                            } icon: {
+                                Image(systemName: "bubble.left")
+                            }
+                            .foregroundStyle(palette.textPrimary)
+                            .frame(minHeight: 44)
+                        }
+                        .accessibilityIdentifier("settings.row.betaFeedback")
+                    }
                 SettingsLinkRow(destination: .aboutAndLegal)
                 } header: {
                     sectionHeading("Support")

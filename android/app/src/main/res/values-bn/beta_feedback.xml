@@ -1,0 +1,16 @@
+<resources>
+    <string name="beta_description">কী ঘটেছিল?</string>
+    <string name="beta_privacy">Hadithly উন্নত করতে আমাদের দল আপনার প্রতিবেদন দেখতে পারে। পাঠানোর আগে ব্যক্তিগত তথ্য যাচাই করুন।</string>
+    <string name="beta_send">মতামত পাঠান</string>
+    <string name="beta_share_draft">খসড়া শেয়ার করুন</string>
+    <string name="beta_shake">সমস্যা জানাতে ঝাঁকান</string>
+    <string name="beta_remove">ছবি সরান</string>
+    <string name="beta_failed">খসড়াটি খোলা যায়নি।</string>
+    <string name="beta_hint">এখানে বন্ধ করতে পারেন</string>
+    <string name="beta_support">সহায়তা নিন</string>
+    <string name="beta_dictate">মুখে বলুন</string>
+    <string name="beta_unavailable">কথা বলে লেখা যাচ্ছে না। টাইপ করুন।</string>
+    <string name="beta_voice_privacy">আপনার ডিভাইস অনলাইনে কণ্ঠস্বর প্রক্রিয়া করতে পারে। Hadithly শুধু লেখা পায়। বাতিল করে টাইপ করতে পারেন।</string>
+    <string name="beta_add_image">ছবি যোগ করুন</string>
+    <string name="beta_image_error">ছবি লোড হয়নি। অন্য ছবি বাছুন।</string>
+</resources>

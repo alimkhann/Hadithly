@@ -226,6 +226,7 @@ private struct ReaderEntryCover<Destination: View>: ViewModifier {
             }
         ) {
             PresentedReader(item: transitionTarget, namespace: namespace, reduceMotion: reduceMotion, reader: reader)
+                .modifier(BetaFeedbackHost())
                 .interactiveDismissDisabled()
         }
         .onChange(of: item, initial: true) { _, target in
