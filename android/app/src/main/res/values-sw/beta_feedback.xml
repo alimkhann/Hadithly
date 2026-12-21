@@ -1,14 +1,16 @@
 <resources>
     <string name="beta_description">Nini kilitokea?</string>
-    <string name="beta_privacy">Kagua picha ya skrini. Unachagua cha kutuma na wakati wake.</string>
+    <string name="beta_privacy">Timu yetu inaweza kukagua ripoti yako ili kuboresha Hadithly. Angalia taarifa binafsi kabla ya kutuma.</string>
     <string name="beta_send">Tuma maoni</string>
     <string name="beta_share_draft">Shiriki rasimu</string>
     <string name="beta_shake">Tikisa kuripoti tatizo</string>
-    <string name="beta_remove">Ondoa picha ya skrini</string>
+    <string name="beta_remove">Ondoa picha</string>
     <string name="beta_failed">Rasimu haikufunguka.</string>
     <string name="beta_hint">Zima hapa</string>
     <string name="beta_support">Wasiliana na usaidizi</string>
     <string name="beta_dictate">Tamka</string>
     <string name="beta_unavailable">Uandishi wa sauti haupatikani. Andika hapa.</string>
     <string name="beta_voice_privacy">Huduma ya kifaa inaweza kuchakata sauti yako mtandaoni. Hadithly hupokea maandishi pekee. Unaweza kughairi na kuandika.</string>
+    <string name="beta_add_image">Ongeza picha</string>
+    <string name="beta_image_error">Picha haikupakiwa. Chagua nyingine.</string>
 </resources>

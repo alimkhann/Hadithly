@@ -3,14 +3,19 @@ package com.hadithly.app
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.net.Uri
+import android.os.Build
 import android.speech.RecognizerIntent
 import android.view.PixelCopy
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -29,11 +34,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MicNone
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -52,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -75,6 +83,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.hadithly.app.features.settings.SettingsLinks
 import java.io.File
+import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -97,7 +106,37 @@ internal class ShakeDetector {
     }
 }
 
-private class FeedbackControls(context: Context, val open: () -> Unit) {
+internal enum class FeedbackEntry { Settings, Shake }
+
+internal class FeedbackAttachment<T>(val entry: FeedbackEntry) {
+    val capturesWindow get() = entry == FeedbackEntry.Shake
+    var image by mutableStateOf<T?>(null)
+        private set
+    var pending by mutableStateOf<Any?>(null)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+
+    fun begin(): Any = Any().also {
+        pending = it
+        failed = false
+    }
+
+    fun finish(token: Any, result: T?) {
+        if (pending !== token) return
+        pending = null
+        image = result
+        failed = result == null
+    }
+
+    fun clear() {
+        pending = null
+        image = null
+        failed = false
+    }
+}
+
+private class FeedbackControls(context: Context, val open: (FeedbackEntry) -> Unit) {
     private val prefs = context.getSharedPreferences("feedback", Context.MODE_PRIVATE)
     var enabled by mutableStateOf(prefs.getBoolean("shake", true))
         private set
@@ -137,7 +176,9 @@ private val LocalFeedback = staticCompositionLocalOf<FeedbackControls?> { null }
 internal fun BetaFeedbackSettings() {
     val controls = LocalFeedback.current ?: return
     controls.Toggle()
-    TextButton(onClick = controls.open) { Text(stringResource(R.string.beta_send)) }
+    TextButton(onClick = {
+        controls.open(FeedbackEntry.Settings)
+    }) { Text(stringResource(R.string.beta_send)) }
 }
 
 @Composable
@@ -156,16 +197,19 @@ internal fun BetaFeedbackHost(active: Boolean, content: @Composable () -> Unit) 
             }?.forEach { it.delete() }
         }
     }
-    var showing by remember { mutableStateOf(false) }
-    var screenshot by remember { mutableStateOf<Bitmap?>(null) }
+    var draft by remember { mutableStateOf<FeedbackAttachment<Bitmap>?>(null) }
     val window = LocalActivity.current?.window
     var capturing by remember { mutableStateOf(false) }
     val controls = remember(view, window) {
-        FeedbackControls(context) {
-            if (!showing && !capturing && view.hasWindowFocus()) {
-                if (window == null || view.width == 0 || view.height == 0) {
-                    showing = true
+        FeedbackControls(context) { entry ->
+            if (draft == null && !capturing && view.hasWindowFocus()) {
+                val attachment = FeedbackAttachment<Bitmap>(entry)
+                if (!attachment.capturesWindow || window == null || view.width == 0 ||
+                    view.height == 0
+                ) {
+                    draft = attachment
                 } else {
+                    val token = attachment.begin()
                     capturing = true
                     val image = Bitmap.createBitmap(
                         view.width,
@@ -176,20 +220,26 @@ internal fun BetaFeedbackHost(active: Boolean, content: @Composable () -> Unit) 
                         PixelCopy.request(window, image, { status ->
                             capturing = false
                             if (view.hasWindowFocus()) {
-                                screenshot = image.takeIf { status == PixelCopy.SUCCESS }
-                                showing = true
+                                attachment.finish(
+                                    token,
+                                    image.takeIf {
+                                        status == PixelCopy.SUCCESS
+                                    }
+                                )
+                                draft = attachment
                             }
                         }, view.handler)
                     } catch (_: IllegalArgumentException) {
                         capturing = false
-                        showing = true
+                        attachment.clear()
+                        draft = attachment
                     }
                 }
             }
         }
     }
     CompositionLocalProvider(LocalFeedback provides controls, content = content)
-    if (active && controls.enabled && !showing) {
+    if (active && controls.enabled && draft == null) {
         LifecycleResumeEffect(view) {
             val sensors = context.getSystemService(SensorManager::class.java)
             val detector = ShakeDetector()
@@ -202,7 +252,7 @@ internal fun BetaFeedbackHost(active: Boolean, content: @Composable () -> Unit) 
                             x * x + y * y + z * z
                         )
                     ) {
-                        controls.open()
+                        controls.open(FeedbackEntry.Shake)
                     }
                 }
             }
@@ -212,11 +262,13 @@ internal fun BetaFeedbackHost(active: Boolean, content: @Composable () -> Unit) 
             onPauseOrDispose { sensors.unregisterListener(listener) }
         }
     }
-    if (showing) {
-        FeedbackSheet(controls, screenshot, remove = { screenshot = null }, close = {
-            showing = false
-            screenshot = null
-        })
+    draft?.let { attachment ->
+        key(attachment) {
+            FeedbackSheet(controls, attachment) {
+                attachment.clear()
+                if (draft === attachment) draft = null
+            }
+        }
     }
 }
 
@@ -224,12 +276,12 @@ internal fun BetaFeedbackHost(active: Boolean, content: @Composable () -> Unit) 
 @Composable
 private fun FeedbackSheet(
     controls: FeedbackControls,
-    screenshot: Bitmap?,
-    remove: () -> Unit,
+    attachment: FeedbackAttachment<Bitmap>,
     close: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val screenshot = attachment.image
     var text by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var voiceUnavailable by remember { mutableStateOf(false) }
@@ -320,16 +372,23 @@ private fun FeedbackSheet(
                                 null,
                                 Modifier.size(114.dp).clip(MaterialTheme.shapes.large),
                                 alignment = Alignment.TopCenter,
-                                contentScale = ContentScale.Crop
+                                contentScale = if (attachment.capturesWindow) {
+                                    ContentScale.Crop
+                                } else {
+                                    ContentScale.Fit
+                                }
                             )
                             FilledTonalIconButton(
-                                remove,
+                                attachment::clear,
                                 Modifier.align(Alignment.TopEnd),
                                 enabled = !busy
                             ) {
                                 Icon(Icons.Default.Close, stringResource(R.string.beta_remove))
                             }
                         }
+                    }
+                    if (attachment.entry == FeedbackEntry.Settings && screenshot == null) {
+                        FeedbackImagePicker(attachment, enabled = !busy)
                     }
                     val color = MaterialTheme.colorScheme.onSurface
                     Row(verticalAlignment = Alignment.Bottom) {
@@ -385,7 +444,7 @@ private fun FeedbackSheet(
                     ),
                     disabledContentColor = MaterialTheme.colorScheme.surface
                 ),
-                enabled = text.isNotBlank() && !busy,
+                enabled = text.isNotBlank() && !busy && attachment.pending == null,
                 modifier = Modifier.fillMaxWidth().heightIn(
                     min = 48.dp
                 )
@@ -416,6 +475,103 @@ private fun FeedbackSheet(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun FeedbackImagePicker(attachment: FeedbackAttachment<Bitmap>, enabled: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            val token = attachment.pending ?: return@rememberLauncherForActivityResult
+            if (uri == null) {
+                attachment.clear()
+            } else {
+                scope.launch {
+                    val image = withContext(Dispatchers.IO) { decodeFeedbackPhoto(context, uri) }
+                    attachment.finish(token, image)
+                }
+            }
+        }
+    if (attachment.pending != null) {
+        CircularProgressIndicator(Modifier.size(28.dp))
+    } else {
+        TextButton(onClick = {
+            val token = attachment.begin()
+            try {
+                picker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            } catch (_: android.content.ActivityNotFoundException) {
+                attachment.finish(token, null)
+            } catch (_: SecurityException) {
+                attachment.finish(token, null)
+            }
+        }, enabled = enabled) {
+            Icon(Icons.Default.AddPhotoAlternate, null)
+            Text(stringResource(R.string.beta_add_image), Modifier.padding(start = 8.dp))
+        }
+        if (attachment.failed) {
+            Text(
+                stringResource(R.string.beta_image_error),
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+}
+
+private const val MAX_PHOTO_SIDE = 2048
+private const val MAX_PHOTO_BYTES = 20 * 1024 * 1024
+
+internal fun feedbackSampleSize(width: Int, height: Int): Int {
+    require(width > 0 && height > 0 && width.toLong() * height <= 100_000_000)
+    var sample = 1
+    while (maxOf(width, height) > MAX_PHOTO_SIDE * sample) sample *= 2
+    return sample
+}
+
+private fun decodeFeedbackPhoto(context: Context, uri: Uri): Bitmap? {
+    if (uri.scheme != "content") return null
+    return try {
+        val resolver = context.contentResolver
+        val file = resolver.openAssetFileDescriptor(uri, "r") ?: return null
+        val bytes = file.use {
+            val length = it.length
+            if (length == 0L || length > MAX_PHOTO_BYTES) return null
+            val capacity = if (length > 0) length.toInt() else MAX_PHOTO_BYTES
+            val buffer = ByteBuffer.allocate(capacity)
+            it.createInputStream().use { input ->
+                while (buffer.hasRemaining()) {
+                    val read = input.read(buffer.array(), buffer.position(), buffer.remaining())
+                    if (read <= 0) break
+                    buffer.position(buffer.position() + read)
+                }
+                if (input.read() != -1) return null
+            }
+            buffer.flip()
+            buffer
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            val source = ImageDecoder.createSource(bytes)
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setTargetSampleSize(feedbackSampleSize(info.size.width, info.size.height))
+            }
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes.array(), 0, bytes.limit(), bounds)
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = feedbackSampleSize(bounds.outWidth, bounds.outHeight)
+            }
+            BitmapFactory.decodeByteArray(bytes.array(), 0, bytes.limit(), options)
+        }
+    } catch (_: java.io.IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
     }
 }
 

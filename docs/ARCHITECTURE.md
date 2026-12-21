@@ -76,8 +76,11 @@ Only builds explicitly marked `external-beta` expose feedback. Set
 Reader each host the sheet. Android hosts it around MainTabs. Settings opens
 the same editor when the persisted shake preference is off.
 
-The draft holds user text, app version and an optional in-memory window
-snapshot. Opening the system composer is explicit. Android writes a private
+Each draft owns its text, app version and optional image. Shake captures the
+window before presentation. Settings starts empty and offers a single image
+through the system picker without library access. Only the current selection
+can update that draft. Both paths preview the removable image in memory.
+Opening the system composer is explicit. Android writes a private
 cache file only for that handoff, grants read access to the selected recipient,
 schedules deletion after ten minutes and prunes expired files on re-entry.
 The microphone starts dictation only on request. iOS requires on-device

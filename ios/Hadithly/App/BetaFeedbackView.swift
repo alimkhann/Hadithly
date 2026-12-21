@@ -1,8 +1,12 @@
 import AVFoundation
+import CoreTransferable
+import ImageIO
 import MessageUI
+import PhotosUI
 import Speech
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 private struct BetaFeedbackActionKey: EnvironmentKey {
     static let defaultValue: (() -> Void)? = nil
@@ -19,23 +23,23 @@ struct BetaFeedbackHost: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("betaFeedback.shake") private var shake = true
     @State private var capture: (() -> UIImage?)?
-    @State private var screenshot: UIImage?
-    @State private var showingDraft = false
+    @State private var attachment: FeedbackAttachment<UIImage>?
     @State private var listenerID = UUID()
 
     func body(content: Content) -> some View {
         if BetaFeedbackDraft.isEnabled(in: Bundle.main.infoDictionary) {
             content
-                .environment(\.openBetaFeedback, open)
+                .environment(\.openBetaFeedback, { open(.settings) })
                 .background {
                     BetaShakeListener(
-                        active: shake && scenePhase == .active && !showingDraft, onShake: open, capture: $capture
+                        active: shake && scenePhase == .active && attachment == nil, onShake: { open(.shake) },
+                        capture: $capture
                     )
                     .accessibilityHidden(true)
                     .id(listenerID)
                 }
-                .sheet(isPresented: $showingDraft, onDismiss: reset) {
-                    BetaFeedbackView(screenshot: $screenshot, shake: $shake)
+                .sheet(item: $attachment, onDismiss: reset) { draft in
+                    BetaFeedbackView(attachment: draft, shake: $shake).id(draft.id)
                 }
         } else {
             content
@@ -43,20 +47,19 @@ struct BetaFeedbackHost: ViewModifier {
     }
 
     private func reset() {
-        screenshot = nil
         listenerID = UUID()
     }
 
-    private func open() {
-        guard scenePhase == .active, !showingDraft else { return }
-        screenshot = capture?()
-        showingDraft = true
+    private func open(_ entry: FeedbackAttachment<UIImage>.Entry) {
+        guard scenePhase == .active, attachment == nil else { return }
+        attachment = FeedbackAttachment(entry) { capture?() }
     }
 }
 
 private struct BetaFeedbackView: View {
     @Environment(\.dismiss) private var dismiss
-    @Binding var screenshot: UIImage?
+    let attachment: FeedbackAttachment<UIImage>
+    @State private var selection: PhotosPickerItem?
     @Binding var shake: Bool
     @State private var text = ""
     @Environment(\.locale) private var locale
@@ -71,14 +74,14 @@ private struct BetaFeedbackView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     VStack(alignment: .leading, spacing: 12) {
-                        if let screenshot {
-                            Image(uiImage: screenshot)
-                                .resizable().scaledToFill()
+                        if let image = attachment.image {
+                            Image(uiImage: image)
+                                .resizable().aspectRatio(contentMode: attachment.entry == .settings ? .fit : .fill)
                                 .frame(width: 114, height: 114, alignment: .top)
                                 .clipShape(RoundedRectangle(cornerRadius: 16))
                                 .overlay(alignment: .topTrailing) {
                                     Button {
-                                        self.screenshot = nil
+                                        attachment.clear()
                                     } label: {
                                         Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
                                             .foregroundStyle(.white, .black.opacity(0.75))
@@ -86,6 +89,23 @@ private struct BetaFeedbackView: View {
                                     }
                                     .accessibilityLabel(Text("remove", tableName: "BetaFeedback"))
                                 }
+                        } else if attachment.entry == .settings {
+                            if selection != nil {
+                                ProgressView().frame(minHeight: 44)
+                            } else {
+                                PhotosPicker(selection: $selection, matching: .images) {
+                                    Label {
+                                        Text("add_image", tableName: "BetaFeedback")
+                                    } icon: {
+                                        Image(systemName: "photo.badge.plus")
+                                    }
+                                    .frame(minHeight: 44)
+                                }
+                                .accessibilityIdentifier("betaFeedback.addImage")
+                                if attachment.failed {
+                                    Text("image_error", tableName: "BetaFeedback").font(.footnote)
+                                }
+                            }
                         }
                         HStack(alignment: .bottom, spacing: 4) {
                             TextField(text: $text, axis: .vertical) {
@@ -145,7 +165,7 @@ private struct BetaFeedbackView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(Color(uiColor: .systemBackground))
                     .background(Color(uiColor: .label).opacity(draft.canOpen ? 1 : 0.70), in: Capsule())
-                    .disabled(!draft.canOpen || voice.active)
+                    .disabled(!draft.canOpen || voice.active || selection != nil)
                     .accessibilityIdentifier("betaFeedback.openEmail")
                     VStack(spacing: 2) {
                         Text("privacy", tableName: "BetaFeedback")
@@ -173,16 +193,52 @@ private struct BetaFeedbackView: View {
                 }
             }
             .sheet(isPresented: $composing) {
-                FeedbackComposer(bodyText: draft.body, screenshot: screenshot, close: { composing = false })
+                FeedbackComposer(bodyText: draft.body, screenshot: attachment.image, close: { composing = false })
             }
         }
-        .onDisappear { voice.stop() }
+        .task(id: selection) {
+            guard let item = selection else { return }
+            let token = attachment.begin()
+            let photo = try? await item.loadTransferable(type: FeedbackPhoto.self)
+            guard !Task.isCancelled, selection == item else { return }
+            attachment.finish(token, image: photo.map { UIImage(cgImage: $0.image) })
+            selection = nil
+        }
+        .onDisappear {
+            voice.stop()
+            if attachment.pending != nil {
+                attachment.clear()
+                selection = nil
+            }
+        }
         .onChange(of: phase) { _, value in
             if value == .background { voice.stop() }
         }
         .presentationDragIndicator(.hidden)
         .presentationBackground(Color(uiColor: .systemBackground))
         .presentationDetents([.height(510), .large])
+    }
+}
+
+private struct FeedbackPhoto: Transferable {
+    let image: CGImage
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { file in
+            let url = file.file
+            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 2048,
+                kCGImageSourceShouldCacheImmediately: true,
+            ]
+            guard let size, size > 0, size <= 20 * 1024 * 1024,
+                let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+            else { throw CocoaError(.fileReadCorruptFile) }
+            return FeedbackPhoto(image: image)
+        }
     }
 }
 

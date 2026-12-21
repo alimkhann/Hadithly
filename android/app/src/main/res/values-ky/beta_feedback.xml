@@ -1,14 +1,16 @@
 <resources>
     <string name="beta_description">Эмне болду?</string>
-    <string name="beta_privacy">Скриншотту текшериңиз. Эмнени качан жөнөтүүнү өзүңүз чечиңиз.</string>
+    <string name="beta_privacy">Hadithly колдонмосун жакшыртуу үчүн билдирүүңүздү карап чыгышыбыз мүмкүн. Жөнөтүүдөн мурун жеке маалыматты текшериңиз.</string>
     <string name="beta_send">Пикир жөнөтүү</string>
     <string name="beta_share_draft">Нусканы бөлүшүү</string>
     <string name="beta_shake">Ката билдирүү үчүн силкиңиз</string>
-    <string name="beta_remove">Скриншотту алып салуу</string>
+    <string name="beta_remove">Сүрөттү алып салуу</string>
     <string name="beta_failed">Долбоор ачылган жок.</string>
     <string name="beta_hint">Бул жерден өчүрө аласыз</string>
     <string name="beta_support">Колдоого кайрылуу</string>
     <string name="beta_dictate">Үн менен жазуу</string>
     <string name="beta_unavailable">Үн менен жазуу жеткиликсиз. Текстти териңиз.</string>
     <string name="beta_voice_privacy">Түзмөк үнүңүздү онлайн иштетиши мүмкүн. Hadithly текстти гана алат. Жокко чыгарып, өзүңүз териңиз.</string>
+    <string name="beta_add_image">Сүрөт кошуу</string>
+    <string name="beta_image_error">Сүрөт жүктөлгөн жок. Башкасын тандаңыз.</string>
 </resources>

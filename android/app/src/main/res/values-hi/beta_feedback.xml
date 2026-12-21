@@ -1,14 +1,16 @@
 <resources>
     <string name="beta_description">क्या हुआ?</string>
-    <string name="beta_privacy">स्क्रीनशॉट जाँचें। क्या और कब भेजना है यह आप तय करते हैं।</string>
+    <string name="beta_privacy">Hadithly को बेहतर बनाने के लिए हमारी टीम आपकी रिपोर्ट देख सकती है। भेजने से पहले निजी जानकारी जाँचें।</string>
     <string name="beta_send">फ़ीडबैक भेजें</string>
     <string name="beta_share_draft">ड्राफ़्ट शेयर करें</string>
     <string name="beta_shake">समस्या बताने के लिए हिलाएँ</string>
-    <string name="beta_remove">स्क्रीनशॉट हटाएँ</string>
+    <string name="beta_remove">चित्र हटाएँ</string>
     <string name="beta_failed">ड्राफ़्ट नहीं खुल सका।</string>
     <string name="beta_hint">यहाँ बंद कर सकते हैं</string>
     <string name="beta_support">सहायता से संपर्क करें</string>
     <string name="beta_dictate">बोलकर लिखें</string>
     <string name="beta_unavailable">बोलकर लिखना उपलब्ध नहीं है। टाइप कर सकते हैं।</string>
     <string name="beta_voice_privacy">आपके डिवाइस की सेवा आवाज़ को ऑनलाइन प्रोसेस कर सकती है। Hadithly को केवल टेक्स्ट मिलता है। आप रद्द करके टाइप कर सकते हैं।</string>
+    <string name="beta_add_image">चित्र जोड़ें</string>
+    <string name="beta_image_error">चित्र लोड नहीं हुआ। दूसरा चुनें।</string>
 </resources>

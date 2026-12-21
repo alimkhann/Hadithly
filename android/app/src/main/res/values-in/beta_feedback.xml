@@ -1,14 +1,16 @@
 <resources>
     <string name="beta_description">Apa yang terjadi?</string>
-    <string name="beta_privacy">Periksa tangkapan layar. Anda memilih apa dan kapan akan berbagi.</string>
+    <string name="beta_privacy">Tim kami dapat meninjau laporan Anda untuk meningkatkan Hadithly. Periksa informasi pribadi sebelum membagikannya.</string>
     <string name="beta_send">Kirim masukan</string>
     <string name="beta_share_draft">Bagikan draf</string>
     <string name="beta_shake">Goyang untuk melaporkan masalah</string>
-    <string name="beta_remove">Hapus tangkapan layar</string>
+    <string name="beta_remove">Hapus gambar</string>
     <string name="beta_failed">Draf tidak dapat dibuka.</string>
     <string name="beta_hint">Matikan untuk menonaktifkan</string>
     <string name="beta_support">Hubungi dukungan</string>
     <string name="beta_dictate">Dikte</string>
     <string name="beta_unavailable">Dikte tidak tersedia. Anda dapat mengetik.</string>
     <string name="beta_voice_privacy">Layanan suara perangkat dapat memproses suara Anda secara online. Hadithly hanya menerima teks. Anda dapat membatalkan dan mengetik.</string>
+    <string name="beta_add_image">Tambah gambar</string>
+    <string name="beta_image_error">Gambar gagal dimuat. Pilih gambar lain.</string>
 </resources>
