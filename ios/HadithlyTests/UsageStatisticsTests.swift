@@ -71,11 +71,13 @@ import XCTest
     func testCorruptRetryStateCannotOverflowOrRestoreUnboundedAttempts() throws {
         let hour = Int(Date().timeIntervalSince1970 / 3600)
         let summary: [String: Any] = ["version": 1, "platform": "ios", "batchId": UUID().uuidString.lowercased(), "hour": hour,
-            "counters": [["metric": "reader_open_result.guest_online", "count": 1]]]
+            "counters": [["metric": "reader_open_result.guest_online", "count": 1]],
+        ]
         for invalidHour in [hour, Int.max] {
             defaults.set(true, forKey: "analytics.sharing")
             let raw: [String: Any] = ["day": hour / 24, "admitted": 0, "hour": invalidHour, "counts": [:],
-                "pending": [["summary": summary, "attempts": -100]]]
+                "pending": [["summary": summary, "attempts": -100]],
+            ]
             defaults.set(try JSONSerialization.data(withJSONObject: raw), forKey: "analytics.counts.v1")
             let store = UsageStatistics(cloudURL: "invalid", defaults: defaults)
             store.record(.readerOpenResultGuestOnline)
