@@ -6,4 +6,6 @@
     <string name="beta_shake">Agitar para relatar um problema</string>
     <string name="beta_remove">Remover captura</string>
     <string name="beta_failed">Não foi possível abrir o rascunho.</string>
+    <string name="beta_hint">Desative aqui</string>
+    <string name="beta_support">Falar com o suporte</string>
 </resources>

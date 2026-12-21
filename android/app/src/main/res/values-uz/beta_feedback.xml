@@ -6,4 +6,6 @@
     <string name="beta_shake">Xato haqida xabar berish uchun silkiting</string>
     <string name="beta_remove">Skrinshotni olib tashlash</string>
     <string name="beta_failed">Qoralamani ochib boʻlmadi.</string>
+    <string name="beta_hint">Shu yerda oʻchirish mumkin</string>
+    <string name="beta_support">Yordam xizmatiga yozish</string>
 </resources>

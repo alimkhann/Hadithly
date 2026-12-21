@@ -6,4 +6,6 @@
     <string name="beta_shake">Қате туралы хабарлау үшін шайқау</string>
     <string name="beta_remove">Скриншотты алып тастау</string>
     <string name="beta_failed">Жоба ашылмады.</string>
+    <string name="beta_hint">Осы жерден өшіруге болады</string>
+    <string name="beta_support">Қолдау қызметіне жазу</string>
 </resources>

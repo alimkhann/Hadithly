@@ -6,4 +6,6 @@
     <string name="beta_shake">مسئلہ بتانے کے لیے ہلائیں</string>
     <string name="beta_remove">اسکرین شاٹ ہٹائیں</string>
     <string name="beta_failed">مسودہ نہیں کھل سکا۔</string>
+    <string name="beta_hint">یہاں سے بند کریں</string>
+    <string name="beta_support">سپورٹ سے رابطہ کریں</string>
 </resources>

@@ -6,4 +6,6 @@
     <string name="beta_shake">Ката билдирүү үчүн силкиңиз</string>
     <string name="beta_remove">Скриншотту алып салуу</string>
     <string name="beta_failed">Долбоор ачылган жок.</string>
+    <string name="beta_hint">Бул жерден өчүрө аласыз</string>
+    <string name="beta_support">Колдоого кайрылуу</string>
 </resources>

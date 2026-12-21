@@ -6,4 +6,6 @@
     <string name="beta_shake">Secouer pour signaler un problème</string>
     <string name="beta_remove">Retirer la capture</string>
     <string name="beta_failed">Impossible d’ouvrir le brouillon.</string>
+    <string name="beta_hint">Désactivez pour arrêter</string>
+    <string name="beta_support">Contacter le support</string>
 </resources>

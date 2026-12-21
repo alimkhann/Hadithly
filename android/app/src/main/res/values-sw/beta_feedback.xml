@@ -6,4 +6,6 @@
     <string name="beta_shake">Tikisa kuripoti tatizo</string>
     <string name="beta_remove">Ondoa picha ya skrini</string>
     <string name="beta_failed">Rasimu haikufunguka.</string>
+    <string name="beta_hint">Zima hapa</string>
+    <string name="beta_support">Wasiliana na usaidizi</string>
 </resources>

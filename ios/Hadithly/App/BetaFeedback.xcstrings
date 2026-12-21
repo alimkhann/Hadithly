@@ -7,7 +7,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "ماذا حدث؟"
+            "value": "صف المشكلة وخطوات تكرارها"
           }
         },
         "bn": {
@@ -19,7 +19,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "What happened?"
+            "value": "Describe the issue and the steps to reproduce it"
           }
         },
         "es-419": {
@@ -67,7 +67,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Что случилось?"
+            "value": "Опишите проблему и как её повторить"
           }
         },
         "sw": {
@@ -197,19 +197,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Check the screenshot for private details. You choose what to share and when."
+            "value": "Our team may review what you share to improve Hadithly. Check the screenshot for private details before sharing."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Проверьте, нет ли на снимке личных данных. Вы сами решаете, что и когда отправить."
+            "value": "Команда Hadithly может изучить ваш отзыв, чтобы улучшить приложение. Перед отправкой проверьте, нет ли на снимке личных данных."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تحقق من خصوصية لقطة الشاشة. أنت تختار ما ترسله ومتى."
+            "value": "قد يراجع فريقنا ما تشاركه لتحسين Hadithly. تحقق من عدم وجود معلومات خاصة في اللقطة قبل مشاركتها."
           }
         },
         "kk": {
@@ -292,7 +292,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "إرسال ملاحظات"
+            "value": "الإبلاغ عن مشكلة"
           }
         },
         "bn": {
@@ -304,7 +304,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Send feedback"
+            "value": "Report an issue"
           }
         },
         "es-419": {
@@ -352,7 +352,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Оставить отзыв"
+            "value": "Сообщить о проблеме"
           }
         },
         "sw": {
@@ -662,6 +662,196 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remover captura"
+          }
+        }
+      }
+    },
+    "hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle off to disable"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Можно отключить здесь"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أوقف الخيار لتعطيله"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désactivez pour arrêter"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapatmak için dokunun"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Осы жерден өшіруге болады"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Бул жерден өчүрө аласыз"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shu yerda oʻchirish mumkin"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matikan untuk menonaktifkan"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यहाँ बंद कर सकते हैं"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یہاں سے بند کریں"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এখানে বন্ধ করতে পারেন"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zima hapa"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desactívalo aquí"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desative aqui"
+          }
+        }
+      }
+    },
+    "support": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contact support"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Связаться с поддержкой"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تواصل مع الدعم"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contacter le support"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destek ekibine ulaşın"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Қолдау қызметіне жазу"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Колдоого кайрылуу"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yordam xizmatiga yozish"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hubungi dukungan"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सहायता से संपर्क करें"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سپورٹ سے رابطہ کریں"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সহায়তা নিন"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wasiliana na usaidizi"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contactar al equipo de soporte"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falar com o suporte"
           }
         }
       }

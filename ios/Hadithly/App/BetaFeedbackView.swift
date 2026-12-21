@@ -26,16 +26,23 @@ struct BetaFeedbackHost: ViewModifier {
             content
                 .environment(\.openBetaFeedback, open)
                 .background {
-                    BetaShakeListener(active: shake && scenePhase == .active && !showingDraft, onShake: open, capture: $capture)
-                        .accessibilityHidden(true)
-                        .id(listenerID)
+                    BetaShakeListener(
+                        active: shake && scenePhase == .active && !showingDraft, onShake: open, capture: $capture
+                    )
+                    .accessibilityHidden(true)
+                    .id(listenerID)
                 }
-                .sheet(isPresented: $showingDraft, onDismiss: { screenshot = nil; listenerID = UUID() }) {
+                .sheet(isPresented: $showingDraft, onDismiss: reset) {
                     BetaFeedbackView(screenshot: $screenshot, shake: $shake)
                 }
         } else {
             content
         }
+    }
+
+    private func reset() {
+        screenshot = nil
+        listenerID = UUID()
     }
 
     private func open() {
@@ -57,17 +64,20 @@ private struct BetaFeedbackView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 20) {
-                    VStack(alignment: .leading) {
+                VStack(spacing: 24) {
+                    VStack(alignment: .leading, spacing: 12) {
                         if let screenshot {
                             Image(uiImage: screenshot)
                                 .resizable().scaledToFill()
-                                .frame(width: 112, height: 112, alignment: .top)
+                                .frame(width: 114, height: 114, alignment: .top)
                                 .clipShape(RoundedRectangle(cornerRadius: 16))
                                 .overlay(alignment: .topTrailing) {
-                                    Button { self.screenshot = nil } label: {
-                                        Image(systemName: "xmark.circle.fill").symbolRenderingMode(.hierarchical)
-                                            .font(.title2).frame(width: 44, height: 44).background(.regularMaterial, in: Circle())
+                                    Button {
+                                        self.screenshot = nil
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
+                                            .foregroundStyle(.white, .black.opacity(0.75))
+                                            .font(.title2).frame(width: 44, height: 44)
                                     }
                                     .accessibilityLabel(Text("remove", tableName: "BetaFeedback"))
                                 }
@@ -75,44 +85,67 @@ private struct BetaFeedbackView: View {
                         TextField(text: $text, axis: .vertical) {
                             Text("description", tableName: "BetaFeedback")
                         }
-                        .lineLimit(3...7)
+                        .lineLimit(2...7)
                         .accessibilityIdentifier("betaFeedback.description")
                         .onChange(of: text) { _, value in
                             text = String(value.prefix(BetaFeedbackDraft.maximumCharacters))
                         }
                     }
+                    .padding(14)
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 28))
+                    Toggle(isOn: $shake) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("shake", tableName: "BetaFeedback")
+                            Text("hint", tableName: "BetaFeedback").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .tint(.blue)
                     .padding()
                     .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24))
-                    Toggle(isOn: $shake) { Text("shake", tableName: "BetaFeedback") }
-                        .padding()
-                        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24))
-                    Button { composing = true } label: {
-                        Text(MFMailComposeViewController.canSendMail() ? "open_email" : "share_draft", tableName: "BetaFeedback")
-                            .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                    Button {
+                        composing = true
+                    } label: {
+                        Text(
+                            MFMailComposeViewController.canSendMail() ? "open_email" : "share_draft",
+                            tableName: "BetaFeedback"
+                        )
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color(uiColor: .systemBackground))
+                    .background(.primary.opacity(draft.canOpen ? 1 : 0.68), in: Capsule())
                     .disabled(!draft.canOpen)
                     .accessibilityIdentifier("betaFeedback.openEmail")
-                    Text("privacy", tableName: "BetaFeedback").font(.footnote).foregroundStyle(.secondary)
-                    Text(verbatim: SettingsLinks.supportEmail).font(.footnote).textSelection(.enabled)
+                    VStack(spacing: 2) {
+                        Text("privacy", tableName: "BetaFeedback")
+                        Link(destination: SettingsLinks.support) {
+                            Text("support", tableName: "BetaFeedback").underline()
+                        }
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
                 }
-                .multilineTextAlignment(.leading)
-                .padding()
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
             }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(Text("send", tableName: "BetaFeedback"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .cancel) { dismiss() } label: { Label("Cancel", systemImage: "xmark") }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(role: .cancel) {
+                        dismiss()
+                    } label: {
+                        Label("Cancel", systemImage: "xmark")
+                    }
                 }
             }
             .sheet(isPresented: $composing) {
                 FeedbackComposer(bodyText: draft.body, screenshot: screenshot, close: { composing = false })
             }
         }
-        .presentationDetents([.fraction(0.68), .large])
+        .presentationDetents([.height(510), .large])
     }
 }
 
@@ -145,7 +178,9 @@ private struct FeedbackComposer: UIViewControllerRepresentable {
     final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
         let close: () -> Void
         init(close: @escaping () -> Void) { self.close = close }
-        func mailComposeController(_ controller: MFMailComposeViewController, didFinishWith result: MFMailComposeResult, error: Error?) {
+        func mailComposeController(
+            _ controller: MFMailComposeViewController, didFinishWith result: MFMailComposeResult, error: Error?
+        ) {
             close()
         }
     }
@@ -183,10 +218,12 @@ private struct BetaShakeListener: UIViewRepresentable {
         override init(frame: CGRect = .zero) {
             super.init(frame: frame)
             NotificationCenter.default.addObserver(
-                self, selector: #selector(responderEnvironmentChanged(_:)), name: UIWindow.didBecomeKeyNotification, object: nil
+                self, selector: #selector(responderEnvironmentChanged(_:)), name: UIWindow.didBecomeKeyNotification,
+                object: nil
             )
             NotificationCenter.default.addObserver(
-                self, selector: #selector(responderEnvironmentChanged(_:)), name: UIResponder.keyboardDidHideNotification, object: nil
+                self, selector: #selector(responderEnvironmentChanged(_:)),
+                name: UIResponder.keyboardDidHideNotification, object: nil
             )
         }
 
@@ -204,8 +241,8 @@ private struct BetaShakeListener: UIViewRepresentable {
         func listenWhenReady() {
             Task { @MainActor [weak self] in
                 guard let self, canBecomeFirstResponder, !isFirstResponder,
-                      let window, window.isKeyWindow, isVisible(in: window),
-                      !hasFirstResponder(in: window)
+                    let window, window.isKeyWindow, isVisible(in: window),
+                    !hasFirstResponder(in: window)
                 else { return }
                 becomeFirstResponder()
             }
@@ -213,7 +250,8 @@ private struct BetaShakeListener: UIViewRepresentable {
 
         override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
             if motion == .motionShake, let onShake, let window, window.isKeyWindow,
-               isVisible(in: window) {
+                isVisible(in: window)
+            {
                 onShake()
             } else {
                 super.motionEnded(motion, with: event)

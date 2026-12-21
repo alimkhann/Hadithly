@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+
 @testable import Hadithly
 
 final class BetaFeedbackDraftTests: XCTestCase {
@@ -12,12 +13,14 @@ final class BetaFeedbackDraftTests: XCTestCase {
 
     func testEmailDraftContainsOnlyMessageAndBuild() {
         let message = "عربي & Русский + Kazakh? #1"
-        let draft = BetaFeedbackDraft(text: "  \(message)\n", info: [
-            "CFBundleShortVersionString": "0.1.1",
-            "CFBundleVersion": "39",
-            "ClerkPublishableKey": "unexpected-private-value",
-            "ConvexURL": "https://unexpected.example",
-        ])
+        let draft = BetaFeedbackDraft(
+            text: "  \(message)\n",
+            info: [
+                "CFBundleShortVersionString": "0.1.1",
+                "CFBundleVersion": "39",
+                "ClerkPublishableKey": "unexpected-private-value",
+                "ConvexURL": "https://unexpected.example",
+            ])
         XCTAssertEqual(draft.body, "\(message)\r\n\r\nHadithly 0.1.1 (39)")
         XCTAssertTrue(draft.canOpen)
     }

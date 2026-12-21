@@ -6,4 +6,6 @@
     <string name="beta_shake">সমস্যা জানাতে ঝাঁকান</string>
     <string name="beta_remove">স্ক্রিনশট সরান</string>
     <string name="beta_failed">খসড়াটি খোলা যায়নি।</string>
+    <string name="beta_hint">এখানে বন্ধ করতে পারেন</string>
+    <string name="beta_support">সহায়তা নিন</string>
 </resources>

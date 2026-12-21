@@ -6,4 +6,6 @@
     <string name="beta_shake">Goyang untuk melaporkan masalah</string>
     <string name="beta_remove">Hapus tangkapan layar</string>
     <string name="beta_failed">Draf tidak dapat dibuka.</string>
+    <string name="beta_hint">Matikan untuk menonaktifkan</string>
+    <string name="beta_support">Hubungi dukungan</string>
 </resources>

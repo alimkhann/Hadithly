@@ -6,4 +6,6 @@
     <string name="beta_shake">Agitar para informar de un problema</string>
     <string name="beta_remove">Quitar captura</string>
     <string name="beta_failed">No se pudo abrir el borrador.</string>
+    <string name="beta_hint">Desactívalo aquí</string>
+    <string name="beta_support">Contactar al equipo de soporte</string>
 </resources>

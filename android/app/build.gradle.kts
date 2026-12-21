@@ -89,7 +89,8 @@ android {
         buildConfigField("String", "TERMS_OF_USE_URL", "\"${secret("terms.url")}\"")
         buildConfigField("boolean", "FIREBASE_CONFIGURED", hasGoogleServices.toString())
         buildConfigField("boolean", "AUTOMATION", "false")
-        buildConfigField("boolean", "BETA_FEEDBACK", (providers.gradleProperty("hadithlyChannel").orNull == "external-beta").toString())
+        val betaFeedback = providers.gradleProperty("hadithlyChannel").orNull == "external-beta"
+        buildConfigField("boolean", "BETA_FEEDBACK", betaFeedback.toString())
         buildConfigField(
             "boolean",
             "PROTECTED_CORPUS_ENABLED",
