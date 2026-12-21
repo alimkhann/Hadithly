@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MicNone
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -247,6 +248,39 @@ private fun FeedbackSheet(
                 }
             }
         }
+    var confirmVoice by remember { mutableStateOf(false) }
+    if (confirmVoice) {
+        AlertDialog(
+            onDismissRequest = { confirmVoice = false },
+            title = { Text(stringResource(R.string.beta_dictate)) },
+            text = { Text(stringResource(R.string.beta_voice_privacy)) },
+            dismissButton = {
+                TextButton(onClick = { confirmVoice = false }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmVoice = false
+                    voiceUnavailable = false
+                    val speech = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(
+                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                        )
+                        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                    }
+                    try {
+                        dictate.launch(speech)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        voiceUnavailable = true
+                    } catch (_: SecurityException) {
+                        voiceUnavailable = true
+                    }
+                }) { Text(stringResource(R.string.beta_dictate)) }
+            }
+        )
+    }
     var failed by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = close,
@@ -321,21 +355,7 @@ private fun FeedbackSheet(
                             }
                         )
                         IconButton(onClick = {
-                            voiceUnavailable = false
-                            val speech = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(
-                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                                )
-                                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                            }
-                            try {
-                                dictate.launch(speech)
-                            } catch (_: android.content.ActivityNotFoundException) {
-                                voiceUnavailable = true
-                            } catch (_: SecurityException) {
-                                voiceUnavailable = true
-                            }
+                            confirmVoice = true
                         }, enabled = !busy && text.length < 1000) {
                             Icon(Icons.Default.MicNone, stringResource(R.string.beta_dictate))
                         }

@@ -10,4 +10,5 @@
     <string name="beta_support">Contacter le support</string>
     <string name="beta_dictate">Dicter</string>
     <string name="beta_unavailable">Dictée indisponible. Saisissez le texte.</string>
+    <string name="beta_voice_privacy">Le service vocal de votre appareil peut traiter votre voix en ligne. Hadithly reçoit uniquement le texte. Vous pouvez annuler et écrire.</string>
 </resources>

@@ -10,4 +10,5 @@
     <string name="beta_support">Hubungi dukungan</string>
     <string name="beta_dictate">Dikte</string>
     <string name="beta_unavailable">Dikte tidak tersedia. Anda dapat mengetik.</string>
+    <string name="beta_voice_privacy">Layanan suara perangkat dapat memproses suara Anda secara online. Hadithly hanya menerima teks. Anda dapat membatalkan dan mengetik.</string>
 </resources>

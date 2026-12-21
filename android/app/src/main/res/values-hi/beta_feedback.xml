@@ -10,4 +10,5 @@
     <string name="beta_support">सहायता से संपर्क करें</string>
     <string name="beta_dictate">बोलकर लिखें</string>
     <string name="beta_unavailable">बोलकर लिखना उपलब्ध नहीं है। टाइप कर सकते हैं।</string>
+    <string name="beta_voice_privacy">आपके डिवाइस की सेवा आवाज़ को ऑनलाइन प्रोसेस कर सकती है। Hadithly को केवल टेक्स्ट मिलता है। आप रद्द करके टाइप कर सकते हैं।</string>
 </resources>

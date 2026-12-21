@@ -10,4 +10,5 @@
     <string name="beta_support">Колдоого кайрылуу</string>
     <string name="beta_dictate">Үн менен жазуу</string>
     <string name="beta_unavailable">Үн менен жазуу жеткиликсиз. Текстти териңиз.</string>
+    <string name="beta_voice_privacy">Түзмөк үнүңүздү онлайн иштетиши мүмкүн. Hadithly текстти гана алат. Жокко чыгарып, өзүңүз териңиз.</string>
 </resources>

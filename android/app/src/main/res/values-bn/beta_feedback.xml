@@ -10,4 +10,5 @@
     <string name="beta_support">সহায়তা নিন</string>
     <string name="beta_dictate">মুখে বলুন</string>
     <string name="beta_unavailable">কথা বলে লেখা যাচ্ছে না। টাইপ করুন।</string>
+    <string name="beta_voice_privacy">আপনার ডিভাইস অনলাইনে কণ্ঠস্বর প্রক্রিয়া করতে পারে। Hadithly শুধু লেখা পায়। বাতিল করে টাইপ করতে পারেন।</string>
 </resources>

@@ -10,4 +10,5 @@
     <string name="beta_support">Yordam xizmatiga yozish</string>
     <string name="beta_dictate">Ovoz bilan yozish</string>
     <string name="beta_unavailable">Ovozli kiritish ishlamayapti. Matnni tering.</string>
+    <string name="beta_voice_privacy">Qurilmangiz ovozingizni onlayn qayta ishlashi mumkin. Hadithly faqat matnni oladi. Bekor qilib, matn terishingiz mumkin.</string>
 </resources>

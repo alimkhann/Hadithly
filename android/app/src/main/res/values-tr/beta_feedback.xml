@@ -10,4 +10,5 @@
     <string name="beta_support">Destek ekibine ulaşın</string>
     <string name="beta_dictate">Dikte et</string>
     <string name="beta_unavailable">Dikte kullanılamıyor. Yazabilirsiniz.</string>
+    <string name="beta_voice_privacy">Cihazınızın konuşma hizmeti sesinizi çevrimiçi işleyebilir. Hadithly yalnızca metni alır. İptal edip yazabilirsiniz.</string>
 </resources>

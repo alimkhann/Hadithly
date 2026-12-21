@@ -10,4 +10,5 @@
     <string name="beta_support">Wasiliana na usaidizi</string>
     <string name="beta_dictate">Tamka</string>
     <string name="beta_unavailable">Uandishi wa sauti haupatikani. Andika hapa.</string>
+    <string name="beta_voice_privacy">Huduma ya kifaa inaweza kuchakata sauti yako mtandaoni. Hadithly hupokea maandishi pekee. Unaweza kughairi na kuandika.</string>
 </resources>

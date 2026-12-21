@@ -10,4 +10,5 @@
     <string name="beta_support">تواصل مع الدعم</string>
     <string name="beta_dictate">إملاء</string>
     <string name="beta_unavailable">الإملاء غير متاح. يمكنك الكتابة.</string>
+    <string name="beta_voice_privacy">قد تعالج خدمة الكلام على جهازك صوتك عبر الإنترنت. يستلم Hadithly النص فقط. يمكنك الإلغاء والكتابة.</string>
 </resources>

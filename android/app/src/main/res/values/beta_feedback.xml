@@ -10,4 +10,5 @@
     <string name="beta_support">Contact support</string>
     <string name="beta_dictate">Dictate</string>
     <string name="beta_unavailable">Dictation is unavailable. You can still type.</string>
+    <string name="beta_voice_privacy">Your device’s speech service may process your voice online. Hadithly receives only the transcript. You can cancel and type instead.</string>
 </resources>
