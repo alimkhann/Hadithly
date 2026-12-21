@@ -7,12 +7,22 @@ export const handset=explicit==='android'||explicit==='samsung'?'android'
   :platform==='android'||/android/i.test(navigator.userAgent)?'android':'iphone';
 
 document.documentElement.dataset.handset=handset;
-const stage=document.querySelector('#phone-stage');
-if(stage){
+export function prepareHandset(stage){
+  if(stage.dataset.handset===handset)return;
   stage.dataset.handset=handset;
   const image=stage.querySelector('.phone-fallback img');
   if(image){
     image.dataset.src='/assets/app-preview/'+handset+'-welcome.webp';
-    if(/^\/?$/.test(location.pathname))loadPublicImage(image,image.dataset.src);
+    loadPublicImage(image,image.dataset.src);
   }
 }
+
+export function welcomeReady(image){
+  if(image.complete&&image.naturalWidth)return Promise.resolve();
+  // The CDN may switch the src to its same-origin fallback after an error.
+  return new Promise(resolve=>image.addEventListener('load',resolve,{once:true}));
+}
+
+// A direct Home visit can start the welcome image before the app and 3D graph.
+const initialStage=document.body.dataset.view==='home'&&document.querySelector('#phone-stage');
+if(initialStage)prepareHandset(initialStage);

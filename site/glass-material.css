@@ -1,0 +1,70 @@
+:root {
+  --control-glass-neutral: 24;
+  --control-glass-elevated: 65;
+  --control-glass-transmission: 0.20;
+  --control-glass-rest: rgb(var(--control-glass-neutral) var(--control-glass-neutral) var(--control-glass-neutral) / calc(1 - var(--control-glass-transmission)));
+  --control-glass-selection: rgb(var(--control-glass-elevated) var(--control-glass-elevated) var(--control-glass-elevated));
+  --control-glass-primary: rgb(var(--control-glass-elevated) var(--control-glass-elevated) var(--control-glass-elevated) / 92%);
+  --control-glass-pressed: rgb(86 86 89 / 89%);
+  --control-glass-hover: color-mix(in srgb, var(--control-glass-rest), var(--control-glass-selection) 44%);
+  --control-glass-primary-hover: color-mix(in srgb, var(--control-glass-primary), white 9%);
+  --control-glass-opaque: #181818;
+  --control-glass-ink: #f4f4f6;
+  --control-glass-inset: inset 0 1px rgb(255 255 255 / 6%);
+  --control-glass-shadow: 0 3px 10px rgb(0 0 0 / 13%);
+  --control-glass-focus: rgb(244 244 246 / 82%);
+  --control-glass-error: #ff9a89;
+  --control-glass-radius: 999px;
+  --control-glass-circle: 50%;
+  --control-glass-filter: blur(16px) grayscale(1);
+  --control-glass-placeholder: #e2e2e4;
+  --panel-glass-fill: linear-gradient(148deg, #151516a1, #101011af);
+  --panel-glass-rim: #ffffff20;
+  --panel-glass-shadow: 0 12px 42px rgb(0 0 0 / 20%);
+  --panel-glass-radius: 30px;
+}
+
+@media (width <= 640px) {
+  :root { --panel-glass-radius: 24px; }
+}
+
+:root:not([data-optics]) :is(.dock, .optical-button) {
+  background: var(--control-glass-rest);
+  box-shadow: var(--control-glass-shadow);
+  color: var(--control-glass-ink);
+  /* stylelint-disable-next-line property-no-vendor-prefix -- Keep Safari glass behavior. */
+  -webkit-backdrop-filter: blur(16px) grayscale(1);
+  backdrop-filter: var(--control-glass-filter);
+}
+
+:root:not([data-optics]) :is(.dock[data-pressed], .optical-button[data-glass-held]) {
+  background: var(--control-glass-pressed);
+}
+
+:root:not([data-optics]) .dock:not([data-drag], [data-pressed]) .dock-lens {
+  background-color: var(--control-glass-selection);
+}
+
+:root:not([data-optics]) .dock:is([data-drag], [data-pressed]) .dock-lens {
+  --control-glass-lifted-fill: color-mix(in srgb, var(--control-glass-primary), transparent 32%);
+
+  background: var(--control-glass-lifted-fill);
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :root:not([data-optics]) :is(.dock, .optical-button) {
+    background: var(--control-glass-opaque);
+    /* stylelint-disable-next-line property-no-vendor-prefix -- Disable the Safari fallback, too. */
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (forced-colors: active) {
+  :root:not([data-optics]) :is(.dock, .optical-button) {
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  :root:not([data-optics]) .dock .dock-lens { background-color: Highlight; }
+}

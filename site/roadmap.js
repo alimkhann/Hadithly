@@ -1,6 +1,6 @@
-const roadmap = document.querySelector('.roadmap');
-
-if (roadmap) {
+export function startRoadmap() {
+  const roadmap = document.querySelector('.roadmap');
+  if (!roadmap) return;
   const trigger = roadmap.querySelector('.roadmap-trigger');
   const reveal = roadmap.querySelector('.roadmap-reveal');
 

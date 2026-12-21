@@ -145,7 +145,7 @@
         }
       ],
       "destination": "https://hadithly.app/:path*",
-      "permanent": false
+      "permanent": true
     }
   ]
 }

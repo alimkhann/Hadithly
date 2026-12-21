@@ -21,11 +21,16 @@
       signal: AbortSignal.timeout(3000)
     }).then(function () {}, function () {});
   }
-  window.HadithlyDiagnostics = { failure: function () { return report("canonical_resolver"); },
-    synthetic: function () { return report("synthetic"); }, setConsent: setConsent, hasConsent: consent };
-  var control = document.getElementById("page-error-consent");
-  if (control) {
+  var boundControls = new WeakSet();
+  function bindConsentControl(root) {
+    var control = root.querySelector("#page-error-consent");
+    if (!control || boundControls.has(control)) return;
+    boundControls.add(control);
     control.checked = consent();
     control.addEventListener("change", function () { setConsent(control.checked); });
   }
+  window.HadithlyDiagnostics = { failure: function () { return report("canonical_resolver"); },
+    synthetic: function () { return report("synthetic"); }, setConsent: setConsent, hasConsent: consent,
+    bindConsentControl: bindConsentControl };
+  bindConsentControl(document);
 })();

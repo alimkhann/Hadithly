@@ -19,9 +19,12 @@ if(webAnalyticsAllowed()){
   script.src='/_vercel/insights/script.js';
   script.defer=true;document.head.append(script);
 }
-const analyticsToggle=document.querySelector('#website-analytics-opt-out');
-if(analyticsToggle){
-  const status=document.querySelector('#website-analytics-opt-out-status');
+const boundAnalyticsControls=new WeakSet();
+window.hadithlyBindWebsiteAnalyticsPreference=function(root=document){
+  const analyticsToggle=root.querySelector('#website-analytics-opt-out');
+  const status=root.querySelector('#website-analytics-opt-out-status');
+  if(!analyticsToggle||!status||boundAnalyticsControls.has(analyticsToggle))return;
+  boundAnalyticsControls.add(analyticsToggle);
   function update(){
     const allowed=webAnalyticsAllowed();
     analyticsToggle.setAttribute('aria-pressed',String(!allowed));
@@ -34,4 +37,5 @@ if(analyticsToggle){
     catch{status.textContent='This browser did not let us save your preference.';}
   });
   update();
-}
+};
+window.hadithlyBindWebsiteAnalyticsPreference();

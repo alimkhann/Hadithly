@@ -17,17 +17,22 @@ toggle.type='button';
 toggle.className='optical-button canyon-motion-toggle';
 toggle.disabled=true;
 toggle.innerHTML='<svg viewBox="0 0 28 28" aria-hidden="true"><g class="pause"><rect x="7.75" y="6.5" width="4.25" height="15" rx="1.8"/><rect x="16" y="6.5" width="4.25" height="15" rx="1.8"/></g><path class="play" d="M9 6.35a1.5 1.5 0 0 1 2.24-1.23l12 7.36a1.8 1.8 0 0 1 0 3.04l-12 7.36A1.5 1.5 0 0 1 9 21.65Z"/></svg>';
-document.querySelector('.island').prepend(toggle);
-let scene, paused=false, pendingHome=false;
+const controls=document.querySelector('.island');
+const sound=controls.querySelector('.home-sound');
+if(sound)sound.after(toggle);
+else controls.append(toggle);
+let scene, paused=false;
 const staticOnly=()=>reduce.matches||net?.saveData||/(^|-)2g$/.test(net?.effectiveType);
 const waiting=()=>document.body.dataset.view==='home'&&root.hasAttribute('data-home-ui');
 function announce() {
   const playingScene=['revealing','loop','ambient','motion'].includes(host.dataset.state);
   const needsGesture=host.dataset.state==='gesture';
   const available=!!scene&&!staticOnly()&&!forced.matches&&!off&&host.dataset.state!=='poster';
-  toggle.disabled=!available||(!playingScene&&!paused&&!needsGesture);
-  const label=toggle.disabled?(available?'Background animation loading':'Background animation unavailable')
-    :paused||needsGesture?'Play background':'Pause background';
+  const ready=playingScene||paused||needsGesture;
+  toggle.disabled=!available;
+  toggle.setAttribute('aria-disabled',String(!available||!ready));
+  const label=!available?'Background video unavailable':!ready?'Background video loading'
+    :paused||needsGesture?'Play background video':'Pause background video';
   toggle.title=label;toggle.setAttribute('aria-label',label);
   toggle.toggleAttribute('data-paused',paused||needsGesture);
 }
@@ -213,16 +218,6 @@ function player(key,vertical,still) {
     intro?.pause();loop?.pause();
     if(step==='motion'&&motionImage){stopMotion();if(paused)showPoster();}
   }
-  function replay(){
-    if(still||step==='poster'||step==='gesture'||paused)return;
-    hold();serial++;show(null);
-    if(step==='motion'){motionPhase='reveal';return;}
-    if(loop?.readyState)loop.currentTime=0;
-    if(intro){
-      if(intro.readyState)intro.currentTime=0;
-      state('waiting');
-    }
-  }
   function retry(){
     if(step!=='gesture'||!retryVideo||paused||waiting()||document.hidden)return false;
     const video=retryVideo;
@@ -247,7 +242,7 @@ function player(key,vertical,still) {
   function prime(){
     if(step==='idle'&&!still&&document.createElement('video').canPlayType('video/mp4'))begin();
   }
-  return {key,sync,replay,retry,dispose,hold,prime};
+  return {key,sync,retry,dispose,hold,prime};
 }
 function reconcile(){
   const hidden=forced.matches||off;
@@ -263,23 +258,18 @@ function reconcile(){
     scene=player(key,portrait.matches,still);
   }
   if(waiting()){scene.prime();scene.hold();announce();return;}
-  if(pendingHome&&!paused){scene.replay();pendingHome=false;}
   scene.sync();announce();
 }
 toggle.addEventListener('click',e=>{
-  if(toggle.disabled)return;
+  if(toggle.disabled||toggle.getAttribute('aria-disabled')==='true')return;
   if(e.detail)pulse('light');
   if(scene?.retry())return;
   paused=!paused;reconcile();
 });
-window.addEventListener('hadithly:view',({detail:{next,old}})=>{
-  pendingHome=next==='home'&&!!old;
-  if(pendingHome&&!paused){scene?.replay();pendingHome=false;}
-  reconcile();
-});
+window.addEventListener('hadithly:view',reconcile);
 new MutationObserver(reconcile).observe(root,{attributes:true,attributeFilter:['data-home-ui']});
 for(const q of [portrait,reduce,forced])q.addEventListener('change',reconcile);
 net?.addEventListener?.('change',reconcile);
 document.addEventListener('visibilitychange',reconcile);
-window.addEventListener('pageshow',e=>{if(e.persisted&&document.body.dataset.view==='home')pendingHome=true;reconcile();});
+window.addEventListener('pageshow',reconcile);
 reconcile();

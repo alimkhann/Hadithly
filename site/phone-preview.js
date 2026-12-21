@@ -1,3 +1,5 @@
+import {translate} from './site-language.js?v=regional-order-1';
+import {paintStartLabel,startCopy} from './preview-start-copy.js?v=full-1';
 import {websiteEvent} from './website-events.js';
 import {publicAssetURL} from './public-media.js?v=r2-1';
 const previews={iphone:{dimensions:[660,1434],label:'iPhone'},android:{dimensions:[540,1170],label:'Android'}};
@@ -70,12 +72,17 @@ export function createPhonePreview(stage,handset,calm,onFrame){
   stage.append(video,controls,live);
 
   let manifest,state,active=false,facing=false,unlocked=false,serial=0,working=false,clip=null,frame=0,started=false,attemptedLoop=null;
+  let startAction;
+  let lastFrame;
   const shown=()=>active&&facing&&!document.hidden;
   const paint=source=>{
+    lastFrame=source;
     ctx.save();
     ctx.globalCompositeOperation='copy';
     ctx.drawImage(source,0,0,surface.width,surface.height);
     ctx.restore();
+    if(state===manifest.initial&&startAction&&(!clip||clip.loop))
+      paintStartLabel(ctx,source,startAction.rect,document.documentElement.lang);
     onFrame(surface);
   };
   function cancelFrame(){
@@ -119,9 +126,11 @@ export function createPhonePreview(stage,handset,calm,onFrame){
   function play(){
     if(!clip||!shown())return;
     const current=clip,attempt=current.attempt;
+    if(!current.timer)current.timer=setTimeout(()=>fail(current),2800);
     video.play().then(()=>{
       if(clip!==current||current.attempt!==attempt)return;
       clearTimeout(current.timer);
+      current.timer=0;
       if(video.readyState>=2)paint(video);
       nextFrame();
     }).catch(error=>{
@@ -168,13 +177,13 @@ export function createPhonePreview(stage,handset,calm,onFrame){
     controls.replaceChildren(...actions.map(action=>{
       const button=document.createElement('button');
       button.type='button';
-      button.textContent=action.label;
+      button.textContent=action===startAction?startCopy(document.documentElement.lang,touch).start:translate(action.label);
       Object.assign(button.style,{display:'block',width:'100%',minHeight:'36px',marginBlock:'.2rem',color:'#fff',background:'#252525',border:'1px solid #777',borderRadius:'8px'});
       button.addEventListener('click',()=>take(action,true));
       return button;
     }));
     controls.hidden=!active||!unlocked||!started||actions.length===0;
-    if(restoreFocus){
+    if(restoreFocus&&active){
       (controls.querySelector('button')||stage).focus({preventScroll:true});
       if(controls.contains(document.activeElement))focus();
     }
@@ -234,7 +243,7 @@ export function createPhonePreview(stage,handset,calm,onFrame){
       stop();
       const displayed=await show(action.to,token,keyboard);
       if(token!==serial)return;
-      if(displayed)live.textContent=action.label;
+      if(displayed)live.textContent=translate(action.label);
       else {
         const previous=await still(from);
         if(token!==serial)return;
@@ -253,24 +262,32 @@ export function createPhonePreview(stage,handset,calm,onFrame){
     .then(async data=>{
       manifest=parse(data,directory);
       if(!manifest)return;
+      startAction=manifest.states.get(manifest.initial).actions.find(action=>action.to==='home');
       if(await show(manifest.initial,serial))sync();
     }).catch(()=>{});
   function updateMotion(){attemptedLoop=null;sync();}
   calm.addEventListener('change',updateMotion);
   connection?.addEventListener?.('change',updateMotion);
   document.addEventListener('visibilitychange',sync);
+  window.addEventListener('hadithly:language',()=>{
+    if(!started||!active||!lastFrame||working)return;
+    if(lastFrame!==video||video.readyState>=2)paint(lastFrame);
+    renderControls(controls.contains(document.activeElement));
+  });
   return {
     active(enabled){
       active=enabled;
       controls.hidden=!enabled||!unlocked||!started||manifest.states.get(state).actions.length===0;
       if(!enabled){
-        ++serial;
-        working=false;
         facing=false;
         unlocked=false;
-        attemptedLoop=null;
-        stop();
-        if(manifest)void show(manifest.initial,serial);
+        if(clip&&!clip.loop)clip.finish();
+        else if(clip){
+          video.pause();
+          cancelFrame();
+          clearTimeout(clip.timer);
+          clip.timer=0;
+        }
       }
       sync();
     },
