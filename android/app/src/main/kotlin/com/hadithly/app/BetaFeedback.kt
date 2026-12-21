@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -42,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -64,6 +66,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -104,12 +107,22 @@ private class FeedbackControls(context: Context, val open: () -> Unit) {
             headlineContent = { Text(stringResource(R.string.beta_shake)) },
             supportingContent = { Text(stringResource(R.string.beta_hint)) },
             trailingContent = {
-                Switch(enabled, onCheckedChange = {
+                val ink = MaterialTheme.colorScheme.onSurface
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = null,
+                    colors = SwitchDefaults.colors(
+                        uncheckedThumbColor = ink,
+                        uncheckedTrackColor = ink.copy(alpha = 0.15f),
+                        uncheckedBorderColor = ink.copy(alpha = 0.65f)
+                    )
+                )
+            },
+            modifier = Modifier.clip(MaterialTheme.shapes.extraLarge)
+                .toggleable(value = enabled, role = Role.Switch) {
                     enabled = it
                     prefs.edit().putBoolean("shake", it).apply()
-                })
-            },
-            modifier = Modifier.clip(MaterialTheme.shapes.extraLarge),
+                },
             colors = ListItemDefaults.colors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
             )
