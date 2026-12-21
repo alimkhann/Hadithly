@@ -1,4 +1,5 @@
 import {websiteEvent} from './website-events.js';
+import {publicAssetURL} from './public-media.js?v=r2-1';
 const previews={iphone:{dimensions:[660,1434],label:'iPhone'},android:{dimensions:[540,1170],label:'Android'}};
 
 function file(directory,name){
@@ -43,6 +44,7 @@ export function createPhonePreview(stage,handset,calm,onFrame){
   const ctx=surface.getContext('2d',{alpha:false});
   if(!ctx)return null;
 
+  video.crossOrigin='anonymous';
   video.muted=true;
   video.defaultMuted=true;
   video.playsInline=true;
@@ -102,36 +104,59 @@ export function createPhonePreview(stage,handset,calm,onFrame){
     video.removeAttribute('src');
     video.load();
   }
+  function fail(current,retry=true){
+    if(!current||clip!==current)return;
+    if(!retry||!current.local||!shown()){current.finish();return;}
+    cancelFrame();
+    clearTimeout(current.timer);
+    const local=current.local;
+    current.local=null;
+    current.attempt++;
+    current.timer=setTimeout(()=>fail(current,false),2800);
+    video.src=local;
+    play();
+  }
   function play(){
     if(!clip||!shown())return;
-    const current=clip;
+    const current=clip,attempt=current.attempt;
     video.play().then(()=>{
-      if(clip!==current)return;
+      if(clip!==current||current.attempt!==attempt)return;
       clearTimeout(current.timer);
       if(video.readyState>=2)paint(video);
       nextFrame();
-    }).catch(()=>{
-      if(clip===current&&shown())current.finish();
+    }).catch(error=>{
+      if(clip===current&&current.attempt===attempt&&shown())fail(current,error.name!=='NotAllowedError');
     });
   }
   function start(url,loop,finish){
     if(!url||staticOnly()||!shown())return false;
     stop();
-    clip={loop,finish,timer:setTimeout(finish,2800)};
+    const cdn=publicAssetURL(url);
+    const current={loop,finish,local:cdn?url:null,attempt:0};
+    clip=current;
+    current.timer=setTimeout(()=>fail(current),2800);
     video.loop=loop;
-    video.src=url;
+    video.src=cdn||url;
     play();
     return true;
   }
   video.addEventListener('ended',()=>{if(clip&&!clip.loop)clip.finish();});
-  video.addEventListener('error',()=>{clip?.finish();});
+  video.addEventListener('error',()=>fail(clip));
 
   function still(id){
     if(!stills.has(id)){
       const image=new Image();
       image.decoding='async';
-      image.src=manifest.states.get(id).still;
-      stills.set(id,image.decode().then(()=>image).catch(()=>{
+      image.crossOrigin='anonymous';
+      const local=manifest.states.get(id).still;
+      const cdn=publicAssetURL(local);
+      image.src=cdn||local;
+      const load=image.decode().catch(error=>{
+        if(!cdn)throw error;
+        image.src=local;
+        return image.decode();
+      });
+      stills.set(id,load.then(()=>image).catch(()=>{
         stills.delete(id);
         return null;
       }));

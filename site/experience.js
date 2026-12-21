@@ -1,7 +1,7 @@
 import {finishPreloader} from './home-preloader.js?v=loader-pace-1';
 import {websiteEvent} from './website-events.js';
 import {startWaitlist} from './join.js?v=verify-1';
-import {handset} from './device.js';
+import {handset} from './device.js?v=r2-1';
 import {pulse} from './tactile.js?v=route-settle-1';
 
 const root = document.documentElement;
@@ -66,8 +66,8 @@ function enterPhone(keyboard) {
   }
   if (player) { player.active(true); return; }
   if (!pending) {
-    import('./phone-model.js').then(({preparePhone})=>preparePhone(handset)).catch(()=>{});
-    pending=import('./phone-scene.js?v=touch-video-1').then(({createPhoneScene})=>createPhoneScene(phoneStage))
+    import('./phone-model.js?v=r2-1').then(({preparePhone})=>preparePhone(handset)).catch(()=>{});
+    pending=import('./phone-scene.js?v=r2-1').then(({createPhoneScene})=>createPhoneScene(phoneStage))
       .then(async scene=>{
         player=scene;
         await finishPreloader();

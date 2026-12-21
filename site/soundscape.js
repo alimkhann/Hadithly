@@ -1,4 +1,5 @@
 import {pulse} from './tactile.js?v=route-settle-1';
+import {readPublicAsset} from './public-media.js?v=r2-1';
 
 const sound = document.createElement('button');
 sound.type='button';
@@ -8,7 +9,7 @@ sound.setAttribute('aria-label','Ambient sound');
 sound.innerHTML='<svg viewBox="0 0 28 28" aria-hidden="true"><g class="levels"><path d="M4 12v4"/><path d="M9 8v12"/><path d="M14 4v20"/><path d="M19 9v10"/><path d="M24 12v4"/></g><path class="slash" d="M4 4l20 20"/></svg>';
 document.querySelector('.island').append(sound);
 const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-const audioURL = new URL('./assets/audio/hadithly-ambiment.m4a', import.meta.url);
+const audioURL = new URL('./assets/audio/hadithly-ambiment.m4a?v=91de3611d1f6', import.meta.url);
 const bedDuration = 1024 * 4219 / 24000;
 const studioLevel = 1.68;
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
@@ -107,11 +108,7 @@ if (AudioContextClass) {
 
   function load() {
     if (!wanted || !inside() || !running() || loading || buffer) return;
-    loading = fetch(audioURL, {signal: AbortSignal.timeout(8000)})
-      .then(response => {
-        if (!response.ok) throw Error('Ambient sound unavailable');
-        return response.arrayBuffer();
-      })
+    loading = readPublicAsset(audioURL,response=>response.arrayBuffer(),{timeoutMs:8000})
       .then(bytes => context.decodeAudioData(bytes))
       .then(result => { buffer = result; refresh(); })
       .catch(() => {wanted=false;refresh();})
