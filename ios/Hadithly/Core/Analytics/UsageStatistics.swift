@@ -67,6 +67,7 @@ final class UsageStatistics {
     private let sleep: @MainActor (Duration) async -> Void
     private let endpoint: URL?
     private let session: URLSession
+    private let collectionAllowed: Bool
     private var state = State()
     private var task: Task<Void, Never>?
     private var revision = 0
@@ -86,15 +87,19 @@ final class UsageStatistics {
     init(
         cloudURL: String, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init,
         session: URLSession? = nil,
+        collectionAllowed: Bool = true,
         sleep: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     ) {
         self.sleep = sleep
         self.defaults = defaults; self.now = now
-        if let choice = defaults.object(forKey: "analytics.sharing") {
+        self.collectionAllowed = collectionAllowed
+        if !collectionAllowed {
+            sharing = false
+        } else if let choice = defaults.object(forKey: "analytics.sharing") {
             sharing = (choice as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
         } else { sharing = true }
         var parts = URLComponents(string: cloudURL)
-        if let host = parts?.host, host.hasSuffix(".convex.cloud"), parts?.scheme == "https" {
+        if collectionAllowed, let host = parts?.host, host.hasSuffix(".convex.cloud"), parts?.scheme == "https" {
             parts?.host = String(host.dropLast(".convex.cloud".count)) + ".convex.site"
             parts?.path = "/analytics/summary"; parts?.query = nil; parts?.fragment = nil
             parts?.user = nil; parts?.password = nil; endpoint = parts?.url
@@ -118,10 +123,12 @@ final class UsageStatistics {
         expire()
     }
     func setSharing(_ enabled: Bool) {
+        guard collectionAllowed else { return }
         sharing = enabled; defaults.set(enabled, forKey: "analytics.sharing")
         clearPending()
     }
     func clearPending() {
+        guard collectionAllowed else { return }
         revision += 1; task?.cancel(); task = nil
         state.counts = [:]; state.pending = []
         onboardingInProgress = false; awaitingFirstReader = false
@@ -259,6 +266,7 @@ final class UsageStatistics {
         }
     }
     private func expire() {
+        guard collectionAllowed else { return }
         let hour = Int(now().timeIntervalSince1970 / 3600), day = hour / 24
         if state.hour + 24 <= hour || state.hour > hour { state.counts = [:] }
         state.pending.removeAll { $0.summary.hour + 24 <= hour || $0.summary.hour > hour || $0.attempts >= 3 && task == nil }

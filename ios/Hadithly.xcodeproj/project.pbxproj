@@ -471,6 +471,7 @@
 		3BEBFE2B3B0EEC5A7247ECF2 /* ReaderPageRenderingFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderPageRenderingFixture.swift; sourceTree = "<group>"; };
 		4016420E5535FD74227FB40F /* EvidenceSubmissionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EvidenceSubmissionSheet.swift; sourceTree = "<group>"; };
 		41C0CA7CD8CAE938D36BA2D6 /* NativePolishFixtureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePolishFixtureView.swift; sourceTree = "<group>"; };
+		22092F2491F590AB226EAAA9 /* TestFlightBeta.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = TestFlightBeta.xcconfig; sourceTree = "<group>"; };
 		458281970E1E2168F5725489 /* GenerationRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenerationRequest.swift; sourceTree = "<group>"; };
 		46A8EA7B84E096436B0DCCA7 /* ReadingActivityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingActivityTests.swift; sourceTree = "<group>"; };
 		47F85647E348211721226A4D /* ReaderContents.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = ReaderContents.xcstrings; sourceTree = "<group>"; };
@@ -689,6 +690,7 @@
 			isa = PBXGroup;
 			children = (
 				25D177F73FFB2CCEF0AEEB6E /* Production.xcconfig */,
+				22092F2491F590AB226EAAA9 /* TestFlightBeta.xcconfig */,
 				25F517C5C1950E398B4A82DA /* Secrets.xcconfig */,
 			);
 			path = ios;
@@ -2267,6 +2269,182 @@
 			};
 			name = Release;
 		};
+		32E130E95A6F08B5DDF3B8F7 /* TestFlightBeta */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 22092F2491F590AB226EAAA9 /* TestFlightBeta.xcconfig */;
+			buildSettings = {
+				APP_ATTEST_ENVIRONMENT = production;
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "HadithlyErgChebbi HadithlyAlAhsa HadithlyPetra HadithlySinai HadithlyMusandamCoast";
+				ASSETCATALOG_COMPILER_APPICON_NAME = HadithlyIcon;
+				CODE_SIGN_ENTITLEMENTS = Hadithly/Hadithly.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 6378AFQPXV;
+				DIAGNOSTICS_ENVIRONMENT = testflight;
+				INFOPLIST_FILE = "$(DERIVED_FILE_DIR)/Hadithly-Debug-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.hadithly.app;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_OBJC_BRIDGING_HEADER = "Hadithly/Hadithly-Bridging-Header.h";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = TestFlightBeta;
+		};
+		96DBC246A9A02245AD575665 /* TestFlightBeta */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = HadithlyWidgets/HadithlyWidgets.entitlements;
+				DEVELOPMENT_TEAM = 6378AFQPXV;
+				INFOPLIST_FILE = HadithlyWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.hadithly.app.widgets;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = TestFlightBeta;
+		};
+		4B0272105F7AF65C1CBC97F2 /* TestFlightBeta */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				OTHER_SWIFT_FLAGS = "$(inherited) -debug-prefix-map $(HOME)=/build -file-prefix-map $(HOME)=/build";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_SERIALIZE_DEBUGGING_OPTIONS = NO;
+				SWIFT_VERSION = 5.10;
+			};
+			name = TestFlightBeta;
+		};
+		D0B57C6DEABF89FB4D6A35A9 /* TestFlightBeta */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.hadithly.app.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Hadithly.app/Hadithly";
+			};
+			name = TestFlightBeta;
+		};
+		F23C527B595E46D650B01F08 /* TestFlightBeta */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 6378AFQPXV;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.hadithly.app.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Hadithly;
+			};
+			name = TestFlightBeta;
+		};
+		373F51484575F1D7B2B8C882 /* TestFlightBeta */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = 6378AFQPXV;
+				INFOPLIST_FILE = FawazPreview/App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.hadithly.fawaz-preview";
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = FAWAZ_PREVIEW;
+				SWIFT_OBJC_BRIDGING_HEADER = "Hadithly/Hadithly-Bridging-Header.h";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = TestFlightBeta;
+		};
+		2558C0A2A99866F6081710B9 /* TestFlightBeta */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				DEVELOPMENT_TEAM = 6378AFQPXV;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.hadithly.fawaz-preview.uitests";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = HadithlyFawazPreview;
+			};
+			name = TestFlightBeta;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -2275,6 +2453,7 @@
 			buildConfigurations = (
 				8CA476F30A9B9D62E902F386 /* Debug */,
 				01A05436B601F2F5157CE231 /* Release */,
+				373F51484575F1D7B2B8C882 /* TestFlightBeta */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -2284,6 +2463,7 @@
 			buildConfigurations = (
 				4CB6FE74B354FCFA9A2778DE /* Debug */,
 				6C07FC3E2505CF17596AAB14 /* Release */,
+				D0B57C6DEABF89FB4D6A35A9 /* TestFlightBeta */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -2293,6 +2473,7 @@
 			buildConfigurations = (
 				3CD64E62FD08F97FA985272A /* Debug */,
 				780707224EAADFD43AB9C90A /* Release */,
+				96DBC246A9A02245AD575665 /* TestFlightBeta */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -2302,6 +2483,7 @@
 			buildConfigurations = (
 				8EE7903FBF3D83560B83E4EB /* Debug */,
 				D7C1A5B7AEA047E5EA8CF9B2 /* Release */,
+				2558C0A2A99866F6081710B9 /* TestFlightBeta */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -2311,6 +2493,7 @@
 			buildConfigurations = (
 				335496098E9E9474E2FFA7E6 /* Debug */,
 				CB52E2BF4DACE0491F5FD082 /* Release */,
+				F23C527B595E46D650B01F08 /* TestFlightBeta */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -2320,6 +2503,7 @@
 			buildConfigurations = (
 				7344FE7E9C8EBB593791141F /* Debug */,
 				C059B65F64A17B43963C9FEE /* Release */,
+				4B0272105F7AF65C1CBC97F2 /* TestFlightBeta */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -2329,6 +2513,7 @@
 			buildConfigurations = (
 				1DB6B6403B644CF2BD507A46 /* Debug */,
 				081EA1614EAE1CB1451F28EB /* Release */,
+				32E130E95A6F08B5DDF3B8F7 /* TestFlightBeta */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
