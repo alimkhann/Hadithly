@@ -1,6 +1,14 @@
 from unittest import TestCase
 
-from benchmark_held_out import ARABIC, ENGLISH, Case, cases, historical_aliases, metrics, refresh
+from benchmark_held_out import (
+    ARABIC,
+    ENGLISH,
+    Case,
+    cases,
+    historical_aliases,
+    metrics,
+    refresh,
+)
 
 
 class HeldOutTest(TestCase):
