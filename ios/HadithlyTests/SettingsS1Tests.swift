@@ -215,8 +215,10 @@ final class SettingsS1Tests: XCTestCase {
         let renewedSession = LibrarySyncSession(id: "new-session", subject: "owner")
         let appInfo = ["ConvexURL": "https://example.invalid", "ClerkPublishableKey": "fixture"]
         let release = AppConfig(infoDictionary: appInfo)
-        let preview = AppConfig(infoDictionary: appInfo.merging(["HadithlyReleaseChannel": "external-beta"]) { _, new in new })
-        let testFlight = AppConfig(infoDictionary: appInfo.merging(["HadithlyReleaseChannel": "testflight-beta"]) { _, new in new })
+        let preview = AppConfig(
+            infoDictionary: appInfo.merging(["HadithlyReleaseChannel": "external-beta"]) { _, new in new })
+        let testFlight = AppConfig(
+            infoDictionary: appInfo.merging(["HadithlyReleaseChannel": "testflight-beta"]) { _, new in new })
         let free = SubscriptionStatus(accountId: "owner", subscriptionTier: "free", phase: "free")
         let plan = SettingsPlan(session: owner, status: free.visible(to: owner.subject, at: 0))
         XCTAssertTrue(plan.canShowTestFlightPlans(in: owner, config: testFlight))
@@ -236,6 +238,5 @@ final class SettingsS1Tests: XCTestCase {
         }
         XCTAssertFalse(SettingsPlan(session: owner).canShowTestFlightPlans(in: owner, config: testFlight))
     }
-
 
 }

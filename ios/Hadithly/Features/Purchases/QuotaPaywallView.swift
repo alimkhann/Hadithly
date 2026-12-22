@@ -84,8 +84,12 @@ struct QuotaPaywallView: View {
                             .accessibilityIdentifier("paywall.retryPlans")
                     }
                     if isReaderSheet {
-                        Button("la2.keep_reading") { environment.analytics.record(.paywallResultDismissed); dismiss() }
-                            .frame(minHeight: 44).accessibilityIdentifier("paywall.keepReading")
+                        Button("la2.keep_reading") {
+                            environment.analytics.record(.paywallResultDismissed)
+                            dismiss()
+                        }
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("paywall.keepReading")
                     }
                     PaywallRenewalNotice()
                     Text("q2.devices").appFont(.footnote).foregroundStyle(palette.textSecondary).multilineTextAlignment(
