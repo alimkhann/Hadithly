@@ -43,7 +43,7 @@ struct QuotaPaywallView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: Theme.Spacing.lg) {
-                    PaywallHeading()
+                    PaywallHeading(showsQuotaExhausted: isReaderSheet)
                     if environment.purchases.isLoading { ProgressView() }
                     else if environment.purchases.hasProEntitlement {
                         Text("Hadithly Pro is active").appFont(.headline)
@@ -83,8 +83,14 @@ struct QuotaPaywallView: View {
                             .frame(minHeight: 44)
                             .accessibilityIdentifier("paywall.retryPlans")
                     }
-                    Button("la2.keep_reading") { environment.analytics.record(.paywallResultDismissed); dismiss() }
-                        .frame(minHeight: 44).accessibilityIdentifier("paywall.keepReading")
+                    if isReaderSheet {
+                        Button("la2.keep_reading") {
+                            environment.analytics.record(.paywallResultDismissed)
+                            dismiss()
+                        }
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("paywall.keepReading")
+                    }
                     PaywallRenewalNotice()
                     Text("q2.devices").appFont(.footnote).foregroundStyle(palette.textSecondary).multilineTextAlignment(
                         .center)
@@ -189,6 +195,7 @@ struct PaywallHeading: View {
     @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var size
+    var showsQuotaExhausted = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
@@ -199,10 +206,12 @@ struct PaywallHeading: View {
                 .appFont(.largeTitle, weight: .bold)
                 .foregroundStyle(palette.textPrimary)
                 .accessibilityAddTraits(.isHeader)
-            Text("q1.quota_exhausted")
-                .appFont(.subheadline)
-                .foregroundStyle(palette.textSecondary)
-                .accessibilityIdentifier("paywall.quotaReason")
+            if showsQuotaExhausted {
+                Text("q1.quota_exhausted")
+                    .appFont(.subheadline)
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityIdentifier("paywall.quotaReason")
+            }
             VStack(spacing: Theme.Spacing.md) {
                 allowance(Text("Free"), count: 5)
                 allowance(Text(verbatim: "Pro"), count: 100)
