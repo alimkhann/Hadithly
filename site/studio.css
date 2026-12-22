@@ -274,7 +274,7 @@ body,
 }
 
 .sheet,
-.document-body main {
+.document-body :is(main:where(:not(:has(> .legal-route))), :where(.legal-card)) {
   --studio-sheet-fill: linear-gradient(150deg, #171717, #0e0e0e 76%);
   --studio-sheet-stroke: 1px solid #ffffff25;
   --studio-sheet-shadow: 0 14px 42px #0008;

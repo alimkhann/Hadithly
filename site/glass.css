@@ -177,7 +177,7 @@
 }
 
 .sheet,
-.document-body main {
+.document-body :is(main:where(:not(:has(> .legal-route))), :where(.legal-card)) {
   --glass-sheet-fill: linear-gradient(
     157deg,
     rgb(30 30 30 / 90%),
@@ -382,7 +382,7 @@
   }
 }
 
-.legal-document main {
+.legal-document .legal-card {
   border-radius: var(--scene-curve-sheet);
   /* stylelint-disable-next-line property-no-unknown -- Progressive CSS corner shaping. */
   corner-shape: squircle;
@@ -396,7 +396,7 @@
   color: var(--ink);
 }
 
-.legal-document main .legal-brand {
+.legal-document .legal-card .legal-brand {
   text-decoration: none;
 }
 
@@ -545,7 +545,7 @@
     padding: var(--glass-document-compact-padding);
   }
 
-  .legal-document main {
+  .legal-document .legal-card {
     max-width: 490px;
     padding: 0;
     border: 0;
@@ -895,7 +895,7 @@ body:not([data-view="home"]) .home-canyon::after {
   color: var(--scene-tone-white);
 }
 
-body.credits-document main {
+body.credits-document .legal-card {
   --glass-body-credits-document-main-padding: 40px 42px 24px;
 
   max-width: 664px;
@@ -907,7 +907,7 @@ body.credits-document main {
   margin-bottom: var(--scene-space-section-roomy);
 }
 
-.document-body main a.legal-brand {
+.document-body :is(main:where(:not(:has(> .legal-route))), :where(.legal-card)) a.legal-brand {
   text-decoration: none;
 }
 
@@ -915,11 +915,11 @@ body.credits-document main {
   margin: 0;
 }
 
-.credits-document main {
+.credits-document .legal-card {
   text-align: center;
 }
 
-.credits-document main h1 {
+.credits-document .legal-card h1 {
   --glass-credits-document-main-h1-margin: 20px 0 31px;
   --glass-credits-document-main-h1-type-size: clamp(32px, 4vw, 42px);
 
@@ -1084,7 +1084,7 @@ body [hidden],
 }
 
 .sheet,
-.document-body main,
+.document-body :is(main:where(:not(:has(> .legal-route))), :where(.legal-card)),
 .dock,
 .optical-button,
 #waitlist-form,
@@ -1095,12 +1095,9 @@ body [hidden],
 }
 
 .sheet,
-.document-body main {
-  --glass-sheet-dark-gradient: linear-gradient(148deg, #151516a1, #101011af);
-  --glass-sheet-light-lift: 0 12px 42px #0003;
-
-  background: var(--glass-sheet-dark-gradient);
-  box-shadow: var(--glass-sheet-light-lift);
+.document-body :is(main:where(:not(:has(> .legal-route))), :where(.legal-card)) {
+  background: var(--panel-glass-fill);
+  box-shadow: var(--panel-glass-shadow);
 }
 
 .roadmap,
@@ -1149,10 +1146,8 @@ body [hidden],
 }
 
 .sheet,
-.document-body main {
-  --glass-sheet-rim: #ffffff20;
-
-  border-color: var(--glass-sheet-rim);
+.document-body :is(main:where(:not(:has(> .legal-route))), :where(.legal-card)) {
+  border-color: var(--panel-glass-rim);
 }
 
 body.credits-document {
@@ -1167,7 +1162,7 @@ body.credits-document {
   padding: var(--glass-body-credits-document-padding);
 }
 
-body.credits-document main {
+body.credits-document .legal-card {
   --glass-body-credits-document-main-curve: 32px;
 
   margin: 0;
@@ -1178,8 +1173,11 @@ body.credits-document main {
 }
 
 body.credits-document .document-foot {
+  inset-inline: 0;
   bottom: 22px;
-  justify-self: center;
+  margin-inline: auto;
+  width: max-content;
+  max-width: 100%;
   padding: 0;
 }
 
@@ -1193,7 +1191,7 @@ body.credits-document .document-foot {
   gap: var(--scene-space-panel);
 }
 
-.credits-document main h1 {
+.credits-document .legal-card h1 {
   line-height: 1.09;
   letter-spacing: -0.05em;
 }
@@ -1214,7 +1212,7 @@ body[data-keyboard] .island > * {
   }
 
   .card-view > .sheet,
-  .legal-document:not(.credits-document) main {
+  .legal-document:not(.credits-document) .legal-card {
     background: none;
     box-shadow: none;
     /* stylelint-disable-next-line property-no-vendor-prefix -- Preserve the WebKit fallback. */
@@ -1260,7 +1258,7 @@ body[data-keyboard] .island > * {
     padding-inline: var(--scene-space-comfortable);
   }
 
-  body.credits-document main {
+  body.credits-document .legal-card {
     --glass-body-credits-document-main-compact-curve: 26px;
 
     padding: var(--scene-space-section) var(--scene-space-block)
@@ -1274,7 +1272,7 @@ body[data-keyboard] .island > * {
     font-size: var(--glass-credits-document-credits-list-credit-detail-compact-type-size);
   }
 
-  .credits-document main h1 {
+  .credits-document .legal-card h1 {
     --glass-credits-document-main-h1-compact-margin: 14px 0 19px;
 
     margin: var(--glass-credits-document-main-h1-compact-margin);
@@ -1308,7 +1306,7 @@ body[data-keyboard] .island > * {
 }
 
 @media (width >= 641px) and (width <= 800px) {
-  body.credits-document main {
+  body.credits-document .legal-card {
     width: calc(100vw - 164px);
   }
 }
@@ -1326,7 +1324,7 @@ body[data-keyboard] .island > * {
   .dock .dock-lens,
   .optical-button,
   .sheet,
-  body.document-body main,
+  body.document-body :is(main:where(:not(:has(> .legal-route))), :where(.legal-card)),
   .roadmap,
   #waitlist-form {
     --glass-surface-opaque: #1c1c1e;
@@ -1349,7 +1347,7 @@ body[data-keyboard] .island > * {
   .optical-button,
   .roadmap,
   .join-capsule,
-  body.document-body main {
+  body.document-body :is(main:where(:not(:has(> .legal-route))), :where(.legal-card)) {
     background: Canvas;
     color: CanvasText;
     box-shadow: none;
@@ -2066,42 +2064,6 @@ body {
   }
 }
 
-/* The overlay is wider than the email input, but exactly as wide as its capsule. */
-.join-check-slot {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transform: translateY(4px);
-  filter: blur(6px);
-  transition:
-    grid-template-rows 290ms var(--soft),
-    opacity 235ms ease,
-    transform 280ms var(--soft),
-    filter 275ms var(--soft);
-}
-
-.join-check-slot[data-open] {
-  grid-template-rows: 1fr;
-  opacity: 1;
-  transform: none;
-  filter: none;
-}
-
-#join-check {
-  min-height: 0;
-  overflow: hidden;
-  text-align: center;
-}
-
-#join-check > div {
-  padding-block-start: var(--scene-space-compact);
-}
-
-#join-check iframe {
-  display: block;
-  margin-inline: auto;
-}
-
 @media (width >= 320px) and (width <= 348px) {
   .card-view[data-page="waitlist"] {
     --glass-card-waitlist-compact-padding-inline: min(
@@ -2111,92 +2073,6 @@ body {
 
     padding-inline: var(--glass-card-waitlist-compact-padding-inline);
   }
-}
-
-@media (prefers-reduced-motion: reduce), (forced-colors: active) {
-  .join-check-slot {
-    transition: none;
-    transform: none;
-    filter: none;
-  }
-}
-
-.home-preloader {
-  --glass-home-preloader-ink: #ffffff32;
-  --glass-home-preloader-scrim-fade: 850ms;
-  --glass-home-preloader-scrim-ease: cubic-bezier(0.32, 0.12, 0.32, 1);
-  --glass-home-preloader-mark-enter: 640ms;
-  --glass-home-preloader-mark-exit: 580ms;
-  --glass-home-preloader-mark-blur: 9px;
-  --glass-home-preloader-mark-rise: 5px;
-
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  isolation: isolate;
-  display: grid;
-  place-items: center;
-  color: var(--glass-home-preloader-ink);
-  visibility: hidden;
-  pointer-events: none;
-  transition: visibility 0s var(--glass-home-preloader-scrim-fade);
-}
-
-.home-preloader::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--scene-tone-black);
-  opacity: 0;
-  transition: opacity var(--glass-home-preloader-scrim-fade) var(--glass-home-preloader-scrim-ease);
-}
-
-.home-preloader[data-active] {
-  visibility: visible;
-  transition-delay: 0s;
-}
-
-.home-preloader[data-active]::before {
-  opacity: 1;
-  transition-duration: 0s;
-}
-
-.home-preloader span {
-  --glass-home-preloader-type-family: "HadithlyWordmark", system-ui, sans-serif;
-  --glass-home-preloader-type-size: clamp(1.6rem, 6vw, 3rem);
-  --glass-home-preloader-type-weight: 800;
-
-  position: relative;
-  font-family: var(--glass-home-preloader-type-family);
-  font-size: var(--glass-home-preloader-type-size);
-  font-weight: var(--glass-home-preloader-type-weight);
-  letter-spacing: -0.035em;
-  line-height: 1;
-  opacity: 0;
-  filter: blur(var(--glass-home-preloader-mark-blur));
-  transform: translateY(var(--glass-home-preloader-mark-rise));
-  transition:
-    opacity var(--glass-home-preloader-mark-exit) var(--glass-home-preloader-scrim-ease),
-    filter var(--glass-home-preloader-mark-exit) var(--glass-home-preloader-scrim-ease),
-    transform var(--glass-home-preloader-mark-exit) var(--glass-home-preloader-scrim-ease);
-}
-
-.home-preloader[data-active] span {
-  opacity: 1;
-  filter: blur(0);
-  transform: translateY(0);
-  transition-duration: var(--glass-home-preloader-mark-enter);
-}
-
-.home-preloader b {
-  --glass-home-preloader-fill-ink: white;
-
-  position: absolute;
-  inset: 0;
-  color: var(--glass-home-preloader-fill-ink);
-  font-weight: inherit;
-  clip-path: inset(0 95% 0 0);
 }
 
 #website-analytics-opt-out {
@@ -2213,10 +2089,4 @@ body {
   padding: 0 var(--scene-space-comfortable);
   font: inherit;
   cursor: pointer;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .home-preloader {
-    display: none;
-  }
 }

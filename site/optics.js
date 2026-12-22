@@ -3,16 +3,25 @@ precision highp float;
 uniform sampler2D scene,waves,glyphs;
 uniform vec4 bounds,rail;
 uniform vec2 resolution,crop,simSize,drift;
+uniform vec3 material;
 uniform float radius,kind,lift,clarity,screenScale,pressure,scenery;
 out vec4 pixel;
-float luminance(vec2 pt,float lod){
+vec3 sceneAt(vec2 pt,float lod){
   vec2 uv=(pt/resolution-.5)*crop+.5;
-  return scenery*dot(textureLod(scene,clamp(uv,0.,1.),lod).rgb,vec3(.213,.715,.072));
+  return textureLod(scene,clamp(uv,0.,1.),lod).rgb;
+}
+float luminance(vec2 pt,float lod){
+  return scenery*dot(sceneAt(pt,lod),vec3(.213,.715,.072));
+}
+float railEdge(vec2 p){
+  vec2 plate=abs(p-rail.xy-rail.zw*.5);
+  float r=rail.z*.5;
+  return r-length(vec2(plate.x,max(0.,plate.y-rail.w*.5+r)));
 }
 float field(vec2 p){return texture(waves,clamp(p,0.,1.)).r;}
-float ink(vec2 p){
+vec2 ink(vec2 p){
   vec2 uv=(p-rail.xy)/rail.zw;
-  return texture(glyphs,clamp(uv,0.,1.)).a;
+  return texture(glyphs,clamp(uv,0.,1.)).rg;
 }
 void main(){
   vec2 xy=vec2(gl_FragCoord.x,resolution.y-gl_FragCoord.y);
@@ -52,32 +61,36 @@ void main(){
   float diffuse=.25*(luminance(xy+stepSize,4.)+luminance(xy-stepSize,4.)+
                      luminance(xy+side,4.)+luminance(xy-side,4.));
   float light=mix(backing,diffuse,lens?.23:.69);
-  float tone=.078+light*.256+.013*(1.-uv.y);
-  tone+=.007*shoulder+.019*pressure*exp(-abs(inside-screenScale)/screenScale);
+  float tone=material.x+light*material.z+.013*(1.-uv.y);
+  tone+=.007*shoulder;
+  vec3 opticalTint=vec3(0.);
+  float spilling=0.;
   if(lens){
     vec2 platePoint=xy+ray*(.86+.16*lift)*r/(1.+1.45*shoulder);
-    float glyph=ink(platePoint-drift*screenScale*.33);
-    vec2 plate=abs(platePoint-rail.xy-rail.zw*.5);
-    float plateR=rail.z*.5;
-    float boundary=plateR-length(vec2(plate.x,max(0.,plate.y-rail.w*.5+plateR)));
+    float glyph=ink(platePoint-drift*screenScale*.33).g;
+    float boundary=railEdge(platePoint);
     float transmission=smoothstep(-2.*screenScale,2.*screenScale,boundary);
     float focused=luminance(through,.45);
     float behind=mix(focused,.74*light+.26*focused,transmission);
     // Keep rest and tab travel neutral. At press, let the light through the lifted lens.
     float held=clamp(lift,0.,1.);
-    float rest=.246+.038*behind+.012*(1.-uv.y);
+    float rest=material.y-.009+.038*behind+.012*(1.-uv.y);
     float lifted=.179+.345*behind+.071*held+.026*(1.-uv.y);
     lifted+=.025*transmission+.015*shoulder;
     tone=mix(rest,lifted,held);
     tone-=.086*exp(-abs(boundary)/(screenScale*2.75))*lift;
     tone+=.029*slope.y;
     tone=mix(min(tone,.426),1.,glyph);
+    spilling=(1.-smoothstep(-3.*screenScale,2.*screenScale,railEdge(xy)))*held*(1.-glyph);
+    opticalTint=.075+.68*sceneAt(through,.95);
   }else{
     tone+=.070*pressure;
     tone=min(tone,.38);
-    if(bar)tone=mix(tone,.925,ink(xy));
+    if(bar)tone=mix(tone,.925,ink(xy).r);
   }
-  pixel=vec4(vec3(tone)*alpha,alpha);
+  alpha*=lens?1.-.44*spilling:1.-material.z*.65;
+  vec3 color=mix(vec3(tone),opticalTint,.62*spilling*scenery);
+  pixel=vec4(color*alpha,alpha);
 }`;
 const vertex=`#version 300 es
 in vec2 corner;
@@ -122,39 +135,38 @@ function liquid(){
   return {poke,integrate,width,height,bytes};
 }
 
-function drawRailIcons(bar){
+function drawRailIcons(artwork){
   const bitmap=document.createElement('canvas');
   bitmap.width=200;bitmap.height=552;
-  const context=bitmap.getContext('2d');
-  context.scale(4,4);
-  context.strokeStyle=context.fillStyle='#fff';
-  bar.querySelectorAll('a svg').forEach((icon,index)=>{
-    context.save();
-    context.translate(25,25+44*index);
-    context.scale(17/24,17/24);context.translate(-12,-12);
-    context.lineWidth=Number(icon.getAttribute('stroke-width')||1);
-    context.lineCap=icon.getAttribute('stroke-linecap')||'butt';
-    for(const child of icon.children){
-      const path=child.localName==='rect'?new Path2D():new Path2D(child.getAttribute('d'));
-      if(child.localName==='rect'){
-        path.roundRect(...['x','y','width','height','rx'].map(k=>Number(child.getAttribute(k))));
-      }
-      context.lineJoin=child.getAttribute('stroke-linejoin')||'miter';
-      if(child.hasAttribute('fill'))context.fill(path);
-      else context.stroke(path);
-    }
-    context.restore();
-  });
+  const context=bitmap.getContext('2d',{willReadFrequently:true});
+  const paint=key=>{
+    context.clearRect(0,0,bitmap.width,bitmap.height);
+    artwork.forEach((states,index)=>{
+      context.drawImage(states[key],66,66+176*index,68,68);
+    });
+    return context.getImageData(0,0,bitmap.width,bitmap.height);
+  };
+  const outlines=paint('hollow');
+  const silhouettes=paint('solid');
+  const atlas=outlines.data;
+  for(let i=0;i<atlas.length;i+=4){
+    atlas[i]=atlas[i+3];
+    atlas[i+1]=silhouettes.data[i+3];
+    atlas[i+2]=0;
+    atlas[i+3]=255;
+  }
+  context.putImageData(outlines,0,0);
   return bitmap;
 }
 
-export function makeOptics({bar,lens,audio,motion}){
+export function makeOptics({bar,lens,artwork}){
   const none=matchMedia('(prefers-reduced-transparency:reduce), (forced-colors:active)');
   const calm=matchMedia('(prefers-reduced-motion:reduce)');
   const root=document.documentElement;
   const canvas=document.createElement('canvas');
   canvas.className='optics';canvas.ariaHidden='true';document.body.prepend(canvas);
   const wave=liquid();
+  const buttons=new Set();
   let gl,program,values={},tex,water,icons,source,callback,request,dirty=true;
   let pressure=0,amount=0,selected=null,drift=[0,0],decay=0,failed=false;
   let sceneBlend=0,blendFrom=0,blendStart=0,blendGoal=0;
@@ -176,7 +188,10 @@ export function makeOptics({bar,lens,audio,motion}){
     gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,0,1,0,0,1,1,1]),gl.STATIC_DRAW);
     const attr=gl.getAttribLocation(program,'corner');
     gl.enableVertexAttribArray(attr);gl.vertexAttribPointer(attr,2,gl.FLOAT,false,0,0);
-    for(const n of 'scene waves glyphs resolution crop bounds rail simSize radius kind pressure lift clarity screenScale drift scenery'.split(' '))values[n]=gl.getUniformLocation(program,n);
+    for(const n of 'scene waves glyphs resolution crop bounds rail simSize radius kind pressure lift clarity screenScale drift scenery material'.split(' '))values[n]=gl.getUniformLocation(program,n);
+    const material=getComputedStyle(root);
+    const number=(key,fallback)=>Number.parseFloat(material.getPropertyValue('--control-glass-'+key))||fallback;
+    gl.uniform3f(values.material,number('neutral',24)/255,number('elevated',65)/255,number('transmission',.20));
     tex=gl.createTexture();water=gl.createTexture();
     icons=gl.createTexture();
     [tex,water,icons].forEach((texture,i)=>{
@@ -189,7 +204,7 @@ export function makeOptics({bar,lens,audio,motion}){
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));
     gl.activeTexture(gl.TEXTURE2);
     gl.uniform1i(values.scene,0);gl.uniform1i(values.waves,1);gl.uniform1i(values.glyphs,2);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,drawRailIcons(bar));
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,drawRailIcons(artwork));
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     gl.activeTexture(gl.TEXTURE1);
@@ -240,20 +255,21 @@ export function makeOptics({bar,lens,audio,motion}){
       if(alpha<.001)return;
       const box=el.getBoundingClientRect();
       if(box.width<1||box.height<1||box.bottom<=0||box.top>=innerHeight)return;
-      const active=el===selected||(selected===bar&&el===lens);
+      const active=el===selected;
       const radius=Math.min(box.width,box.height)*.5;
       gl.uniform4f(values.bounds,box.left*ratio,box.top*ratio,box.width*ratio,box.height*ratio);
 
       gl.uniform1f(values.radius,(radius||22)*ratio);
       gl.uniform1f(values.kind,kind);
-      gl.uniform1f(values.lift,el===lens||el===bar?amount:active?flex*.6:0);
-      gl.uniform1f(values.pressure,active?flex:0);
+      gl.uniform1f(values.lift,el===lens?amount:active?flex*.6:0);
+      gl.uniform1f(values.pressure,active?flex:el===bar&&selected===lens?amount*.86:0);
       gl.uniform1f(values.clarity,alpha);
       gl.uniform2f(values.drift,active?drift[0]:0,active?drift[1]:0);
       gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
     }
     if(!document.body.hasAttribute('data-keyboard')){
-      layer(bar,1);layer(lens,2);layer(audio,4);layer(motion,4);
+      layer(bar,1);layer(lens,2);
+      for(const el of buttons)layer(el,4);
     }
     if(!root.hasAttribute('data-optics'))root.dataset.optics='live';
     if(now<decay)schedule();
@@ -312,12 +328,26 @@ export function makeOptics({bar,lens,audio,motion}){
     if(/^(route-|wordmark-|timeline-)/.test(e.animationName))animateFor(730);
   });
   document.addEventListener('animationend',schedule);
+  document.addEventListener('transitionrun',event=>{
+    if(event.target.matches('.corner-controls')&&event.propertyName==='opacity')animateFor(300);
+  });
   window.visualViewport?.addEventListener('resize',schedule);
   document.addEventListener('visibilitychange',schedule);
   const ro=new ResizeObserver(schedule);
-  for(const el of [bar,lens,audio,motion])if(el)ro.observe(el);
+  for(const el of [bar,lens])ro.observe(el);
   return {
     refresh:schedule,
+    addButton(el){
+      buttons.add(el);
+      ro.observe(el);
+      schedule();
+      return ()=>{
+        buttons.delete(el);
+        ro.unobserve(el);
+        if(selected===el){selected=null;pressure=0;}
+        schedule();
+      };
+    },
     render(lift,shift=0){amount=lift;drift=[0,shift];schedule();},
     press(el,x,y,power){
       if(calm.matches||none.matches)return;

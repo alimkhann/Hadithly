@@ -103,6 +103,34 @@ stylesheet. The [design contract](../DESIGN.md#token-ownership) describes which
 values to share and which remain scoped to a component, artwork, or user
 preference.
 
+## Public website media delivery
+
+The website can load its already-public canyon, handset, preview and ambient
+media directly from a separate R2 bucket at `assets.hadithly.app`. The
+[website media index](../site/public-media-index.js) pins SHA-256 object versions.
+The site still deploys the phone manifests, code and byte-identical same-origin
+fallbacks. This shifts successful requests off Vercel; it does not shrink the
+deployment bundle or re-encode the visitor's files. Native apps, Convex and
+private content delivery do not use this bucket.
+Fetched media aborts an idle CDN body as well as an idle connection. Sound and
+model transfers keep their original eight- and ten-second limits, reserving at
+least half for same-origin fallback. They start on the website origin when
+the browser reports Data Saver or a known slow connection. Canyon playback
+still allows a progressing read and cancels it when its scene is disposed.
+Actual caller cancellation ends the entire read without retrying. Reproduce the
+body-stall and cancellation checks with
+`python3 scripts/test-site-public-media.py --engine chromium` or `--engine webkit`.
+
+Enable the origin only in an isolated, full website release. Retain the prior
+live asset assembly; a clean checkout only has the welcome fallback. After
+assembling the [full phone preview](../scripts/assemble-website-preview.py)
+and verifying the Cloudflare media bytes, anonymous CORS and video `206`
+responses, run `python3 scripts/prepare-public-media.py <site-directory> --enable`.
+Leave the flag off when the remote files are not available. Check both browser
+families on the protected release before promoting it; keep the previous
+Vercel deployment available for rollback. Do not remove same-origin media
+while older clients and the new deployment still need it for fallback.
+
 ## Reader search
 
 The Reader search sheet uses cached Sunnah.now English for legacy collections.

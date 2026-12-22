@@ -71,6 +71,40 @@ Core storage adds 0.0593 GB while retained. One core upload adds 3,583 Class A w
 
 For a named pilot, the prior proposed caps were 24 hours, 64 MB storage, 4,000 Class A operations, 1,000 Class B operations, 1,000 Worker requests and 512 MB delivered, with zero extra spend. Confirm the account and revised staging read budget first. At most 11 full core packs fit inside the payload cap before index and chunk traffic. The six-edition object set exceeds the storage cap.
 
+## Measured split-route rehearsal (Goal 12)
+
+December 21, 2026, `fef55a4f`. A fresh loopback Convex instance returned the
+actual v2 catalog and manifest for a 40-entry synthetic edition. The unchanged
+Worker ran with a separate local Miniflare R2 binding and a cold edge cache.
+The client checked exact passage, object digest and size. These are HTTP
+response-body bytes, not billable egress, and exclude setup, backup, headers
+and framing.
+
+| Scenario | Convex calls / bytes | Worker requests / bytes | Local R2 reads / bytes |
+| --- | ---: | ---: | ---: |
+| Cold catalog to first passage | 2 / 1,739 | 2 / 2,728 | 2 / 2,728 |
+| Immediate warm edge, same passage | 2 / 1,739 | 2 / 2,728 | 0 / 0 |
+| Download for offline | 1 / 1,391 | 2 / 15,025 | 1 / 12,413 |
+| Reopen installed, with access recheck | 1 / 228 | 0 / 0 | 0 / 0 |
+| Revalidate index (304) | 0 / 0 | 1 / 0 | 1 HEAD / 0 |
+| Resume pack range (206) | 0 / 0 | 1 / 200 | 1 / 200 |
+| Read verified installed bytes without transport | 0 / 0 | 0 / 0 | 0 / 0 |
+
+Six matching Convex completion events included three query cache hits and
+5,732 bytes of database reads. The warm index and chapter chunk hit the edge;
+the full pack streamed from storage. A 304 avoids body bytes, not every R2 read.
+This proves the local v2 split, not hosted schema 3 direct delivery or signed
+native offline acceptance.
+
+At **1,000 repetitions of each of the first four rows**, those same synthetic
+sizes and cache states would give 6,000 Convex requests, 6,000 Worker requests,
+and 3,000 R2 reads. This is a projection, not an invoice or a capacity claim.
+Keep Worker-to-client and R2-to-Worker bytes separate; they can be the same
+artifact crossing two boundaries. Hosted acceptance still needs an approved
+isolated synthetic Convex/R2 lane, matched workload windows and dated provider
+billable-usage access. Keep backup/export/restore traffic separate. Do not
+change the shared origin, copy production data, or upgrade a plan.
+
 ## Operator checks
 
 The private deployment packet is at `/Users/alim/Developer/Artifacts/Hadithly/HAD-63/baseline-rollback-20261202/README.md`. It carries the exact inspection, isolated replay, deploy and rollback commands. Run the inspection and isolated replay with Node 22 and check `SHA256SUMS` first.

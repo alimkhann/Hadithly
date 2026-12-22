@@ -1,10 +1,13 @@
+import {localizeWelcomePoster,startCopy} from './preview-start-copy.js?v=full-1';
 import * as THREE from './assets/three/three.module.min.js';
 import { RectAreaLightUniformsLib } from './assets/three/RectAreaLightUniformsLib.js';
-import { downloadedPhone } from './phone-model.js';
-import { handset } from './device.js';
-import { createPhonePreview } from './phone-preview.js?v=touch-video-1';
+import { downloadedPhone } from './phone-model.js?v=r2-1';
+import { handset, welcomeReady } from './device.js?v=preview-first-2';
+import { loadPublicImage } from './public-media.js?v=r2-1';
+import { createPhonePreview } from './phone-preview.js?v=language-toggle-1';
 import {pulse} from './tactile.js?v=route-settle-1';
 import { installDisplayCue } from './display-cue.js';
+import {mountPhoneRotationLock,registerOpticalButton} from './glass.js?v=cold-intro-1';
 
 const turn = [[0,179],[.45,176],[.8,163],[1,151],[1.2,132],[1.4,113],[1.6,92],[1.8,73],[2,55],[2.2,38],[2.4,21],[2.6,9],[2.8,3],[3.05,0]];
 const duration = 3.14;
@@ -168,33 +171,35 @@ export async function createPhoneScene(stage){
   const android=handset==='android';
   const staticScenery=document.documentElement.dataset.homeScenery==='wadi'&&!matchMedia('(forced-colors: active)').matches;
   const image=stage.querySelector('.phone-fallback img');
-  if(image?.dataset.src&&!image.hasAttribute('src'))image.src=image.dataset.src;
+  if(image?.dataset.src&&!image.hasAttribute('src'))loadPublicImage(image,image.dataset.src);
   const face=new THREE.Texture(image);
   face.colorSpace=THREE.SRGBColorSpace;
   face.generateMipmaps=false;
   face.minFilter=THREE.LinearFilter;
   face.flipY=false;
-  const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:staticScenery,powerPreference:'high-performance'});
-  const modelRequest=downloadedPhone(THREE,handset,face);
+  const loaded=await downloadedPhone(THREE,handset,face);
+  stage.dataset.handset=handset;
+  stage.dataset.modelSource=loaded?'licensed':android?'poster':'procedural';
+  if(!loaded){
+    face.dispose();
+    stage.dataset.device='fallback';
+    stage.removeAttribute('tabindex');
+    return null;
+  }
+  let renderer;
+  try{
+    renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:staticScenery,powerPreference:'high-performance'});
+  }catch(error){
+    face.dispose();
+    throw error;
+  }
   if(!panelLookupsReady){RectAreaLightUniformsLib.init();panelLookupsReady=true;}
   renderer.setClearColor(0x000000,staticScenery?0:1);
   renderer.outputColorSpace=THREE.SRGBColorSpace;
   renderer.toneMapping=THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure=1;
   const env=studioLight(renderer);
-  const loaded=await modelRequest;
-  stage.dataset.handset=handset;
-  stage.dataset.modelSource=loaded?'licensed':android?'poster':'procedural';
-  if(!loaded){
-    env.dispose();
-    face.dispose();
-    renderer.dispose();
-    stage.dataset.device='fallback';
-    stage.removeAttribute('tabindex');
-    return null;
-  }
   const heading=loaded?.title||(android?'Hadithly Android preview':'Hadithly iPhone preview');
-  stage.setAttribute('aria-label',heading+'. Drag or use the arrow keys to rotate.');
   const phone=loaded.shell;
   if(!phone?.isGroup)throw Error('Missing handset geometry');
   const screen=phone.getObjectByName('display');
@@ -224,7 +229,30 @@ export async function createPhoneScene(stage){
   const calm=matchMedia('(prefers-reduced-motion: reduce)');
   let width=0,height=0,t=0,last=0,id=0,visible=false,dragged=null,settled=false;
   let screenReady=false,pitch=0,aimPitch=0,handYaw=0,aimYaw=0,velocity=0;
-  let gone=false,readySent=false,idleTimer=0,reset=null;
+  let gone=false,readySent=false,idleTimer=0,reset=null,entered=false,rotationLocked=false;
+  const lockStyle=document.createElement('link');
+  lockStyle.rel='stylesheet';
+  lockStyle.href=new URL('./phone-rotation.css?v=3',import.meta.url);
+  document.head.append(lockStyle);
+  const lock=document.createElement('button');
+  lock.type='button';
+  lock.className='optical-button phone-rotation-lock';
+  lock.hidden=true;
+  lock.style.display='none';
+  lockStyle.addEventListener('load',()=>lock.style.removeProperty('display'),{once:true});
+  lock.setAttribute('aria-label','Lock phone rotation');
+  lock.setAttribute('aria-controls',stage.id);
+  lock.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="10" width="13" height="10" rx="2.25"/><path class="shackle-open" d="M9 10V7a3 3 0 1 1 6 0"/><path class="shackle-closed" d="M9 10V7a3 3 0 1 1 6 0v3"/><path d="M12 14.2v1.6"/></svg>';
+  const unmountLock=mountPhoneRotationLock(stage,lock);
+  const unregisterLock=registerOpticalButton(lock);
+  function syncRotationLock(){
+    lock.hidden=!visible||gone;
+    lock.disabled=!readySent;
+    lock.setAttribute('aria-pressed',String(rotationLocked));
+    lock.title=rotationLocked?'Unlock phone rotation':'Lock phone rotation';
+    if(!gone)stage.setAttribute('aria-label',heading+(rotationLocked?'. Rotation locked.':'. Drag or use the arrow keys to rotate.'));
+  }
+  syncRotationLock();
   const interactive=()=>visible&&readySent&&!gone;
   const ray=new THREE.Raycaster(), pointerUV=new THREE.Vector2();
   const hint=document.createElement('span');
@@ -281,6 +309,28 @@ export async function createPhoneScene(stage){
     delete stage.dataset.displayCue;
   }
 
+  function renderHint(){
+    const locale=document.documentElement.lang;
+    const label=startCopy(locale,touchHint.matches).hint;
+    hint.dir=locale==='ar'||locale==='ur'?'rtl':'ltr';
+    let letterIndex=0;
+    hint.replaceChildren(...label.split(/(\s+)/).map(character=>{
+      if(/^\s+$/.test(character))return character;
+      const letter=document.createElement('span');
+      letter.className='phone-hint-letter';
+      letter.style.setProperty('--letter-index',letterIndex++);
+      letter.textContent=character;
+      return letter;
+    }));
+  }
+
+  window.addEventListener('hadithly:language',()=>{
+    if(!guideKind)return;
+    renderHint();
+    refreshHintMetrics();
+    positionHint();
+  });
+
   function queueGuide(kind='start',delay=1550){
     clearTimeout(guideTimer);
     if(!displayCue||!visible||calm.matches||document.hidden)return;
@@ -295,16 +345,7 @@ export async function createPhoneScene(stage){
       const step=guideSteps[kind];
       guideKind=kind;
       guideStarted=performance.now();
-      const label=touchHint.matches?'Tap Get started to preview Hadithly':'Click Get started to preview Hadithly';
-      let letterIndex=0;
-      hint.replaceChildren(...Array.from(label,character=>{
-        if(character===' ')return character;
-        const letter=document.createElement('span');
-        letter.className='phone-hint-letter';
-        letter.style.setProperty('--letter-index',letterIndex++);
-        letter.textContent=character;
-        return letter;
-      }));
+      renderHint();
       refreshHintMetrics();
       positionHint();
       stage.dataset.phoneGuide=kind;
@@ -383,22 +424,44 @@ export async function createPhoneScene(stage){
     velocity=0;
   }
 
+  function startReturn(){
+    clearIdle();
+    handYaw=aimYaw=relativeYaw(handYaw);
+    pitch=aimPitch=relativeYaw(pitch);
+    velocity=0;
+    last=0;
+    if(calm.matches||(Math.abs(handYaw)<.003&&Math.abs(pitch)<.003)){
+      pitch=aimPitch=handYaw=aimYaw=0;
+      reset=null;
+      delete stage.dataset.returning;
+    }else{
+      reset={yaw:handYaw,pitch,elapsed:0};
+      stage.dataset.returning='';
+    }
+    request();
+  }
+
   function scheduleReturn(){
     clearIdle();
-    if(!interactive()||calm.matches||dragged||document.hidden)return;
+    if(!interactive()||rotationLocked||calm.matches||dragged||document.hidden)return;
     if(Math.abs(relativeYaw(aimYaw))<.003&&Math.abs(relativeYaw(aimPitch))<.003)return;
     idleTimer=setTimeout(()=>{
       idleTimer=0;
-      if(!interactive()||calm.matches||dragged||document.hidden)return;
-      handYaw=aimYaw=relativeYaw(handYaw);
-      pitch=aimPitch=relativeYaw(pitch);
-      velocity=0;
-      last=0;
-      reset={yaw:handYaw,pitch,elapsed:0};
-      stage.dataset.returning='';
-      request();
+      if(!interactive()||rotationLocked||calm.matches||dragged||document.hidden)return;
+      startReturn();
     },idleDelay);
   }
+
+  lock.addEventListener('click',event=>{
+    if(!interactive())return;
+    rotationLocked=!rotationLocked;
+    if(rotationLocked){
+      clearDrag();
+      startReturn();
+    }
+    syncRotationLock();
+    if(event.detail)pulse();
+  });
 
   function clearDrag(){
     if(!dragged)return;
@@ -412,8 +475,12 @@ export async function createPhoneScene(stage){
     if(!visible||readySent)return;
     readySent=true;
     stage.dataset.phase='settled';
+    syncRotationLock();
     stage.removeAttribute('aria-busy');
-    if(!fallback)queueGuide();
+    if(!fallback){
+      if(!reset)scheduleReturn();
+      queueGuide();
+    }
     stage.dispatchEvent(new CustomEvent('phone-intro-ready',{bubbles:true,detail:{fallback,screenReady}}));
   }
 
@@ -548,6 +615,10 @@ export async function createPhoneScene(stage){
           }
     }
     paint(x);
+    if(stage.dataset.device!=='ready'){
+      stage.dataset.device='ready';
+      delete stage.dataset.posterPreview;
+    }
     if(first)last=performance.now();
     const facing=Math.cos(world.rotation.y)*Math.cos(world.rotation.x);
     const end=topNormal.set(0,1,0).applyQuaternion(world.quaternion).z;
@@ -559,14 +630,15 @@ export async function createPhoneScene(stage){
   }
 
   stage.addEventListener('hadithly:replay-splash',()=>{
-    if(!interactive()||calm.matches||dragged)return;
+    if(!interactive()||rotationLocked||calm.matches||dragged)return;
     beginIntro();
+    syncRotationLock();
   });
 
   stage.addEventListener('pointerdown',event=>{
     if(!interactive()||dragged||event.button!==0||!event.isPrimary||(event.target!==canvas&&event.target!==stage&&event.target!==hitZone))return;
     stopGuide(true);
-    haltReturn();
+    if(!rotationLocked)haltReturn();
     const touch=event.pointerType==='touch';
     const turnDistance=cap(width*.54,200,390);
     dragged={id:event.pointerId,x:event.clientX,y:event.clientY,time:performance.now(),moved:false,tilt:!touch||event.target===hitZone,turnPerPixel:1.55/turnDistance,pitchPerPixel:.82/cap(height*.42,190,380)};
@@ -579,8 +651,9 @@ export async function createPhoneScene(stage){
     if(!dragged.moved){
       if(Math.hypot(event.clientX-dragged.x,event.clientY-dragged.y)<7)return;
       dragged.moved=true;
-      stage.dataset.dragging='';
+      if(!rotationLocked)stage.dataset.dragging='';
     }
+    if(rotationLocked)return;
     const step=(event.clientX-dragged.x)*dragged.turnPerPixel;
     aimYaw=cap(aimYaw+step,-maxYaw(),maxYaw());
     if(dragged.tilt)aimPitch=cap(aimPitch+(event.clientY-dragged.y)*dragged.pitchPerPixel,-maxPitch(),maxPitch());
@@ -602,8 +675,8 @@ export async function createPhoneScene(stage){
   stage.addEventListener('lostpointercapture',release);
   stage.addEventListener('keydown',event=>{
     if(event.target!==stage||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home'].includes(event.key))return;
+    if(!interactive()||rotationLocked||dragged)return;
     event.preventDefault();
-    if(!interactive()||dragged)return;
     stopGuide(true);
     if(reset)haltReturn();
     else{clearIdle();velocity=0;}
@@ -625,7 +698,8 @@ export async function createPhoneScene(stage){
   calm.addEventListener('change',()=>{
     if(calm.matches){
       stopGuide();
-      haltReturn();
+      if(rotationLocked)startReturn();
+      else haltReturn();
       if(!readySent){
         t=duration;
         settled=true;
@@ -651,6 +725,8 @@ export async function createPhoneScene(stage){
   });
   canvas.addEventListener('webglcontextlost',()=>{
     gone=true;
+    unregisterLock();
+    unmountLock();
     stopGuide();
     preview?.active(false);
     clearDrag();
@@ -658,13 +734,15 @@ export async function createPhoneScene(stage){
     cancelAnimationFrame(id);
     id=0;
     stage.dataset.device='fallback';
+    void localizeWelcomePoster(stage,handset);
     stage.removeAttribute('tabindex');
     stage.removeAttribute('aria-label');
+    syncRotationLock();
     finishIntro(true);
   },{once:true});
   const size=new ResizeObserver(resize);
   size.observe(stage);
-  if(image)image.decode().then(()=>{
+  if(image)welcomeReady(image).then(()=>{
     screenReady=true;
     face.needsUpdate=true;
     request();
@@ -672,11 +750,9 @@ export async function createPhoneScene(stage){
   resize();
   if(width&&height){
     await Promise.all([renderer.compileAsync(scene,camera),renderer.compileAsync(reflected,camera)]);
-    if(!gone)paint(0);
   }
-  if(!gone)stage.dataset.device='ready';
   return {
-    active(enabled){
+    active(enabled,{intro=true}={}){
       if(visible===enabled)return;
       visible=enabled;
       preview?.active(enabled&&!gone);
@@ -685,17 +761,30 @@ export async function createPhoneScene(stage){
           readySent=false;
           finishIntro(true);
         }else{
-          beginIntro();
+          if(!entered&&intro)beginIntro();
+          else{
+            t=duration;
+            settled=true;
+            readySent=false;
+            last=0;
+          }
+          entered=true;
           resize();
         }
       }else{
         stopGuide();
         clearDrag();
-        haltReturn();
+        clearIdle();
+        velocity=0;
+        if(!reset){
+          aimYaw=handYaw;
+          aimPitch=pitch;
+        }
         cancelAnimationFrame(id);
         id=0;
         stage.removeAttribute('aria-busy');
       }
+      syncRotationLock();
     }
   };
 }

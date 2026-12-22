@@ -25,7 +25,7 @@
   pointer-events: none;
 }
 
-.document-body main {
+.document-body :is(main:where(:not(:has(> .legal-route))), :where(.legal-card)) {
   --document-document-main-padding: clamp(30px, 7vw, 76px);
 
   max-width: 890px;
@@ -59,12 +59,12 @@
   margin-top: var(--scene-space-wide);
 }
 
-.document-body main p,
-.document-body main li {
+.document-body :is(main:where(:not(:has(> .legal-route))), :where(.legal-card)) p,
+.document-body :is(main:where(:not(:has(> .legal-route))), :where(.legal-card)) li {
   color: var(--muted);
 }
 
-.document-body main a,
+.document-body :is(main:where(:not(:has(> .legal-route))), :where(.legal-card)) a,
 .document-foot a {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -142,7 +142,7 @@
     padding: var(--document-document-compact-padding);
   }
 
-  .document-body main {
+  .document-body :is(main:where(:not(:has(> .legal-route))), :where(.legal-card)) {
     --document-document-main-compact-padding: 25px 16px;
 
     padding: var(--document-document-main-compact-padding);
@@ -150,7 +150,7 @@
   }
 }
 
-.credits-document main {
+.credits-document .legal-card {
   max-width: 613px;
 }
 

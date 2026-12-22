@@ -1,0 +1,18 @@
+# Hadithly
+
+> Hadithly is a hadith reader for iPhone and Android. This website contains the app preview, waitlist, release notes, and official support and policy pages.
+
+## Product
+
+- [Hadithly](https://hadithly.app/): App preview and overview.
+- [Waitlist](https://hadithly.app/waitlist/): Sign up for launch news and a possible beta invitation.
+- [Release notes](https://hadithly.app/release-notes/): Product changes and upcoming work.
+- [Credits](https://hadithly.app/credits/): Artwork, sound, and handset preview attribution.
+
+## Support and policies
+
+- [Support](https://hadithly.app/support/): How to get help.
+- [Service status](https://hadithly.app/status/): Incident updates and service availability.
+- [Privacy policy](https://hadithly.app/privacy/): Data practices and privacy choices.
+- [Terms of use](https://hadithly.app/terms/): Terms for using Hadithly.
+- [Delete an account](https://hadithly.app/delete-account/): Account deletion and what it covers.

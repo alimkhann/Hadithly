@@ -1,4 +1,5 @@
 import {pulse} from './tactile.js?v=route-settle-1';
+import {loadPublicImage,publicAssetURL,readPublicAsset} from './public-media.js?v=r2-1';
 
 const root = document.documentElement;
 const portrait = matchMedia('(orientation:portrait)');
@@ -16,17 +17,22 @@ toggle.type='button';
 toggle.className='optical-button canyon-motion-toggle';
 toggle.disabled=true;
 toggle.innerHTML='<svg viewBox="0 0 28 28" aria-hidden="true"><g class="pause"><rect x="7.75" y="6.5" width="4.25" height="15" rx="1.8"/><rect x="16" y="6.5" width="4.25" height="15" rx="1.8"/></g><path class="play" d="M9 6.35a1.5 1.5 0 0 1 2.24-1.23l12 7.36a1.8 1.8 0 0 1 0 3.04l-12 7.36A1.5 1.5 0 0 1 9 21.65Z"/></svg>';
-document.querySelector('.island').prepend(toggle);
-let scene, paused=false, pendingHome=false;
+const controls=document.querySelector('.island');
+const sound=controls.querySelector('.home-sound');
+if(sound)sound.after(toggle);
+else controls.append(toggle);
+let scene, paused=false;
 const staticOnly=()=>reduce.matches||net?.saveData||/(^|-)2g$/.test(net?.effectiveType);
 const waiting=()=>document.body.dataset.view==='home'&&root.hasAttribute('data-home-ui');
 function announce() {
   const playingScene=['revealing','loop','ambient','motion'].includes(host.dataset.state);
   const needsGesture=host.dataset.state==='gesture';
   const available=!!scene&&!staticOnly()&&!forced.matches&&!off&&host.dataset.state!=='poster';
-  toggle.disabled=!available||(!playingScene&&!paused&&!needsGesture);
-  const label=toggle.disabled?(available?'Background animation loading':'Background animation unavailable')
-    :paused||needsGesture?'Play background':'Pause background';
+  const ready=playingScene||paused||needsGesture;
+  toggle.disabled=!available;
+  toggle.setAttribute('aria-disabled',String(!available||!ready));
+  const label=!available?'Background video unavailable':!ready?'Background video loading'
+    :paused||needsGesture?'Play background video':'Pause background video';
   toggle.title=label;toggle.setAttribute('aria-label',label);
   toggle.toggleAttribute('data-paused',paused||needsGesture);
 }
@@ -49,7 +55,7 @@ function player(key,vertical,still) {
   const ac=new AbortController();
   const poster=new Image();
   let intro,loop,ext,loopURL,loopLoading=false,failed=false,step='idle',timer,serial=0,active,retryVideo;
-  let motionImage,motionTimer,motionPhase='reveal';
+  let motionImage,motionTimer,motionPhase='reveal',localIntro;
   const dead=()=>ac.signal.aborted;
   function state(value){
     step=host.dataset.state=value;announce();
@@ -63,7 +69,7 @@ function player(key,vertical,still) {
     if(!poster.isConnected){
       poster.alt='';
       poster.onload=()=>{if(step==='gesture'||step==='poster'||paused)show(poster);};
-      host.append(poster);poster.src=path+'.webp';
+      host.append(poster);loadPublicImage(poster,path+'.webp');
     }
     if(poster.complete&&poster.naturalWidth)show(poster);
   }
@@ -98,8 +104,8 @@ function player(key,vertical,still) {
         },10000);
       }
     };
-    img.onerror=()=>{if(motionImage===img)fallback(retryVideo);};
-    host.append(img);img.src=path+'-'+phase+'-motion-v1.webp';
+    host.append(img);
+    loadPublicImage(img,path+'-'+phase+'-motion-v1.webp',()=>{if(motionImage===img)fallback(retryVideo);});
   }
   function useMotion(video){
     if(dead()||still||step==='motion'){fallback();return;}
@@ -109,20 +115,39 @@ function player(key,vertical,still) {
     motionPhase=video&&video===loop?'loop':'reveal';
     state('motion');startMotion();
   }
+  function setIntroSource(){
+    const local=path+'-reveal'+ext;
+    const cdn=publicAssetURL(local);
+    localIntro=cdn?local:null;
+    intro.src=cdn||local;
+  }
+  function retryLocalIntro(v){
+    if(v!==intro||step!=='waiting'||!localIntro)return false;
+    serial++;
+    const local=localIntro;
+    localIntro=null;
+    v.src=local;
+    run(v);
+    return true;
+  }
   function timeout(){
     clearTimeout(timer);
-    timer=setTimeout(()=>useMotion(step==='waiting'?intro:loop),6500);
+    timer=setTimeout(()=>{
+      if(!retryLocalIntro(intro))useMotion(step==='waiting'?intro:loop);
+    },6500);
   }
   function movie(repeat){
     const v=document.createElement('video');
+    v.crossOrigin='anonymous';
     v.defaultMuted=v.muted=v.playsInline=v.disablePictureInPicture=v.disableRemotePlayback=true;
     v.loop=repeat;v.preload='auto';
     v.addEventListener('waiting',()=>{if(allowed()&&active===v)timeout();});
     v.addEventListener('playing',()=>{if(active===v)clearTimeout(timer);});
     v.addEventListener('error',()=>{
       if(dead()||step==='poster')return;
+      if(!repeat && retryLocalIntro(v))return;
       if(!repeat && ext==='.av1.mp4' && step==='waiting'){
-        ext='.mp4';v.src=path+'-reveal'+ext;run(v);
+        ext='.mp4';setIntroSource();run(v);
       }else if(!repeat || step==='loop'||step==='ambient')useMotion(v);
       else failed=true;
     });
@@ -147,16 +172,16 @@ function player(key,vertical,still) {
     }).catch(err=>{
       if(!allowed()||serial!==id||err.name==='AbortError')return;
       if(err.name==='NotAllowedError')useMotion(v);
+      else if(retryLocalIntro(v))return;
       else if(v===intro&&ext==='.av1.mp4'&&step==='waiting'){
-        ext='.mp4';v.src=path+'-reveal'+ext;run(v);
+        ext='.mp4';setIntroSource();run(v);
       }else useMotion(v);
     });
   }
   function prepareLoop(){
     if(loopLoading||loop||failed)return;
     loopLoading=true;
-    fetch(path+'-loop'+ext,{priority:'low',signal:ac.signal})
-      .then(r=>{if(!r.ok)throw Error('No continuation');return r.blob();})
+    readPublicAsset(path+'-loop'+ext,response=>response.blob(),{priority:'low',signal:ac.signal})
       .then(blob=>{
         if(dead()||step==='poster'||step==='motion')return;
         loop=movie(true);loopURL=URL.createObjectURL(blob);loop.src=loopURL;
@@ -174,7 +199,9 @@ function player(key,vertical,still) {
         if(!allowed()||step!=='revealing'||!Number.isFinite(intro.duration))return;
         const left=intro.duration-intro.currentTime;
         const ahead=intro.buffered.length?intro.buffered.end(intro.buffered.length-1)-intro.currentTime:0;
-        if(left<=2.8 || (intro.currentTime>=2.6 && (ahead>=3||ahead>=left-.25)))prepareLoop();
+        const fastConnection=net?.effectiveType==='4g'&&net.downlink>=10;
+        const lead=fastConnection?5:Infinity;
+        if(left<=2.8 || (left<=lead && intro.currentTime>=2.6 && (ahead>=3||ahead>=left-.25)))prepareLoop();
       });
       intro.addEventListener('ended',()=>{
         if(dead()||step!=='revealing'||!intro.ended)return;
@@ -182,7 +209,7 @@ function player(key,vertical,still) {
         state('loop');prepareLoop();
         if(allowed()){timeout();if(loop)run(loop);}
       });
-      intro.src=path+'-reveal'+value;
+      setIntroSource();
       state('waiting');run(intro);
     });
   }
@@ -190,16 +217,6 @@ function player(key,vertical,still) {
     clearTimeout(timer);
     intro?.pause();loop?.pause();
     if(step==='motion'&&motionImage){stopMotion();if(paused)showPoster();}
-  }
-  function replay(){
-    if(still||step==='poster'||step==='gesture'||paused)return;
-    hold();serial++;show(null);
-    if(step==='motion'){motionPhase='reveal';return;}
-    if(loop?.readyState)loop.currentTime=0;
-    if(intro){
-      if(intro.readyState)intro.currentTime=0;
-      state('waiting');
-    }
   }
   function retry(){
     if(step!=='gesture'||!retryVideo||paused||waiting()||document.hidden)return false;
@@ -225,7 +242,7 @@ function player(key,vertical,still) {
   function prime(){
     if(step==='idle'&&!still&&document.createElement('video').canPlayType('video/mp4'))begin();
   }
-  return {key,sync,replay,retry,dispose,hold,prime};
+  return {key,sync,retry,dispose,hold,prime};
 }
 function reconcile(){
   const hidden=forced.matches||off;
@@ -241,23 +258,18 @@ function reconcile(){
     scene=player(key,portrait.matches,still);
   }
   if(waiting()){scene.prime();scene.hold();announce();return;}
-  if(pendingHome&&!paused){scene.replay();pendingHome=false;}
   scene.sync();announce();
 }
 toggle.addEventListener('click',e=>{
-  if(toggle.disabled)return;
+  if(toggle.disabled||toggle.getAttribute('aria-disabled')==='true')return;
   if(e.detail)pulse('light');
   if(scene?.retry())return;
   paused=!paused;reconcile();
 });
-window.addEventListener('hadithly:view',({detail:{next,old}})=>{
-  pendingHome=next==='home'&&!!old;
-  if(pendingHome&&!paused){scene?.replay();pendingHome=false;}
-  reconcile();
-});
+window.addEventListener('hadithly:view',reconcile);
 new MutationObserver(reconcile).observe(root,{attributes:true,attributeFilter:['data-home-ui']});
 for(const q of [portrait,reduce,forced])q.addEventListener('change',reconcile);
 net?.addEventListener?.('change',reconcile);
 document.addEventListener('visibilitychange',reconcile);
-window.addEventListener('pageshow',e=>{if(e.persisted&&document.body.dataset.view==='home')pendingHome=true;reconcile();});
+window.addEventListener('pageshow',reconcile);
 reconcile();
