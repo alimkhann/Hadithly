@@ -75,3 +75,20 @@ if sign-in is needed. Do not use the Internal Only upload option for an
 external group. Submit to Beta App Review only with approval, then confirm
 an actual TestFlight install outside the LAN and compare purchase and restore
 with the server's entitlement. A simulator run is not store acceptance.
+
+### Apple Sandbox subscription acceptance
+
+On the dedicated iPhone, sign in to an eligible Free beta account and open
+**Settings → Subscription → See plans**. Verify the sheet shows both App Store
+products, `com.hadithly.app.pro.monthly` and `com.hadithly.app.pro.annual`, with
+their store prices. This entry works without opening a passage or requesting
+an AI translation. Record the app version, build number, source SHA, and
+the app and widget signatures before the device run.
+
+Use the dedicated Apple Sandbox account to test a purchase without a charge.
+Verify server-confirmed Pro and its 100-translation allowance. Reinstall the
+same build and use **Restore purchases** in **Settings → Subscription** while
+signed into the original Hadithly and Apple Sandbox accounts. Verify another
+Hadithly account remains Free, then verify the original account returns to Free
+after Sandbox expiry. Use separate Sandbox purchase histories for the monthly
+and annual purchase and restore cases.

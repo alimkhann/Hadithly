@@ -209,5 +209,33 @@ final class SettingsS1Tests: XCTestCase {
         XCTAssertEqual(SettingsSubscription.displayName(tier: nil), "Free")
     }
 
+    func testPlanPickerRequiresTestFlightAndServerFreeStatusForTheCurrentSession() {
+        let owner = LibrarySyncSession(id: "session-a", subject: "owner")
+        let other = LibrarySyncSession(id: "session-b", subject: "other")
+        let renewedSession = LibrarySyncSession(id: "new-session", subject: "owner")
+        let appInfo = ["ConvexURL": "https://example.invalid", "ClerkPublishableKey": "fixture"]
+        let release = AppConfig(infoDictionary: appInfo)
+        let preview = AppConfig(infoDictionary: appInfo.merging(["HadithlyReleaseChannel": "external-beta"]) { _, new in new })
+        let testFlight = AppConfig(infoDictionary: appInfo.merging(["HadithlyReleaseChannel": "testflight-beta"]) { _, new in new })
+        let free = SubscriptionStatus(accountId: "owner", subscriptionTier: "free", phase: "free")
+        let plan = SettingsPlan(session: owner, status: free.visible(to: owner.subject, at: 0))
+        XCTAssertTrue(plan.canShowTestFlightPlans(in: owner, config: testFlight))
+        XCTAssertFalse(plan.canShowTestFlightPlans(in: owner, config: release))
+        XCTAssertFalse(plan.canShowTestFlightPlans(in: owner, config: preview))
+        XCTAssertFalse(plan.canShowTestFlightPlans(in: nil, config: testFlight))
+        XCTAssertFalse(plan.canShowTestFlightPlans(in: other, config: testFlight))
+        XCTAssertFalse(plan.canShowTestFlightPlans(in: renewedSession, config: testFlight))
+
+        let pro = SubscriptionStatus(
+            accountId: "owner", subscriptionTier: "pro",
+            entitlementExpiresAt: Date().timeIntervalSince1970 * 1000 + 60_000, phase: "paid")
+        let conflict = SubscriptionStatus(accountId: "owner", subscriptionTier: "free", phase: "account_conflict")
+        for status in [pro, conflict, SubscriptionStatus(subscriptionTier: "free", phase: "free")] {
+            let plan = SettingsPlan(session: owner, status: status.visible(to: owner.subject, at: 0))
+            XCTAssertFalse(plan.canShowTestFlightPlans(in: owner, config: testFlight))
+        }
+        XCTAssertFalse(SettingsPlan(session: owner).canShowTestFlightPlans(in: owner, config: testFlight))
+    }
+
 
 }

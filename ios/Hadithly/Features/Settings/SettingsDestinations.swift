@@ -1258,7 +1258,8 @@ struct SubscriptionStatus: Decodable {
     func visible(to subject: String, at now: Double) -> Self? {
         guard accountId == nil || accountId == subject else { return nil }
         guard subscriptionTier == "pro", let expiry = entitlementExpiresAt, expiry.isFinite, expiry > now else {
-            return Self(accountId: subject, subscriptionTier: "free")
+            let freePhase = subscriptionTier == "free" && accountId == subject ? phase : nil
+            return Self(accountId: subject, subscriptionTier: "free", phase: freePhase)
         }
         return self
     }
@@ -1274,6 +1275,11 @@ struct SettingsPlan {
     {
         guard let current, current == session else { return nil }
         return status?.visible(to: current.subject, at: now)
+    }
+
+    func canShowTestFlightPlans(in current: LibrarySyncSession?, config: AppConfig) -> Bool {
+        guard config.isExternalTestFlight, let status = visible(in: current) else { return false }
+        return status.subscriptionTier == "free" && status.phase == "free"
     }
 }
 
@@ -1330,6 +1336,7 @@ struct SubscriptionView: View {
     @State private var plan = SettingsPlan()
     @State private var retry = 0
     @State private var restoringSession: LibrarySyncSession?
+    @State private var showTestFlightPlans = false
 
     var body: some View {
         let session = currentLibrarySession()
@@ -1356,6 +1363,13 @@ struct SubscriptionView: View {
                     if status?.subscriptionTier == "pro" {
                         Label("Pro is active for this account", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(Theme.textPrimary)
+                    } else if plan.canShowTestFlightPlans(in: session, config: environment.config) {
+                        Button("See plans") {
+                            guard session == currentLibrarySession() else { return }
+                            showTestFlightPlans = true
+                        }
+                        .disabled(isRestoring || environment.purchases.isPurchasing)
+                        .accessibilityIdentifier("settings.subscription.seePlans")
                     }
                 } footer: {
                     Text("q2.quota")
@@ -1394,6 +1408,12 @@ struct SubscriptionView: View {
             }
         }
         .modifier(ObserveSettingsPlan(plan: $plan, session: session, retry: retry))
+        .sheet(isPresented: $showTestFlightPlans) {
+            QuotaPaywallView {
+                if session == currentLibrarySession() { retry += 1 }
+            }
+        }
+        .onChange(of: session) { _, _ in showTestFlightPlans = false }
     }
 }
 
