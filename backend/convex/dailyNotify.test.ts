@@ -620,7 +620,7 @@ describe("N1 cron loop", () => {
     expect(second.skippedReasons["duplicate-local-date"]).toBe(1);
   });
 
-  test("never sends Arabic-only or the wrong language as a silent fallback", async () => {
+  test("skips an exact-locale cache miss without service generation or fallback", async () => {
     const t = convexTest(schema, modules);
     const asUser = t.withIdentity(identity("notify_loop_kk"));
     await asUser.mutation(api.users.ensureCurrentUser, {
@@ -636,11 +636,19 @@ describe("N1 cron loop", () => {
     const hadithId = await seedHadith(t);
     await persistToday(t, "Asia/Almaty", hadithId);
     const senders = recordingSenders();
-    const result = await runDuePushes(stubIo(t), NOW, senders, {
+    let generations = 0;
+    const io = {
+      ...stubIo(t),
+      runAction: async () => {
+        generations += 1;
+        return { content: "Generated Kazakh" };
+      },
+    };
+    const result = await runDuePushes(io, NOW, senders, {
       hasApns: true,
       hasFcm: true,
     });
-    // No cached kk text and no reachable service generation in tests.
+    expect(generations).toBe(0);
     expect(result.sent).toBe(0);
     expect(result.skippedReasons["unresolved-translation"]).toBe(1);
     expect(senders.apns).toHaveLength(0);
