@@ -22,7 +22,9 @@ import com.hadithly.app.features.onboarding.FirstReadingContent
 import com.hadithly.app.features.onboarding.FirstReadingPhase
 import com.hadithly.app.features.onboarding.FirstReadingSession
 import com.hadithly.app.features.settings.ReadingLanguageChoices
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
@@ -137,10 +139,20 @@ class FirstReadingContentTest {
 
     @Test fun permissionExpiresWithoutAnotherServerEmission() {
         val initial = fixture("starter-ru") as FirstReadingResult.Ready
-        val results = MutableStateFlow<FirstReadingResult>(initial.copy(validUntil = System.currentTimeMillis() + 2_000.0))
-        compose.setContent { HadithlyTheme { FirstReadingSession("ru", { results }) } }
+        val accessDurationMillis = 30_000L
+        val reading = flow {
+            val expiresAt = System.currentTimeMillis() + accessDurationMillis
+            emit(initial.copy(validUntil = expiresAt.toDouble()))
+            awaitCancellation()
+        }
+        compose.setContent { HadithlyTheme { FirstReadingSession("ru", { reading }) } }
         compose.onNodeWithTag("onboarding.dailyText").assertIsDisplayed()
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("onboarding.readingUnavailable").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("onboarding.readingUnavailable").assertDoesNotExist()
+
+        compose.mainClock.advanceTimeBy(accessDurationMillis)
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("onboarding.readingUnavailable").assertIsDisplayed()
         compose.onNodeWithTag("onboarding.dailyText").assertDoesNotExist()
     }
 
