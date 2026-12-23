@@ -8,23 +8,23 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.platform.app.InstrumentationRegistry
-import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.data.FirstReadingResult
+import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.HadithlyTheme
-import com.hadithly.app.features.onboarding.FirstReadingSession
 import com.hadithly.app.features.onboarding.FirstReadingContent
 import com.hadithly.app.features.onboarding.FirstReadingPhase
+import com.hadithly.app.features.onboarding.FirstReadingSession
 import com.hadithly.app.features.settings.ReadingLanguageChoices
-import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.onCompletion
+import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -51,15 +51,23 @@ class FirstReadingContentTest {
         val expanded = mutableStateOf(false)
         var chosen: String? = null
         compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+            val largeText = Density(LocalDensity.current.density, fontScale = 2f)
+            CompositionLocalProvider(LocalDensity provides largeText) {
                 HadithlyTheme {
                     Box(Modifier.size(width = 320.dp, height = 180.dp)) {
                         FirstReadingContent(
-                            unavailable, {}, { expanded.value = true }, {},
+                            unavailable,
+                            {},
+                            { expanded.value = true },
+                            {},
                             readingChoices = {
                                 ReadingLanguageChoices(
-                                    "ru", listOf("en", "ru"), "onboarding", expanded.value,
-                                    { expanded.value = !expanded.value }, { chosen = it }
+                                    "ru",
+                                    listOf("en", "ru"),
+                                    "onboarding",
+                                    expanded.value,
+                                    { expanded.value = !expanded.value },
+                                    { chosen = it }
                                 )
                                 Spacer(Modifier.height(180.dp))
                             }
