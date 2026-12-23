@@ -10,6 +10,8 @@ import com.revenuecat.purchases.models.StoreProduct
 
 /** Compares current store prices without assuming a fixed regional tier. */
 internal object PaywallPricing {
+    fun hasLocalizedAnnualCharge(price: String): Boolean = price.isNotBlank()
+
     fun localizedAnnualMonthlyEquivalent(product: StoreProduct, locale: Locale): String? {
         product.formattedPricePerMonth(locale)?.takeIf(String::isNotBlank)?.let { return it }
         return formatAnnualMonthlyEquivalent(product.price.amountMicros, product.price.currencyCode, locale)

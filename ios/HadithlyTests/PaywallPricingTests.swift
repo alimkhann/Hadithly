@@ -2,6 +2,16 @@ import XCTest
 @testable import Hadithly
 
 final class PaywallPricingTests: XCTestCase {
+    func testAnnualChargeRemainsAvailableWithoutAMonthlyEquivalent() {
+        XCTAssertTrue(PaywallPricing.hasLocalizedAnnualCharge("$24.99"))
+        XCTAssertNil(
+            PaywallPricing.localizedAnnualMonthlyEquivalent(
+                annualPrice: Decimal(string: "24.99")!, sdkLocalizedPrice: nil, priceFormatter: nil
+            ))
+        XCTAssertFalse(PaywallPricing.hasLocalizedAnnualCharge(""))
+        XCTAssertFalse(PaywallPricing.hasLocalizedAnnualCharge(" \n"))
+    }
+
     func testMonthlyEquivalentUsesSDKPriceOrCurrencyFormatterFallback() {
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "en_US")
