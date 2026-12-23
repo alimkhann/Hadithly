@@ -75,8 +75,20 @@ struct SpeechTrack: Hashable {
     }
 }
 
+private struct SpeechUtteranceIdentity: @unchecked Sendable {
+    private let utterance: AVSpeechUtterance
+
+    init(_ utterance: AVSpeechUtterance) {
+        self.utterance = utterance
+    }
+
+    func matches(_ current: AVSpeechUtterance?) -> Bool {
+        utterance === current
+    }
+}
+
 @MainActor
-private final class ReaderSpeaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+final class ReaderSpeaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     enum State { case idle, playing, paused, finished, unavailable }
     @Published private(set) var state = State.idle
     @Published private(set) var progress = 0.0
@@ -131,25 +143,28 @@ private final class ReaderSpeaker: NSObject, ObservableObject, AVSpeechSynthesiz
         _ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange,
         utterance: AVSpeechUtterance
     ) {
-        let id = ObjectIdentifier(utterance)
         let length = utterance.speechString.utf16.count
-        Task { @MainActor in
-            guard let current, ObjectIdentifier(current) == id, range.location < length else { return }
-            progress = Double(range.location) / Double(length)
-        }
+        guard range.location < length else { return }
+        let fraction = Double(range.location) / Double(length)
+        applyToCurrentUtterance(utterance) { $0.progress = fraction }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        let id = ObjectIdentifier(utterance)
-        Task { @MainActor in
-            if let current, ObjectIdentifier(current) == id { stop(.finished) }
-        }
+        applyToCurrentUtterance(utterance) { $0.stop(.finished) }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        let id = ObjectIdentifier(utterance)
+        applyToCurrentUtterance(utterance) { $0.stop(.unavailable) }
+    }
+
+    nonisolated private func applyToCurrentUtterance(
+        _ utterance: AVSpeechUtterance,
+        update: @escaping @MainActor @Sendable (ReaderSpeaker) -> Void
+    ) {
+        let identity = SpeechUtteranceIdentity(utterance)
         Task { @MainActor in
-            if let current, ObjectIdentifier(current) == id { stop(.unavailable) }
+            guard identity.matches(current) else { return }
+            update(self)
         }
     }
 }
