@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -70,6 +71,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
 internal fun HadithlyApplication.firstReadingSource(
@@ -234,8 +236,10 @@ internal fun FirstReadingContent(
     readingChoices: (@Composable () -> Unit)? = null
 ) {
     val colors = LocalHadithlyColors.current
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp).verticalScroll(rememberScrollState())
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp).verticalScroll(scroll)
             .then(openModifier).wadiGlass().padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -260,8 +264,11 @@ internal fun FirstReadingContent(
                         modifier = Modifier.testTag("onboarding.readingUnavailable")
                     )
                     TextButton(
-                        onChooseLanguage,
-                        Modifier.testTag("onboarding.chooseReadingLanguage")
+                        onClick = {
+                            onChooseLanguage()
+                            if (readingChoices != null) scope.launch { scroll.animateScrollTo(0) }
+                        },
+                        modifier = Modifier.testTag("onboarding.chooseReadingLanguage")
                     ) {
                         Text(nativeText("Choose another language"), color = colors.textPrimary)
                     }
