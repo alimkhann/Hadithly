@@ -87,6 +87,30 @@ final class ReaderR6ATests: XCTestCase {
         XCTAssertEqual(visible.playable(with: ["ar-001", "es-419"]), visible)
     }
 
+    @MainActor
+    func testQueuedSpeechCallbacksKeepTheirUtteranceAliveUntilHandled() {
+        let speaker = ReaderSpeaker()
+        let synthesizer = AVSpeechSynthesizer()
+        weak var rangeUtterance: AVSpeechUtterance?
+        weak var finishedUtterance: AVSpeechUtterance?
+        weak var cancelledUtterance: AVSpeechUtterance?
+        autoreleasepool {
+            let range = AVSpeechUtterance(string: "Arabic passage")
+            let finished = AVSpeechUtterance(string: "Selected translation")
+            let cancelled = AVSpeechUtterance(string: "Replaced passage")
+            rangeUtterance = range
+            finishedUtterance = finished
+            cancelledUtterance = cancelled
+            speaker.speechSynthesizer(
+                synthesizer, willSpeakRangeOfSpeechString: NSRange(location: 0, length: 6), utterance: range)
+            speaker.speechSynthesizer(synthesizer, didFinish: finished)
+            speaker.speechSynthesizer(synthesizer, didCancel: cancelled)
+        }
+        XCTAssertNotNil(rangeUtterance, "A deferred range must retain the utterance it describes")
+        XCTAssertNotNil(finishedUtterance, "A deferred completion must retain the utterance that finished")
+        XCTAssertNotNil(cancelledUtterance, "A deferred cancellation must retain the utterance that was cancelled")
+    }
+
     func testSpeechProgressBelongsToItsSegment() {
         XCTAssertEqual(readerSpeechSegmentFill(0, current: 0, progress: 0.4), 0.4)
         XCTAssertEqual(readerSpeechSegmentFill(1, current: 0, progress: 0.4), 0)
