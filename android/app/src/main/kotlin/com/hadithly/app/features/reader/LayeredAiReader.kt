@@ -80,9 +80,9 @@ internal class LayeredAiReader(
         resultDeadline = null
     }
 
-    fun showUnavailable(reference: String, locale: String, reason: String) {
+    fun showUnavailable(unavailable: LayeredAiPanel) {
         clear()
-        panel.value = LayeredAiPanel(reference, locale, LayeredAiStage.Blocked(reason))
+        panel.value = unavailable
     }
 
     fun resolveOpened(

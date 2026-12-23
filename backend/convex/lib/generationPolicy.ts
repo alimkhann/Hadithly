@@ -46,6 +46,12 @@ export function generationSourceAllowed(hadith: Doc<"hadiths">): boolean {
 }
 const locales = new Set(["en", "ar", "ru", "kk", "ky", "uz", "tr", "id", "ur", "fr", "es-419", "pt-BR", "sw", "hi", "bn", "de", "it", "pl", "uk", "fa", "ms", "ha", "so", "zh-Hans", "ja", "ko"]);
 
+export function translationLocaleApproved(locale: string, task: "legacy" | "hadith" | "explanation") {
+  const approved = task === "legacy" ? process.env.AI_LEGACY_TRANSLATION_LOCALES
+    : task === "explanation" ? process.env.AI_EXPLANATION_TRANSLATION_LOCALES : process.env.AI_V2_TRANSLATION_LOCALES;
+  return approved?.split(",").includes(locale) === true;
+}
+
 export function generationLanguage(value: string): string {
   if (value.length > 35) throw new Error("INVALID_TRANSLATION_LANGUAGE");
   const language = canonicalizeLocaleTag(value);

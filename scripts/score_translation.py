@@ -19,6 +19,7 @@ def score(path):
     data = (path / "freeze.json").read_bytes()
     if sha256(data).hexdigest() != "7d081eaab0f328b268a5929ae8bcd397e9679520c63949e3e53e3efa772ec014":
         raise ValueError("Wrong freeze")
+    instructions = json.loads((Path(__file__).parents[1] / "backend/tools/translation-review-prompt.json").read_bytes())
     rows = [[], []]
     reviews = []
     for locale in ("ru", "kk", "es-419"):
@@ -31,14 +32,19 @@ def score(path):
                 receipt = json.loads((path / "review" / f"{name}.json").read_bytes())
                 if sorted(receipt["arms"]) != [0, 1] or receipt["model"] != "gemini-3.1-flash-lite":
                     raise ValueError(name)
+                pair = [json.loads((path / "holdout" / f"{name}.{arm}.json").read_bytes()) for arm in receipt["arms"]]
+                a, b = (json.loads(row["raw"])["translation"] for row in pair)
+                packet = dict(locale=locale, kind=kind, arabic=group[kind], A=a, B=b)
+                contents = "\n".join([*instructions, json.dumps(packet, ensure_ascii=False, separators=(",", ":"))])
+                if sha256(contents.encode()).hexdigest() != receipt["digest"]:
+                    raise ValueError(f"Review input changed for {name}")
                 usage = receipt["metadata"]
                 tokens = dict(inputTokens=usage["promptTokenCount"], outputTokens=usage["candidatesTokenCount"],
                               thinkingTokens=usage.get("thoughtsTokenCount", 0))
                 reviews.append(dict(durationMs=receipt["durationMs"], usage=tokens,
                                     microUsd=ceil(tokens["inputTokens"] * .25 + 1.5 *
                                                   (tokens["outputTokens"] + tokens["thinkingTokens"]))))
-                for label, arm in zip("AB", receipt["arms"], strict=True):
-                    row = json.loads((path / "holdout" / f"{name}.{arm}.json").read_bytes())
+                for label, arm, row in zip("AB", receipt["arms"], pair, strict=True):
                     if (row["id"], row["locale"], row["kind"], row["arm"]) != (key, locale, kind, arm):
                         raise ValueError(name)
                     rows[arm].append(row)

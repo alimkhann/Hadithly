@@ -1026,6 +1026,39 @@ class ReaderR6AQuietTest {
     }
 
     @Test
+    fun explanationSelectionIsPassiveAndRequiresAnOriginal() {
+        var starts = 0
+        var panel by mutableStateOf(LayeredAiPanel("Record 12", "ru", LayeredAiStage.Publisher))
+        compose.setContent {
+            HadithlyTheme {
+                LayeredAiSheet(
+                    panel = panel,
+                    onLocale = { error("Unexpected locale change") },
+                    onExplanation = {
+                        panel = panel.copy(explanation = it, stage = LayeredAiStage.Eligible)
+                    },
+                    onGenerate = {
+                        assertTrue(panel.explanation)
+                        starts++
+                        panel = panel.copy(stage = LayeredAiStage.Complete("Пояснение"))
+                    },
+                    onCancel = { error("Unexpected cancellation") },
+                    onDismiss = {}
+                )
+            }
+        }
+        compose.onNodeWithTag("reader.ai.explanation").assertDoesNotExist()
+        compose.runOnIdle { panel = panel.copy(explanationCredit = "Publisher · v1") }
+        compose.onNodeWithTag("reader.ai.explanation").performClick()
+        compose.onNodeWithText("Publisher · v1").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, starts) }
+        compose.onNodeWithTag("reader.ai.generate").performClick()
+        compose.onNodeWithTag("reader.ai.privateResult").assertTextEquals("Пояснение")
+        compose.onNodeWithText("Hadithly AI").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, starts) }
+    }
+
+    @Test
     fun layeredAiOptionsOpenOnlyFromThePassageMenu() {
         var opened by mutableStateOf(false)
         val published = hadith().copy(provider = "layered")

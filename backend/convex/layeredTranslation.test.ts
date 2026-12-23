@@ -32,6 +32,7 @@ beforeEach(() => {
   vi.stubEnv("HADITHLY_LAYERED_CONTENT_ENABLED", "true");
   vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "true");
   vi.stubEnv("AI_ENABLE_V2_GENERATION", "true");
+  vi.stubEnv("AI_V2_TRANSLATION_LOCALES", "ru,es-419");
   vi.stubEnv("AI_ALLOW_UNATTESTED_DEV", "true");
   vi.stubEnv("AI_MONTHLY_BUDGET_USD", "10");
   vi.stubEnv("AI_FREE_MONTHLY_BUDGET_USD", "2");
@@ -724,5 +725,19 @@ test.each([false, true])("publisher explanation priority depends on the actual m
     await expect(f.approve()).rejects.toThrow("AI_PUBLISHER_AVAILABLE");
   }
   expect(await f.reservations()).toEqual([]);
+  expect(provider).not.toHaveBeenCalled();
+});
+
+test("permission alone cannot enable an unreviewed locale or finish a withdrawn one", async () => {
+  const f = await fixture();
+  await f.approve();
+  vi.stubEnv("AI_V2_TRANSLATION_LOCALES", undefined);
+  expect(await f.info()).toEqual({ state: "processing_denied" });
+  expect(await f.reservations()).toEqual([]);
+  vi.stubEnv("AI_V2_TRANSLATION_LOCALES", "ru");
+  const job = await f.request();
+  vi.stubEnv("AI_V2_TRANSLATION_LOCALES", "kk");
+  await f.runJob(job);
+  expect(await f.status(job)).toMatchObject({ phase: "superseded", result: null });
   expect(provider).not.toHaveBeenCalled();
 });

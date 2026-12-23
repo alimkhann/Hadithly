@@ -222,6 +222,37 @@ final class LayeredPrivateTranslationTests: XCTestCase {
         XCTAssertEqual(fixture.calls.suffix(3), [.generate(target, "account-A"), .status("job"), .cancel("job")])
     }
 
+    func testExplanationStartsOnlyOnTapAndReopensFromPrivateCache() async {
+        let explanation = LayeredGenerationTarget(
+            collectionId: target.collectionId, editionId: target.editionId,
+            arabicManifestSHA256: target.arabicManifestSHA256, canonicalId: target.canonicalId,
+            locale: target.locale, explanation: true)
+        let selection = LayeredPrivateTranslation.Selection(
+            source: .init(target: explanation, originalRevision: digest, accessExpiresAt: 100_000),
+            subject: "account-A", publisherIsRendered: false, selectedPublisherDigest: nil)
+        for cached in [false, true] {
+            let fixture = Fixture()
+            if cached { fixture.inspection = .init(state: .privateCached, jobId: "job", retryAt: nil) }
+            let model = LayeredPrivateTranslation(transport: fixture.transport(), now: { 1 })
+            defer { model.close() }
+            model.open()
+            model.inspect(isCurrent: { true }, resolve: { selection })
+            if !cached {
+                await waitFor(model, .eligible)
+                XCTAssertEqual(fixture.calls, [.inspect(explanation)])
+                model.generate()
+            }
+            await waitFor(model, .checkingJob)
+            let result = LayeredGenerationUpdate.Result(content: "Пояснение", expiresAt: 90_000)
+            fixture.events.yield(
+                .init(
+                    target: explanation, originalRevision: digest, phase: .complete, result: result,
+                    retryAt: nil))
+            await waitFor(model, .result(result))
+            XCTAssertEqual(fixture.calls.contains(.generate(explanation, "account-A")), !cached)
+        }
+    }
+
     func testExplanationRejectsHadithResultForSamePassageAndDigest() async {
         let fixture = Fixture()
         fixture.inspection = .init(state: .privateCached, jobId: "job", retryAt: nil)

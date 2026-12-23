@@ -2844,18 +2844,24 @@ class ReaderViewModel(
         val account = currentLibrarySession()
         val choice = app.preferences.preferences.value.automaticTranslationChoice
         if (!automatic) layeredAiPassage = passage
-        if (reviewedTopic != null || !hasDefaultNetwork()) {
-            if (automatic) return
-            layeredAi.showUnavailable(
-                passage.referenceDisplay,
-                targetLanguage,
-                "offline"
-            )
-            return
-        }
         val body = passage.layeredPublisherDetails?.explanation?.takeIf { it.isNotBlank() }
         val edition = session.referenceEdition
         val original = if (explanation) body ?: return else passage.arabicText
+        val credit = body?.let { "${edition.publisher} · ${edition.revision}" }
+        if (reviewedTopic != null || !hasDefaultNetwork()) {
+            if (automatic) return
+            layeredAi.showUnavailable(
+                LayeredAiPanel(
+                    passage.referenceDisplay,
+                    targetLanguage,
+                    LayeredAiStage.Blocked("offline"),
+                    passage.internalId,
+                    credit,
+                    explanation
+                )
+            )
+            return
+        }
         val target = LayeredGenerationTarget(
             profile = if (explanation) "publisher-explanation-v1" else "arabic-direct-v1",
             collectionId = session.referenceCollectionId,
@@ -2883,7 +2889,7 @@ class ReaderViewModel(
             target = target,
             subject = account?.subject,
             originalDigest = OfflineDumps.sha256Hex(original.encodeToByteArray()),
-            explanationCredit = body?.let { "${edition.publisher} · ${edition.revision}" },
+            explanationCredit = credit,
             reference = passage.referenceDisplay,
             translationDigest = selectedTranslation,
             hasRenderedPublisher = {

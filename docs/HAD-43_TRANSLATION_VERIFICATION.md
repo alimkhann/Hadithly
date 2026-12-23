@@ -1,6 +1,8 @@
 # HAD-43 Reader translation pilot
 
-Baseline `40c915691d0476149e9f308792ad2ab7cd2de7c2`.
+See the [December 23 benchmark and rollout decision](HAD-69_TRANSLATION_BENCHMARK.md) for the current evidence.
+
+Historical baseline `40c915691d0476149e9f308792ad2ab7cd2de7c2`.
 
 ## Existing behavior and this increment
 
@@ -8,7 +10,7 @@ Baseline `40c915691d0476149e9f308792ad2ab7cd2de7c2`.
 - The existing server path verifies account and device proof, checks the public default, then transactionally claims a job and reserves spend. It deduplicates by provider and passage identity, exact locale, original-input digest, model, prompt and comparison revisions. Allowance is five new results for Free and 100 for Pro over seven days. A public cache hit skips provider, spend and allowance changes. The estimate uses a $0.02 attempt reservation, a default $10 monthly budget with a $2 Free pool, and provider token receipts to settle known spend. A missing receipt holds the reservation conservatively. Configured deployment amounts and billed usage were unavailable for this session.
 - The provider call uses Gemini 2.5 Flash-Lite, the existing delimited Arabic/provider input and up to three permission-checked comparisons for the same narration. The input can include cached provider English. The active request uses a 40-second timeout and one SDK attempt, without a Google Search tool. It cites only a currently eligible comparison actually identified by the response. The two-minute lease fences late completions; an expired job can be claimed again and late cost can still settle. Native cancellation does not interrupt an admitted server action.
 - Exact-locale resolution prioritizes eligible official, approved community, then cached AI. A provider outage leaves those reads available. Three provider failures open a one-minute circuit, then one lease-fenced probe can try recovery. Provider rejection carries a retry timestamp. Account deletion removes the private owner link from in-flight legacy jobs. Their treatment of already authorized public-source output follows the existing global-cache policy.
-- The scheduled notification service can independently request generation for a missing daily translation. HAD-36 owns that flow. This increment addresses Reader visibility and paging.
+- Daily notifications use eligible existing translations only. A cache miss cannot trigger provider work. The legacy Reader action checks its cache before the default-closed `AI_LEGACY_TRANSLATION_LOCALES` allowlist.
 
 ## Versioned release boundary
 

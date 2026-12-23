@@ -5,7 +5,7 @@ import { action, internalAction, internalMutation, internalQuery, type ActionCtx
 import { findPointer } from "./contentReleases";
 import { findLayer, findLayeredLocale, findLayerObject, findPassage, isTranslation } from "./layeredContent";
 import { optionalIdentity } from "./lib/identity";
-import { GENERATION_MODEL } from "./lib/generationPolicy";
+import { GENERATION_MODEL, translationLocaleApproved } from "./lib/generationPolicy";
 import { readVerifiedJSON } from "./lib/layeredContent";
 import { artifactReceipt, type ArtifactReceipt } from "./lib/layeredContentContract";
 import { CORPUS_ID, layeredContentEnabled, layerReader, publishedLayerGrant, registeredLayerObject, SHA256 } from "./lib/layeredRelease";
@@ -279,13 +279,13 @@ export async function layeredProcessingContext(ctx: QueryCtx, target: LayeredGen
   if (binding.primaryUnavailable) return { state: "source_missing" } as const;
   const source = await sourceFor(ctx, binding.release._id, target.canonicalId);
   const explanation = target.profile === "publisher-explanation-v1";
-  if (explanation && !process.env.AI_EXPLANATION_TRANSLATION_LOCALES?.split(",").includes(target.locale)) {
-    return { state: "processing_denied" } as const;
-  }
   if (source && !explanation) {
     const outcome = await outcomeFor(ctx, { offlineAccessUntil: binding.delivery.expiresAt }, source, target.locale, Date.now());
     if (outcome.state === "shared") return outcome;
     if (outcome.state !== "missing") return { state: "processing_denied" } as const;
+  }
+  if (!translationLocaleApproved(target.locale, explanation ? "explanation" : "hadith")) {
+    return { state: "processing_denied" } as const;
   }
   const grant = source && await latestLayeredGrant(ctx, source._id, accountDigest, target);
   if (!source || !grant?.layeredOwnerId || !await ctx.db.get("users", grant.layeredOwnerId) || grant.revokedAt !== undefined || grant.expiresAt <= Date.now() ||

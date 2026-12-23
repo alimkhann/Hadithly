@@ -4,7 +4,7 @@ import type { Doc } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { optionalIdentity } from "./lib/identity";
 import { layeredProcessingContext } from "./layeredTranslation";
-import { GENERATION_MODEL, LEASE_MS, PRICING_VERSION, PROVIDER_TIMEOUT_MS, telemetryValidator } from "./lib/generationPolicy";
+import { GENERATION_MODEL, LEASE_MS, PRICING_VERSION, PROVIDER_TIMEOUT_MS, telemetryValidator, translationLocaleApproved } from "./lib/generationPolicy";
 import {
   automaticRequest, challengeKey, localAutomaticFixture, layeredGenerationTarget, V2_ATTEMPT_LIMIT, V2_ATTEMPT_WINDOW_MS, V2_GENERATION_ENABLED, V2_PRIVATE_RESULT_MS,
   V2_RETRY_DELAY_MS, supportsV2GenerationLocale, v2GenerationKey, v2GenerationTarget, type V2GenerationTarget,
@@ -53,7 +53,7 @@ async function findProcessingGrant(ctx: QueryCtx, target: V2GenerationTarget, ac
   }
   const lookup = await generationLookup(ctx, target);
   if (lookup.state === "publisher" || lookup.state === "shared") return { state: "cached" };
-  const grant = lookup.state === "missing" && await processingContextFor(ctx, target);
+  const grant = lookup.state === "missing" && translationLocaleApproved(target.locale, "hadith") && await processingContextFor(ctx, target);
   return grant ? { state: "ready", grant } : { state: "unavailable" };
 }
 

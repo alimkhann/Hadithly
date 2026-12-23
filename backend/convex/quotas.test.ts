@@ -544,6 +544,8 @@ test("unreviewed legacy generation stays closed before spend while published rea
   const f = await fixture();
   vi.stubEnv("AI_LEGACY_TRANSLATION_LOCALES", "es-419");
   const input = { hadithInternalId: "sunnah_now:bukhari:1", targetLanguage: "ru" };
+  await expect(f.owner.mutation(api.generationIntegrity.beginChallenge, input)).rejects.toThrow("AI_SERVICE_UNAVAILABLE");
+  expect(await f.t.run(ctx => ctx.db.query("generationChallenges").take(1))).toEqual([]);
   await expect(f.owner.action(api.actions.ai.translateHadith, input)).rejects.toThrow("AI_SERVICE_UNAVAILABLE");
   await f.t.run(ctx => ctx.db.insert("translations", {
     hadithId: f.hadithIds[0], language: "ru", content: "Издание", source: "official",

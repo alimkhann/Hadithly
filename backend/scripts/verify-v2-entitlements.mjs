@@ -231,7 +231,7 @@ try {
     HADITHLY_PUBLISHED_CONTENT_ORIGIN: origin, HADITHLY_CONTENT_DELIVERY_ENABLED: "true",
     REVENUECAT_REST_API_KEY: subscriberKey, REVENUECAT_WEBHOOK_SECRET: webhookSecret,
     REVENUECAT_APP_IDS: "app_fixture", REVENUECAT_ENVIRONMENT: "PRODUCTION",
-    AI_ENABLE_V2_GENERATION: "true", GEMINI_API_KEY: fixtureKey,
+    AI_ENABLE_V2_GENERATION: "true", AI_V2_TRANSLATION_LOCALES: Object.keys(drafts).join(","), GEMINI_API_KEY: fixtureKey,
   })) await cli(["env", "set", name, value]);
 
   stage = "signed fixture identities";
