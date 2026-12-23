@@ -22,7 +22,8 @@ struct QuotaPaywallView: View {
 
     private var displayedPackages: [Package] {
         environment.purchases.packages.filter { option in
-            option.packageType != .annual || localizedMonthlyEquivalent(for: option) != nil
+            option.packageType != .annual
+                || PaywallPricing.hasLocalizedAnnualCharge(option.storeProduct.localizedPriceString)
         }
     }
     private var package: Package? { displayedPackages.first { $0.identifier == selected } }
@@ -171,15 +172,15 @@ struct QuotaPaywallView: View {
 
     @ViewBuilder private func offerRow(_ option: Package) -> some View {
         let annual = option.packageType == .annual
-        if let price = annual ? localizedMonthlyEquivalent(for: option) : option.storeProduct.localizedPriceString {
-            PaywallPlanOption(annual: annual, isSelected: selected == option.identifier,
-                price: price, savingsPercent: annualSavingsPercent,
-                annualTotal: annual ? option.storeProduct.localizedPriceString : nil,
-                enabled: !environment.purchases.isPurchasing
-            ) {
-                selected = option.identifier
-                environment.analytics.record(annual ? .paywallResultSelectedAnnual : .paywallResultSelectedMonthly)
-            }
+        let charge = option.storeProduct.localizedPriceString
+        PaywallPlanOption(
+            annual: annual, isSelected: selected == option.identifier,
+            price: annual ? localizedMonthlyEquivalent(for: option) : charge,
+            savingsPercent: annualSavingsPercent, annualTotal: annual ? charge : nil,
+            enabled: !environment.purchases.isPurchasing
+        ) {
+            selected = option.identifier
+            environment.analytics.record(annual ? .paywallResultSelectedAnnual : .paywallResultSelectedMonthly)
         }
     }
 
@@ -268,7 +269,7 @@ struct PaywallRenewalNotice: View {
 struct PaywallPlanOption: View {
     let annual: Bool
     let isSelected: Bool
-    let price: String
+    let price: String?
     let savingsPercent: Int?
     var annualTotal: String?
     var enabled = true
@@ -291,7 +292,7 @@ struct PaywallPlanOption: View {
                         HStack(spacing: Theme.Spacing.sm) { planTitle }.fixedSize()
                         VStack(alignment: .leading, spacing: Theme.Spacing.xs) { planTitle }
                     }
-                    if annual {
+                    if annual && (annualTotal == nil || price != nil) {
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: Theme.Spacing.xs) { billing }.fixedSize()
                             VStack(alignment: .leading, spacing: Theme.Spacing.xs) { billing }
@@ -329,14 +330,16 @@ struct PaywallPlanOption: View {
     }
 
     @ViewBuilder private var billing: some View {
-        if annualTotal != nil { Text(price).monospacedDigit() }
+        if annualTotal != nil, let price { Text(price).monospacedDigit() }
         Text(LocalizedStringKey(annualTotal == nil ? "q2.billed_yearly" : "q2.per_month"))
     }
 
-    private var rate: some View {
-        VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: Theme.Spacing.xs) {
-            Text(annualTotal ?? price).appFont(.title3, weight: .semibold)
-            Text(LocalizedStringKey(annualTotal == nil ? "q2.per_month" : "q2.billed_yearly")).appFont(.caption)
+    @ViewBuilder private var rate: some View {
+        if let charge = annualTotal ?? price {
+            VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: Theme.Spacing.xs) {
+                Text(charge).appFont(.title3, weight: .semibold)
+                Text(LocalizedStringKey(annualTotal == nil ? "q2.per_month" : "q2.billed_yearly")).appFont(.caption)
+            }
         }
     }
 }

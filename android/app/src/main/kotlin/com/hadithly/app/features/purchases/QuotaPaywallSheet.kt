@@ -63,7 +63,8 @@ fun QuotaPaywallSheet(purchases: PurchaseManager, onDismiss: () -> Unit, onUnloc
     var moreMenuExpanded by remember { mutableStateOf(false) }
 
     val displayPackages = state.packages.filter { option ->
-        option.packageType != PackageType.ANNUAL || PaywallPricing.localizedAnnualMonthlyEquivalent(option.product, appLocale) != null
+        option.packageType != PackageType.ANNUAL ||
+            PaywallPricing.hasLocalizedAnnualCharge(option.product.price.formatted)
     }
     val monthlyPackage = displayPackages.firstOrNull { it.packageType == PackageType.MONTHLY }
     val annualPackage = displayPackages.firstOrNull { it.packageType == PackageType.ANNUAL }
@@ -171,36 +172,31 @@ fun QuotaPaywallSheet(purchases: PurchaseManager, onDismiss: () -> Unit, onUnloc
                         displayPackages.sortedByDescending { it.packageType == PackageType.ANNUAL }.forEach { option ->
                             val isAnnual = option.packageType == PackageType.ANNUAL
                             val isSelected = selected == option.identifier
+                            val charge = option.product.price.formatted
                             val price = if (isAnnual) {
                                 PaywallPricing.localizedAnnualMonthlyEquivalent(
                                     option.product,
                                     appLocale
                                 )
                             } else {
-                                option.product.price.formatted
+                                charge
                             }
-                            if (price != null) {
-                                PaywallPlanOption(
-                                    isAnnual,
-                                    isSelected,
-                                    price,
-                                    annualSavings,
-                                    !state.purchasing,
-                                    annualTotal = if (isAnnual) {
-                                        option.product.price.formatted
+                            PaywallPlanOption(
+                                isAnnual,
+                                isSelected,
+                                price,
+                                annualSavings,
+                                !state.purchasing,
+                                annualTotal = if (isAnnual) charge else null
+                            ) {
+                                selected = option.identifier
+                                analytics.record(
+                                    if (isAnnual) {
+                                        AnalyticsMetric.paywallResultSelectedAnnual
                                     } else {
-                                        null
+                                        AnalyticsMetric.paywallResultSelectedMonthly
                                     }
-                                ) {
-                                    selected = option.identifier
-                                    analytics.record(
-                                        if (isAnnual) {
-                                            AnalyticsMetric.paywallResultSelectedAnnual
-                                        } else {
-                                            AnalyticsMetric.paywallResultSelectedMonthly
-                                        }
-                                    )
-                                }
+                                )
                             }
                         }
                         val packageToBuy = displayPackages.firstOrNull { it.identifier == selected }
@@ -363,7 +359,7 @@ internal fun PaywallRenewalNotice() {
 internal fun PaywallPlanOption(
     annual: Boolean,
     isSelected: Boolean,
-    price: String,
+    price: String?,
     savingsPercent: Int?,
     enabled: Boolean = true,
     annualTotal: String? = null,
@@ -373,26 +369,26 @@ internal fun PaywallPlanOption(
     val foreground = colors.textPrimary
     val background = if (isSelected) colors.surfaceElevated else colors.surface
     val large = LocalDensity.current.fontScale > 1.3f
+    val charge = annualTotal ?: price
+    val chargeCadence = if (annualTotal != null) {
+        R.string.q2_billed_yearly
+    } else {
+        R.string.q2_per_month
+    }
     val rate: @Composable () -> Unit = {
-        Column(horizontalAlignment = if (large) Alignment.Start else Alignment.End) {
-            Text(
-                annualTotal ?: price,
-                style = MaterialTheme.typography.titleMedium,
-                color = foreground
-            )
-            Text(
-                stringResource(
-                    if (annualTotal !=
-                        null
-                    ) {
-                        R.string.q2_billed_yearly
-                    } else {
-                        R.string.q2_per_month
-                    }
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = foreground
-            )
+        if (charge != null) {
+            Column(horizontalAlignment = if (large) Alignment.Start else Alignment.End) {
+                Text(
+                    charge,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = foreground
+                )
+                Text(
+                    stringResource(chargeCadence),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = foreground
+                )
+            }
         }
     }
     Row(
@@ -447,11 +443,14 @@ internal fun PaywallPlanOption(
                     )
                 }
             }
-            if (annual) {
+            if (annual && (annualTotal == null || price != null)) {
+                val billingCadence = if (annualTotal != null) {
+                    R.string.q2_per_month
+                } else {
+                    R.string.q2_billed_yearly
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    if (annualTotal !=
-                        null
-                    ) {
+                    if (annualTotal != null && price != null) {
                         Text(
                             price,
                             style = MaterialTheme.typography.labelLarge,
@@ -459,15 +458,7 @@ internal fun PaywallPlanOption(
                         )
                     }
                     Text(
-                        stringResource(
-                            if (annualTotal !=
-                                null
-                            ) {
-                                R.string.q2_per_month
-                            } else {
-                                R.string.q2_billed_yearly
-                            }
-                        ),
+                        stringResource(billingCadence),
                         style = MaterialTheme.typography.bodyMedium,
                         color = foreground
                     )
