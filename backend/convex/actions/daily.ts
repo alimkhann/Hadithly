@@ -384,7 +384,7 @@ type SendResult = {
   fcmConfigured: boolean;
 };
 
-type CronIo = Pick<ActionCtx, "runQuery" | "runMutation" | "runAction">;
+type CronIo = Pick<ActionCtx, "runQuery" | "runMutation">;
 
 function emptyResult(hasApns: boolean, hasFcm: boolean): SendResult {
   return {
@@ -398,15 +398,8 @@ function emptyResult(hasApns: boolean, hasFcm: boolean): SendResult {
   };
 }
 
-/**
- * Resolution order for one notification body: approved/official text first,
- * reusable cached AI second, one globally cached labeled service generation
- * only when policy permits (Gemini key configured). Returns null when
- * nothing usable exists — the caller skips with an observable reason and
- * never falls back to Arabic-only or the wrong language.
- */
 async function resolveNotificationTranslation(
-  io: CronIo,
+  io: Pick<ActionCtx, "runQuery">,
   hadith: CachedHadith,
   language: string,
 ): Promise<NotificationTranslation | null> {
@@ -428,17 +421,7 @@ async function resolveNotificationTranslation(
       isAI: best.source === "gemini_ai",
     };
   }
-  try {
-    const generated = await io.runAction(
-      internal.actions.ai.generateServiceTranslation,
-      { hadithId: hadith._id, language },
-    );
-    if (!generated.content.trim()) return null;
-    return { text: generated.content, language, isAI: true };
-  } catch {
-    await reportFailure(io, "daily_translation");
-    return null;
-  }
+  return null;
 }
 
 export type PushSenders = {
@@ -542,11 +525,7 @@ export async function runDuePushes(
           translations.set(
             cacheKey,
             await resolveNotificationTranslation(
-              {
-                runQuery: io.runQuery,
-                runMutation: io.runMutation,
-                runAction: io.runAction,
-              },
+              io,
               picked,
               locale,
             ),
