@@ -1,20 +1,30 @@
 package com.hadithly.app
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
-import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.data.FirstReadingResult
+import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.HadithlyTheme
-import com.hadithly.app.features.onboarding.FirstReadingSession
 import com.hadithly.app.features.onboarding.FirstReadingContent
 import com.hadithly.app.features.onboarding.FirstReadingPhase
-import kotlinx.serialization.json.Json
+import com.hadithly.app.features.onboarding.FirstReadingSession
+import com.hadithly.app.features.settings.ReadingLanguageChoices
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.onCompletion
+import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -34,6 +44,49 @@ class FirstReadingContentTest {
         compose.onNodeWithTag("onboarding.dailyRetry").assertDoesNotExist()
         compose.onNodeWithTag("onboarding.dailyText").assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, choices); assertEquals(0, renders) }
+    }
+
+    @Test fun unavailableRecoveryBringsLanguageChoicesIntoViewAtLargeText() {
+        val unavailable = FirstReadingPhase.Result(fixture("unavailable-ru"))
+        val expanded = mutableStateOf(false)
+        var chosen: String? = null
+        compose.setContent {
+            val largeText = Density(LocalDensity.current.density, fontScale = 2f)
+            CompositionLocalProvider(LocalDensity provides largeText) {
+                HadithlyTheme {
+                    Box(Modifier.size(width = 320.dp, height = 180.dp)) {
+                        FirstReadingContent(
+                            unavailable,
+                            {},
+                            { expanded.value = true },
+                            {},
+                            readingChoices = {
+                                ReadingLanguageChoices(
+                                    "ru",
+                                    listOf("en", "ru"),
+                                    "onboarding",
+                                    expanded.value,
+                                    { expanded.value = !expanded.value },
+                                    { chosen = it }
+                                )
+                                Spacer(Modifier.height(180.dp))
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        val disclosure = compose.onNodeWithTag("onboarding.translationLanguages")
+        val recovery = compose.onNodeWithTag("onboarding.chooseReadingLanguage")
+        disclosure.assertIsDisplayed()
+        recovery.performScrollTo().assertIsDisplayed()
+        disclosure.assertIsNotDisplayed()
+
+        recovery.performTouchInput { click() }
+
+        disclosure.assertIsDisplayed()
+        compose.onNodeWithTag("onboarding.language.en").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("en", chosen) }
     }
 
     @Test fun transportRetryRendersExactTextAndOpensThatTarget() {
