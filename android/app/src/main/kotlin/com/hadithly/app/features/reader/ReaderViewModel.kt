@@ -2826,7 +2826,12 @@ class ReaderViewModel(
         openLayeredAi(hadith, locale, automatic = false)
     }
 
-    private fun openLayeredAi(hadith: ReaderHadith, locale: String?, automatic: Boolean) {
+    private fun openLayeredAi(
+        hadith: ReaderHadith,
+        locale: String?,
+        automatic: Boolean,
+        explanation: Boolean = false
+    ) {
         val session = layeredSession ?: return
         val current = _state.value
         val passage = currentPageHadiths().firstOrNull { it == hadith } ?: return
@@ -2848,7 +2853,11 @@ class ReaderViewModel(
             )
             return
         }
+        val body = passage.layeredPublisherDetails?.explanation?.takeIf { it.isNotBlank() }
+        val edition = session.referenceEdition
+        val original = if (explanation) body ?: return else passage.arabicText
         val target = LayeredGenerationTarget(
+            profile = if (explanation) "publisher-explanation-v1" else "arabic-direct-v1",
             collectionId = session.referenceCollectionId,
             editionId = session.referenceEdition.editionId,
             arabicManifestSHA256 = session.referenceDigest,
@@ -2873,7 +2882,8 @@ class ReaderViewModel(
             passageId = passage.internalId,
             target = target,
             subject = account?.subject,
-            originalDigest = OfflineDumps.sha256Hex(passage.arabicText.encodeToByteArray()),
+            originalDigest = OfflineDumps.sha256Hex(original.encodeToByteArray()),
+            explanationCredit = body?.let { "${edition.publisher} · ${edition.revision}" },
             reference = passage.referenceDisplay,
             translationDigest = selectedTranslation,
             hasRenderedPublisher = {
@@ -2881,7 +2891,9 @@ class ReaderViewModel(
                 listOfNotNull(published?.primary, published?.comparison)
                     .filterIsInstance<LayeredReadingTranslation.Available>()
                     .any {
+                        val details = it.text.layeredPublisherDetails
                         it.option.locale == targetLanguage &&
+                            (!explanation || !details?.explanation.isNullOrBlank()) &&
                             session.stillAllows(it.option.manifestDigest, it.expiresAt)
                     }
             },
@@ -2930,7 +2942,13 @@ class ReaderViewModel(
     }
 
     internal fun checkLayeredAi(locale: String) {
-        layeredAiPassage?.let { openLayeredAi(it, locale) }
+        val panel = layeredAi.state.value ?: return
+        layeredAiPassage?.let { openLayeredAi(it, locale, false, panel.explanation) }
+    }
+
+    internal fun selectLayeredExplanation(selected: Boolean) {
+        val panel = layeredAi.state.value ?: return
+        layeredAiPassage?.let { openLayeredAi(it, panel.locale, false, selected) }
     }
 
     internal fun generateLayeredAi() = layeredAi.generate()

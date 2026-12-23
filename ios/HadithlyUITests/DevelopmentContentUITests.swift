@@ -392,7 +392,7 @@ final class DevelopmentContentUITests: XCTestCase {
         XCTAssertTrue(text.waitForExistence(timeout: 20))
         let source = app.staticTexts["reader.sharedTranslationSource"].firstMatch
         XCTAssertTrue(source.exists)
-        XCTAssertEqual(source.label, "AI translation")
+        XCTAssertEqual(source.label, "Hadithly AI")
         XCTAssertFalse(app.buttons["reader.generateTranslation"].exists)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "v2-approved-shared-translation"
@@ -450,7 +450,7 @@ final class DevelopmentContentUITests: XCTestCase {
         let reader = openReader(collection: slug, seedEnglish: true, offlineOverlayFixture: true)
         XCTAssertTrue(
             reader.staticTexts["Synthetic shared translation for the v2 Reader."].waitForExistence(timeout: 20))
-        XCTAssertEqual(reader.staticTexts["reader.sharedTranslationSource"].firstMatch.label, "AI translation")
+        XCTAssertEqual(reader.staticTexts["reader.sharedTranslationSource"].firstMatch.label, "Hadithly AI")
         XCTAssertFalse(reader.buttons["reader.generateTranslation"].exists)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "v2-downloaded-shared-translation"

@@ -672,7 +672,7 @@ final class ReaderModel {
         language == "ar" || language.isEmpty ? nil : language
     }
 
-    func inspectPrivateTranslation(for hadith: ReaderHadith, locale: String) {
+    func inspectPrivateTranslation(for hadith: ReaderHadith, locale: String, explanation: Bool = false) {
         guard offersPrivateTranslation(for: hadith),
             LayeredPrivateTranslation.locales.contains(locale) || locale == defaultPrivateTranslationLocale(),
             currentPageHadiths.contains(hadith), let session = layeredSession
@@ -701,26 +701,29 @@ final class ReaderModel {
                     && self.currentPageHadiths.contains(hadith)
             },
             resolve: { [weak self] in
-                let source = try await session.privateTranslationSource(for: hadith, locale: locale)
+                let source = try await session.privateTranslationSource(
+                    for: hadith, locale: locale, explanation: explanation)
                 return .init(
                     source: source, subject: binding?.subject,
-                    publisherIsRendered: self?.renderedPublisher(for: key, locale: locale) == true,
+                    publisherIsRendered: self?.renderedPublisher(for: key, locale: locale, explanation: explanation)
+                        == true,
                     selectedPublisherDigest: selectedDigest)
             })
     }
 
-    func generatePrivateTranslation(for hadith: ReaderHadith, locale: String) {
-        if renderedPublisher(for: hadith.internalId, locale: locale) {
-            inspectPrivateTranslation(for: hadith, locale: locale)
+    func generatePrivateTranslation(for hadith: ReaderHadith, locale: String, explanation: Bool = false) {
+        if renderedPublisher(for: hadith.internalId, locale: locale, explanation: explanation) {
+            inspectPrivateTranslation(for: hadith, locale: locale, explanation: explanation)
         } else {
             privateTranslation.generate()
         }
     }
 
-    private func renderedPublisher(for key: String, locale: String) -> Bool {
+    private func renderedPublisher(for key: String, locale: String, explanation: Bool = false) -> Bool {
         let now = Date().timeIntervalSince1970 * 1000
         return [mainOutcomes[key], comparisonOutcomes[key]].contains { outcome in
             guard case .available(let block)? = outcome else { return false }
+            if explanation { return block.publisherExplanation(for: block.text, locale: locale, now: now) != nil }
             return block.locale == locale && block.expiresAt > now
         }
     }

@@ -6,4 +6,5 @@
     <string name="reader_ai_private_note">Generada solo para ti. No es una traducción publicada y puede contener errores.</string>
     <string name="reader_ai_denied">No se permite traducir este pasaje a este idioma con IA.</string>
     <string name="reader_community_source">Comunidad</string>
+    <string name="reader_ai_explanation">Traducir la explicación de la editorial</string>
 </resources>

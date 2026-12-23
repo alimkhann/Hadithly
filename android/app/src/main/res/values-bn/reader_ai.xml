@@ -6,4 +6,5 @@
     <string name="reader_ai_private_note">শুধু আপনার জন্য তৈরি। এটি প্রকাশিত অনুবাদ নয় এবং এতে ভুল থাকতে পারে।</string>
     <string name="reader_ai_denied">এই অংশটি এই ভাষায় এআই দিয়ে অনুবাদ করার অনুমতি নেই।</string>
     <string name="reader_community_source">কমিউনিটি</string>
+    <string name="reader_ai_explanation">প্রকাশকের ব্যাখ্যা অনুবাদ করুন</string>
 </resources>

@@ -313,6 +313,8 @@ class LayeredAiReaderTest {
         for ((replyTarget, digest) in listOf(
             target.copy(arabicManifestSHA256 = "d".repeat(64)) to original,
             target.copy(locale = "en") to original,
+            target.copy(editionId = "same-number-wrong-edition") to original,
+            target.copy(profile = "publisher-explanation-v1") to original,
             target to "d".repeat(64)
         )) {
             reader.open(selection())

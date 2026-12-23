@@ -59,7 +59,7 @@ async function fixture(count = 8) {
   return { t, owner, userId, hadithIds, admit };
 }
 
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(1_800_000_000_000); provider.mockReset(); });
+beforeEach(() => { vi.stubEnv("AI_LEGACY_TRANSLATION_LOCALES", "ru"); vi.useFakeTimers(); vi.setSystemTime(1_800_000_000_000); provider.mockReset(); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 async function seedCharges(f: Awaited<ReturnType<typeof fixture>>, times: number[]) {
@@ -538,4 +538,18 @@ test("provider outages preserve cache reads and permit one recovery attempt", as
   if (!job) throw new Error("Missing recovery claim");
   await f.t.mutation(internal.quotas.finish, { jobId: job.jobId, attempt: job.attempt, telemetry, output });
   expect(await f.admit(6)).toMatchObject({ kind: "claimed" });
+});
+
+test("unreviewed legacy generation stays closed before spend while published reads still work", async () => {
+  const f = await fixture();
+  vi.stubEnv("AI_LEGACY_TRANSLATION_LOCALES", "es-419");
+  const input = { hadithInternalId: "sunnah_now:bukhari:1", targetLanguage: "ru" };
+  await expect(f.owner.action(api.actions.ai.translateHadith, input)).rejects.toThrow("AI_SERVICE_UNAVAILABLE");
+  await f.t.run(ctx => ctx.db.insert("translations", {
+    hadithId: f.hadithIds[0], language: "ru", content: "Издание", source: "official",
+    sourceLabel: "Publisher", isDefault: true, status: "live", groundingUsed: false, createdAt: Date.now(), updatedAt: Date.now(),
+  }));
+  expect(await f.owner.action(api.actions.ai.translateHadith, input)).toMatchObject({ cached: true, translation: "Издание" });
+  expect(provider).not.toHaveBeenCalled();
+  expect(await f.t.run(ctx => ctx.db.query("aiSpendReservations").take(1))).toEqual([]);
 });

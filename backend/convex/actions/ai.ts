@@ -80,6 +80,9 @@ export const translateHadith = action({
     if (!hadith) throw new Error("UNKNOWN_HADITH");
     const cached = await ctx.runQuery(internal.translations.getDefaultForHadithLanguage, { hadithId: hadith._id, language });
     if (cached) return result(cached, true);
+    if (!process.env.AI_LEGACY_TRANSLATION_LOCALES?.split(",").includes(language)) {
+      throw new ConvexError({ code: "AI_SERVICE_UNAVAILABLE" });
+    }
     const verified = await verifyGenerationProof(ctx, { clerkId: identity.clerkId, hadithId: hadith._id, language, challengeId: args.challengeId, proof: args.proof });
     const admission = await ctx.runMutation(internal.quotas.admit, { hadithId: hadith._id, language, clerkId: identity.clerkId, ...verified });
     if (admission.kind === "cached") return result(admission.translation, true);

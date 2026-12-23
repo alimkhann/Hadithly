@@ -489,6 +489,7 @@ fun ReaderScreen(
                         panel = it,
                         readingLocale = state.language,
                         onLocale = viewModel::checkLayeredAi,
+                        onExplanation = viewModel::selectLayeredExplanation,
                         onGenerate = viewModel::generateLayeredAi,
                         onCancel = viewModel::cancelLayeredAi,
                         onDismiss = viewModel::closeLayeredAi
@@ -4079,7 +4080,7 @@ internal fun HadithBlock(
     }
 
     val copyHadithLabel = nativeText("Hadith")
-    val copyAiLabel = nativeText("AI translation")
+    val copyAiLabel = stringResource(R.string.reader_ai_brand)
     fun doCopy() {
         val translationEdition = if (hadith.provider == "layered") {
             loadedTranslation?.sourceLabel
@@ -5096,8 +5097,9 @@ internal fun TranslationSection(
                         Text(
                             when (openedTranslation.shared?.kind) {
                                 "community" -> nativeText("Community")
-                                "gemini_ai" -> nativeText("AI translation")
-                                else -> stringResource(R.string.reader_ai_private)
+                                "gemini_ai" -> stringResource(R.string.reader_ai_brand)
+                                else -> stringResource(R.string.reader_ai_brand) + " · " +
+                                    stringResource(R.string.reader_ai_private)
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.textSecondary,
@@ -5182,18 +5184,10 @@ internal fun TranslationSection(
                 Text(
                     if (edition?.text != null) {
                         edition.source.label
-                    } else if (draft != null && shared == null) {
-                        nativeText("AI translation")
+                    } else if (shared?.kind == "community") {
+                        nativeText("Community")
                     } else {
-                        nativeText(
-                            if (shared?.kind ==
-                                "gemini_ai"
-                            ) {
-                                "AI translation"
-                            } else {
-                                "Community"
-                            }
-                        )
+                        stringResource(R.string.reader_ai_brand)
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.textSecondary,
@@ -5345,7 +5339,7 @@ internal fun TranslationSection(
                 if (displayed.source == "gemini_ai") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            nativeText("AI translation"),
+                            stringResource(R.string.reader_ai_brand),
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.textSecondary
                         )

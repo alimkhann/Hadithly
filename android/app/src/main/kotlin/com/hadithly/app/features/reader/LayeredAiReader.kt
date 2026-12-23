@@ -29,6 +29,7 @@ internal class LayeredAiSelection(
     val translationDigest: String?,
     val hasRenderedPublisher: () -> Boolean,
     val isCurrent: () -> Boolean,
+    val explanationCredit: String? = null,
     val passageId: String? = null
 )
 
@@ -48,7 +49,9 @@ internal data class LayeredAiPanel(
     val reference: String,
     val locale: String,
     val stage: LayeredAiStage,
-    val passageId: String? = null
+    val passageId: String? = null,
+    val explanationCredit: String? = null,
+    val explanation: Boolean = false
 )
 
 internal class LayeredAiReader(
@@ -134,7 +137,8 @@ internal class LayeredAiReader(
         reading: LayeredAiSelection,
         shared: CuratedTranslationState.Shared?
     ) {
-        if (shared == null || shared.locale != reading.target.locale ||
+        if (reading.target.profile != "arabic-direct-v1" ||
+            shared == null || shared.locale != reading.target.locale ||
             shared.originalRevision != reading.originalDigest || shared.content.isBlank() ||
             shared.kind !in setOf("community", "gemini_ai") || shared.revisionId.isBlank() ||
             !shared.validUntil.isFinite() || shared.validUntil <= clock()
@@ -336,7 +340,14 @@ internal class LayeredAiReader(
             return
         }
         panel.value =
-            LayeredAiPanel(reading.reference, reading.target.locale, stage, reading.passageId)
+            LayeredAiPanel(
+                reading.reference,
+                reading.target.locale,
+                stage,
+                reading.passageId,
+                reading.explanationCredit,
+                reading.target.profile == "publisher-explanation-v1"
+            )
     }
 
     private fun isCurrent(reading: LayeredAiSelection) =

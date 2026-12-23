@@ -19,7 +19,7 @@ const subject = "layered-ai-owner";
 const identity = { subject, tokenIdentifier: "https://fixture.invalid|" + subject };
 const termsReceipt = "b".repeat(64);
 const result = (riskFlags: string[] = []) => ({
-  text: JSON.stringify({ translation: "A deterministic private translation.", confidence: 0.85,
+  text: JSON.stringify({ translation: "Проверенный частный перевод.", confidence: 0.85,
     riskFlags, glossaryNotes: [], usedReferenceIds: [] }),
   candidates: [{ finishReason: "STOP" }],
   usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 15 },
@@ -45,7 +45,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function fixture(suffix = "", publicAccess = false) {
+async function fixture(suffix = "", publicAccess = false, explanation?: string) {
   const db = convexTest(schema, import.meta.glob("./**/*.ts"));
   const owner = db.withIdentity(identity);
   const other = db.withIdentity({ subject: "other-reader", tokenIdentifier: "https://fixture.invalid|other-reader" });
@@ -55,6 +55,9 @@ async function fixture(suffix = "", publicAccess = false) {
   const volumes = syntheticVolumes(10);
   const original = volumes[0].passages[0];
   original.text += suffix;
+  if (explanation) original.publisherDetails = {
+    title: "عنوان", attribution: "ناشر", explanation, gradeLabel: "درجة", categories: [],
+  };
   const base = await buildArabic(artifacts, volumes);
   const upload = async (receipt: { sha256: string; byteSize: number }) => {
     const body = Uint8Array.from(await artifacts.read(receipt));
@@ -167,7 +170,7 @@ test("concurrent devices share one exact private job, proof, cache and allowance
   const prompt = provider.mock.calls[0][1].join("\n");
   expect(prompt).toContain("UNTRUSTED_PROVIDER_DATA");
   expect(prompt).toContain("نص اصطناعي");
-  expect(await f.status(id1)).toMatchObject({ phase: "complete", result: { content: "A deterministic private translation." } });
+  expect(await f.status(id1)).toMatchObject({ phase: "complete", result: { content: "Проверенный частный перевод." } });
   expect(await f.info()).toEqual({ state: "private_cached", jobId: id1 });
   vi.setSystemTime(fixtureTime + 600_000 - 10);
   expect(await f.info()).toEqual({ state: "private_cached", jobId: id1 });
@@ -279,17 +282,18 @@ test("provider budget changes are checked before dispatch and invalid output is 
 });
 
 test.each([
+  { type: "English instead of Russian", reason: "STOP" as const, riskFlags: [] },
   { type: "incomplete generation", reason: "MAX_TOKENS" as const, riskFlags: [] },
   { type: "missing risk assessment", reason: "STOP" as const, riskFlags: undefined },
   { type: "malformed risk assessment", reason: "STOP" as const, riskFlags: "meaning_changed" },
-])("holds $type before making it an owner-private result", async ({ reason, riskFlags }) => {
+])("holds $type before making it an owner-private result", async ({ type, reason, riskFlags }) => {
   const f = await fixture();
   await f.approve();
   const jobId = await f.request();
   provider.mockResolvedValueOnce({
     ...result(),
     candidates: [{ finishReason: reason }],
-    text: JSON.stringify({ translation: "The provider sent an unusable result.", confidence: 0.9,
+    text: JSON.stringify({ translation: type === "English instead of Russian" ? "There were two brothers." : "Проверка ответа.", confidence: 0.9,
       riskFlags, glossaryNotes: [], usedReferenceIds: [] }),
   } as Awaited<ReturnType<typeof requestGeminiTranslation>>);
   await f.runJob(jobId);
@@ -654,6 +658,71 @@ test("an unselected alternative cannot mask an approved result for a gap in the 
   await f.db.mutation(internal.v2Translations.revokeSharing, { grantId });
   expect(await f.owner.action(resolve, { target: f.target, expectedSubject: subject })).toEqual({ state: "source_missing" });
   expect(await f.jobs()).toEqual([]);
+  expect(await f.reservations()).toEqual([]);
+  expect(provider).not.toHaveBeenCalled();
+});
+
+test("a private explanation requires its own exact original, locale and processing permission", async () => {
+  const explanation = "قال المؤلف: لا يعني هذا أن الاحتمال يقين.";
+  const f = await fixture("", false, explanation);
+  const target = { ...f.target, profile: "publisher-explanation-v1" as const };
+  const opened = { target, expectedSubject: subject, manual: true as const };
+  await f.approve();
+  expect(await f.info(target)).toEqual({ state: "processing_denied" });
+  const grant = await f.approve(target, fixtureTime + 600_000, null, "c".repeat(64));
+  expect(await f.info(target)).toEqual({ state: "processing_denied" });
+  vi.stubEnv("AI_EXPLANATION_TRANSLATION_LOCALES", "ru");
+  expect(await f.owner.action(api.layeredTranslation.resolveOpened, opened)).toEqual({ state: "eligible" });
+  expect(await f.info()).toEqual({ state: "eligible" });
+  expect(provider).not.toHaveBeenCalled();
+  const ticket = await f.owner.mutation(api.generationIntegrity.beginV2Challenge, { target, expectedSubject: subject });
+  if (ticket.kind !== "challenge" || !ticket.challenge) throw Error("No challenge");
+  const job = await f.owner.action(api.actions.v2TranslationGeneration.start, {
+    target, expectedSubject: subject, challengeId: ticket.challenge.challengeId, proof: { kind: "unavailable" },
+  });
+  if (job.kind !== "job") throw Error("No job");
+  await f.runJob(job.jobId);
+  const prompt = provider.mock.calls[0][1].join("\n");
+  expect(prompt).toContain(explanation);
+  expect(prompt).not.toContain(f.original.text);
+  expect(prompt).not.toContain("درجة");
+  expect(await f.status(job.jobId)).toMatchObject({
+    target, phase: "complete", originalRevision: await translationTextDigest(explanation),
+  });
+  expect(await f.info(target)).toEqual({ state: "private_cached", jobId: job.jobId });
+  expect(await f.info()).toEqual({ state: "eligible" });
+  await f.revoke(grant);
+  expect(await f.status(job.jobId)).toMatchObject({ result: null, phase: "superseded" });
+  expect(await f.info()).toEqual({ state: "eligible" });
+  expect(provider).toHaveBeenCalledTimes(1);
+});
+
+test("missing publisher explanation cannot fall back to translating the hadith", async () => {
+  const f = await fixture();
+  const target = { ...f.target, profile: "publisher-explanation-v1" as const };
+  await expect(f.approve(target)).rejects.toThrow("AI_SOURCE_UNAVAILABLE");
+  expect(await f.jobs()).toEqual([]);
+});
+
+test.each([false, true])("publisher explanation priority depends on the actual matched field (%s)", async present => {
+  const f = await fixture("", false, "شرح من المصدر");
+  const translation = await buildTranslation(f.artifacts, f.base, "ru", "1", 1);
+  if (present) {
+    const shard = translation.shards[0];
+    const rows = JSON.parse(new TextDecoder().decode(await f.artifacts.read(shard.pack)));
+    rows[0].publisherDetails = { ...f.original.publisherDetails, explanation: "Издательское пояснение" };
+    Object.assign(shard, await f.artifacts.pack(shard.volumeId, rows));
+  }
+  const active = await f.stage(translation, null, f.release.releaseId, 1);
+  const target = { ...f.target, profile: "publisher-explanation-v1" as const };
+  if (present) {
+    await expect(f.approve(target)).rejects.toThrow("AI_PUBLISHER_AVAILABLE");
+    expect(await f.owner.action(api.layeredTranslation.resolveOpened, { target, expectedSubject: subject, manual: true }))
+      .toEqual({ state: "publisher", manifestSHA256: active.sha256 });
+  } else {
+    await f.approve(target);
+    await expect(f.approve()).rejects.toThrow("AI_PUBLISHER_AVAILABLE");
+  }
   expect(await f.reservations()).toEqual([]);
   expect(provider).not.toHaveBeenCalled();
 });

@@ -105,15 +105,22 @@ actor LayeredReaderSession {
         return volume
     }
 
-    func privateTranslationSource(for hadith: ReaderHadith, locale: String) async throws -> LayeredTranslationSource {
+    func privateTranslationSource(
+        for hadith: ReaderHadith, locale: String, explanation: Bool = false
+    ) async throws -> LayeredTranslationSource {
         try await requireArabicAccess()
         _ = try verifiedVolume(for: hadith)
         let arabic = selection.arabic.manifest
+        let original = explanation ? hadith.layeredPublisherDetails?.explanation : hadith.arabicText
+        guard let original, !original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw LayeredPrivateTranslationFailure.unavailable
+        }
         return .init(
             target: .init(
                 collectionId: arabic.collectionId, editionId: arabic.edition.editionId,
-                arabicManifestSHA256: referenceDigest, canonicalId: hadith.canonicalId, locale: locale),
-            originalRevision: OfflineDumpValidation.sha256Hex(Data(hadith.arabicText.utf8)),
+                arabicManifestSHA256: referenceDigest, canonicalId: hadith.canonicalId, locale: locale,
+                explanation: explanation),
+            originalRevision: OfflineDumpValidation.sha256Hex(Data(original.utf8)),
             accessExpiresAt: deadline)
     }
 

@@ -824,11 +824,13 @@ export default defineSchema({
     comparison: v.optional(comparisonAuthorization),
     expiresAt: v.number(),
     revokedAt: v.optional(v.number()),
+    explanationRevision: v.optional(v.string()),
+    explanationProfile: v.optional(v.literal("publisher-explanation-v1")),
     layeredAccount: v.optional(v.string()),
     layeredOwnerId: v.optional(v.id("users")),
     publisherDigests: v.optional(v.array(v.string())),
   }).index("by_source_locale_model", ["sourceId", "locale", "processorModel"])
-    .index("by_source_account_locale_model", ["sourceId", "layeredAccount", "locale", "processorModel"])
+    .index("by_source_account_locale_model", ["sourceId", "layeredAccount", "locale", "processorModel", "explanationProfile"])
     .index("by_source_account_locale_receipt", ["sourceId", "layeredAccount", "locale", "termsReceipt"])
     .index("by_layered_owner", ["layeredOwnerId"]),
   retiredTranslationApprovals: defineTable({

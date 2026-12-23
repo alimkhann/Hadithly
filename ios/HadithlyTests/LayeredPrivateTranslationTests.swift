@@ -222,6 +222,29 @@ final class LayeredPrivateTranslationTests: XCTestCase {
         XCTAssertEqual(fixture.calls.suffix(3), [.generate(target, "account-A"), .status("job"), .cancel("job")])
     }
 
+    func testExplanationRejectsHadithResultForSamePassageAndDigest() async {
+        let fixture = Fixture()
+        fixture.inspection = .init(state: .privateCached, jobId: "job", retryAt: nil)
+        let model = LayeredPrivateTranslation(transport: fixture.transport(), now: { 1 })
+        defer { model.close() }
+        let explanation = LayeredGenerationTarget(
+            collectionId: target.collectionId, editionId: target.editionId,
+            arabicManifestSHA256: target.arabicManifestSHA256, canonicalId: target.canonicalId,
+            locale: target.locale, explanation: true)
+        model.open()
+        model.inspect(
+            isCurrent: { true },
+            resolve: {
+                .init(
+                    source: .init(target: explanation, originalRevision: self.digest, accessExpiresAt: 100_000),
+                    subject: "account-A", publisherIsRendered: false, selectedPublisherDigest: nil)
+            })
+        await waitFor(model, .checkingJob)
+        fixture.events.yield(update(.complete, result: .init(content: "Wrong task", expiresAt: 90_000)))
+        await waitFor(model, .unavailable)
+        XCTAssertEqual(fixture.calls, [.inspect(explanation), .status("job")])
+    }
+
     func testEligibilityReusesOwnerJobAndRejectsWrongOriginalDigest() async {
         let fixture = Fixture()
         fixture.inspection = .init(state: .privateCached, jobId: "job", retryAt: nil)
