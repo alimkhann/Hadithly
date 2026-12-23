@@ -6,4 +6,5 @@
     <string name="reader_ai_private_note">أُنشئت لك وحدك. ليست ترجمة منشورة وقد تحتوي على أخطاء.</string>
     <string name="reader_ai_denied">الترجمة بالذكاء الاصطناعي غير مسموح بها لهذا النص وبهذه اللغة.</string>
     <string name="reader_community_source">المجتمع</string>
+    <string name="reader_ai_explanation">ترجمة شرح الناشر</string>
 </resources>

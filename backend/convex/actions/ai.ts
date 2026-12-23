@@ -8,7 +8,7 @@ import { requireIdentity } from "../lib/identity";
 import { usableTranslation } from "../lib/translationSafety";
 import { parseTranslationPayload, untrustedProviderDataBlock } from "../lib/grounding";
 import { parseInternalHadithId } from "../lib/sunnahNow";
-import { generationFailureReason, generationLanguage, generationUsage } from "../lib/generationPolicy";
+import { generationFailureReason, generationLanguage, generationUsage, translationLocaleApproved } from "../lib/generationPolicy";
 import { integrityProof } from "../generationIntegrity";
 import { reportFailure } from "../lib/reportFailure";
 import { verifyGenerationProof } from "./generationIntegrity";
@@ -80,6 +80,9 @@ export const translateHadith = action({
     if (!hadith) throw new Error("UNKNOWN_HADITH");
     const cached = await ctx.runQuery(internal.translations.getDefaultForHadithLanguage, { hadithId: hadith._id, language });
     if (cached) return result(cached, true);
+    if (!translationLocaleApproved(language, "legacy")) {
+      throw new ConvexError({ code: "AI_SERVICE_UNAVAILABLE" });
+    }
     const verified = await verifyGenerationProof(ctx, { clerkId: identity.clerkId, hadithId: hadith._id, language, challengeId: args.challengeId, proof: args.proof });
     const admission = await ctx.runMutation(internal.quotas.admit, { hadithId: hadith._id, language, clerkId: identity.clerkId, ...verified });
     if (admission.kind === "cached") return result(admission.translation, true);

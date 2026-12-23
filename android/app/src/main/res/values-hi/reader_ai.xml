@@ -6,4 +6,5 @@
     <string name="reader_ai_private_note">सिर्फ़ आपके लिए बनाया गया है। यह प्रकाशित अनुवाद नहीं है और इसमें गलतियाँ हो सकती हैं।</string>
     <string name="reader_ai_denied">इस अंश का इस भाषा में एआई अनुवाद करने की अनुमति नहीं है।</string>
     <string name="reader_community_source">समुदाय</string>
+    <string name="reader_ai_explanation">प्रकाशक की व्याख्या का अनुवाद करें</string>
 </resources>

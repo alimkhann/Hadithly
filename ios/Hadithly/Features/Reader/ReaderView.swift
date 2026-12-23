@@ -3751,9 +3751,9 @@ struct HadithBlock: View {
                     translationText(result.content)
                     Group {
                         if let shared = result.shared {
-                            Text(shared.kind == "gemini_ai" ? "AI translation" : "Community")
+                            (shared.kind == "gemini_ai" ? Text(verbatim: "Hadithly AI") : Text("Community"))
                         } else {
-                            Text("Private AI translation")
+                            Text(verbatim: "Hadithly AI · \(String(localized: "Private AI translation"))")
                         }
                     }
                     .appFont(.caption)
@@ -3807,7 +3807,7 @@ struct HadithBlock: View {
                 let state = model.curatedTranslations[hadith.internalId]
                 if let shared = state?.translation {
                     translationText(shared.content)
-                    Text(shared.kind == "gemini_ai" ? "AI translation" : "Community")
+                    (shared.kind == "gemini_ai" ? Text(verbatim: "Hadithly AI") : Text("Community"))
                         .appFont(.caption)
                         .foregroundStyle(palette.textSecondary)
                         .accessibilityIdentifier("reader.sharedTranslationSource")
@@ -3847,7 +3847,7 @@ struct HadithBlock: View {
                         .id(translation.translation)
                         if translation.source == "gemini_ai" {
                             HStack(spacing: Theme.Spacing.sm) {
-                                Text("AI translation")
+                                Text(verbatim: "Hadithly AI")
                                     .foregroundStyle(palette.textSecondary)
                                 if translation.groundingUsed && !translation.citations.isEmpty {
                                     Button {
@@ -3917,7 +3917,7 @@ struct HadithBlock: View {
             draft.expiresAt > now.timeIntervalSince1970 * 1000
         {
             translationText(draft.content)
-            Text("AI translation")
+            Text(verbatim: "Hadithly AI")
                 .appFont(.caption)
                 .foregroundStyle(palette.textSecondary)
                 .accessibilityIdentifier("reader.privateTranslationSource")

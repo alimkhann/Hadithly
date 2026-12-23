@@ -1006,6 +1006,7 @@ async function generationFixture(comparisonDigest?: string, russianText?: string
   vi.useFakeTimers();
   vi.setSystemTime(Date.UTC(2026, 9, 14));
   vi.stubEnv("AI_ENABLE_V2_GENERATION", "true");
+  vi.stubEnv("AI_V2_TRANSLATION_LOCALES", "ru,es-419");
   vi.stubEnv("AI_ALLOW_UNATTESTED_DEV", "true");
   vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.convex.cloud");
   vi.stubEnv("GEMINI_API_KEY", "inert-fixture");

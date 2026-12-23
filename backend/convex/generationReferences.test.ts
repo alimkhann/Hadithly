@@ -14,6 +14,7 @@ vi.mock("@google/genai", async importOriginal => {
 });
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(1_800_000_000_000); provider.mockReset();
+  vi.stubEnv("AI_LEGACY_TRANSLATION_LOCALES", "ru");
   vi.stubEnv("GEMINI_API_KEY", "fixture-not-real"); vi.stubEnv("AI_ALLOW_UNATTESTED_DEV", "true");
   vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.eu-west-1.convex.cloud");
 });

@@ -5,7 +5,7 @@ import { action, internalAction, internalMutation, internalQuery, type ActionCtx
 import { findPointer } from "./contentReleases";
 import { findLayer, findLayeredLocale, findLayerObject, findPassage, isTranslation } from "./layeredContent";
 import { optionalIdentity } from "./lib/identity";
-import { GENERATION_MODEL } from "./lib/generationPolicy";
+import { GENERATION_MODEL, translationLocaleApproved } from "./lib/generationPolicy";
 import { readVerifiedJSON } from "./lib/layeredContent";
 import { artifactReceipt, type ArtifactReceipt } from "./lib/layeredContentContract";
 import { CORPUS_ID, layeredContentEnabled, layerReader, publishedLayerGrant, registeredLayerObject, SHA256 } from "./lib/layeredRelease";
@@ -17,7 +17,7 @@ import { outcomeFor, sourceFor } from "./v2Translations";
 
 const artifactArgs = { target: layeredGenerationTarget, accountDigest: v.string() };
 const publisherSelection = { expectedTranslationManifestSHA256: v.optional(v.string()) };
-const publisherLayer = v.object({ digest: v.string(), indexes: v.array(artifactReceipt) });
+const publisherLayer = v.object({ digest: v.string(), shards: v.array(v.object({ index: artifactReceipt, pack: artifactReceipt })) });
 const artifacts = v.object({
   index: registeredLayerObject,
   pack: registeredLayerObject,
@@ -103,7 +103,7 @@ export const sourceArtifacts = internalQuery({
     return {
       index: await registeredArtifact(ctx, binding.shard.index), pack: await registeredArtifact(ctx, binding.shard.pack),
       row: binding.location.row,
-      publishers: binding.publishers.map(({ digest, shards }) => ({ digest, indexes: shards.map(row => row.index) })),
+      publishers: binding.publishers.map(({ digest, shards }) => ({ digest, shards: shards.map(({ index, pack }) => ({ index, pack })) })),
     };
   },
 });
@@ -113,9 +113,14 @@ function record(value: unknown): Record<string, unknown> | null {
     ? Object.fromEntries(Object.entries(value)) : null;
 }
 
+function explanationText(passage: Record<string, unknown>) {
+  const text = record(passage.publisherDetails)?.explanation;
+  return typeof text === "string" && text.trim() ? text : undefined;
+}
+
 async function verifiedSource(ctx: ActionCtx, target: LayeredGenerationTarget, accountDigest: string,
   expectedTranslationManifestSHA256?: string, localQaKey?: string): Promise<{
-  arabicText: string; publisher: string | null; publisherDigests: string[];
+  arabicText: string; explanation?: string; publisher: string | null; publisherDigests: string[];
 }> {
   const receipts = await ctx.runQuery(internal.layeredTranslation.sourceArtifacts, { target, accountDigest, expectedTranslationManifestSHA256, localQaKey });
   if (!receipts) throw new Error("AI_SOURCE_UNAVAILABLE");
@@ -134,6 +139,9 @@ async function verifiedSource(ctx: ActionCtx, target: LayeredGenerationTarget, a
   const passage = Array.isArray(pack) ? record(pack[receipts.row]) : null;
   if (indexRow?.canonicalId !== target.canonicalId || passage?.canonicalId !== target.canonicalId ||
     typeof passage.text !== "string" || !passage.text.trim()) throw new Error("AI_SOURCE_ARTIFACT_UNAVAILABLE");
+  const translatingExplanation = target.profile === "publisher-explanation-v1";
+  const explanation = translatingExplanation ? explanationText(passage) : undefined;
+  if (translatingExplanation && !explanation) throw new Error("AI_SOURCE_UNAVAILABLE");
   const positions = new Map<string, number>();
   if (!Array.isArray(index)) throw new Error("AI_SOURCE_ARTIFACT_UNAVAILABLE");
   for (const [position, row] of index.entries()) {
@@ -145,10 +153,10 @@ async function verifiedSource(ctx: ActionCtx, target: LayeredGenerationTarget, a
   for (const layer of receipts.publishers) {
     if (expectedTranslationManifestSHA256 && layer.digest !== expectedTranslationManifestSHA256) continue;
     let low = 0;
-    let high = layer.indexes.length;
+    let high = layer.shards.length;
     while (low < high) {
       const middle = Math.floor((low + high) / 2);
-      const receipt = layer.indexes[middle];
+      const { index: receipt, pack } = layer.shards[middle];
       const object = await ctx.runQuery(internal.layeredTranslation.publisherIndex, { receipt });
       const rows = await json(object);
       if (!Array.isArray(rows) || !rows.length) throw new Error("AI_SOURCE_ARTIFACT_UNAVAILABLE");
@@ -160,13 +168,22 @@ async function verifiedSource(ctx: ActionCtx, target: LayeredGenerationTarget, a
       if (receipts.row < start) high = middle;
       else if (receipts.row > end) low = middle + 1;
       else {
-        if (rows.some(row => record(row)?.canonicalId === target.canonicalId)) publisher = layer.digest;
+        const position = rows.findIndex(row => record(row)?.canonicalId === target.canonicalId);
+        if (position < 0) break;
+        if (translatingExplanation) {
+          const bytes = await ctx.runQuery(internal.layeredTranslation.publisherIndex, { receipt: pack });
+          const translated = await json(bytes);
+          const row = Array.isArray(translated) ? record(translated[position]) : null;
+          if (row?.canonicalId !== target.canonicalId) throw new Error("AI_SOURCE_ARTIFACT_UNAVAILABLE");
+          if (!explanationText(row)) break;
+        }
+        publisher = layer.digest;
         break;
       }
     }
     if (publisher) break;
   }
-  return { arabicText: passage.text, publisher, publisherDigests: receipts.publishers.map(({ digest }) => digest) };
+  return { arabicText: passage.text, explanation, publisher, publisherDigests: receipts.publishers.map(({ digest }) => digest) };
 }
 
 const sameDigests = (a: readonly string[], b: readonly string[]) =>
@@ -198,14 +215,18 @@ export const approveProcessing = internalAction({
     return await ctx.runMutation(internal.layeredTranslation.recordApproval, {
       target, accountDigest, ownerId, termsReceipt, expiresAt, expectedGrantId, expectedRevokedAt, publisherDigests: source.publisherDigests.sort(),
       originalRevision: await translationTextDigest(source.arabicText),
+      explanationRevision: source.explanation && await translationTextDigest(source.explanation),
     });
   },
 });
 
 export const recordApproval = internalMutation({
-  args: { ...approvalArgs, accountDigest: v.string(), ownerId: v.id("users"), publisherDigests: v.array(v.string()), originalRevision: v.string() },
+  args: { ...approvalArgs, explanationRevision: v.optional(v.string()), accountDigest: v.string(), ownerId: v.id("users"), publisherDigests: v.array(v.string()), originalRevision: v.string() },
   returns: v.id("v2TranslationProcessingGrants"),
-  handler: async (ctx, { target, accountDigest, ownerId, termsReceipt, expiresAt, expectedGrantId, expectedRevokedAt, publisherDigests, originalRevision }) => {
+  handler: async (ctx, { target, accountDigest, ownerId, termsReceipt, expiresAt, expectedGrantId, expectedRevokedAt, publisherDigests, originalRevision, explanationRevision }) => {
+    if (target.profile === "publisher-explanation-v1" ? !explanationRevision || !SHA256.test(explanationRevision) : explanationRevision !== undefined) {
+      throw new Error("AI_PROCESSING_DENIED");
+    }
     const binding = await sourceBinding(ctx, target, accountDigest);
     if (binding.state !== "bound" || !sameDigests(publisherDigests, binding.publishers.map(row => row.digest).sort()) ||
       !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() || expiresAt > binding.delivery.expiresAt ||
@@ -226,8 +247,8 @@ export const recordApproval = internalMutation({
       releaseId: release._id, canonicalId: target.canonicalId, originalKey, originalRevision,
       passageNumber: "", publishedLocales: [],
     });
-    const existing = await latestLayeredGrant(ctx, sourceId, accountDigest, target.locale);
-    if (existing && existing.layeredOwnerId === ownerId && existing.revokedAt === undefined && existing.termsReceipt === termsReceipt &&
+    const existing = await latestLayeredGrant(ctx, sourceId, accountDigest, target);
+    if (existing && existing.explanationRevision === explanationRevision && existing.layeredOwnerId === ownerId && existing.revokedAt === undefined && existing.termsReceipt === termsReceipt &&
       existing.expiresAt === expiresAt && existing.expiresAt > Date.now() &&
       sameDigests(existing.publisherDigests ?? [], publisherDigests)) return existing._id;
     if ((existing?._id ?? null) !== expectedGrantId || (existing?.revokedAt ?? null) !== expectedRevokedAt) {
@@ -239,14 +260,16 @@ export const recordApproval = internalMutation({
     if (usedReceipt) throw new Error("AI_PROCESSING_APPROVAL_REPLAY");
     return ctx.db.insert("v2TranslationProcessingGrants", {
       sourceId, locale: target.locale, processorModel: GENERATION_MODEL, termsReceipt, permitsPrivateDisplay: true,
+      explanationRevision, explanationProfile: target.profile === "publisher-explanation-v1" ? target.profile : undefined,
       expiresAt, layeredAccount: accountDigest, layeredOwnerId: ownerId, publisherDigests,
     });
   },
 });
 
-function latestLayeredGrant(ctx: QueryCtx, sourceId: Id<"v2TranslationSources">, accountDigest: string, locale: string) {
+function latestLayeredGrant(ctx: QueryCtx, sourceId: Id<"v2TranslationSources">, accountDigest: string, target: LayeredGenerationTarget) {
   return ctx.db.query("v2TranslationProcessingGrants").withIndex("by_source_account_locale_model", q =>
-    q.eq("sourceId", sourceId).eq("layeredAccount", accountDigest).eq("locale", locale).eq("processorModel", GENERATION_MODEL),
+    q.eq("sourceId", sourceId).eq("layeredAccount", accountDigest).eq("locale", target.locale).eq("processorModel", GENERATION_MODEL)
+      .eq("explanationProfile", target.profile === "publisher-explanation-v1" ? target.profile : undefined),
   ).order("desc").first();
 }
 
@@ -255,18 +278,25 @@ export async function layeredProcessingContext(ctx: QueryCtx, target: LayeredGen
   if (binding.state !== "bound") return binding;
   if (binding.primaryUnavailable) return { state: "source_missing" } as const;
   const source = await sourceFor(ctx, binding.release._id, target.canonicalId);
-  if (source) {
+  const explanation = target.profile === "publisher-explanation-v1";
+  if (source && !explanation) {
     const outcome = await outcomeFor(ctx, { offlineAccessUntil: binding.delivery.expiresAt }, source, target.locale, Date.now());
     if (outcome.state === "shared") return outcome;
     if (outcome.state !== "missing") return { state: "processing_denied" } as const;
   }
-  const grant = source && await latestLayeredGrant(ctx, source._id, accountDigest, target.locale);
+  if (!translationLocaleApproved(target.locale, explanation ? "explanation" : "hadith")) {
+    return { state: "processing_denied" } as const;
+  }
+  const grant = source && await latestLayeredGrant(ctx, source._id, accountDigest, target);
   if (!source || !grant?.layeredOwnerId || !await ctx.db.get("users", grant.layeredOwnerId) || grant.revokedAt !== undefined || grant.expiresAt <= Date.now() ||
     !grant.publisherDigests || !sameDigests(grant.publisherDigests, binding.publishers.map(row => row.digest).sort())) {
     return { state: "processing_denied" } as const;
   }
+  const originalRevision = explanation ? grant.explanationRevision : source.originalRevision;
+  if (!originalRevision) return { state: "processing_denied" } as const;
+  const originalKey = explanation ? await translationTextDigest(JSON.stringify([source.originalKey, target.profile, originalRevision])) : source.originalKey;
   return { state: "ready", grant: {
-    grantId: grant._id, originalKey: source.originalKey, originalRevision: source.originalRevision,
+    grantId: grant._id, originalKey, originalRevision,
     expiresAt: Math.min(grant.expiresAt, binding.delivery.expiresAt),
   } } as const;
 }
@@ -284,9 +314,10 @@ export const readForProcessing = internalAction({
     if (before.state !== "ready" || before.grant.grantId !== grantId) throw new Error("AI_PROCESSING_DENIED");
     const source = await verifiedSource(ctx, target, accountDigest);
     const after = await ctx.runQuery(internal.layeredTranslation.processingContext, { target, accountDigest });
+    const original = source.explanation ?? source.arabicText;
     if (source.publisher || after.state !== "ready" || after.grant.grantId !== grantId ||
-      after.grant.originalRevision !== await translationTextDigest(source.arabicText)) throw new Error("AI_SOURCE_CHANGED");
-    return { arabicText: source.arabicText };
+      after.grant.originalRevision !== await translationTextDigest(original)) throw new Error("AI_SOURCE_CHANGED");
+    return { arabicText: original };
   },
 });
 
@@ -305,6 +336,7 @@ export const openedSource = internalQuery({
     const source = await sourceFor(ctx, binding.release._id, target.canonicalId);
     if (!source) return publisher ? { state: "source_missing" } as const : { state: "missing" } as const;
     if (source.originalRevision !== originalRevision) return { state: "source_changed" } as const;
+    if (target.profile === "publisher-explanation-v1") return publisher ? { state: "source_missing" } as const : { state: "missing" } as const;
     const outcome = await outcomeFor(ctx, { offlineAccessUntil: binding.delivery.expiresAt }, source, target.locale, Date.now());
     if (publisher && outcome.state === "missing") return { state: "source_missing" } as const;
     return outcome.state === "publisher" ? { state: "source_changed" } as const : outcome;
@@ -322,7 +354,7 @@ export const resolveOpened = action({
     manual: v.optional(v.literal(true)), ...publisherSelection,
   },
   handler: async (ctx, { target, expectedSubject, localQaKey, manual, expectedTranslationManifestSHA256 }): Promise<OpenedResolution> => {
-    if (!manual && expectedTranslationManifestSHA256 !== undefined) return { state: "source_missing" };
+    if (!manual && (target.profile === "publisher-explanation-v1" || expectedTranslationManifestSHA256 !== undefined)) return { state: "source_missing" };
     const identity = await optionalIdentity(ctx);
     if (identity?.clerkId !== expectedSubject) return { state: "sign_in_required" };
     const accountDigest = identity ? await translationTextDigest(identity.tokenIdentifier) : "public";

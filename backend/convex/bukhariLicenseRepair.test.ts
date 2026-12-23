@@ -44,6 +44,7 @@ test.each(["missing", "dangling"])("repairs a %s link and admits generation once
 
 test("Russian Bukhari 7 generation preserves Free allowance until the source link is repaired", async () => {
   vi.stubEnv("AI_ALLOW_UNATTESTED_DEV", "true");
+  vi.stubEnv("AI_LEGACY_TRANSLATION_LOCALES", "ru");
   vi.stubEnv("GEMINI_API_KEY", "fixture-not-real");
   const { t, hadithId } = await fixture();
   const free = t.withIdentity({ subject: "bukhari-license-free", tokenIdentifier: "fixture:bukhari-license-free" });

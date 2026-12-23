@@ -11,7 +11,7 @@ import { admitEvidenceRequest } from "./lib/evidenceAdmission";
 import { APPEAL_WINDOW_MS } from "./lib/evidenceCasePolicy";
 import { v2ReviewBudget } from "./lib/evidenceReviewPolicy";
 import { retainedEvidenceAvailable, PublicationReadBudget } from "./lib/evidencePublication";
-import { GENERATION_MODEL, LEASE_MS } from "./lib/generationPolicy";
+import { GENERATION_MODEL, LEASE_MS, translationLocaleApproved } from "./lib/generationPolicy";
 import { V2_GENERATION_ENABLED, supportsV2GenerationLocale } from "./lib/v2Generation";
 import {
   approvedTranslationScope,
@@ -537,7 +537,7 @@ export const resolve = query({
     }
     const release = contentDeliveryOrigin() ? await activeAuthorizedRelease(ctx, collectionSlug, contentVersion) : null;
     const now = Date.now();
-    const canOfferGeneration = V2_GENERATION_ENABLED() && supportsV2GenerationLocale(locale);
+    const canOfferGeneration = V2_GENERATION_ENABLED() && supportsV2GenerationLocale(locale) && translationLocaleApproved(locale, "hadith");
     return Promise.all([...new Set(canonicalIds)].map(async canonicalId => {
       const source = release && await sourceFor(ctx, release._id, canonicalId);
       const resolved = await outcomeFor(ctx, release, source, locale, now);

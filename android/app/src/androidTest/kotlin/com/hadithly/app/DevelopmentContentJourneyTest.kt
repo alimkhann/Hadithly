@@ -692,7 +692,7 @@ class DevelopmentContentJourneyTest {
                 "Synthetic shared translation for the v2 Reader."
             ).fetchSemanticsNodes().size
         )
-        assertEquals(1, compose.onAllNodesWithText("AI translation").fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithText("Hadithly AI").fetchSemanticsNodes().size)
         assertEquals(
             0,
             compose.onAllNodesWithTag("reader.generateTranslation").fetchSemanticsNodes().size

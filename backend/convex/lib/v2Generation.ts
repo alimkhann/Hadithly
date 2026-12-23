@@ -43,7 +43,7 @@ export const layeredGenerationTarget = v.object({
   arabicManifestSHA256: v.string(),
   canonicalId: v.string(),
   locale: v.string(),
-  profile: v.literal("arabic-direct-v1"),
+  profile: v.union(v.literal("arabic-direct-v1"), v.literal("publisher-explanation-v1")),
 });
 export const v2GenerationTarget = v.union(legacyGenerationTarget, layeredGenerationTarget);
 export type V2GenerationTarget = Infer<typeof v2GenerationTarget>;
@@ -70,9 +70,10 @@ export const v2GenerationJob = v.union(
 );
 
 export async function v2GenerationKey(originalKey: string, locale: string, grantId: string, comparisonSHA256?: string, layeredProfile?: LayeredGenerationTarget["profile"]) {
+  const explanation = layeredProfile === "publisher-explanation-v1";
   return translationTextDigest(JSON.stringify([
-    "hadithly-generation-v2", "hadith-translation", originalKey, locale,
-    GENERATION_MODEL, V2_PROMPT_VERSION, grantId, GENERATION_PROVIDER_SETTINGS,
+    "hadithly-generation-v2", explanation ? "explanation-translation" : "hadith-translation", originalKey, locale,
+    GENERATION_MODEL, explanation ? "publisher-explanation-1" : V2_PROMPT_VERSION, grantId, GENERATION_PROVIDER_SETTINGS,
     ...(layeredProfile ? [layeredProfile] : []),
     ...(comparisonSHA256 ? [V2_COMPARISON_VERSION, comparisonSHA256] : []),
   ]));

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +51,7 @@ internal fun LayeredAiSheet(
     panel: LayeredAiPanel,
     readingLocale: String = panel.locale,
     onLocale: (String) -> Unit,
+    onExplanation: (Boolean) -> Unit = {},
     onGenerate: () -> Unit,
     onCancel: () -> Unit,
     onDismiss: () -> Unit
@@ -107,6 +109,15 @@ internal fun LayeredAiSheet(
                     }
                 }
             }
+            panel.explanationCredit?.let { credit ->
+                FilterChip(
+                    selected = panel.explanation,
+                    onClick = { onExplanation(!panel.explanation) },
+                    label = { Text(stringResource(R.string.reader_ai_explanation)) },
+                    modifier = Modifier.testTag("reader.ai.explanation")
+                )
+                if (panel.explanation) Text(credit, color = colors.textSecondary)
+            }
             val stage = panel.stage
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -148,6 +159,12 @@ internal fun LayeredAiSheet(
                             },
                             style = MaterialTheme.typography.titleSmall
                         )
+                        if (stage.shared?.kind != "community") {
+                            Text(
+                                stringResource(R.string.reader_ai_brand),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
                         CompositionLocalProvider(
                             LocalLayoutDirection provides if (LocaleFallback.isRTL(panel.locale)) {
                                 LayoutDirection.Rtl

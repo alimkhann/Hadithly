@@ -6,4 +6,5 @@
     <string name="reader_ai_private_note">Котормо сиз үчүн гана түзүлгөн. Ал жарыяланган эмес жана ката болушу мүмкүн.</string>
     <string name="reader_ai_denied">Бул үзүндүнү тандалган тилге ЖИ менен которууга уруксат жок.</string>
     <string name="reader_community_source">Коомчулук</string>
+    <string name="reader_ai_explanation">Басып чыгаруучунун түшүндүрмөсүн которуу</string>
 </resources>

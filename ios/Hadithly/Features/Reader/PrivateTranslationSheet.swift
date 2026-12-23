@@ -7,6 +7,7 @@ struct PrivateTranslationSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var targetLocale: String?
+    @State private var explanation = false
 
     private var translation: LayeredPrivateTranslation { model.privateTranslation }
 
@@ -35,6 +36,25 @@ struct PrivateTranslationSheet: View {
                         }
                     }
                     .accessibilityIdentifier("reader.privateAI.language")
+                    if let edition = hadith.layeredArabicEdition,
+                        let body = hadith.layeredPublisherDetails?.explanation,
+                        !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    {
+                        Toggle(
+                            "Translate publisher explanation",
+                            isOn: Binding(
+                                get: { explanation },
+                                set: {
+                                    explanation = $0
+                                    select(targetLocale ?? "")
+                                })
+                        )
+                        .accessibilityIdentifier("reader.privateAI.explanation")
+                        if explanation {
+                            Text(verbatim: "\(edition.publisher) · \(edition.revision)")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     stateContent
                 } footer: {
                     if sharedTitle == nil {
@@ -76,7 +96,9 @@ struct PrivateTranslationSheet: View {
                 .accessibilityIdentifier("reader.privateAI.publisher")
         case .eligible:
             Button("Generate private translation") {
-                if let targetLocale { model.generatePrivateTranslation(for: hadith, locale: targetLocale) }
+                if let targetLocale {
+                    model.generatePrivateTranslation(for: hadith, locale: targetLocale, explanation: explanation)
+                }
             }
             .accessibilityIdentifier("reader.privateAI.generate")
         case .starting:
@@ -114,6 +136,9 @@ struct PrivateTranslationSheet: View {
             checkAgain()
         case .result(let result):
             if let targetLocale {
+                if result.shared?.kind != "community" {
+                    Text(verbatim: "Hadithly AI").font(.headline)
+                }
                 Text(verbatim: result.content)
                     .privacySensitive()
                     .environment(\.layoutDirection, LocaleFallback.isRTL(targetLocale) ? .rightToLeft : .leftToRight)
@@ -125,7 +150,7 @@ struct PrivateTranslationSheet: View {
     private func select(_ code: String) {
         targetLocale = code.isEmpty ? nil : code
         if let targetLocale {
-            model.inspectPrivateTranslation(for: hadith, locale: targetLocale)
+            model.inspectPrivateTranslation(for: hadith, locale: targetLocale, explanation: explanation)
         } else {
             translation.open()
         }
@@ -143,7 +168,7 @@ struct PrivateTranslationSheet: View {
     private func checkAgain() -> some View {
         if let targetLocale {
             Button("Check again") {
-                model.inspectPrivateTranslation(for: hadith, locale: targetLocale)
+                model.inspectPrivateTranslation(for: hadith, locale: targetLocale, explanation: explanation)
             }
         }
     }

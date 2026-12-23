@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="reader_ai_brand" translatable="false">Hadithly AI</string>
     <string name="reader_ai_options">AI translation options</string>
     <string name="reader_ai_private">Private AI translation</string>
     <string name="reader_ai_publisher">A published translation is available. Read it in Text and translations.</string>
     <string name="reader_ai_private_note">Generated for you only. It isn’t a published translation and may contain errors.</string>
     <string name="reader_ai_denied">AI translation isn’t permitted for this passage and language.</string>
     <string name="reader_community_source">Community</string>
+    <string name="reader_ai_explanation">Translate publisher explanation</string>
 </resources>

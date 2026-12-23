@@ -1,7 +1,7 @@
 import { internalMutation, internalQuery, mutation, type MutationCtx } from "./_generated/server";
 import { ConvexError, v } from "convex/values";
 import { requireIdentity } from "./lib/identity";
-import { generationIdentity, generationLanguage } from "./lib/generationPolicy";
+import { generationIdentity, generationLanguage, translationLocaleApproved } from "./lib/generationPolicy";
 import { parseInternalHadithId } from "./lib/sunnahNow";
 import { admitRate } from "./quotas";
 import type { Id } from "./_generated/dataModel";
@@ -31,6 +31,7 @@ export const beginChallenge = mutation({
     if (args.hadithInternalId.length > 100 || (args.keyId?.length ?? 0) > 200) throw new Error("AI_INTEGRITY_REJECTED");
     const identity = await requireIdentity(ctx), ref = parseInternalHadithId(args.hadithInternalId);
     const language = generationLanguage(args.targetLanguage);
+    if (!translationLocaleApproved(language, "legacy")) throw new ConvexError({ code: "AI_SERVICE_UNAVAILABLE" });
     const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", identity.clerkId)).unique();
     if (!user || !ref) throw new Error("Unauthenticated or invalid hadith");
     const hadith = await ctx.db.query("hadiths").withIndex("by_provider_ref", q =>

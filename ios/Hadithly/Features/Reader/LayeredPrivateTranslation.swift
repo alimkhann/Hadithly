@@ -11,14 +11,17 @@ struct LayeredGenerationTarget: Decodable, Equatable, Sendable {
     let locale: String
     let profile: String
 
-    init(collectionId: String, editionId: String, arabicManifestSHA256: String, canonicalId: String, locale: String) {
+    init(
+        collectionId: String, editionId: String, arabicManifestSHA256: String, canonicalId: String, locale: String,
+        explanation: Bool = false
+    ) {
         schemaVersion = 3
         self.collectionId = collectionId
         self.editionId = editionId
         self.arabicManifestSHA256 = arabicManifestSHA256
         self.canonicalId = canonicalId
         self.locale = locale
-        profile = "arabic-direct-v1"
+        profile = explanation ? "publisher-explanation-v1" : "arabic-direct-v1"
     }
 
     var arguments: [String: ConvexEncodable?] {
@@ -303,7 +306,8 @@ final class LayeredPrivateTranslation {
         switch eligibility.state {
         case .publisher: state = .publisher
         case .shared:
-            guard let source = selection?.source, let shared = eligibility.translation,
+            guard let source = selection?.source, source.target.profile == "arabic-direct-v1",
+                let shared = eligibility.translation,
                 shared.locale == source.target.locale, shared.originalRevision == source.originalRevision,
                 !shared.revisionId.isEmpty, ["community", "gemini_ai"].contains(shared.kind),
                 !shared.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

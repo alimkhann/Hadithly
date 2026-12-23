@@ -18,6 +18,10 @@ const dependencies = join(repository, "backend/node_modules");
 const cliScript = join(dependencies, "convex/bin/main.js");
 const issuer = "https://had49-fixture.invalid";
 const fixtureKey = "had49-inert-provider-fixture";
+const drafts = {
+  ru: "Проверочный текст.", kk: "Сынақ мәтіні.", "es-419": "Texto de prueba.", fr: "Texte de test.",
+  tr: "Deneme metni.", ur: "آزمائشی متن۔", uz: "Sinov matni.", "pt-BR": "Texto de teste.",
+};
 const suppliedPort = process.argv[2] ?? "3270";
 const port = Number(suppliedPort);
 const recovery = process.argv[3] === "--recovery";
@@ -204,7 +208,9 @@ try {
     '"use node";',
     "export async function requestGeminiTranslation(key: string, _prompt: string[]) {",
     "  if (key !== " + JSON.stringify(fixtureKey) + ") throw new Error('INACTIVE_FIXTURE_TRANSPORT');",
-    "  return { candidates: [{ finishReason: 'STOP' }], text: JSON.stringify({ translation: 'Synthetic fixture draft.', confidence: 0.99,",
+    "  const drafts: Record<string, string> = " + JSON.stringify(drafts) + ";",
+    "  const translation = drafts[_prompt[1].slice('Target locale: '.length, -1)];",
+    "  return { candidates: [{ finishReason: 'STOP' }], text: JSON.stringify({ translation, confidence: 0.99,",
     "    riskFlags: [], glossaryNotes: [], usedReferenceIds: [] }),",
     "    usageMetadata: { promptTokenCount: 3000, candidatesTokenCount: 500, thoughtsTokenCount: 0 } };",
     "}",
@@ -225,7 +231,7 @@ try {
     HADITHLY_PUBLISHED_CONTENT_ORIGIN: origin, HADITHLY_CONTENT_DELIVERY_ENABLED: "true",
     REVENUECAT_REST_API_KEY: subscriberKey, REVENUECAT_WEBHOOK_SECRET: webhookSecret,
     REVENUECAT_APP_IDS: "app_fixture", REVENUECAT_ENVIRONMENT: "PRODUCTION",
-    AI_ENABLE_V2_GENERATION: "true", GEMINI_API_KEY: fixtureKey,
+    AI_ENABLE_V2_GENERATION: "true", AI_V2_TRANSLATION_LOCALES: Object.keys(drafts).join(","), GEMINI_API_KEY: fixtureKey,
   })) await cli(["env", "set", name, value]);
 
   stage = "signed fixture identities";
@@ -375,7 +381,7 @@ try {
       if (state?.phase === "failed" || state?.phase === "superseded") throw new Error("Fixture worker failed");
       return state?.phase === "complete" ? state : null;
     }, "Fixture worker did not finish");
-    assert.equal(result.result.content, "Synthetic fixture draft.");
+    assert.equal(result.result.content, drafts[target.locale]);
     assert.equal(await rpc("query", "v2TranslationJobs:status", job, otherToken), null);
   };
   for (const target of targets.slice(0, 5)) await complete(target, subjects[0], free, pro);
@@ -490,7 +496,7 @@ try {
   const revokeAndDelete = async () => {
     const jobs = (await getRows("aiGenerationJobs")).filter(row => row.userId === proAccount._id);
     assert.equal(jobs.length, 2);
-    assert(jobs.every(job => job.v2?.result?.content === "Synthetic fixture draft."));
+    assert(jobs.every(job => job.v2?.result?.content === drafts[job.language]));
     await record("revoke", async () => {
       await deliver(expiry, { ...paid, expires_date: past }, "free");
       const downgraded = await allowance(pro);
