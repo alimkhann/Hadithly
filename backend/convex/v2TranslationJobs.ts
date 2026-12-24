@@ -49,7 +49,7 @@ async function findProcessingGrant(ctx: QueryCtx, target: V2GenerationTarget, ac
 > {
   if ("schemaVersion" in target) {
     const context = await layeredProcessingContext(ctx, target, accountDigest ?? "");
-    return context.state === "shared" ? { state: "cached" } : context;
+    return context.state === "shared" ? { state: "cached" } : context.state === "policy_available" ? { state: "processing_denied" } : context;
   }
   const lookup = await generationLookup(ctx, target);
   if (lookup.state === "publisher" || lookup.state === "shared") return { state: "cached" };
@@ -139,9 +139,15 @@ async function inspectLayeredFor(ctx: QueryCtx, { target, automatic }: Infer<typ
   const context = await layeredProcessingContext(ctx, target, accountDigest);
   if (context.state === "shared") return context;
   if (!enabled) return { state: "unavailable" } as const;
-  if (context.state !== "ready") return { state: context.state } as const;
+  if (context.state !== "ready" && context.state !== "policy_available") return { state: context.state } as const;
   const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", identity.clerkId)).unique();
   if (!user) return { state: "sign_in_required" } as const;
+  if (context.state === "policy_available") {
+    if (automatic) return { state: "unavailable" } as const;
+    if (context.expiresAt <= Date.now() + LEASE_MS) return { state: "processing_denied" } as const;
+    const allowance = await allowanceFor(ctx, user, Date.now());
+    return allowance.remaining ? { state: "eligible" } as const : { state: "quota_exhausted", retryAt: allowance.retryAt } as const;
+  }
   const { job } = await ownerJobForKey(ctx, await requestKey(target, context.grant), user._id);
   const now = Date.now();
   if (job?.v2 && "schemaVersion" in job.v2 && job.v2.accountDigest === accountDigest) {

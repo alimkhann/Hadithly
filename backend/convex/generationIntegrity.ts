@@ -7,8 +7,9 @@ import { admitRate } from "./quotas";
 import type { Id } from "./_generated/dataModel";
 import { LEASE_MS } from "./lib/generationPolicy";
 import { translationTextDigest } from "./lib/v2Translation";
-import { automaticRequest, challengeKey, localAutomaticFixture, v2GenerationTarget } from "./lib/v2Generation";
+import { automaticRequest, challengeKey, localAutomaticFixture, v2GenerationTarget, V2_GENERATION_ENABLED } from "./lib/v2Generation";
 import { generationRequestContext, reusableJob } from "./v2TranslationJobs";
+import { issueProcessingPolicyGrant } from "./layeredTranslation";
 
 export const integrityProof = v.union(
   v.object({ kind: v.literal("app_attest"), keyId: v.string(), attestation: v.optional(v.string()), assertion: v.optional(v.string()) }),
@@ -74,7 +75,11 @@ export const beginV2Challenge = mutation({
     const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", identity.clerkId)).unique();
     if (!user) throw new Error("Unauthenticated");
     const accountDigest = await translationTextDigest(identity.tokenIdentifier);
-    const context = await generationRequestContext(ctx, target, accountDigest);
+    let context = await generationRequestContext(ctx, target, accountDigest);
+    if (context.state === "processing_denied" && "schemaVersion" in target && !automatic && V2_GENERATION_ENABLED() &&
+      await issueProcessingPolicyGrant(ctx, target, accountDigest, user._id, Date.now() + LEASE_MS)) {
+      context = await generationRequestContext(ctx, target, accountDigest);
+    }
     if (context.state !== "ready") return { kind: context.state };
     if ("schemaVersion" in target) {
       const jobId = await reusableJob(ctx, target, accountDigest, context.generationKey);

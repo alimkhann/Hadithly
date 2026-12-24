@@ -65,3 +65,28 @@ The server resolves the passage in the selected release's locator and checks the
 The operator action `layeredTranslation:approveProcessing` accepts the exact target, verified account token identifier, the SHA-256 reference to the applicable processing permission record, expiry, and the expected prior grant ID and revocation timestamp, with null for an absent value. A revoked or expired approval requires a fresh receipt. Record only a reviewed approval that covers private display and processing by the pinned Gemini model for this exact material. The action verifies the Arabic bytes, checks publisher membership for the target locale, then binds the receipt to the existing processing-grant table. Changes to authorized publisher candidates invalidate the prior binding until it is reviewed for the same exact target. Use the existing processing-grant revocation operation.
 
 The runtime remains `gemini-2.5-flash-lite` with the existing temperature, output cap, and disabled thinking. The December 2 generator evaluation remains a separate evidence set. The bridge does not add a provider fallback or enable shared AI publication. Live signed native acceptance needs Dot's coordinated runtime integration. Live provider acceptance needs a separately recorded, applicable authorization and verified unspent budget.
+
+## Reviewed processing policy
+
+Operators can use `layeredTranslation:approveProcessingPolicy` instead of issuing
+a separate manual grant for each reader. Supply the same exact schema 3 target,
+`audience: "signed_in_readers"`, the review receipt SHA-256, expiry and expected
+prior policy ID/revocation time (null for a new policy). For account-only
+delivery, also supply the authorized verification account token identifier;
+omit it only for an already public delivery grant. The operator action verifies
+the actual field and publisher gap, and pins the policy to the exact delivery
+grant, release, source record, profile, locale, model and publisher candidates.
+A policy must have an applicable, reviewed processing and private-display
+permission record. It cannot extend corpus access or authorize a whole
+collection by inference.
+
+Passive inspection can report eligibility without issuing a grant. The existing
+explicit signed-in generation challenge issues a scoped private grant from the
+policy; device proof and spend reservation remain required before dispatch.
+Use `layeredTranslation:revokeProcessingPolicy` to revoke a policy. Linked grants,
+pending jobs and cached private results then become ineligible on their next
+authorization check. Delivery grant replacement, policy replacement or a
+changed source/publisher also invalidates the previous policy binding. Existing
+manual grants remain separate; the policy does not override an account's
+revoked grant. Policy issuance never generates content, enables a locale,
+modifies publisher text or changes hosted delivery audience.

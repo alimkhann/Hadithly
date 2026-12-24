@@ -743,6 +743,141 @@ test.each(["arabic-direct-v1", "publisher-explanation-v1"] as const)("prior prom
   expect(provider).toHaveBeenCalledTimes(1);
 });
 
+function approvePolicy(f: Awaited<ReturnType<typeof fixture>>, target = f.target, receipt = termsReceipt,
+  expectedPolicyId: Id<"v2TranslationProcessingPolicies"> | null = null, expectedRevokedAt: number | null = null, verificationAccount?: string) {
+  return f.db.action(internal.layeredTranslation.approveProcessingPolicy, {
+    target, audience: "signed_in_readers", termsReceipt: receipt, expiresAt: fixtureTime + 600_000,
+    expectedPolicyId, expectedRevokedAt, verificationAccount,
+  });
+}
+
+test("reviewed public field policy issues a distinct private grant only on explicit signed-in generation", async () => {
+  vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "false");
+  vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+  const f = await fixture("", true);
+  const policy = await approvePolicy(f);
+  const grants = () => f.db.run(ctx => ctx.db.query("v2TranslationProcessingGrants").take(10));
+  expect(await f.info()).toEqual({ state: "eligible" });
+  expect(await f.other.query(api.v2TranslationJobs.inspectLayered, { target: f.target })).toEqual({ state: "eligible" });
+  expect(await f.db.query(api.v2TranslationJobs.inspectLayered, { target: f.target })).toEqual({ state: "sign_in_required" });
+  expect(await f.info({ ...f.target, locale: "es-419" })).toEqual({ state: "processing_denied" });
+  expect(await f.info({ ...f.target, canonicalId: f.volumes[0].passages[1].canonicalId })).toEqual({ state: "processing_denied" });
+  expect(await f.owner.query(api.v2TranslationJobs.inspectLayered, { target: f.target, automatic: true })).toEqual({ state: "unavailable" });
+  expect(await grants()).toEqual([]);
+  expect(await f.reservations()).toEqual([]);
+  await expect(f.owner.mutation(api.generationIntegrity.beginV2Challenge, {
+    target: f.target, expectedSubject: "other-reader",
+  })).rejects.toThrow("AI_ACCOUNT_CHANGED");
+  expect(await grants()).toEqual([]);
+
+  const enqueue = async (account: typeof identity) => {
+    const accountDigest = await translationTextDigest(account.tokenIdentifier);
+    const context = await f.db.query(internal.v2TranslationJobs.requestContext, { target: f.target, accountDigest });
+    if (context.state !== "ready") throw Error("No grant context");
+    return f.db.mutation(internal.v2TranslationJobs.enqueue, { target: f.target, accountDigest,
+      clerkId: account.subject, verifiedGenerationKey: context.generationKey, signal: "app_attest" });
+  };
+  await f.begin();
+  const first = await enqueue(identity);
+  if (first.kind !== "job") throw Error("No job");
+  const job = first.jobId;
+  expect(await grants()).toHaveLength(1);
+  expect((await grants())[0].processingPolicyId).toBe(policy);
+  await f.runJob(job);
+  expect(await f.status(job)).toMatchObject({ phase: "complete", result: { content: "Проверенный частный перевод." } });
+  expect(await f.other.query(api.v2TranslationJobs.status, { jobId: job })).toBeNull();
+  const reused = await f.owner.action(api.actions.v2TranslationGeneration.start, { target: f.target, expectedSubject: subject });
+  expect(reused).toEqual({ kind: "job", jobId: job });
+  expect(provider).toHaveBeenCalledTimes(1);
+
+  const ticket = await f.other.mutation(api.generationIntegrity.beginV2Challenge, { target: f.target, expectedSubject: "other-reader" });
+  if (ticket.kind !== "challenge" || !ticket.challenge) throw Error("No challenge");
+  const rows = await grants();
+  expect(rows).toHaveLength(2);
+  expect(new Set(rows.map(row => row.layeredAccount)).size).toBe(2);
+  expect(rows.every(row => row.processingPolicyId === policy)).toBe(true);
+  const second = await enqueue({ subject: "other-reader", tokenIdentifier: "https://fixture.invalid|other-reader" });
+  if (second.kind !== "job") throw Error("No job");
+  expect(second.jobId).not.toBe(job);
+  provider.mockImplementationOnce(async () => {
+    expect(await f.db.mutation(internal.layeredTranslation.revokeProcessingPolicy, { policyId: policy })).toBe(true);
+    return result();
+  });
+  await f.runJob(second.jobId);
+  expect(await f.status(job)).toMatchObject({ phase: "superseded", result: null });
+  expect(await f.other.query(api.v2TranslationJobs.status, { jobId: second.jobId })).toMatchObject({ phase: "superseded", result: null });
+  expect(await f.info()).toEqual({ state: "processing_denied" });
+  expect(await f.other.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ used: 0, reserved: 0 });
+  expect(await f.reservations()).toMatchObject([{ settled: true }, { settled: true }]);
+  expect(provider).toHaveBeenCalledTimes(2);
+  await expect(approvePolicy(f, f.target)).rejects.toThrow("AI_PROCESSING_APPROVAL_CHANGED");
+  const otherDigest = await translationTextDigest("https://fixture.invalid|other-reader");
+  const otherGrant = rows.find(row => row.layeredAccount === otherDigest);
+  if (!otherGrant) throw Error("No second account grant");
+  await f.revoke(otherGrant._id);
+  const renewed = await approvePolicy(f, f.target, "d".repeat(64), policy, fixtureTime);
+  expect(renewed).not.toBe(policy);
+  expect(await f.info()).toEqual({ state: "eligible" });
+  expect(await f.other.query(api.v2TranslationJobs.inspectLayered, { target: f.target })).toEqual({ state: "processing_denied" });
+  expect(await f.status(job)).toMatchObject({ phase: "superseded", result: null });
+  await f.begin();
+  expect(await grants()).toHaveLength(3);
+  expect((await grants()).some(row => row.processingPolicyId === renewed)).toBe(true);
+  expect(provider).toHaveBeenCalledTimes(2);
+});
+
+test("public policies preserve publisher priority, separate explanation rights, delivery and budget gates", async () => {
+  vi.stubEnv("AI_EXPLANATION_TRANSLATION_LOCALES", "ru");
+  const f = await fixture("", false, "شرح من المصدر");
+  const verifyAccount = identity.tokenIdentifier;
+  const approve = (target = f.target, receipt = termsReceipt, previous: Id<"v2TranslationProcessingPolicies"> | null = null) =>
+    approvePolicy(f, target, receipt, previous, null, verifyAccount);
+  await expect(approvePolicy(f)).rejects.toThrow("AI_SOURCE_UNAVAILABLE");
+  const explanation = { ...f.target, profile: "publisher-explanation-v1" as const };
+  const policy = await approve();
+  expect(await f.other.query(api.v2TranslationJobs.inspectLayered, { target: f.target })).toEqual({ state: "source_missing" });
+  expect(await f.info(explanation)).toEqual({ state: "processing_denied" });
+  const explanationPolicy = await approve(explanation, "c".repeat(64));
+  expect(await f.info(explanation)).toEqual({ state: "eligible" });
+  expect(await f.db.run(ctx => ctx.db.query("v2TranslationProcessingGrants").take(5))).toEqual([]);
+  await expect(approve({ ...explanation, canonicalId: f.volumes[0].passages[1].canonicalId }, "d".repeat(64)))
+    .rejects.toThrow("AI_SOURCE_UNAVAILABLE");
+  const ticket = await f.owner.mutation(api.generationIntegrity.beginV2Challenge, { target: explanation, expectedSubject: subject });
+  if (ticket.kind !== "challenge" || !ticket.challenge) throw Error("No challenge");
+  const grants = await f.db.run(ctx => ctx.db.query("v2TranslationProcessingGrants").take(5));
+  expect(grants).toMatchObject([{ processingPolicyId: explanationPolicy, explanationProfile: explanation.profile }]);
+  vi.stubEnv("AI_MONTHLY_BUDGET_USD", "0");
+  await expect(f.owner.action(api.actions.v2TranslationGeneration.start, {
+    target: explanation, expectedSubject: subject, challengeId: ticket.challenge.challengeId, proof: { kind: "unavailable" },
+  })).rejects.toThrow("AI_SERVICE_LIMIT");
+  expect(await f.reservations()).toEqual([]);
+  expect(provider).not.toHaveBeenCalled();
+  vi.stubEnv("AI_MONTHLY_BUDGET_USD", "10");
+  const retry = await f.owner.mutation(api.generationIntegrity.beginV2Challenge, { target: explanation, expectedSubject: subject });
+  if (retry.kind !== "challenge" || !retry.challenge) throw Error("No challenge");
+  const job = await f.owner.action(api.actions.v2TranslationGeneration.start, {
+    target: explanation, expectedSubject: subject, challengeId: retry.challenge.challengeId, proof: { kind: "unavailable" },
+  });
+  if (job.kind !== "job") throw Error("No job");
+  await f.runJob(job.jobId);
+  expect(await f.status(job.jobId)).toMatchObject({ phase: "complete" });
+  expect(provider).toHaveBeenCalledTimes(1);
+  const prompt = provider.mock.calls[0][1].join("\n");
+  expect(prompt).toContain("شرح من المصدر");
+  expect(prompt).not.toContain(f.original.text);
+  expect(await f.db.mutation(internal.layeredTranslation.revokeProcessingPolicy, { policyId: explanationPolicy })).toBe(true);
+  expect(await f.status(job.jobId)).toMatchObject({ phase: "superseded", result: null });
+  expect(await f.info(explanation)).toEqual({ state: "processing_denied" });
+  const translated = await buildTranslation(f.artifacts, f.base, "ru", "2", 1);
+  await f.stage(translated, null, f.release.releaseId, 1);
+  expect(await f.info()).toEqual({ state: "processing_denied" });
+  expect(await f.owner.action(api.layeredTranslation.resolveOpened, { target: f.target, expectedSubject: subject, manual: true }))
+    .toMatchObject({ state: "publisher" });
+  await expect(approve(f.target, "f".repeat(64), policy)).rejects.toThrow("AI_PUBLISHER_AVAILABLE");
+  await f.db.mutation(internal.layeredContentAdmin.revokeLayerGrant, { grantId: f.release.grantId });
+  expect(await f.info()).toEqual({ state: "source_missing" });
+});
+
 test("missing publisher explanation cannot fall back to translating the hadith", async () => {
   const f = await fixture();
   const target = { ...f.target, profile: "publisher-explanation-v1" as const };

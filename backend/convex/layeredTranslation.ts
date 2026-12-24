@@ -1,7 +1,7 @@
 import { v, type Infer } from "convex/values";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { action, internalAction, internalMutation, internalQuery, type ActionCtx, type QueryCtx } from "./_generated/server";
+import { action, internalAction, internalMutation, internalQuery, type ActionCtx, type QueryCtx, type MutationCtx } from "./_generated/server";
 import { findPointer } from "./contentReleases";
 import { findLayer, findLayeredLocale, findLayerObject, findPassage, isTranslation } from "./layeredContent";
 import { optionalIdentity } from "./lib/identity";
@@ -234,19 +234,7 @@ export const recordApproval = internalMutation({
       throw new Error("AI_PROCESSING_DENIED");
     }
     if (!await ctx.db.get("users", ownerId)) throw new Error("AI_PROCESSING_DENIED");
-    const { release } = binding;
-    const prior = await sourceFor(ctx, release._id, target.canonicalId);
-    const originalKey = await translationTextDigest(JSON.stringify([
-      3, release.manifest.collectionId, release.manifest.edition.editionId,
-      release.manifestSHA256, target.canonicalId, originalRevision,
-    ]));
-    if (prior && (prior.originalKey !== originalKey || prior.originalRevision !== originalRevision)) {
-      throw new Error("AI_SOURCE_CHANGED");
-    }
-    const sourceId = prior?._id ?? await ctx.db.insert("v2TranslationSources", {
-      releaseId: release._id, canonicalId: target.canonicalId, originalKey, originalRevision,
-      passageNumber: "", publishedLocales: [],
-    });
+    const sourceId = await ensureTranslationSource(ctx, binding.release, target, originalRevision);
     const existing = await latestLayeredGrant(ctx, sourceId, accountDigest, target);
     if (existing && existing.explanationRevision === explanationRevision && existing.layeredOwnerId === ownerId && existing.revokedAt === undefined && existing.termsReceipt === termsReceipt &&
       existing.expiresAt === expiresAt && existing.expiresAt > Date.now() &&
@@ -263,6 +251,98 @@ export const recordApproval = internalMutation({
       explanationRevision, explanationProfile: target.profile === "publisher-explanation-v1" ? target.profile : undefined,
       expiresAt, layeredAccount: accountDigest, layeredOwnerId: ownerId, publisherDigests,
     });
+  },
+});
+
+async function ensureTranslationSource(ctx: MutationCtx, release: Doc<"layeredContentReleases">,
+  target: LayeredGenerationTarget, originalRevision: string) {
+  const prior = await sourceFor(ctx, release._id, target.canonicalId);
+  const originalKey = await translationTextDigest(JSON.stringify([
+    3, release.manifest.collectionId, release.manifest.edition.editionId,
+    release.manifestSHA256, target.canonicalId, originalRevision,
+  ]));
+  if (prior && (prior.originalKey !== originalKey || prior.originalRevision !== originalRevision)) {
+    throw new Error("AI_SOURCE_CHANGED");
+  }
+  return prior?._id ?? await ctx.db.insert("v2TranslationSources", {
+    releaseId: release._id, canonicalId: target.canonicalId, originalKey, originalRevision,
+    passageNumber: "", publishedLocales: [],
+  });
+}
+
+const policyApprovalArgs = {
+  target: layeredGenerationTarget, termsReceipt: v.string(), expiresAt: v.number(),
+  audience: v.literal("signed_in_readers"),
+  expectedPolicyId: v.union(v.id("v2TranslationProcessingPolicies"), v.null()),
+  expectedRevokedAt: v.union(v.number(), v.null()),
+};
+
+function latestProcessingPolicy(ctx: QueryCtx, sourceId: Id<"v2TranslationSources">, target: LayeredGenerationTarget) {
+  return ctx.db.query("v2TranslationProcessingPolicies").withIndex("by_source_locale_model_profile", q =>
+    q.eq("sourceId", sourceId).eq("locale", target.locale).eq("processorModel", GENERATION_MODEL)
+      .eq("explanationProfile", target.profile === "publisher-explanation-v1" ? target.profile : undefined),
+  ).order("desc").first();
+}
+
+export const approveProcessingPolicy = internalAction({
+  args: { ...policyApprovalArgs, verificationAccount: v.optional(v.string()) },
+  returns: v.id("v2TranslationProcessingPolicies"),
+  handler: async (ctx, { verificationAccount, ...args }): Promise<Id<"v2TranslationProcessingPolicies">> => {
+    if (!SHA256.test(args.termsReceipt) || !supportsV2GenerationLocale(args.target.locale)) throw new Error("AI_PROCESSING_DENIED");
+    if (verificationAccount !== undefined && (verificationAccount.length > 512 || !verificationAccount.includes("|"))) {
+      throw new Error("AI_PROCESSING_DENIED");
+    }
+    const accountDigest = verificationAccount ? await translationTextDigest(verificationAccount) : "public";
+    const source = await verifiedSource(ctx, args.target, accountDigest);
+    if (source.publisher) throw new Error("AI_PUBLISHER_AVAILABLE");
+    return ctx.runMutation(internal.layeredTranslation.recordProcessingPolicy, {
+      ...args, accountDigest, originalRevision: await translationTextDigest(source.arabicText),
+      explanationRevision: source.explanation && await translationTextDigest(source.explanation),
+      publisherDigests: source.publisherDigests.sort(),
+    });
+  },
+});
+
+export const recordProcessingPolicy = internalMutation({
+  args: { ...policyApprovalArgs, accountDigest: v.string(), explanationRevision: v.optional(v.string()), originalRevision: v.string(), publisherDigests: v.array(v.string()) },
+  returns: v.id("v2TranslationProcessingPolicies"),
+  handler: async (ctx, { target, termsReceipt, expiresAt, audience, expectedPolicyId, expectedRevokedAt, originalRevision,
+    explanationRevision, publisherDigests, accountDigest }) => {
+    const explanation = target.profile === "publisher-explanation-v1";
+    const binding = await sourceBinding(ctx, target, accountDigest);
+    if (binding.state !== "bound" || binding.primaryUnavailable ||
+      !sameDigests(publisherDigests, binding.publishers.map(row => row.digest).sort()) ||
+      !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() || expiresAt > binding.delivery.expiresAt ||
+      !SHA256.test(termsReceipt) || !SHA256.test(originalRevision) || !supportsV2GenerationLocale(target.locale) ||
+      (explanation ? !explanationRevision || !SHA256.test(explanationRevision) : explanationRevision !== undefined)) {
+      throw new Error("AI_PROCESSING_DENIED");
+    }
+    const sourceId = await ensureTranslationSource(ctx, binding.release, target, originalRevision);
+    const existing = await latestProcessingPolicy(ctx, sourceId, target);
+    if (existing && existing.revokedAt === undefined && existing.termsReceipt === termsReceipt &&
+      existing.explanationRevision === explanationRevision && existing.expiresAt === expiresAt &&
+      existing.deliveryGrantId === binding.release.grantId && sameDigests(existing.publisherDigests, publisherDigests)) return existing._id;
+    if ((existing?._id ?? null) !== expectedPolicyId || (existing?.revokedAt ?? null) !== expectedRevokedAt) {
+      throw new Error("AI_PROCESSING_APPROVAL_CHANGED");
+    }
+    const used = await ctx.db.query("v2TranslationProcessingPolicies").withIndex("by_source_locale_receipt", q =>
+      q.eq("sourceId", sourceId).eq("locale", target.locale).eq("termsReceipt", termsReceipt)).first();
+    if (used) throw new Error("AI_PROCESSING_APPROVAL_REPLAY");
+    return ctx.db.insert("v2TranslationProcessingPolicies", {
+      sourceId, locale: target.locale, processorModel: GENERATION_MODEL, audience, deliveryGrantId: binding.release.grantId, termsReceipt, expiresAt,
+      explanationRevision, explanationProfile: explanation ? "publisher-explanation-v1" : undefined, publisherDigests,
+    });
+  },
+});
+
+export const revokeProcessingPolicy = internalMutation({
+  args: { policyId: v.id("v2TranslationProcessingPolicies") },
+  returns: v.boolean(),
+  handler: async (ctx, { policyId }) => {
+    const row = await ctx.db.get("v2TranslationProcessingPolicies", policyId);
+    if (!row || row.revokedAt !== undefined) return false;
+    await ctx.db.patch("v2TranslationProcessingPolicies", policyId, { revokedAt: Date.now() });
+    return true;
   },
 });
 
@@ -288,8 +368,18 @@ export async function layeredProcessingContext(ctx: QueryCtx, target: LayeredGen
     return { state: "processing_denied" } as const;
   }
   const grant = source && await latestLayeredGrant(ctx, source._id, accountDigest, target);
+  const publisherDigests = binding.publishers.map(row => row.digest).sort();
+  const candidate = source && (!grant || grant.processingPolicyId) ? await latestProcessingPolicy(ctx, source._id, target) : null;
+  const policy = candidate && candidate.revokedAt === undefined && candidate.expiresAt > Date.now() &&
+    candidate.deliveryGrantId === binding.release.grantId &&
+    sameDigests(candidate.publisherDigests, publisherDigests) ? candidate : null;
+  const linkedPolicyValid = !grant?.processingPolicyId || policy?._id === grant.processingPolicyId &&
+    policy.explanationRevision === grant.explanationRevision && policy.expiresAt >= grant.expiresAt;
   if (!source || !grant?.layeredOwnerId || !await ctx.db.get("users", grant.layeredOwnerId) || grant.revokedAt !== undefined || grant.expiresAt <= Date.now() ||
-    !grant.publisherDigests || !sameDigests(grant.publisherDigests, binding.publishers.map(row => row.digest).sort())) {
+    !grant.publisherDigests || !sameDigests(grant.publisherDigests, publisherDigests) || !linkedPolicyValid) {
+    if (source && policy && (!grant || grant.processingPolicyId && grant.processingPolicyId !== policy._id && grant.revokedAt === undefined)) {
+      return { state: "policy_available", policy, expiresAt: Math.min(policy.expiresAt, binding.delivery.expiresAt) } as const;
+    }
     return { state: "processing_denied" } as const;
   }
   const originalRevision = explanation ? grant.explanationRevision : source.originalRevision;
@@ -299,6 +389,20 @@ export async function layeredProcessingContext(ctx: QueryCtx, target: LayeredGen
     grantId: grant._id, originalKey, originalRevision,
     expiresAt: Math.min(grant.expiresAt, binding.delivery.expiresAt),
   } } as const;
+}
+
+export async function issueProcessingPolicyGrant(ctx: MutationCtx, target: LayeredGenerationTarget, accountDigest: string,
+  ownerId: Id<"users">, minimumExpiry: number) {
+  const current = await layeredProcessingContext(ctx, target, accountDigest);
+  if (current.state !== "policy_available" || current.expiresAt <= minimumExpiry) return false;
+  const { policy, expiresAt } = current;
+  await ctx.db.insert("v2TranslationProcessingGrants", {
+    sourceId: policy.sourceId, locale: policy.locale, processorModel: GENERATION_MODEL, permitsPrivateDisplay: true,
+    termsReceipt: await translationTextDigest(JSON.stringify([policy._id, policy.termsReceipt, accountDigest])),
+    explanationProfile: policy.explanationProfile, explanationRevision: policy.explanationRevision, publisherDigests: policy.publisherDigests,
+    expiresAt, layeredAccount: accountDigest, layeredOwnerId: ownerId, processingPolicyId: policy._id,
+  });
+  return true;
 }
 
 export const processingContext = internalQuery({
