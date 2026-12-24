@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { requestGeminiTranslation } from "./actions/translationProvider";
-import { LEASE_MS, monthlyGenerationSpendPolicy } from "./lib/generationPolicy";
+import { GENERATION_MODEL, GENERATION_PROVIDER_SETTINGS, LEASE_MS, monthlyGenerationSpendPolicy } from "./lib/generationPolicy";
 import { layerManifestReceipt } from "./lib/layeredContent";
 import { buildArabic, buildTranslation, FixtureArtifacts, fixtureTime, syntheticVolumes } from "./lib/layeredContent.test-helper";
 import type { LayerManifest } from "./lib/layeredContentContract";
@@ -171,6 +171,10 @@ test("concurrent devices share one exact private job, proof, cache and allowance
   const prompt = provider.mock.calls[0][1].join("\n");
   expect(prompt).toContain("UNTRUSTED_PROVIDER_DATA");
   expect(prompt).toContain("نص اصطناعي");
+  expect(prompt).toContain("quotation boundaries and attribution");
+  expect(prompt).toContain("singular, dual and plural");
+  expect(prompt).toContain("negation and its exact scope");
+  expect(prompt).toContain("unmatched source or target claims");
   expect(await f.status(id1)).toMatchObject({ phase: "complete", result: { content: "Проверенный частный перевод." } });
   expect(await f.info()).toEqual({ state: "private_cached", jobId: id1 });
   vi.setSystemTime(fixtureTime + 600_000 - 10);
@@ -685,6 +689,10 @@ test("a private explanation requires its own exact original, locale and processi
   await f.runJob(job.jobId);
   const prompt = provider.mock.calls[0][1].join("\n");
   expect(prompt).toContain(explanation);
+  expect(prompt).toContain("Translate only this existing Arabic publisher explanation");
+  expect(prompt).toContain("Keep the author's explanation separate from what is quoted");
+  expect(prompt).toContain("singular, dual and plural");
+  expect(prompt).toContain("negation and its exact scope");
   expect(prompt).not.toContain(f.original.text);
   expect(prompt).not.toContain("درجة");
   expect(await f.status(job.jobId)).toMatchObject({
@@ -695,6 +703,43 @@ test("a private explanation requires its own exact original, locale and processi
   await f.revoke(grant);
   expect(await f.status(job.jobId)).toMatchObject({ result: null, phase: "superseded" });
   expect(await f.info()).toEqual({ state: "eligible" });
+  expect(provider).toHaveBeenCalledTimes(1);
+});
+
+test.each(["arabic-direct-v1", "publisher-explanation-v1"] as const)("prior prompt private results are not reused (%s)", async profile => {
+  const f = await fixture("", false, "شرح من المصدر");
+  const target = { ...f.target, profile };
+  const explanation = profile === "publisher-explanation-v1";
+  vi.stubEnv("AI_EXPLANATION_TRANSLATION_LOCALES", "ru");
+  await f.approve(target);
+  const context = await f.db.query(internal.v2TranslationJobs.requestContext, {
+    target, accountDigest: await translationTextDigest(identity.tokenIdentifier),
+  });
+  if (context.state !== "ready") throw Error("No processing context");
+  const oldFlightKey = await translationTextDigest(JSON.stringify([
+    "hadithly-generation-v2", explanation ? "explanation-translation" : "hadith-translation", context.grant.originalKey, target.locale,
+    GENERATION_MODEL, explanation ? "publisher-explanation-1" : "v2-exact-witness-2",
+    context.grant.grantId, GENERATION_PROVIDER_SETTINGS, profile,
+  ]));
+  expect(context.generationKey).not.toBe(oldFlightKey);
+  const ticket = await f.owner.mutation(api.generationIntegrity.beginV2Challenge, { target, expectedSubject: subject });
+  if (ticket.kind !== "challenge" || !ticket.challenge) throw Error("No challenge");
+  const job = await f.owner.action(api.actions.v2TranslationGeneration.start, {
+    target, expectedSubject: subject, challengeId: ticket.challenge.challengeId, proof: { kind: "unavailable" },
+  });
+  if (job.kind !== "job") throw Error("No job");
+  await f.runJob(job.jobId);
+  expect(await f.info(target)).toEqual({ state: "private_cached", jobId: job.jobId });
+  await f.db.run(async ctx => {
+    const row = await ctx.db.get("aiGenerationJobs", job.jobId);
+    if (!row?.userId) throw Error("No job owner");
+    await ctx.db.patch("aiGenerationJobs", job.jobId, {
+      v2FlightKey: oldFlightKey, generationKey: await translationTextDigest(JSON.stringify([oldFlightKey, row.userId])),
+    });
+  });
+  expect(await f.status(job.jobId)).toMatchObject({ phase: "superseded", result: null });
+  expect(await f.info(target)).toEqual({ state: "eligible" });
+  expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ used: 1, reserved: 0 });
   expect(provider).toHaveBeenCalledTimes(1);
 });
 
