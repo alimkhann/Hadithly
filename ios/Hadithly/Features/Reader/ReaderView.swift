@@ -3212,7 +3212,6 @@ struct ReaderArabicText: View {
 }
 
 struct HadithBlock: View {
-    @Environment(\.readerSpeechVoiceTags) private var speechVoiceTags
     let model: ReaderModel
     let hadith: ReaderHadith
     let translationState: ReaderModel.TranslationState?
@@ -4124,10 +4123,7 @@ struct HadithBlock: View {
 
     @ViewBuilder
     private var speechAction: some View {
-        if isActivePage,
-            !model.speechTracks(for: hadith, preferences: preferences)
-                .playable(with: speechVoiceTags).isEmpty
-        {
+        if isActivePage, !model.speechTracks(for: hadith, preferences: preferences).isEmpty {
             Button {
                 model.chromeVisible = true
                 model.speechPassage = hadith.internalId

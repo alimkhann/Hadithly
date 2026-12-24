@@ -26,8 +26,10 @@ struct SpeechTrack: Hashable {
     let text: String
     var expires: Double = .infinity
 
-    var spokenText: String {
-        locale == "ar" ? text.replacingOccurrences(of: "ﷺ", with: "ﷺ".decomposedStringWithCompatibilityMapping) : text
+    func utterance(rate: Float) -> AVSpeechUtterance {
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * rate
+        return utterance
     }
 
     func matches(_ language: String) -> Bool {
@@ -94,9 +96,11 @@ final class ReaderSpeaker: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     @Published private(set) var progress = 0.0
     private let synth = AVSpeechSynthesizer()
     private var current: AVSpeechUtterance?
+    private var expires = Double.infinity
     private let session = AVAudioSession.sharedInstance()
 
     func play(_ track: SpeechTrack, voiceID: String, rate: Float) {
+        stop()
         guard track.expires > Date.now.timeIntervalSince1970 * 1000,
             let voice = track.voices.first(where: { $0.identifier == voiceID })
         else {
@@ -110,9 +114,9 @@ final class ReaderSpeaker: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             stop(.unavailable)
             return
         }
-        let utterance = AVSpeechUtterance(string: track.spokenText)
+        let utterance = track.utterance(rate: rate)
         utterance.voice = voice
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * rate
+        expires = track.expires
         current = utterance
         synth.delegate = self
         state = .playing
@@ -122,7 +126,7 @@ final class ReaderSpeaker: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     func toggle() {
         if state == .playing, synth.pauseSpeaking(at: .immediate) {
             state = .paused
-        } else if state == .paused, synth.continueSpeaking() {
+        } else if state == .paused, expires > Date.now.timeIntervalSince1970 * 1000, synth.continueSpeaking() {
             state = .playing
         } else {
             stop(.unavailable)
@@ -146,7 +150,9 @@ final class ReaderSpeaker: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         let length = utterance.speechString.utf16.count
         guard range.location < length else { return }
         let fraction = Double(range.location) / Double(length)
-        applyToCurrentUtterance(utterance) { $0.progress = fraction }
+        applyToCurrentUtterance(utterance) { speaker in
+            if speaker.state == .playing { speaker.progress = fraction }
+        }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
@@ -286,21 +292,16 @@ struct ReaderSpeechDock: View {
         .sheet(isPresented: $expanded, onDismiss: { if !active { close() } }) {
             panel
                 .presentationDetents(
-                    size.isAccessibilitySize ? [.large] : [.height(bilingual ? 420 : 352), .large]
+                    size.isAccessibilitySize ? [.large] : [.height(sourceTracks.count == 2 ? 420 : 352), .large]
                 )
                 .presentationDragIndicator(.visible)
         }
         .onAppear { load() }
-        .onChange(of: model.speechPassage) { _, new in
-            if new != nil, new != queue.first?.passage { load() }
-        }
-        .onChange(of: tracks) { _, updated in
-            if updated != queue {
-                if updated.first?.passage == model.speechPassage && updated.first?.passage != queue.first?.passage {
-                    load()
-                } else {
-                    close()
-                }
+        .onChange(of: sourceTracks) { previous, updated in
+            if let passage = updated.first?.passage, passage != previous.first?.passage {
+                load()
+            } else {
+                close()
             }
         }
         .onChange(of: speaker.state) { _, state in
@@ -334,8 +335,8 @@ struct ReaderSpeechDock: View {
                 close()
             }
         }
-        .task(id: queue) {
-            guard let expiry = queue.map(\.expires).min(), expiry.isFinite else { return }
+        .task(id: sourceTracks) {
+            guard let expiry = sourceTracks.map(\.expires).min(), expiry.isFinite else { return }
             while expiry > Date.now.timeIntervalSince1970 * 1000 {
                 do {
                     try await Task.sleep(for: .seconds(min(3600, expiry / 1000 - Date.now.timeIntervalSince1970)))
@@ -349,7 +350,7 @@ struct ReaderSpeechDock: View {
         speaker.stop()
         model.speechHighlight = nil
         queue = tracks
-        guard !queue.isEmpty else {
+        guard !sourceTracks.isEmpty else {
             close()
             return
         }
@@ -374,10 +375,10 @@ struct ReaderSpeechDock: View {
             close()
             return
         }
-        speaker.stop()
         index = position
         let track = queue[position]
         guard let id = choices[track.locale], voice(track) != nil else {
+            speaker.stop()
             model.speechHighlight = nil
             expanded = true
             return
@@ -582,13 +583,12 @@ struct ReaderSpeechDock: View {
                         Label("Next hadith", systemImage: "forward.end.fill").frame(width: 48, height: 48)
                     }.disabled(neighbor(1) == nil)
                 }.font(.title).labelStyle(.iconOnly)
-                if queue.isEmpty
-                    || (preferences.translationVisible && model.language != "ar"
-                        && sourceTracks.allSatisfy({ $0.locale == "ar" }))
+                if preferences.translationVisible && model.language != "ar"
+                    && sourceTracks.allSatisfy({ $0.locale == "ar" })
                 {
                     Text("Translation unavailable for this passage")
                 }
-                ForEach(queue, id: \.locale) { track in voiceRow(track) }
+                ForEach(sourceTracks, id: \.locale) { track in voiceRow(track) }
                 HStack {
                     Menu {
                         Picker("Speed", selection: $rate) {
@@ -616,7 +616,7 @@ struct ReaderSpeechDock: View {
     }
 
     private func voiceRow(_ track: SpeechTrack) -> some View {
-        let voices = track.voices
+        let voices = track.voices.filter { voiceTags.contains($0.language) }
         let language = SupportedLanguages.language(for: track.locale).name
         return Menu {
             ForEach(voices, id: \.identifier) { option in
@@ -631,7 +631,7 @@ struct ReaderSpeechDock: View {
                 Image(systemName: queue.indices.contains(index) && track == queue[index] ? "waveform" : "globe")
                 VStack(alignment: .leading) {
                     Text(verbatim: language + " · " + track.label).appFont(.caption)
-                    if let current = voice(track) {
+                    if let current = voices.first(where: { $0.identifier == choices[track.locale] }) {
                         Text(verbatim: current.name + " · " + current.language)
                     } else {
                         Text("No offline voice for this language. Check speech settings.")

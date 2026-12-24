@@ -861,11 +861,6 @@ private fun ReadingView(
     val colors = LocalHadithlyColors.current
     val experience = com.hadithly.app.HadithlyApplication.instance().readerExperience
     val speaker = rememberReaderSpeaker()
-    val installedVoices = speaker.voices
-    val speechVoiceTags = remember(installedVoices) {
-        installedVoices.map { it.locale.toLanguageTag() }.toSet()
-    }
-
     val androidView = LocalView.current
     var readerMenuExpanded by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
@@ -1411,7 +1406,6 @@ private fun ReadingView(
                     pagingPolicy = pagingPolicy,
                     pageIndex = context.index,
                     isActivePage = active,
-                    speechVoiceTags = speechVoiceTags,
                     pillState = if (active) viewModel.pagePills() else pagePillState,
                     verticalLanding = if (active) state.verticalLanding else context.landing,
                     topContentPadding = progressHeaderHeight,
@@ -1677,8 +1671,7 @@ private fun ReadingView(
                                 currentPage,
                                 previousPage,
                                 nextPage,
-                                speaker,
-                                speechVoiceTags
+                                speaker
                             )
                         }
                     }
@@ -2518,8 +2511,7 @@ private fun ReaderPage(
     onActiveListState: (LazyListState) -> Unit = {},
     isVisualCopy: Boolean = false,
     window: ReaderPassageWindow? = null,
-    mayExtend: Boolean = false,
-    speechVoiceTags: Set<String> = emptySet()
+    mayExtend: Boolean = false
 ) {
     val colors = LocalHadithlyColors.current
     var sourceHadith by remember { mutableStateOf<ReaderHadith?>(null) }
@@ -2946,7 +2938,6 @@ private fun ReaderPage(
                 } else {
                     null
                 },
-                speechVoiceTags = speechVoiceTags,
                 highlighted = isActivePage && state.speechHighlight == hadith.internalId,
                 publishedPassage = publication,
                 openedTranslation = inlinePanel?.takeIf {
@@ -4027,7 +4018,6 @@ internal fun HadithBlock(
     onReportShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
     onSuggestShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
     onSpeech: (() -> Unit)? = null,
-    speechVoiceTags: Set<String> = emptySet(),
     highlighted: Boolean = false,
     publishedPassage: LayeredPublishedPassage? = null,
     openedTranslation: LayeredAiStage.Complete? = null,
@@ -4131,14 +4121,15 @@ internal fun HadithBlock(
             editions[language]?.firstOrNull()?.text == null && language != "ar" &&
             it.locale == language
     }
-    val canPlay = onSpeech != null && speechTracks(
+    val requestedTranslationLocale = translationLocaleForSearch(language, searchSelection?.locale)
+    val hasSpeechText = onSpeech != null && speechTracks(
         hadith,
         showsArabic,
         showsTranslation,
-        language,
+        requestedTranslationLocale,
         loadedTranslation,
         publishedPassage
-    ).playableWith(speechVoiceTags).isNotEmpty()
+    ).isNotEmpty()
     val menuActions = localizedHadithMenuActions(
         hadithMenuActions(
             isBookmarked = deps.isBookmarked,
@@ -4178,7 +4169,7 @@ internal fun HadithBlock(
                 }
             },
             onEditNote = onEditNote,
-            onPlay = onSpeech.takeIf { canPlay },
+            onPlay = onSpeech.takeIf { hasSpeechText },
             onCopy = { doCopy() },
             onShare = shareUrl?.let { { doShare(it) } },
             onReport = onReport,
@@ -4250,8 +4241,6 @@ internal fun HadithBlock(
         )
 
         val arabicOnly = showsArabic && !showsTranslation
-        val requestedTranslationLocale =
-            translationLocaleForSearch(language, searchSelection?.locale)
         val displayLocale = publishedPassage?.locale ?: requestedTranslationLocale
         val narratorText = narratorForMode(hadith, arabicOnly, displayLocale)
         if (arabicOnly) {
