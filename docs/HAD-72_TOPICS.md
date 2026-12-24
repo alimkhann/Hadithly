@@ -172,7 +172,15 @@ python3 scripts/run-android-ui-tests.py --serial emulator-5554 --had72-topics \
 ```
 
 The Android private cases require the explicit instrumentation argument as well
-as the isolated URL. Debug packaging stages only the exact private
+as the isolated URL. When an authorized owner-only meaning beta is available
+and its budget permits a combined check, include the existing Nawawi and Samt
+meaning routes with the topic fixture still staged. Set `HAD70_MEANING=1` and
+`HAD70_MALIK=1` for the two iOS UI cases, and add
+`DevelopmentContentJourneyTest#submittedMeaningOpensNawawi` and
+`DevelopmentContentJourneyTest#submittedMeaningOpensSamtSecondVolume` to
+the Android selection. A submitted Nawawi result must carry the exact
+synthetic caption; the different Samt manifest must not. The unsubmitted
+topic test must not produce a meaning result. Debug packaging stages only the exact private
 `reading-topics.json` file; other contents of that directory never enter
 resources. Remove the QA fixture after the run and leave all generated real
 catalogs held.

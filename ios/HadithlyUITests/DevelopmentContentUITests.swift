@@ -152,7 +152,7 @@ final class DevelopmentContentUITests: XCTestCase {
 
     func testSubmittedMeaningOpensSamtSecondVolume() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD70_MALIK"] == "1")
-        let app = openMeaningReader(collection: "samt-muwatta-malik")
+        let app = openPilotReader(collection: "samt-muwatta-malik")
         defer { app.terminate() }
         XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.waitForExistence(timeout: 20))
         openReaderMenu(in: app)
@@ -168,6 +168,9 @@ final class DevelopmentContentUITests: XCTestCase {
         XCTAssertTrue(hit.waitForExistence(timeout: 15))
         XCTAssertTrue(hit.label.contains("ec38dd9f-2aa9-5903-8936-7739ddb3d422"))
         XCTAssertTrue(hit.label.contains("open-hadith-data by samt-qa"))
+        if ProcessInfo.processInfo.environment["HAD72_TOPICS"] == "1" {
+            XCTAssertFalse(hit.label.contains("AI topics"))
+        }
         capture("samt-result", in: app)
         hit.tap()
         XCTAssertTrue(field.waitForNonExistence(timeout: 10))
@@ -179,7 +182,7 @@ final class DevelopmentContentUITests: XCTestCase {
 
     func testTopicOpensNawawi() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD72_TOPICS"] == "1")
-        let app = openReader(collection: "fawaz-ara-nawawi", seedEnglish: true)
+        let app = openPilotReader(collection: "fawaz-ara-nawawi")
         defer { app.terminate() }
         XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.waitForExistence(timeout: 20))
         openReaderMenu(in: app)
@@ -191,6 +194,7 @@ final class DevelopmentContentUITests: XCTestCase {
         let hit = app.buttons["reader.search.result.0"]
         XCTAssertTrue(hit.waitForExistence(timeout: 15))
         XCTAssertTrue(hit.label.contains("AI topics · Anger"))
+        XCTAssertFalse(app.buttons["reader.search.meaning"].exists)
         capture("topic-result", in: app)
         hit.tap()
         XCTAssertTrue(field.waitForNonExistence(timeout: 10))
@@ -206,7 +210,7 @@ final class DevelopmentContentUITests: XCTestCase {
 
     func testSubmittedMeaningOpensNawawi() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD70_MEANING"] == "1")
-        let app = openMeaningReader(collection: "fawaz-ara-nawawi")
+        let app = openPilotReader(collection: "fawaz-ara-nawawi")
         defer { app.terminate() }
         XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.waitForExistence(timeout: 20))
         openReaderMenu(in: app)
@@ -227,6 +231,9 @@ final class DevelopmentContentUITests: XCTestCase {
         XCTAssertTrue(hit.waitForExistence(timeout: 15))
         XCTAssertTrue(hit.label.contains("16"))
         XCTAssertTrue(hit.label.contains("Fawaz Hadith API"))
+        if ProcessInfo.processInfo.environment["HAD72_TOPICS"] == "1" {
+            XCTAssertTrue(hit.label.contains("AI topics · Anger"))
+        }
         capture("meaning-result", in: app)
         hit.tap()
         XCTAssertTrue(field.waitForNonExistence(timeout: 10))
@@ -699,7 +706,7 @@ final class DevelopmentContentUITests: XCTestCase {
 
     /// The real scenic launch can consume a very early dock tap while the
     /// underlying Home tab is already exposed to accessibility.
-    private func openMeaningReader(collection: String) -> XCUIApplication {
+    private func openPilotReader(collection: String) -> XCUIApplication {
         let app = launch(seedEnglish: true)
         let library = app.tabBars.buttons["Library"]
         let layout = app.buttons["library.layoutToggle"]
