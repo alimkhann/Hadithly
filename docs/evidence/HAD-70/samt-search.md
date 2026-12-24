@@ -163,10 +163,15 @@ stored dimensions before any other account use. Do not build duplicate indexes
 if shared headroom is insufficient. Bind a new index only after its expected
 count and exact identities pass; withdraw stale authorization immediately and
 retire old private vectors separately. Do not expand to another corpus solely
-because storage arithmetic fits. Preserve offline search unchanged, require
-fresh access at output and open, and keep query text out of application storage,
-cache, telemetry and logs. See source-specific licensing above and [#259's
-operation boundary](README.md#rights-and-operation).
+because storage arithmetic fits. The operator-only [indexer](../../../backend/tools/semantic/index.mjs)
+does not independently verify subscription or available account quota. Rerunning
+it starts at offset zero, which can resend all input and upsert all vectors
+even when an ID exists. Check the actual account's plan and quota, index
+visibility, and retained mutation receipts before any explicitly authorized
+rerun; the present verified index is not a reason to resend it. Preserve
+offline search unchanged, require fresh access at output and open, and keep
+query text out of application storage, cache, telemetry and logs. See
+source-specific licensing above and [#259's operation boundary](README.md#rights-and-operation).
 
 Native build, UI and exact-head integration receipts remain separate from
 these pre-existing ranking and live API controls.

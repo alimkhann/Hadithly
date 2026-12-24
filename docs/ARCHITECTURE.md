@@ -152,14 +152,21 @@ edition grant before using a hosted index and before resolving an online hit.
 The shared cache contains verified, disposable SQLite files. Cached legacy
 Sunnah.now English still uses its existing query.
 
-The [private Nawawi beta](evidence/HAD-70/README.md) adds one submit-only
-request to the [Convex meaning route](../backend/convex/semantic.ts).
-The route checks the live edition and search grant, reserves one request,
-then sends the text to an authenticated [Worker](../backend/tools/semantic/worker.mjs).
-The Worker embeds the query and returns ranked IDs from Vectorize.
+The [private Nawawi beta](evidence/HAD-70/README.md) and
+[owner-only Samt Malik expansion](evidence/HAD-70/samt-search.md) add one
+submit-only request to the [Convex meaning route](../backend/convex/semantic.ts).
+The route selects an index and allowed languages by exact Arabic manifest,
+checks the live edition and search grant, reserves one request against the
+shared daily cap, then sends the text and index selector to an authenticated
+[Worker](../backend/tools/semantic/worker.mjs). The Worker embeds the query
+and returns ranked IDs from the selected Vectorize index. Neither the
+regular text search nor a disabled meaning locale uses this route.
 Convex resolves a strong leader against the current locator after checking
-access again. Both apps verify the printed number and canonical ID against
-the Arabic Reader page, then use the hosted search grant on tap.
+access again. Both apps verify the canonical ID and internal ordinal against
+the exact Arabic shard, volume and row, then use the hosted search grant on
+tap. Nawawi additionally checks its printed reference; the unnumbered
+Samt bundle displays no invented printed number. Locale availability is
+edition-specific, not evidence of broad semantic quality or public access.
 
 ## Owner-private Fawaz Preview
 
