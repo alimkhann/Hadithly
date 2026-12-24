@@ -506,6 +506,7 @@ class LayeredSearchAcceptanceTest {
     }
 
     @Test fun nawawiTopicTracksInstalledAccess(): Unit = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("had72Topics") == "1")
         assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18770")
         val client = checkNotNull(LayeredContentClient.local(BuildConfig.CONVEX_URL))
         val offline = checkNotNull(LayeredContentClient.local("http://127.0.0.1:65534"))

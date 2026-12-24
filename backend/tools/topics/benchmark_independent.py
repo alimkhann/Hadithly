@@ -1,12 +1,31 @@
 import argparse
 import hashlib
 import json
+import sys
 import time
 from pathlib import Path
 
 import classify as c
 
 FIXTURE_SHA256 = "b36fb785acbb67e0f8e0300deac412b3a770014f67a85fae4845fb8f45526d61"
+
+
+def question_hash():
+    return hashlib.sha256(json.dumps([c.QUESTIONS, c.SUBJECTS]).encode()).hexdigest()
+
+
+def validate_receipt(receipt, allow_historical_unbound=False):
+    if receipt["model"] != c.LOCAL or receipt["fixtureSHA256"] != FIXTURE_SHA256:
+        raise ValueError("Receipt is not for this local challenge")
+    profile = {"questionsSHA256": question_hash(), "threshold": c.THRESHOLD}
+    present = profile.keys() & receipt.keys()
+    if not present and allow_historical_unbound:
+        return False
+    if present != profile.keys() or any(
+        receipt[key] != expected for key, expected in profile.items()
+    ):
+        raise ValueError("Receipt questions or threshold are absent or changed")
+    return True
 
 
 def score(rows, results):
@@ -48,7 +67,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("receipt", type=Path)
     parser.add_argument("--run-local", action="store_true")
+    parser.add_argument("--allow-historical-unbound", action="store_true")
     args = parser.parse_args()
+    if args.run_local and args.allow_historical_unbound:
+        parser.error("Historical unbound is replay-only")
     fixture = Path(__file__).with_name("independent_titles.json").read_bytes()
     if hashlib.sha256(fixture).hexdigest() != FIXTURE_SHA256:
         parser.error("Changed synthetic challenge")
@@ -66,9 +88,7 @@ def main():
         receipt = {
             "model": c.LOCAL,
             "fixtureSHA256": FIXTURE_SHA256,
-            "questionsSHA256": hashlib.sha256(
-                json.dumps([c.QUESTIONS, c.SUBJECTS]).encode()
-            ).hexdigest(),
+            "questionsSHA256": question_hash(),
             "threshold": c.THRESHOLD,
             "seconds": round(time.monotonic() - start, 3),
             "results": results,
@@ -77,8 +97,15 @@ def main():
             json.dump(receipt, output, indent=2)
     else:
         receipt = json.loads(args.receipt.read_bytes())
-        if receipt["model"] != c.LOCAL or receipt["fixtureSHA256"] != FIXTURE_SHA256:
-            parser.error("Receipt is not for this local challenge")
+    try:
+        bound = validate_receipt(receipt, args.allow_historical_unbound)
+    except ValueError as error:
+        parser.error(str(error))
+    if not bound:
+        print(
+            "Historical unbound replay: questions and threshold not recorded",
+            file=sys.stderr,
+        )
     print(json.dumps(score(rows, receipt["results"]), indent=2))
 
 

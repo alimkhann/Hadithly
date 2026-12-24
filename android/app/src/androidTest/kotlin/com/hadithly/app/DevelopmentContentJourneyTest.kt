@@ -32,6 +32,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.viewModelScope
+import androidx.test.platform.app.InstrumentationRegistry
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.offline.DevelopmentContent
 import com.hadithly.app.core.offline.LayeredContentClient
@@ -320,12 +321,14 @@ class DevelopmentContentJourneyTest {
     }
 
     @Test fun topicOpensNawawiWithoutSubmitting() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("had72Topics") == "1")
         assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18770")
-        openNawawiSearch()
+        openSearch("fawaz-ara-nawawi")
         val id = "fawaz-19066ebdd2e4ef1bb6e42e44f2557baca720701e41eefcb2d7d4d884e11e8a42"
         val tag = "reader.search.result.$id"
         compose.onNodeWithTag("reader.search.field").performClick().performTextReplacement("Anger")
         waitFor(tag)
+        compose.onNodeWithText("By meaning").assertDoesNotExist()
         compose.onNode(hasTestTag(tag) and hasText("AI topics · Anger"))
             .assertIsDisplayed().performClick()
         waitForPassage(id)
@@ -334,8 +337,6 @@ class DevelopmentContentJourneyTest {
         compose.onNode(hasTestTag("reader.sourceSheet.topics") and hasText("AI topics · Anger"))
             .assertIsDisplayed()
     }
-
-    private fun openNawawiSearch() = openSearch("fawaz-ara-nawawi")
 
     @Test fun submittedMeaningOpensNawawi() {
         assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18770")
@@ -390,6 +391,14 @@ class DevelopmentContentJourneyTest {
         waitFor(tag)
         compose.onNodeWithText("By meaning").assertIsDisplayed()
         compose.onNodeWithText(publisher).assertIsDisplayed()
+        if (InstrumentationRegistry.getArguments().getString("had72Topics") == "1") {
+            val topic = hasTestTag(tag) and hasText("AI topics · Anger")
+            if (slug == "fawaz-ara-nawawi") {
+                compose.onNode(topic).assertIsDisplayed()
+            } else {
+                compose.onNode(topic).assertDoesNotExist()
+            }
+        }
         compose.onNodeWithTag(tag).performClick()
         waitForPassage(id)
     }

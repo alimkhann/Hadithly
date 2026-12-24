@@ -1,6 +1,7 @@
 import com.android.build.api.variant.BuildConfigField
 import groovy.json.JsonSlurper
 import java.net.URI
+import java.nio.file.Files
 import java.util.Properties
 
 // Secrets live in android/secrets.properties (gitignored). Copy
@@ -54,6 +55,26 @@ abstract class DevelopmentNetwork : DefaultTask() {
     }
 }
 
+abstract class DebugTopicCatalog : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val catalog: ConfigurableFileCollection
+
+    @get:OutputDirectory abstract val resources: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val inputs = catalog.files
+        require(inputs.size <= 1)
+        val source = inputs.singleOrNull()
+        require(source == null || !Files.isSymbolicLink(source.toPath()))
+        val directory = resources.get().asFile
+        if (directory.exists()) check(directory.deleteRecursively())
+        check(directory.mkdirs() || directory.isDirectory)
+        source?.copyTo(directory.resolve("reading-topics.json"))
+    }
+}
+
 val hasGoogleServices = file("google-services.json").exists()
 
 plugins {
@@ -72,7 +93,6 @@ if (hasGoogleServices) {
 android {
     namespace = "com.hadithly.app"
     compileSdk { version = release(36) }
-    sourceSets["debug"].resources.srcDir("../../catalog/private")
 
     defaultConfig {
         applicationId = "com.hadithly.app"
@@ -180,6 +200,10 @@ androidComponents.onVariants { variant ->
         endpoint.set(developmentConvexUrl)
     }
     variant.sources.res?.addGeneratedSourceDirectory(network, DevelopmentNetwork::resources)
+    val topics = tasks.register<DebugTopicCatalog>("stageDebugTopicCatalog") {
+        catalog.from(rootProject.fileTree("../catalog/private") { include("reading-topics.json") })
+    }
+    variant.sources.resources?.addGeneratedSourceDirectory(topics, DebugTopicCatalog::resources)
 }
 
 dependencies {

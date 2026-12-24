@@ -111,6 +111,9 @@ are not publisher text or actual hadith classifications. The same prompts and
 | Model only | 12 / 15 | 80% | 12 / 15 | 3 |
 | Model and keyword confirmation | 7 / 10 | 70% | 7 / 15 | 3 |
 
+The historical score receipt does not itself bind questions and threshold.
+Its replay must use `--allow-historical-unbound` explicitly and cannot count
+as a profile-bound replay. New receipts bind both fields.
 All arms fail the required 95% precision and zero serious false-tag threshold.
 In particular the model incorrectly tagged fasting in three explicitly
 out-of-topic titles. The earlier 13/13 observed precision on the inspected
@@ -155,5 +158,21 @@ with target.open("x") as file:
 PYTHON
 ```
 
-After running the explicit `HAD72_TOPICS` native acceptance, remove that QA
-fixture from the private input and leave all generated real catalogs held.
+On iOS, set `HAD72_TOPICS=1` and (for the UI case) `HAD45_CONTENT_PILOT=1`
+as runner environment variables and select
+`LayeredSearchTests/testNawawiTopicTracksInstalledAccess`,
+`LayeredSearchTests/testTopicCatalogRequiresExactSourceAndPassage` and
+`DevelopmentContentUITests/testTopicOpensNawawi`. On the verified Android
+emulator with the matching Debug backend and reversed loopback ports, opt in:
+
+```sh
+python3 scripts/run-android-ui-tests.py --serial emulator-5554 --had72-topics \
+  --class com.hadithly.app.LayeredSearchAcceptanceTest#nawawiTopicTracksInstalledAccess \
+  --class com.hadithly.app.DevelopmentContentJourneyTest#topicOpensNawawiWithoutSubmitting
+```
+
+The Android private cases require the explicit instrumentation argument as well
+as the isolated URL. Debug packaging stages only the exact private
+`reading-topics.json` file; other contents of that directory never enter
+resources. Remove the QA fixture after the run and leave all generated real
+catalogs held.
