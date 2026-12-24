@@ -12,13 +12,16 @@ from xml.etree import ElementTree
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def command(serial, classes):
+def command(serial, classes, had72_topics=False):
     if not re.fullmatch(r'emulator-[0-9]+', serial):
         raise ValueError('UI verification requires one emulator serial; physical and multiple targets are rejected')
     if not classes or any(not re.fullmatch(r'[A-Za-z0-9_.$]+(?:#[A-Za-z0-9_]+)?', name) for name in classes):
         raise ValueError('Select at least one package.Class or package.Class#method')
-    return ['./gradlew', 'connectedDebugAndroidTest',
-            '-Pandroid.testInstrumentationRunnerArguments.class=' + ','.join(classes)]
+    gradle = ['./gradlew', 'connectedDebugAndroidTest',
+              '-Pandroid.testInstrumentationRunnerArguments.class=' + ','.join(classes)]
+    if had72_topics:
+        gradle.append('-Pandroid.testInstrumentationRunnerArguments.had72Topics=1')
+    return gradle
 
 
 def reports(directory):
@@ -52,9 +55,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--serial', required=True)
     parser.add_argument('--class', dest='classes', action='append', required=True)
+    parser.add_argument('--had72-topics', action='store_true')
     args = parser.parse_args()
     try:
-        gradle = command(args.serial, args.classes)
+        gradle = command(args.serial, args.classes, args.had72_topics)
         sdk = Path(os.environ.get('ANDROID_HOME', Path.home() / 'Library/Android/sdk'))
         adb = str(sdk / 'platform-tools/adb')
         def read(*parts):

@@ -56,6 +56,7 @@ data class ReaderHadith(
     val layeredLegacyAnchor: ReadingPositionAnchor? = null,
     val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null,
     val layeredGrades: List<LayeredPassageGrade>? = null,
+    @Transient internal val arabicManifestDigest: String? = null,
     @Transient val layeredPrimaryNumber: String? = null
 ) {
     internal val readingReference: String
@@ -403,5 +404,6 @@ data class EnglishSearchResult(
     @kotlinx.serialization.Transient internal val searchSource: String? = null,
     @kotlinx.serialization.Transient internal val searchLocale: String? = null,
     @kotlinx.serialization.Transient internal val searchDigest: String? = null,
-    @kotlinx.serialization.Transient internal val searchDeadline: Double? = null
+    @kotlinx.serialization.Transient internal val searchDeadline: Double? = null,
+    @Transient internal val topicCaptions: Map<String, String> = emptyMap()
 )

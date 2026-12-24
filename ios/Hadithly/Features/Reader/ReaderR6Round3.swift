@@ -367,6 +367,7 @@ struct EnglishSearchResult: Decodable, Identifiable, Equatable, Sendable {
 
     let layeredLocation: LayeredPassageLocation?
     let searchSource: String?
+    let arabicSearchDigest: String?
     let searchDigest: String?
     let searchDeadline: Double?
 
@@ -385,6 +386,7 @@ struct EnglishSearchResult: Decodable, Identifiable, Equatable, Sendable {
         snippet: String,
         layeredLocation: LayeredPassageLocation? = nil,
         searchSource: String? = nil,
+        arabicSearchDigest: String? = nil,
         searchDigest: String? = nil,
         searchDeadline: Double? = nil
     ) {
@@ -396,6 +398,7 @@ struct EnglishSearchResult: Decodable, Identifiable, Equatable, Sendable {
         self.snippet = snippet
         self.layeredLocation = layeredLocation
         self.searchSource = searchSource
+        self.arabicSearchDigest = arabicSearchDigest
         self.searchDigest = searchDigest
         self.searchDeadline = searchDeadline
     }
@@ -403,6 +406,7 @@ struct EnglishSearchResult: Decodable, Identifiable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         layeredLocation = nil
         searchSource = nil
+        arabicSearchDigest = nil
         searchDigest = nil
         searchDeadline = nil
         let container = try decoder.container(keyedBy: CodingKeys.self)

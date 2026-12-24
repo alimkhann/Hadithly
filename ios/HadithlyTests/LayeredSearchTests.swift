@@ -19,6 +19,30 @@ final class LayeredSearchTests: XCTestCase {
         XCTAssertEqual(sqlite3_exec(database, legacySchema, nil, nil, nil), SQLITE_OK)
     }
 
+    func testTopicCatalogRequiresExactSourceAndPassage() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("testdata/reading-topics-fixture.json"))
+        let fixture = try JSONDecoder().decode(ReadingTopics.self, from: data)
+        let digest = String(repeating: "1", count: 64)
+        let id = "fixture-canonical-topic-entry"
+        let topics = try XCTUnwrap(ReadingTopics.catalog(for: digest, candidate: fixture))
+        XCTAssertEqual(topics.caption(id: id, language: "en"), "AI topics · Anger")
+        XCTAssertEqual(topics.caption(id: id, language: "ru"), "Темы от ИИ · Гнев")
+        XCTAssertEqual(topics.matches(" ANGER "), [id])
+        XCTAssertEqual(topics.matches("الغَضَب"), [id])
+        XCTAssertTrue(topics.matches("Anger management").isEmpty)
+        XCTAssertNil(topics.caption(id: "16", language: "en"))
+        XCTAssertNil(ReadingTopics.catalog(for: String(repeating: "0", count: 64), candidate: fixture))
+        var draft = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        draft["presentationEnabled"] = false
+        let held = try JSONDecoder().decode(ReadingTopics.self, from: JSONSerialization.data(withJSONObject: draft))
+        XCTAssertNil(ReadingTopics.catalog(for: digest, candidate: held))
+        draft.removeValue(forKey: "presentationEnabled")
+        let legacy = try JSONDecoder().decode(ReadingTopics.self, from: JSONSerialization.data(withJSONObject: draft))
+        XCTAssertNil(ReadingTopics.catalog(for: digest, candidate: legacy))
+    }
+
     func testInstalledTopicsMatchBenchmark() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -182,6 +206,36 @@ final class LayeredSearchTests: XCTestCase {
         XCTAssertFalse(building())
         let index = root.appendingPathComponent("search-v1/\(slug)/\(access.manifestSHA256).sqlite").path
         XCTAssertFalse(FileManager.default.fileExists(atPath: index))
+    }
+
+    func testNawawiTopicTracksInstalledAccess() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD72_TOPICS"] == "1")
+        let client = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:18770")))
+        let offline = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534")))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let selected = try await client.selection(collection: "fawaz-ara-nawawi", locale: "ar")
+        let edition = try XCTUnwrap(selected)
+        let store = LayeredInstallation(root: root, appVersion: "0.1.0")
+        let hosted = LayeredReaderSession(selection: edition, installation: store, client: client, appVersion: "0.1.0")
+        let references = try await hosted.search("Anger", locale: "ar", limit: 5, referencesOnly: true)
+        XCTAssertTrue(references.isEmpty)
+        let remote = try await hosted.search("Anger", locale: "ar", limit: 5)
+        XCTAssertEqual(remote.count, 1)
+        try await store.install(
+            edition, locale: "ar", fetch: client.artifact, check: client.check, reviews: client.reviewedAliases)
+        let reopened = LayeredInstallation(root: root, appVersion: "0.1.0")
+        let reader = LayeredReaderSession(
+            selection: edition, installation: reopened, client: offline, appVersion: "0.1.0", source: .offlineReceipt)
+        let local = try await reader.search("Гнев", locale: "ar", limit: 5)
+        XCTAssertEqual(local.map(\.canonicalId), remote.map(\.canonicalId))
+        let hit = try XCTUnwrap(local.first)
+        XCTAssertEqual(hit.arabicSearchDigest, edition.arabic.access.manifestSHA256)
+        let opened = await reader.searchLocation(hit, locale: "ar")
+        XCTAssertEqual(opened?.canonicalId, hit.canonicalId)
+        reopened.markDenied(edition.arabic.access.manifestSHA256)
+        let denied = await reader.searchLocation(hit, locale: "ar")
+        XCTAssertNil(denied)
     }
 
     func testNawawiMeaningRequiresLiveAccessOnOpen() async throws {

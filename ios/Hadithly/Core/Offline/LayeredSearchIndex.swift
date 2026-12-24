@@ -189,7 +189,8 @@ struct LayeredSearchIndex {
     }
 
     func portableMatches(
-        _ text: String, locale: String, limit: Int, referencesOnly: Bool = false, foldPrintedDigits: Bool = false
+        _ text: String, locale: String, limit: Int, referencesOnly: Bool = false, foldPrintedDigits: Bool = false,
+        manifestDigest: String? = nil
     ) throws -> [(id: String, reference: String)] {
         let input = referencesOnly ? text : text.precomposedStringWithCompatibilityMapping
         let normalized = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -231,10 +232,21 @@ struct LayeredSearchIndex {
             expression = Self.portableTerms(base, cjk: cjk)
         }
         guard !expression.isEmpty else { return [] }
-        return try portableRows(
+        let hits = try portableRows(
             "SELECT \(resultColumns) FROM lexical JOIN passages id ON id.ordinal=lexical.docid "
                 + "WHERE \(column) MATCH ? ORDER BY id.ordinal LIMIT ?",
             [.text("\"\(expression)\""), .integer(limit)])
+        guard hits.count < limit, locale == "ar", let manifestDigest,
+            let catalog = ReadingTopics.catalog(for: manifestDigest)
+        else { return hits }
+        let ids = catalog.matches(text)
+        guard !ids.isEmpty else { return hits }
+        let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
+        let topics = try portableRows(
+            "SELECT \(resultColumns) FROM passages id WHERE id.canonicalId IN (\(placeholders)) "
+                + "ORDER BY id.ordinal LIMIT ?", ids.map(Binding.text) + [.integer(limit)])
+        let seen = Set(hits.map(\.id))
+        return Array((hits + topics.filter { !seen.contains($0.id) }).prefix(limit))
     }
 
     private static func asciiPrintedLabel(_ label: String) -> String? {

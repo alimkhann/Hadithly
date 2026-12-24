@@ -4271,6 +4271,15 @@ struct HadithSourceSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("reader.sourceSheet.reference")
+                    if let digest = hadith.arabicManifestDigest,
+                        let caption = ReadingTopics.catalog(for: digest)?.caption(
+                            id: hadith.canonicalId, language: locale.language.languageCode?.identifier ?? "en")
+                    {
+                        Text(verbatim: caption)
+                            .appFont(.subheadline)
+                            .foregroundStyle(palette.textSecondary)
+                            .accessibilityIdentifier("reader.sourceSheet.topics")
+                    }
                     Text("Grade", tableName: "ReaderContents")
                         .appFont(.headline).accessibilityAddTraits(.isHeader)
                     if let grades = hadith.layeredGrades, grades.count > 1 {

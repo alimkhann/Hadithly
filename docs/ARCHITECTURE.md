@@ -168,6 +168,15 @@ edition grant before using a hosted index and before resolving an online hit.
 The shared cache contains verified, disposable SQLite files. Cached legacy
 Sunnah.now English still uses its existing query.
 
+The [private topic classifier](HAD-72_TOPICS.md) scores existing Nawawi
+discovery titles once per version. Generated catalogs are held after the
+independent quality check failed. The owner-local Debug QA path reads an
+explicitly enabled [untracked catalog](../catalog/README.md). The Arabic manifest digest
+and canonical ID bind each AI caption to the source sheet and search results.
+An exact localized topic can add rows from the authorized SQLite index after
+text matches. Contents Jump bypasses this expansion. Publisher categories,
+grades, share payloads and immutable edition bytes stay independent.
+
 The [private Nawawi beta](evidence/HAD-70/README.md) and
 [owner-only Samt Malik expansion](evidence/HAD-70/samt-search.md) add one
 submit-only request to the [Convex meaning route](../backend/convex/semantic.ts).

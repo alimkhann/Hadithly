@@ -26,6 +26,12 @@ class AndroidUITargetTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.command('emulator-5554', ['--all-devices'])
 
+    def test_topic_private_acceptance_requires_explicit_opt_in(self):
+        argument = '-Pandroid.testInstrumentationRunnerArguments.had72Topics=1'
+        selector = ['com.example.Test#case']
+        self.assertNotIn(argument, runner.command('emulator-5554', selector))
+        self.assertIn(argument, runner.command('emulator-5554', selector, had72_topics=True))
+
     def test_requires_emulator_property_before_gradle(self):
         with patch('sys.argv', ['runner', '--serial', 'emulator-5554', '--class', 'com.example.Test']), patch.object(runner.subprocess, 'check_output', side_effect=['device\n', '0\n']), patch.object(runner.subprocess, 'call') as gradle:
             with self.assertRaises(SystemExit):

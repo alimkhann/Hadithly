@@ -229,6 +229,7 @@ import com.hadithly.app.core.links.CanonicalHadithUrl
 import com.hadithly.app.core.offline.LayeredReaderSession
 import com.hadithly.app.core.offline.LayeredReadingTranslation
 import com.hadithly.app.core.offline.LayeredTranslationOption
+import com.hadithly.app.core.offline.ReadingTopics
 import com.hadithly.app.core.offline.ReviewedTopicLanding
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.preferences.PageDirection
@@ -4497,6 +4498,18 @@ internal fun HadithSourceSheet(
             }
             ReaderSheetHeader(heading, onDismiss, "reader.sourceSheet.close")
         }
+        hadith.arabicManifestDigest?.let { digest ->
+            val captions = ReadingTopics.captions(digest, hadith.canonicalId)
+            val topics = captions[LocalConfiguration.current.locales[0].language] ?: captions["en"]
+            if (topics != null) {
+                Text(
+                    text = topics,
+                    style = ChromeType.label,
+                    color = colors.textSecondary,
+                    modifier = Modifier.testTag("reader.sourceSheet.topics")
+                )
+            }
+        }
         val grades = hadith.layeredGrades.orEmpty()
         if (hadith.layeredGrades != null && grades.isEmpty()) {
             Text(
@@ -6921,6 +6934,16 @@ internal fun ReaderSearchSheet(
                                     .padding(top = Spacing.xs)
                                     .testTag("reader.search.sourceLabel")
                             )
+                            val topics = result.topicCaptions[displayLocale.language]
+                                ?: result.topicCaptions["en"]
+                            if (topics != null) {
+                                Text(
+                                    text = topics,
+                                    style = ChromeType.caption,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.padding(top = Spacing.xs)
+                                )
+                            }
                         }
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.NavigateNext,

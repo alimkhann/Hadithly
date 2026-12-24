@@ -137,6 +137,22 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           /usr/bin/python3 "$SCRIPT_INPUT_FILE_1" ios
+    postBuildScripts:
+      - name: Package owner-local topic catalog
+        inputFiles:
+          - $(SRCROOT)/../catalog
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/reading-topics.json
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          source="$SCRIPT_INPUT_FILE_0/private/reading-topics.json"
+          destination="$SCRIPT_OUTPUT_FILE_0"
+          if [ "$CONFIGURATION" = Debug ] && [ -f "$source" ]; then
+            cp "$source" "$destination"
+          else
+            rm -f "$destination"
+          fi
     configFiles:
       Debug: Secrets.xcconfig
       Release: Production.xcconfig

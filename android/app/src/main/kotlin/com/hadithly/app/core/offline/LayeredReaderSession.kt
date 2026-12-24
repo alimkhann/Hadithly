@@ -726,6 +726,7 @@ internal class LayeredReaderSession(
                             snippet = "",
                             searchSource = edition.publisher,
                             searchLocale = edition.locale,
+                            topicCaptions = ReadingTopics.captions(referenceDigest, id),
                             searchDigest = edition.access.manifestSHA256,
                             searchDeadline = deadline
                         )
@@ -788,6 +789,7 @@ internal class LayeredReaderSession(
             snippet = row.arabicText.replace("<br>", " ").take(240),
             searchSource = selection.arabic.manifest.edition.publisher,
             searchLocale = "ar",
+            topicCaptions = ReadingTopics.captions(referenceDigest, row.canonicalId),
             searchDigest = referenceDigest,
             searchDeadline = meaningDeadline
         )
@@ -1498,6 +1500,7 @@ internal class LayeredReaderSession(
             collectionName = base.collectionName,
             chapterName = chapter,
             authenticity = claim,
+            arabicManifestDigest = referenceDigest,
             layeredArabicIndexSHA256 = indexDigest,
             layeredArabicEdition = edition,
             layeredLegacyAnchor = target?.legacyAnchor,

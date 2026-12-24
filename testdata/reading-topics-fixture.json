@@ -1,0 +1,26 @@
+{
+  "manifestSHA256": "1111111111111111111111111111111111111111111111111111111111111111",
+  "labels": {
+    "en": {
+      "prefix": "AI topics",
+      "anger": "Anger"
+    },
+    "ar": {
+      "prefix": "موضوعات الذكاء الاصطناعي",
+      "anger": "الغضب"
+    },
+    "ru": {
+      "prefix": "Темы от ИИ",
+      "anger": "Гнев"
+    }
+  },
+  "entries": [
+    {
+      "canonicalId": "fixture-canonical-topic-entry",
+      "topics": [
+        "anger"
+      ]
+    }
+  ],
+  "presentationEnabled": true
+}
