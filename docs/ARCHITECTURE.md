@@ -152,6 +152,15 @@ edition grant before using a hosted index and before resolving an online hit.
 The shared cache contains verified, disposable SQLite files. Cached legacy
 Sunnah.now English still uses its existing query.
 
+The [private Nawawi beta](evidence/HAD-70/README.md) adds one submit-only
+request to the [Convex meaning route](../backend/convex/semantic.ts).
+The route checks the live edition and search grant, reserves one request,
+then sends the text to an authenticated [Worker](../backend/tools/semantic/worker.mjs).
+The Worker embeds the query and returns ranked IDs from Vectorize.
+Convex resolves a strong leader against the current locator after checking
+access again. Both apps verify the printed number and canonical ID against
+the Arabic Reader page, then use the hosted search grant on tap.
+
 ## Owner-private Fawaz Preview
 
 A separate Debug target uses the existing Hadithly tabs, Library and Reader with a local catalog. The SQLite builder verifies the pinned audit inputs. The preview adapter supplies the normal Reader page cache and exact Fawaz references. The preview target disables account, shared catalog, progress, translation requests, and export paths. [Local import and Android handoff](HAD-78_FAWAZ_PREVIEW.md)

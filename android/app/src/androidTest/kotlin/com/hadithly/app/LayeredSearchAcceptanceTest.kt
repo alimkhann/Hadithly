@@ -505,6 +505,30 @@ class LayeredSearchAcceptanceTest {
         }
     }
 
+    @Test fun nawawiMeaningRequiresLiveAccessOnOpen(): Unit = runBlocking {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18770")
+        val client = checkNotNull(LayeredContentClient.local(BuildConfig.CONVEX_URL))
+        val offline = checkNotNull(LayeredContentClient.local("http://127.0.0.1:65534"))
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = Files.createTempDirectory(context.cacheDir.toPath(), "meaning").toFile()
+        try {
+            val edition = checkNotNull(client.selection("fawaz-ara-nawawi", "ar"))
+            val store = LayeredInstallation(root, "0.1.0")
+            val reader = LayeredReaderSession(edition, store, client, "0.1.0")
+            val exact = reader.search("16", "ar", referencesOnly = true)
+            val query = "what advice about anger did the Prophet keep giving?"
+            val hit = checkNotNull(reader.meaning(query, "en", "ar"))
+            assertEquals(exact.single().canonicalId, hit.canonicalId)
+            assertEquals(hit.canonicalId, reader.searchLocation(hit, "ar")?.canonicalId)
+            val disconnected = LayeredReaderSession(edition, store, offline, "0.1.0")
+            assertNull(disconnected.searchLocation(hit, "ar"))
+            store.markDenied(edition.arabic.access.manifestSHA256)
+            assertNull(reader.searchLocation(hit, "ar"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun pinnedBukhariSearchAndIndependentWithdrawal(): Unit = runBlocking {
         assumeTrue(
             "Run against the owner-local pinned Sunnah.now registry",

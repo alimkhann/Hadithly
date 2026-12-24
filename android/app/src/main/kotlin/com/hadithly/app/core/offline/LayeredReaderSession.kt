@@ -717,6 +717,42 @@ internal class LayeredReaderSession(
             .distinctBy { it.canonicalId }.take(limit)
     }
 
+    suspend fun meaning(query: String, locale: String, language: String): EnglishSearchResult? {
+        if (selection.arabic.manifest.edition.editionId != "ara-nawawi" || installedTopic ||
+            recent != null || query.toByteArray().size > 512 ||
+            query.any { it.isDigit() || it == ':' } ||
+            query.none { it.isLetter() } || locale !in setOf("en", "ru", "es")
+        ) {
+            return null
+        }
+        requireArabicAccess()
+        val hit = client.meaning(query, locale, referenceDigest) ?: return null
+        if (hit.manifestSHA256 != referenceDigest || hit.number !in 1..42) return null
+        currentCoroutineContext().ensureActive()
+        val row = page(shards.first().volumeId, hit.number - 1).items.single()
+        if (row.canonicalId != hit.canonicalId ||
+            row.layeredPrimaryNumber != hit.number.toString() ||
+            hostedSearchIndexes("ar").none { it.access.manifestSHA256 == referenceDigest } ||
+            hit.expiresAt <= System.currentTimeMillis()
+        ) {
+            return null
+        }
+        currentCoroutineContext().ensureActive()
+        hostedSearchDigests[language] = hostedSearchDigests[language].orEmpty() + referenceDigest
+        return EnglishSearchResult(
+            hadithId = row.canonicalId,
+            canonicalId = row.canonicalId,
+            collectionSlug = row.collectionSlug,
+            providerHadithId = row.providerHadithId,
+            referenceDisplay = "${row.collectionName} · ${hit.number}",
+            snippet = row.arabicText.replace("<br>", " ").take(240),
+            searchSource = selection.arabic.manifest.edition.publisher,
+            searchLocale = "ar",
+            searchDigest = referenceDigest,
+            searchDeadline = minOf(deadline, hit.expiresAt)
+        )
+    }
+
     suspend fun searchLocation(hit: EnglishSearchResult, locale: String): LayeredPassageLocation? {
         val digest = hit.searchDigest ?: return null
         if ((hit.searchDeadline ?: 0.0) <= System.currentTimeMillis() ||

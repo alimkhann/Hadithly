@@ -209,6 +209,7 @@ import com.hadithly.app.R
 import com.hadithly.app.core.data.CuratedCorrectionTarget
 import com.hadithly.app.core.data.CuratedGenerationStatus
 import com.hadithly.app.core.data.CuratedTranslationState
+import com.hadithly.app.core.theme.QuietEmptyState
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.OutlineChapter
@@ -265,6 +266,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -1735,6 +1737,7 @@ private fun ReadingView(
                         collectionName = collectionName,
                         onDismiss = { showSearch = false },
                         search = { query -> viewModel.searchEnglish(query) },
+                        meaning = viewModel::searchMeaning.takeIf { viewModel.canSearchMeaning },
                         layeredCoverage = viewModel::searchCoverage.takeIf {
                             viewModel.isLayeredReading
                         },
@@ -6595,11 +6598,16 @@ internal fun ReaderSearchSheet(
     search: suspend (String) -> List<EnglishSearchResult>,
     onNavigate: suspend (EnglishSearchResult) -> Unit,
     onDismiss: (() -> Unit)? = null,
+    meaning: (suspend (String, String) -> EnglishSearchResult?)? = null,
     layeredCoverage: (suspend () -> LayeredReaderSession.SearchCoverage)? = null,
     collectionName: String = ""
 ) {
     val colors = LocalHadithlyColors.current
     var query by remember { mutableStateOf("") }
+    val searchFocus = androidx.compose.ui.platform.LocalFocusManager.current
+    var meaningHit by remember { mutableStateOf<EnglishSearchResult?>(null) }
+    var meaningJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val displayLocale = LocalConfiguration.current.locales[0]
     var results by remember { mutableStateOf(EnglishSearchBatch("", emptyList())) }
     var searching by remember { mutableStateOf(false) }
     var unavailable by remember { mutableStateOf(false) }
@@ -6667,7 +6675,39 @@ internal fun ReaderSearchSheet(
         ) {
             androidx.compose.material3.TextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = {
+                    meaningJob?.cancel()
+                    meaningHit = null
+                    query = it
+                },
+                keyboardOptions = KeyboardOptions(
+                    imeAction = if (meaning == null) ImeAction.Default else ImeAction.Search
+                ),
+                keyboardActions = KeyboardActions(
+                    onSearch = {
+                        searchFocus.clearFocus()
+                        val submitted = query
+                        meaningJob?.cancel()
+                        meaningHit = null
+                        if (meaning != null && !hasNoCoverage) {
+                            meaningJob = scope.launch {
+                                val hit = try {
+                                    meaning(submitted, displayLocale.language)
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    null
+                                }
+                                if (isActive && submitted == query && hit?.searchDeadline != null) {
+                                    meaningHit = hit
+                                    val remaining = hit.searchDeadline - System.currentTimeMillis()
+                                    delay(remaining.toLong().coerceAtLeast(1))
+                                    meaningHit = null
+                                }
+                            }
+                        }
+                    }
+                ),
                 placeholder = {
                     Text(
                         nativeText(
@@ -6721,7 +6761,6 @@ internal fun ReaderSearchSheet(
         if (collectionName.isNotBlank()) {
             Text(collectionName, style = ChromeType.caption, color = colors.textSecondary)
         }
-        val displayLocale = LocalConfiguration.current.locales[0]
         coverage?.let { supported ->
             for ((title, locales) in listOf(
                 nativeText("Offline") to supported.downloaded,
@@ -6788,7 +6827,7 @@ internal fun ReaderSearchSheet(
                 Modifier.weight(1f).testTag("reader.search.hint"),
                 artwork = com.hadithly.app.R.drawable.entry_search
             )
-            results.rows.isEmpty() -> com.hadithly.app.core.theme.QuietEmptyState(
+            results.rows.isEmpty() && meaningHit == null -> QuietEmptyState(
                 "No results",
                 "Try another word or a shorter phrase.",
                 Icons.Filled.Search,
@@ -6801,16 +6840,32 @@ internal fun ReaderSearchSheet(
                     .verticalScroll(rememberScrollState())
                     .testTag("reader.search.results")
             ) {
-                val count = java.text.NumberFormat.getIntegerInstance(
-                    displayLocale
-                ).format(results.rows.size)
-                Text(
-                    if (searchesLayered) count else nativeText("Sunnah.now English (%@)", count),
-                    color = colors.textSecondary,
-                    style = ChromeType.caption,
-                    modifier = Modifier.testTag("reader.search.section")
-                )
-                for ((resultIndex, result) in results.rows.withIndex()) {
+                if (results.rows.isNotEmpty()) {
+                    val count = java.text.NumberFormat.getIntegerInstance(
+                        displayLocale
+                    ).format(results.rows.size)
+                    Text(
+                        if (searchesLayered) {
+                            count
+                        } else {
+                            nativeText("Sunnah.now English (%@)", count)
+                        },
+                        color = colors.textSecondary,
+                        style = ChromeType.caption,
+                        modifier = Modifier.testTag("reader.search.section")
+                    )
+                }
+                val extra = meaningHit?.takeUnless { hit ->
+                    results.rows.any { it.canonicalId == hit.canonicalId }
+                }
+                for ((resultIndex, result) in (results.rows + listOfNotNull(extra)).withIndex()) {
+                    if (result == extra) {
+                        Text(
+                            nativeText("By meaning"),
+                            color = colors.textSecondary,
+                            style = ChromeType.caption
+                        )
+                    }
                     if (resultIndex > 0) {
                         HorizontalDivider(color = colors.divider.copy(alpha = 0.5f))
                     }
@@ -6818,7 +6873,15 @@ internal fun ReaderSearchSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { scope.launch { onNavigate(result) } }
+                            .clickable {
+                                if (result == extra) {
+                                    meaningJob?.cancel()
+                                    meaningHit = null
+                                    meaningJob = scope.launch { onNavigate(result) }
+                                } else {
+                                    scope.launch { onNavigate(result) }
+                                }
+                            }
                             .padding(vertical = Spacing.md)
                             .testTag("reader.search.result.${result.canonicalId}")
                     ) {

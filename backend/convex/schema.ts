@@ -771,6 +771,7 @@ export default defineSchema({
     translatedOutlineReleaseId: v.optional(v.id("layeredContentReleases")),
     readingAlternativeIds: v.optional(v.array(v.id("layeredContentReleases"))),
   }).index("by_collection_arabic_locale", ["collectionId", "arabicContentSHA256", "locale"]),
+  semanticSearchUsage: defineTable({ day: v.number(), requests: v.number() }),
   layeredContentSearchIndexes: defineTable({
     index: layeredSearchIndex, grantId: v.id("contentReleaseGrants"), permissionRef: v.string(),
     stagedAt: v.optional(v.number()), withdrawnAt: v.optional(v.number()),

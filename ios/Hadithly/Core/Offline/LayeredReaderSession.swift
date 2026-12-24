@@ -718,6 +718,34 @@ actor LayeredReaderSession {
             }.prefix(limit))
     }
 
+    func meaning(_ query: String, locale: String, language: String) async throws -> EnglishSearchResult? {
+        guard selection.arabic.manifest.edition.editionId == "ara-nawawi", !requiresInstalledArtifacts,
+            recentWindow == nil, query.utf8.count <= 512, !query.contains(where: { $0.isNumber || $0 == ":" }),
+            query.contains(where: { $0.isLetter }), ["en", "ru", "es"].contains(locale)
+        else { return nil }
+        try await requireArabicAccess()
+        guard let hit = try await client.meaning(query: query, locale: locale, digest: referenceDigest),
+            hit.manifestSHA256 == referenceDigest, (1...basePassageCount).contains(hit.number),
+            let volume = selection.arabic.manifest.shards.first?.volumeId
+        else { return nil }
+        try Task.checkCancellation()
+        let page = try await page(volume: volume, index: hit.number - 1)
+        let sources = try await hostedSearchIndexes(locale: "ar")
+        guard let row = page.items.first, row.canonicalId == hit.canonicalId,
+            row.layeredPrimaryNumber == String(hit.number),
+            sources.contains(where: { $0.access.manifestSHA256 == referenceDigest }),
+            hit.expiresAt > Date.now.timeIntervalSince1970 * 1000
+        else { return nil }
+        try Task.checkCancellation()
+        hostedSearchDigests[language, default: []].insert(referenceDigest)
+        return EnglishSearchResult(
+            hadithId: row.canonicalId, canonicalId: row.canonicalId, collectionSlug: row.collectionSlug,
+            providerHadithId: row.providerHadithId, referenceDisplay: row.readingReference,
+            snippet: String(row.arabicText.replacingOccurrences(of: "<br>", with: " ").prefix(240)),
+            searchSource: referenceName, searchDigest: referenceDigest,
+            searchDeadline: min(deadline, hit.expiresAt))
+    }
+
     func searchLocation(_ hit: EnglishSearchResult, locale: String) async -> LayeredPassageLocation? {
         guard (try? await requireArabicAccess()) != nil,
             let digest = hit.searchDigest, let deadline = hit.searchDeadline,

@@ -365,7 +365,7 @@ export const getLayeredContents = query({
   },
 });
 
-function findLayeredSearch(ctx: QueryCtx, digest: string) {
+export function findLayeredSearch(ctx: QueryCtx, digest: string) {
   return ctx.db.query("layeredContentSearchIndexes")
     .withIndex("by_manifest", q => q.eq("index.manifestSHA256", digest)).unique();
 }
