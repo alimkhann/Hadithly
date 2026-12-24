@@ -343,7 +343,11 @@ class DevelopmentContentJourneyTest {
         val app = compose.activity.application as HadithlyApplication
         prepare(app)
         compose.onNodeWithTag("tabs.library").performClick()
-        openLibraryCollection(app, slug)
+        if (slug == "samt-muwatta-malik") {
+            openSamtMeaningEdition(app)
+        } else {
+            openLibraryCollection(app, slug)
+        }
         waitFor("reader.arabic")
         openReaderMenu()
         compose.onNodeWithTag("reader.menu.search").performClick()
@@ -369,6 +373,26 @@ class DevelopmentContentJourneyTest {
             compose.onAllNodesWithTag("reader.search.sheet").fetchSemanticsNodes().isEmpty() &&
                 compose.onAllNodes(passageHeader(id), useUnmergedTree = true)
                     .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun openSamtMeaningEdition(app: HadithlyApplication) {
+        val slug = "samt-muwatta-malik"
+        val tag = "library.collection.muwatta-malik"
+        compose.waitUntil(15_000) { app.offline.curatedCollections().any { it.first == slug } }
+        compose.waitForIdle()
+        if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) {
+            compose.onNode(hasTestTag("library.grid") or hasTestTag("library.list"))
+                .performScrollToKey("work:muwatta-malik")
+        }
+        waitFor(tag)
+        val chooser = "library.editions.open.muwatta-malik"
+        if (compose.onAllNodesWithTag(chooser).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithTag(chooser).performClick()
+            waitFor("library.edition.$slug")
+            compose.onNodeWithTag("library.edition.$slug").performClick()
+        } else {
+            compose.onNodeWithTag(tag).performClick()
         }
     }
 
