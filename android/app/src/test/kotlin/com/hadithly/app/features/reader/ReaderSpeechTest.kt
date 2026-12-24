@@ -6,10 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReaderSpeechTest {
+    private fun passage(text: String) = SpeechTrack("row", "ar", "edition", "label", text)
+
     @Test
     fun longPassagePreservesSpacesDiacriticsAndSupplementaryCharacters() {
         val source = "  إِنَّمَا  الأَعْمَالُ\n".repeat(300) + "𐐀".repeat(3000)
-        val parts = source.speechChunks(99)
+        val parts = passage(source).speechChunks(99)
         assertEquals(source, parts.joinToString(""))
         assertTrue(parts.all { it.length <= 99 && !it.last().isHighSurrogate() })
     }
@@ -18,9 +20,9 @@ class ReaderSpeechTest {
     fun shortAndChunkedPassagesKeepTheirEnglishAndArabicEndings() {
         val endings = listOf("the yellow lantern", "المصباح الأصفر")
         for (ending in endings) {
-            assertEquals(listOf(ending), ending.speechChunks(99))
+            assertEquals(listOf(ending), passage(ending).speechChunks(99))
             val long = ("$ending. ").repeat(50) + ending
-            val chunks = long.speechChunks(99)
+            val chunks = passage(long).speechChunks(99)
             assertTrue(chunks.size > 1)
             assertEquals(long, chunks.joinToString(""))
             assertTrue(chunks.last().endsWith(ending))
@@ -45,9 +47,8 @@ class ReaderSpeechTest {
     fun synthesisPreservesTheExactArabicSourceAndHonorific() {
         val source = "  رَسُولُ اللَّهِ ﷺ\n"
         val track = SpeechTrack("second", "ar", "edition", "label", source)
-        assertEquals(source, track.text)
-        assertEquals(source, track.spokenText)
-        assertEquals(source, track.copy(locale = "en").spokenText)
+        assertEquals(listOf(source), track.speechChunks(99))
+        assertEquals(source, track.speechChunks(5).joinToString(""))
     }
 
     @Test
@@ -58,7 +59,7 @@ class ReaderSpeechTest {
         assertEquals(listOf("es-419", "ES-mx"), spanish.matchingVoices(tags + "es-419") { it })
         assertEquals("es-419", spanish.locale)
         assertEquals("edition", spanish.edition)
-        assertEquals("  La paz.\n", spanish.spokenText)
+        assertEquals("  La paz.\n", spanish.speechChunks(99).single())
         val portuguese = spanish.copy(locale = "pt-BR")
         assertEquals(
             listOf("pt-BR"),
