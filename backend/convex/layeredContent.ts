@@ -12,7 +12,7 @@ import {
 } from "./lib/layeredRelease";
 import { type LayeredSearchIndex, layeredSearchIndex, requireSearchPermissionRef, validateLayeredSearchIndex } from "./lib/layeredSearch";
 import { isLocalContentBackend } from "./lib/developmentContent";
-import { dailyMaximum, meaningLocales, meaningWorker, semanticManifest } from "./lib/semanticSearch";
+import { dailyMaximum, meaningWorker, meaningIndex } from "./lib/semanticSearch";
 import { canonicalJson } from "./lib/offlineDumps";
 
 export function findLayer(ctx: QueryCtx, digest: string) {
@@ -372,11 +372,11 @@ function findLayeredSearch(ctx: QueryCtx, digest: string) {
     .withIndex("by_manifest", q => q.eq("index.manifestSHA256", digest)).unique();
 }
 
-export async function authorizedMeaning(ctx: QueryCtx, key?: string) {
-  if (!isLocalContentBackend(process.env.CONVEX_CLOUD_URL)) return null;
-  const layers = await readInstalledLayers(ctx, key, semanticManifest);
+export async function authorizedMeaning(ctx: QueryCtx, digest: string, key?: string) {
+  if (!meaningIndex(digest) || !isLocalContentBackend(process.env.CONVEX_CLOUD_URL)) return null;
+  const layers = await readInstalledLayers(ctx, key, digest);
   if (!layers) return null;
-  const index = await findLayeredSearch(ctx, semanticManifest);
+  const index = await findLayeredSearch(ctx, digest);
   if (!index?.stagedAt || index.withdrawnAt !== undefined || index.grantId !== layers.arabic.release.grantId) return null;
   return layers.arabic;
 }
@@ -391,9 +391,9 @@ export const getMeaningLocales = query({
   args: { localQaKey, schemaVersion: v.literal(3), arabicManifestSHA256: v.string() },
   returns: v.array(v.string()),
   handler: async (ctx, { localQaKey, arabicManifestSHA256 }) => {
-    if (arabicManifestSHA256 !== semanticManifest || !meaningWorker() ||
-      !await authorizedMeaning(ctx, localQaKey)) return [];
-    return (await nextMeaningRequest(ctx)).requests <= dailyMaximum ? meaningLocales : [];
+    const index = meaningIndex(arabicManifestSHA256);
+    if (!index || !meaningWorker() || !await authorizedMeaning(ctx, arabicManifestSHA256, localQaKey)) return [];
+    return (await nextMeaningRequest(ctx)).requests <= dailyMaximum ? [...index.locales] : [];
   },
 });
 
