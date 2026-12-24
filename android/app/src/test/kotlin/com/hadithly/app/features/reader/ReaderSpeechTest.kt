@@ -42,11 +42,11 @@ class ReaderSpeechTest {
     }
 
     @Test
-    fun honorificExpansionIsLimitedToArabicSpeech() {
+    fun synthesisPreservesTheExactArabicSourceAndHonorific() {
         val source = "  رَسُولُ اللَّهِ ﷺ\n"
         val track = SpeechTrack("second", "ar", "edition", "label", source)
         assertEquals(source, track.text)
-        assertEquals("  رَسُولُ اللَّهِ صلى الله عليه وسلم\n", track.spokenText)
+        assertEquals(source, track.spokenText)
         assertEquals(source, track.copy(locale = "en").spokenText)
     }
 

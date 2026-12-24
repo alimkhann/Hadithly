@@ -156,15 +156,16 @@ class ReaderR6AQuietTest {
     }
 
     @Test
-    fun passagePlayTracksVisibleVoiceAvailabilityWhileMenuIsOpen() {
-        val voiceTags = mutableStateOf(emptySet<String>())
+    fun passageOffersSpeechOnlyForVisibleTextBeforeVoiceDiscovery() {
         val showArabic = mutableStateOf(false)
         var plays = 0
         compose.setContent {
             LocalizedPreview(ReaderTheme.DARK, "en") {
                 block(
-                    preferences = ReaderPreferences(arabicVisible = showArabic.value),
-                    speechVoiceTags = voiceTags.value,
+                    preferences = ReaderPreferences(
+                        arabicVisible = showArabic.value,
+                        translationVisible = false
+                    ),
                     onSpeech = { plays++ }
                 )
             }
@@ -176,10 +177,6 @@ class ReaderR6AQuietTest {
         compose.onNodeWithTag("reader.copy").assertIsDisplayed()
         play.assertDoesNotExist()
 
-        compose.runOnIdle { voiceTags.value = setOf("en-US", "ar-001") }
-        play.assertIsDisplayed()
-        compose.runOnIdle { voiceTags.value = setOf("ar-001") }
-        play.assertDoesNotExist()
         compose.runOnIdle { showArabic.value = true }
         play.assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, plays) }
