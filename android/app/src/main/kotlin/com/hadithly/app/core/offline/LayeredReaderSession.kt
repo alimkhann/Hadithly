@@ -115,6 +115,14 @@ internal class LayeredReaderSession(
     }
 
     @Volatile private var arabicRevoked = false
+
+    @Volatile private var meaningDeadline = 0.0
+
+    internal fun visibleSearchDigests(locale: String): Set<String> {
+        val shown = hostedSearchDigests[locale].orEmpty()
+        return if (meaningDeadline > System.currentTimeMillis()) shown + referenceDigest else shown
+    }
+
     private val hostedSearchDigests = ConcurrentHashMap<String, Set<String>>()
 
     private val captured = if (recordsRecent && source == Source.REMOTE &&
@@ -276,7 +284,7 @@ internal class LayeredReaderSession(
         for (pack in packs) {
             if (!recheckAccess(locale, pack, check, rendered, onTranslationDenial, onDenial)) return
         }
-        val shown = hostedSearchDigests[locale].orEmpty()
+        val shown = visibleSearchDigests(locale)
         if (shown.isNotEmpty()) {
             val available = try {
                 shown.flatMap { digest ->
@@ -291,6 +299,7 @@ internal class LayeredReaderSession(
                 emptyList()
             }
             if (!available.containsAll(shown)) {
+                meaningDeadline = 0.0
                 hostedSearchDigests.remove(locale)
                 onDenial(Denial.SEARCH_TRANSLATION)
             }
@@ -573,7 +582,8 @@ internal class LayeredReaderSession(
     data class SearchCoverage(
         val downloaded: List<String>,
         val online: List<String>,
-        val onlineUnavailable: Boolean = false
+        val onlineUnavailable: Boolean = false,
+        val meaningLocales: List<String> = emptyList()
     ) {
         val hasNoIndexes: Boolean
             get() = !onlineUnavailable && downloaded.isEmpty() && online.isEmpty()
@@ -592,10 +602,23 @@ internal class LayeredReaderSession(
                 onlineUnavailable = true
             )
         }
+        val locales = if (selection.arabic.manifest.edition.editionId == "ara-nawawi" &&
+            !installedTopic && recent == null
+        ) {
+            try {
+                client.meaningLocales(referenceDigest)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
         if (locale in downloaded &&
             "ar" in downloaded
         ) {
-            return SearchCoverage(downloaded, emptyList())
+            return SearchCoverage(downloaded, emptyList(), meaningLocales = locales)
         }
         val sources = try {
             hostedSearchIndexes(locale, preferredDigest)
@@ -607,7 +630,8 @@ internal class LayeredReaderSession(
         return SearchCoverage(
             downloaded,
             sources.orEmpty().map { it.locale }.filterNot(downloaded::contains),
-            onlineUnavailable = sources == null
+            onlineUnavailable = sources == null,
+            meaningLocales = locales
         )
     }
 
@@ -717,7 +741,7 @@ internal class LayeredReaderSession(
             .distinctBy { it.canonicalId }.take(limit)
     }
 
-    suspend fun meaning(query: String, locale: String, language: String): EnglishSearchResult? {
+    suspend fun meaning(query: String, locale: String): EnglishSearchResult? {
         if (selection.arabic.manifest.edition.editionId != "ara-nawawi" || installedTopic ||
             recent != null || query.toByteArray().size > 512 ||
             query.any { it.isDigit() || it == ':' } ||
@@ -738,7 +762,7 @@ internal class LayeredReaderSession(
             return null
         }
         currentCoroutineContext().ensureActive()
-        hostedSearchDigests[language] = hostedSearchDigests[language].orEmpty() + referenceDigest
+        meaningDeadline = minOf(deadline, hit.expiresAt)
         return EnglishSearchResult(
             hadithId = row.canonicalId,
             canonicalId = row.canonicalId,
@@ -749,7 +773,7 @@ internal class LayeredReaderSession(
             searchSource = selection.arabic.manifest.edition.publisher,
             searchLocale = "ar",
             searchDigest = referenceDigest,
-            searchDeadline = minOf(deadline, hit.expiresAt)
+            searchDeadline = meaningDeadline
         )
     }
 

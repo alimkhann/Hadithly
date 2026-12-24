@@ -517,7 +517,10 @@ class LayeredSearchAcceptanceTest {
             val reader = LayeredReaderSession(edition, store, client, "0.1.0")
             val exact = reader.search("16", "ar", referencesOnly = true)
             val query = "what advice about anger did the Prophet keep giving?"
-            val hit = checkNotNull(reader.meaning(query, "en", "ar"))
+            val hit = checkNotNull(reader.meaning(query, "en"))
+            reader.search("absent phrase", "ar")
+            val tracked = reader.visibleSearchDigests("ar")
+            assertEquals(setOf(edition.arabic.access.manifestSHA256), tracked)
             assertEquals(exact.single().canonicalId, hit.canonicalId)
             assertEquals(hit.canonicalId, reader.searchLocation(hit, "ar")?.canonicalId)
             val disconnected = LayeredReaderSession(edition, store, offline, "0.1.0")

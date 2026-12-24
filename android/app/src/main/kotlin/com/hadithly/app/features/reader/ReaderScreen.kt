@@ -6605,6 +6605,7 @@ internal fun ReaderSearchSheet(
     val colors = LocalHadithlyColors.current
     var query by remember { mutableStateOf("") }
     val searchFocus = androidx.compose.ui.platform.LocalFocusManager.current
+    var findingMeaning by remember { mutableStateOf(false) }
     var meaningHit by remember { mutableStateOf<EnglishSearchResult?>(null) }
     var meaningJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val displayLocale = LocalConfiguration.current.locales[0]
@@ -6615,6 +6616,8 @@ internal fun ReaderSearchSheet(
     var coverage by remember { mutableStateOf<LayeredReaderSession.SearchCoverage?>(null) }
     val scope = rememberCoroutineScope()
     val searchesLayered = layeredCoverage != null
+    val offersMeaning = meaning != null &&
+        coverage?.meaningLocales?.contains(displayLocale.language) == true
     val hasNoCoverage = coverage?.hasNoIndexes == true
     val searchDeadline = results.rows.mapNotNull { it.searchDeadline }.minOrNull()
 
@@ -6677,11 +6680,12 @@ internal fun ReaderSearchSheet(
                 value = query,
                 onValueChange = {
                     meaningJob?.cancel()
+                    findingMeaning = false
                     meaningHit = null
                     query = it
                 },
                 keyboardOptions = KeyboardOptions(
-                    imeAction = if (meaning == null) ImeAction.Default else ImeAction.Search
+                    imeAction = if (offersMeaning) ImeAction.Search else ImeAction.Default
                 ),
                 keyboardActions = KeyboardActions(
                     onSearch = {
@@ -6689,7 +6693,8 @@ internal fun ReaderSearchSheet(
                         val submitted = query
                         meaningJob?.cancel()
                         meaningHit = null
-                        if (meaning != null && !hasNoCoverage) {
+                        if (offersMeaning && meaning != null && !hasNoCoverage) {
+                            findingMeaning = true
                             meaningJob = scope.launch {
                                 val hit = try {
                                     meaning(submitted, displayLocale.language)
@@ -6698,6 +6703,7 @@ internal fun ReaderSearchSheet(
                                 } catch (_: Exception) {
                                     null
                                 }
+                                if (isActive && submitted == query) findingMeaning = false
                                 if (isActive && submitted == query && hit?.searchDeadline != null) {
                                     meaningHit = hit
                                     val remaining = hit.searchDeadline - System.currentTimeMillis()
@@ -6713,7 +6719,7 @@ internal fun ReaderSearchSheet(
                         nativeText(
                             when {
                                 !searchesLayered -> "Search English text"
-                                coverage?.online?.isNotEmpty() == true ||
+                                offersMeaning || coverage?.online?.isNotEmpty() == true ||
                                     coverage?.onlineUnavailable == true -> "Search this collection"
                                 else -> "Search downloaded text"
                             }
@@ -6777,6 +6783,14 @@ internal fun ReaderSearchSheet(
                 )
             }
         }
+        if (offersMeaning && meaningHit == null && !findingMeaning) {
+            val online = stringResource(R.string.reader_search_online)
+            Text(
+                "$online · ${nativeText("By meaning")}",
+                color = colors.textSecondary,
+                style = ChromeType.caption
+            )
+        }
         when {
             hasNoCoverage -> com.hadithly.app.core.theme.QuietEmptyState(
                 "Search this collection",
@@ -6785,7 +6799,7 @@ internal fun ReaderSearchSheet(
                 Modifier.weight(1f).testTag("reader.search.hint")
             )
 
-            searching -> Box(
+            searching || (findingMeaning && results.rows.isEmpty()) -> Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.fillMaxWidth().weight(1f)
             ) {
@@ -6795,7 +6809,7 @@ internal fun ReaderSearchSheet(
                 )
             }
 
-            unavailable -> Column(
+            unavailable && meaningHit == null -> Column(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth().weight(1f)

@@ -63,7 +63,10 @@ async function setup() {
 }
 
 test("unapproved requests never reach the provider and only aggregate daily consumption persists", async () => {
-  const { t, send, search } = await setup();
+  const { t, client, send, search } = await setup();
+  const args = { schemaVersion: 3 as const, arabicManifestSHA256: digest };
+  expect(await t.query(api.layeredContent.getMeaningLocales, args)).toEqual([]);
+  expect(await client.query(api.layeredContent.getMeaningLocales, args)).toEqual(["en", "ru", "es"]);
   for (const text of ["", "16", "فواز:١٦", "fawaz-book-1:10", "x".repeat(513)]) {
     expect(await search(text)).toBeNull();
   }
@@ -82,6 +85,7 @@ test("unapproved requests never reach the provider and only aggregate daily cons
   expect(JSON.stringify(usage)).not.toContain(query);
   await t.run(ctx => ctx.db.patch(usage!._id, { requests: 250 }));
   expect(await search()).toBeNull();
+  expect(await client.query(api.layeredContent.getMeaningLocales, args)).toEqual([]);
   expect(send).toHaveBeenCalledTimes(1);
 });
 

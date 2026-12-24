@@ -2702,7 +2702,7 @@ final class ReaderModel {
         guard let session = layeredSession else { return nil }
         let revision = layeredSearchRevision
         let selected = language
-        let hit = try? await session.meaning(query, locale: locale, language: selected)
+        let hit = try? await session.meaning(query, locale: locale)
         guard !Task.isCancelled, session === layeredSession, revision == layeredSearchRevision, selected == language
         else { return nil }
         return hit

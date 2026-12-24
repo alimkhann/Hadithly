@@ -332,6 +332,9 @@ class DevelopmentContentJourneyTest {
         val field = compose.onNodeWithTag("reader.search.field")
         val id = "fawaz-19066ebdd2e4ef1bb6e42e44f2557baca720701e41eefcb2d7d4d884e11e8a42"
         val tag = "reader.search.result.$id"
+        compose.waitUntil(6_000) {
+            compose.onAllNodesWithText("Online · By meaning").fetchSemanticsNodes().isNotEmpty()
+        }
         val query = "what advice about anger did the Prophet keep giving?"
         field.performClick().performTextReplacement(query)
         field.performImeAction()

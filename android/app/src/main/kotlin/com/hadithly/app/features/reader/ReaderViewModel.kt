@@ -2723,7 +2723,7 @@ class ReaderViewModel(
         if (!isLiveLayeredSession() || !hasDefaultNetwork()) return null
         val revision = _layeredSearchRevision.value
         val language = _state.value.language
-        val hit = session.meaning(text, locale, language)
+        val hit = session.meaning(text, locale)
         return hit?.takeIf {
             layeredSession === session && isLiveLayeredSession() &&
                 revision == _layeredSearchRevision.value && _state.value.language == language

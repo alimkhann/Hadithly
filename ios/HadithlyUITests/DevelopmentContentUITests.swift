@@ -159,6 +159,7 @@ final class DevelopmentContentUITests: XCTestCase {
         app.buttons["reader.menu.search"].tap()
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["By meaning"].waitForExistence(timeout: 6))
         let hit = app.buttons["reader.search.meaning"]
         field.tap()
         let text = "what advice about anger did the Prophet keep giving?"

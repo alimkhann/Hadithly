@@ -1199,6 +1199,11 @@ struct ReaderSearchSheet: View {
     var searchesFawazNumbers = false
     var layeredCoverage: (() async -> LayeredReaderSession.SearchCoverage)? = nil
     var meaning: ((String) async -> EnglishSearchResult?)?
+    @State private var findingMeaning = false
+    private var offersMeaning: Bool {
+        guard meaning != nil, let language = locale.language.languageCode?.identifier else { return false }
+        return coverage?.meaningLocales.contains(language) == true
+    }
     @State private var meaningHit: EnglishSearchResult?
     @State private var meaningTask: Task<Void, Never>?
     let search: (String) async throws -> [EnglishSearchResult]
@@ -1236,14 +1241,22 @@ struct ReaderSearchSheet: View {
                     if !coverage.downloaded.isEmpty { coverageLine("Offline", locales: coverage.downloaded) }
                     if !coverage.online.isEmpty { coverageLine("Online", locales: coverage.online) }
                 }
+                if offersMeaning && meaningHit == nil && !findingMeaning {
+                    HStack(spacing: Theme.Spacing.xs) {
+                        Text("Online")
+                        Text("By meaning")
+                    }
+                    .appFont(.caption)
+                    .foregroundStyle(palette.textSecondary)
+                }
                 if hasNoCoverage {
                     QuietEmptyState(
                         title: "Search this collection", message: "Download this collection to search its text.",
                         symbol: "arrow.down.circle"
                     )
-                } else if isLoading {
+                } else if isLoading || (findingMeaning && results.rows.isEmpty) {
                     loadingState
-                } else if didFail {
+                } else if didFail && meaningHit == nil {
                     failureState
                 } else if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     hintState
@@ -1278,22 +1291,20 @@ struct ReaderSearchSheet: View {
         .searchable(
             text: $query, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always),
             prompt: searchesLayered
-                ? (coverage?.online.isEmpty == false || coverage?.onlineUnavailable == true
+                ? (offersMeaning || coverage?.online.isEmpty == false || coverage?.onlineUnavailable == true
                     ? "Search this collection" : "Search downloaded text")
                 : searchesFawazNumbers ? "Find a Fawaz number" : "Search English text"
         )
         .onSubmit(of: .search) {
-            guard let meaning, !hasNoCoverage else {
-                scheduleSearch()
-                return
-            }
-            meaningTask?.cancel()
-            meaningHit = nil
+            scheduleSearch()
+            guard let meaning, offersMeaning, !hasNoCoverage else { return }
+            findingMeaning = true
             let submitted = query
             meaningTask = Task { @MainActor in
-                guard let hit = await meaning(submitted), !Task.isCancelled, query == submitted,
-                    let expiry = hit.searchDeadline
-                else { return }
+                let response = await meaning(submitted)
+                guard !Task.isCancelled, query == submitted else { return }
+                findingMeaning = false
+                guard let hit = response, let expiry = hit.searchDeadline else { return }
                 meaningHit = hit
                 do {
                     try await Task.sleep(for: .seconds(max(0, expiry / 1000 - Date.now.timeIntervalSince1970)))
@@ -1455,6 +1466,7 @@ struct ReaderSearchSheet: View {
     private func scheduleSearch() {
         meaningTask?.cancel()
         meaningHit = nil
+        findingMeaning = false
         searchTask?.cancel()
         generation += 1
         let current = generation

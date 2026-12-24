@@ -771,6 +771,13 @@ struct LayeredContentClient: Sendable {
         return access
     }
 
+    func meaningLocales(digest: String) async throws -> [String] {
+        guard apiOrigin.scheme == "http", ["localhost", "127.0.0.1"].contains(apiOrigin.host) else { return [] }
+        var arguments = argumentsForVersion
+        arguments["arabicManifestSHA256"] = digest
+        return try await query("getMeaningLocales", arguments: arguments, limit: 256, timeout: 2)
+    }
+
     struct MeaningHit: Decodable {
         let manifestSHA256: String
         let canonicalId: String

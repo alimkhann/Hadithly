@@ -142,6 +142,13 @@ internal class LayeredContentClient private constructor(
             put("outlineShard", outlineShard)
         }
 
+    suspend fun meaningLocales(digest: String): List<String> {
+        if (apiOrigin.scheme != "http" || apiOrigin.host !in setOf("localhost", "127.0.0.1")) {
+            return emptyList()
+        }
+        return query("getMeaningLocales", 256) { put("arabicManifestSHA256", digest) }
+    }
+
     @kotlinx.serialization.Serializable
     data class MeaningHit(
         val manifestSHA256: String,
