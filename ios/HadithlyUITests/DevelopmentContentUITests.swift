@@ -150,9 +150,36 @@ final class DevelopmentContentUITests: XCTestCase {
         XCTAssertTrue(reference.waitForExistence(timeout: 20))
     }
 
+    func testSubmittedMeaningOpensSamtSecondVolume() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD70_MALIK"] == "1")
+        let app = openMeaningReader(collection: "samt-muwatta-malik")
+        defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.waitForExistence(timeout: 20))
+        openReaderMenu(in: app)
+        app.buttons["reader.menu.search"].tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["By meaning"].waitForExistence(timeout: 6))
+        let hit = app.buttons["reader.search.meaning"]
+        field.tap()
+        field.typeText("man using his shoe to give a thirsty dog water")
+        XCTAssertFalse(hit.waitForExistence(timeout: 2))
+        field.typeText("\n")
+        XCTAssertTrue(hit.waitForExistence(timeout: 15))
+        XCTAssertTrue(hit.label.contains("ec38dd9f-2aa9-5903-8936-7739ddb3d422"))
+        XCTAssertTrue(hit.label.contains("open-hadith-data by samt-qa"))
+        capture("samt-result", in: app)
+        hit.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10))
+        let passage = app.staticTexts.matching(identifier: "reader.arabic")
+            .matching(NSPredicate(format: "label CONTAINS %@", "فملأ خفه")).firstMatch
+        XCTAssertTrue(passage.waitForExistence(timeout: 20))
+        capture("samt-open", in: app)
+    }
+
     func testSubmittedMeaningOpensNawawi() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD70_MEANING"] == "1")
-        let app = openReader(collection: "fawaz-ara-nawawi", seedEnglish: true)
+        let app = openMeaningReader(collection: "fawaz-ara-nawawi")
         defer { app.terminate() }
         XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.waitForExistence(timeout: 20))
         openReaderMenu(in: app)
@@ -641,6 +668,23 @@ final class DevelopmentContentUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 25), .completed)
         if profile { recordProfile("install", beganAt: start, collection: slug) }
         app.terminate()
+    }
+
+    /// The real scenic launch can consume a very early dock tap while the
+    /// underlying Home tab is already exposed to accessibility.
+    private func openMeaningReader(collection: String) -> XCUIApplication {
+        let app = launch(seedEnglish: true)
+        let library = app.tabBars.buttons["Library"]
+        let layout = app.buttons["library.layoutToggle"]
+        library.tap()
+        if !layout.waitForExistence(timeout: 4) {
+            library.tap()
+        }
+        XCTAssertTrue(layout.waitForExistence(timeout: 12), "Library did not open")
+        let row = app.buttons["library.collection.\(collection)"]
+        reveal(row, in: app)
+        row.tap()
+        return app
     }
 
     private func openReader(

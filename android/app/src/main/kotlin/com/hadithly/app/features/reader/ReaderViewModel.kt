@@ -2716,7 +2716,13 @@ class ReaderViewModel(
     }
 
     internal val canSearchMeaning: Boolean
-        get() = isLayeredReading && collectionSlug == "fawaz-ara-nawawi"
+        get() =
+            isLayeredReading &&
+                collectionSlug in
+                setOf(
+                    "fawaz-ara-nawawi",
+                    "samt-muwatta-malik"
+                )
 
     internal suspend fun searchMeaning(text: String, locale: String): EnglishSearchResult? {
         val session = layeredSession ?: return null

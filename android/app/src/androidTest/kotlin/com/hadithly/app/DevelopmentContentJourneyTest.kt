@@ -321,21 +321,42 @@ class DevelopmentContentJourneyTest {
 
     @Test fun submittedMeaningOpensNawawi() {
         assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18770")
+        openMeaningResult(
+            "fawaz-ara-nawawi",
+            "fawaz-19066ebdd2e4ef1bb6e42e44f2557baca720701e41eefcb2d7d4d884e11e8a42",
+            "what advice about anger did the Prophet keep giving?",
+            "Fawaz Hadith API"
+        )
+    }
+
+    @Test fun submittedMeaningOpensSamtSecondVolume() {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18770")
+        openMeaningResult(
+            "samt-muwatta-malik",
+            "ec38dd9f-2aa9-5903-8936-7739ddb3d422",
+            "man using his shoe to give a thirsty dog water",
+            "open-hadith-data by samt-qa"
+        )
+    }
+
+    private fun openMeaningResult(slug: String, id: String, query: String, publisher: String) {
         val app = compose.activity.application as HadithlyApplication
         prepare(app)
         compose.onNodeWithTag("tabs.library").performClick()
-        openLibraryCollection(app, "fawaz-ara-nawawi")
+        if (slug == "samt-muwatta-malik") {
+            openSamtMeaningEdition(app)
+        } else {
+            openLibraryCollection(app, slug)
+        }
         waitFor("reader.arabic")
         openReaderMenu()
         compose.onNodeWithTag("reader.menu.search").performClick()
         waitFor("reader.search.field")
         val field = compose.onNodeWithTag("reader.search.field")
-        val id = "fawaz-19066ebdd2e4ef1bb6e42e44f2557baca720701e41eefcb2d7d4d884e11e8a42"
         val tag = "reader.search.result.$id"
         compose.waitUntil(6_000) {
             compose.onAllNodesWithText("Online · By meaning").fetchSemanticsNodes().isNotEmpty()
         }
-        val query = "what advice about anger did the Prophet keep giving?"
         field.performClick().performTextReplacement(query)
         field.performImeAction()
         field.performTextReplacement("")
@@ -346,12 +367,32 @@ class DevelopmentContentJourneyTest {
         field.performClick().performImeAction()
         waitFor(tag)
         compose.onNodeWithText("By meaning").assertIsDisplayed()
-        compose.onNodeWithText("Fawaz Hadith API").assertIsDisplayed()
+        compose.onNodeWithText(publisher).assertIsDisplayed()
         compose.onNodeWithTag(tag).performClick()
         compose.waitUntil(20_000) {
             compose.onAllNodesWithTag("reader.search.sheet").fetchSemanticsNodes().isEmpty() &&
                 compose.onAllNodes(passageHeader(id), useUnmergedTree = true)
                     .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun openSamtMeaningEdition(app: HadithlyApplication) {
+        val slug = "samt-muwatta-malik"
+        val tag = "library.collection.muwatta-malik"
+        compose.waitUntil(15_000) { app.offline.curatedCollections().any { it.first == slug } }
+        compose.waitForIdle()
+        if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) {
+            compose.onNode(hasTestTag("library.grid") or hasTestTag("library.list"))
+                .performScrollToKey("work:muwatta-malik")
+        }
+        waitFor(tag)
+        val chooser = "library.editions.open.muwatta-malik"
+        if (compose.onAllNodesWithTag(chooser).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithTag(chooser).performClick()
+            waitFor("library.edition.$slug")
+            compose.onNodeWithTag("library.edition.$slug").performClick()
+        } else {
+            compose.onNodeWithTag(tag).performClick()
         }
     }
 

@@ -2695,7 +2695,7 @@ final class ReaderModel {
     }
 
     var canSearchMeaning: Bool {
-        isLayeredReading && collectionSlug == "fawaz-ara-nawawi"
+        isLayeredReading && ["fawaz-ara-nawawi", "samt-muwatta-malik"].contains(collectionSlug)
     }
 
     func searchMeaning(_ query: String, locale: String) async -> EnglishSearchResult? {

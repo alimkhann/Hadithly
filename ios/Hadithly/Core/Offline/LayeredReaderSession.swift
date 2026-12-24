@@ -634,7 +634,7 @@ actor LayeredReaderSession {
     func combinedSearchCoverage(locale: String, translationDigest: String? = nil) async -> SearchCoverage {
         let downloaded = await searchCoverage(locale: locale, translationDigest: translationDigest)
         var locales: [String] = []
-        if selection.arabic.manifest.edition.editionId == "ara-nawawi", !requiresInstalledArtifacts,
+        if supportsMeaning, !requiresInstalledArtifacts,
             recentWindow == nil
         {
             locales = (try? await client.meaningLocales(digest: referenceDigest)) ?? []
@@ -736,21 +736,28 @@ actor LayeredReaderSession {
             }.prefix(limit))
     }
 
+    private var supportsMeaning: Bool {
+        ["ara-nawawi", "shamela-1699"].contains(selection.arabic.manifest.edition.editionId)
+    }
+
     func meaning(_ query: String, locale: String) async throws -> EnglishSearchResult? {
-        guard selection.arabic.manifest.edition.editionId == "ara-nawawi", !requiresInstalledArtifacts,
+        guard supportsMeaning, !requiresInstalledArtifacts,
             recentWindow == nil, query.utf8.count <= 512, !query.contains(where: { $0.isNumber || $0 == ":" }),
-            query.contains(where: { $0.isLetter }), ["en", "ru", "es"].contains(locale)
+            query.contains(where: { $0.isLetter })
         else { return nil }
         try await requireArabicAccess()
         guard let hit = try await client.meaning(query: query, locale: locale, digest: referenceDigest),
             hit.manifestSHA256 == referenceDigest, (1...basePassageCount).contains(hit.number),
-            let volume = selection.arabic.manifest.shards.first?.volumeId
+            let target = try await location(target: ["canonicalId": hit.canonicalId]),
+            target.canonicalId == hit.canonicalId,
+            let first = selection.arabic.manifest.shards[target.shard].firstPosition,
+            first + target.row == hit.number
         else { return nil }
         try Task.checkCancellation()
-        let page = try await page(volume: volume, index: hit.number - 1)
+        let page = try await page(volume: target.volumeId, index: 0, target: target)
         let sources = try await hostedSearchIndexes(locale: "ar")
         guard let row = page.items.first, row.canonicalId == hit.canonicalId,
-            row.layeredPrimaryNumber == String(hit.number),
+            row.layeredPrimaryNumber.map({ $0 == String(hit.number) }) ?? true,
             sources.contains(where: { $0.access.manifestSHA256 == referenceDigest }),
             hit.expiresAt > Date.now.timeIntervalSince1970 * 1000
         else { return nil }
@@ -758,7 +765,9 @@ actor LayeredReaderSession {
         meaningDeadline = min(deadline, hit.expiresAt)
         return EnglishSearchResult(
             hadithId: row.canonicalId, canonicalId: row.canonicalId, collectionSlug: row.collectionSlug,
-            providerHadithId: row.providerHadithId, referenceDisplay: row.readingReference,
+            providerHadithId: row.providerHadithId,
+            referenceDisplay: row.layeredPrimaryNumber == nil
+                ? "\(row.collectionName) · \(row.canonicalId)" : row.readingReference,
             snippet: String(row.arabicText.replacingOccurrences(of: "<br>", with: " ").prefix(240)),
             searchSource: referenceName, searchDigest: referenceDigest,
             searchDeadline: meaningDeadline)
