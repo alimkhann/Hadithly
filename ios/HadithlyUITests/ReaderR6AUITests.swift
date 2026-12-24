@@ -34,12 +34,15 @@ final class ReaderR6AUITests: XCTestCase {
         let app = launchFixture(environment: [
             "SPEECH_FIXTURE": "ky", "Q1_LANGUAGE": "ky", "R6A_ARABIC_VISIBLE": "false",
         ])
-        let target = app.buttons.matching(identifier: "reader.hadithLabel").element(boundBy: 0)
-        XCTAssertTrue(target.waitForExistence(timeout: 5))
-        target.press(forDuration: 1)
-        XCTAssertTrue(app.buttons["reader.copy"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["reader.speech"].exists)
-        XCTAssertFalse(app.buttons["Close player"].exists)
+        openSpeech(app, index: 0)
+        let missing = app.buttons["reader.voice.ky"]
+        XCTAssertTrue(missing.waitForExistence(timeout: 5))
+        XCTAssertTrue(missing.label.contains("No offline voice for this language"))
+        XCTAssertFalse(missing.isEnabled)
+        XCTAssertFalse(app.buttons["Play"].isEnabled)
+        app.buttons["Close player"].tap()
+        XCTAssertTrue(app.buttons["Close player"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element("r6a.page", in: app).exists)
     }
 
     func testVisibleArabicKeepsPlayWithoutAnUnavailableTranslationVoice() {
@@ -49,7 +52,8 @@ final class ReaderR6AUITests: XCTestCase {
         openSpeech(app, index: 0)
         XCTAssertTrue(app.buttons["reader.voice.ar"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Play"].isEnabled)
-        XCTAssertFalse(app.buttons["reader.voice.ky"].exists)
+        XCTAssertTrue(app.buttons["reader.voice.ky"].label.contains("No offline voice for this language"))
+        XCTAssertFalse(app.buttons["reader.voice.ky"].isEnabled)
         XCTAssertFalse(app.buttons["reader.speech.translation"].exists)
     }
 
@@ -74,6 +78,17 @@ final class ReaderR6AUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Stop"].exists)
         sleep(2)
         pause.tap()
+        let resume = app.buttons["Resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        let paused = expand.value as? String
+        XCTAssertNotNil(paused)
+        sleep(1)
+        XCTAssertEqual(expand.value as? String, paused)
+        resume.tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertNotEqual(expand.value as? String, paused)
+        pause.tap()
         expand.tap()
         XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
         app.buttons["Previous hadith"].tap()
@@ -87,6 +102,25 @@ final class ReaderR6AUITests: XCTestCase {
         XCTAssertFalse(app.buttons["reader.speech.translation"].exists)
         app.buttons["Close player"].tap()
         XCTAssertFalse(expand.exists)
+    }
+
+    func testSpeechStopsInBackgroundAndReturnsToReading() {
+        let app = launchFixture(environment: [
+            "INK_FIXTURE": "long", "R6A_ARABIC_VISIBLE": "true", "SPEECH_FIXTURE": "group",
+        ])
+        openSpeech(app, index: 1)
+        app.buttons["Play"].tap()
+        let expand = app.buttons["reader.speech.expand"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
+        app.activate()
+        XCTAssertTrue(element("r6a.page", in: app).waitForExistence(timeout: 5))
+        XCTAssertFalse(expand.exists)
+        XCTAssertFalse(app.buttons["Close player"].exists)
+        openSpeech(app, index: 1)
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+        app.buttons["Close player"].tap()
     }
 
     func testPhysicalPrepareReaderProfileWorkload() throws {

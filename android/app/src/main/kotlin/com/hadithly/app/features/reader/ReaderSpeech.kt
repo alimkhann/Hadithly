@@ -22,7 +22,6 @@ import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.offline.LayeredReadingTranslation
 import java.io.File
 import java.io.FileInputStream
-import java.text.Normalizer
 
 internal data class SpeechTrack(
     val passage: String,
@@ -32,13 +31,6 @@ internal data class SpeechTrack(
     val text: String,
     val expires: Double = Double.POSITIVE_INFINITY
 ) {
-    val spokenText: String
-        get() = if (locale == "ar") {
-            text.replace("ﷺ", Normalizer.normalize("ﷺ", Normalizer.Form.NFKD))
-        } else {
-            text
-        }
-
     fun matches(tag: String) = tag.equals(locale, true) ||
         ('-' !in locale && tag.startsWith("$locale-", true)) || isSpanishVoiceFallback(tag)
 
@@ -120,17 +112,17 @@ internal fun speechTracks(
     }
 }
 
-internal fun String.speechChunks(limit: Int): List<String> = buildList {
+internal fun SpeechTrack.speechChunks(limit: Int): List<String> = buildList {
     require(limit >= 2)
     var start = 0
-    while (start < length) {
-        var end = minOf(length, start + limit)
-        if (end < length) {
-            val space = lastIndexOfAny(charArrayOf(' ', '\n', '\t'), end - 1)
+    while (start < text.length) {
+        var end = minOf(text.length, start + limit)
+        if (end < text.length) {
+            val space = text.lastIndexOfAny(charArrayOf(' ', '\n', '\t'), end - 1)
             if (space > start) end = space + 1
-            if (this@speechChunks[end].isLowSurrogate()) end--
+            if (text[end].isLowSurrogate()) end--
         }
-        add(substring(start, end))
+        add(text.substring(start, end))
         start = end
     }
 }
@@ -156,6 +148,7 @@ internal class ReaderSpeaker(private val context: Context) {
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
     private var focus: AudioFocusRequest? = null
     private var player: MediaPlayer? = null
+    private var expires = Double.POSITIVE_INFINITY
     private var completed = 0
     private var chunkLength = 0
     private var total = 0
@@ -194,9 +187,16 @@ internal class ReaderSpeaker(private val context: Context) {
             IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        inventoryHandler.postDelayed({
+            if (generation == engineGeneration && state == State.Loading) {
+                engineGeneration++
+                state = State.Failed
+            }
+        }, 10_000)
         engine = TextToSpeech(context) { status ->
             inventoryHandler.post {
                 if (generation != engineGeneration) return@post
+                inventoryHandler.removeCallbacksAndMessages(null)
                 val tts = engine ?: return@post
                 if (status == TextToSpeech.SUCCESS) {
                     voices = installed(tts).sortedWith(
@@ -218,14 +218,16 @@ internal class ReaderSpeaker(private val context: Context) {
     }
 
     fun play(track: SpeechTrack, voice: Voice, speed: Float) {
+        stop()
         val tts = engine ?: return
-        val text = track.spokenText
+        if (track.text.isBlank() || track.expires <= System.currentTimeMillis()) {
+            return stop(State.Failed)
+        }
+        expires = track.expires
         completed = 0
-        total = text.length
-        val chunks = text.speechChunks(
-            TextToSpeech.getMaxSpeechInputLength()
-        ).iterator()
-        val session = ++request
+        total = track.text.length
+        val chunks = track.speechChunks(TextToSpeech.getMaxSpeechInputLength()).iterator()
+        val session = request
         val lease = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setAudioAttributes(attributes).setWillPauseWhenDucked(true)
             .setOnAudioFocusChangeListener({ change ->
@@ -292,7 +294,6 @@ internal class ReaderSpeaker(private val context: Context) {
                         player = media
                         media.setAudioAttributes(attributes)
                         file.use { media.setDataSource(it.fd) }
-                        token = null
                         output = null
                         media.setOnErrorListener { failed, _, _ ->
                             if (player === failed) stop(State.Failed)
@@ -308,12 +309,8 @@ internal class ReaderSpeaker(private val context: Context) {
                         }
                         media.setOnPreparedListener {
                             if (player === it && session == request) {
-                                if (track.expires <= System.currentTimeMillis()) {
-                                    stop(State.Failed)
-                                } else {
-                                    it.start()
-                                    state = State.Playing
-                                }
+                                token = null
+                                start(it)
                             }
                         }
                         media.prepareAsync()
@@ -324,17 +321,24 @@ internal class ReaderSpeaker(private val context: Context) {
         next()
     }
 
+    private fun start(media: MediaPlayer) {
+        runCatching {
+            check(expires > System.currentTimeMillis())
+            media.start()
+            state = State.Playing
+        }.onFailure { stop(State.Failed) }
+    }
+
     fun toggle() {
         val media = player ?: return
-        runCatching {
-            if (state == State.Playing) {
+        when (state) {
+            State.Playing -> runCatching {
                 media.pause()
                 state = State.Paused
-            } else {
-                media.start()
-                state = State.Playing
-            }
-        }.onFailure { stop(State.Failed) }
+            }.onFailure { stop(State.Failed) }
+            State.Paused -> start(media)
+            else -> Unit
+        }
     }
 
     fun stop(next: State = State.Idle) {
@@ -349,7 +353,7 @@ internal class ReaderSpeaker(private val context: Context) {
         output = null
         focus?.let { audio.abandonAudioFocusRequest(it) }
         focus = null
-        state = next
+        if (state != State.Loading) state = next
     }
 
     fun close() {

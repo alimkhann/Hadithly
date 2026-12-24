@@ -95,8 +95,7 @@ internal fun ReaderSpeechDock(
     page: ReaderViewModel.PreparedPage?,
     previous: ReaderViewModel.PreparedPage?,
     next: ReaderViewModel.PreparedPage?,
-    speaker: ReaderSpeaker,
-    voiceTags: Set<String>
+    speaker: ReaderSpeaker
 ) {
     val rows = page?.window?.rows ?: page?.page?.items.orEmpty()
     val index = rows.indexOfFirst { it.internalId == state.speechPassage }
@@ -115,33 +114,23 @@ internal fun ReaderSpeechDock(
         ) ||
             search?.locale == "ar",
         preferences.translationVisible || (search != null && search.locale != "ar"),
-        state.language,
+        translationLocaleForSearch(state.language, search?.locale),
         (state.translations[row.internalId] as? TranslationUiState.Loaded)?.translation,
         state.publishedPassages[row.internalId]
     )
-    val tracks = sourceTracks.playableWith(voiceTags)
-    if (tracks.isEmpty()) {
+    if (sourceTracks.isEmpty()) {
         LaunchedEffect(row.internalId) { model.selectSpeech(null) }
         return
     }
-    val original = remember(row.internalId) {
-        listOf(
-            state.selectedVolumeId,
-            state.pageIndex,
-            state.language,
-            state.readingProfile,
-            tracks
-        )
-    }
-    if (original !=
-        listOf(
-            state.selectedVolumeId,
-            state.pageIndex,
-            state.language,
-            state.readingProfile,
-            tracks
-        )
-    ) {
+    val binding = listOf(
+        state.selectedVolumeId,
+        state.pageIndex,
+        state.language,
+        state.readingProfile,
+        sourceTracks
+    )
+    val original = remember(row.internalId) { binding }
+    if (original != binding) {
         LaunchedEffect(row.internalId) { model.selectSpeech(null) }
         return
     }
@@ -158,7 +147,7 @@ internal fun ReaderSpeechDock(
     }
     ReaderSpeechSheet(
         row.readingReference,
-        tracks,
+        sourceTracks,
         speaker = speaker,
         translationUnavailable = preferences.translationVisible && state.language != "ar" &&
             sourceTracks.none { it.locale != "ar" },
@@ -170,9 +159,9 @@ internal fun ReaderSpeechDock(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReaderSpeechSheet(
+internal fun ReaderSpeechSheet(
     reference: String,
-    tracks: List<SpeechTrack>,
+    sourceTracks: List<SpeechTrack>,
     speaker: ReaderSpeaker,
     translationUnavailable: Boolean,
     previous: (() -> Unit)? = null,
@@ -187,7 +176,11 @@ private fun ReaderSpeechSheet(
         LaunchedEffect(account) { dismiss() }
         return
     }
-    var expanded by remember { mutableStateOf(true) }
+    val voiceTags = remember(speaker.voices) {
+        speaker.voices.map { it.locale.toLanguageTag() }.toSet()
+    }
+    val tracks = sourceTracks.playableWith(voiceTags)
+    var expanded by remember(sourceTracks) { mutableStateOf(true) }
     var speed by remember { mutableStateOf(1f) }
     var index by remember(tracks) { mutableStateOf(0) }
     val choices = remember { mutableStateMapOf<String, String>() }
@@ -206,10 +199,10 @@ private fun ReaderSpeechSheet(
     }
     fun play(position: Int) {
         val item = tracks.getOrNull(position) ?: return
-        speaker.stop()
         index = position
         val voice = selected(item)
         if (voice == null) {
+            speaker.stop()
             expanded = true
             highlight(null)
             return
@@ -224,7 +217,7 @@ private fun ReaderSpeechSheet(
         expanded = true
         action?.invoke()
     }
-    DisposableEffect(speaker) {
+    DisposableEffect(speaker, sourceTracks) {
         onDispose { speaker.stop() }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { close() }
@@ -237,8 +230,8 @@ private fun ReaderSpeechSheet(
         }
         advance = false
     }
-    LaunchedEffect(tracks) {
-        val expiry = tracks.minOfOrNull { it.expires } ?: return@LaunchedEffect
+    LaunchedEffect(sourceTracks) {
+        val expiry = sourceTracks.minOfOrNull { it.expires } ?: return@LaunchedEffect
         if (expiry.isFinite()) {
             delay(expiry.toLong() - System.currentTimeMillis())
             close()
@@ -306,7 +299,9 @@ private fun ReaderSpeechSheet(
                     Icon(Icons.Filled.Close, stringResource(R.string.speech_close))
                 }
             }
-            Timeline(tracks, index, progress, null, {}, { play(1) }, Modifier.fillMaxWidth())
+            if (tracks.isNotEmpty()) {
+                Timeline(tracks, index, progress, null, {}, { play(1) }, Modifier.fillMaxWidth())
+            }
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -337,7 +332,7 @@ private fun ReaderSpeechSheet(
             if (translationUnavailable) {
                 Text(stringResource(R.string.speech_untranslated))
             }
-            for (item in tracks) {
+            for (item in sourceTracks) {
                 val voices = matching(item)
                 val title: (Voice) -> String = {
                     if (item.locale.equals(

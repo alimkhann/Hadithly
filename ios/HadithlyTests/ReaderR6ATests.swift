@@ -152,23 +152,23 @@ final class ReaderR6ATests: XCTestCase {
         XCTAssertEqual(ordered.map(\.id), ["exact-ordinary", "exact-novelty", "mexican-ordinary", "mexican-novelty"])
         XCTAssertEqual(spanish.locale, "es-419")
         XCTAssertEqual(spanish.edition, "edition")
-        XCTAssertEqual(spanish.spokenText, "  La paz.\n")
+        XCTAssertEqual(spanish.utterance(rate: 1).speechString, "  La paz.\n")
         let portuguese = SpeechTrack(
             passage: "passage", locale: "pt-BR", edition: "edition",
             label: "publisher", text: "Paz.")
         XCTAssertEqual(portuguese.matchingVoices(tags + ["pt", "pt-PT"], language: { $0 }), ["pt-BR"])
     }
 
-    func testSpeechPreservesSourceAndReadsTheArabicHonorific() {
+    func testSpeechKeepsExactArabicBytesIncludingTheHonorific() {
         let source = "  رَسُولُ اللَّهِ ﷺ\n"
         let track = SpeechTrack(passage: "second", locale: "ar", edition: "source", label: "Arabic", text: source)
         XCTAssertEqual(Array(track.text.utf8), Array(source.utf8))
-        XCTAssertEqual(track.spokenText, "  رَسُولُ اللَّهِ صلى الله عليه وسلم\n")
+        XCTAssertEqual(Array(track.utterance(rate: 1).speechString.utf8), Array(source.utf8))
         XCTAssertTrue(track.matches("ar-001"))
         XCTAssertFalse(track.matches("en-US"))
         let regional = SpeechTrack(passage: "first", locale: "en-GB", edition: "other", label: "English", text: source)
         XCTAssertFalse(regional.matches("en-US"))
-        XCTAssertEqual(regional.spokenText, source)
+        XCTAssertEqual(regional.utterance(rate: 1).speechString, source)
         XCTAssertNotEqual(track, regional)
     }
 

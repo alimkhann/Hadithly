@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hadithly.app.core.data.ReaderTranslation
@@ -130,7 +131,6 @@ class ReaderR6AQuietTest {
         preferences: ReaderPreferences = ReaderPreferences(),
         onShowSource: () -> Unit = {},
         onOpenLayeredAi: (() -> Unit)? = null,
-        speechVoiceTags: Set<String> = emptySet(),
         onSpeech: (() -> Unit)? = null
     ) {
         HadithlyTheme {
@@ -145,7 +145,6 @@ class ReaderR6AQuietTest {
                 onRetry = {},
                 onShowSource = onShowSource,
                 onOpenLayeredAi = onOpenLayeredAi,
-                speechVoiceTags = speechVoiceTags,
                 onSpeech = onSpeech,
                 onEditNote = {},
                 onSuggest = {},
@@ -156,15 +155,16 @@ class ReaderR6AQuietTest {
     }
 
     @Test
-    fun passagePlayTracksVisibleVoiceAvailabilityWhileMenuIsOpen() {
-        val voiceTags = mutableStateOf(emptySet<String>())
+    fun passageOffersSpeechOnlyForVisibleTextBeforeVoiceDiscovery() {
         val showArabic = mutableStateOf(false)
         var plays = 0
         compose.setContent {
             LocalizedPreview(ReaderTheme.DARK, "en") {
                 block(
-                    preferences = ReaderPreferences(arabicVisible = showArabic.value),
-                    speechVoiceTags = voiceTags.value,
+                    preferences = ReaderPreferences(
+                        arabicVisible = showArabic.value,
+                        translationVisible = false
+                    ),
                     onSpeech = { plays++ }
                 )
             }
@@ -176,13 +176,90 @@ class ReaderR6AQuietTest {
         compose.onNodeWithTag("reader.copy").assertIsDisplayed()
         play.assertDoesNotExist()
 
-        compose.runOnIdle { voiceTags.value = setOf("en-US", "ar-001") }
-        play.assertIsDisplayed()
-        compose.runOnIdle { voiceTags.value = setOf("ar-001") }
-        play.assertDoesNotExist()
         compose.runOnIdle { showArabic.value = true }
         play.assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, plays) }
+    }
+
+    @Test
+    fun unavailableSpeechKeepsThePlayerClosableWithoutStarting() {
+        var closed = false
+        val source = SpeechTrack("row", "zz", "edition", "Publisher", "Text")
+        compose.setContent {
+            LocalizedPreview(ReaderTheme.DARK, "en") {
+                ReaderSpeechSheet(
+                    reference = "Hadith",
+                    sourceTracks = listOf(source),
+                    speaker = rememberReaderSpeaker(),
+                    translationUnavailable = false,
+                    dismiss = { closed = true }
+                )
+            }
+        }
+        val missing = compose.onAllNodesWithText("No offline voice", substring = true)
+        compose.waitUntil(15_000) { missing.fetchSemanticsNodes().size == 1 }
+        compose.onNode(hasContentDescription("Play")).assertIsNotEnabled()
+        compose.onNode(hasContentDescription("Pause")).assertDoesNotExist()
+        compose.onNode(hasContentDescription("Close player")).performClick()
+        compose.runOnIdle { assertTrue(closed) }
+    }
+
+    @Test
+    fun replacingPausedSpeechClearsThePreviousPlayer() {
+        val text = "A long passage. ".repeat(30)
+        val english = SpeechTrack("first", "en", "edition", "Publisher", text)
+        val missing = SpeechTrack("first", "zz", "other", "Publisher", "Text")
+        var sources by mutableStateOf(listOf(english, missing))
+        lateinit var speaker: ReaderSpeaker
+        compose.setContent {
+            LocalizedPreview(ReaderTheme.DARK, "en") {
+                speaker = rememberReaderSpeaker()
+                ReaderSpeechSheet(
+                    reference = sources.first().passage,
+                    sourceTracks = sources,
+                    speaker = speaker,
+                    translationUnavailable = false,
+                    dismiss = {}
+                )
+            }
+        }
+        val play = hasContentDescription("Play") and isEnabled()
+        compose.waitUntil(15_000) { compose.onAllNodes(play).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("No offline voice", substring = true).assertExists()
+        compose.onNodeWithTag("reader.speech.translation").assertDoesNotExist()
+        compose.onNode(play).performClick()
+        compose.waitUntil(20_000) {
+            compose.runOnIdle {
+                speaker.state == ReaderSpeaker.State.Playing && speaker.progress() > 0.03f
+            }
+        }
+        val pause = compose.onNode(hasContentDescription("Pause"))
+        pause.performClick()
+        val paused = compose.runOnIdle {
+            assertEquals(ReaderSpeaker.State.Paused, speaker.state)
+            speaker.progress()
+        }
+        compose.onNode(hasContentDescription("Resume")).performClick()
+        compose.waitUntil(5_000) {
+            compose.runOnIdle {
+                assertEquals(ReaderSpeaker.State.Playing, speaker.state)
+                val position = speaker.progress()
+                assertTrue(position >= paused)
+                position > paused
+            }
+        }
+        pause.performClick()
+        compose.runOnIdle {
+            assertEquals(ReaderSpeaker.State.Paused, speaker.state)
+            sources = listOf(missing.copy(passage = "next"))
+        }
+        compose.onNodeWithText("next").assertExists()
+        compose.onNode(hasContentDescription("Play")).assertIsNotEnabled()
+        compose.onNode(hasContentDescription("Resume")).assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(ReaderSpeaker.State.Idle, speaker.state)
+            assertEquals(0f, speaker.progress(), 0f)
+        }
     }
 
     @Test fun translationFeedbackRecording() = checkTranslationFeedback(reducedMotion = false)
