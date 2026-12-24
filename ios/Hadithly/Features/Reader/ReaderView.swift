@@ -457,6 +457,11 @@ environment.readerExperience.pageTransition == .fastFade
                         collectionName: model.collectionName,
                         searchesFawazNumbers: model.isLocalPreview,
                         layeredCoverage: model.isLayeredReading ? { await model.searchCoverage() } : nil,
+                        meaning: model.canSearchMeaning
+                            ? { text in
+                                await model.searchMeaning(
+                                    text, locale: uiLocale.language.languageCode?.identifier ?? "")
+                            } : nil,
                         search: { text in try await model.searchReader(text: text) },
                         onOpen: { result in
                             if await model.openSearchResult(result) { showSearch = false }

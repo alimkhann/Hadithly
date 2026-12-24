@@ -142,6 +142,37 @@ internal class LayeredContentClient private constructor(
             put("outlineShard", outlineShard)
         }
 
+    suspend fun meaningLocales(digest: String): List<String> {
+        if (apiOrigin.scheme != "http" || apiOrigin.host !in setOf("localhost", "127.0.0.1")) {
+            return emptyList()
+        }
+        return query("getMeaningLocales", 256) { put("arabicManifestSHA256", digest) }
+    }
+
+    @kotlinx.serialization.Serializable
+    data class MeaningHit(
+        val manifestSHA256: String,
+        val canonicalId: String,
+        val number: Int,
+        val expiresAt: Double
+    )
+
+    suspend fun meaning(query: String, locale: String, digest: String): MeaningHit? {
+        if (apiOrigin.scheme != "http" || apiOrigin.host !in setOf("localhost", "127.0.0.1")) {
+            return null
+        }
+        val body = buildJsonObject {
+            put("query", query)
+            put("locale", locale)
+            put("manifestSHA256", digest)
+        }
+        val builder = Request.Builder().url(siteOrigin.resolve("/content/meaning").toString())
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+        localQaKey(apiOrigin)?.let { builder.header("X-Hadithly-Local-QA", it) }
+        val bytes = request(builder.build(), 1024)
+        return LayeredContent.json.decodeFromString<MeaningHit?>(bytes.decodeToString())
+    }
+
     suspend fun searchIndexes(
         arabic: LayeredAccess,
         translation: String?,

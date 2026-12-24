@@ -2694,6 +2694,20 @@ final class ReaderModel {
             ?? .init(downloaded: [], online: [], onlineUnavailable: false)
     }
 
+    var canSearchMeaning: Bool {
+        isLayeredReading && collectionSlug == "fawaz-ara-nawawi"
+    }
+
+    func searchMeaning(_ query: String, locale: String) async -> EnglishSearchResult? {
+        guard let session = layeredSession else { return nil }
+        let revision = layeredSearchRevision
+        let selected = language
+        let hit = try? await session.meaning(query, locale: locale)
+        guard !Task.isCancelled, session === layeredSession, revision == layeredSearchRevision, selected == language
+        else { return nil }
+        return hit
+    }
+
     func searchReader(text: String) async throws -> [EnglishSearchResult] {
         guard let session = layeredSession else { return await searchEnglish(text: text) }
         let locale = language

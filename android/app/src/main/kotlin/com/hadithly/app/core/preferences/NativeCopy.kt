@@ -161,6 +161,7 @@ private fun nativeCopyResource(source: String): Int? = when (source) {
     "Offline" -> R.string.native_a1794783aab7
     "Search is unavailable offline." -> R.string.native_a1a6ea9533fa
     "Bringing today's hadith…" -> R.string.native_a4194ff09706
+    "By meaning" -> R.string.native_f9a00edd1208
     "Search downloaded text" -> R.string.native_7dd48750a7fe
     "Download this collection to search its text." -> R.string.native_7e706061399a
     "Find a word, phrase, or printed number." -> R.string.native_72a68ca0d46f

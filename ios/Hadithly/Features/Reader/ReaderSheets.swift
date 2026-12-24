@@ -1198,6 +1198,14 @@ struct ReaderSearchSheet: View {
     let collectionName: String
     var searchesFawazNumbers = false
     var layeredCoverage: (() async -> LayeredReaderSession.SearchCoverage)? = nil
+    var meaning: ((String) async -> EnglishSearchResult?)?
+    @State private var findingMeaning = false
+    private var offersMeaning: Bool {
+        guard meaning != nil, let language = locale.language.languageCode?.identifier else { return false }
+        return coverage?.meaningLocales.contains(language) == true
+    }
+    @State private var meaningHit: EnglishSearchResult?
+    @State private var meaningTask: Task<Void, Never>?
     let search: (String) async throws -> [EnglishSearchResult]
     let onOpen: (EnglishSearchResult) async -> Void
 
@@ -1233,18 +1241,26 @@ struct ReaderSearchSheet: View {
                     if !coverage.downloaded.isEmpty { coverageLine("Offline", locales: coverage.downloaded) }
                     if !coverage.online.isEmpty { coverageLine("Online", locales: coverage.online) }
                 }
+                if offersMeaning && meaningHit == nil && !findingMeaning {
+                    HStack(spacing: Theme.Spacing.xs) {
+                        Text("Online")
+                        Text("By meaning")
+                    }
+                    .appFont(.caption)
+                    .foregroundStyle(palette.textSecondary)
+                }
                 if hasNoCoverage {
                     QuietEmptyState(
                         title: "Search this collection", message: "Download this collection to search its text.",
                         symbol: "arrow.down.circle"
                     )
-                } else if isLoading {
+                } else if isLoading || (findingMeaning && results.rows.isEmpty) {
                     loadingState
-                } else if didFail {
+                } else if didFail && meaningHit == nil {
                     failureState
                 } else if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     hintState
-                } else if results.rows.isEmpty {
+                } else if results.rows.isEmpty && meaningHit == nil {
                     emptyState
                 } else {
                     resultsList
@@ -1275,12 +1291,31 @@ struct ReaderSearchSheet: View {
         .searchable(
             text: $query, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always),
             prompt: searchesLayered
-                ? (coverage?.online.isEmpty == false || coverage?.onlineUnavailable == true
+                ? (offersMeaning || coverage?.online.isEmpty == false || coverage?.onlineUnavailable == true
                     ? "Search this collection" : "Search downloaded text")
                 : searchesFawazNumbers ? "Find a Fawaz number" : "Search English text"
         )
-        .onSubmit(of: .search) { scheduleSearch() }
-        .onDisappear { searchTask?.cancel() }
+        .onSubmit(of: .search) {
+            scheduleSearch()
+            guard let meaning, offersMeaning, !hasNoCoverage else { return }
+            findingMeaning = true
+            let submitted = query
+            meaningTask = Task { @MainActor in
+                let response = await meaning(submitted)
+                guard !Task.isCancelled, query == submitted else { return }
+                findingMeaning = false
+                guard let hit = response, let expiry = hit.searchDeadline else { return }
+                meaningHit = hit
+                do {
+                    try await Task.sleep(for: .seconds(max(0, expiry / 1000 - Date.now.timeIntervalSince1970)))
+                    meaningHit = nil
+                } catch { return }
+            }
+        }
+        .onDisappear {
+            searchTask?.cancel()
+            meaningTask?.cancel()
+        }
     }
 
     private func coverageLine(_ title: LocalizedStringKey, locales: [String]) -> some View {
@@ -1294,48 +1329,75 @@ struct ReaderSearchSheet: View {
 
     private var resultsList: some View {
         List {
-            Section {
-                ForEach(Array(results.rows.enumerated()), id: \.element.id) { index, result in
-                    Button {
-                        Task { await onOpen(result) }
-                    } label: {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                            Text(result.referenceDisplay).appFont(.subheadline, weight: .semibold).foregroundStyle(
-                                palette.textPrimary)
-                            if !result.snippet.isEmpty {
-                                Text(Self.highlightedSnippet(result.snippet, query: results.query, palette: palette))
+            if !results.rows.isEmpty {
+                Section {
+                    ForEach(Array(results.rows.enumerated()), id: \.element.id) { index, result in
+                        Button {
+                            Task { await onOpen(result) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                                Text(result.referenceDisplay).appFont(.subheadline, weight: .semibold).foregroundStyle(
+                                    palette.textPrimary)
+                                if !result.snippet.isEmpty {
+                                    Text(
+                                        Self.highlightedSnippet(result.snippet, query: results.query, palette: palette)
+                                    )
                                     .appFont(.subheadline)
                                     .lineLimit(3)
-                            }
-                            if let source = result.searchSource {
-                                Text(source).appFont(.caption).foregroundStyle(palette.textSecondary)
-                            }
-                        }.padding(.vertical, Theme.Spacing.xs).frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(
-                            Rectangle())
+                                }
+                                if let source = result.searchSource {
+                                    Text(source).appFont(.caption).foregroundStyle(palette.textSecondary)
+                                }
+                            }.padding(.vertical, Theme.Spacing.xs).frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(
+                                    Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.clear)
+                        .accessibilityLabel(
+                            Text(
+                                verbatim: (searchesFawazNumbers || searchesLayered)
+                                    ? result.referenceDisplay
+                                    : AppLocalization.format(
+                                        "%1$@, Sunnah.now English text", locale: locale, result.referenceDisplay))
+                        )
+                        .accessibilityIdentifier("reader.search.result.\(index)")
+                    }
+                } header: {
+                    let count = results.rows.count.formatted(.number.locale(locale))
+                    Text(
+                        searchesLayered
+                            ? count
+                            : searchesFawazNumbers
+                                ? "Fawaz numbers (\(count))"
+                                : AppLocalization.format(
+                                    "Sunnah.now English (%@)", locale: locale, count)
+                    )
+                    .textCase(nil).accessibilityIdentifier("reader.search.section")
+                }
+            }
+            if let hit = meaningHit, !results.rows.contains(where: { $0.canonicalId == hit.canonicalId }) {
+                Section {
+                    Button {
+                        meaningTask?.cancel()
+                        meaningHit = nil
+                        meaningTask = Task { await onOpen(hit) }
+                    } label: {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                            Text(hit.referenceDisplay).appFont(.subheadline, weight: .semibold)
+                            Text(hit.snippet).appFont(.subheadline).lineLimit(3)
+                            Text(hit.searchSource ?? "").appFont(.caption).foregroundStyle(palette.textSecondary)
+                        }
+                        .foregroundStyle(palette.textPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .listRowBackground(Color.clear)
-                    .accessibilityLabel(
-                        Text(
-                            verbatim: (searchesFawazNumbers || searchesLayered)
-                                ? result.referenceDisplay
-                                : AppLocalization.format(
-                                    "%1$@, Sunnah.now English text", locale: locale, result.referenceDisplay))
-                    )
-                    .accessibilityIdentifier("reader.search.result.\(index)")
+                    .accessibilityIdentifier("reader.search.meaning")
+                } header: {
+                    Text("By meaning").textCase(nil)
                 }
-            } header: {
-                let count = results.rows.count.formatted(.number.locale(locale))
-                Text(
-                    searchesLayered
-                        ? count
-                        : searchesFawazNumbers
-                            ? "Fawaz numbers (\(count))"
-                            : AppLocalization.format(
-                                "Sunnah.now English (%@)", locale: locale, count)
-                )
-                .textCase(nil).accessibilityIdentifier("reader.search.section")
             }
         }.listStyle(.plain).scrollContentBackground(.hidden)
     }
@@ -1402,6 +1464,9 @@ struct ReaderSearchSheet: View {
     }
 
     private func scheduleSearch() {
+        meaningTask?.cancel()
+        meaningHit = nil
+        findingMeaning = false
         searchTask?.cancel()
         generation += 1
         let current = generation

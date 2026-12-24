@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextReplacement
@@ -315,6 +316,42 @@ class DevelopmentContentJourneyTest {
         compose.onNodeWithTag(download).performScrollTo().performClick()
         compose.waitUntil(90_000) {
             app.offline.layeredStatus(collection) is OfflineCollectionStatus.Active
+        }
+    }
+
+    @Test fun submittedMeaningOpensNawawi() {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18770")
+        val app = compose.activity.application as HadithlyApplication
+        prepare(app)
+        compose.onNodeWithTag("tabs.library").performClick()
+        openLibraryCollection(app, "fawaz-ara-nawawi")
+        waitFor("reader.arabic")
+        openReaderMenu()
+        compose.onNodeWithTag("reader.menu.search").performClick()
+        waitFor("reader.search.field")
+        val field = compose.onNodeWithTag("reader.search.field")
+        val id = "fawaz-19066ebdd2e4ef1bb6e42e44f2557baca720701e41eefcb2d7d4d884e11e8a42"
+        val tag = "reader.search.result.$id"
+        compose.waitUntil(6_000) {
+            compose.onAllNodesWithText("Online · By meaning").fetchSemanticsNodes().isNotEmpty()
+        }
+        val query = "what advice about anger did the Prophet keep giving?"
+        field.performClick().performTextReplacement(query)
+        field.performImeAction()
+        field.performTextReplacement("")
+        waitFor("reader.search.hint")
+        field.performTextReplacement(query)
+        waitFor("reader.search.empty")
+        compose.onNodeWithTag(tag).assertDoesNotExist()
+        field.performClick().performImeAction()
+        waitFor(tag)
+        compose.onNodeWithText("By meaning").assertIsDisplayed()
+        compose.onNodeWithText("Fawaz Hadith API").assertIsDisplayed()
+        compose.onNodeWithTag(tag).performClick()
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithTag("reader.search.sheet").fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodes(passageHeader(id), useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
         }
     }
 

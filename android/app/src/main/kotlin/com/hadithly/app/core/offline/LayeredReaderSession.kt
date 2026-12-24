@@ -115,6 +115,14 @@ internal class LayeredReaderSession(
     }
 
     @Volatile private var arabicRevoked = false
+
+    @Volatile private var meaningDeadline = 0.0
+
+    internal fun visibleSearchDigests(locale: String): Set<String> {
+        val shown = hostedSearchDigests[locale].orEmpty()
+        return if (meaningDeadline > System.currentTimeMillis()) shown + referenceDigest else shown
+    }
+
     private val hostedSearchDigests = ConcurrentHashMap<String, Set<String>>()
 
     private val captured = if (recordsRecent && source == Source.REMOTE &&
@@ -276,7 +284,7 @@ internal class LayeredReaderSession(
         for (pack in packs) {
             if (!recheckAccess(locale, pack, check, rendered, onTranslationDenial, onDenial)) return
         }
-        val shown = hostedSearchDigests[locale].orEmpty()
+        val shown = visibleSearchDigests(locale)
         if (shown.isNotEmpty()) {
             val available = try {
                 shown.flatMap { digest ->
@@ -291,6 +299,7 @@ internal class LayeredReaderSession(
                 emptyList()
             }
             if (!available.containsAll(shown)) {
+                meaningDeadline = 0.0
                 hostedSearchDigests.remove(locale)
                 onDenial(Denial.SEARCH_TRANSLATION)
             }
@@ -573,7 +582,8 @@ internal class LayeredReaderSession(
     data class SearchCoverage(
         val downloaded: List<String>,
         val online: List<String>,
-        val onlineUnavailable: Boolean = false
+        val onlineUnavailable: Boolean = false,
+        val meaningLocales: List<String> = emptyList()
     ) {
         val hasNoIndexes: Boolean
             get() = !onlineUnavailable && downloaded.isEmpty() && online.isEmpty()
@@ -592,10 +602,23 @@ internal class LayeredReaderSession(
                 onlineUnavailable = true
             )
         }
+        val locales = if (selection.arabic.manifest.edition.editionId == "ara-nawawi" &&
+            !installedTopic && recent == null
+        ) {
+            try {
+                client.meaningLocales(referenceDigest)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
         if (locale in downloaded &&
             "ar" in downloaded
         ) {
-            return SearchCoverage(downloaded, emptyList())
+            return SearchCoverage(downloaded, emptyList(), meaningLocales = locales)
         }
         val sources = try {
             hostedSearchIndexes(locale, preferredDigest)
@@ -607,7 +630,8 @@ internal class LayeredReaderSession(
         return SearchCoverage(
             downloaded,
             sources.orEmpty().map { it.locale }.filterNot(downloaded::contains),
-            onlineUnavailable = sources == null
+            onlineUnavailable = sources == null,
+            meaningLocales = locales
         )
     }
 
@@ -715,6 +739,42 @@ internal class LayeredReaderSession(
         requireArabicAccess()
         return (hosted + local).filter { it.searchDigest?.let(installation::isDenied) == false }
             .distinctBy { it.canonicalId }.take(limit)
+    }
+
+    suspend fun meaning(query: String, locale: String): EnglishSearchResult? {
+        if (selection.arabic.manifest.edition.editionId != "ara-nawawi" || installedTopic ||
+            recent != null || query.toByteArray().size > 512 ||
+            query.any { it.isDigit() || it == ':' } ||
+            query.none { it.isLetter() } || locale !in setOf("en", "ru", "es")
+        ) {
+            return null
+        }
+        requireArabicAccess()
+        val hit = client.meaning(query, locale, referenceDigest) ?: return null
+        if (hit.manifestSHA256 != referenceDigest || hit.number !in 1..42) return null
+        currentCoroutineContext().ensureActive()
+        val row = page(shards.first().volumeId, hit.number - 1).items.single()
+        if (row.canonicalId != hit.canonicalId ||
+            row.layeredPrimaryNumber != hit.number.toString() ||
+            hostedSearchIndexes("ar").none { it.access.manifestSHA256 == referenceDigest } ||
+            hit.expiresAt <= System.currentTimeMillis()
+        ) {
+            return null
+        }
+        currentCoroutineContext().ensureActive()
+        meaningDeadline = minOf(deadline, hit.expiresAt)
+        return EnglishSearchResult(
+            hadithId = row.canonicalId,
+            canonicalId = row.canonicalId,
+            collectionSlug = row.collectionSlug,
+            providerHadithId = row.providerHadithId,
+            referenceDisplay = "${row.collectionName} · ${hit.number}",
+            snippet = row.arabicText.replace("<br>", " ").take(240),
+            searchSource = selection.arabic.manifest.edition.publisher,
+            searchLocale = "ar",
+            searchDigest = referenceDigest,
+            searchDeadline = meaningDeadline
+        )
     }
 
     suspend fun searchLocation(hit: EnglishSearchResult, locale: String): LayeredPassageLocation? {

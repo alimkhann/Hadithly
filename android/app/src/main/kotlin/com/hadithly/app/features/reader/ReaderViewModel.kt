@@ -2715,6 +2715,21 @@ class ReaderViewModel(
         return coverage.takeIf { layeredSession === session && isLiveLayeredSession() } ?: empty
     }
 
+    internal val canSearchMeaning: Boolean
+        get() = isLayeredReading && collectionSlug == "fawaz-ara-nawawi"
+
+    internal suspend fun searchMeaning(text: String, locale: String): EnglishSearchResult? {
+        val session = layeredSession ?: return null
+        if (!isLiveLayeredSession() || !hasDefaultNetwork()) return null
+        val revision = _layeredSearchRevision.value
+        val language = _state.value.language
+        val hit = session.meaning(text, locale)
+        return hit?.takeIf {
+            layeredSession === session && isLiveLayeredSession() &&
+                revision == _layeredSearchRevision.value && _state.value.language == language
+        }
+    }
+
     suspend fun searchEnglish(text: String): List<EnglishSearchResult> {
         val state = _state.value
         val preferred = state.readingProfile.preferredSource?.takeIf { it.locale == state.language }

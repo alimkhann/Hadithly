@@ -184,6 +184,35 @@ final class LayeredSearchTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: index))
     }
 
+    func testNawawiMeaningRequiresLiveAccessOnOpen() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD70_MEANING"] == "1")
+        let client = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:18770")))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let selected = try await client.selection(collection: "fawaz-ara-nawawi", locale: "ar")
+        let edition = try XCTUnwrap(selected)
+        let store = LayeredInstallation(root: root, appVersion: "0.1.0")
+        let reader = LayeredReaderSession(selection: edition, installation: store, client: client, appVersion: "0.1.0")
+        let exact = try await reader.search("16", locale: "ar", limit: 5, referencesOnly: true)
+        let query = "what advice about anger did the Prophet keep giving?"
+        let candidate = try await reader.meaning(query, locale: "en")
+        let hit = try XCTUnwrap(candidate)
+        _ = try await reader.search("absent phrase", locale: "ar", limit: 5)
+        let tracked = await reader.visibleSearchDigests("ar")
+        XCTAssertEqual(tracked, [edition.arabic.access.manifestSHA256])
+        XCTAssertEqual(exact.map(\.canonicalId), [hit.canonicalId])
+        let opened = await reader.searchLocation(hit, locale: "ar")
+        XCTAssertEqual(opened?.canonicalId, hit.canonicalId)
+        let offline = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534")))
+        let disconnected = LayeredReaderSession(
+            selection: edition, installation: store, client: offline, appVersion: "0.1.0")
+        let unreachable = await disconnected.searchLocation(hit, locale: "ar")
+        XCTAssertNil(unreachable)
+        store.markDenied(edition.arabic.access.manifestSHA256)
+        let denied = await reader.searchLocation(hit, locale: "ar")
+        XCTAssertNil(denied)
+    }
+
     func testPinnedBukhariHostedSearchBeforeInstall() async throws {
         guard let endpoint = ProcessInfo.processInfo.environment["HAD64_HOSTED_SEARCH_URL"] else {
             throw XCTSkip("Requires the isolated pinned Bukhari search registry")

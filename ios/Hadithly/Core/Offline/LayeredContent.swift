@@ -771,6 +771,37 @@ struct LayeredContentClient: Sendable {
         return access
     }
 
+    func meaningLocales(digest: String) async throws -> [String] {
+        guard apiOrigin.scheme == "http", ["localhost", "127.0.0.1"].contains(apiOrigin.host) else { return [] }
+        var arguments = argumentsForVersion
+        arguments["arabicManifestSHA256"] = digest
+        return try await query("getMeaningLocales", arguments: arguments, limit: 256, timeout: 2)
+    }
+
+    struct MeaningHit: Decodable {
+        let manifestSHA256: String
+        let canonicalId: String
+        let number: Int
+        let expiresAt: Double
+    }
+
+    func meaning(query: String, locale: String, digest: String) async throws -> MeaningHit? {
+        guard apiOrigin.scheme == "http", ["localhost", "127.0.0.1"].contains(apiOrigin.host) else { return nil }
+        var request = URLRequest(
+            url: siteOrigin.appendingPathComponent("content/meaning"), cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: 6)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(Self.localQaKey(for: apiOrigin), forHTTPHeaderField: "X-Hadithly-Local-QA")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "query": query, "locale": locale, "manifestSHA256": digest,
+        ])
+        let bytes = try await URLSessionOfflineTransport.fetchBounded(
+            authorize(request), limit: 1024, exactLength: false)
+        try await requireCurrentAccount()
+        return try JSONDecoder().decode(MeaningHit?.self, from: bytes)
+    }
+
     func searchIndexes(arabic: LayeredAccess, translation: String?, locale: String) async throws
         -> [LayeredHostedSearch]
     {

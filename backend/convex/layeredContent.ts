@@ -11,6 +11,8 @@ import {
   storedLayerObject, layerReader, type LayerReader,
 } from "./lib/layeredRelease";
 import { type LayeredSearchIndex, layeredSearchIndex, requireSearchPermissionRef, validateLayeredSearchIndex } from "./lib/layeredSearch";
+import { isLocalContentBackend } from "./lib/developmentContent";
+import { dailyMaximum, meaningLocales, meaningWorker, semanticManifest } from "./lib/semanticSearch";
 import { canonicalJson } from "./lib/offlineDumps";
 
 export function findLayer(ctx: QueryCtx, digest: string) {
@@ -369,6 +371,31 @@ function findLayeredSearch(ctx: QueryCtx, digest: string) {
   return ctx.db.query("layeredContentSearchIndexes")
     .withIndex("by_manifest", q => q.eq("index.manifestSHA256", digest)).unique();
 }
+
+export async function authorizedMeaning(ctx: QueryCtx, key?: string) {
+  if (!isLocalContentBackend(process.env.CONVEX_CLOUD_URL)) return null;
+  const layers = await readInstalledLayers(ctx, key, semanticManifest);
+  if (!layers) return null;
+  const index = await findLayeredSearch(ctx, semanticManifest);
+  if (!index?.stagedAt || index.withdrawnAt !== undefined || index.grantId !== layers.arabic.release.grantId) return null;
+  return layers.arabic;
+}
+
+export async function nextMeaningRequest(ctx: QueryCtx) {
+  const day = Math.floor(Date.now() / 86_400_000);
+  const counter = await ctx.db.query("semanticSearchUsage").unique();
+  return { counter, day, requests: counter?.day === day ? counter.requests + 1 : 1 };
+}
+
+export const getMeaningLocales = query({
+  args: { localQaKey, schemaVersion: v.literal(3), arabicManifestSHA256: v.string() },
+  returns: v.array(v.string()),
+  handler: async (ctx, { localQaKey, arabicManifestSHA256 }) => {
+    if (arabicManifestSHA256 !== semanticManifest || !meaningWorker() ||
+      !await authorizedMeaning(ctx, localQaKey)) return [];
+    return (await nextMeaningRequest(ctx)).requests <= dailyMaximum ? meaningLocales : [];
+  },
+});
 
 async function searchStageGrant(ctx: QueryCtx, digest: string) {
   if (!layeredContentEnabled() || !SHA256.test(digest)) return null;

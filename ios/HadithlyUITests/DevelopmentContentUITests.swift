@@ -150,6 +150,38 @@ final class DevelopmentContentUITests: XCTestCase {
         XCTAssertTrue(reference.waitForExistence(timeout: 20))
     }
 
+    func testSubmittedMeaningOpensNawawi() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD70_MEANING"] == "1")
+        let app = openReader(collection: "fawaz-ara-nawawi", seedEnglish: true)
+        defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.waitForExistence(timeout: 20))
+        openReaderMenu(in: app)
+        app.buttons["reader.menu.search"].tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["By meaning"].waitForExistence(timeout: 6))
+        let hit = app.buttons["reader.search.meaning"]
+        field.tap()
+        let text = "what advice about anger did the Prophet keep giving?"
+        field.typeText(text + "\n")
+        field.buttons.firstMatch.tap()
+        XCTAssertFalse(hit.waitForExistence(timeout: 2))
+        field.tap()
+        field.typeText(text)
+        XCTAssertFalse(hit.waitForExistence(timeout: 2))
+        field.typeText("\n")
+        XCTAssertTrue(hit.waitForExistence(timeout: 15))
+        XCTAssertTrue(hit.label.contains("16"))
+        XCTAssertTrue(hit.label.contains("Fawaz Hadith API"))
+        capture("meaning-result", in: app)
+        hit.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10))
+        let passage = app.buttons.matching(identifier: "reader.hadithLabel")
+            .matching(NSPredicate(format: "label CONTAINS %@", " · 16,")).firstMatch
+        XCTAssertTrue(passage.waitForExistence(timeout: 15))
+        capture("meaning-open", in: app)
+    }
+
     func testPinnedBukhariOnlineSearchOpensReaderBeforeInstall() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD64_HOSTED_SEARCH_URL"] != nil)
         let app = launch(seedEnglish: true)
