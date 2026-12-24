@@ -815,6 +815,20 @@ export default defineSchema({
     expiresAt: v.number(),
   }).index("by_exact_pair", ["sourceId", "locale", "snapshotSHA256", "textSHA256"])
     .index("by_decision_receipt", ["decisionReceipt"]),
+  v2TranslationProcessingPolicies: defineTable({
+    sourceId: v.id("v2TranslationSources"),
+    locale: v.string(),
+    processorModel: v.string(),
+    audience: v.literal("signed_in_readers"),
+    deliveryGrantId: v.id("contentReleaseGrants"),
+    termsReceipt: v.string(),
+    expiresAt: v.number(),
+    revokedAt: v.optional(v.number()),
+    explanationRevision: v.optional(v.string()),
+    explanationProfile: v.optional(v.literal("publisher-explanation-v1")),
+    publisherDigests: v.array(v.string()),
+  }).index("by_source_locale_model_profile", ["sourceId", "locale", "processorModel", "explanationProfile"])
+    .index("by_source_locale_receipt", ["sourceId", "locale", "termsReceipt"]),
   v2TranslationProcessingGrants: defineTable({
     sourceId: v.id("v2TranslationSources"),
     locale: v.string(),
@@ -829,6 +843,7 @@ export default defineSchema({
     layeredAccount: v.optional(v.string()),
     layeredOwnerId: v.optional(v.id("users")),
     publisherDigests: v.optional(v.array(v.string())),
+    processingPolicyId: v.optional(v.id("v2TranslationProcessingPolicies")),
   }).index("by_source_locale_model", ["sourceId", "locale", "processorModel"])
     .index("by_source_account_locale_model", ["sourceId", "layeredAccount", "locale", "processorModel", "explanationProfile"])
     .index("by_source_account_locale_receipt", ["sourceId", "layeredAccount", "locale", "termsReceipt"])
