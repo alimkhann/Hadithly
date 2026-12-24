@@ -505,6 +505,40 @@ class LayeredSearchAcceptanceTest {
         }
     }
 
+    @Test fun nawawiTopicTracksInstalledAccess(): Unit = runBlocking {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18770")
+        val client = checkNotNull(LayeredContentClient.local(BuildConfig.CONVEX_URL))
+        val offline = checkNotNull(LayeredContentClient.local("http://127.0.0.1:65534"))
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = Files.createTempDirectory(context.cacheDir.toPath(), "topics").toFile()
+        try {
+            val edition = checkNotNull(client.selection("fawaz-ara-nawawi", "ar"))
+            val store = LayeredInstallation(root, "0.1.0")
+            val hosted = LayeredReaderSession(edition, store, client, "0.1.0")
+            assertTrue(hosted.search("Anger", "ar", referencesOnly = true).isEmpty())
+            val remote = hosted.search("Anger", "ar").single()
+            assertEquals("AI topics · Anger", remote.topicCaptions["en"])
+            store.install(edition, "ar", client::artifact, client::check, client::reviewedAliases)
+            val reopened = LayeredInstallation(root, "0.1.0")
+            val reader = LayeredReaderSession(
+                edition,
+                reopened,
+                offline,
+                "0.1.0",
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT
+            )
+            assertTrue(reader.search("Anger", "ar", referencesOnly = true).isEmpty())
+            val hit = reader.search("Anger", "ar", networkAvailable = false).single()
+            assertEquals(remote.canonicalId, hit.canonicalId)
+            assertEquals(remote.topicCaptions, hit.topicCaptions)
+            assertEquals(hit.canonicalId, reader.searchLocation(hit, "ar")?.canonicalId)
+            reopened.markDenied(edition.arabic.access.manifestSHA256)
+            assertNull(reader.searchLocation(hit, "ar"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun nawawiMeaningRequiresLiveAccessOnOpen(): Unit = runBlocking {
         assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18770")
         val client = checkNotNull(LayeredContentClient.local(BuildConfig.CONVEX_URL))

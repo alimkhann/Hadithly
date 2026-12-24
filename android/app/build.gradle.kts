@@ -72,6 +72,7 @@ if (hasGoogleServices) {
 android {
     namespace = "com.hadithly.app"
     compileSdk { version = release(36) }
+    sourceSets["debug"].resources.srcDir("../../catalog/private")
 
     defaultConfig {
         applicationId = "com.hadithly.app"

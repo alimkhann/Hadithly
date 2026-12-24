@@ -177,6 +177,33 @@ final class DevelopmentContentUITests: XCTestCase {
         capture("samt-open", in: app)
     }
 
+    func testTopicOpensNawawi() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD72_TOPICS"] == "1")
+        let app = openReader(collection: "fawaz-ara-nawawi", seedEnglish: true)
+        defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.waitForExistence(timeout: 20))
+        openReaderMenu(in: app)
+        app.buttons["reader.menu.search"].tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("Anger")
+        let hit = app.buttons["reader.search.result.0"]
+        XCTAssertTrue(hit.waitForExistence(timeout: 15))
+        XCTAssertTrue(hit.label.contains("AI topics · Anger"))
+        capture("topic-result", in: app)
+        hit.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10))
+        let passage = app.buttons.matching(identifier: "reader.hadithLabel")
+            .matching(NSPredicate(format: "label CONTAINS %@", " · 16,")).firstMatch
+        XCTAssertTrue(passage.waitForExistence(timeout: 15))
+        passage.tap()
+        let topics = app.staticTexts["reader.sourceSheet.topics"]
+        XCTAssertTrue(topics.waitForExistence(timeout: 5))
+        XCTAssertEqual(topics.label, "AI topics · Anger")
+        capture("topic-source", in: app)
+    }
+
     func testSubmittedMeaningOpensNawawi() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD70_MEANING"] == "1")
         let app = openMeaningReader(collection: "fawaz-ara-nawawi")

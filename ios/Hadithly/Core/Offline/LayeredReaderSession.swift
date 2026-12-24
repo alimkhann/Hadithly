@@ -720,7 +720,8 @@ actor LayeredReaderSession {
                         hadithId: entry.id, canonicalId: entry.id, collectionSlug: collection,
                         providerHadithId: entry.id,
                         referenceDisplay: entry.reference.isEmpty ? base.manifest.collectionName : entry.reference,
-                        snippet: "", searchSource: edition.publisher, searchDigest: edition.access.manifestSHA256,
+                        snippet: "", searchSource: edition.publisher,
+                        arabicSearchDigest: referenceDigest, searchDigest: edition.access.manifestSHA256,
                         searchDeadline: deadline)
                 }
             }
@@ -769,7 +770,7 @@ actor LayeredReaderSession {
             referenceDisplay: row.layeredPrimaryNumber == nil
                 ? "\(row.collectionName) · \(row.canonicalId)" : row.readingReference,
             snippet: String(row.arabicText.replacingOccurrences(of: "<br>", with: " ").prefix(240)),
-            searchSource: referenceName, searchDigest: referenceDigest,
+            searchSource: referenceName, arabicSearchDigest: referenceDigest, searchDigest: referenceDigest,
             searchDeadline: meaningDeadline)
     }
 
@@ -1283,6 +1284,7 @@ actor LayeredReaderSession {
             referenceDisplay: labels.isEmpty ? base.collectionName : "\(base.collectionName) · \(labels)",
             layeredPrimaryNumber: passage.primaryPrintedNumber,
             collectionName: base.collectionName, chapterName: chapter, authenticity: authenticity,
+            arabicManifestDigest: referenceDigest,
             layeredArabicIndexSHA256: indexDigest, layeredArabicEdition: edition,
             layeredSourceRecordID: passage.sourceRecordId,
             layeredLegacyAnchor: target?.legacyAnchor, layeredPublisherDetails: passage.publisherDetails,

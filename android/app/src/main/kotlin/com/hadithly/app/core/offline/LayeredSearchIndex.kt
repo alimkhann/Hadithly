@@ -156,7 +156,8 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
         locale: String,
         limit: Int,
         referencesOnly: Boolean = false,
-        foldPrintedDigits: Boolean = false
+        foldPrintedDigits: Boolean = false,
+        manifestDigest: String? = null
     ): List<Pair<String, String>> {
         val normalized = if (referencesOnly) {
             text.trim()
@@ -208,11 +209,21 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
         val column = if (singleCharacter) "characters" else "tokens"
         val expression = if (singleCharacter) base else portableTerms(codePoints, cjk)
         if (expression.isEmpty()) return emptyList()
-        return portableRows(
+        val hits = portableRows(
             "SELECT $fields FROM lexical JOIN passages id ON id.ordinal=lexical.docid " +
                 "WHERE $column MATCH ? ORDER BY id.ordinal LIMIT ?",
             arrayOf("\"$expression\"", limit.toString())
         )
+        if (hits.size >= limit || locale != "ar" || manifestDigest == null) return hits
+        val ids = ReadingTopics.matches(manifestDigest, text)
+        if (ids.isEmpty()) return hits
+        val placeholders = ids.joinToString(",") { "?" }
+        val matches = portableRows(
+            "SELECT $fields FROM passages id WHERE id.canonicalId IN ($placeholders) " +
+                "ORDER BY id.ordinal LIMIT ?",
+            (ids + limit.toString()).toTypedArray()
+        )
+        return (hits + matches).distinctBy { it.first }.take(limit)
     }
 
     private fun portableRows(sql: String, args: Array<String>): List<Pair<String, String>> {
@@ -320,7 +331,7 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
             else -> null
         }
 
-        private fun key(text: String): String = buildString {
+        fun key(text: String): String = buildString {
             Normalizer.normalize(
                 text,
                 Normalizer.Form.NFKC

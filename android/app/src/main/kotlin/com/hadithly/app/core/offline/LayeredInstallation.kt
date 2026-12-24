@@ -442,6 +442,10 @@ internal class LayeredInstallation(
                             layeredLocation = location,
                             searchSource = layer.manifest.edition.publisher,
                             searchLocale = layer.manifest.locale,
+                            topicCaptions = ReadingTopics.captions(
+                                base.access.manifestSHA256,
+                                hit.id
+                            ),
                             searchDigest = layer.access.manifestSHA256,
                             searchDeadline = deadline
                         )
@@ -467,6 +471,10 @@ internal class LayeredInstallation(
                             append(arabic.lexical(it, limit), base)
                         }
                     }
+                }
+                if (!referencesOnly && results.size < limit) {
+                    val ids = ReadingTopics.matches(base.access.manifestSHA256, text)
+                    append(ids.filterNot(seen::contains).mapNotNull(arabic::location), base)
                 }
             }
         }
@@ -549,7 +557,8 @@ internal class LayeredInstallation(
                             edition.locale,
                             limit,
                             referencesOnly,
-                            foldPrintedDigits
+                            foldPrintedDigits,
+                            edition.access.manifestSHA256
                         )
                     }
                 } catch (error: SQLiteDatabaseCorruptException) {

@@ -43,6 +43,7 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
     /// before this field existed keep decoding; missing stays hidden.
     let narratorAr: String?
     let referenceDisplay: String
+    private(set) var arabicManifestDigest: String?
     private(set) var layeredPrimaryNumber: String? = nil
     let collectionName: String
     let chapterName: String?
@@ -95,6 +96,7 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
         chapterName: String?,
         authenticity: ReaderAuthenticity,
         sourceEditions: [String: [PublisherEdition]]? = nil,
+        arabicManifestDigest: String? = nil,
         layeredArabicIndexSHA256: String? = nil,
         layeredArabicEdition: LayeredEdition? = nil,
         layeredSourceRecordID: String? = nil,
@@ -119,6 +121,7 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
         self.chapterName = chapterName
         self.authenticity = authenticity
         self.sourceEditions = sourceEditions
+        self.arabicManifestDigest = arabicManifestDigest
         self.layeredArabicIndexSHA256 = layeredArabicIndexSHA256
         self.layeredArabicEdition = layeredArabicEdition
         self.layeredSourceRecordID = layeredSourceRecordID

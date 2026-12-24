@@ -407,6 +407,7 @@ actor LayeredInstallation {
                         hadithId: hit.id, canonicalId: hit.id, collectionSlug: collection, providerHadithId: hit.id,
                         referenceDisplay: hit.reference.isEmpty ? base.manifest.collectionName : hit.reference,
                         snippet: hit.snippet, layeredLocation: location, searchSource: layer.manifest.edition.publisher,
+                        arabicSearchDigest: base.access.manifestSHA256,
                         searchDigest: layer.access.manifestSHA256,
                         searchDeadline: min(base.access.expiresAt, layer.access.expiresAt)))
                 seen.insert(hit.id)
@@ -430,6 +431,12 @@ actor LayeredInstallation {
             if results.isEmpty, let phrase = LayeredSearchIndex.arabicTopic(text) {
                 try append(arabic.lexical(phrase, limit: limit), from: base)
             }
+        }
+        if !referencesOnly, results.count < limit,
+            let catalog = ReadingTopics.catalog(for: base.access.manifestSHA256)
+        {
+            let ids = catalog.matches(text).filter { !seen.contains($0) }
+            try append(ids.compactMap { try arabic.location(for: $0) }, from: base)
         }
         try Task.checkCancellation()
         let checkedAt = now()
@@ -465,7 +472,7 @@ actor LayeredInstallation {
                 defer { database.close() }
                 return try database.portableMatches(
                     text, locale: edition.locale, limit: limit, referencesOnly: referencesOnly,
-                    foldPrintedDigits: foldPrintedDigits)
+                    foldPrintedDigits: foldPrintedDigits, manifestDigest: edition.access.manifestSHA256)
             } catch let error as LayeredSearchIndex.Failure where error.corrupt && attempt == 0 {
                 try fs.removeItem(at: index)
             }

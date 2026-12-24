@@ -1327,11 +1327,18 @@ struct ReaderSearchSheet: View {
         .foregroundStyle(palette.textSecondary)
     }
 
+    private func topicCaption(_ result: EnglishSearchResult) -> String? {
+        guard let digest = result.arabicSearchDigest else { return nil }
+        return ReadingTopics.catalog(for: digest)?.caption(
+            id: result.canonicalId, language: locale.language.languageCode?.identifier ?? "en")
+    }
+
     private var resultsList: some View {
         List {
             if !results.rows.isEmpty {
                 Section {
                     ForEach(Array(results.rows.enumerated()), id: \.element.id) { index, result in
+                        let caption = topicCaption(result)
                         Button {
                             Task { await onOpen(result) }
                         } label: {
@@ -1348,6 +1355,9 @@ struct ReaderSearchSheet: View {
                                 if let source = result.searchSource {
                                     Text(source).appFont(.caption).foregroundStyle(palette.textSecondary)
                                 }
+                                if let caption {
+                                    Text(verbatim: caption).appFont(.caption).foregroundStyle(palette.textSecondary)
+                                }
                             }.padding(.vertical, Theme.Spacing.xs).frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(
                                     Rectangle())
@@ -1357,7 +1367,7 @@ struct ReaderSearchSheet: View {
                         .accessibilityLabel(
                             Text(
                                 verbatim: (searchesFawazNumbers || searchesLayered)
-                                    ? result.referenceDisplay
+                                    ? [result.referenceDisplay, caption].compactMap { $0 }.joined(separator: ", ")
                                     : AppLocalization.format(
                                         "%1$@, Sunnah.now English text", locale: locale, result.referenceDisplay))
                         )
@@ -1386,6 +1396,9 @@ struct ReaderSearchSheet: View {
                         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                             Text(hit.referenceDisplay).appFont(.subheadline, weight: .semibold)
                             Text(hit.snippet).appFont(.subheadline).lineLimit(3)
+                            if let caption = topicCaption(hit) {
+                                Text(verbatim: caption).appFont(.caption).foregroundStyle(palette.textSecondary)
+                            }
                             Text(hit.searchSource ?? "").appFont(.caption).foregroundStyle(palette.textSecondary)
                         }
                         .foregroundStyle(palette.textPrimary)

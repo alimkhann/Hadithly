@@ -40,3 +40,7 @@ session-ses_*.md
 
 # archived Expo monorepo, kept on archive/legacy branch
 legacy/
+
+# Owner-local derived topic catalog
+/catalog/private/
+/backend/tools/topics/.private/

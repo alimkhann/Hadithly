@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		014178EF13463FA24E283FD8 /* ReadingTopics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 384BEA2611EAB1B7BB8CA484 /* ReadingTopics.swift */; };
 		01D27BB991FDDA575FDD22D3 /* AnalyticsMetric.swift in Sources */ = {isa = PBXBuildFile; fileRef = 664EE3B55248D4CA2FD5549A /* AnalyticsMetric.swift */; };
 		01F779E64AA8C97398CE1CE9 /* ReaderOpeningFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A607382278D7A3260488EF3 /* ReaderOpeningFixture.swift */; };
 		036E9EA1BF4F782965C46522 /* VisualPolishUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7895C065859FFB24FBA70250 /* VisualPolishUITests.swift */; };
@@ -75,6 +76,7 @@
 		33FC99DE32E942D10DA1A0E8 /* GuestDataStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60ADF5B4FE4B19D653444A35 /* GuestDataStore.swift */; };
 		341D35EB10DD277F784A6C91 /* OfflineStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9910C3CDB5264655FBE53631 /* OfflineStoreTests.swift */; };
 		344A074772C2DE2C6BE75268 /* Literata.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 1DAAA9A39EBB3BE92FF2852C /* Literata.ttf */; };
+		34D4A6269A8A30A8D38AAB82 /* ReadingTopics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 384BEA2611EAB1B7BB8CA484 /* ReadingTopics.swift */; };
 		34E17BDACFE57E8BD5DF0DD1 /* PurchaseOperationQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2551260A0763FE446F62383A /* PurchaseOperationQueue.swift */; };
 		35633D7FDF886A67DF6E6A4C /* ReaderR6ATests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9E276C7BB0A47328BEE4799 /* ReaderR6ATests.swift */; };
 		35D4BBB154E4F55C388965CD /* DevelopmentContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05E657FF6C7513D0EE86E285 /* DevelopmentContent.swift */; };
@@ -469,6 +471,7 @@
 		30CBA6737A888372D8DE9DAE /* cover_ibn_majah.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = cover_ibn_majah.png; sourceTree = "<group>"; };
 		30CC2E71A270EECA2E3A0904 /* ReaderModelsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderModelsTests.swift; sourceTree = "<group>"; };
 		36F188EAA20AB992F436BA25 /* ReaderBrightness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderBrightness.swift; sourceTree = "<group>"; };
+		384BEA2611EAB1B7BB8CA484 /* ReadingTopics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingTopics.swift; sourceTree = "<group>"; };
 		38A7F52E74A00D9F75975C71 /* ReaderSettingsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSettingsUITests.swift; sourceTree = "<group>"; };
 		398D9309E16109EB729AE761 /* cover_mishkat.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = cover_mishkat.png; sourceTree = "<group>"; };
 		39B0DDAB20497F044EBBE954 /* ReaderFixturePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderFixturePage.swift; sourceTree = "<group>"; };
@@ -872,6 +875,7 @@
 				EE73E5175E87D670128BAE86 /* OfflineModels.swift */,
 				DED99B0D0A9341E8C0F4F7B2 /* OfflineProbe.swift */,
 				CC2EAB93DD5FFF34DDFE6CD3 /* OfflineStore.swift */,
+				384BEA2611EAB1B7BB8CA484 /* ReadingTopics.swift */,
 			);
 			path = Offline;
 			sourceTree = "<group>";
@@ -1356,6 +1360,7 @@
 				F2533A8183DA35A0E306E10C /* Resources */,
 				8199428F13960EE68E2D53BA /* Frameworks */,
 				0DA55D29E078EFD66D91F0EF /* Embed Foundation Extensions */,
+				6B6CC6B7304633EB44C59E58 /* Package owner-local topic catalog */,
 			);
 			buildRules = (
 			);
@@ -1559,6 +1564,27 @@
 			shellPath = /bin/sh;
 			shellScript = "if [ \"$CONFIGURATION\" != Debug ] || [ \"$ACTION\" = install ]; then\n  echo 'error: The private Hadithly preview is Debug-only.'\n  exit 1\nfi\n";
 		};
+		6B6CC6B7304633EB44C59E58 /* Package owner-local topic catalog */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/../catalog",
+			);
+			name = "Package owner-local topic catalog";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/reading-topics.json",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\nsource=\"$SCRIPT_INPUT_FILE_0/private/reading-topics.json\"\ndestination=\"$SCRIPT_OUTPUT_FILE_0\"\nif [ \"$CONFIGURATION\" = Debug ] && [ -f \"$source\" ]; then\n  cp \"$source\" \"$destination\"\nelse\n  rm -f \"$destination\"\nfi\n";
+		};
 		707C65EC51B6D0CE7198A5BF /* Configure development networking */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -1759,6 +1785,7 @@
 				EA72281356FD9A846C40FD99 /* ReadingPosition+Convex.swift in Sources */,
 				90B55B838DAAFDFB3BD9AC79 /* ReadingPosition.swift in Sources */,
 				70E0D23265AED0B22138FF9E /* ReadingProgress.swift in Sources */,
+				014178EF13463FA24E283FD8 /* ReadingTopics.swift in Sources */,
 				A468D0669C62C5B40BC96CC5 /* RootView.swift in Sources */,
 				C81371B22F771899A74872C1 /* SavedFilterBar.swift in Sources */,
 				0E4E4BEE5E879F6B48AFBB95 /* SavedItemRow.swift in Sources */,
@@ -1886,6 +1913,7 @@
 				BFE81B47FA8AD87E1DBE67D4 /* ReadingPosition+Convex.swift in Sources */,
 				AB745868824379E83B8A4CB1 /* ReadingPosition.swift in Sources */,
 				D7E6EC13DC11AE023AC086D8 /* ReadingProgress.swift in Sources */,
+				34D4A6269A8A30A8D38AAB82 /* ReadingTopics.swift in Sources */,
 				9A7FE0A284D397C58E96EC40 /* RootView.swift in Sources */,
 				183389BF154A90916593DA8C /* SavedFilterBar.swift in Sources */,
 				A39A19A1D715385AFFA9FE8B /* SavedItemRow.swift in Sources */,

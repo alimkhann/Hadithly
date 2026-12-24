@@ -319,6 +319,24 @@ class DevelopmentContentJourneyTest {
         }
     }
 
+    @Test fun topicOpensNawawiWithoutSubmitting() {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18770")
+        openNawawiSearch()
+        val id = "fawaz-19066ebdd2e4ef1bb6e42e44f2557baca720701e41eefcb2d7d4d884e11e8a42"
+        val tag = "reader.search.result.$id"
+        compose.onNodeWithTag("reader.search.field").performClick().performTextReplacement("Anger")
+        waitFor(tag)
+        compose.onNode(hasTestTag(tag) and hasText("AI topics · Anger"))
+            .assertIsDisplayed().performClick()
+        waitForPassage(id)
+        compose.onNode(passageHeader(id), useUnmergedTree = true).performClick()
+        waitFor("reader.sourceSheet.topics")
+        compose.onNode(hasTestTag("reader.sourceSheet.topics") and hasText("AI topics · Anger"))
+            .assertIsDisplayed()
+    }
+
+    private fun openNawawiSearch() = openSearch("fawaz-ara-nawawi")
+
     @Test fun submittedMeaningOpensNawawi() {
         assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18770")
         openMeaningResult(
@@ -339,7 +357,7 @@ class DevelopmentContentJourneyTest {
         )
     }
 
-    private fun openMeaningResult(slug: String, id: String, query: String, publisher: String) {
+    private fun openSearch(slug: String) {
         val app = compose.activity.application as HadithlyApplication
         prepare(app)
         compose.onNodeWithTag("tabs.library").performClick()
@@ -352,6 +370,10 @@ class DevelopmentContentJourneyTest {
         openReaderMenu()
         compose.onNodeWithTag("reader.menu.search").performClick()
         waitFor("reader.search.field")
+    }
+
+    private fun openMeaningResult(slug: String, id: String, query: String, publisher: String) {
+        openSearch(slug)
         val field = compose.onNodeWithTag("reader.search.field")
         val tag = "reader.search.result.$id"
         compose.waitUntil(6_000) {
@@ -369,6 +391,10 @@ class DevelopmentContentJourneyTest {
         compose.onNodeWithText("By meaning").assertIsDisplayed()
         compose.onNodeWithText(publisher).assertIsDisplayed()
         compose.onNodeWithTag(tag).performClick()
+        waitForPassage(id)
+    }
+
+    private fun waitForPassage(id: String) {
         compose.waitUntil(20_000) {
             compose.onAllNodesWithTag("reader.search.sheet").fetchSemanticsNodes().isEmpty() &&
                 compose.onAllNodes(passageHeader(id), useUnmergedTree = true)

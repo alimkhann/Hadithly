@@ -1,0 +1,62 @@
+{
+  "en": {
+    "prefix": "AI topics",
+    "intention": "Intention",
+    "prayer": "Prayer",
+    "fasting": "Fasting",
+    "charity": "Charity",
+    "anger": "Anger",
+    "neighbors": "Neighbors",
+    "pilgrimage": "Pilgrimage",
+    "forgiveness": "Forgiveness",
+    "knowledge": "Knowledge"
+  },
+  "ar": {
+    "prefix": "موضوعات بالذكاء الاصطناعي",
+    "intention": "النية",
+    "prayer": "الصلاة",
+    "fasting": "الصيام",
+    "charity": "الصدقة",
+    "anger": "الغضب",
+    "neighbors": "الجيران",
+    "pilgrimage": "الحج",
+    "forgiveness": "المغفرة",
+    "knowledge": "طلب العلم"
+  },
+  "ru": {
+    "prefix": "Темы от ИИ",
+    "intention": "Намерение",
+    "prayer": "Намаз",
+    "fasting": "Пост",
+    "charity": "Милостыня",
+    "anger": "Гнев",
+    "neighbors": "Соседи",
+    "pilgrimage": "Хадж",
+    "forgiveness": "Прощение",
+    "knowledge": "Знания"
+  },
+  "kk": {
+    "prefix": "ЖИ анықтаған тақырыптар",
+    "intention": "Ниет",
+    "prayer": "Намаз",
+    "fasting": "Ораза",
+    "charity": "Садақа",
+    "anger": "Ашу",
+    "neighbors": "Көршілер",
+    "pilgrimage": "Қажылық",
+    "forgiveness": "Кешірім",
+    "knowledge": "Білім"
+  },
+  "es": {
+    "prefix": "Temas de IA",
+    "intention": "Intención",
+    "prayer": "Oración",
+    "fasting": "Ayuno",
+    "charity": "Caridad",
+    "anger": "Ira",
+    "neighbors": "Vecinos",
+    "pilgrimage": "Peregrinación",
+    "forgiveness": "Perdón",
+    "knowledge": "Conocimiento"
+  }
+}
