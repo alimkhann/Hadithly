@@ -159,11 +159,11 @@ final class ReaderR6ATests: XCTestCase {
         XCTAssertEqual(portuguese.matchingVoices(tags + ["pt", "pt-PT"], language: { $0 }), ["pt-BR"])
     }
 
-    func testSpeechPreservesSourceAndReadsTheArabicHonorific() {
+    func testSpeechKeepsExactArabicBytesIncludingTheHonorific() {
         let source = "  رَسُولُ اللَّهِ ﷺ\n"
         let track = SpeechTrack(passage: "second", locale: "ar", edition: "source", label: "Arabic", text: source)
         XCTAssertEqual(Array(track.text.utf8), Array(source.utf8))
-        XCTAssertEqual(track.spokenText, "  رَسُولُ اللَّهِ صلى الله عليه وسلم\n")
+        XCTAssertEqual(Array(track.spokenText.utf8), Array(source.utf8))
         XCTAssertTrue(track.matches("ar-001"))
         XCTAssertFalse(track.matches("en-US"))
         let regional = SpeechTrack(passage: "first", locale: "en-GB", edition: "other", label: "English", text: source)
