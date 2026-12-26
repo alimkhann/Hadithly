@@ -157,11 +157,55 @@ final class LayeredContentTests: XCTestCase {
             "https://192.168.1.2:3210", "https://example.convex.cloud:443",
             "https://example.convex.cloud.evil.test",
         ] {
-            XCTAssertNil(LayeredContentClient.accountOrigins(for: URL(string: denied)), denied)
+            XCTAssertNil(LayeredContentClient.accountOrigins(for: URL(string: denied), setting: nil), denied)
         }
         XCTAssertNotNil(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:3210")))
         XCTAssertNil(LayeredContentClient(localAPI: lan))
     }
+
+    #if DEBUG
+    func testEdgeRequiresThePinnedDeploymentAndTwoProtectedReceipts() throws {
+        let account = LayeredContentClient.Account(
+            sessionID: "sim", subject: "reader", isCurrent: { true }, token: { nil })
+        let arabic = LayeredAccess(
+            manifestSHA256: String(repeating: "a", count: 64), expiresAt: 1, protectedAccountSubject: "reader")
+        let layer = LayeredAccess(
+            manifestSHA256: String(repeating: "b", count: 64), expiresAt: 1, protectedAccountSubject: "reader")
+        let receipt = LayeredArtifact(sha256: String(repeating: "c", count: 64), byteSize: 123)
+        let path = "/content/layered/\(arabic.manifestSHA256)/\(layer.manifestSHA256)/\(receipt.sha256)"
+        let local = "http://127.0.0.1:3210"
+        let pin = local + "|" + arabic.manifestSHA256
+        let client = try XCTUnwrap(LayeredContentClient(accountAPI: URL(string: local), account: account, setting: pin))
+        let download = client.forOfflineDownload(wifiOnly: true)
+        let request = try download.artifactRequest(receipt, arabic: arabic, layer: layer)
+        XCTAssertEqual(request.url?.absoluteString, "http://127.0.0.1:3212" + path)
+        XCTAssertNil(request.value(forHTTPHeaderField: "X-Hadithly-Local-QA"))
+        let guest = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: local)))
+        let open = LayeredAccess(manifestSHA256: arabic.manifestSHA256, expiresAt: 1)
+        XCTAssertEqual(try guest.artifactRequest(receipt, arabic: open, layer: open).url?.port, 3211)
+        XCTAssertEqual(try client.artifactRequest(receipt, arabic: open, layer: layer).url?.port, 3211)
+        XCTAssertEqual(try client.artifactRequest(receipt, arabic: arabic, layer: open).url?.port, 3211)
+        XCTAssertEqual(try client.artifactRequest(receipt, arabic: layer, layer: layer).url?.port, 3211)
+        let other = LayeredAccess(manifestSHA256: layer.manifestSHA256, expiresAt: 1, protectedAccountSubject: "other")
+        XCTAssertThrowsError(try client.artifactRequest(receipt, arabic: arabic, layer: other))
+        for invalid in ["", pin + "/", pin.uppercased(), "http://localhost:3210|" + arabic.manifestSHA256] {
+            XCTAssertNil(LayeredContentClient.accountOrigins(for: URL(string: local), setting: invalid))
+        }
+        for origin in [
+            "http://localhost:65534", "http://192.168.0.1:3210", "https://giddy-ox-648.eu-west-1.convex.cloud",
+        ] {
+            let endpoint = LayeredContentClient.accountOrigins(
+                for: URL(string: origin), setting: origin + "|" + arabic.manifestSHA256)
+            XCTAssertNil(endpoint?.edge)
+        }
+        let dev = "https://festive-cobra-664.eu-west-1.convex.cloud"
+        let hosted = try XCTUnwrap(
+            LayeredContentClient(
+                accountAPI: URL(string: dev), account: account, setting: dev + "|" + arabic.manifestSHA256))
+        let hostedRequest = try hosted.artifactRequest(receipt, arabic: arabic, layer: layer)
+        XCTAssertEqual(hostedRequest.url?.absoluteString, "https://content-dev.hadithly.app" + path)
+    }
+    #endif
 
     func testPrivateLocalAccountAcceptsOnlyPublicOrItsOwnScope() throws {
         let account = LayeredContentClient.Account(

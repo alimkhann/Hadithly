@@ -146,7 +146,7 @@ data class PublishedContentProvider(
 )
 
 internal object ProtectedContentOrigin {
-    private const val WORKER = "https://content-dev.hadithly.app"
+    const val WORKER = "https://content-dev.hadithly.app"
 
     fun permitsObject(url: String, kind: String, digest: String): Boolean =
         DevelopmentContent.objectOrigin(url, kind, digest) == WORKER

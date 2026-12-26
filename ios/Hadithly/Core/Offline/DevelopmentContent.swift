@@ -139,7 +139,7 @@ struct PublishedContentProvider: Sendable {
 }
 
 enum ProtectedContentOrigin {
-    private static let worker = "https://content-dev.hadithly.app"
+    static let worker = "https://content-dev.hadithly.app"
 
     static func permitsObject(_ url: String, kind: String, digest: String) -> Bool {
         DevelopmentContent.objectOrigin(url, kind: kind, hash: digest) == worker
