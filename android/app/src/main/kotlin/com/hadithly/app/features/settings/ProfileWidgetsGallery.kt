@@ -559,7 +559,7 @@ internal fun widgetGalleryStage(
 private data class WidgetVariant(val kind: Int, val wide: Boolean, val large: Boolean = false)
 
 @Composable
-private fun WidgetGalleryPreview(
+internal fun WidgetGalleryPreview(
     index: Int,
     title: String,
     daily: DailyWidgetSnapshot?,
