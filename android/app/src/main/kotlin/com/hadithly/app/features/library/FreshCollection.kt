@@ -19,6 +19,8 @@ internal suspend fun HadithlyApplication.freshCollection(
         readerCatalogRows(offline.curatedCollections(), offline.usesAuthoritativeReaderCatalog)
     val work = libraryWorkIdentity(slug)
     val session = currentLibrarySession()
+    val owner = library.actionScope
+    if (!library.isActionCurrent(owner)) return null
     val profile = preferences.readingProfile(work, session?.subject)
     val settings = preferences.preferences.value
     val language = settings.translationLocale
@@ -27,13 +29,11 @@ internal suspend fun HadithlyApplication.freshCollection(
     fun card() = libraryWorkCards(rows())
         .firstOrNull { group -> group.tag == work }
 
-    fun current() = session == currentLibrarySession() &&
+    fun current() = library.isActionCurrent(owner) && session == currentLibrarySession() &&
         settings == preferences.preferences.value &&
         profile == preferences.readingProfile(work, session?.subject)
 
-    val pinned = profile.referenceEdition ?: profile.sourceReferenceEdition?.takeIf {
-        profile.preferredFor(language) != null
-    }
+    val pinned = profile.pinnedReference(language)
     val initial = card() ?: return original.takeIf {
         pinned == null && !offline.usesAuthoritativeReaderCatalog
     }
@@ -91,6 +91,10 @@ internal suspend fun HadithlyApplication.freshCollection(
     if (!current()) return null
     val group = card() ?: return null
     val preferred = fallback(group)
+    if (library.progress.value.any {
+            it.collectionSlug == preferred.slug && ReaderOpenTarget.hasExactLibraryProgress(it)
+        }
+    ) return preferred
     val coverage = offline.localReadingCoverage(
         listOf(preferred.slug) + group.editions.map { it.slug }.filterNot { it == preferred.slug },
         language
@@ -98,8 +102,16 @@ internal suspend fun HadithlyApplication.freshCollection(
     currentCoroutineContext().ensureActive()
     if (!current()) return null
     val live = card() ?: return null
-    return live.freshEdition(fallback(live), coverage::get)
+    val currentPreferred = fallback(live)
+    if (library.progress.value.any {
+            it.collectionSlug == currentPreferred.slug && ReaderOpenTarget.hasExactLibraryProgress(it)
+        }
+    ) return currentPreferred
+    return live.freshEdition(currentPreferred, coverage::get)
 }
+
+internal fun UnifiedReadingProfile.pinnedReference(language: String): String? =
+    referenceEdition ?: sourceReferenceEdition?.takeIf { preferredFor(language) != null }
 
 internal fun recentEdition(work: LibraryWorkCard, entries: List<ProgressEntry>): LibraryEdition? {
     val choices = work.editions.associateBy(LibraryEdition::slug)
@@ -130,7 +142,7 @@ internal fun HadithlyApplication.libraryFallback(
     }
     return work.readingEdition(
         language,
-        profile.referenceEdition,
+        profile.pinnedReference(language),
         recent?.slug,
         standardMatches,
         offlineBase,

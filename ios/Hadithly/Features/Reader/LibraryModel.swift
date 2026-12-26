@@ -154,6 +154,12 @@ struct LibraryEditionGroup: Identifiable {
         "reader.work." + PublishedReadingProfile.key(reference: work, subject: subject)
     }
 
+    static func savedReference(_ work: String, subject: String?, language: String) -> String? {
+        UserDefaults.standard.string(forKey: referencePreference(work, subject: subject))
+            ?? PublishedReadingProfile.explicitReference(
+                key: PublishedReadingProfile.key(reference: work, subject: subject), locale: language)
+    }
+
     var title: String { Self.titles[id] ?? Self.collectionDisplayTitle(for: primary.slug, original: primary.name) }
     var routeSlugs: [String] { editions.map(\.slug) }
     func mayHaveUnloadedEditions(catalogIncomplete: Bool) -> Bool {
@@ -333,10 +339,10 @@ enum LibraryFreshOpen {
         environment: AppEnvironment,
         library: UserLibraryModel
     ) async -> LibraryEditionGroup.Edition? {
-        guard !Task.isCancelled, let originalGroup = currentGroup() else { return nil }
+        let scope = library.actionScope
+        guard !Task.isCancelled, library.isActionCurrent(scope), let originalGroup = currentGroup() else { return nil }
         let session = currentLibrarySession()
         let store = environment.offline
-        let referenceKey = LibraryEditionGroup.referencePreference(originalGroup.id, subject: session?.subject)
         let readingKey = PublishedReadingProfile.key(reference: originalGroup.id, subject: session?.subject)
         func readingLanguage() -> String {
             let preferences = environment.preferences.preferences
@@ -344,8 +350,7 @@ enum LibraryFreshOpen {
         }
         let language = readingLanguage()
         func savedReference() -> String? {
-            UserDefaults.standard.string(forKey: referenceKey)
-                ?? PublishedReadingProfile.explicitReference(key: readingKey, locale: language)
+            LibraryEditionGroup.savedReference(originalGroup.id, subject: session?.subject, language: language)
         }
         let reference = savedReference()
         func preference(for edition: LibraryEditionGroup.Edition) -> PublishedLayerChoice? {
@@ -379,8 +384,8 @@ enum LibraryFreshOpen {
         if let reference, !originalGroup.routeSlugs.contains(reference) {
             guard store.usesAuthoritativeReaderCatalog else { return nil }
             await store.discoverSettingsSources()
-            guard !Task.isCancelled, currentLibrarySession() == session, readingLanguage() == language,
-                savedReference() == reference,
+            guard !Task.isCancelled, library.isActionCurrent(scope), currentLibrarySession() == session,
+                readingLanguage() == language, savedReference() == reference,
                 let live = currentGroup(), live.id == originalGroup.id
             else { return nil }
             return live.editions.first { $0.slug == reference }
@@ -395,7 +400,8 @@ enum LibraryFreshOpen {
         }) { return initial }
 
         func remainsCurrent() -> Bool {
-            !Task.isCancelled && currentLibrarySession() == session && readingLanguage() == language
+            !Task.isCancelled && library.isActionCurrent(scope) && currentLibrarySession() == session
+                && readingLanguage() == language
                 && savedReference() == reference
                 && preference(for: initial) == layer
         }
@@ -404,12 +410,17 @@ enum LibraryFreshOpen {
         }
         guard remainsCurrent(), let group = currentGroup(), group.id == originalGroup.id else { return nil }
         let preferredStart = fallback(in: group)
-        if preference(for: preferredStart) != nil { return preferredStart }
+        if preference(for: preferredStart) != nil || library.progress.contains(where: {
+            $0.collectionSlug == preferredStart.slug && ReaderOpenTarget.hasExactLibraryProgress($0)
+        }) { return preferredStart }
 
         let candidates = [preferredStart] + group.editions.filter { $0 != preferredStart }
         let evidence = await store.freshOpenCoverages(candidates.map(\.slug), locale: language)
         guard remainsCurrent(), let live = currentGroup(), live.id == group.id else { return nil }
-        if preference(for: preferredStart) != nil, live.editions.contains(preferredStart) { return preferredStart }
+        let currentStart = fallback(in: live)
+        if preference(for: currentStart) != nil || library.progress.contains(where: {
+            $0.collectionSlug == currentStart.slug && ReaderOpenTarget.hasExactLibraryProgress($0)
+        }) { return currentStart }
         return bestCoveredEdition(in: candidates.filter { live.editions.contains($0) }) { slug in
             guard let reading = evidence[slug], store.isCurrentFreshOpenCoverage(reading, slug: slug, locale: language)
             else { return nil }
