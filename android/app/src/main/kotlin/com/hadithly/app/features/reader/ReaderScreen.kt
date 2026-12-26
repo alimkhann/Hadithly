@@ -2667,11 +2667,12 @@ private fun ReaderPage(
     val section = remember(selectedVolume, readingResources) {
         selectedVolume?.let { sourceSectionHeading(it, readingResources) }
     }
-    val cornerTitle = collectionTitle ?: section?.title ?: section?.label ?: selectedVolume?.let { volume ->
-        volume.title.takeIf(String::isNotBlank)?.let {
-            volumeCornerTitle(it, localizedVolumeName)
-        } ?: volumeHeaderNumber(volume)?.let(localizedVolumeName)
-    }
+    val cornerTitle = collectionTitle ?: section?.title ?: section?.label
+        ?: selectedVolume?.let { volume ->
+            volume.title.takeIf(String::isNotBlank)?.let {
+                volumeCornerTitle(it, localizedVolumeName)
+            } ?: volumeHeaderNumber(volume)?.let(localizedVolumeName)
+        }
     val cornerRange = remember(state.selectedVolumeId, state.pages, state.preparedCacheRevision) {
         val volumeId = state.selectedVolumeId ?: return@remember null
         val page = state.pages.getOrNull(pageIndex) ?: return@remember null
@@ -6370,7 +6371,10 @@ internal fun ContentsSheet(
                         val heading = if (section ==
                             null
                         ) {
-                            volumeHeading(volume, reading, arabicResources, arabicVisible, readingLocale == "ar")
+                            volumeHeading(
+                                volume, reading, arabicResources, arabicVisible,
+                                readingLocale == "ar"
+                            )
                         } else {
                             null
                         }

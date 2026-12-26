@@ -451,15 +451,23 @@ class ReaderR6Round3Test {
     @Test
     fun `named volume is not replaced by its first chapter`() {
         val named = OutlineVolume(
-            volumeId = "2", title = "The Book of Prayer",
-            firstChapterTitle = "Call to prayer", hadithCount = 5.0
+            volumeId = "2",
+            title = "The Book of Prayer",
+            firstChapterTitle = "Call to prayer",
+            hadithCount = 5.0
         )
         assertEquals("The Book of Prayer", volumeHeaderTitle(named))
         val generic = OutlineVolume(
-            volumeId = "2", title = "Volume 2", firstChapterTitle = "Belief",
-            chapters = listOf(OutlineChapter(
-                title = "Belief", arabicTitle = "كتاب الإيمان", firstProviderHadithId = "8"
-            ))
+            volumeId = "2",
+            title = "Volume 2",
+            firstChapterTitle = "Belief",
+            chapters = listOf(
+                OutlineChapter(
+                    title = "Belief",
+                    arabicTitle = "كتاب الإيمان",
+                    firstProviderHadithId = "8"
+                )
+            )
         )
         assertEquals("Belief", volumeHeaderTitle(generic))
         assertEquals("كتاب الإيمان", volumeHeaderTitle(generic, arabicOnly = true))
