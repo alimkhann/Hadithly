@@ -3258,7 +3258,7 @@ final class ReaderModel {
                 && layeredWarmTargets().contains { $0.volume == start.volume && $0.index == start.index }
         }
         guard current(),
-            let result = await readPublication(for: row, session: session, generation: generation),
+            let result = await readPublication(for: row, session: session, generation: generation, preview: true),
             current()
         else { return }
         func stable(_ outcome: PublishedReadingOutcome?) -> Bool {
@@ -3490,7 +3490,7 @@ final class ReaderModel {
 
     private func readPublication(
         for row: ReaderHadith, session: LayeredReaderSession, generation: Int,
-        showPrimaryImmediately: Bool = false
+        showPrimaryImmediately: Bool = false, preview: Bool = false
     ) async -> Publication? {
         let locale = language
         let profile = publishedProfile
@@ -3518,7 +3518,8 @@ final class ReaderModel {
             do {
                 (actual, result.fallback) = try await session.readPrimary(
                     row, locale: locale, preference: preference, pinned: pinned,
-                    allowFallback: topic == nil && profile.allowsResolution(for: locale), choices: publishedChoices)
+                    allowFallback: topic == nil && profile.allowsResolution(for: locale), choices: publishedChoices,
+                    preview: preview)
                 result.main = actual.map(PublishedReadingOutcome.available) ?? .unavailable(.unavailable)
             } catch { result.main = .unavailable(.init(error)) }
             guard current() else { return nil }
@@ -3527,7 +3528,7 @@ final class ReaderModel {
         if channels.translation, let second = profile.comparison {
             do {
                 let block = try await session.readPublished(
-                    row, locale: second.locale, choice: second, role: .comparison)
+                    row, locale: second.locale, choice: second, role: .comparison, preview: preview)
                 if block.digest != actual?.digest { result.comparison = .available(block) }
             } catch { result.comparison = .unavailable(.init(error)) }
             guard current() else { return nil }

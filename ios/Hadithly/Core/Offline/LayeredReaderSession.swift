@@ -184,13 +184,34 @@ actor LayeredReaderSession {
     }
 
     private func readingLayer(
-        locale: String, choice: PublishedLayerChoice?, expectedDigest: String?, role: PublishedReadingRole
+        locale: String, choice: PublishedLayerChoice?, expectedDigest: String?, role: PublishedReadingRole,
+        preview: Bool = false
     ) async throws -> AuthorizedLayer {
         try await requireArabicAccess()
         let expected = expectedDigest ?? choice?.digest
         func matches(_ layer: AuthorizedLayer?) -> Bool {
             guard let layer, layer.manifest.locale == locale else { return false }
             return (choice?.accepts(layer) ?? true) && (expected.map { $0 == layer.access.manifestSHA256 } ?? true)
+        }
+        if preview {
+            // Prefetch may use the already-selected publication, but cannot
+            // choose another edition on behalf of an uncommitted passage.
+            let selected: AuthorizedLayer?
+            switch role {
+            case .main:
+                selected = mainReadingLayer
+                if choice == nil, expected == nil,
+                    automaticLayers[locale]?.access.manifestSHA256 != selected?.access.manifestSHA256
+                {
+                    throw PublishedReadingFailure.unavailable
+                }
+            case .comparison: selected = comparisonReadingLayer
+            case .matched, .fallback: throw PublishedReadingFailure.unavailable
+            }
+            guard let layer = selected, matches(layer), client.permits(layer.access),
+                layer.access.allowsReading(at: Date()), !installation.isDenied(layer.access.manifestSHA256)
+            else { throw PublishedReadingFailure.unavailable }
+            return layer
         }
         let cached: AuthorizedLayer?
         if role == .main && choice == nil && expected == nil {
@@ -246,18 +267,19 @@ actor LayeredReaderSession {
 
     func readPublished(
         _ hadith: ReaderHadith, locale: String, choice: PublishedLayerChoice?, expectedDigest: String? = nil,
-        role: PublishedReadingRole
+        role: PublishedReadingRole, preview: Bool = false
     ) async throws -> PublishedReadingBlock {
         let volume = try verifiedVolume(for: hadith)
-        let layer = try await readingLayer(locale: locale, choice: choice, expectedDigest: expectedDigest, role: role)
+        let layer = try await readingLayer(
+            locale: locale, choice: choice, expectedDigest: expectedDigest, role: role, preview: preview)
         try Task.checkCancellation()
-        if role == .main {
+        if !preview, role == .main {
             if choice == nil && expectedDigest == nil { automaticLayers[locale] = layer }
             mainReadingLayer = layer
             translationLayer = layer
             translationLocale = locale
             checkedTranslation = true
-        } else if role == .comparison {
+        } else if !preview, role == .comparison {
             comparisonReadingLayer = layer
         }
         guard let text = try await renderedTranslation(hadith: hadith, volume: volume, layer: layer)
@@ -269,12 +291,18 @@ actor LayeredReaderSession {
         }
         var title: String?
         if let id = hadith.chapterId, layer.manifest.translatedOutline != nil {
-            titleLayer = layer
+            if preview {
+                guard titleLayer?.access.manifestSHA256 == layer.access.manifestSHA256
+                else { throw PublishedReadingFailure.unavailable }
+            } else {
+                titleLayer = layer
+            }
             title = await chapterTitles(volume: volume, digest: layer.access.manifestSHA256)[id]
             try Task.checkCancellation()
             try await requireArabicAccess()
             guard client.permits(layer.access), layer.access.allowsReading(at: .now),
-                !installation.isDenied(layer.access.manifestSHA256)
+                !installation.isDenied(layer.access.manifestSHA256),
+                !preview || titleLayer?.access.manifestSHA256 == layer.access.manifestSHA256
             else { throw PublishedReadingFailure.accessUnavailable }
         }
         return PublishedReadingBlock(
@@ -285,10 +313,10 @@ actor LayeredReaderSession {
 
     func readPrimary(
         _ hadith: ReaderHadith, locale: String, preference: PublishedLayerChoice?, pinned: String?,
-        allowFallback: Bool, choices: [LayeredLocalePage.Coverage]
+        allowFallback: Bool, choices: [LayeredLocalePage.Coverage], preview: Bool = false
     ) async throws -> (PublishedReadingBlock, Bool) {
         try await PublishedReadingPolicy.read(
-            locale: locale, allowFallback: pinned == nil && allowFallback,
+            locale: locale, allowFallback: !preview && pinned == nil && allowFallback,
             inventory: {
                 choices.isEmpty ? await self.availableChoices() : choices
             },
@@ -297,7 +325,7 @@ actor LayeredReaderSession {
                     hadith, locale: locale,
                     choice: candidate.map(PublishedLayerChoice.init) ?? (pinned == nil ? preference : nil),
                     expectedDigest: candidate?.manifestSHA256 ?? pinned,
-                    role: candidate == nil ? (pinned == nil ? .main : .matched) : .fallback)
+                    role: candidate == nil ? (pinned == nil ? .main : .matched) : .fallback, preview: preview)
             })
     }
 
