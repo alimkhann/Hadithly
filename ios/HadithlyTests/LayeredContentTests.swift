@@ -585,12 +585,40 @@ final class LayeredContentTests: XCTestCase {
     }
 
     @MainActor
-    func testPinnedBukhariWarmsOnlyTheAdjacentEdge() async throws {
+    private func pinnedBukhariEndpoint(locale: String) async throws -> URL {
         try XCTSkipUnless(
             ProcessInfo.processInfo.environment["HAD73_REAL_BUKHARI"] == "1",
             "Requires the owner-local pinned Sunnah.now registry")
+        if ProcessInfo.processInfo.environment["HAD73_OWNER_LOCAL_BUKHARI"] == "1" {
+            let configured = (Bundle.main.object(forInfoDictionaryKey: "ConvexURL") as? String)
+                .flatMap { URL(string: $0) }
+            let endpoint = try XCTUnwrap(
+                configured.flatMap { LayeredContentClient.hasConfiguredOwnerLocalCapability(for: $0) ? $0 : nil },
+                "Use the existing owner-configured Local QA Debug build; no alternate origin is allowed")
+            let client = try XCTUnwrap(LayeredContentClient(localAPI: endpoint))
+            let selected = try await client.selection(collection: "bukhari", locale: locale)
+            let selection = try XCTUnwrap(selected, "Owner-local Bukhari release is not available")
+            let base = selection.arabic.manifest
+            let translation = selection.translation?.manifest
+            let snapshot = "bc965e339462c5a56946c9276f89a5bfbafe704cfa5fbdaf419ccf819f4cdd96"
+            guard base.edition.editionId == "sunnah-now-bukhari-ar", base.edition.publisher == "Sunnah.now",
+                base.edition.revision == "v0.1.1",
+                base.edition.snapshotSHA256 == snapshot, base.passageCount == 7277,
+                selection.arabicContentSHA256 == "c0409ad130a59551e017a3983199b93083504ea07cdb5f91628c904245e9a42d",
+                locale == "ar"
+                    || (translation?.edition.editionId == "sunnah-now-bukhari-en"
+                        && translation?.edition.revision == "v0.1.1"
+                        && translation?.edition.snapshotSHA256 == snapshot && translation?.passageCount == 7276)
+            else { throw PublishedReadingFailure.unverifiedMapping }
+            return endpoint
+        }
         let port = ProcessInfo.processInfo.environment["HAD73_MULTI_EDITION"] == "1" ? 18762 : 18754
-        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)"))
+        return try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)"))
+    }
+
+    @MainActor
+    func testPinnedBukhariWarmsOnlyTheAdjacentEdge() async throws {
+        let endpoint = try await pinnedBukhariEndpoint(locale: "ar")
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = OfflineStore(
@@ -677,13 +705,14 @@ final class LayeredContentTests: XCTestCase {
 
     @MainActor
     func testPinnedBukhariPreloadsBothExactPublishedNeighborReceipts() async throws {
-        try XCTSkipUnless(
-            ProcessInfo.processInfo.environment["HAD73_REAL_BUKHARI"] == "1",
-            "Requires the owner-local pinned Sunnah.now Arabic and English publications")
-        let port = ProcessInfo.processInfo.environment["HAD73_MULTI_EDITION"] == "1" ? 18762 : 18754
-        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)"))
+        let endpoint = try await pinnedBukhariEndpoint(locale: "en")
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
+        let key = PublishedReadingProfile.key(reference: LibraryEditionGroup.workID(for: "bukhari"), subject: nil)
+        let defaults = UserDefaults.standard
+        let previousProfile = defaults.data(forKey: key)
+        defaults.removeObject(forKey: key)
+        defer { defaults.set(previousProfile, forKey: key) }
         let store = OfflineStore(
             rootURL: root, chunkDirectory: root.appendingPathComponent("chunks"), layeredLocalAPI: endpoint)
         await store.refreshContentCatalog()
@@ -691,7 +720,7 @@ final class LayeredContentTests: XCTestCase {
             convex: ConvexClientWithAuth(
                 deploymentUrl: endpoint.absoluteString, authProvider: ClerkConvexAuthProvider()),
             collectionSlug: "bukhari", collectionName: "Bukhari", language: "en", isSignedIn: { false },
-            openVolumeId: "2", openHadithNumber: "14")
+            openVolumeId: "volume-2")
         reader.offlineStore = store
         reader.start()
         defer { reader.stop() }
@@ -722,6 +751,16 @@ final class LayeredContentTests: XCTestCase {
             XCTAssertNil(reader.pendingTurn)
         }
 
+        // Not every fixture registers legacy numeric aliases. Enter the actual
+        // source volume and step through its canonical ids instead of assuming one.
+        try await waitUntil { reader.currentPageHadiths.first?.canonicalId == "sunnah-now-bukhari-8" }
+        for reference in 9...14 {
+            let expected = "sunnah-now-bukhari-\(reference)"
+            try await waitUntil { reader.renderedNeighbor(.next)?.payload.items.first?.canonicalId == expected }
+            let neighbor = try XCTUnwrap(reader.renderedNeighbor(.next))
+            XCTAssertTrue(reader.commitRenderedPage(neighbor))
+            XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, expected)
+        }
         try await waitUntil {
             reader.currentPageHadiths.first?.canonicalId == "sunnah-now-bukhari-14"
                 && reader.translationLayoutSettled
