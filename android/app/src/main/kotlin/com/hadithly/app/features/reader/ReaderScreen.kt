@@ -6372,7 +6372,10 @@ internal fun ContentsSheet(
                             null
                         ) {
                             volumeHeading(
-                                volume, reading, arabicResources, arabicVisible,
+                                volume,
+                                reading,
+                                arabicResources,
+                                arabicVisible,
                                 readingLocale == "ar"
                             )
                         } else {
