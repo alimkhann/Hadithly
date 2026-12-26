@@ -972,8 +972,15 @@ final class ReaderR5UITests: XCTestCase {
         expectLandscape(true, after: "rotating to landscape before closing")
         if lockBeforeClosing {
             let menu = app.buttons["reader.menu"]
-            XCTAssertTrue(menu.waitForNonExistence(timeout: 10), "Previous reader controls must have cleared")
+            XCTAssertTrue(menu.waitForExistence(timeout: 3), "Rotation must preserve visible reader controls")
+            if menu.label == "Close reader menu" {
+                menu.tap()
+                XCTAssertTrue(menuLock.waitForNonExistence(timeout: 3))
+            }
+            try tapReaderGutter(in: app)
+            XCTAssertTrue(menu.waitForNonExistence(timeout: 3), "Only an explicit page tap hides the controls")
             try revealControls()
+            XCTAssertEqual(menu.label, "Open reader menu")
             menu.tap()
             XCTAssertTrue(menuLock.waitForExistence(timeout: 3))
             if !menuLock.isHittable { app.descendants(matching: .any)["reader.menuStack"].firstMatch.swipeUp() }
