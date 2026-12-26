@@ -119,7 +119,8 @@ export const getDefaultForProviderRef = query({
     if (!hadith) return null;
     const language = canonicalizeLocaleTag(args.language);
     if (!language) return null;
-    const row = await availableDefault(ctx, hadith, language);
+    const licenses: ReaderSourceLicenseReads = new Map();
+    const row = await findDefault(ctx, hadith, language, row => publicReaderTranslationAvailable(ctx, row, hadith, licenses));
     return row ? publicTranslation(row) : null;
   },
 });
@@ -141,7 +142,9 @@ export const getDefaultForHadithLanguage = internalQuery({
   handler: async (ctx, args) => {
     const hadith = await ctx.db.get(args.hadithId);
     const language = canonicalizeLocaleTag(args.language);
-    return hadith && language ? await availableDefault(ctx, hadith, language) : null;
+    if (!hadith || !language) return null;
+    const licenses: ReaderSourceLicenseReads = new Map();
+    return findDefault(ctx, hadith, language, row => publicReaderTranslationAvailable(ctx, row, hadith, licenses));
   },
 });
 
