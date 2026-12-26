@@ -4,19 +4,34 @@ import XCTest
 
 @MainActor
 final class ReaderPagingTests: XCTestCase {
-    func testIdleTouchActivityWaitsForReleaseAndEightQuietSeconds() {
-        let activity = ReaderIdleTouchActivity()
-        XCTAssertEqual(activity.remaining(at: 107, startedAt: 100), 1)
-        activity.record(true, at: 107)
-        XCTAssertNil(activity.remaining(at: 120, startedAt: 100))
-        activity.record(false, at: 120)
-        XCTAssertEqual(activity.remaining(at: 127, startedAt: 100), 1)
-        XCTAssertEqual(activity.remaining(at: 128, startedAt: 100), 0)
-        activity.record(true, at: 129)
-        activity.record(false, at: 130)
-        XCTAssertEqual(activity.remaining(at: 137, startedAt: 100), 1)
-        XCTAssertEqual(activity.remaining(at: 138, startedAt: 100), 0)
-        XCTAssertEqual(activity.remaining(at: 145, startedAt: 140), 3)
+    func testChromeFollowsOnlyMeaningfulUserScrollAndReverses() {
+        var intent = ReaderChromeScrollIntent()
+        XCTAssertNil(intent.update(offset: 100, extent: 800, userScrolling: false, chromeVisible: true))
+        XCTAssertNil(intent.update(offset: 100, extent: 800, userScrolling: true, chromeVisible: true))
+        XCTAssertNil(intent.update(offset: 110, extent: 800, userScrolling: true, chromeVisible: true))
+        XCTAssertNil(intent.update(offset: 115, extent: 800, userScrolling: true, chromeVisible: true))
+        XCTAssertEqual(intent.update(offset: 125, extent: 800, userScrolling: true, chromeVisible: true), false)
+        XCTAssertNil(intent.update(offset: 117, extent: 800, userScrolling: true, chromeVisible: false))
+        XCTAssertNil(intent.update(offset: 121, extent: 800, userScrolling: true, chromeVisible: false))
+        XCTAssertEqual(intent.update(offset: 96, extent: 800, userScrolling: true, chromeVisible: false), true)
+        // Programmatic restore, reflow and rubber-band overscroll reset the direction baseline.
+        XCTAssertNil(intent.update(offset: 650, extent: 800, userScrolling: false, chromeVisible: true))
+        XCTAssertNil(intent.update(offset: 650, extent: 800, userScrolling: true, chromeVisible: true))
+        XCTAssertNil(intent.update(offset: 705, extent: 900, userScrolling: true, chromeVisible: true))
+        XCTAssertNil(intent.update(offset: 910, extent: 900, userScrolling: true, chromeVisible: true))
+        XCTAssertNil(intent.update(offset: 900, extent: 900, userScrolling: true, chromeVisible: true))
+    }
+
+    func testOpeningCoverRetainsMeasuredBookAndIgnoresNonCoverSources() throws {
+        let viewport = CGSize(width: 390, height: 844)
+        let list = try XCTUnwrap(ReaderOpeningCoverGeometry(source: .libraryCollection("bukhari"), size: .init(width: 56, height: 82)))
+        XCTAssertEqual(list.width(in: viewport), 56)
+        XCTAssertTrue(list.boardOnly)
+        let home = try XCTUnwrap(ReaderOpeningCoverGeometry(source: .homeRecommendation("bukhari", slot: 2), size: .init(width: 111, height: 167)))
+        XCTAssertEqual(home.width(in: viewport), 111)
+        XCTAssertFalse(home.boardOnly)
+        XCTAssertNil(ReaderOpeningCoverGeometry(source: .libraryCollection("bukhari"), size: .init(width: 390, height: 350)))
+        XCTAssertNil(ReaderOpeningCoverGeometry(source: .daily, size: .init(width: 111, height: 167)))
     }
 
     func testBehavioralDirectionMatrix() {

@@ -786,7 +786,7 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["a5.returned"].waitForExistence(timeout: 5))
     }
 
-    func testReaderChromeIdleAndSettingsDetent() {
+    func testReaderChromeToggleAndSettingsDetent() {
         let app = edgeFixture(reduceMotion: true)
         defer { app.terminate() }
         edgeLocation(app, "2:1")
@@ -796,7 +796,8 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 3))
         let text = app.staticTexts["reader.arabic"].firstMatch
         let textFrame = text.frame
-        XCTAssertTrue(menu.waitForNonExistence(timeout: 10))
+        center.tap()
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 3))
         XCTAssertEqual(text.frame.minY, textFrame.minY, accuracy: 1)
         center.tap()
         XCTAssertTrue(menu.waitForExistence(timeout: 3))
@@ -826,7 +827,7 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 3))
     }
 
-    func testReaderIdleTimerWaitsForTouchRelease() {
+    func testReaderControlsRemainVisibleWhileIdleOrHolding() {
         let app = edgeFixture(reduceMotion: true)
         defer { app.terminate() }
         edgeLocation(app, "2:1")
@@ -837,8 +838,25 @@ final class ReaderR5UITests: XCTestCase {
         margin.press(forDuration: 9)
         XCTAssertTrue(menu.exists, "Reader controls must remain visible while touching the page")
         Thread.sleep(forTimeInterval: 5)
-        XCTAssertTrue(menu.exists, "Reader controls must remain visible for eight seconds after release")
+        XCTAssertTrue(menu.exists, "Reader controls must remain visible until a real scroll or explicit toggle")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.45)).tap()
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 3))
+    }
+
+    func testReaderRealVerticalScrollHidesAndRestoresChrome() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-A5ContentsNavigationFixture"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_RECENT": "1"]
+        app.launch()
+        defer { app.terminate() }
+        let menu = app.buttons["reader.menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "Fresh entry must be unfocused")
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.76))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
         XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
+        end.press(forDuration: 0.05, thenDragTo: start, withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "Scroll toward the beginning restores chrome")
     }
 
     func testReaderOrientationLockPreservesHadithAndRestoresPortrait() throws {
@@ -1284,6 +1302,7 @@ final class ReaderR5UITests: XCTestCase {
             thenHoldForDuration: 0)
         XCTAssertTrue(element("reader.pendingTurn", in: app).waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["paging.page"].label, "0")
+        XCTAssertFalse(app.staticTexts["a5.requests"].label.contains("turn-animation"))
         XCTAssertTrue(arabic.isHittable, "The outgoing reading text must remain visible while waiting")
         let waiting = XCTAttachment(screenshot: app.screenshot())
         waiting.name = "pending-outgoing-readable"
@@ -1297,6 +1316,11 @@ final class ReaderR5UITests: XCTestCase {
                         predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])
                 ], timeout: 5) == .completed)
         XCTAssertFalse(element("reader.pendingTurn", in: app).exists)
+        let trace = app.staticTexts["a5.requests"].label
+        let animation = trace.range(of: "turn-animation"), commit = trace.range(of: "turn-commit")
+        XCTAssertNotNil(animation)
+        XCTAssertNotNil(commit)
+        if let animation, let commit { XCTAssertLessThan(animation.lowerBound, commit.lowerBound) }
         let landed = XCTAttachment(screenshot: app.screenshot())
         landed.name = "pending-target-landed"
         landed.lifetime = .keepAlways

@@ -151,6 +151,49 @@ enum ReaderEntrySource: Hashable {
     case onboarding
 }
 
+struct ReaderOpeningCoverGeometry: Equatable {
+    let size: CGSize
+    let boardOnly: Bool
+
+    init?(source: ReaderEntrySource, size: CGSize) {
+        switch source {
+        case .libraryCollection: boardOnly = true
+        case .todayCollection, .homeRecommendation, .continueReading: boardOnly = false
+        case .daily, .saved, .onboarding: return nil
+        }
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
+            (0.5...0.85).contains(size.width / size.height)
+        else { return nil }
+        self.size = size
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.size.width == rhs.size.width && lhs.size.height == rhs.size.height && lhs.boardOnly == rhs.boardOnly
+    }
+
+    func width(in viewport: CGSize) -> CGFloat {
+        max(0, min(size.width, viewport.width - 2 * Theme.Spacing.xl, viewport.height * 0.40))
+    }
+}
+
+private struct ReaderEntryCoverSizes: PreferenceKey {
+    static let defaultValue: [ReaderEntrySource: ReaderOpeningCoverGeometry] = [:]
+    static func reduce(value: inout [ReaderEntrySource: ReaderOpeningCoverGeometry], nextValue: () -> [ReaderEntrySource: ReaderOpeningCoverGeometry]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, updated in updated })
+    }
+}
+
+private struct ReaderOpeningCoverGeometryKey: EnvironmentKey {
+    static let defaultValue: ReaderOpeningCoverGeometry? = nil
+}
+
+extension EnvironmentValues {
+    var readerOpeningCoverGeometry: ReaderOpeningCoverGeometry? {
+        get { self[ReaderOpeningCoverGeometryKey.self] }
+        set { self[ReaderOpeningCoverGeometryKey.self] = newValue }
+    }
+}
+
 struct ReaderEntryPresentation {
     struct LibraryTopics {
         let epoch: UUID
@@ -165,10 +208,16 @@ struct ReaderEntryPresentation {
 extension View {
     @ViewBuilder
     func readerEntrySource(_ source: ReaderEntrySource, in namespace: Namespace.ID?) -> some View {
+        let measured = background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: ReaderEntryCoverSizes.self, value:
+                    ReaderOpeningCoverGeometry(source: source, size: geometry.size).map { [source: $0] } ?? [:])
+            }
+        }
         if #available(iOS 18, *), let namespace {
-            matchedTransitionSource(id: source, in: namespace)
+            measured.matchedTransitionSource(id: source, in: namespace)
         } else {
-            self
+            measured
         }
     }
 
@@ -214,6 +263,8 @@ private struct ReaderEntryCover<Destination: View>: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var retainedTarget: ReaderOpenTarget?
+    @State private var sourceSizes: [ReaderEntrySource: ReaderOpeningCoverGeometry] = [:]
+    @State private var retainedCoverGeometry: ReaderOpeningCoverGeometry?
 
     private var transitionTarget: Binding<ReaderOpenTarget?> {
         Binding(get: { item ?? retainedTarget }, set: { item = $0 })
@@ -229,15 +280,22 @@ private struct ReaderEntryCover<Destination: View>: ViewModifier {
         content.fullScreenCover(
             isPresented: isPresented,
             onDismiss: {
-                if item == nil { retainedTarget = nil }
+                if item == nil { retainedTarget = nil; retainedCoverGeometry = nil }
             }
         ) {
             PresentedReader(item: transitionTarget, namespace: namespace, reduceMotion: reduceMotion, reader: reader)
+                .environment(\.readerOpeningCoverGeometry, retainedCoverGeometry ?? (item?.entrySource.flatMap { sourceSizes[$0] }))
                 .modifier(BetaFeedbackHost())
                 .interactiveDismissDisabled()
         }
-        .onChange(of: item, initial: true) { _, target in
-            if let target { retainedTarget = target }
+        .onPreferenceChange(ReaderEntryCoverSizes.self) { sourceSizes = $0 }
+        .onChange(of: item, initial: true) { previous, target in
+            if let target {
+                if previous == nil || retainedCoverGeometry == nil {
+                    retainedCoverGeometry = target.entrySource.flatMap { sourceSizes[$0] }
+                }
+                retainedTarget = target
+            }
         }
         .transaction(value: item?.id) { transaction in
             if reduceMotion {

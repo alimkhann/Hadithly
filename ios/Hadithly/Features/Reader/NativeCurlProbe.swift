@@ -139,6 +139,13 @@ private struct NativeCurlProbePage: View {
 
 #endif
 
+struct NativeReaderTurn {
+    let id: UUID
+    let turn: ReaderPageTurn
+    let destination: ReaderModel.RenderedPageContext
+    let settle: (Bool) -> Bool
+}
+
 struct NativeReaderCurl: UIViewControllerRepresentable {
     let current: ReaderModel.RenderedPageContext
     let previous: ReaderModel.RenderedPageContext?
@@ -147,6 +154,7 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
     let navigationRevision: Int
     let enabled: Bool
     let backside: Color?
+    let programmaticTurn: NativeReaderTurn?
     let content: (ReaderModel.RenderedPageContext) -> AnyView
     let onTransition: () -> Void
     let makeTurnWitness: () -> ReaderTurnWitness?
@@ -175,6 +183,7 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
         private var hosts: [String: UIHostingController<AnyView>] = [:]
         private var backHosts: [String: UIHostingController<AnyView>] = [:]
         private var transitioning = false
+        private var lastProgrammaticTurn: UUID?
         private var pending:
             (
                 page: ReaderModel.RenderedPageContext, revision: Int, originID: String, witness: ReaderTurnWitness?
@@ -219,7 +228,17 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
             }
             let revision = parent.navigationRevision
             let origin = parent.current.id
-            let animationDirection: UIPageViewController.NavigationDirection = isLeft ? .reverse : .forward
+            animate(destination, turn: turn, in: controller) { [weak self] finished in
+                finished && self?.parent?.commit(destination, revision, origin, witness) == true
+            }
+        }
+
+        private func animate(_ destination: ReaderModel.RenderedPageContext, turn: ReaderPageTurn,
+            in controller: UIPageViewController, settle: @escaping (Bool) -> Bool)
+        {
+            guard let parent, !transitioning else { _ = settle(false); return }
+            let goesLeft = (turn == .previous) == (parent.direction == .ltr)
+            let animationDirection: UIPageViewController.NavigationDirection = goesLeft ? .reverse : .forward
             transitioning = true
             parent.onTransition()
             let pages: [UIViewController] = if let color = parent.backside {
@@ -228,9 +247,9 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
                 [host(for: destination)]
             }
             controller.setViewControllers(pages, direction: animationDirection, animated: true) { [weak self, weak controller] finished in
-                guard let self, let controller else { return }
+                guard let self, let controller else { _ = settle(false); return }
                 self.transitioning = false
-                if finished, self.parent?.commit(destination, revision, origin, witness) == true { return }
+                if settle(finished) { return }
                 guard let current = self.parent?.current else { return }
                 controller.setViewControllers([self.host(for: current)], direction: .forward, animated: false)
             }
@@ -245,7 +264,13 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
                 edgeTap = gesture
             }
             controller.gestureRecognizers.forEach { $0.isEnabled = parent.enabled && !verticalTouch }
-            guard !transitioning else { return }
+            if transitioning {
+                if let turn = parent.programmaticTurn, turn.id != lastProgrammaticTurn {
+                    lastProgrammaticTurn = turn.id
+                    DispatchQueue.main.async { _ = turn.settle(false) }
+                }
+                return
+            }
             let pages = [parent.previous, parent.current, parent.next].compactMap { $0 }
             let ids = Set(pages.map(\.id))
             hosts = hosts.filter { ids.contains($0.key) }
@@ -280,6 +305,16 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
             DispatchQueue.main.async { [weak self, weak visible] in
                 guard let view = visible?.view else { return }
                 self?.prioritizePageTurns(in: view)
+            }
+            if let turn = parent.programmaticTurn, turn.id != lastProgrammaticTurn {
+                lastProgrammaticTurn = turn.id
+                DispatchQueue.main.async { [weak self, weak controller] in
+                    guard let self, let controller, self.parent?.programmaticTurn?.id == turn.id else {
+                        _ = turn.settle(false)
+                        return
+                    }
+                    self.animate(turn.destination, turn: turn.turn, in: controller, settle: turn.settle)
+                }
             }
         }
 
