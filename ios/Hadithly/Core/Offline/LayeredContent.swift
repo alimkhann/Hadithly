@@ -486,6 +486,17 @@ struct LayeredLocalePage: Decodable, Sendable {
     var coverage: [PublisherCoverage]? = nil
 }
 
+struct LayeredReadingCoverage: Decodable, Sendable {
+    let collectionId: String
+    let locale: String
+    let arabicAccess: LayeredAccess
+    let translationAccess: LayeredAccess
+    let total: Int
+    let translated: Int
+    let arabicMinAppVersion: String
+    let translationMinAppVersion: String
+}
+
 struct LayeredHostedSearch: Decodable, Sendable {
     struct Index: Decodable, Sendable {
         let searchSchemaVersion: Int
@@ -739,6 +750,18 @@ struct LayeredContentClient: Sendable {
             }
         }
         return selection
+    }
+
+    func defaultTranslationCoverage(candidates: [String: String], locale: String) async throws -> [LayeredReadingCoverage] {
+        guard candidates.count <= 8 else { throw LayeredContentError.invalidManifest }
+        var args = argumentsForVersion
+        args["locale"] = locale
+        args["candidates"] = candidates.sorted { $0.key < $1.key }.map {
+            ["collectionId": $0.key, "arabicManifestSHA256": $0.value]
+        }
+        if supportsTitles && locale == "en" { args["translatedOutlineVersion"] = 1 }
+        return try await query(
+            "getLayeredDefaultTranslationCoverage", arguments: args, limit: 16 * 1024, capturesFailure: true, timeout: 2)
     }
 
     func readingTranslation(

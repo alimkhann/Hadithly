@@ -135,7 +135,7 @@ final class ReaderModelsTests: XCTestCase {
     }
 
     @MainActor
-    func testFreshLibraryCoverageUsesFractionAndKeepsUnknownSeparate() throws {
+    func testFreshLibraryCoverageUsesCanonicalCountThenFractionAndKeepsUnknownSeparate() throws {
         let first = LibraryEditionGroup.Edition(slug: "first", name: "First")
         let later = LibraryEditionGroup.Edition(slug: "later", name: "Later")
         let unverified = LibraryEditionGroup.Edition(slug: "unverified", name: "Unverified")
@@ -143,8 +143,10 @@ final class ReaderModelsTests: XCTestCase {
         let laterCoverage = try XCTUnwrap(TranslationCoverage(translated: 500, total: 750))
         let coverage = [first.slug: firstCoverage, later.slug: laterCoverage]
         for editions in [[first, unverified, later], [later, unverified, first]] {
-            XCTAssertEqual(LibraryFreshOpen.bestCoveredEdition(in: editions) { coverage[$0] }, later)
+            XCTAssertEqual(LibraryFreshOpen.bestCoveredEdition(in: editions) { coverage[$0] }, first)
         }
+        let tied = [first.slug: firstCoverage, later.slug: try XCTUnwrap(TranslationCoverage(translated: 600, total: 750))]
+        XCTAssertEqual(LibraryFreshOpen.bestCoveredEdition(in: [first, later]) { tied[$0] }, later)
         XCTAssertNil(LibraryFreshOpen.bestCoveredEdition(in: [unverified]) { coverage[$0] })
         XCTAssertNil(TranslationCoverage(translated: 9, total: 8))
         XCTAssertEqual(LibraryFreshOpen.bestCoveredEdition(in: [first, later]) { _ in firstCoverage }, first)

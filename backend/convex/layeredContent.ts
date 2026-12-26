@@ -166,6 +166,44 @@ export const getLayeredManifest = query({
   handler: selectLayeredManifest,
 });
 
+// Compact one-work ranking. Only active, authorized default reader packs
+// count here; optional publisher alternatives belong to the coverage sheet.
+const readingCoverageCandidate = v.object({ collectionId: v.string(), arabicManifestSHA256: v.string() });
+const readingCoverage = v.object({
+  collectionId: v.string(), locale: v.string(),
+  arabicAccess: layerAccess, translationAccess: layerAccess,
+  total: v.number(), translated: v.number(),
+  arabicMinAppVersion: v.string(), translationMinAppVersion: v.string(),
+});
+
+export const getLayeredDefaultTranslationCoverage = query({
+  args: { localQaKey, schemaVersion: v.literal(3), locale: v.string(),
+    candidates: v.array(readingCoverageCandidate), translatedOutlineVersion: v.optional(v.literal(1)) },
+  returns: v.array(readingCoverage),
+  handler: async (ctx, { localQaKey, locale, candidates, translatedOutlineVersion }) => {
+    if (!layeredContentEnabled() || locale === "ar" || canonicalizeLocaleTag(locale) !== locale ||
+      candidates.length > 8 || new Set(candidates.map(row => row.collectionId)).size !== candidates.length ||
+      candidates.some(row => !CORPUS_ID.test(row.collectionId) || !SHA256.test(row.arabicManifestSHA256))) return [];
+    const viewer = await layerReader(ctx, localQaKey);
+    if (layeredHostedAccountOnly() && !viewer.identity?.subject) return [];
+    const now = Date.now();
+    const rows = await Promise.all(candidates.map(async ({ collectionId, arabicManifestSHA256 }) => {
+      const base = await readArabic(ctx, collectionId, viewer, now);
+      if (!base || base.access.manifestSHA256 !== arabicManifestSHA256) return null;
+      const pointer = await findLayeredLocale(ctx, collectionId, base.release.arabicContentSHA256, locale);
+      const pack = await chooseCurrentTranslation(ctx, base, pointer, locale, translatedOutlineVersion, viewer, now);
+      if (!pack) return null;
+      const total = base.release.manifest.passageCount;
+      const translated = pack.release.manifest.passageCount;
+      if (!Number.isSafeInteger(total) || total < 1 || total > 131_072 ||
+        !Number.isSafeInteger(translated) || translated < 1 || translated > total) return null;
+      return { collectionId, locale, total, translated, arabicAccess: base.access, translationAccess: pack.access,
+        arabicMinAppVersion: base.release.manifest.minAppVersion, translationMinAppVersion: pack.release.manifest.minAppVersion };
+    }));
+    return rows.filter(row => row !== null);
+  },
+});
+
 const catalogItem = v.object({
   collectionId: v.string(), collectionName: v.string(), editionId: v.string(),
   manifestSHA256: v.string(), passageCount: v.number(), offlineAccessUntil: v.number(),

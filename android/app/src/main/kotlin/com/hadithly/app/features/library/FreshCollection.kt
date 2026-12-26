@@ -16,12 +16,6 @@ internal suspend fun HadithlyApplication.freshCollection(
     val original = LibraryEdition(slug, name)
     fun rows() =
         readerCatalogRows(offline.curatedCollections(), offline.usesAuthoritativeReaderCatalog)
-    if (!offline.permitsLocalLayeredDiscovery) {
-        return original.takeIf {
-            !offline.usesAuthoritativeReaderCatalog ||
-                rows().any { row -> row.first == slug }
-        }
-    }
     val work = libraryWorkIdentity(slug)
     val session = currentLibrarySession()
     val profile = preferences.readingProfile(work, session?.subject)
@@ -30,13 +24,13 @@ internal suspend fun HadithlyApplication.freshCollection(
     val visible = profile.translationVisible ?: settings.translationVisible
 
     fun card() = libraryWorkCards(rows())
-        .firstOrNull { group -> group.editions.any { it.slug == slug } }
+        .firstOrNull { group -> group.tag == work }
 
     fun current() = session == currentLibrarySession() &&
         settings == preferences.preferences.value &&
         profile == preferences.readingProfile(work, session?.subject)
 
-    val initial = card() ?: return null
+    val initial = card() ?: return original.takeIf { !offline.usesAuthoritativeReaderCatalog }
     val pinned = profile.referenceEdition ?: profile.sourceReferenceEdition?.takeIf {
         profile.preferredFor(language) != null
     }
@@ -46,7 +40,7 @@ internal suspend fun HadithlyApplication.freshCollection(
                 offline.layeredCatalogIncomplete
             )
         ) {
-            offline.prepareLocalReadingCatalog()
+            offline.discoverSettingsSources()
         }
         if (!current()) return null
         return card()?.editions?.firstOrNull { it.slug == pinned }
@@ -59,19 +53,19 @@ internal suspend fun HadithlyApplication.freshCollection(
     if (hasGuestReceipt) {
         initial.editions.firstOrNull { it.slug == slug }?.let { return it }
     }
-    recentEdition(initial, library.progress.value)?.let { return it }
     if (initial.editions.size == 1 &&
         !initial.mayHaveUnloadedEditions(offline.layeredCatalogIncomplete)
     ) {
-        return original
+        return initial.editions.single()
     }
+    val initialEdition = initial.editions.firstOrNull { it.slug == slug } ?: initial.defaultEdition
     if (!visible || language == "ar") {
-        if (!offline.layeredCatalogOffline) return original
-        return initial.offlineFallback(original) {
+        if (!offline.layeredCatalogOffline) return initialEdition
+        return initial.offlineFallback(initialEdition) {
             offline.layeredLibraryAvailability(it, "ar")?.availableOffline == true
         }
     }
-    if (profile.preferredFor(language) != null) return original
+    if (profile.preferredFor(language) != null) return initialEdition
     fun fallback(card: LibraryWorkCard): LibraryEdition {
         val choice = libraryFallback(card, profile, language, settings, library.progress.value) {
             offline.hasLayeredTranslation(it, language)
@@ -81,29 +75,24 @@ internal suspend fun HadithlyApplication.freshCollection(
             offline.layeredLibraryAvailability(it, "ar")?.availableOffline == true
         }
     }
-    val preferred = fallback(initial)
-    val installed = offline.layeredLibraryAvailability(preferred.slug, language)
-    if (installed?.availableOffline == true && installed.translatedCount != null &&
-        installed.translatedCount == installed.arabicCount
-    ) {
-        return preferred
-    }
     if (initial.mayHaveUnloadedEditions(
             offline.layeredCatalogIncomplete
         )
     ) {
-        offline.prepareLocalReadingCatalog()
+        offline.discoverSettingsSources()
     }
     currentCoroutineContext().ensureActive()
     if (!current()) return null
     val group = card() ?: return null
-    recentEdition(group, library.progress.value)?.let { return it }
-    val coverage = offline.localReadingCoverage(group.editions.map { it.slug }, language)
+    val preferred = fallback(group)
+    val coverage = offline.localReadingCoverage(
+        listOf(preferred.slug) + group.editions.map { it.slug }.filterNot { it == preferred.slug },
+        language
+    )
     currentCoroutineContext().ensureActive()
     if (!current()) return null
     val live = card() ?: return null
-    return recentEdition(live, library.progress.value)
-        ?: live.freshEdition(fallback(live), coverage::get)
+    return live.freshEdition(fallback(live), coverage::get)
 }
 
 internal fun recentEdition(work: LibraryWorkCard, entries: List<ProgressEntry>): LibraryEdition? {

@@ -76,6 +76,23 @@ internal class LayeredContentClient private constructor(
         }
     }
 
+    suspend fun defaultTranslationCoverage(
+        candidates: Map<String, String>,
+        locale: String
+    ): List<LayeredReadingCoverage> {
+        require(candidates.size <= 8)
+        return query("getLayeredDefaultTranslationCoverage", 16 * 1024) {
+            put("locale", locale)
+            put("candidates", kotlinx.serialization.json.JsonArray(candidates.toSortedMap().map { (collection, digest) ->
+                buildJsonObject {
+                    put("collectionId", collection)
+                    put("arabicManifestSHA256", digest)
+                }
+            }))
+            if (supportsTitles && locale == "en") put("translatedOutlineVersion", 1)
+        }
+    }
+
     suspend fun readingTranslation(
         base: String,
         locale: String,

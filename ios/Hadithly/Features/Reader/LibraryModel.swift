@@ -343,7 +343,11 @@ enum LibraryFreshOpen {
             return preferences.translationVisible ? preferences.translationLocale : "ar"
         }
         let language = readingLanguage()
-        let reference = UserDefaults.standard.string(forKey: referenceKey)
+        func savedReference() -> String? {
+            UserDefaults.standard.string(forKey: referenceKey)
+                ?? PublishedReadingProfile.explicitReference(key: readingKey, locale: language)
+        }
+        let reference = savedReference()
         func preference(for edition: LibraryEditionGroup.Edition) -> PublishedLayerChoice? {
             PublishedReadingProfile.restored(key: readingKey, referenceEdition: edition.slug).preferred[language]
         }
@@ -372,12 +376,11 @@ enum LibraryFreshOpen {
         {
             return edition
         }
-        if store.usesAuthoritativeReaderCatalog, let reference,
-            !originalGroup.routeSlugs.contains(reference)
-        {
-            await store.prepareLocalReadingCatalog()
+        if let reference, !originalGroup.routeSlugs.contains(reference) {
+            guard store.usesAuthoritativeReaderCatalog else { return nil }
+            await store.discoverSettingsSources()
             guard !Task.isCancelled, currentLibrarySession() == session, readingLanguage() == language,
-                UserDefaults.standard.string(forKey: referenceKey) == reference,
+                savedReference() == reference,
                 let live = currentGroup(), live.id == originalGroup.id
             else { return nil }
             return live.editions.first { $0.slug == reference }
@@ -388,44 +391,18 @@ enum LibraryFreshOpen {
 
         func remainsCurrent() -> Bool {
             !Task.isCancelled && currentLibrarySession() == session && readingLanguage() == language
-                && UserDefaults.standard.string(forKey: referenceKey) == reference
+                && savedReference() == reference
                 && preference(for: initial) == layer
         }
-        if store.installedFreshOpenCoverage(initial.slug, locale: language)?.coverage.isComplete == true {
-            return initial
-        }
         if originalGroup.mayHaveUnloadedEditions(catalogIncomplete: store.layeredCatalogIncomplete) {
-            await store.prepareLocalReadingCatalog()
+            await store.discoverSettingsSources()
         }
         guard remainsCurrent(), let group = currentGroup(), group.id == originalGroup.id else { return nil }
         let preferredStart = fallback(in: group)
         if preference(for: preferredStart) != nil { return preferredStart }
 
         let candidates = [preferredStart] + group.editions.filter { $0 != preferredStart }
-        if !store.permitsLocalLayeredDiscovery {
-            for candidate in candidates {
-                guard remainsCurrent() else { return nil }
-                let reading = await store.freshOpenCoverage(candidate.slug, locale: language)
-                guard remainsCurrent(), let live = currentGroup(), live.id == group.id else { return nil }
-                if let reading, live.editions.contains(candidate),
-                    store.isCurrentFreshOpenCoverage(reading, slug: candidate.slug, locale: language)
-                {
-                    return candidate
-                }
-            }
-            return currentGroup().flatMap { $0.id == group.id ? fallback(in: $0) : nil }
-        }
-        let evidence = await withTaskGroup(of: (String, OfflineStore.FreshOpenCoverage?).self) { tasks in
-            for candidate in candidates.prefix(5) {
-                tasks.addTask { @MainActor in
-                    let coverage = await store.freshOpenCoverage(candidate.slug, locale: language)
-                    return (candidate.slug, coverage)
-                }
-            }
-            var known: [String: OfflineStore.FreshOpenCoverage] = [:]
-            for await (slug, coverage) in tasks { known[slug] = coverage }
-            return known
-        }
+        let evidence = await store.freshOpenCoverages(candidates.map(\.slug), locale: language)
         guard remainsCurrent(), let live = currentGroup(), live.id == group.id else { return nil }
         if preference(for: preferredStart) != nil, live.editions.contains(preferredStart) { return preferredStart }
         return bestCoveredEdition(in: candidates.filter { live.editions.contains($0) }) { slug in
@@ -460,7 +437,8 @@ struct TranslationCoverage: Equatable, Sendable {
     var isComplete: Bool { translated == total }
 
     func exceeds(_ other: Self) -> Bool {
-        translated * other.total > other.translated * total
+        translated > other.translated
+            || (translated == other.translated && translated * other.total > other.translated * total)
     }
 }
 

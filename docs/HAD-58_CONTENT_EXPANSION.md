@@ -463,3 +463,16 @@ or count private generations as collection translations. An exact public AI
 aggregate would require a separate reviewed shared publication path, exact
 source/locale membership and invalidation on sharing approval, expiry,
 revocation, evidence removal and publisher changes.
+
+An ordinary unpinned collection tap ranks the actually selected default
+reader translation of each admitted reference edition, by exact translated
+canonical count, then fraction, then the existing stable fallback order.
+A batched authorized metadata query accepts at most eight exact catalog
+manifest candidates; it reads no text packs and does not create a grant.
+Installed eligible counts remain available offline. The coverage sheet's
+publisher union is broader than the default reader pack because alternate
+publisher fallback is a separate reading preference. A saved reference or
+publisher selection, Continue, Saved, deep link and widget exact reference
+do not participate in automatic ranking. Old servers may supply verified
+manifest metadata for the same comparison. Unknown counts do not beat known
+counts; an entirely unknown work keeps the established fallback.

@@ -1322,6 +1322,58 @@ final class OfflineStore {
         let installed: Bool
     }
 
+    /// One small metadata request for the requested work; no corpus or full pack reads.
+    func freshOpenCoverages(_ slugs: [String], locale: String) async -> [String: FreshOpenCoverage] {
+        var seen = Set<String>()
+        let candidates = Array(slugs.filter { seen.insert($0).inserted }.prefix(8))
+        var result = Dictionary(uniqueKeysWithValues: candidates.compactMap { slug in
+            installedFreshOpenCoverage(slug, locale: locale).map { (slug, $0) }
+        })
+        guard let client = layeredClient, layeredScopeIsCurrent, !layeredCatalogOffline else { return result }
+        let session = layeredSession
+        let remote = Dictionary(uniqueKeysWithValues: candidates.compactMap { slug -> (String, String)? in
+            guard result[slug] == nil, let digest = readingCatalogDigest(slug),
+                readableInstall(slug).map({ $0.arabic.access.manifestSHA256 == digest }) != false
+            else { return nil }
+            return (slug, digest)
+        })
+        guard !remote.isEmpty else { return result }
+        do {
+            let rows = try await client.defaultTranslationCoverage(candidates: remote, locale: locale)
+            guard !Task.isCancelled, layeredScopeIsCurrent, layeredSession == session else { return [:] }
+            for row in rows {
+                guard row.locale == locale, let digest = remote[row.collectionId],
+                    row.arabicAccess.manifestSHA256 == digest,
+                    layeredCatalog.first(where: { $0.collectionId == row.collectionId })?.passageCount == row.total,
+                    OfflineModels.appVersion(appVersion, satisfiesMinimum: row.arabicMinAppVersion),
+                    OfflineModels.appVersion(appVersion, satisfiesMinimum: row.translationMinAppVersion),
+                    let coverage = TranslationCoverage(translated: row.translated, total: row.total)
+                else { continue }
+                let reading = FreshOpenCoverage(coverage: coverage, arabicAccess: row.arabicAccess,
+                    translationAccess: row.translationAccess, installed: false)
+                if isCurrentFreshOpenCoverage(reading, slug: row.collectionId, locale: locale) {
+                    result[row.collectionId] = reading
+                }
+            }
+        } catch OfflineDownloadError.convexFunctionFailure(_) {
+            // Older backends support the same exact selection as full manifest metadata.
+            let legacy = await withTaskGroup(of: (String, FreshOpenCoverage?).self) { tasks in
+                for slug in remote.keys {
+                    tasks.addTask { @MainActor in (slug, await self.freshOpenCoverage(slug, locale: locale)) }
+                }
+                var found: [String: FreshOpenCoverage] = [:]
+                for await (slug, reading) in tasks { found[slug] = reading }
+                return found
+            }
+            result.merge(legacy) { first, _ in first }
+        } catch { }
+        guard !Task.isCancelled, layeredScopeIsCurrent, layeredSession == session else { return [:] }
+        for slug in candidates {
+            if let reading = installedFreshOpenCoverage(slug, locale: locale) { result[slug] = reading }
+        }
+        return result.filter { isCurrentFreshOpenCoverage($0.value, slug: $0.key, locale: locale) }
+    }
+
     func freshOpenCoverage(_ slug: String, locale: String) async -> FreshOpenCoverage? {
         if let installed = installedFreshOpenCoverage(slug, locale: locale) { return installed }
         guard let client = layeredClient, layeredScopeIsCurrent, !layeredCatalogOffline,
@@ -1331,7 +1383,7 @@ final class OfflineStore {
         let session = layeredSession
         guard
             let selection = try? await client.selection(
-                collection: slug, locale: locale, timeout: permitsLocalLayeredDiscovery ? 1.5 : nil),
+                collection: slug, locale: locale, timeout: 1.5),
             !Task.isCancelled, layeredScopeIsCurrent, layeredSession == session,
             selection.arabic.access.manifestSHA256 == digest,
             let pack = selection.translation, client.permits(selection.arabic.access),

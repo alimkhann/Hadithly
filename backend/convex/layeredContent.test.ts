@@ -769,6 +769,22 @@ test("reports a verified canonical union only for currently authorized publisher
   expect((await t.withIdentity(other).query(reader.listLayeredLocales, args)).coverage?.[0]).toEqual({
     locale: "en", manifests: [primary.sha256], publishedCount: 10, validUntil: fixtureTime + 10_000,
   });
+  const rankArgs = { ...wire, locale: "en", candidates: [{ collectionId: f.base.collectionId, arabicManifestSHA256: base.sha256 }] };
+  const rank = () => t.withIdentity(owner).query(reader.getLayeredDefaultTranslationCoverage, rankArgs);
+  // The union is 13, but default Reader fallback is opt-in, so rank the actual default pack, not the union.
+  expect(await rank()).toMatchObject([{
+    collectionId: f.base.collectionId, locale: "en", total: 20, translated: 10,
+    arabicAccess: { manifestSHA256: base.sha256 }, translationAccess: { manifestSHA256: primary.sha256 },
+  }]);
+  expect(await t.withIdentity(owner).query(reader.getLayeredDefaultTranslationCoverage, {
+    ...rankArgs, locale: "ru",
+  })).toMatchObject([{ total: 20, translated: 5, translationAccess: { manifestSHA256: russian.sha256 } }]);
+  expect(await t.withIdentity(owner).query(reader.getLayeredDefaultTranslationCoverage, {
+    ...rankArgs, candidates: [{ collectionId: f.base.collectionId, arabicManifestSHA256: "0".repeat(64) }],
+  })).toEqual([]);
+  expect(await t.withIdentity(owner).query(reader.getLayeredDefaultTranslationCoverage, {
+    ...rankArgs, candidates: Array(9).fill(rankArgs.candidates[0]),
+  })).toEqual([]);
   expect((await t.withIdentity(owner).query(reader.listLayeredLocales, { ...args, includeCoverage: undefined })).coverage).toBeUndefined();
   expect((await t.withIdentity(owner).query(reader.listLayeredLocales, { ...args, arabicManifestSHA256: "0".repeat(64) })).coverage).toBeUndefined();
 
@@ -794,10 +810,12 @@ test("reports a verified canonical union only for currently authorized publisher
     locale: "en", manifests: [primary.sha256], publishedCount: 10, validUntil: fixtureTime + 10_000,
   });
   await t.mutation(admin.withdrawLayer, { releaseId: primary.id });
+  expect(await rank()).toEqual([]);
   expect((await read()).coverage).toEqual([
     { locale: "ru", manifests: [russian.sha256], publishedCount: 5, validUntil: fixtureTime + 10_000 },
   ]);
   await t.mutation(admin.revokeLayerGrant, { grantId: base.grantId });
+  expect(await rank()).toEqual([]);
   expect(await read()).toEqual({ items: [], next: null });
 });
 

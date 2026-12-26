@@ -582,6 +582,18 @@ internal data class LayeredLocalePage(
 }
 
 @Serializable
+internal data class LayeredReadingCoverage(
+    val collectionId: String,
+    val locale: String,
+    val arabicAccess: LayeredAccess,
+    val translationAccess: LayeredAccess,
+    val total: Int,
+    val translated: Int,
+    val arabicMinAppVersion: String,
+    val translationMinAppVersion: String
+)
+
+@Serializable
 internal data class LayeredHostedSearch(
     val index: Index,
     val access: LayeredAccess,
