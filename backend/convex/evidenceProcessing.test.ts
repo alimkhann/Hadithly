@@ -12,7 +12,7 @@ const identity = (subject: string) => ({ subject, tokenIdentifier: `https://cler
 const htmlBytes = new TextEncoder().encode("<p>quoted source</p>");
 const htmlSha = createHash("sha256").update(htmlBytes).digest("hex");
 
-async function fixture(kind: "url" | "file" = "url") {
+async function fixture(kind: "url" | "file" = "url", proposedContent = "Text") {
   const t = convexTest(schema, modules);
   const owner = t.withIdentity(identity("e2_owner"));
   const outsider = t.withIdentity(identity("e2_outsider"));
@@ -25,7 +25,7 @@ async function fixture(kind: "url" | "file" = "url") {
   const bytes = new Uint8Array([1, 2, 3]);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const draft = await owner.mutation(api.evidence.createEvidenceDraft, {
-    hadithInternalId: hadithId, language: "ur", proposedContent: "Text", draftKey: "e2_draft_key",
+    hadithInternalId: hadithId, language: "ur", proposedContent, draftKey: "e2_draft_key",
     items: kind === "url" ? [{ kind: "url", clientItemKey: "e2_item_key", url: "https://example.org/source" }] :
       [{ kind: "file", clientItemKey: "e2_item_key", declaredMime: "image/png", declaredSize: bytes.length, declaredSha256: sha256, displayName: "image.png" }],
   });
@@ -229,6 +229,48 @@ describe("E2 processing state and privacy", () => {
     expect(await t.run(ctx => ctx.storage.get(sibling.storageId))).toBeNull();
     expect(await t.mutation(internal.evidenceProcessing.finish, { itemId: sibling.siblingId, token: "sibling", result: { kind: "infected" } })).toBe(false);
     expect((await t.run(ctx => ctx.db.get(draft.submissionId)))?.status).toBe("infected");
+  });
+
+  test("ineligible worker claims do not read the submission or change worker state", async () => {
+    const { t, draft, itemId } = await fixture("url", "A".repeat(8_000));
+    const runtime = Reflect.get(globalThis, "Convex") as { asyncSyscall: (operation: string, args: string) => Promise<string> };
+    const calls = vi.spyOn(runtime, "asyncSyscall");
+    const claim = () => t.mutation(internal.evidenceProcessing.claim, { itemId });
+    const getIds = () => calls.mock.calls.filter(([operation]) => operation === "1.0/get")
+      .map(([, args]) => (JSON.parse(args) as { id: string }).id);
+    const rejectedReads = async () => {
+      calls.mockClear();
+      expect(await claim()).toBeNull();
+      expect(calls.mock.calls.filter(([operation]) =>
+        operation === "1.0/shallowMerge" || operation === "1.0/insert" || operation === "1.0/remove")).toHaveLength(0);
+      return getIds();
+    };
+
+    try {
+      await t.run(ctx => ctx.db.patch(draft.submissionId, { expiresAt: Date.now() }));
+      const expired = await rejectedReads();
+      await t.run(ctx => ctx.db.patch(draft.submissionId, { expiresAt: Date.now() + 60_000 }));
+
+      await t.run(ctx => ctx.db.patch(itemId, { processingAttempts: 3 }));
+      const capped = await rejectedReads();
+      await t.run(ctx => ctx.db.patch(itemId, { processingAttempts: 0 }));
+
+      calls.mockClear();
+      const first = await claim();
+      expect(first).toMatchObject({ submissionId: draft.submissionId, language: "ur" });
+      const admitted = getIds();
+      const duplicate = await rejectedReads();
+      const workerState = await t.run(ctx => ctx.db.get(itemId));
+      expect(workerState).toMatchObject({ state: "processing", processingAttempts: 1, processingLease: { token: first?.token } });
+
+      if (!first) throw new Error("Missing processing claim");
+      await t.mutation(internal.evidenceProcessing.finish, { itemId, token: first.token, result: { kind: "failed", retryable: false } });
+      const terminal = await rejectedReads();
+      expect({ expired, capped, admitted, duplicate, terminal }).toEqual({
+        expired: [itemId, draft.submissionId], capped: [itemId], admitted: [itemId, draft.submissionId],
+        duplicate: [itemId], terminal: [itemId],
+      });
+    } finally { calls.mockRestore(); }
   });
 
   test("the one-slot worker queue preserves a waiting item without spending an attempt", async () => {

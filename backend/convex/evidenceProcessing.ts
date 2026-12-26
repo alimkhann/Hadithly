@@ -74,10 +74,10 @@ export const claim = internalMutation({
   handler: async (ctx, args) => {
     const item = await ctx.db.get(args.itemId);
     if (!item) return null;
-    const submission = await ctx.db.get(item.submissionId);
-    if (!submission || submission.status !== "awaiting_processing" || (submission.expiresAt ?? 0) <= Date.now()) return null;
     const eligible = item.state === "quarantined_unscanned" || item.state === "pending_safe_fetch";
     if (!eligible || (item.processingAttempts ?? 0) >= MAX_ATTEMPTS) return null;
+    const submission = await ctx.db.get(item.submissionId);
+    if (!submission || submission.status !== "awaiting_processing" || (submission.expiresAt ?? 0) <= Date.now()) return null;
     const active = await ctx.db.query("evidenceWorkerLease").withIndex("by_name", q => q.eq("name", "processor")).unique();
     if (active && active.deadline > Date.now()) return null;
     if (active) await ctx.db.delete(active._id);
