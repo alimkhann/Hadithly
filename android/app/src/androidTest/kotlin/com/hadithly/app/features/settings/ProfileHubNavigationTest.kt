@@ -154,6 +154,7 @@ class ProfileHubNavigationTest {
                 "settings.appearance.showTabLabels"
             ).performScrollTo().performClick()
             compose.runOnIdle { assertEquals(!oldLabels, app.settings.showTabLabels.value) }
+            compose.onNodeWithTag("settings.row.appearance").assertDoesNotExist()
             compose.onNodeWithTag("profile.settings.back").performClick()
             compose.onNodeWithTag("settings.row.appearance").performScrollTo().performClick()
             capture("appearance")

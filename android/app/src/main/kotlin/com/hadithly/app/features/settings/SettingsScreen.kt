@@ -423,14 +423,6 @@ private fun SettingsRoot(
             Column(Modifier.fillMaxWidth()) {
                 SettingsGroupHeader(stringResource(R.string.settings_ia_app))
                 Column(Modifier.fillMaxWidth().profileMenuSurface()) {
-                    ProfileNavigationRow(
-                        SettingsDestination.APPEARANCE.localizedTitle(),
-                        Icons.Filled.Palette,
-                        SettingsDestination.APPEARANCE.testTag
-                    ) {
-                        onOpen(SettingsDestination.APPEARANCE)
-                    }
-                    ProfileRowDivider()
                     if (canOpenAccess) {
                         ProfileNavigationRow(
                             SettingsDestination.ACCESSIBILITY.localizedTitle(),
