@@ -845,7 +845,7 @@ class OfflineStoreTest {
                 hadith("14.2", "first").copy(chapterId = "1"),
                 hadith("3", "first").copy(chapterId = "2"),
                 hadith("8", "first").copy(volumeId = "1", chapterId = null),
-                hadith("14.10", "first").copy(chapterId = "1"),
+                hadith("14.10", "first").copy(chapterId = "1")
             )
         )
         val second = first.copy(
@@ -886,7 +886,10 @@ class OfflineStoreTest {
         val firstVolume = checkNotNull(store.offlinePage("bukhari", "1", 0, null))
         assertEquals(listOf("8", "10"), firstVolume.items.map { it.providerHadithId })
         val allVolumes = checkNotNull(store.offlinePage("bukhari", null, 1, null))
-        assertEquals(listOf("3", "8", "10", "14.2", "14.10"), allVolumes.items.map { it.providerHadithId })
+        assertEquals(
+            listOf("3", "8", "10", "14.2", "14.10"),
+            allVolumes.items.map { it.providerHadithId }
+        )
         val results = (0 until 48).map { index ->
             async(Dispatchers.Default) {
                 when (index % 3) {
@@ -909,7 +912,13 @@ class OfflineStoreTest {
         assertNull(store.offlinePage("bukhari", "2", 0, null, targetHadith = "3"))
         assertEquals(
             listOf("4"),
-            store.offlinePage("bukhari", "2", 0, "en", targetHadith = "4")?.items?.map { it.providerHadithId }
+            store.offlinePage(
+                "bukhari",
+                "2",
+                0,
+                "en",
+                targetHadith = "4"
+            )?.items?.map { it.providerHadithId }
         )
 
         assertTrue(store.rollback("bukhari", originalManifest.contentVersion))
@@ -919,7 +928,7 @@ class OfflineStoreTest {
         val reopened = OfflineStore(
             root = root,
             transport = FakeTransport(),
-            ioScope = this,
+            ioScope = this
         )
         assertEquals(last, reopened.offlinePage("bukhari", "2", 2, null))
         store.delete("bukhari")

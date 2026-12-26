@@ -205,7 +205,10 @@ class OfflineStore(
     private var dumpCache: MutableMap<String, CachedDump> = mutableMapOf()
 
     private class CachedDump(val dump: OfflineBaseDump) {
-        private data class VolumePages(val volumeId: String?, val chunks: List<List<OfflineDumpHadith>>)
+        private data class VolumePages(
+            val volumeId: String?,
+            val chunks: List<List<OfflineDumpHadith>>
+        )
 
         @Volatile
         private var lastPages: VolumePages? = null
@@ -3173,10 +3176,15 @@ class OfflineStore(
     fun offlinePage(slug: String, volumeId: String?, page: Int, locale: String?, targetHadith: String? = null): ReaderPageResult? {
         val cached = loadCachedDump(slug) ?: return null
         val chunks = cached.pages(volumeId) ?: run {
-            val matched = cached.dump.hadiths.filter { volumeId == null || (it.volumeId ?: "1") == volumeId }
+            val matched = cached.dump.hadiths.filter {
+                volumeId == null || (it.volumeId ?: "1") == volumeId
+            }
             val rows = if (volumeId == null) {
                 matched.sortedWith { left, right ->
-                    OfflineModels.compareProviderHadithIds(left.providerHadithId, right.providerHadithId)
+                    OfflineModels.compareProviderHadithIds(
+                        left.providerHadithId,
+                        right.providerHadithId
+                    )
                 }
             } else {
                 orderedRows(matched)
@@ -3186,7 +3194,7 @@ class OfflineStore(
                 arabicText = { it.arabicText },
                 englishText = { it.englishText },
                 narrator = { it.narrator },
-                narratorAr = { it.narratorAr },
+                narratorAr = { it.narratorAr }
             ).also { cached.rememberPages(volumeId, it) }
         }
         if (chunks.isEmpty()) return null
