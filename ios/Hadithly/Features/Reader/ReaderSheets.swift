@@ -1909,9 +1909,12 @@ struct ReaderJustifiedText: UIViewRepresentable {
             face = UIFont(descriptor: system.fontDescriptor.withDesign(.serif) ?? system.fontDescriptor, size: size)
         case .translation(.monospace): face = .monospacedSystemFont(ofSize: size, weight: .regular)
         case .arabic(.system): face = .systemFont(ofSize: size, weight: .regular)
-        case .arabic(.amiri): face = UIFont(name: "Amiri-Regular", size: size) ?? .systemFont(ofSize: size, weight: .regular)
-        case .arabic(.scheherazadeNew): face = UIFont(name: "ScheherazadeNew-Regular", size: size) ?? .systemFont(ofSize: size, weight: .regular)
-        case .arabic(.notoNaskhArabic): face = UIFont(name: "NotoNaskhArabic-Regular", size: size) ?? .systemFont(ofSize: size, weight: .regular)
+        case .arabic(.amiri):
+            face = UIFont(name: "Amiri-Regular", size: size) ?? .systemFont(ofSize: size, weight: .regular)
+        case .arabic(.scheherazadeNew):
+            face = UIFont(name: "ScheherazadeNew-Regular", size: size) ?? .systemFont(ofSize: size, weight: .regular)
+        case .arabic(.notoNaskhArabic):
+            face = UIFont(name: "NotoNaskhArabic-Regular", size: size) ?? .systemFont(ofSize: size, weight: .regular)
         }
         let selectedFont = bold ? UIFont(descriptor: face.fontDescriptor.withSymbolicTraits(.traitBold) ?? face.fontDescriptor, size: size) : face
         let paragraph = NSMutableParagraphStyle()

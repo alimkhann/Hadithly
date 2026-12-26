@@ -60,7 +60,8 @@ final class ReadingPositionTests: XCTestCase {
         XCTAssertEqual(justified.signature, "ls1:2ecd596afab53619a75b90dac164bf227493847c6079313bfb34217c791581a6")
         XCTAssertTrue(justified.withPaginationVersion(2).translationJustified)
         let arabicJustified = ReadingLayout(locale: "ur-PK", arabicVisible: true, translationVisible: true, arabicFontId: "noto-naskh-arabic", arabicFontSize: 26, widthClass: .compact, paginationVersion: 1, arabicJustified: true)
-        XCTAssertEqual(arabicJustified.signature, "ls1:c4587fe5b41fcbf06788dfc6d937458439f0709499fcc766b1fb4e8321398e40")
+        XCTAssertEqual(
+            arabicJustified.signature, "ls1:c4587fe5b41fcbf06788dfc6d937458439f0709499fcc766b1fb4e8321398e40")
         XCTAssertTrue(arabicJustified.withPaginationVersion(2).arabicJustified)
         let arabicWords = ReadingLayout(locale: "ur-PK", arabicVisible: true, translationVisible: true, arabicFontId: "noto-naskh-arabic", arabicFontSize: 26, widthClass: .compact, paginationVersion: 1, arabicWordSpacing: 24)
         XCTAssertEqual(arabicWords.signature, "ls1:e373c261f45d59eeb23d570ee083cdff1741faddac95a6ad02bff544064937de")

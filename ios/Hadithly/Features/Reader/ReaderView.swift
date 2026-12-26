@@ -3639,7 +3639,8 @@ struct ReaderArabicText: View {
             if justified {
                 ReaderJustifiedText(
                     text: text, font: .arabic(font), size: size * textScale, bold: false,
-                    lineSpacing: Theme.readerArabicLineSpacing(size, spacing: spacing), tracking: 0, wordSpacing: wordSpacing,
+                    lineSpacing: Theme.readerArabicLineSpacing(size, spacing: spacing), tracking: 0,
+                    wordSpacing: wordSpacing,
                     color: color, rightToLeft: true)
             } else {
                 readerWordSpacedText(text, tracking: 0, wordSpacing: wordSpacing)
