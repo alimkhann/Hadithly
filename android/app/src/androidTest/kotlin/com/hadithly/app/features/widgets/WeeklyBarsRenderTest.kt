@@ -22,7 +22,7 @@ class WeeklyBarsRenderTest {
         val ledger = ReadingLedger()
         ledger.changeGoal(ReadingGoal(10, 0b0011111), day - 2)
         ledger.include(ReadingInterval(day - 2, 0, 600_000))
-        ledger.include(ReadingInterval(day - 1, 0, 300_000))
+        ledger.include(ReadingInterval(day - 1, 86_400_000, 86_700_000))
         val snapshot = checkNotNull(
             readingWidgetSnapshot(
                 readingWidgetScopeDigest("weekly-fixture"),
@@ -33,6 +33,8 @@ class WeeklyBarsRenderTest {
         )
         val palette = ReadingWidgetPalette(Color.Black, Color.White, Color.Gray, Color.Green)
         assertEquals("1/5", readingWidgetWeeklyCount(snapshot, Locale.ENGLISH))
+        assertEquals(1f, snapshot.weeklyBars()[0].fraction, 0.001f)
+        assertEquals(0.5f, snapshot.weeklyBars()[1].fraction, 0.001f)
         val ltr = readingWidgetWeeklyBars(snapshot, Locale.ENGLISH, false, palette, 350, 180)
         val rtl =
             readingWidgetWeeklyBars(snapshot, Locale.forLanguageTag("ar"), true, palette, 350, 180)
