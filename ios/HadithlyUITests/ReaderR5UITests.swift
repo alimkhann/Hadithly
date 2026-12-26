@@ -1099,6 +1099,14 @@ final class ReaderR5UITests: XCTestCase {
             for _ in 0..<8 where hidden() || header() < -1 || artwork() < -1 {
                 move(from: 0.22, to: 0.80)
             }
+            // Scenic offsets clamp to zero during the elastic overscroll. The actual
+            // passage frame must also return to its initial position after the bounce.
+            let settledAtTop = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in
+                    abs(header()) <= 1 && abs(artwork() - initial) <= 1
+                        && abs(passage.frame.minY - initialY) <= 4
+                }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [settledAtTop], timeout: 5), .completed)
             XCTAssertEqual(header(), 0, accuracy: 1)
             XCTAssertEqual(artwork(), initial, accuracy: 1)
             XCTAssertEqual(passage.frame.minY, initialY, accuracy: 4)
