@@ -351,7 +351,10 @@ export function startSiteLanguage(register,pageMode) {
   updateControl(override||automatic);
   updateControl.order?.(suggestions);
   watchLanguageCopy(island);
-  if(override)void render();
+  if(override){
+    void render();
+    if(!island||!register)return;
+  }
   void fetch('/api/site-language',{signal:AbortSignal.timeout(1600),credentials:'omit'})
     .then(response => response.ok ? response.json() : null)
     .catch(()=>null)
