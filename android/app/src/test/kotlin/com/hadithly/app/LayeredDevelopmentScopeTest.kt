@@ -1,7 +1,13 @@
 package com.hadithly.app
 
+import com.hadithly.app.core.offline.LayeredAccess
+import com.hadithly.app.core.offline.LayeredArtifact
 import com.hadithly.app.core.offline.LayeredContentClient
+import java.io.IOException
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -86,6 +92,54 @@ class LayeredDevelopmentScopeTest {
         assertFalse(hosted.permitsSubject("subject-b"))
         assertTrue(guest.permitsSubject(null))
         assertFalse(guest.permitsSubject("subject-a"))
+    }
+
+    @Test
+    fun edgeRequiresThePinnedDeploymentAndTwoProtectedReceipts() {
+        val account = LayeredContentClient.Account("reader", { true }) { null }
+        val arabic = LayeredAccess("a".repeat(64), 1.0, "reader")
+        val layer = arabic.copy(manifestSHA256 = "b".repeat(64))
+        val receipt = LayeredArtifact("c".repeat(64), 123)
+        val path = "/content/layered/${arabic.manifestSHA256}/" +
+            "${layer.manifestSHA256}/${receipt.sha256}"
+        val local = "http://127.0.0.1:3210"
+        val edge = "$local|${arabic.manifestSHA256}"
+        val client = requireNotNull(LayeredContentClient.developmentAccount(local, account))
+        val request = client.artifactRequest(receipt, arabic, layer, edge)
+        assertEquals("http://127.0.0.1:3212$path", request.url.toString())
+        assertNull(request.header("X-Hadithly-Local-QA"))
+        val localhost = "http://localhost:3210"
+        val localhostClient = requireNotNull(LayeredContentClient.developmentAccount(localhost, account))
+        val localhostPin = "$localhost|${arabic.manifestSHA256}"
+        assertEquals(request.url, localhostClient.artifactRequest(receipt, arabic, layer, localhostPin).url)
+        val guest = requireNotNull(LayeredContentClient.local(local))
+        val public = arabic.copy(protectedAccountSubject = null)
+        assertEquals(3211, guest.artifactRequest(receipt, public, public, edge).url.port)
+        assertEquals(3211, client.artifactRequest(receipt, public, layer, edge).url.port)
+        assertEquals(3211, client.artifactRequest(receipt, arabic, public, edge).url.port)
+        assertThrows(IOException::class.java) {
+            client.artifactRequest(receipt, arabic, layer.copy(protectedAccountSubject = "x"), edge)
+        }
+        for (other in listOf("", "$local|${layer.manifestSHA256}", "$edge/", edge.uppercase())) {
+            assertEquals(3211, client.artifactRequest(receipt, arabic, layer, other).url.port)
+        }
+        for (other in listOf("http://localhost:65534", "http://192.168.0.1:3210")) {
+            val lan = requireNotNull(LayeredContentClient.developmentAccount(other, account))
+            val pin = "$other|${arabic.manifestSHA256}"
+            val site = if (other.endsWith(":65534")) 65535 else 3211
+            assertEquals(site, lan.artifactRequest(receipt, arabic, layer, pin).url.port)
+        }
+        val dev = "https://festive-cobra-664.eu-west-1.convex.cloud"
+        val hosted = requireNotNull(LayeredContentClient.hosted(dev, account))
+        val pin = "$dev|${arabic.manifestSHA256}"
+        val hostedRequest = hosted.artifactRequest(receipt, arabic, layer, pin)
+        assertEquals("https://content-dev.hadithly.app$path", hostedRequest.url.toString())
+        val prod = "https://giddy-ox-648.eu-west-1.convex.cloud"
+        val release = requireNotNull(LayeredContentClient.hosted(prod, account))
+        for (other in listOf(pin, "$prod|${arabic.manifestSHA256}")) {
+            val url = release.artifactRequest(receipt, arabic, layer, other).url
+            assertEquals("giddy-ox-648.eu-west-1.convex.site", url.host)
+        }
     }
 
     private fun permitted(value: String) =

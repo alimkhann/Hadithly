@@ -1,7 +1,7 @@
 import { httpAction } from "./_generated/server";
 import { searchMeaning } from "./semantic";
 import { httpRouter } from "convex/server";
-import { deliverLayeredArtifact } from "./lib/layeredContentHttp";
+import { authorizeLayeredDelivery, deliverLayeredArtifact, LAYERED_ACCESS_PATH } from "./lib/layeredContentHttp";
 import { LAYERED_ARTIFACT_PATH } from "./lib/layeredRelease";
 import { internal } from "./_generated/api";
 import {
@@ -54,6 +54,7 @@ const revenueCatWebhook = httpAction(async (ctx, request) => {
 
 export const http = httpRouter();
 http.route({ path: "/content/meaning", method: "POST", handler: searchMeaning });
+http.route({ pathPrefix: LAYERED_ACCESS_PATH, method: "POST", handler: authorizeLayeredDelivery });
 http.route({ pathPrefix: LAYERED_ARTIFACT_PATH, method: "GET", handler: deliverLayeredArtifact });
 http.route({ path: "/content/v2/access", method: "POST", handler: httpAction(async (ctx, request) => {
   const reply = (status: number) => new Response(null, { status, headers: { "Cache-Control": "no-store" } });

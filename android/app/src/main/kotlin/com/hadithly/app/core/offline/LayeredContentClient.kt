@@ -206,15 +206,40 @@ internal class LayeredContentClient private constructor(
         arabic: LayeredAccess,
         layer: LayeredAccess
     ): ByteArray {
+        val bytes = request(artifactRequest(receipt, arabic, layer), receipt.byteSize)
+        receipt.verify(bytes)
+        return bytes
+    }
+
+    internal fun artifactRequest(
+        receipt: LayeredArtifact,
+        arabic: LayeredAccess,
+        layer: LayeredAccess,
+        edge: String = BuildConfig.HADITHLY_LAYERED_EDGE
+    ): Request {
         if (!permits(arabic) || !permits(layer)) throw denied()
         val parts = listOf(arabic.manifestSHA256, layer.manifestSHA256, receipt.sha256)
         require(parts.all(LayeredContent::isDigest) && receipt.isValid(2 * 1024 * 1024))
-        val url = siteOrigin.resolve("/content/layered/" + parts.joinToString("/"))
+        val origin = if (BuildConfig.DEBUG && !BuildConfig.AUTOMATION &&
+            arabic.protectedAccountSubject != null && layer.protectedAccountSubject != null &&
+            edge == "$apiOrigin|${arabic.manifestSHA256}"
+        ) {
+            when {
+                apiOrigin.toString() == "https://festive-cobra-664.eu-west-1.convex.cloud" ->
+                    URI(ProtectedContentOrigin.WORKER)
+                apiOrigin.scheme == "http" && apiOrigin.host in listOf("127.0.0.1", "localhost") &&
+                    apiOrigin.port <= 65533 -> URI("http://127.0.0.1:${apiOrigin.port + 2}")
+                else -> siteOrigin
+            }
+        } else {
+            siteOrigin
+        }
+        val url = origin.resolve("/content/layered/" + parts.joinToString("/"))
         val artifact = Request.Builder().url(url.toString())
-        localQaKey(apiOrigin)?.let { artifact.header("X-Hadithly-Local-QA", it) }
-        val bytes = request(artifact.build(), receipt.byteSize)
-        receipt.verify(bytes)
-        return bytes
+        if (origin == siteOrigin) {
+            localQaKey(apiOrigin)?.let { artifact.header("X-Hadithly-Local-QA", it) }
+        }
+        return artifact.build()
     }
 
     private suspend inline fun <reified Value> query(

@@ -343,6 +343,9 @@ test("delivers a verified search index only with its exact grant and withdraws i
   const args = { ...wire, arabicManifestSHA256: base.sha256 };
   const authorized = t.withIdentity(owner);
   const target = asset(base.sha256, base.sha256, receipt.sha256);
+  const edge = target.replace("/layered/", "/layered-access/");
+  const grant = () => authorized.fetch(edge, { method: "POST" });
+  vi.stubEnv("HADITHLY_LAYERED_EDGE_ARABIC_SHA256", base.sha256);
   expect(await authorized.query(reader.getLayeredSearchIndexes, args)).toEqual([]);
   await f.publish(base.id);
   const views = await authorized.query(reader.getLayeredSearchIndexes, args);
@@ -387,6 +390,7 @@ test("delivers a verified search index only with its exact grant and withdraws i
   expect(await t.withIdentity(other).query(reader.getLayeredSearchIndexes, args)).toEqual([]);
   expect((await t.fetch(target)).status).toBe(404);
   expect((await t.withIdentity(other).fetch(target)).status).toBe(404);
+  expect(await (await grant()).json()).toEqual({ ...receipt, authorizedUntil: expiry, binary: true });
   const response = await authorized.fetch(target, { headers: { Range: "bytes=0-15" } });
   expect(response.status).toBe(206);
   expect(response.headers.get("Content-Type")).toBe("application/octet-stream");
@@ -405,6 +409,7 @@ test("delivers a verified search index only with its exact grant and withdraws i
   expect(await authorized.query(reader.getLayeredSearchIndexes, args)).toMatchObject([{ index }]);
   expect((await authorized.fetch(target)).status).toBe(200);
   await t.mutation(internal.layeredContent.withdrawLayeredSearch, { digest: base.sha256 });
+  expect((await grant()).status).toBe(404);
   expect(await authorized.query(reader.getLayeredSearchIndexes, args)).toEqual([]);
   expect((await authorized.fetch(target)).status).toBe(404);
   const passage = f.base.shards[0].pack.sha256;
@@ -476,6 +481,9 @@ test("publishes an exact Arabic revision and serves only the authorized selected
 
   const pack = english.shards[0].pack;
   const uri = asset(stage.sha256, en.sha256, pack.sha256);
+  vi.stubEnv("HADITHLY_LAYERED_EDGE_ARABIC_SHA256", stage.sha256);
+  const edge = uri.replace("/layered/", "/layered-access/");
+  expect((await ownerView.fetch(edge, { method: "POST" })).status).toBe(404);
   expect((await t.fetch(uri)).status).toBe(404);
   expect((await otherView.fetch(uri)).status).toBe(404);
   const response = await ownerView.fetch(uri, { headers: { Range: "bytes=0-7" } });
@@ -874,8 +882,9 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
   });
   try {
     const { sha256: manifestSHA256 } = await layerManifestReceipt(base);
+    const licenseId = await insertLicense(t, base.license);
     const grantId = await t.mutation(admin.issueLayerGrant, {
-      licenseId: await insertLicense(t, base.license), manifestSHA256, expiresAt: fixtureTime + 10_000,
+      licenseId, manifestSHA256, expiresAt: fixtureTime + 10_000,
       audience: { kind: "account", tokenIdentifier: owner.tokenIdentifier },
     });
     corrupt = true;
@@ -906,6 +915,29 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     expect((await t.withIdentity(other).fetch(path)).status).toBe(404);
     expect(origin).not.toHaveBeenCalled();
     const readerA = t.withIdentity(owner);
+    const endpoint = path.replace("/layered/", "/layered-access/");
+    const post = { method: "POST" };
+    expect((await readerA.fetch(endpoint, post)).status).toBe(404);
+    vi.stubEnv("HADITHLY_LAYERED_EDGE_ARABIC_SHA256", "0".repeat(64));
+    expect((await readerA.fetch(endpoint, post)).status).toBe(404);
+    vi.stubEnv("HADITHLY_LAYERED_EDGE_ARABIC_SHA256", manifestSHA256);
+    expect((await t.fetch(endpoint, post)).status).toBe(404);
+    expect((await t.withIdentity(other).fetch(endpoint, post)).status).toBe(404);
+    expect((await readerA.fetch(endpoint + "?other", post)).status).toBe(404);
+    expect((await readerA.fetch(endpoint, { ...post, headers: { "X-Hadithly-Local-QA": hash } })).status).toBe(404);
+    const metadata = await readerA.fetch(endpoint, post);
+    expect(metadata.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await metadata.json()).toEqual({
+      sha256: hash, byteSize: base.shards[0].pack.byteSize, authorizedUntil: fixtureTime + 10_000, binary: false,
+    });
+    vi.setSystemTime(fixtureTime + 10_000);
+    expect((await readerA.fetch(endpoint, post)).status).toBe(404);
+    vi.setSystemTime(fixtureTime);
+    await t.run(ctx => ctx.db.patch("licenseRecords", licenseId, { terms: { kind: "unverified" } }));
+    expect((await readerA.fetch(endpoint, post)).status).toBe(404);
+    await t.run(ctx => ctx.db.patch("licenseRecords", licenseId, { terms: base.license.terms }));
+    expect((await readerA.fetch(endpoint, post)).status).toBe(200);
+    expect(origin).not.toHaveBeenCalled();
     const invalidRange = { Range: `bytes=${base.shards[0].pack.byteSize}-` };
     const rejectedRange = await readerA.fetch(path, { headers: invalidRange });
     expect(rejectedRange.status).toBe(416);
@@ -914,6 +946,7 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     expect((await readerA.fetch(path, { headers: { Range: "bytes=wrong" } })).status).toBe(416);
     expect((await t.withIdentity(other).fetch(path, { headers: invalidRange })).status).toBe(404);
     vi.stubEnv("HADITHLY_LAYERED_R2_ENABLED", "false");
+    expect((await readerA.fetch(endpoint, post)).status).toBe(404);
     expect((await readerA.fetch(path, { headers: invalidRange })).status).toBe(404);
     vi.stubEnv("HADITHLY_LAYERED_R2_ENABLED", "true");
     expect(origin).not.toHaveBeenCalled();
@@ -930,6 +963,7 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     expect((await readerA.fetch(path, { headers: { "If-None-Match": `"${hash}"` } })).status).toBe(404);
     await t.mutation(admin.withdrawLayer, { releaseId });
     origin.mockClear();
+    expect((await readerA.fetch(endpoint, post)).status).toBe(404);
     expect((await readerA.fetch(path)).status).toBe(404);
     expect(origin).not.toHaveBeenCalled();
   } finally {

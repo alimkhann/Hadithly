@@ -69,14 +69,56 @@ Convex or R2. It reports an upper bound on new objects, not the actual bucket
 delta, current quota, search-index size, or permission to distribute. It never
 selects a deployment.
 
-Storage in R2 is not direct delivery: schema 3 still relays artifact response
-bodies through the authorized Convex site endpoint. Plan a separate one-edition
-Dev test for direct private edge delivery. Keep Convex for grant checks, account
-data, and exact references. Verify the same digest, Range, conditional requests,
-and offline install; check that a withdrawn or unauthorized grant fails even
-on a warm cache before widening Dev or preparing a separate Production cutover.
-Retain the prior route for rollback; do not delete a healthy Convex object to
-force a storage move.
+### Verify direct delivery locally
+
+The opt-in layered Worker serves verified objects from a private R2 binding. Before
+reading a cache hit or the bucket, it asks Convex for a fresh grant for the exact
+Arabic manifest, layer manifest and object digest. Convex returns a bounded
+receipt, not the artifact body. The Worker validates whole-object bytes before
+serving full, ranged or conditional responses. The existing Convex artifact route
+remains available for rollback.
+
+In an isolated tools directory outside Git, install `miniflare@4.20260730.0` and
+point `NODE_PATH` at its `node_modules`. Use the backend lockfile dependencies,
+Node 22, Python 3.12 and a fresh private evidence path outside Git:
+
+```sh
+NODE_PATH="$isolated_tools/node_modules" node scripts/verify-layered-content-local.mjs \
+  --r2 --output "$private_evidence"
+```
+
+The replay uses synthetic accounts and an anonymous loopback Convex instance.
+It copies book, translation and search objects into local R2, repeats the migration
+without duplicating bytes, and tests account isolation, warm-cache authorization,
+dropped grants, ranges, conditional responses, withdrawal and route rollback. Its
+byte counts describe observed response bodies, not billed usage. It does not test
+an installed app or deploy a Worker.
+
+For an authorized, already-sealed local edition, write only to a private directory
+outside Git whose parent already exists. Keep the translation review receipt in
+its original protected storage; it is not copied to R2.
+
+```sh
+NODE_PATH="$isolated_tools/node_modules" node scripts/content/stage-layered-release.mjs \
+  --local-r2 "$private_r2" --manifest "$sealed_manifest" --search-index "$sealed_search"
+```
+
+Omit `--search-index` for a pack without a search artifact. `--object-dir` can be
+used separately when layer objects are not beside their manifest. These local modes
+do not activate a release or establish distribution permission.
+
+For a staged account-bound fixture, start `scripts/content/local-layered-r2.mjs`
+with `--local-r2`, `--api-port` and `--arabic-manifest`. The Worker binds only to
+loopback on API port + 2; the Convex site is API port + 1. Set
+`HADITHLY_LAYERED_EDGE_ARABIC_SHA256` in that local Convex deployment, and build
+Debug with `HADITHLY_LAYERED_EDGE` set to `<exact-api-origin>|<exact-arabic-manifest-digest>`.
+Without both pins, the client does not select the Worker or Convex refuses its
+grant. To roll back, remove the Convex pin and rebuild Debug without the client
+pin. Do not delete the prior artifact copies or grants merely to change delivery.
+
+Hosted Worker deployment, one-edition Development acceptance and any Production
+cutover require separate authorization and receipts. The existing hosted Convex
+proxy workflow below does not enable direct edge delivery.
 
 Configure the selected hosted Convex deployment with
 `HADITHLY_LAYERED_CONTENT_ENABLED`, `HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY`,

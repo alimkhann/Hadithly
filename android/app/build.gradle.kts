@@ -103,6 +103,7 @@ android {
         versionName = "0.1.1"
 
         buildConfigField("String", "LOCAL_QA_KEY", "\"\"")
+        buildConfigField("String", "HADITHLY_LAYERED_EDGE", "\"\"")
         buildConfigField("String", "CONVEX_URL", "\"$isolatedConvexUrl\"")
         buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"${secret("clerk.publishableKey")}\"")
         buildConfigField("String", "REVENUECAT_API_KEY", "\"${secret("revenuecat.apiKey")}\"")
@@ -189,7 +190,12 @@ androidComponents.onVariants { variant ->
             } else {
                 ""
             }
+            val edge = System.getenv("HADITHLY_LAYERED_EDGE")?.takeIf {
+                debug && it.startsWith("$url|") &&
+                    it.substringAfter('|').matches(Regex("[0-9a-f]{64}"))
+            }.orEmpty()
             mapOf(
+                "HADITHLY_LAYERED_EDGE" to BuildConfigField("String", "\"$edge\"", null),
                 "CONVEX_URL" to BuildConfigField("String", "\"$url\"", null),
                 "LOCAL_QA_KEY" to BuildConfigField("String", "\"$key\"", null)
             )

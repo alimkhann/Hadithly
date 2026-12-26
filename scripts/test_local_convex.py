@@ -77,6 +77,21 @@ class LocalConvexTests(unittest.TestCase):
             self.assertTrue("LocalQaKey" not in info)
             self.assertEqual(info["ConvexURL"], override)
 
+    def test_layered_edge_is_bound_to_the_debug_build_endpoint(self):
+        local = "http://127.0.0.1:3210"
+        edge = local + "|" + "a" * 64
+        for url, value, expected in (
+            (local, edge, edge),
+            (local, edge.upper(), None),
+            (local, edge + "/", None),
+            (CLOUD_DEVELOPMENT, edge, None),
+            (local, "", None),
+        ):
+            self.command("ios", override=url, settings={"HADITHLY_LAYERED_EDGE": value})
+            self.assertEqual(plistlib.loads(self.output.read_bytes()).get("HadithlyLayeredEdge"), expected)
+        self.command("ios", override=PRODUCTION, configuration="Release", settings={"HADITHLY_LAYERED_EDGE": edge})
+        self.assertNotIn("HadithlyLayeredEdge", plistlib.loads(self.output.read_bytes()))
+
     def test_rejects_unsafe_configuration_without_fallback(self):
         for url in (PRODUCTION, "http://8.8.8.8:3210", URL + "/query", URL + "?secret", "http://10.0.0.1:65535"):
             self.command("configure", url, success=False)

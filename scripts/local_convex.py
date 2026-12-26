@@ -106,6 +106,9 @@ def ios():
             settings["HadithlyReleaseChannel"] = "external-beta"
         url, key = debug_profile(override)
         settings["ConvexURL"] = url
+        edge = os.environ.get("HADITHLY_LAYERED_EDGE", "")
+        if re.fullmatch(re.escape(url) + r"\|[0-9a-f]{64}", edge):
+            settings["HadithlyLayeredEdge"] = edge
         if key:
             settings["LocalQaKey"] = key
         settings["NSAppTransportSecurity"] = {"NSAllowsLocalNetworking": True}

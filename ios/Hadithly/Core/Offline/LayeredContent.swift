@@ -557,6 +557,7 @@ struct LayeredContentClient: Sendable {
 
     private let apiOrigin: URL
     private let siteOrigin: URL
+    private let edge: (origin: URL, digest: String)?
     private let account: Account?
     private let downloadWiFiOnly: Bool
 
@@ -575,6 +576,7 @@ struct LayeredContentClient: Sendable {
 
     init?(localAPI: URL?) {
         downloadWiFiOnly = false
+        edge = nil
         if let localAPI, Self.localQaKey(for: localAPI) != nil, let origins = Self.accountOrigins(for: localAPI) {
             apiOrigin = origins.api
             siteOrigin = origins.site
@@ -596,8 +598,10 @@ struct LayeredContentClient: Sendable {
         account = nil
     }
 
-    init?(accountAPI: URL?, account: Account) {
-        guard !account.subject.isEmpty, let origins = Self.accountOrigins(for: accountAPI) else { return nil }
+    init?(accountAPI: URL?, account: Account, setting: String? = LayeredContentClient.edgeSetting) {
+        guard !account.subject.isEmpty, let origins = Self.accountOrigins(for: accountAPI, setting: setting)
+        else { return nil }
+        edge = origins.edge
         apiOrigin = origins.api
         siteOrigin = origins.site
         self.account = account
@@ -607,6 +611,7 @@ struct LayeredContentClient: Sendable {
     private init(_ client: Self, downloadWiFiOnly: Bool) {
         apiOrigin = client.apiOrigin
         siteOrigin = client.siteOrigin
+        edge = client.edge
         account = client.account
         self.downloadWiFiOnly = downloadWiFiOnly
     }
@@ -622,13 +627,42 @@ struct LayeredContentClient: Sendable {
         return restricted
     }
 
-    static func accountOrigins(for endpoint: URL?) -> (api: URL, site: URL)? {
+    private static var edgeSetting: String? {
+        #if DEBUG
+        Bundle.main.object(forInfoDictionaryKey: "HadithlyLayeredEdge") as? String
+        #else
+        nil
+        #endif
+    }
+
+    private static func layeredEdge(for api: URL, setting: String?) -> (origin: URL, digest: String)? {
+        #if DEBUG
+        let prefix = api.absoluteString + "|"
+        guard let setting, setting.hasPrefix(prefix) else { return nil }
+        let digest = String(setting.dropFirst(prefix.count))
+        guard LayeredContent.isDigest(digest) else { return nil }
+        if api.absoluteString == "https://festive-cobra-664.eu-west-1.convex.cloud" {
+            return URL(string: ProtectedContentOrigin.worker).map { ($0, digest) }
+        }
+        guard api.scheme == "http", let host = api.host, ["127.0.0.1", "localhost"].contains(host),
+            let port = api.port, (1024...65533).contains(port)
+        else { return nil }
+        return URL(string: "http://127.0.0.1:\(port + 2)").map { ($0, digest) }
+        #else
+        return nil
+        #endif
+    }
+
+    static func accountOrigins(for endpoint: URL?, setting: String? = LayeredContentClient.edgeSetting)
+        -> (api: URL, site: URL, edge: (origin: URL, digest: String)?)?
+    {
         guard let endpoint, var origin = URLComponents(url: endpoint, resolvingAgainstBaseURL: false),
             let host = origin.host, origin.user == nil, origin.password == nil,
             origin.query == nil, origin.fragment == nil, origin.path.isEmpty || origin.path == "/"
         else { return nil }
         origin.path = ""
         guard let api = origin.url else { return nil }
+        let edge = layeredEdge(for: api, setting: setting)
         if origin.scheme == "https" {
             guard origin.port == nil,
                 host.range(of: #"^[a-z0-9-]+(?:\.[a-z0-9-]+)?\.convex\.cloud$"#, options: .regularExpression) != nil
@@ -636,8 +670,7 @@ struct LayeredContentClient: Sendable {
             origin.host = String(host.dropLast(".cloud".count)) + ".site"
         } else {
             #if DEBUG
-            // Only the build-configured private LAN endpoint may carry a development session.
-            guard origin.scheme == "http", origin.percentEncodedHost == host, isPrivateIPv4(host),
+            guard origin.scheme == "http", origin.percentEncodedHost == host, isPrivateIPv4(host) || edge != nil,
                 let port = origin.port, (1024..<65535).contains(port)
             else { return nil }
             origin.port = port + 1
@@ -646,7 +679,7 @@ struct LayeredContentClient: Sendable {
             #endif
         }
         guard let site = origin.url else { return nil }
-        return (api, site)
+        return (api, site, edge)
     }
 
     #if DEBUG
@@ -872,21 +905,36 @@ struct LayeredContentClient: Sendable {
     }
 
     func artifact(_ receipt: LayeredArtifact, arabic: LayeredAccess, layer: LayeredAccess) async throws -> Data {
-        guard permits(arabic), permits(layer) else { throw LayeredInstallation.Failure.denied }
-        let parts = [arabic.manifestSHA256, layer.manifestSHA256, receipt.sha256]
-        guard parts.allSatisfy(LayeredContent.isDigest), receipt.isValid(limit: 2 * 1024 * 1024) else {
-            throw LayeredContentError.invalidArtifact
-        }
-        let url = parts.reduce(siteOrigin.appendingPathComponent("content/layered")) { result, part in
-            result.appendingPathComponent(part)
-        }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
-        request.setValue(Self.localQaKey(for: apiOrigin), forHTTPHeaderField: "X-Hadithly-Local-QA")
+        let request = try artifactRequest(receipt, arabic: arabic, layer: layer)
         let bytes = try await URLSessionOfflineTransport.fetchBounded(
             authorize(request), limit: receipt.byteSize, exactLength: true)
         try await requireCurrentAccount()
         try receipt.verify(bytes)
         return bytes
+    }
+
+    func artifactRequest(_ receipt: LayeredArtifact, arabic: LayeredAccess, layer: LayeredAccess) throws -> URLRequest {
+        guard permits(arabic), permits(layer) else { throw LayeredInstallation.Failure.denied }
+        let parts = [arabic.manifestSHA256, layer.manifestSHA256, receipt.sha256]
+        guard parts.allSatisfy(LayeredContent.isDigest), receipt.isValid(limit: 2 * 1024 * 1024) else {
+            throw LayeredContentError.invalidArtifact
+        }
+        let origin: URL
+        if let edge, edge.digest == arabic.manifestSHA256,
+            arabic.protectedAccountSubject != nil, layer.protectedAccountSubject != nil
+        {
+            origin = edge.origin
+        } else {
+            origin = siteOrigin
+        }
+        let url = parts.reduce(origin.appendingPathComponent("content/layered")) { result, part in
+            result.appendingPathComponent(part)
+        }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+        if origin == siteOrigin {
+            request.setValue(Self.localQaKey(for: apiOrigin), forHTTPHeaderField: "X-Hadithly-Local-QA")
+        }
+        return request
     }
 
     private var argumentsForVersion: [String: Any] {
