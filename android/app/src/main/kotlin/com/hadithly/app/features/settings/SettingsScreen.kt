@@ -42,6 +42,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -215,9 +217,10 @@ import com.hadithly.app.features.library.LibraryEditionSource
 import com.hadithly.app.features.library.LibraryWorkCard
 import com.hadithly.app.features.library.libraryWorkCards
 import com.hadithly.app.features.library.readerCatalogRows
-import com.hadithly.app.features.onboarding.PreviewOnboardingCopy
 import com.hadithly.app.features.main.HomePlusOffer
 import com.hadithly.app.features.main.rememberApp
+import com.hadithly.app.features.onboarding.PreviewLanguagePolicy
+import com.hadithly.app.features.onboarding.PreviewOnboardingCopy
 import com.hadithly.app.features.onboarding.SceneryPicker
 import com.hadithly.app.features.onboarding.SearchableLanguages
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
@@ -708,6 +711,7 @@ private fun SettingsAccountActions(owner: LibrarySyncSession) {
 
 private fun languageName(code: String): String? =
     SupportedLanguages.all.firstOrNull { it.first == code }?.second
+        ?: PreviewLanguagePolicy.languages.firstOrNull { it.code == code }?.name
 
 @Composable
 private fun SettingsGroup(
@@ -1097,17 +1101,28 @@ private fun LanguageList(
     onSelect: (String) -> Unit
 ) {
     val colors = LocalHadithlyColors.current
+    val initialSelection = remember { selection }
+    var initialPresented by remember { mutableStateOf(false) }
+    val selectedRow = remember { BringIntoViewRequester() }
+    val currentOnly = if (SupportedLanguages.all.none { it.first == selection }) {
+        languageName(selection)?.let { selection to it }
+    } else {
+        null
+    }
     SearchableLanguages(
         prefix,
         Spacing.lg,
-        { code -> if (code != selection) onSelect(code) },
+        { code ->
+            if (code != selection && SupportedLanguages.all.any { it.first == code }) onSelect(code)
+        },
         scrollingHeader = {
             SettingsPageHeading(
                 pageTitle,
                 Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp)
             )
-        }
-    ) { languages, _, choose ->
+        },
+        currentOnly = currentOnly
+    ) { languages, searching, choose ->
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
@@ -1119,13 +1134,34 @@ private fun LanguageList(
                 ) {
                     languages.forEach { (code, name) ->
                         key(code) {
+                            val initial =
+                                !searching && !initialPresented && code == initialSelection
+                            if (initial) {
+                                LaunchedEffect(code) {
+                                    androidx.compose.runtime.withFrameNanos { }
+                                    selectedRow.bringIntoView()
+                                    initialPresented = true
+                                }
+                            }
                             SettingsSingleChoiceRow(
                                 label = name,
-                                flag = SupportedLanguages.flag(code),
+                                flag =
+                                PreviewLanguagePolicy.languages.firstOrNull {
+                                    it.code == code
+                                }?.flag
+                                    ?: SupportedLanguages.flag(code),
                                 selected = code == selection,
                                 onClick = { choose(code) },
                                 transientPress = true,
-                                modifier = Modifier.testTag("$prefix.$code")
+                                modifier = Modifier.testTag("$prefix.$code").then(
+                                    if (initial) {
+                                        Modifier.bringIntoViewRequester(
+                                            selectedRow
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                             )
                         }
                     }

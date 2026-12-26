@@ -25,7 +25,9 @@ class LanguageSwitchTest {
             compose.onNodeWithTag("today.settings").performClick()
             compose.onNodeWithTag("profile.settings").performScrollTo().performClick()
             compose.onNodeWithTag("settings.row.hadithTranslation").performClick()
-            compose.onNodeWithTag("settings.language.search").performTextInput("zzz")
+            compose.onNodeWithTag(
+                "settings.language.search"
+            ).performScrollTo().performTextInput("zzz")
             compose.onNodeWithTag("settings.language.search.empty").assertIsDisplayed()
             compose.onNodeWithTag("settings.language.search.clear").performClick()
             compose.onNodeWithTag("settings.language.en").assertExists()
@@ -65,7 +67,7 @@ class LanguageSwitchTest {
             compose.onNodeWithText("لغة التطبيق").assertIsDisplayed()
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.onNodeWithTag("settings.row.appLanguage").assertExists().performClick()
-            compose.onNodeWithTag("settings.uiLanguage.en").performClick()
+            compose.onNodeWithTag("settings.uiLanguage.en").performScrollTo().performClick()
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.onNodeWithTag("settings.row.appLanguage").assertExists()
             val englishBack = compose.onNodeWithTag(
@@ -123,11 +125,54 @@ class LanguageSwitchTest {
         }
     }
 
+    @Test fun openingLanguageSettingsRevealsSavedSelectionWithoutChangingIt() {
+        val app = compose.activity.application as HadithlyApplication
+        assertTrue(!app.isSignedIn())
+        val original = app.preferences.preferences.value
+        val onboarded = app.settings.onboardingCompleted.value
+        try {
+            compose.runOnIdle {
+                app.settings.setOnboardingCompleted(true)
+                app.preferences.setUILocale("en")
+                app.preferences.setTranslationLocale("bn")
+            }
+            compose.onNodeWithTag("today.settings").performClick()
+            compose.onNodeWithTag("profile.settings").performScrollTo().performClick()
+            compose.onNodeWithTag("settings.row.hadithTranslation").performClick()
+            compose.onNodeWithTag("settings.language.bn").assertIsDisplayed().assertIsSelected()
+            compose.runOnIdle {
+                assertTrue(app.preferences.preferences.value.translationLocale == "bn")
+                assertTrue(app.preferences.preferences.value.uiLocale == "en")
+            }
+            capture("selected-on-open")
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithTag("settings.row.hadithTranslation").performClick()
+            compose.onNodeWithTag("settings.language.bn").assertIsDisplayed().assertIsSelected()
+        } finally {
+            compose.runOnIdle {
+                app.preferences.setUILocale(original.uiLocale)
+                app.preferences.setTranslationLocale(original.translationLocale)
+                app.settings.setOnboardingCompleted(onboarded)
+            }
+        }
+    }
+
     private fun capture(name: String) {
         val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-        val file = java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "a5-language-$name.png")
-        java.io.FileOutputStream(file).use { compose.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-        val transfer = instrumentation.uiAutomation.executeShellCommand("cp ${file.absolutePath} /data/local/tmp/${file.name}")
+        val file = java.io.File(
+            instrumentation.targetContext.getExternalFilesDir(null),
+            "a5-language-$name.png"
+        )
+        java.io.FileOutputStream(file).use {
+            compose.onRoot().captureToImage().asAndroidBitmap().compress(
+                android.graphics.Bitmap.CompressFormat.PNG,
+                100,
+                it
+            )
+        }
+        val transfer = instrumentation.uiAutomation.executeShellCommand(
+            "cp ${file.absolutePath} /data/local/tmp/${file.name}"
+        )
         java.io.FileInputStream(transfer.fileDescriptor).use { it.readBytes() }
         transfer.close()
     }
