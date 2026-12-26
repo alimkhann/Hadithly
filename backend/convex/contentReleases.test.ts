@@ -167,9 +167,19 @@ describe("versioned content releases", () => {
     const releaseId = await db.mutation(operator.stage, { release });
     await db.mutation(operator.activate, { releaseId, expectedActiveVersion: null });
     expect(await db.query(delivery.getPublishedManifest, { collectionSlug: release.collectionSlug })).not.toBeNull();
+    const pointer = () => db.run(ctx => ctx.db.query("contentReleasePointers")
+      .withIndex("by_collection", q => q.eq("collectionSlug", release.collectionSlug)).unique());
+    expect(await pointer()).toMatchObject({ active: true, releaseId });
+    expect(await db.run(ctx => ctx.db.get("contentReleases", releaseId))).not.toHaveProperty("expiredAt");
     await db.finishAllScheduledFunctions(() => vi.runAllTimers());
     expect(await db.query(delivery.getPublishedManifest, { collectionSlug: release.collectionSlug })).toBeNull();
     expect(await db.query(delivery.listPublishedCatalog, {})).toEqual({ items: [], next: null });
+    const expiredPointer = await pointer();
+    expect(expiredPointer).toMatchObject({ collectionSlug: release.collectionSlug, active: false });
+    expect(expiredPointer).not.toHaveProperty("releaseId");
+    const expiredRelease = await db.run(ctx => ctx.db.get("contentReleases", releaseId));
+    expect(expiredRelease).toMatchObject({ _id: releaseId, contentVersion: release.contentVersion });
+    expect(expiredRelease?.expiredAt).toBeGreaterThanOrEqual(release.offlineAccessUntil);
   });
 
   test("serves deployment-local Saved references from verified Convex storage", async () => {
