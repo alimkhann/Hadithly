@@ -1,10 +1,8 @@
 /* stylelint-disable no-descending-specificity, no-duplicate-selectors -- Scene and media-state overrides keep the verified cascade order. */
 :root {
-  --glass-surface: #262626;
   --glass-rim: #fff2;
   --glass-shadow: 0 7px 23px #0006;
   --glass-sheen: linear-gradient(179deg, #fff1, #ffffff02 49%, #fff1);
-  --glass-well: #111;
   --glass-fallback: blur(17px) saturate(105%);
   --dock-width: 50px;
   --dock-item: 44px;
@@ -77,7 +75,6 @@
   will-change: auto;
 }
 
-.dock[data-racing] .dock-lens,
 .dock[data-drag] .dock-lens {
   will-change: transform;
 }
@@ -107,10 +104,6 @@
   color: var(--glass-dock-a-ink);
   -webkit-user-drag: none;
   -webkit-tap-highlight-color: transparent;
-}
-
-.dock a span {
-  display: none !important;
 }
 
 .dock a svg {
@@ -774,10 +767,6 @@ body[data-view="home"] .home-foot p {
   z-index: -2;
 }
 
-.optics {
-  z-index: -1;
-}
-
 /* On Home the rail overlaps the projected edge of the handset. */
 .optics {
   z-index: 9;
@@ -998,7 +987,6 @@ body.credits-document .legal-card {
   --muted: #dedede;
   --subtle: #c5c5c7;
   --soft: cubic-bezier(0.23, 1, 0.32, 1);
-  --edge: 30px;
 }
 
 body {
@@ -1639,12 +1627,10 @@ body {
     --milestone-label: 131px;
     --milestone-action: 141px;
     --milestone-gap: 14px;
-    --timeline-gap: 13px;
   }
 
   .notes-sheet .milestone.note .milestone-row {
     grid-template-columns: var(--milestone-label) minmax(0, 1fr);
-    padding-block: var(--scene-space-comfortable);
   }
 
   .notes-sheet .note .milestone-meta {
@@ -1699,25 +1685,8 @@ body {
 }
 
 @media (width >= 641px) and (height <= 805px) {
-  .card-view > .notes-sheet > .sheet-inner {
-    --glass-card-notes-sheet-inner-short-padding-block: 27px 18px;
-
-    padding-block: var(--glass-card-notes-sheet-inner-short-padding-block);
-  }
-
-  .notes-sheet .timeline {
-    margin-top: var(--glass-notes-sheet-timeline-short-margin-top);
-
-    --timeline-gap: 7px;
-    --glass-notes-sheet-timeline-short-margin-top: 26px;
-  }
-
   .card-view > .notes-sheet h1 {
     margin-top: var(--scene-space-panel);
-  }
-
-  .notes-sheet .notes-footer {
-    padding-top: var(--scene-space-control);
   }
 
   .notes-sheet .note .milestone-row {
@@ -1901,10 +1870,6 @@ body {
 }
 
 @media (width <= 640px) {
-  .waitlist-sheet #join-button span {
-    display: none;
-  }
-
   .waitlist-sheet #join-button,
   .waitlist-sheet #join[data-state="sending"] #join-button {
     min-width: 78px;

@@ -299,6 +299,27 @@ test("a known meaning reversal is unavailable through ordinary reader, cache and
   expect(await f.t.query(api.translations.getDefaultForProviderRef, ref)).toMatchObject({ _id: translationId, content: "Corrected exact text version" });
 });
 
+test("a meaning reversal upgrades an existing standalone exclusion and cannot be downgraded", async () => {
+  const f = await setup(), hadithId = await f.hadith("18");
+  const translationId = await f.translated(hadithId, "kk");
+  const row = await f.t.run(ctx => ctx.db.get(translationId));
+  if (!row) throw new Error("Missing incident fixture");
+  const target = { translationId, contentSha256: await textDigest(row.content) };
+  const ref = { provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId: "18", language: "kk" } as const;
+  await f.t.mutation(prepare, { locale: "kk", rank: 0, hadithId, source: { kind: "ai_translation", translationId } });
+  expect(await f.t.query(get, { translationLocale: "kk", timezone })).toMatchObject({ kind: "ready" });
+  const id = await f.t.mutation(internal.firstReading.blockTranslation, { ...target, reason: "unsuitable_standalone" });
+  expect(await f.t.query(get, { translationLocale: "kk", timezone })).toMatchObject({ kind: "unavailable" });
+  expect(await f.t.query(api.translations.getDefaultForProviderRef, ref)).toMatchObject({ _id: translationId });
+  expect(await f.t.mutation(internal.firstReading.blockTranslation, { ...target, reason: "meaning_reversal" })).toBe(id);
+  expect(await f.t.query(api.translations.getDefaultForProviderRef, ref)).toBeNull();
+  expect(await f.t.mutation(internal.firstReading.blockTranslation, { ...target, reason: "unsuitable_standalone" })).toBe(id);
+  expect(await f.t.query(api.translations.getDefaultForProviderRef, ref)).toBeNull();
+  expect(await f.t.query(api.translations.watchPublications, { translationIds: [translationId] })).toEqual([
+    { translationId, available: false, validUntil: null },
+  ]);
+});
+
 test("a standalone first-reading exclusion does not suppress an ordinary reader translation", async () => {
   const f = await setup(), hadithId = await f.hadith("264");
   const translationId = await f.translated(hadithId, "kk");

@@ -16,26 +16,32 @@ class IndexedCopyTests(unittest.TestCase):
     def test_existing_catalog_keeps_english_state_metadata_and_raw_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
+            key = 'Remaining %1$@'
             def write(name,text):
                 path=root/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(text);return path
             entry={'comment':'Keep metadata','localizations':{locale:{'stringUnit':{'state':'new' if locale=='en' else 'needs_review','value':'Existing' if locale=='en' else locale+' value'}} for locale in LOCALES}}
-            catalog=write('ios/Hadithly/Localizable.xcstrings',json.dumps({'strings':{'Existing':entry}},ensure_ascii=False,indent=2,separators=(',', ' : ')))
+            catalog=write('ios/Hadithly/Localizable.xcstrings',json.dumps({'strings':{key:entry}},ensure_ascii=False,indent=2,separators=(',', ' : ')))
             before=catalog.read_bytes()
             android_before={}
             for locale in LOCALES:
                 folder={'en':'values','es-419':'values-b+es+419','pt-BR':'values-pt-rBR','id':'values-in'}.get(locale,'values-'+locale)
-                name = 'native_' + hashlib.sha256(b'Existing').hexdigest()[:12]
+                name = 'native_' + hashlib.sha256(key.encode()).hexdigest()[:12]
                 note = '' if locale == 'en' else '    <!-- UI-polish locale entries are generated drafts; native review pending. -->\n'
                 value = entry['localizations'][locale]['stringUnit']['value']
                 raw = '<resources>\n    <string translatable="true" name="' + name + '">' + value + '</string>\n' + note + '</resources>\n'
                 xml = write('android/app/src/main/res/'+folder+'/native.xml',raw)
                 android_before[xml] = xml.read_bytes()
-            write('android/app/src/main/kotlin/com/hadithly/app/core/preferences/NativeCopy.kt','when(source) {\n    else -> null\n}\n')
-            write('copy.json',json.dumps({'keys':['Existing'],'locales':{locale:[entry['localizations'][locale]['stringUnit']['value']] for locale in LOCALES}}))
+            helper = write(
+                'android/app/src/main/kotlin/com/hadithly/app/core/preferences/NativeCopy.kt',
+                'when(source) {\n    ' + json.dumps(key) + ' -> R.string.' + name + '\n    else -> null\n}\n'
+            )
+            helper_before = helper.read_bytes()
+            write('copy.json',json.dumps({'keys':[key],'locales':{locale:[entry['localizations'][locale]['stringUnit']['value']] for locale in LOCALES}}))
             script=write('scripts/generate-ui-polish-copy.py',SCRIPT.read_text())
             result=subprocess.run(['python3',str(script),'--source','copy.json'],cwd=root,capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertEqual(catalog.read_bytes(),before)
+            self.assertEqual(helper_before, helper.read_bytes())
             self.assertTrue(all(path.read_bytes() == raw for path, raw in android_before.items()))
 
     def test_reuse_preserves_working_catalog_updates_aliases_and_escapes_kotlin(self):
@@ -79,15 +85,26 @@ class IndexedCopyTests(unittest.TestCase):
             self.assertIn('Keep \\$amount and \\${total}: %1\\$@', mapping)
             result = subprocess.run(command + ['--check'], cwd=root, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
+            optimized = [command[0], '-O', *command[1:]]
+            fixture_path = root / 'android/app/src/androidTest/assets/copy.json'
+            fixture_before = fixture_path.read_bytes()
+            fixture_path.write_text('{}')
+            result = subprocess.run(optimized + ['--check'], cwd=root, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('UI-polish copy out of date', result.stderr)
+            fixture_path.write_bytes(fixture_before)
+            result = subprocess.run(optimized + ['--check'], cwd=root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
             before={p:p.read_bytes() for p in (root/'android').rglob('*') if p.is_file()}
             catalog['strings'][key]['localizations']['fr']['stringUnit']['value']='Changed %1$@ %2$lld'
             catalog_path.write_text(json.dumps(catalog)); git('add', 'ios')
             catalog_path.write_text('{"incoming":"catalog bytes"}')
             source['android_test_fixture_asset']='../invalid.json'
             write('copy.json',json.dumps(source))
-            result=subprocess.run(command,cwd=root,capture_output=True,text=True)
-            self.assertNotEqual(result.returncode,0)
-            self.assertTrue(all(p.read_bytes()==raw for p,raw in before.items()))
+            for invocation in (command, optimized):
+                result = subprocess.run(invocation, cwd=root, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue(all(path.read_bytes() == raw for path, raw in before.items()))
 
 
 if __name__ == '__main__':

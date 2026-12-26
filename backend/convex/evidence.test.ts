@@ -68,6 +68,70 @@ describe("E1 private evidence intake", () => {
     await t.finishInProgressScheduledFunctions();
   });
 
+  test("legacy draft retries preserve exact passage, locale and replacement", async () => {
+    const { t, owner, hadithId, canonicalId } = await fixture();
+    const otherId = await t.run(ctx => ctx.db.insert("hadiths", {
+      provider: "sunnah_now", canonicalId: "sunnah_now:bukhari:2", providerHadithId: "2", collectionSlug: "bukhari",
+      arabicText: "نص", referenceDisplay: "Bukhari · Hadith 2", collectionName: "Sahih al-Bukhari", createdAt: 1,
+    }));
+    const args = { hadithInternalId: canonicalId, language: " ur ", proposedContent: "Original", draftKey: "exact_retry_key", items: [urlItem] };
+    const original = await owner.mutation(api.evidence.createEvidenceDraft, args);
+    expect(await owner.mutation(api.evidence.createEvidenceDraft, { ...args, hadithInternalId: hadithId, language: "ur", proposedContent: "Edited local text" })).toEqual(original);
+    await expect(owner.mutation(api.evidence.createEvidenceDraft, { ...args, hadithInternalId: otherId })).rejects.toThrow("another translation");
+    await expect(owner.mutation(api.evidence.createEvidenceDraft, { ...args, language: "ru" })).rejects.toThrow("another translation");
+    const replacement = await t.run(ctx => ctx.db.insert("translations", {
+      hadithId, language: "ur", content: "Earlier exact text", source: "gemini_ai", sourceLabel: "AI translation",
+      status: "live", isDefault: true, groundingUsed: false, createdAt: 1, updatedAt: 1,
+    }));
+    await expect(owner.mutation(api.evidence.createEvidenceDraft, { ...args, replacesTranslationId: replacement })).rejects.toThrow("another translation");
+    await expect(owner.mutation(api.evidence.createEvidenceDraft, { ...args, legacySubmissionId: original.submissionId, replacesTranslationId: replacement })).rejects.toThrow("another translation");
+    const boundArgs = { ...args, draftKey: "exact_bound_key", replacesTranslationId: replacement };
+    const bound = await owner.mutation(api.evidence.createEvidenceDraft, boundArgs);
+    expect(await owner.mutation(api.evidence.createEvidenceDraft, boundArgs)).toEqual(bound);
+    await expect(owner.mutation(api.evidence.createEvidenceDraft, { ...boundArgs, replacesTranslationId: undefined })).rejects.toThrow("another translation");
+    expect(await owner.mutation(api.evidence.createEvidenceDraft, args)).toEqual(original);
+  });
+
+  test("legacy evidence draft checks an explicitly expected account without requiring it", async () => {
+    const { owner, outsider, canonicalId } = await fixture();
+    const args = { hadithInternalId: canonicalId, language: "ur", proposedContent: "Text", draftKey: "account_retry_key", items: [urlItem] };
+    await expect(owner.mutation(api.evidence.createEvidenceDraft, { ...args, expectedSubject: "evidence_outsider" })).rejects.toThrow("ACCOUNT_CHANGED");
+    const draft = await owner.mutation(api.evidence.createEvidenceDraft, { ...args, expectedSubject: "evidence_owner" });
+    expect(await owner.mutation(api.evidence.createEvidenceDraft, args)).toEqual(draft);
+    await expect(owner.mutation(api.evidence.createEvidenceDraft, { ...args, expectedSubject: "evidence_outsider" })).rejects.toThrow("ACCOUNT_CHANGED");
+    await expect(outsider.mutation(api.evidence.createEvidenceDraft, { ...args, expectedSubject: "evidence_owner" })).rejects.toThrow("ACCOUNT_CHANGED");
+  });
+
+  test("legacy proposal upgrades keep historical replacement despite the current same-target translation", async () => {
+    const { t, owner, userId, hadithId, canonicalId } = await fixture();
+    const [historical, currentDefault, unrelated] = await t.run(async ctx => {
+      const insert = (content: string, language: string, isDefault: boolean) => ctx.db.insert("translations", {
+        hadithId, language, content, source: "gemini_ai", sourceLabel: "AI", status: "live", isDefault,
+        groundingUsed: false, createdAt: 1, updatedAt: 1,
+      });
+      return [await insert("Historical replacement", "ur", false), await insert("Current default", "ur", true), await insert("Unrelated locale", "ru", true)];
+    });
+    const [boundLegacy, unboundLegacy] = await t.run(async ctx => {
+      const legacy = { hadithId, language: "ur", submittedBy: userId, proposedContent: "Old", status: "pending" as const, createdAt: 1 };
+      return [await ctx.db.insert("communitySubmissions", { ...legacy, replacesTranslationId: historical }), await ctx.db.insert("communitySubmissions", legacy)];
+    });
+    await t.mutation(internal.evidence.migrateLegacySubmissions, { paginationOpts: { numItems: 10, cursor: null } });
+    const args = { hadithInternalId: canonicalId, language: "ur", proposedContent: "Old", legacySubmissionId: boundLegacy, draftKey: "upgrade_retry_key", items: [urlItem] };
+    await expect(owner.mutation(api.evidence.createEvidenceDraft, { ...args, replacesTranslationId: unrelated })).rejects.toThrow("Replacement translation does not match");
+    const usingCurrentView = { ...args, replacesTranslationId: currentDefault };
+    const original = await owner.mutation(api.evidence.createEvidenceDraft, usingCurrentView);
+    expect(original.submissionId).toBe(boundLegacy);
+    expect((await t.run(ctx => ctx.db.get(boundLegacy)))?.replacesTranslationId).toBe(historical);
+    expect(await owner.mutation(api.evidence.createEvidenceDraft, usingCurrentView)).toEqual(original);
+    expect(await owner.mutation(api.evidence.createEvidenceDraft, args)).toEqual(original);
+    await expect(owner.mutation(api.evidence.createEvidenceDraft, { ...args, replacesTranslationId: unrelated })).rejects.toThrow("Replacement translation does not match");
+    await expect(owner.mutation(api.evidence.createEvidenceDraft, { ...args, legacySubmissionId: unboundLegacy })).rejects.toThrow("another translation");
+    const unboundArgs = { ...args, draftKey: "upgrade_unbound_key", legacySubmissionId: unboundLegacy, replacesTranslationId: currentDefault };
+    const unbound = await owner.mutation(api.evidence.createEvidenceDraft, unboundArgs);
+    expect(await owner.mutation(api.evidence.createEvidenceDraft, unboundArgs)).toEqual(unbound);
+    expect((await t.run(ctx => ctx.db.get(unboundLegacy)))?.replacesTranslationId).toBeUndefined();
+  });
+
   test("rejects missing, duplicate, unsupported, and oversized evidence before storage", async () => {
     const { owner, hadithId } = await fixture();
     const base = { hadithInternalId: hadithId, language: "ur", proposedContent: "Text", draftKey: "draft_key_2" };

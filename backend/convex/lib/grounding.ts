@@ -1,9 +1,3 @@
-export type Citation = {
-  url: string;
-  title?: string;
-  domain?: string;
-};
-
 export type TranslationPayload = {
   translation: string;
   confidence: number;
@@ -93,35 +87,4 @@ function stringArray(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string")
     : [];
-}
-
-type GroundingChunkLike = {
-  web?: { uri?: string | null; title?: string | null } | null;
-};
-
-function domainOf(url: string): string | undefined {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return undefined;
-  }
-}
-
-export function extractCitations(
-  chunks: GroundingChunkLike[] | undefined | null,
-): Citation[] {
-  if (!chunks?.length) return [];
-  const seen = new Set<string>();
-  const citations: Citation[] = [];
-  for (const chunk of chunks) {
-    const url = chunk.web?.uri?.trim();
-    if (!url || seen.has(url)) continue;
-    seen.add(url);
-    citations.push({
-      url,
-      title: chunk.web?.title?.trim() || undefined,
-      domain: domainOf(url),
-    });
-  }
-  return citations;
 }

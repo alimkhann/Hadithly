@@ -78,18 +78,6 @@ const COLLECTION_NAMES: Record<string, string> = {
 
 export const DEFAULT_COLLECTION_ORDER = READER_COLLECTIONS;
 
-export function createInternalHadithId(
-  provider: HadithProviderName,
-  collectionSlug: string,
-  providerHadithId: string,
-) {
-  return canonicalHadithIdentity({
-    provider,
-    collectionSlug,
-    providerHadithId,
-  }).canonicalId;
-}
-
 export function parseInternalHadithId(internalId: string): {
   provider: HadithProviderName;
   collectionSlug: string;

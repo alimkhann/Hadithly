@@ -1,3 +1,4 @@
+import hashlib
 import json
 import subprocess
 import sys
@@ -46,8 +47,6 @@ class ParityTests(unittest.TestCase):
         self.assertEqual(result["changes"]["conflict"], {"grades": 1, "section": 1, "reference.hadith": 1})
 
     def test_fawaz_detects_standalone_section_range_and_edition_title_drift(self):
-        from hashlib import sha256
-
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             identity = {"provider": "fawaz", "collection": "abudawud", "edition": "ara-abudawud"}
@@ -60,7 +59,7 @@ class ParityTests(unittest.TestCase):
                 data = json.dumps(payload).encode()
                 (directory / side).write_bytes(data)
                 entry[side] = {**identity, "revision": side, "complete": True,
-                               "path": side, "sha256": sha256(data).hexdigest()}
+                               "path": side, "sha256": hashlib.sha256(data).hexdigest()}
             report = audit(entry, directory)
             self.assertEqual(report["changedRecords"], 0)
             self.assertEqual(report["metadataChanges"], {"conflict": {"name": 1, "section_details.2.hadithnumber_first": 1}})
@@ -95,8 +94,6 @@ class ParityTests(unittest.TestCase):
                     read_pages(Path(tmp), "bukhari", {path.name: {**request, "path": route}})
 
     def test_manifest_cli_distinguishes_unavailable_and_enforces_pins_and_scope(self):
-        import hashlib
-
         def run():
             manifest.write_text(json.dumps([entry]))
             return subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("compare_source_editions.py")),
@@ -130,8 +127,6 @@ class ParityTests(unittest.TestCase):
         self.assertEqual(result["changes"], {"conflict": {"grades": 1}})
 
     def test_page_digest_detects_same_length_replacement_and_labels_legacy_receipts(self):
-        import hashlib
-
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             page = directory / "muslim-page-0001.json"
@@ -154,10 +149,6 @@ class ParityTests(unittest.TestCase):
             self.assertEqual(evidence["apiReceiptVerification"], "path-status-size-only")
 
     def test_can_require_fawaz_metadata_name_without_claiming_authoritative_scope(self):
-        import hashlib
-
-        from compare_source_editions import audit
-
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             path = directory / "edition.json"

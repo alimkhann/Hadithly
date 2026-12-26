@@ -15,7 +15,7 @@ import json
 import re
 import sys
 import xml.etree.ElementTree as ET
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import Path
 
 
@@ -54,21 +54,6 @@ def android_qualifier(locale: str) -> str:
     return f"values-{locale}"
 
 
-def xml_escape(value: str) -> str:
-    return (
-        value.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "\\\"")
-        .replace("'", "\\'")
-    )
-
-
-def string_value(entry: dict) -> str | None:
-    unit = entry.get("stringUnit")
-    return unit.get("value") if isinstance(unit, dict) else None
-
-
 def catalog_source_value(entry: dict, key: str) -> dict:
     """Return an English entry, including its plural shape."""
     localizations = entry.setdefault("localizations", {})
@@ -81,16 +66,6 @@ def catalog_source_value(entry: dict, key: str) -> dict:
             "value": key,
         }
     }
-
-
-def catalog_texts(entry: dict) -> list[str]:
-    texts: list[str] = []
-    if value := string_value(entry):
-        texts.append(value)
-    for variation in entry.get("variations", {}).get("plural", {}).values():
-        if value := string_value(variation):
-            texts.append(value)
-    return texts
 
 
 def clone_as_draft(source: dict) -> dict:

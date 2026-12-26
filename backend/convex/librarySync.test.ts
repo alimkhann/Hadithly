@@ -1028,7 +1028,14 @@ test("an exact position on a second stream survives a lost reply, a stale legacy
   expect(await f.a.mutation(apply, { capability: reopened.capability, frame })).toEqual(first);
   const acknowledgement = { clientKey: frame.clientKey, sequence: 1, batchId: frame.batch.id, digest: first.committed.digest };
   const close = () => f.a.mutation(ack, { capability: reopened.capability, acknowledgement });
-  expect(await close()).toEqual(await close());
+  const closed = await close();
+  expect(closed).toEqual({
+    ownerKey: reopened.ownerKey, clientKey: frame.clientKey, cursor: { closedThrough: 1 },
+  });
+  expect(await close()).toEqual(closed);
+  expect(await f.a.mutation(apply, { capability: reopened.capability, frame })).toMatchObject({
+    kind: "reconcile", cursor: { closedThrough: 1 },
+  });
   await f.send(reopened.capability, { id: "older", operations: [{ id: "legacy", revision: "r1", at: 2_500,
     command: { kind: "legacy_position_put", hadithId: f.hadithId, updatedAt: 2_500 } }] });
   expect(await f.a.query(ownedPositions, {})).toMatchObject({ rows: [{ position: newer }] });

@@ -1,5 +1,11 @@
 {
   "native_review": "pending",
+  "android_resources": {
+    "Translation sources": [
+      { "name": "e3_translation_sources", "file": "strings.xml" },
+      { "name": "native_43b0446666d2", "file": "native.xml" }
+    ]
+  },
   "keys": [
     "Loading…",
     "Loading page",
