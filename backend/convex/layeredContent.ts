@@ -743,9 +743,10 @@ export const getLayeredLegacyAnchors = query({
     const installed = await readInstalledLayers(ctx, localQaKey, arabicManifestSHA256);
     if (!installed) return [];
     const { release } = installed.arabic;
+    const bucketReads: LocatorBucketReads = new Map();
     const matches = await Promise.all([...new Set(canonicalIds)].map(async canonicalId => {
       const legacy = await unambiguousLegacy(ctx, release.manifest.collectionId, canonicalId);
-      return legacy ? resolvePassage(ctx, release, canonicalId, legacy) : null;
+      return legacy ? resolvePassage(ctx, release, canonicalId, legacy, bucketReads) : null;
     }));
     return matches.flatMap(match => match?.legacyAnchor ? [match] : []);
   },
