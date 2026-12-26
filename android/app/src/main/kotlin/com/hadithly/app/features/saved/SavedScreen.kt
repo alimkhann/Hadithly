@@ -189,6 +189,7 @@ internal fun SavedScreen(
     ) { viewportHeight ->
         if (folders.isNotEmpty()) {
             item(key = "saved-folders", contentType = "folders") {
+                val folderCounts = remember(saved) { saved.groupingBy { it.folderId }.eachCount() }
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -249,12 +250,7 @@ internal fun SavedScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Icon(Icons.Filled.Folder, null, tint = colors.textPrimary)
-                                    Text(
-                                        saved.count {
-                                            it.folderId == folder.id
-                                        }.toString(),
-                                        color = colors.textPrimary
-                                    )
+                                    Text((folderCounts[folder.id] ?: 0).toString(), color = colors.textPrimary)
                                 }
                                 Text(
                                     folder.name,
