@@ -2,7 +2,7 @@ import { internalQuery, query } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { publicReaderTranslationAvailable, publicTranslationAvailable, translationExpiry, type ReaderSourceLicenseReads } from "./lib/evidencePublication";
+import { publicReaderTranslationAvailable, publicTranslationAvailable, watchedTranslationPublication, type ReaderSourceLicenseReads } from "./lib/evidencePublication";
 import { generationLanguage } from "./lib/generationPolicy";
 import { canonicalizeLocaleTag } from "./lib/preferences";
 
@@ -68,7 +68,7 @@ export const watchPublications = query({
     if (args.translationIds.length > 40) throw new Error("Too many loaded translations");
     return Promise.all([...new Set(args.translationIds)].map(async translationId => {
       const row = await ctx.db.get(translationId);
-      return { translationId, available: await publicTranslationAvailable(ctx, row), validUntil: await translationExpiry(ctx, row) };
+      return { translationId, ...await watchedTranslationPublication(ctx, row) };
     }));
   },
 });
