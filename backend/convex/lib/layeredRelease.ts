@@ -44,6 +44,7 @@ export const layeredArtifactAuthorityFields = {
   arabicContentSHA256: v.string(),
   grantId: v.id("contentReleaseGrants"),
   publishedAt: v.number(),
+  anchorExpiresAt: v.optional(v.number()),
   manifest: v.object({
     kind: v.union(v.literal("base"), v.literal("pack")),
     collectionId: v.string(), locale: v.string(), license: licenseRecordDescriptorValidator,

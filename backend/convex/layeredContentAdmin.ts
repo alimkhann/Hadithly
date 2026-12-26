@@ -514,7 +514,7 @@ export const activateLayer = internalMutation({
       (await describeArtifact(encodeLayeredJSON(r2))).sha256 !== r2Receipt.sha256)) throw new Error("LAYER_R2_ACTIVATION_UNAVAILABLE");
     const pointer = await layerPointer(ctx, release);
     if (pointer.releaseId === releaseId) {
-      await materializeArtifactAuthority(ctx, release);
+      await materializeArtifactAuthority(ctx, release, grant.expiresAt);
       return null;
     }
     const current = pointer.releaseId ? await ctx.db.get("layeredContentReleases", pointer.releaseId) : null;
@@ -524,7 +524,7 @@ export const activateLayer = internalMutation({
       await patchLayerLifecycle(ctx, releaseId, { publishedAt: now });
       await ctx.scheduler.runAt(grant.expiresAt, internal.layeredContentAdmin.expireLayer, { releaseId });
     }
-    await materializeArtifactAuthority(ctx, { ...release, publishedAt: release.publishedAt ?? now });
+    await materializeArtifactAuthority(ctx, { ...release, publishedAt: release.publishedAt ?? now }, grant.expiresAt);
     await recordMetrics(ctx, "activateLayer");
     return null;
   },

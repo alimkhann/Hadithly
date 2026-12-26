@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { findPointer } from "../contentReleases";
 import { describeArtifact, encodeLayeredJSON, layerManifestReceipt } from "./layeredContent";
 import { type ArtifactReceipt } from "./layeredContentContract";
 import { layerObjects, layeredHostedAccountOnly, SHA256, type LayerGrantAuthority } from "./layeredRelease";
@@ -17,10 +18,25 @@ export function compactArtifactAuthorityEnabled() {
   return artifactAuthorityEpoch() !== undefined;
 }
 
+async function currentPrimaryAuthority(ctx: QueryCtx, row: Projection | null) {
+  if (!row || row.epoch !== artifactAuthorityEpoch() || row.anchorExpiresAt === undefined ||
+      row.anchorExpiresAt <= Date.now()) return null;
+  // The pre-projection lifecycle writers also clear the active slot on withdrawal, expiry and renewal.
+  // Historical releases and alternatives use the authoritative full row, rather than trusting an old projection.
+  const { collectionId, locale, kind, translatedOutline } = row.manifest;
+  if (kind === "base") {
+    const pointer = await findPointer(ctx, collectionId);
+    return pointer?.layeredActive && pointer.layeredArabicReleaseId === row.releaseId ? row : null;
+  }
+  const pointer = await ctx.db.query("layeredContentLocales").withIndex("by_collection_arabic_locale", q =>
+    q.eq("collectionId", collectionId).eq("arabicContentSHA256", row.arabicContentSHA256).eq("locale", locale)).unique();
+  return pointer?.[translatedOutline ? "translatedOutlineReleaseId" : "releaseId"] === row.releaseId ? row : null;
+}
+
 export async function artifactAuthorityByManifest(ctx: QueryCtx, manifestSHA256: string) {
   const row = await ctx.db.query("layeredArtifactAuthorities").withIndex("by_manifest", q =>
     q.eq("manifestSHA256", manifestSHA256)).unique();
-  return row?.epoch === artifactAuthorityEpoch() ? row : null;
+  return currentPrimaryAuthority(ctx, row);
 }
 
 function artifactAuthorityByRelease(ctx: QueryCtx, releaseId: Id<"layeredContentReleases">) {
@@ -40,9 +56,8 @@ export function fromArtifactAuthority(row: Projection): LayerGrantAuthority {
 }
 
 export async function loadArtifactAuthority(ctx: QueryCtx, releaseId: Id<"layeredContentReleases">) {
-  const compact = await artifactAuthorityByRelease(ctx, releaseId);
-  return compact && compact.epoch === artifactAuthorityEpoch()
-    ? fromArtifactAuthority(compact) : ctx.db.get("layeredContentReleases", releaseId);
+  const compact = await currentPrimaryAuthority(ctx, await artifactAuthorityByRelease(ctx, releaseId));
+  return compact ? fromArtifactAuthority(compact) : ctx.db.get("layeredContentReleases", releaseId);
 }
 
 export async function invalidateArtifactAuthority(ctx: MutationCtx, releaseId: Id<"layeredContentReleases">) {
@@ -50,7 +65,7 @@ export async function invalidateArtifactAuthority(ctx: MutationCtx, releaseId: I
   if (prior) await ctx.db.delete("layeredArtifactAuthorities", prior._id);
 }
 
-export async function materializeArtifactAuthority(ctx: MutationCtx, release: Doc<"layeredContentReleases">) {
+export async function materializeArtifactAuthority(ctx: MutationCtx, release: Doc<"layeredContentReleases">, anchorExpiresAt: number) {
   const epoch = artifactAuthorityEpoch();
   if (!epoch || release.publishedAt === undefined ||
       release.withdrawnAt !== undefined || release.expiredAt !== undefined) return;
@@ -85,7 +100,7 @@ export async function materializeArtifactAuthority(ctx: MutationCtx, release: Do
   const authority = {
     releaseId: release._id, epoch, manifestSHA256: release.manifestSHA256,
     arabicContentSHA256: release.arabicContentSHA256, grantId: release.grantId,
-    publishedAt: release.publishedAt,
+    publishedAt: release.publishedAt, anchorExpiresAt,
     manifest: { kind, collectionId, locale, license,
       ...(kind === "pack" && release.manifest.translatedOutline !== undefined ? { translatedOutline: true as const } : {}) },
     buckets: buckets.map(({ bucket, sha256 }) => ({ bucket, sha256 })),

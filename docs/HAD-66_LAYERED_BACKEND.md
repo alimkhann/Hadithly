@@ -184,14 +184,24 @@ The global object registry alone is never membership evidence.
 The projection is created **only in the verified activation transaction**.
 The existing activation verifies registered objects, and hosted R2 activation
 verifies actual object bytes and the activation receipt. The projection binds
-the exact immutable manifest digest, release ID, publication, and anchor grant.
-An SHA-256 first-hex-digit bucket contains at most 128 exact object receipts;
+the exact immutable manifest digest, release ID, publication, and anchor grant
+and its activation-time expiry. An SHA-256 first-hex-digit bucket contains at most 128 exact object receipts;
 each bucket has its own verified digest. The authority contains at most 16
 bucket digests. The compact path still consults live grant, license, reader
 identity, invitation generation, active Arabic and translation pointers, and
 the immutable object registry. Search chunks retain their independent
 current grant and withdrawal checks. Missing or invalid proof for an
 expected bucket denies that artifact before R2 is read.
+
+Only the current primary Arabic, translation or translated-outline pointer
+slot can use a compact authority. Old writers already clear these pointers
+when they withdraw, expire or renew their active release, so a stale proof
+cannot bypass the original full-row authorization even if its epoch was
+accidentally reused. Historical and alternate-edition access always checks
+the full release authority, preserving any still-valid direct or invited
+grants. Expired compact anchor receipts also fall back, including expiry
+and same-edition reactivation by a pre-projection writer. Live grant and
+license reads remain mandatory.
 
 This optimization is separately off by default. On an independently approved
 hosted test deployment, set
@@ -211,7 +221,9 @@ continue to deny immediately without waiting for any materialization.
 Rollback: turn the compact flag off before rolling back this code or
 restoring an older database snapshot. Rotate the epoch before re-enabling
 after rollback, deploy revision change affecting these writes, or restore.
-Re-verify activation and query parity in the new epoch; do not reuse an older
+The active-pointer and expiry checks are additional defenses, not permission
+to bypass this rollout procedure. Re-verify activation and query parity in
+the new epoch; do not reuse an older
 authority projection. Epoch mismatches deliberately use the full authoritative
 manifest path. The direct-edge feature is independent and can remain off or
 be rolled back separately.
@@ -226,17 +238,19 @@ for smaller repeated authorization reads; it does not reduce the number of
 necessary live rights checks or R2 object transfers.
 
 Local synthetic evidence: for a 50-shard Arabic fixture, the full release
-document serialized to 21,643 bytes, compared with 3,215 bytes for the selected
-authority and one membership bucket (85% less serialized input for this
-fixture, not a billed-byte measurement). The invited translation authorization
-used two full release indexed queries on the original/epoch-mismatched path
-versus zero full release queries/GETs and one membership bucket on the
-compact path, returning an identical receipt. The R2 mock confirms a full
+document serialized to 21,643 bytes, compared with 3,502 bytes for the selected
+authority, one membership bucket and its bounded active pointer (84% less
+serialized input for this fixture, not a billed-byte measurement). The invited
+translation authorization used two full release indexed queries on the
+original/epoch-mismatched path versus zero full release queries/GETs, one
+membership bucket and two additional bounded pointer reads on the compact
+path, returning an identical receipt. The R2 mock confirms a full
 and range response each performs one object GET; 204 authorization, wrong
 account, withdrawal, and corrupted bucket cause no object read. Tests also
 exercise current invited grants, expiry, replaced/reinstated active pointers,
-independent search approval, and dormant renewal with a new grant. The feature
-has not been activated or measured on a hosted deployment.
+independent search approval, dormant renewal with a new grant, and old-writer
+primary and alternate withdrawal with a same-epoch stale projection. The
+feature has not been activated or measured on a hosted deployment.
 
 ### Private R2 staging configuration
 
