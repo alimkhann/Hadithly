@@ -371,7 +371,7 @@ final class TranslationQ1Tests: XCTestCase {
         reader.seedPagesForUITest([
             ReaderPageResult(
                 items: page.items, page: 1, pageSize: page.pageSize, totalPages: 1, hasMore: false,
-                contentVersion: page.contentVersion, paginationVersion: page.paginationVersion, pageKey: page.pageKey)
+                contentVersion: page.contentVersion, paginationVersion: page.paginationVersion, pageKey: page.pageKey),
         ])
         let preview = try XCTUnwrap(reader.renderedNeighbor(.next))
         XCTAssertTrue(reader.commitRenderedPage(preview))
