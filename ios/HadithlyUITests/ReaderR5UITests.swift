@@ -1106,10 +1106,36 @@ final class ReaderR5UITests: XCTestCase {
                 let values = value()
                 return values.count == 3 && values[1] <= -values[2] + 1
             }
+            let passage = app.staticTexts["reader.arabic"].firstMatch
+            let viewport = app.staticTexts["paging.viewport"]
+            let volumeHeader = app.descendants(matching: .any)["reader.volumeHeader"].firstMatch
+            // Recent-entry fixtures may open at the first hadith rather than the
+            // physical scroll start. Establish the full volume header before recording
+            // the baseline, not a different reading anchor that merely has zero parallax.
+            move(from: 0.45, to: 0.80)
+            var previousY: CGFloat?
+            var stableSamples = 0
+            let actualTop = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in
+                    let leadingY = viewport.label.split(separator: "|").first.flatMap { Double($0) } ?? 0
+                    guard leadingY > 1, volumeHeader.exists, abs(header()) <= 1, abs(artwork()) <= 1 else {
+                        previousY = nil
+                        stableSamples = 0
+                        return false
+                    }
+                    let currentY = passage.frame.minY
+                    if let previousY, abs(previousY - currentY) <= 1 {
+                        stableSamples += 1
+                    } else {
+                        stableSamples = 0
+                    }
+                    previousY = currentY
+                    return stableSamples >= 2
+                }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [actualTop], timeout: 5), .completed)
             let initial = artwork()
             XCTAssertEqual(initial, 0, accuracy: 1)
             XCTAssertEqual(header(), 0, accuracy: 1)
-            let passage = app.staticTexts["reader.arabic"].firstMatch
             let initialY = passage.frame.minY
             screenshot("top")
             move(from: 0.70, to: 0.45)
@@ -1137,6 +1163,14 @@ final class ReaderR5UITests: XCTestCase {
             for _ in 0..<8 where hidden() || header() < -1 || artwork() < -1 {
                 move(from: 0.22, to: 0.80)
             }
+            // Scenic offsets clamp to zero during the elastic overscroll. The actual
+            // passage frame must also return to its initial position after the bounce.
+            let settledAtTop = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in
+                    abs(header()) <= 1 && abs(artwork() - initial) <= 1
+                        && abs(passage.frame.minY - initialY) <= 4
+                }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [settledAtTop], timeout: 5), .completed)
             XCTAssertEqual(header(), 0, accuracy: 1)
             XCTAssertEqual(artwork(), initial, accuracy: 1)
             XCTAssertEqual(passage.frame.minY, initialY, accuracy: 4)

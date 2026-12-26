@@ -752,6 +752,43 @@ final class ReaderModelsTests: XCTestCase {
         XCTAssertEqual(LibraryEditionGroup.visible([unvocalized]).first?.readingEdition.slug, unvocalized.0)
     }
 
+    func testManualEditionChoiceSavesOnlyTheExactCurrentOwnerAndAdmittedEdition() throws {
+        let defaultsName = "edition-choice-test-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
+        defer { defaults.removePersistentDomain(forName: defaultsName) }
+        let group = try XCTUnwrap(
+            LibraryEditionGroup.visible([
+                ("bukhari", "Sahih al-Bukhari"),
+                ("samt-bukhari", "Samt Bukhari"),
+            ]).first)
+        let scope = UUID()
+        let owner = LibrarySyncSession(id: "session-a", subject: "owner")
+        let sameAccountNewSession = LibrarySyncSession(id: "session-b", subject: owner.subject)
+        let choice = LibraryEditionChoice(workID: group.id, owner: scope, session: owner)
+        let key = LibraryEditionGroup.referencePreference(group.id, subject: owner.subject)
+        XCTAssertNil(defaults.string(forKey: key))
+        XCTAssertFalse(
+            choice.save(
+                "samt-bukhari", in: group, currentOwner: UUID(), currentSession: owner, defaults: defaults))
+        XCTAssertFalse(
+            choice.save(
+                "samt-bukhari", in: group, currentOwner: scope, currentSession: sameAccountNewSession,
+                defaults: defaults))
+        XCTAssertFalse(
+            choice.save(
+                "fawaz-ara-bukhari", in: group, currentOwner: scope, currentSession: owner, defaults: defaults))
+        XCTAssertNil(defaults.string(forKey: key))
+        XCTAssertTrue(
+            choice.save(
+                "samt-bukhari", in: group, currentOwner: scope, currentSession: owner, defaults: defaults))
+        let pinned = defaults.string(forKey: key)
+        XCTAssertEqual(pinned, "samt-bukhari")
+        XCTAssertEqual(
+            group.readingEdition(language: "en", preferred: pinned, recent: "bukhari") { _ in true }.slug,
+            "samt-bukhari")
+        XCTAssertNil(defaults.string(forKey: LibraryEditionGroup.referencePreference(group.id, subject: nil)))
+    }
+
     func testLibrarySelectionDoesNotResurfaceAnEditionRemovedFromTheVisibleCatalog() {
         let phase = LibraryEditionGroup.visible([("fawaz-ara-malik", "Muwatta")])
         XCTAssertEqual(phase.first?.primary.slug, "fawaz-ara-malik")

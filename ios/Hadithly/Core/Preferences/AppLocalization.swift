@@ -730,6 +730,21 @@ enum SupportedLanguages {
         return result
     }
 
+    static func pickerLanguages(
+        available: [String]? = nil, websitePreview: Bool,
+        preferredLanguages: [String] = Locale.preferredLanguages,
+        region: String? = Locale.current.region?.identifier,
+        resolvedSuggestions: [String]? = nil
+    ) -> [ReadingLanguage] {
+        let suggestions =
+            resolvedSuggestions
+            ?? websiteSuggestions(
+                preferredLanguages: preferredLanguages, region: region)
+        return websiteOrdered(
+            available: available ?? (websitePreview ? nil : all.map(\.code)),
+            preferredLanguages: preferredLanguages, region: region, resolvedSuggestions: suggestions)
+    }
+
     static func websiteOrdered(
         available: [String]? = nil,
         preferredLanguages: [String] = Locale.preferredLanguages,

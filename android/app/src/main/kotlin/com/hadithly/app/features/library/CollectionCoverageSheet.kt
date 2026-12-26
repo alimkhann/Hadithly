@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -294,15 +293,54 @@ internal fun CollectionDownloadsSheet(
         }
         report(store.downloadLayered(request.slug, language, base.arabicDigest, digest))
     }
+    fun confirm(removal: DownloadRemoval) {
+        pending = null
+        if (!isCurrent() || busy) return
+        scope.launch {
+            if (!isCurrent()) return@launch
+            when (removal) {
+                is DownloadRemoval.Base -> if (store.libraryDownloadIdentity(
+                        request.slug
+                    ) ==
+                    removal.identity
+                ) {
+                    store.removeLayered(request.slug)
+                }
+                is DownloadRemoval.Translation -> if (store.managedLayeredTranslations(
+                        request.slug
+                    ).any {
+                        it.layer.access.manifestSHA256 ==
+                            removal.slot.layer.access.manifestSHA256
+                    }
+                ) {
+                    store.removeLayered(request.slug, removal.slot)
+                }
+            }
+        }
+    }
     val scroll = rememberScrollState()
-    FloatingSheet(fraction = .84f, onDismiss = onDismiss) { close, _ ->
-        Column(Modifier.fillMaxSize().padding(top = 14.dp, bottom = 16.dp)) {
+    val confirmationScroll = rememberScrollState()
+    val removal = pending
+    FloatingSheet(
+        fraction = .84f,
+        fitContent = true,
+        onDismiss = onDismiss,
+        shouldDismiss = {
+            if (pending != null) {
+                pending = null
+                false
+            } else {
+                true
+            }
+        }
+    ) { close, _ ->
+        Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 16.dp)) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    nativeText("Manage downloads"),
+                    nativeText(if (removal != null) "Delete download" else "Manage downloads"),
                     modifier = Modifier.weight(1f).semantics {
                         heading()
                     },
@@ -310,151 +348,136 @@ internal fun CollectionDownloadsSheet(
                     color = colors.textPrimary
                 )
                 IconButton(onClick = {
-                    close()
+                    if (removal != null) pending = null else close()
                 }, modifier = Modifier.size(44.dp).sheetCloseGlass()) {
-                    Icon(Icons.Filled.Close, nativeText("Close"), tint = colors.textPrimary)
+                    Icon(
+                        Icons.Filled.Close,
+                        nativeText(if (removal != null) "Cancel" else "Close"),
+                        tint = colors.textPrimary
+                    )
                 }
             }
-            Column(
-                Modifier.fillMaxWidth().weight(
-                    1f
-                ).floatingSheetScrollEdge(scroll).verticalScroll(scroll)
-                    .padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                Text(request.title, style = ChromeType.title, color = colors.textPrimary)
-                Text(request.edition, style = ChromeType.caption, color = colors.textSecondary)
-                if (store.isLayeredCollection(request.slug)) {
-                    when (status) {
-                        is OfflineCollectionStatus.Downloading,
-                        is OfflineCollectionStatus.Queued,
-                        OfflineCollectionStatus.Verifying ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(Modifier.size(22.dp))
-                                TextButton(onClick = {
-                                    if (isCurrent()) store.pauseLayered(request.slug)
-                                }) { Text(nativeText("Pause")) }
-                            }
-                        is OfflineCollectionStatus.Paused -> TextButton(onClick = {
-                            if (isCurrent()) report(store.retryLayered(request.slug))
-                        }) { Text(nativeText("Resume")) }
-                        is OfflineCollectionStatus.Failed -> TextButton(onClick = {
-                            if (isCurrent()) report(store.retryLayered(request.slug))
-                        }) { Text(nativeText("Retry")) }
-                        else -> Unit
-                    }
-                    DownloadRow(
-                        nativeText("Arabic"),
-                        request.edition,
-                        installed = identity != null,
-                        enabled =
-                        !busy && (identity != null || snapshot?.installedOnly == false)
-                    ) {
-                        if (identity !=
-                            null
-                        ) {
-                            pending = DownloadRemoval.Base(identity)
-                        } else {
-                            enqueue(null, null)
+            if (removal != null) {
+                Column(
+                    Modifier.fillMaxWidth().weight(1f, fill = false)
+                        .verticalScroll(confirmationScroll).padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                ) {
+                    Text(
+                        when (removal) {
+                            is DownloadRemoval.Base -> nativeText(
+                                "Removing Arabic also removes all downloaded translations for this edition."
+                            )
+                            is DownloadRemoval.Translation ->
+                                Locale.forLanguageTag(
+                                    removal.slot.layer.manifest.locale
+                                ).getDisplayName(locale) +
+                                    " · " + removal.slot.layer.manifest.edition.publisher +
+                                    " · " + removal.slot.layer.manifest.edition.revision
+                        },
+                        color = colors.textPrimary,
+                        style = ChromeType.body
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { pending = null }) {
+                            Text(nativeText("Cancel"), color = colors.textPrimary)
+                        }
+                        TextButton(onClick = { confirm(removal) }) {
+                            Text(nativeText("Remove"), color = colors.destructive)
                         }
                     }
-                    for (slot in slots) {
-                        val manifest = slot.layer.manifest
-                        DownloadRow(
-                            Locale.forLanguageTag(manifest.locale).getDisplayName(locale),
-                            manifest.edition.publisher,
-                            installed = true,
-                            enabled = !busy
-                        ) {
-                            pending =
-                                DownloadRemoval.Translation(slot)
-                        }
-                    }
-                    val available = snapshot
-                    if (available != null && !available.installedOnly) {
-                        val installed = slots.map { it.layer.access.manifestSHA256 }.toSet()
-                        for (pack in available.packs.distinctBy { it.manifestSHA256 }
-                            .filter {
-                                it.locale != "ar" && it.manifestSHA256 != null &&
-                                    it.manifestSHA256 !in installed
-                            }
-                            .sortedWith(compareBy({ it.locale }, { it.editionId }))) {
-                            DownloadRow(
-                                Locale.forLanguageTag(pack.locale).getDisplayName(locale),
-                                pack.publisher,
-                                installed = false,
-                                enabled =
-                                !busy && available.expiresAt > System.currentTimeMillis()
-                            ) {
-                                enqueue(pack.locale, pack.manifestSHA256)
-                            }
-                        }
-                    } else if (loading) {
-                        CircularProgressIndicator(Modifier.size(24.dp))
-                    } else if (available == null) {
-                        Text(nativeText("Coverage unavailable"), color = colors.textSecondary)
-                        TextButton(onClick = { retry++ }) { Text(nativeText("Try again")) }
-                    }
-                } else {
-                    LegacyLibraryDownloadRow(request.slug, request.title)
                 }
-                notice?.let { Text(it, color = colors.textSecondary, style = ChromeType.caption) }
+            } else {
+                Column(
+                    Modifier.fillMaxWidth().weight(
+                        1f,
+                        fill = false
+                    ).floatingSheetScrollEdge(scroll).verticalScroll(scroll)
+                        .padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                ) {
+                    Text(request.title, style = ChromeType.title, color = colors.textPrimary)
+                    Text(request.edition, style = ChromeType.caption, color = colors.textSecondary)
+                    if (store.isLayeredCollection(request.slug)) {
+                        when (status) {
+                            is OfflineCollectionStatus.Downloading,
+                            is OfflineCollectionStatus.Queued,
+                            OfflineCollectionStatus.Verifying ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(Modifier.size(22.dp))
+                                    TextButton(onClick = {
+                                        if (isCurrent()) store.pauseLayered(request.slug)
+                                    }) { Text(nativeText("Pause")) }
+                                }
+                            is OfflineCollectionStatus.Paused -> TextButton(onClick = {
+                                if (isCurrent()) report(store.retryLayered(request.slug))
+                            }) { Text(nativeText("Resume")) }
+                            is OfflineCollectionStatus.Failed -> TextButton(onClick = {
+                                if (isCurrent()) report(store.retryLayered(request.slug))
+                            }) { Text(nativeText("Retry")) }
+                            else -> Unit
+                        }
+                        DownloadRow(
+                            nativeText("Arabic"),
+                            request.edition,
+                            installed = identity != null,
+                            enabled =
+                            !busy && (identity != null || snapshot?.installedOnly == false)
+                        ) {
+                            if (identity !=
+                                null
+                            ) {
+                                pending = DownloadRemoval.Base(identity)
+                            } else {
+                                enqueue(null, null)
+                            }
+                        }
+                        for (slot in slots) {
+                            val manifest = slot.layer.manifest
+                            DownloadRow(
+                                Locale.forLanguageTag(manifest.locale).getDisplayName(locale),
+                                manifest.edition.publisher,
+                                installed = true,
+                                enabled = !busy
+                            ) {
+                                pending =
+                                    DownloadRemoval.Translation(slot)
+                            }
+                        }
+                        val available = snapshot
+                        if (available != null && !available.installedOnly) {
+                            val installed = slots.map { it.layer.access.manifestSHA256 }.toSet()
+                            for (pack in available.packs.distinctBy { it.manifestSHA256 }
+                                .filter {
+                                    it.locale != "ar" && it.manifestSHA256 != null &&
+                                        it.manifestSHA256 !in installed
+                                }
+                                .sortedWith(compareBy({ it.locale }, { it.editionId }))) {
+                                DownloadRow(
+                                    Locale.forLanguageTag(pack.locale).getDisplayName(locale),
+                                    pack.publisher,
+                                    installed = false,
+                                    enabled =
+                                    !busy && available.expiresAt > System.currentTimeMillis()
+                                ) {
+                                    enqueue(pack.locale, pack.manifestSHA256)
+                                }
+                            }
+                        } else if (loading) {
+                            CircularProgressIndicator(Modifier.size(24.dp))
+                        } else if (available == null) {
+                            Text(nativeText("Coverage unavailable"), color = colors.textSecondary)
+                            TextButton(onClick = { retry++ }) { Text(nativeText("Try again")) }
+                        }
+                    } else {
+                        LegacyLibraryDownloadRow(request.slug, request.title)
+                    }
+                    notice?.let {
+                        Text(it, color = colors.textSecondary, style = ChromeType.caption)
+                    }
+                }
             }
         }
-    }
-    pending?.let { removal ->
-        AlertDialog(
-            onDismissRequest = {
-                pending = null
-            },
-            title = { Text(nativeText("Delete download")) },
-            text = {
-                when (removal) {
-                    is DownloadRemoval.Base -> Text(
-                        nativeText(
-                            "Removing Arabic also removes all downloaded translations for this edition."
-                        )
-                    )
-                    is DownloadRemoval.Translation -> Text(
-                        Locale.forLanguageTag(
-                            removal.slot.layer.manifest.locale
-                        ).getDisplayName(locale) +
-                            " · " + removal.slot.layer.manifest.edition.publisher + " · " +
-                            removal.slot.layer.manifest.edition.revision
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    pending = null
-                    if (!isCurrent() || busy) return@TextButton
-                    scope.launch {
-                        if (!isCurrent()) return@launch
-                        when (removal) {
-                            is DownloadRemoval.Base -> if (store.libraryDownloadIdentity(
-                                    request.slug
-                                ) ==
-                                removal.identity
-                            ) {
-                                store.removeLayered(request.slug)
-                            }
-                            is DownloadRemoval.Translation -> if (store.managedLayeredTranslations(
-                                    request.slug
-                                ).any {
-                                    it.layer.access.manifestSHA256 ==
-                                        removal.slot.layer.access.manifestSHA256
-                                }
-                            ) {
-                                store.removeLayered(request.slug, removal.slot)
-                            }
-                        }
-                    }
-                }) { Text(nativeText("Remove"), color = colors.destructive) }
-            },
-            dismissButton = {
-                TextButton(onClick = { pending = null }) { Text(nativeText("Cancel")) }
-            }
-        )
     }
 }
 
@@ -480,7 +503,11 @@ private fun DownloadRow(
         IconButton(onClick = action, enabled = enabled, modifier = Modifier.size(44.dp)) {
             Icon(
                 if (installed) Icons.Filled.Delete else Icons.Filled.Download,
-                nativeText(if (installed) "Remove" else "Download") + " · " + title,
+                listOf(
+                    nativeText(if (installed) "Remove" else "Download"),
+                    title,
+                    detail
+                ).joinToString(", "),
                 tint = if (!enabled) {
                     colors.textSecondary
                 } else if (installed) {

@@ -22,7 +22,8 @@ internal data class ReadingWidgetSnapshot(
     val goalWeekdays: Int,
     val cells: List<Int>,
     val completedDates: List<String> = emptyList(),
-    val scheduledDates: List<String>? = null
+    val scheduledDates: List<String>? = null,
+    val weeklyFractions: Map<String, Float> = emptyMap()
 ) {
     fun at(today: LocalDate, currentZone: ZoneId): ReadingWidgetSnapshot? {
         val recorded = runCatching { LocalDate.parse(date) }.getOrNull() ?: return null
@@ -30,6 +31,10 @@ internal data class ReadingWidgetSnapshot(
             minutes < 0 || target !in 0..1440 ||
             cells.size != YearMonth.from(recorded).lengthOfMonth() ||
             cells.any { it !in 0..2 } || cells.drop(recorded.dayOfMonth).any { it != 0 } ||
+            weeklyFractions.size > 14 || weeklyFractions.any { (key, value) ->
+                val day = runCatching { LocalDate.parse(key) }.getOrNull()
+                day == null || day > recorded || day < recorded.minusDays(13) || value !in 0f..1f
+            } ||
             (goalMinutes == null && goalWeekdays != 0) ||
             (goalMinutes != null && (goalMinutes !in 1..1440 || goalWeekdays !in 1..127))
         ) {
@@ -49,6 +54,10 @@ internal data class ReadingWidgetSnapshot(
             } else {
                 List(YearMonth.from(today).lengthOfMonth()) { 0 }
             },
+            weeklyFractions = weeklyFractions.filterKeys {
+                LocalDate.parse(it) >=
+                    today.minusDays(13)
+            },
             scheduledDates = scheduledDates?.let { previous ->
                 (
                     previous.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() } +
@@ -66,32 +75,38 @@ internal data class ReadingWidgetSnapshot(
             }
         )
     }
-    fun weeklyProgress(): Pair<Int, Int> {
+    fun weeklyBars(): List<ReadingWidgetWeekDay> {
         val today = LocalDate.parse(date)
         val start = today.minusDays((today.dayOfWeek.value - 1).toLong())
-        val historical = scheduledDates?.mapNotNull {
-            runCatching { LocalDate.parse(it) }.getOrNull()
-        }?.toSet()
-        val scheduled = (0L..6L).map(start::plusDays).filter {
-            if (it < today && historical != null) {
-                it in historical
-            } else {
-                goalWeekdays and (1 shl (it.dayOfWeek.value - 1)) != 0
-            }
-        }
+        val historical = scheduledDates?.toSet()
         val month = YearMonth.from(today)
-        val completed =
-            completedDates.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.toSet() +
-                cells.mapIndexedNotNull { index, state ->
-                    if (state ==
-                        2
-                    ) {
-                        month.atDay(index + 1)
-                    } else {
-                        null
-                    }
-                }
-        return scheduled.count { it <= today && it in completed } to scheduled.size
+        val completed = completedDates.toSet() + cells.mapIndexedNotNull { index, state ->
+            month.atDay(index + 1).toString().takeIf { state == 2 }
+        }
+        return (0L..6L).map(start::plusDays).map { day ->
+            val key = day.toString()
+            val scheduled = if (day < today && historical != null) {
+                key in historical
+            } else {
+                goalWeekdays and (1 shl (day.dayOfWeek.value - 1)) != 0
+            }
+            val fraction = when {
+                !scheduled || day > today -> 0f
+                key in completed -> 1f
+                key in weeklyFractions -> weeklyFractions.getValue(key)
+                day == today -> fraction
+                else -> 0f
+            }
+            ReadingWidgetWeekDay(
+                day,
+                scheduled,
+                fraction,
+                scheduled && day <= today && key in completed
+            )
+        }
+    }
+    fun weeklyProgress(): Pair<Int, Int> = weeklyBars().let { days ->
+        days.count { it.completed } to days.count { it.scheduled }
     }
     val daysRead: Int get() = cells.count { it > 0 }
     val fraction: Float get() = if (target >
@@ -106,6 +121,13 @@ internal data class ReadingWidgetSnapshot(
         return (month.atDay(1).dayOfWeek.value - WeekFields.of(locale).firstDayOfWeek.value + 7) % 7
     }
 }
+
+internal data class ReadingWidgetWeekDay(
+    val date: LocalDate,
+    val scheduled: Boolean,
+    val fraction: Float,
+    val completed: Boolean
+)
 
 internal fun authorizedReadingWidgetSnapshot(
     snapshot: ReadingWidgetSnapshot?,
@@ -164,7 +186,13 @@ internal fun readingWidgetSnapshot(
         }.map { it.date.toString() },
         days.filter {
             it.date <= today && it.date >= today.minusDays(13) && it.targetMinutes > 0
-        }.map { it.date.toString() }
+        }.map { it.date.toString() },
+        days.filter {
+            it.date <= today && it.date >= today.minusDays(13) && it.targetMinutes > 0
+        }.associate {
+            it.date.toString() to
+                (it.millis.toDouble() / (it.targetMinutes * 60_000L)).coerceIn(0.0, 1.0).toFloat()
+        }
     )
 }
 

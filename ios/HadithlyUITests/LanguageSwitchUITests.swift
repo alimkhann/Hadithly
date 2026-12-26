@@ -2,6 +2,44 @@ import XCTest
 import UIKit
 
 final class LanguageSwitchUITests: XCTestCase {
+    func testSettingsPickersOpenAtTheActualCurrentLanguages() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-NativeFinishingFixture", "-IsolatedReaderFixture", "-NoLiveInjection"]
+        app.launchEnvironment = [
+            "HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "settings-auth",
+            "FINISH_THEME": "dark", "FINISH_LOCALE": "fr", "FINISH_TRANSLATION_LOCALE": "ur",
+        ]
+        app.launch()
+        let settings = app.buttons["today.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        app.enterSettingsFromProfile()
+
+        let choices = [
+            ("settings.row.appLanguage", "settings.uiLanguage.fr"),
+            ("settings.row.hadithTranslation", "settings.language.ur"),
+        ]
+        for (rowID, selectedID) in choices {
+            let row = app.buttons[rowID]
+            for _ in 0..<5 where !row.isHittable { app.swipeUp() }
+            XCTAssertTrue(row.isHittable)
+            row.tap()
+            let selected = NSPredicate { _, _ in
+                app.buttons.matching(identifier: selectedID).allElementsBoundByIndex.contains {
+                    $0.isSelected && $0.isHittable
+                }
+            }
+            let expectation = XCTNSPredicateExpectation(predicate: selected, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 8), .completed, selectedID)
+            XCTAssertTrue(selected.evaluate(with: nil))
+            capture("settings-current-\(selectedID)")
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(row.waitForExistence(timeout: 6))
+        }
+        app.terminate()
+    }
+
     func testHadithTranslationSwitchDoesNotMirrorEnglishInterface() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

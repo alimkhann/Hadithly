@@ -117,7 +117,7 @@ class ProfileHubNavigationTest {
         val oldLabels = app.settings.showTabLabels.value
         val oldLocale = app.preferences.preferences.value.uiLocale
         try {
-            compose.runOnIdle {
+            compose.runOnUiThread {
                 app.settings.setOnboardingCompleted(true)
                 app.preferences.setUILocale("en")
             }
@@ -187,6 +187,7 @@ class ProfileHubNavigationTest {
                 "settings.appearance.showTabLabels"
             ).performScrollTo().performClick()
             compose.runOnIdle { assertEquals(!oldLabels, app.settings.showTabLabels.value) }
+            compose.onNodeWithTag("settings.row.appearance").assertDoesNotExist()
             compose.onNodeWithTag("profile.settings.back").performClick()
             compose.onNodeWithTag("settings.row.appearance").performScrollTo().performClick()
             capture("appearance")
@@ -194,7 +195,7 @@ class ProfileHubNavigationTest {
             compose.onNodeWithTag("settings.root.back").assertIsDisplayed().performClick()
             compose.onNodeWithTag("today.settings").assertIsDisplayed()
         } finally {
-            compose.runOnIdle {
+            compose.runOnUiThread {
                 app.settings.setOnboardingCompleted(oldOnboarded)
                 app.settings.setHapticsEnabled(oldHaptics)
                 app.settings.setShowTabLabels(oldLabels)

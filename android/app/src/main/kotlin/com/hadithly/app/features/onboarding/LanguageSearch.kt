@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -51,11 +52,20 @@ internal fun SearchableLanguages(
     inset: Dp,
     onSelect: (String) -> Unit,
     scrollingHeader: (@Composable () -> Unit)? = null,
+    currentOnly: Pair<String, String>? = null,
     content: @Composable (List<Pair<String, String>>, Boolean, (String) -> Unit) -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     val locale = LocalConfiguration.current.locales[0] ?: Locale.ENGLISH
-    val options = remember { orderedLanguages() }
+    val context = LocalContext.current
+    val released = remember { orderedLanguages(context) }
+    val options = remember(released, currentOnly) {
+        if (currentOnly != null && released.none { it.first == currentOnly.first }) {
+            listOf(currentOnly) + released
+        } else {
+            released
+        }
+    }
     val index = remember(options, locale) { LanguageSearchIndex(options, locale) }
     var query by rememberSaveable(prefix) { mutableStateOf("") }
     val filtered = remember(index, query) { index.matching(query) }
