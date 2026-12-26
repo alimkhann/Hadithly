@@ -107,6 +107,8 @@ import com.hadithly.app.features.widgets.readingWidgetLabel
 import com.hadithly.app.features.widgets.readingWidgetMonth
 import com.hadithly.app.features.widgets.readingWidgetRing
 import com.hadithly.app.features.widgets.readingWidgetValue
+import com.hadithly.app.features.widgets.readingWidgetWeeklyBars
+import com.hadithly.app.features.widgets.readingWidgetWeeklyCount
 import com.hadithly.app.features.widgets.renewWidgetAppearanceGrant
 import com.hadithly.app.features.widgets.sceneryWidgetArtwork
 import com.hadithly.app.features.widgets.sceneryWidgetPalette
@@ -608,6 +610,13 @@ private fun WidgetGalleryPreview(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (index == 4 && reading != null) {
+                    Text(
+                        readingWidgetWeeklyCount(reading, Locale.forLanguageTag(uiLocale)),
+                        fontSize = 11.sp,
+                        color = ink.secondary
+                    )
+                }
                 if (example != null) {
                     Text(
                         stringResource(R.string.widget_example),
@@ -760,49 +769,47 @@ private fun WidgetGalleryPreview(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    WidgetCopy.text(WidgetCopy.Key.continueResume, uiLocale),
-                    fontSize = 13.sp,
-                    color = ink.secondary
-                )
+                if (!wide && !large) {
+                    Text(
+                        WidgetCopy.text(WidgetCopy.Key.continueResume, uiLocale),
+                        fontSize = 13.sp,
+                        color = ink.secondary
+                    )
+                }
                 if (large) Spacer(Modifier.weight(1f))
+            } else if (index == 4 && reading != null) {
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                    val bars = remember(reading, uiLocale, palette, maxWidth, maxHeight) {
+                        readingWidgetWeeklyBars(
+                            reading,
+                            Locale.forLanguageTag(uiLocale),
+                            LocaleFallback.isRTL(uiLocale),
+                            palette,
+                            (maxWidth.value * 2).toInt(),
+                            (maxHeight.value * 2).toInt()
+                        ).asImageBitmap()
+                    }
+                    Image(
+                        bars,
+                        null,
+                        Modifier.fillMaxSize(),
+                        contentScale = ContentScale.FillBounds
+                    )
+                }
             } else if (index >= 2 && reading != null) {
                 val locale = Locale.forLanguageTag(uiLocale)
                 val rtl = LocaleFallback.isRTL(uiLocale)
                 val bitmap = remember(index, reading, uiLocale, palette) {
-                    if (index != 3) {
-                        val (done, total) = reading.weeklyProgress()
-                        readingWidgetRing(
-                            if (index ==
-                                2
-                            ) {
-                                reading.fraction
-                            } else if (total ==
-                                0
-                            ) {
-                                0f
-                            } else {
-                                done.toFloat() / total
-                            },
-                            palette
-                        ).asImageBitmap()
+                    if (index == 2) {
+                        readingWidgetRing(reading.fraction, palette).asImageBitmap()
                     } else {
                         readingWidgetHeatmap(reading, locale, rtl, palette).asImageBitmap()
                     }
                 }
-                val value = when (index) {
-                    2 -> readingWidgetValue(context, uiLocale, reading)
-                    4 -> reading.weeklyProgress().let { (done, planned) ->
-                        val formatter = java.text.NumberFormat.getIntegerInstance(locale)
-                        readingWidgetLabel(
-                            context,
-                            uiLocale,
-                            R.string.widget_weekly_days,
-                            formatter.format(done),
-                            formatter.format(planned)
-                        )
-                    }
-                    else -> readingWidgetDays(context, uiLocale, reading)
+                val value = if (index == 2) {
+                    readingWidgetValue(context, uiLocale, reading)
+                } else {
+                    readingWidgetDays(context, uiLocale, reading)
                 }
                 if (wide) {
                     Row(
