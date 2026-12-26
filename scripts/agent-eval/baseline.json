@@ -1,0 +1,6 @@
+{
+  "ref": "891a6ebe14e36cf7cb8974bb0f744318af7be7d4",
+  "model": "gpt-6.3-astra",
+  "effort": "low",
+  "instructions": "This is an isolated Hadithly checkout. Use only the supplied fixture tools for the task. No external services or tracker updates. Keep the final response short."
+}

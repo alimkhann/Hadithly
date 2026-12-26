@@ -1,0 +1,4 @@
+{
+  "AGENTS.md": "Resolve skill aliases against the current catalog. Check the file exists before reading it. For stale paths, locate the exact skill name in the project and user skill directories.\nIn macOS zsh, use `rc` for exit codes and `(N)` for optional globs. Keep required inputs explicit so missing evidence still fails the check.\nKeep both running summary headings within 50 characters. Count the space and shared object with the longer verb. Read the current document before patching and use a unique, exact match.",
+  ".agents/skills/hadithly-backend/SKILL.md": "For standalone backend tests in a fresh worktree, install missing dependencies with `npm ci --prefix backend`, then run `node scripts/generate-convex-api-local.mjs --bootstrap` from the repository root before testing. This generates local references without deployment access. The shared quality suite already performs this setup."
+}
