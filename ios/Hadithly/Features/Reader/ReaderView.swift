@@ -2739,6 +2739,14 @@ struct ReaderPageView: View {
             })
     }
 
+    private func publishedChapterTitle(for hadith: ReaderHadith) -> String? {
+        if model.isCommitted(context) { return model.displayedTranslation(for: hadith)?.chapterTitle }
+        if case .available(let block)? = model.preparedReadingPublication(for: hadith, in: context)?.main {
+            return block.chapterTitle
+        }
+        return nil
+    }
+
     private func chapterHeader(for hadith: ReaderHadith, publishedTitle: String?) -> some View {
         let localized = preferences.translationVisible ? publishedTitle : nil
         let arabic =
@@ -3127,7 +3135,7 @@ struct ReaderPageView: View {
                                     VStack(spacing: Theme.Spacing.md) {
                                         chapterHeader(
                                             for: hadith,
-                                            publishedTitle: model.displayedTranslation(for: hadith)?.chapterTitle)
+                                            publishedTitle: publishedChapterTitle(for: hadith))
                                         hadithRow(hadith)
                                     }
                                     .background(chapterAnchor(hadith))

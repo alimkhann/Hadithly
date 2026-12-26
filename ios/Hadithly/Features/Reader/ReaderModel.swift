@@ -3263,7 +3263,7 @@ final class ReaderModel {
         else { return }
         func stable(_ outcome: PublishedReadingOutcome?) -> Bool {
             switch outcome {
-            case .none, .available, .unavailable(.missingText): true
+            case .none, .available: true
             default: false
             }
         }
