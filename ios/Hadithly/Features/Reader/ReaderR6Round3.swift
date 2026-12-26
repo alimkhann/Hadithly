@@ -221,6 +221,15 @@ extension ReaderNarratorLine {
 enum ReaderVolumeTitle {
     static let formatKey = "Volume %lld"
 
+    static func headingLocale(
+        arabicVisible: Bool, translationVisible: Bool, translationLocale: String?, fallback: Locale
+    ) -> Locale {
+        if translationVisible, let translationLocale, !translationLocale.isEmpty {
+            return Locale(identifier: translationLocale)
+        }
+        return arabicVisible && !translationVisible ? Locale(identifier: "ar") : fallback
+    }
+
     static func cornerTitle(_ title: String, localizedFormat: (Int) -> String) -> String {
         guard let number = volumeNumber(in: title) else { return title }
         return localizedFormat(number)
@@ -267,10 +276,6 @@ extension ReaderChapterLine {
     }
 }
 
-/// Volume-start header title (R6 fix round): the big centered title is the
-/// ACTUAL volume name — the outline's `firstChapterTitle` — falling back to
-/// the first source-provided chapter title, then the outline title.
-/// Hadithly never synthesizes a name: every fallback is source-provided.
 enum ReaderVolumeHeaderTitle {
     static func sectionTitle(volume: OutlineVolume, locale: Locale) -> String? {
         let labels = ["Section", "Volume", "Book"]
@@ -307,15 +312,16 @@ enum ReaderVolumeHeaderTitle {
         arabicVisible: Bool = true,
         translationVisible: Bool = true
     ) -> String {
-        if arabicVisible, !translationVisible,
-            let firstArabic = (volume.firstChapterArabicTitle ?? volume.chapters?.first?.arabicTitle)?
-                .trimmingCharacters(in: .whitespacesAndNewlines), !firstArabic.isEmpty
-        {
-            return firstArabic
+        if let name = sectionTitle(volume: volume, placeholderLabels: ["Section", "Volume", "Book"]) {
+            return name
         }
         if let first = volume.firstChapterTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
            !first.isEmpty {
-            return first
+            let chapter = volume.chapters?.first
+            let original = volume.firstChapterArabicTitle ?? (chapter?.title == first ? chapter?.arabicTitle : nil)
+            return ReaderChapterLine.displayTitle(
+                title: first, arabicTitle: original,
+                arabicVisible: arabicVisible, translationVisible: translationVisible)
         }
         if let firstChapter = volume.chapters?.first {
             return ReaderChapterLine.displayTitle(
@@ -325,7 +331,9 @@ enum ReaderVolumeHeaderTitle {
                 translationVisible: translationVisible
             )
         }
-        return volume.navigationTitle
+        if !volume.title.isEmpty, volume.title != volume.volumeId { return volume.title }
+        if let number = Int(volume.volumeId), number > 0 { return "Volume \(number)" }
+        return ""
     }
 }
 

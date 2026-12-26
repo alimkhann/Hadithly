@@ -105,16 +105,17 @@ fun bookmarkPlacementTargets(
     positioned = positioned,
 )
 
-/**
- * R6 reader fix round: the big centered volume header shows the ACTUAL
- * volume name — the outline's `firstChapterTitle`, falling back to the
- * first chapter title, then the outline title. Never synthesized beyond
- * those source-provided values.
- */
-fun volumeHeaderTitle(volume: OutlineVolume): String {
-    volume.firstChapterTitle?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-    volume.chapters.firstOrNull()?.title?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-    return volume.displayTitle
+fun volumeHeaderTitle(volume: OutlineVolume, arabicOnly: Boolean = false): String {
+    sourceSectionTitle(volume, listOf("Volume", "Book", "Section"))?.let { return it }
+    volume.firstChapterTitle?.trim()?.takeIf { it.isNotEmpty() }?.let { first ->
+        val original = volume.chapters.firstOrNull()?.takeIf { it.title == first }?.arabicTitle
+        return chapterTitleForDisplay(first, original, arabicOnly)
+    }
+    volume.chapters.firstOrNull()?.takeIf { it.title.isNotBlank() }?.let {
+        return chapterTitleForDisplay(it, arabicOnly)
+    }
+    return volume.title.takeIf(String::isNotBlank)
+        ?: volumeHeaderNumber(volume)?.let { "Volume $it" }.orEmpty()
 }
 
 /**

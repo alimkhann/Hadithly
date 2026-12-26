@@ -2654,7 +2654,8 @@ private fun ReaderPage(
         state.volumes.firstOrNull { it.volumeId == state.selectedVolumeId }
     }
     val volumeChapters = remember(selectedVolume) { selectedVolume?.chapters.orEmpty() }
-    val arabicOnly = preferences.arabicVisible && !preferences.translationVisible
+    val arabicOnly = preferences.arabicVisible &&
+        (!preferences.translationVisible || state.language == "ar")
     val readingResources = volumeResources(if (arabicOnly) "ar" else preferences.translationLocale)
     val arabicResources = volumeResources("ar")
     val localizedVolumeName: (Int) -> String = { number ->
@@ -2664,8 +2665,10 @@ private fun ReaderPage(
     val section = remember(selectedVolume, readingResources) {
         selectedVolume?.let { sourceSectionHeading(it, readingResources) }
     }
-    val cornerTitle = collectionTitle ?: section?.label ?: selectedVolume?.title?.let {
-        volumeCornerTitle(it, localizedVolumeName)
+    val cornerTitle = collectionTitle ?: section?.title ?: section?.label ?: selectedVolume?.let { volume ->
+        volume.title.takeIf(String::isNotBlank)?.let {
+            volumeCornerTitle(it, localizedVolumeName)
+        } ?: volumeHeaderNumber(volume)?.let(localizedVolumeName)
     }
     val cornerRange = remember(state.selectedVolumeId, state.pages, state.preparedCacheRevision) {
         val volumeId = state.selectedVolumeId ?: return@remember null
@@ -2677,12 +2680,8 @@ private fun ReaderPage(
     // page index 0 with content is the volume's first page. The header slot
     // itself is emitted synchronously (see below); only the header CONTENT
     // waits on the volume resolving.
-    // R6 fix round: the big centered title is the ACTUAL volume name
-    // (firstChapterTitle, else first chapter, else outline title). The
-    // localized `Volume N` survives only as a small quiet eyebrow above it;
-    // corner label and volume-edge pills keep `Volume N` untouched.
     val volumeHeading = selectedVolume?.takeIf { collectionTitle == null && section == null }?.let {
-        volumeHeading(it, readingResources, arabicResources, preferences.arabicVisible)
+        volumeHeading(it, readingResources, arabicResources, preferences.arabicVisible, arabicOnly)
     }
     val fullOpening = selectedVolume?.sourceSectionNumber == 1
     val volumeStartTitle = when {
@@ -6164,9 +6163,10 @@ private fun volumeHeading(
     volume: OutlineVolume,
     reading: android.content.res.Resources,
     arabic: android.content.res.Resources,
-    arabicVisible: Boolean
+    arabicVisible: Boolean,
+    arabicOnly: Boolean
 ): VolumeHeading {
-    val name = volumeHeaderTitle(volume)
+    val name = volumeHeaderTitle(volume, arabicOnly)
     val number = ReaderViewModel.volumeTitleNumber(name)
     val title = number?.let { reading.getString(R.string.reader_volume_title, it) } ?: name
     val original = if (number != null) {
@@ -6368,7 +6368,7 @@ internal fun ContentsSheet(
                         val heading = if (section ==
                             null
                         ) {
-                            volumeHeading(volume, reading, arabicResources, arabicVisible)
+                            volumeHeading(volume, reading, arabicResources, arabicVisible, readingLocale == "ar")
                         } else {
                             null
                         }
@@ -6515,15 +6515,16 @@ internal fun ContentsSheet(
                             color = colors.divider.copy(alpha = 0.5f),
                             modifier = Modifier.padding(start = Spacing.lg)
                         )
+                        val displayTitle = chapterTitleForDisplay(chapter, readingLocale == "ar")
                         val arabic = visibleArabicChapterTitle(
                             arabicVisible = arabicVisible,
-                            title = chapter.title,
+                            title = displayTitle,
                             arabicTitle = chapter.arabicTitle
                         )
                         ListItem(
                             headlineContent = {
                                 Text(
-                                    chapter.title,
+                                    displayTitle,
                                     style = LocalTextStyle.current.merge(contentsLabelStyle),
                                     color = colors.textPrimary,
                                     maxLines = if (booksOnly) Int.MAX_VALUE else 2,

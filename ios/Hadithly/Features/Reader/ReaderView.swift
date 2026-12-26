@@ -2654,15 +2654,22 @@ struct ReaderPageView: View {
         }
     }
 
+    private var headingLocale: Locale {
+        ReaderVolumeTitle.headingLocale(
+            arabicVisible: preferences.arabicVisible, translationVisible: preferences.translationVisible,
+            translationLocale: preferences.translationLocale, fallback: locale)
+    }
+
     private var volumeCornerText: String? {
         let title =
             collectionTitle
             ?? (model.usesSourceBookLabels
-                ? "\(AppLocalization.string(model.sourceDivisionKey, locale: locale)) \(model.sourceBookLabel(context.volume))"
+                ? ReaderVolumeHeaderTitle.sectionTitle(volume: context.volume, locale: headingLocale)
+                    ?? "\(AppLocalization.string(model.sourceDivisionKey, locale: headingLocale)) \(model.sourceBookLabel(context.volume))"
                 : localizedVolumeCornerTitle(
-                    ReaderVolumeHeaderTitle.actualTitle(
-                        volume: context.volume, arabicVisible: preferences.arabicVisible,
-                        translationVisible: preferences.translationVisible),
+                    context.volume.title.isEmpty
+                        ? context.volumeNumber.map { "Volume \($0)" } ?? ""
+                        : context.volume.title,
                     preferences: preferences, locale: locale))
         if let range = context.range {
             return range.first == range.last ? "\(title): \(range.first)" : "\(title): \(range.first)–\(range.last)"
@@ -3100,7 +3107,9 @@ struct ReaderPageView: View {
                                         ReaderChapterHeader(
                                             title: ReaderChapterLine.displayTitle(
                                                 title: localized ?? hadith.chapterName ?? "", arabicTitle: arabic,
-                                                arabicVisible: true, translationVisible: model.language != "ar"
+                                                arabicVisible: preferences.arabicVisible,
+                                                translationVisible: preferences.translationVisible
+                                                    && model.language != "ar"
                                             ),
                                             arabicTitle: arabic,
                                             arabicVisible: preferences.arabicVisible,
@@ -3301,7 +3310,7 @@ struct ReaderVolumeHeaderView: View {
     let palette: ReaderPalette
     var arabicVisible: Bool = true
     var translationVisible: Bool = true
-    var translationLocale: String = "en"
+    var translationLocale: String? = nil
     var collectionTitle: String? = nil
     /// 1-based position in outline order for the quiet eyebrow. Nil hides it.
     var volumeNumber: Int? = nil
@@ -3314,15 +3323,21 @@ struct ReaderVolumeHeaderView: View {
         var preferences = ReaderPreferences()
         preferences.arabicVisible = arabicVisible
         preferences.translationVisible = translationVisible
-        preferences.translationLocale = translationLocale
+        preferences.translationLocale = translationLocale ?? locale.identifier
         return preferences
+    }
+
+    private var headingLocale: Locale {
+        ReaderVolumeTitle.headingLocale(
+            arabicVisible: arabicVisible, translationVisible: translationVisible,
+            translationLocale: translationLocale, fallback: locale)
     }
 
     private var title: String {
         if let collectionTitle { return collectionTitle }
         if usesNumericSections, let sourceBookID {
-            return ReaderVolumeHeaderTitle.sectionTitle(volume: volume, locale: locale)
-                ?? "\(AppLocalization.string(sourceDivisionKey, locale: locale)) \(sourceBookID)"
+            return ReaderVolumeHeaderTitle.sectionTitle(volume: volume, locale: headingLocale)
+                ?? "\(AppLocalization.string(sourceDivisionKey, locale: headingLocale)) \(sourceBookID)"
         }
         return localizedVolumeTitle(
             ReaderVolumeHeaderTitle.actualTitle(
@@ -3336,14 +3351,16 @@ struct ReaderVolumeHeaderView: View {
 
     private var eyebrow: String? {
         if let sourceBookID {
-            let sourceBook = "\(AppLocalization.string(sourceDivisionKey, locale: locale)) \(sourceBookID)"
+            let sourceBook = "\(AppLocalization.string(sourceDivisionKey, locale: headingLocale)) \(sourceBookID)"
             return title == sourceBook ? nil : sourceBook
         }
-        return volumeNumber.map { AppLocalization.format("Volume %lld", locale: locale, $0) }
+        return volumeNumber.map { AppLocalization.format("Volume %lld", locale: headingLocale, $0) }
     }
 
     private var arabicSubtitle: String? {
-        guard collectionTitle == nil, arabicVisible, translationVisible else { return nil }
+        guard collectionTitle == nil, arabicVisible, translationVisible,
+            ReaderVolumeHeaderTitle.sectionTitle(volume: volume, locale: headingLocale) == nil
+        else { return nil }
         let original = volume.firstChapterArabicTitle ?? volume.chapters?.first?.arabicTitle
         guard let original, !original.isEmpty, original != title else { return nil }
         return original
@@ -3412,31 +3429,17 @@ private struct ReaderVolumeHeaderPlaceholder: View {
     }
 }
 
-/// Volume titles follow the visible layers (R6 round 3): Arabic-only mode
-/// renders the localized volume name (`Volume %lld`) instead of the
-/// backend English title; every other mode keeps the outline title.
 func localizedVolumeTitle(_ title: String, preferences: ReaderPreferences, locale: Locale) -> String {
-    let readingLocale =
-        preferences.translationVisible
-        ? Locale(identifier: preferences.translationLocale)
-        : preferences.arabicVisible ? Locale(identifier: "ar") : locale
-    return ReaderVolumeTitle.displayTitle(
-        title: title,
-        arabicVisible: preferences.arabicVisible,
-        translationVisible: preferences.translationVisible
-    ) { number in
-        AppLocalization.format("Volume %lld", locale: readingLocale, number)
+    let headingLocale = ReaderVolumeTitle.headingLocale(
+        arabicVisible: preferences.arabicVisible, translationVisible: preferences.translationVisible,
+        translationLocale: preferences.translationLocale, fallback: locale)
+    return ReaderVolumeTitle.cornerTitle(title) { number in
+        AppLocalization.format("Volume %lld", locale: headingLocale, number)
     }
 }
 
 func localizedVolumeCornerTitle(_ title: String, preferences: ReaderPreferences, locale: Locale) -> String {
-    let cornerLocale =
-        preferences.translationVisible
-        ? Locale(identifier: preferences.translationLocale)
-        : preferences.arabicVisible ? Locale(identifier: "ar") : locale
-    return ReaderVolumeTitle.cornerTitle(title) { number in
-        AppLocalization.format("Volume %lld", locale: cornerLocale, number)
-    }
+    localizedVolumeTitle(title, preferences: preferences, locale: locale)
 }
 
 /// The quiet, name-only chapter line (R6 slice A). Never the word
@@ -3510,7 +3513,7 @@ struct ReaderVolumePills: View {
     /// renders the localized volume name. Defaults keep the outline title.
     var arabicVisible: Bool = true
     var translationVisible: Bool = true
-    var translationLocale: String = "en"
+    var translationLocale: String? = nil
 
     var body: some View {
         HStack(spacing: Theme.Spacing.md) {
@@ -3581,7 +3584,7 @@ struct ReaderVolumePills: View {
         var preferences = ReaderPreferences()
         preferences.arabicVisible = arabicVisible
         preferences.translationVisible = translationVisible
-        preferences.translationLocale = translationLocale
+        preferences.translationLocale = translationLocale ?? locale.identifier
         return preferences
     }
 
