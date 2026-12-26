@@ -39,6 +39,22 @@ This keeps both apps, the backend and the shared checks available. Run
 `git sparse-checkout disable` before replaying historical evidence or
 editing that directory. Git may fetch the missing files on demand.
 
+## Compile Android changes in a fresh worktree
+
+For a quick Kotlin check across trusted worktrees, reuse the local Gradle
+build cache. Use JDK 21, Android SDK 36 and a fixture checkout with
+`android/secrets.properties` copied from its example. From the repository
+root, run
+
+```sh
+(cd android && CONVEX_URL=http://127.0.0.1:3210 ./gradlew --build-cache --max-workers=2 :app:compileDebugKotlin)
+```
+
+A matching compile prints `FROM-CACHE`. Changes to Kotlin sources or
+compiler inputs can require a rebuild. Use `--no-build-cache` instead to
+investigate a suspected stale output. This probe needs no emulator. Run
+the selected tests and the PR gate separately.
+
 ## Run the quality checks
 
 Use Python 3.12, uv 0.7.21, Node 22, JDK 21, Android SDK 36, Xcode 27.2
