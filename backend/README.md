@@ -22,7 +22,7 @@ convex/
   http.ts               RevenueCat webhook (POST /webhooks/revenuecat)
   crons.ts              recurring maintenance and stalled delivery recovery
   lib/sunnahNow.ts      provider adapter (ported from legacy hadith-provider)
-  lib/grounding.ts      Gemini JSON/citation parsing (ported from legacy web)
+  lib/grounding.ts      Untrusted provider prompt and JSON parsing
   lib/identity.ts       Clerk identity helpers (subject = clerkId)
 ```
 
