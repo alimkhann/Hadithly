@@ -294,10 +294,15 @@ class GuestDataStore(context: Context) {
     suspend fun restoreSavedFolder(deletion: GuestFolderDeletion) = writeLocked { store ->
         if (store.savedFolders.any { it.localId == deletion.folder.localId }) return@writeLocked store
         val savedHadithIds = (store.bookmarks.map { it.hadithId } + store.favorites.map { it.hadithId } + store.notes.map { it.hadithId }).toSet()
+        val restorableHadithIds = deletion.hadithIds.filterTo(hashSetOf()) { it in savedHadithIds }
+        for (membership in store.savedMemberships) {
+            if (restorableHadithIds.isEmpty()) break
+            restorableHadithIds.remove(membership.hadithId)
+        }
         store.copy(
             savedFolders = store.savedFolders + deletion.folder,
             savedMemberships = store.savedMemberships + deletion.hadithIds
-                .filter { it in savedHadithIds && store.savedMemberships.none { membership -> membership.hadithId == it } }
+                .filter { it in restorableHadithIds }
                 .map { GuestSavedMembership(it, deletion.folder.localId, nowMillis()) },
         )
     }
