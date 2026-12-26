@@ -331,7 +331,11 @@ final class TranslationQ1Tests: XCTestCase {
         _ = try await store.load(.init(collection: "bukhari", volume: "2", index: 4))
         let reader = ReaderModel(convex: ConvexClientWithAuth(deploymentUrl: "https://example.invalid", authProvider: ClerkConvexAuthProvider()),
             collectionSlug: "bukhari", collectionName: "Bukhari", language: "en", isSignedIn: { false }, pageStore: store)
-        reader.seedForUITest(volumes: [OutlineVolume(volumeId: "1", title: "One", hadithCount: 5), OutlineVolume(volumeId: "2", title: "Two", hadithCount: 5)], selectedVolumeId: "1")
+        reader.seedForUITest(
+            volumes: [
+                OutlineVolume(volumeId: "1", title: "One", hadithCount: 5),
+                OutlineVolume(volumeId: "2", title: "Two", hadithCount: 5),
+            ], selectedVolumeId: "1")
         let source = reusePage(0)
         reader.seedPagesForUITest([ReaderPageResult(items: source.items, page: 1, pageSize: source.pageSize,
             totalPages: 1, hasMore: false, contentVersion: source.contentVersion,
@@ -371,7 +375,7 @@ final class TranslationQ1Tests: XCTestCase {
         reader.seedPagesForUITest([
             ReaderPageResult(
                 items: page.items, page: 1, pageSize: page.pageSize, totalPages: 1, hasMore: false,
-                contentVersion: page.contentVersion, paginationVersion: page.paginationVersion, pageKey: page.pageKey),
+                contentVersion: page.contentVersion, paginationVersion: page.paginationVersion, pageKey: page.pageKey)
         ])
         let preview = try XCTUnwrap(reader.renderedNeighbor(.next))
         XCTAssertTrue(reader.commitRenderedPage(preview))
