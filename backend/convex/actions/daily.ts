@@ -33,8 +33,8 @@ import {
   STALE_TOKEN_DAYS,
   buildNotificationPayload,
   classifyPushError,
+  createDueTokenSelector,
   retryDelayMs,
-  selectDueTokens,
   type NotificationTranslation,
   type SkipReason,
 } from "../lib/notifyContent";
@@ -455,8 +455,7 @@ export async function runDuePushes(
         (result.skippedReasons[reason] ?? 0) + 1;
     };
     const staleCutoff = now - STALE_TOKEN_DAYS * 24 * 60 * 60 * 1000;
-    // One persisted pick per timezone (local dates differ across zones) and
-    // one resolved translation per (hadith, locale) within this run.
+    const selectDueTokens = createDueTokenSelector(now);
     const picks = new Map<string, CachedHadith | null>();
     const translations = new Map<string, NotificationTranslation | null>();
 
@@ -478,7 +477,7 @@ export async function runDuePushes(
       });
       cursor = page.cursor;
       isDone = page.isDone;
-      const { due, skipped } = selectDueTokens(page.rows, now);
+      const { due, skipped } = selectDueTokens(page.rows);
       for (const { token, reason } of skipped) {
         // Reuse this indexed scan for stale-token hygiene.
         if (
