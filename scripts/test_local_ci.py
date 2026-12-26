@@ -611,5 +611,22 @@ class StatusTests(unittest.TestCase):
         self.quality.assert_called_once_with("all", ("head", "base"), self.args)
 
 
+class CacheArgumentTests(unittest.TestCase):
+    def test_cache_default_override_and_isolation(self):
+        default = Path.home() / "Library" / "Caches" / "Hadithly" / f"DerivedData-{quality.XCODE_BUILD}"
+        for flags, expected in [
+            ([], default),
+            (["--ios-derived-data", "custom"], Path("custom")),
+            (["--ios-worktree-cache"], None),
+        ]:
+            with (
+                patch.object(sys, "argv", ["local-ci.py", "--pr", "3", *flags]),
+                patch.object(runner, "verify") as verify,
+                patch.object(sys, "dont_write_bytecode"),
+            ):
+                runner.main()
+                self.assertEqual(verify.call_args.args[0].ios_derived_data, expected)
+
+
 if __name__ == "__main__":
     unittest.main()
