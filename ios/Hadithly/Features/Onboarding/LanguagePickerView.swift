@@ -19,6 +19,7 @@ struct LanguagePickerView: View {
     @Binding var selection: String
     @State private var dialCenter: String?
     @State private var initialLanguage: String
+    @State private var pickerSuggestions: [String]?
     @State private var release = LanguageDialRelease()
     @State private var measuredSearchHeight: CGFloat = 44
     @State private var lingered = false
@@ -57,10 +58,7 @@ struct LanguagePickerView: View {
         _onboardingRequestCompleted = State(
             initialValue: onboardingRequestID.map { LanguageRequestReceipt.onboardingCompleted($0) } ?? false)
         if website || settingsContext {
-            let options =
-                website
-                ? SupportedLanguages.websiteOrdered(available: available)
-                : SupportedLanguages.ordered(available: available)
+            let options = SupportedLanguages.pickerLanguages(available: available, websitePreview: website)
             let first = options.first { $0.code == selection.wrappedValue } ?? options.first
             _dialCenter = State(initialValue: first.map { "\(Self.dialCycles / 2):\($0.code)" })
         }
@@ -71,11 +69,17 @@ struct LanguagePickerView: View {
     }
 
     private var languages: [ReadingLanguage] {
-        if websitePreview {
-            SupportedLanguages.websiteOrdered(available: available, resolvedSuggestions: languageSuggestions)
-        } else {
-            SupportedLanguages.ordered(available: available)
-        }
+        SupportedLanguages.pickerLanguages(
+            available: available, websitePreview: websitePreview,
+            resolvedSuggestions: pickerSuggestions ?? languageSuggestions)
+    }
+
+    private var selectionAvailable: Bool { languages.contains { $0.code == selection } }
+
+    private var highlightedDialID: String? {
+        if !release.acceptsTap { return dialCenter }
+        guard selectionAvailable else { return nil }
+        return dialCode(for: dialCenter) == selection ? dialCenter : closestDialID(for: selection)
     }
 
     private var loopsDial: Bool { websitePreview || settingsContext }
@@ -205,6 +209,9 @@ struct LanguagePickerView: View {
                         .modifier(OnboardingStagger(index: 0, count: 3))
                 }
             }
+            if settingsContext && !selectionAvailable {
+                unavailableSelection
+            }
             if languages.isEmpty {
                 if websitePreview {
                     Text("No results").appFont(.body).foregroundStyle(palette.textSecondary)
@@ -258,14 +265,22 @@ struct LanguagePickerView: View {
         .frame(maxWidth: 620)
         .frame(maxWidth: .infinity, alignment: .top)
         .foregroundStyle(palette.textPrimary)
+        .onAppear {
+            if pickerSuggestions == nil {
+                pickerSuggestions = languageSuggestions ?? SupportedLanguages.websiteSuggestions()
+            }
+        }
         .onChange(of: onboardingRequestID) { _, session in
             onboardingRequestCompleted = session.map { LanguageRequestReceipt.onboardingCompleted($0) } ?? false
         }
         .onChange(of: selection) { _, code in
-            guard loopsDial, !settingsList, release.acceptsTap, !filtering, dialCode(for: dialCenter) != code else {
-                return
-            }
-            dialCenter = closestDialID(for: code)
+            guard !settingsList, release.acceptsTap, !filtering, selectionAvailable,
+                dialCode(for: dialCenter) != code
+            else { return }
+            let id = closestDialID(for: code)
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { dialCenter = id }
         }
         .onChange(of: filtering) { _, filtering in
             if filtering { release.cancel() }
@@ -291,6 +306,22 @@ struct LanguagePickerView: View {
                 if onboardingRequestID != nil { onboardingRequestCompleted = true }
             }
         }
+    }
+
+    private var unavailableSelection: some View {
+        let language =
+            SupportedLanguages.websiteAll.first { $0.code == selection }
+            ?? SupportedLanguages.language(for: selection)
+        return HStack(spacing: Theme.Spacing.sm) {
+            Text(language.flag).accessibilityHidden(true)
+            Text(language.name).appFont(.headline)
+            Spacer(minLength: 8)
+            Text("Unavailable").appFont(.caption).foregroundStyle(palette.textSecondary)
+        }
+        .padding(.horizontal, Theme.Spacing.xl)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isSelected)
+        .accessibilityIdentifier("\(identifierPrefix).unavailableSelection")
     }
 
     private var requestPrompt: some View {
@@ -417,76 +448,82 @@ struct LanguagePickerView: View {
 
     @available(iOS 26.0, *)
     private var dial: some View {
-        GeometryReader { viewport in
+        let highlighted = highlightedDialID
+        return GeometryReader { viewport in
             let height = viewport.size.height
             let inset = max(0, (height - rowHeight) / 2)
-            ScrollView(.vertical) {
-                LazyVStack(spacing: Theme.Spacing.xs) {
-                    ForEach(dialEntries) { entry in
-                        languageRow(entry.language, selected: (dialCenter ?? middleDialID(for: selection)) == entry.id)
-                        {
-                            guard release.acceptsTap else { return }
-                            release.cancel()
-                            choose(entry.language.code, scroll: true, dialID: entry.id)
+            ScrollViewReader { scroll in
+                ScrollView(.vertical) {
+                    LazyVStack(spacing: Theme.Spacing.xs) {
+                        ForEach(dialEntries) { entry in
+                            languageRow(entry.language, selected: highlighted == entry.id) {
+                                guard release.acceptsTap else { return }
+                                release.cancel()
+                                choose(entry.language.code, scroll: true, dialID: entry.id)
+                            }
+                            .frame(height: rowHeight)
+                            .visualEffect { [rowHeight] row, frame in
+                                let y = frame.frame(in: .scrollView(axis: .vertical)).midY
+                                let units = abs(y - height / 2) / max(rowHeight, 1)
+                                let horizon = min(1, units / 4.5)
+                                let scale = 1 - min(0.31, units * 0.075)
+                                return row.scaleEffect(scale, anchor: .leading)
+                                    .opacity(1 - 0.43 * horizon)
+                                    .blur(radius: max(0, horizon - 0.58) * 7)
+                            }
+                            .id(entry.id)
                         }
-                        .frame(height: rowHeight)
-                        .visualEffect { [rowHeight] row, frame in
-                            let y = frame.frame(in: .scrollView(axis: .vertical)).midY
-                            let units = abs(y - height / 2) / max(rowHeight, 1)
-                            let horizon = min(1, units / 4.5)
-                            let scale = 1 - min(0.31, units * 0.075)
-                            return row.scaleEffect(scale, anchor: .leading)
-                                .opacity(1 - 0.43 * horizon)
-                                .blur(radius: max(0, horizon - 0.58) * 7)
-                        }
-                        .id(entry.id)
+                    }
+                    .scrollTargetLayout()
+                    .padding(.horizontal, Theme.Spacing.xl)
+                    .padding(.vertical, inset)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .settingsSoftTopScrollEdge(enabled: settingsContext)
+                .scrollClipDisabled()
+                .scrollIndicators(.hidden)
+                .scrollTargetBehavior(.viewAligned(anchor: .center))
+                .scrollPosition(id: $dialCenter, anchor: .center)
+                .onAppear {
+                    let code = selectionAvailable ? selection : languages.first?.code
+                    guard let code else { return }
+                    let id = middleDialID(for: code)
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        dialCenter = id
+                        scroll.scrollTo(id, anchor: .center)
                     }
                 }
-                .scrollTargetLayout()
-                .padding(.horizontal, Theme.Spacing.xl)
-                .padding(.vertical, inset)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .settingsSoftTopScrollEdge(enabled: settingsContext)
-            .scrollClipDisabled()
-            .scrollIndicators(.hidden)
-            .scrollTargetBehavior(.viewAligned(anchor: .center))
-            .defaultScrollAnchor(
-                UnitPoint(
-                    x: 0.5,
-                    y: CGFloat(dialEntries.firstIndex { $0.id == dialCenter } ?? dialEntries.count / 2)
-                        / CGFloat(max(1, dialEntries.count - 1))),
-                for: .initialOffset
-            )
-            .scrollPosition(id: $dialCenter, anchor: .center)
-            .onScrollPhaseChange { _, phase in
-                if phase == .tracking {
-                    release.track()
-                } else if phase == .interacting {
-                    release.interact()
-                } else if phase == .idle {
-                    if !release.settle(), let id = dialCenter, dialCode(for: id) == selection {
-                        rebaseDial(id)
+                .onScrollPhaseChange { _, phase in
+                    if phase == .tracking {
+                        release.track()
+                    } else if phase == .interacting {
+                        release.interact()
+                    } else if phase == .idle {
+                        if !release.settle(), let id = dialCenter, dialCode(for: id) == selection {
+                            rebaseDial(id)
+                        }
                     }
                 }
-            }
-            .onChange(of: dialCenter) { _, _ in
-                release.centerChangedWhileSettling()
-            }
-            .task(id: release.pending) {
-                guard let ticket = release.pending else { return }
-                // Wait for the binding to catch up to the native snap, not a
-                // separately rounded row inferred from scroll geometry.
-                do { try await Task.sleep(for: .milliseconds(34)) } catch { return }
-                guard !Task.isCancelled, release.canCommit(ticket) else { return }
-                release.cancel()
-                guard !filtering, !searchFocused else { return }
-                guard let id = dialCenter, let code = dialCode(for: id) else {
-                    dialCenter = closestDialID(for: selection)
-                    return
+                .onChange(of: dialCenter) { _, _ in
+                    release.centerChangedWhileSettling()
                 }
-                choose(code, scroll: false)
-                rebaseDial(id)
+                .task(id: release.pending) {
+                    guard let ticket = release.pending else { return }
+                    // Wait for the binding to catch up to the native snap, not a
+                    // separately rounded row inferred from scroll geometry.
+                    do { try await Task.sleep(for: .milliseconds(34)) } catch { return }
+                    guard !Task.isCancelled, release.canCommit(ticket) else { return }
+                    release.cancel()
+                    guard !filtering, !searchFocused else { return }
+                    guard let id = dialCenter, let code = dialCode(for: id) else {
+                        if selectionAvailable { dialCenter = closestDialID(for: selection) }
+                        return
+                    }
+                    choose(code, scroll: false)
+                    rebaseDial(id)
+                }
             }
             .mask {
                 let mask = LanguageDialFade(height: height, searchHeight: measuredSearchHeight, rowHeight: rowHeight)
@@ -522,7 +559,12 @@ struct LanguagePickerView: View {
                 LanguageListEdgeFade(
                     enabled: redEarthPresentation && !settingsList, edgePoints: settingsContext ? 36 : 24)
             )
-            .onAppear { scroll.scrollTo(selection, anchor: .center) }
+            .onAppear {
+                guard selectionAvailable else { return }
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { scroll.scrollTo(selection, anchor: .center) }
+            }
         }
     }
 
