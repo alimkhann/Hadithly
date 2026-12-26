@@ -84,7 +84,7 @@ class ProfileHubNavigationTest {
         val oldLabels = app.settings.showTabLabels.value
         val oldLocale = app.preferences.preferences.value.uiLocale
         try {
-            compose.runOnIdle {
+            compose.runOnUiThread {
                 app.settings.setOnboardingCompleted(true)
                 app.preferences.setUILocale("en")
             }
@@ -162,7 +162,7 @@ class ProfileHubNavigationTest {
             compose.onNodeWithTag("settings.root.back").assertIsDisplayed().performClick()
             compose.onNodeWithTag("today.settings").assertIsDisplayed()
         } finally {
-            compose.runOnIdle {
+            compose.runOnUiThread {
                 app.settings.setOnboardingCompleted(oldOnboarded)
                 app.settings.setHapticsEnabled(oldHaptics)
                 app.settings.setShowTabLabels(oldLabels)
