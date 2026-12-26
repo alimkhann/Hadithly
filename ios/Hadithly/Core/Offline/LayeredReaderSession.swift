@@ -23,7 +23,7 @@ actor LayeredReaderSession {
     nonisolated let recentCaptureDate: Date?
     nonisolated var isRecentWindow: Bool { recentCaptureDate != nil }
     private let selection: LayeredSelection
-    private let installation: LayeredInstallation
+    private nonisolated let installation: LayeredInstallation
     private let client: LayeredContentClient
     private let appVersion: String
     private let source: Source
@@ -299,6 +299,13 @@ actor LayeredReaderSession {
                     expectedDigest: candidate?.manifestSHA256 ?? pinned,
                     role: candidate == nil ? (pinned == nil ? .main : .matched) : .fallback)
             })
+    }
+
+    nonisolated func permitsPreparedReading(
+        arabicDigest: String, expiresAt: Double, translationDigests: [String]
+    ) -> Bool {
+        expiresAt > Date.now.timeIntervalSince1970 * 1000 && !installation.isDenied(arabicDigest)
+            && translationDigests.allSatisfy { !installation.isDenied($0) }
     }
 
     func permitsRetainedReading(_ rows: [ReaderHadith], blocks: [PublishedReadingBlock]) async -> Bool {

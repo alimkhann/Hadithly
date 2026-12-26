@@ -606,6 +606,69 @@ final class LayeredContentTests: XCTestCase {
         XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, "sunnah-now-bukhari-7")
     }
 
+    @MainActor
+    func testPinnedBukhariPreloadsBothExactPublishedNeighborReceipts() async throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["HAD73_REAL_BUKHARI"] == "1",
+            "Requires the owner-local pinned Sunnah.now Arabic and English publications")
+        let port = ProcessInfo.processInfo.environment["HAD73_MULTI_EDITION"] == "1" ? 18762 : 18754
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)"))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = OfflineStore(
+            rootURL: root, chunkDirectory: root.appendingPathComponent("chunks"), layeredLocalAPI: endpoint)
+        await store.refreshContentCatalog()
+        let reader = ReaderModel(
+            convex: ConvexClientWithAuth(
+                deploymentUrl: endpoint.absoluteString, authProvider: ClerkConvexAuthProvider()),
+            collectionSlug: "bukhari", collectionName: "Bukhari", language: "en", isSignedIn: { false },
+            openVolumeId: "2", openHadithNumber: "14")
+        reader.offlineStore = store
+        reader.start()
+        defer { reader.stop() }
+
+        func waitUntil(_ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !condition(), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(condition())
+        }
+        func preview(_ direction: ReaderPageTurn) -> (ReaderModel.RenderedPageContext, ReaderTranslation)? {
+            guard let context = reader.renderedNeighbor(direction), let row = context.payload.items.first,
+                let publication = reader.preparedReadingPublication(for: row, in: context),
+                case .loaded(let text)? = publication.translation
+            else { return nil }
+            return (context, text)
+        }
+        func assertCommitted(_ context: ReaderModel.RenderedPageContext, text: ReaderTranslation) throws {
+            XCTAssertTrue(reader.commitRenderedPage(context))
+            let row = try XCTUnwrap(reader.currentPageHadiths.first)
+            XCTAssertEqual(row.canonicalId, context.payload.items.first?.canonicalId)
+            guard case .loaded(let shown)? = reader.translations[row.internalId] else {
+                return XCTFail("The committed first frame did not reuse its verified publisher receipt")
+            }
+            XCTAssertEqual(shown.translationId, text.translationId)
+            XCTAssertEqual(shown.translation, text.translation)
+            XCTAssertNil(reader.pendingTurn)
+        }
+
+        try await waitUntil {
+            reader.currentPageHadiths.first?.canonicalId == "sunnah-now-bukhari-14"
+                && reader.translationLayoutSettled
+        }
+        try await waitUntil { preview(.previous) != nil && preview(.next) != nil }
+        let previous = try XCTUnwrap(preview(.previous))
+        let next = try XCTUnwrap(preview(.next))
+        XCTAssertEqual(previous.0.payload.items.first?.canonicalId, "sunnah-now-bukhari-13")
+        XCTAssertEqual(next.0.payload.items.first?.canonicalId, "sunnah-now-bukhari-15")
+        try assertCommitted(next.0, text: next.1)
+        try await waitUntil { preview(.previous) != nil }
+        let back = try XCTUnwrap(preview(.previous))
+        XCTAssertEqual(back.0.payload.items.first?.canonicalId, "sunnah-now-bukhari-14")
+        try assertCommitted(back.0, text: back.1)
+    }
+
     func testOfflineReceiptFallbackRequiresAConnectivityFailure() {
         XCTAssertTrue(isLayeredNetworkUnavailable(URLError(.notConnectedToInternet)))
         XCTAssertTrue(isLayeredNetworkUnavailable(URLError(.cannotConnectToHost)))

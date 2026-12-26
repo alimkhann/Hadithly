@@ -2702,10 +2702,14 @@ struct ReaderPageView: View {
     /// One hadith row with its scroll-anchor tracking. Factored out so the
     /// chapter group (header + first hadith) and plain hadiths share it.
     private func hadithRow(_ hadith: ReaderHadith) -> some View {
-        HadithBlock(
+        let committed = model.isCommitted(context)
+        let publication =
+            committed || !model.isLayeredReading
+            ? nil : model.preparedReadingPublication(for: hadith, in: context) ?? .init(main: nil, fallback: false)
+        return HadithBlock(
             model: model,
             hadith: hadith,
-            translationState: model.translations[hadith.internalId],
+            translationState: publication.map { $0.translation } ?? model.translations[hadith.internalId],
             language: model.language,
             arabicFontSize: arabicFontSize,
             preferences: preferences,
@@ -2713,6 +2717,7 @@ struct ReaderPageView: View {
             onRetry: { model.retryTranslation(for: hadith) },
             onShowPaywall: onShowPaywall,
             isActivePage: isActive,
+            sizingPublication: publication,
             onGuestMenuHold: onGuestMenuHold
         )
         .id(hadith.internalId)
