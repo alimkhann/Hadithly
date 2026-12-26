@@ -164,7 +164,9 @@ final class PreferencesMigrationTests: XCTestCase {
         store.onPreferencesChanged = { _ in emissions += 1 }
         let originalTimestamp = store.preferences.updatedAt
         let defaultSize = ReaderPreferences.defaultArabicFontSize
-        store.setArabicType(font: .system, size: defaultSize, bold: true, spacing: 35, margin: 13, justified: true, wordSpacing: 24)
+        store.setArabicType(
+            font: .system, size: defaultSize, bold: true, spacing: 35, margin: 13, justified: true,
+            wordSpacing: 24)
         store.setTranslationType(font: .system, size: 16, bold: true, spacing: -30, margin: 25, tracking: 8, wordSpacing: 24, justified: true)
         XCTAssertEqual(emissions, 0)
         XCTAssertEqual(store.preferences.updatedAt, originalTimestamp)
