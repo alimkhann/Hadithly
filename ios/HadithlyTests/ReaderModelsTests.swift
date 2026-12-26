@@ -69,10 +69,47 @@ final class ReaderModelsTests: XCTestCase {
     func testNawawiSavedEntryRetainsTheReviewedIdentifier() {
         let ref = HadithRef(
             hadithId: "reviewed-nawawi40-saved", collectionSlug: "sunnah-com-nawawi40", collectionName: "Nawawi 40",
-            volumeId: nil, hadithNumber: "1500010", arabicText: "", englishText: nil, referenceDisplay: "Nawawi 10")
+            volumeId: nil, hadithNumber: "1500010", arabicText: "", englishText: nil, referenceDisplay: "Nawawi 10",
+            provider: "sunnah_com")
         let target = ReaderOpenTarget.saved(ref, origin: nil)
         XCTAssertEqual(target.hadithNumber, "1500010")
         XCTAssertEqual(target.savedHadithId, ref.hadithId)
+        XCTAssertEqual(target.savedReferenceProvider, "sunnah_com")
+    }
+
+    func testCollectionAndContinueRejectForeignEditionOrProviderProgress() throws {
+        let now = Date(timeIntervalSince1970: 1)
+        let exact = try XCTUnwrap(ReadingPosition.legacy(
+            collectionSlug: "bukhari", providerHadithId: "57", volumeId: "2", updatedAt: 1_000))
+        let foreign = try XCTUnwrap(ReadingPosition.legacy(
+            collectionSlug: "muslim", providerHadithId: "57", volumeId: "2", updatedAt: 1_000))
+        func entry(_ refCollection: String, _ position: ReadingPosition, _ provider: String) -> ProgressEntry {
+            ProgressEntry(
+                collectionSlug: "bukhari",
+                hadith: HadithRef(
+                    hadithId: "local", collectionSlug: refCollection, collectionName: "Source",
+                    volumeId: "2", hadithNumber: "57", arabicText: "", englishText: nil,
+                    referenceDisplay: "57", provider: provider),
+                position: position, updatedAt: now)
+        }
+        let valid = entry("bukhari", exact, "sunnah_now")
+        let origin = ReaderEntrySource.libraryCollection("bukhari")
+        XCTAssertEqual(ReaderOpenTarget.collection(
+            slug: "bukhari", name: "Bukhari", progress: valid, origin: origin).position, exact)
+        XCTAssertEqual(ContinueWidgetRoute.target(from: [valid])?.position, exact)
+        for invalid in [
+            entry("muslim", exact, "sunnah_now"),
+            entry("bukhari", foreign, "sunnah_now"),
+            entry("bukhari", exact, "sunnah_com"),
+        ] {
+            let target = ReaderOpenTarget.collection(
+                slug: "bukhari", name: "Bukhari", progress: invalid, origin: origin)
+            XCTAssertEqual(target.slug, "bukhari")
+            XCTAssertEqual(target.source, .collection)
+            XCTAssertNil(target.position)
+            XCTAssertNil(target.hadithNumber)
+            XCTAssertNil(ContinueWidgetRoute.target(from: [invalid]))
+        }
     }
 
     func testAuthoritativeCatalogNeverInventsUnavailableStandardRoutesAndUsesCanonicalArtwork() throws {
