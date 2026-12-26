@@ -34,6 +34,38 @@ final class ReaderPagingTests: XCTestCase {
         XCTAssertNil(ReaderOpeningCoverGeometry(source: .daily, size: .init(width: 111, height: 167)))
     }
 
+    func testSparseLayeredVolumePillNamesAndTargetsTheSameAvailableNeighborAsSwipe() {
+        let volumes = [
+            OutlineVolume(volumeId: "1", title: "Volume 1", hadithCount: 4),
+            OutlineVolume(volumeId: "2", title: "Unavailable section", hadithCount: 0),
+            OutlineVolume(volumeId: "3", title: "Book of Prayer", hadithCount: 6),
+            OutlineVolume(volumeId: "4", title: "Unavailable ending", hadithCount: 0),
+        ]
+        func pills(_ current: String, skipEmpty: Bool) -> ReaderPagePills.State {
+            ReaderPagePills.state(
+                pageIndex: 0, hasPreviousPage: false, hasNextPage: false,
+                atLoadedPage: true, volumes: volumes, selectedVolumeId: current, skipEmptyVolumes: skipEmpty)
+        }
+        let first = pills("1", skipEmpty: true)
+        XCTAssertNil(first.previous)
+        XCTAssertEqual(first.next?.label, "Book of Prayer")
+        XCTAssertEqual(first.next?.target, .volumeFirst(volumeId: "3"))
+        XCTAssertEqual(
+            ReaderPagePills.neighboringVolume(
+                .next, volumes: volumes, selectedVolumeId: "1", skipEmptyVolumes: true)?.id,
+            "3")
+        let last = pills("3", skipEmpty: true)
+        XCTAssertNil(last.next)
+        XCTAssertEqual(last.previous?.label, "Volume 1")
+        XCTAssertEqual(last.previous?.target, .volumeLast(volumeId: "1"))
+        XCTAssertEqual(
+            ReaderPagePills.neighboringVolume(
+                .previous, volumes: volumes, selectedVolumeId: "3", skipEmptyVolumes: true)?.id,
+            "1")
+        XCTAssertEqual(pills("1", skipEmpty: false).next?.target, .volumeFirst(volumeId: "2"))
+        XCTAssertEqual(pills("3", skipEmpty: false).next?.target, .volumeFirst(volumeId: "4"))
+    }
+
     func testBehavioralDirectionMatrix() {
         let cases: [(String, ReaderPreferences, HorizontalDirection, ReaderPageTurn)] = [
             ("Arabic-only auto", preferences(locale: "en", arabic: true, translation: false), .rtl, .previous),

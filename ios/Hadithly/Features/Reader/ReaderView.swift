@@ -3089,7 +3089,8 @@ struct ReaderPageView: View {
                                         pageIndex: context.index, hasPreviousPage: context.index > 0,
                                         hasNextPage: context.index + 1 < context.payload.totalPages,
                                         atLoadedPage: true, volumes: model.volumes,
-                                        selectedVolumeId: context.volume.volumeId),
+                                        selectedVolumeId: context.volume.volumeId,
+                                        skipEmptyVolumes: model.isLayeredReading),
                                 palette: palette,
                                 onFollow: { pill in
                                     guard isActive else { return }

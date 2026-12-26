@@ -2317,19 +2317,13 @@ final class ReaderModel {
     /// Volumes in outline order around the selection, for the bottom pills
     /// and the cross-volume swipe path. Nil at the absolute ends.
     var previousVolume: OutlineVolume? {
-        guard let id = selectedVolumeId,
-              let index = volumes.firstIndex(where: { $0.volumeId == id }),
-              index > 0
-        else { return nil }
-        return volumes[..<index].last(where: { layeredSession == nil || $0.hadithCount > 0 })
+        ReaderPagePills.neighboringVolume(
+            .previous, volumes: volumes, selectedVolumeId: selectedVolumeId, skipEmptyVolumes: isLayeredReading)
     }
 
     var nextVolume: OutlineVolume? {
-        guard let id = selectedVolumeId,
-              let index = volumes.firstIndex(where: { $0.volumeId == id }),
-              index < volumes.count - 1
-        else { return nil }
-        return volumes[(index + 1)...].first(where: { layeredSession == nil || $0.hadithCount > 0 })
+        ReaderPagePills.neighboringVolume(
+            .next, volumes: volumes, selectedVolumeId: selectedVolumeId, skipEmptyVolumes: isLayeredReading)
     }
 
     /// Where a cross-volume jump lands: the neighbor's first page, or its
@@ -2354,7 +2348,8 @@ final class ReaderModel {
             hasNextPage: hasNextPage,
             atLoadedPage: atLoadedPage,
             volumes: volumes,
-            selectedVolumeId: selectedVolumeId
+            selectedVolumeId: selectedVolumeId,
+            skipEmptyVolumes: isLayeredReading
         )
     }
 
