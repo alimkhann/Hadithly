@@ -181,8 +181,11 @@ async function snapshotFor(ctx: Ctx, submission: Doc<"communitySubmissions">, or
     if (english.grant) retain(english, "comparison");
     bindings.push({ english });
   }
+  const comparisonCandidateLimit = 10;
+  let completeDefaults: Doc<"translations">[] | undefined;
   if (hadith) for (const language of [...new Set([submission.language, ...(RELATED_TRANSLATION_LANGUAGES[submission.language] ?? [])])]) {
-    const candidates = await ctx.db.query("translations").withIndex("by_hadith_language_default", q => q.eq("hadithId", hadith._id).eq("language", language).eq("isDefault", true)).take(10);
+    const candidates = await ctx.db.query("translations").withIndex("by_hadith_language_default", q => q.eq("hadithId", hadith._id).eq("language", language).eq("isDefault", true)).take(comparisonCandidateLimit);
+    if (language === submission.language && candidates.length < comparisonCandidateLimit) completeDefaults = candidates;
     for (const candidate of candidates) {
       if (candidate.status !== "live" || candidate.legacyEvidenceMissing || sources.length >= 12) continue;
       const kind = candidate.source === "gemini_ai" ? "ai_translation" : "approved_translation";
@@ -214,8 +217,8 @@ async function snapshotFor(ctx: Ctx, submission: Doc<"communitySubmissions">, or
   const serializedPacket = JSON.stringify(packet);
   if (serializedPacket.length > 120_000 || new TextEncoder().encode(serializedPacket).length > 131_072) clean = false;
   const abuse = abuseRows.some(row => row.status !== "none") || deletionRows.some(row => row.status !== "active");
-  const defaults = [];
-  if (hadith) {
+  const defaults = completeDefaults ?? [];
+  if (hadith && completeDefaults === undefined) {
     const rows = ctx.db.query("translations").withIndex("by_hadith_language_default", q =>
       q.eq("hadithId", hadith._id).eq("language", submission.language).eq("isDefault", true),
     );
