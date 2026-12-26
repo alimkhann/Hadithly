@@ -660,10 +660,19 @@ final class ReaderSettingsUITests: XCTestCase {
         let app = launch(context: "reader")
         let automatic = app.switches["reader.automaticTranslation"]
         let publisher = app.switches["reader.publisherExplanation"]
-        for _ in 0..<4 where !automatic.isHittable { app.swipeUp() }
+        // Expand from the sheet chrome; an application swipe starts on the brightness slider.
+        let close = app.buttons["reader.settings.close"]
+        let compactY = close.frame.midY
+        let sheetTop = app.navigationBars["Settings"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+        sheetTop.press(forDuration: 0.05, thenDragTo: sheetTop.withOffset(CGVector(dx: 0, dy: -240)))
+        XCTAssertLessThan(close.frame.midY, compactY - 100)
+        let content = app.scrollViews.firstMatch
+        XCTAssertTrue(content.exists)
+        for _ in 0..<4 where !automatic.isHittable { content.swipeUp() }
         XCTAssertTrue(automatic.isHittable)
         let before = automatic.value as? String
-        for _ in 0..<4 where !publisher.isHittable { app.swipeUp() }
+        XCTAssertNotNil(before)
+        for _ in 0..<4 where !publisher.isHittable { content.swipeUp() }
         XCTAssertTrue(publisher.isHittable)
         XCTAssertFalse(app.buttons["reader.settings.advanced"].exists)
         XCTAssertFalse(app.buttons["reader.automaticTranslation.details"].exists)
