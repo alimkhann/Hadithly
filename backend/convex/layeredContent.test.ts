@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
-import { layerObjects } from "./lib/layeredRelease";
+import { layerObjects, locatorBucket } from "./lib/layeredRelease";
 import { describeArtifact, layerManifestReceipt } from "./lib/layeredContent";
 import type { LayerManifest } from "./lib/layeredContentContract";
 import {
@@ -1120,4 +1120,59 @@ test("local QA shares only reviewed delivery grants across builds without impers
   await t.mutation(admin.withdrawLayer, { releaseId: base.id });
   expect((await t.fetch(url, { headers })).status).toBe(404);
   expect(await t.query(reader.getLayeredManifest, args)).toBeNull();
+});
+
+test("reviewed alias pages keep exact matches when a shared locator bucket is missing", async () => {
+  const t = deployment();
+  const f = await fixture(t, 224);
+  const base = await f.stage(f.base, { account: owner.tokenIdentifier });
+  await f.publish(base.id);
+  const release = await t.run(ctx => ctx.db.get("layeredContentReleases", base.id));
+  const locator = release?.locator;
+  if (!locator) throw new Error("Missing verified locator");
+  const ids = f.volumes.flatMap(volume => volume.passages.map(passage => passage.canonicalId));
+  const bucket = locatorBucket(ids[0], locator.bits);
+  const shared = ids.find(id => id !== ids[0] && locatorBucket(id, locator.bits) === bucket);
+  const separate = ids.find(id => locatorBucket(id, locator.bits) !== bucket);
+  if (!shared || !separate) throw new Error("Missing locator fixture");
+
+  for (const [index, canonicalId] of [ids[0], ids[0], shared, separate].entries()) {
+    const address = {
+      kind: "legacy", provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId: String(index + 1),
+    } as const;
+    await t.run(ctx => ctx.db.insert("hadiths", {
+      provider: address.provider, collectionSlug: address.collectionSlug, providerHadithId: address.providerHadithId,
+      arabicText: "Synthetic", referenceDisplay: "Synthetic", collectionName: "Synthetic", createdAt: 1,
+    }));
+    await t.mutation(admin.recordLayerAlias, {
+      arabicManifestSHA256: base.sha256, address, canonicalId, reviewRef: "fixture-exact-reviewed-alias",
+    });
+  }
+  const args = { ...wire, arabicManifestSHA256: base.sha256 };
+  const view = t.withIdentity(owner);
+  const snapshot = () => view.query(reader.listLayeredReviewedAliases, args);
+  const before = await snapshot();
+  expect(before?.items.map(({ location, canonical }) => [location.canonicalId, canonical])).toEqual([
+    [ids[0], false], [ids[0], false], [shared, true], [separate, true],
+  ]);
+  expect(before?.next).toBeNull();
+  expect(await t.withIdentity(other).query(reader.listLayeredReviewedAliases, args)).toBeNull();
+
+  const duplicate = await t.run(async ctx => {
+    const original = await ctx.db.query("layeredContentLocations")
+      .withIndex("by_locator_bucket", q => q.eq("locatorSHA256", locator.sha256).eq("bucket", bucket)).unique();
+    if (!original) throw new Error("Missing locator bucket fixture");
+    const extra = await ctx.db.insert("layeredContentLocations", {
+      locatorSHA256: locator.sha256, bucket, records: original.records,
+    });
+    return { original: original._id, extra };
+  });
+  await expect(snapshot()).rejects.toThrow(/unique/i);
+  await t.run(async ctx => {
+    await ctx.db.delete("layeredContentLocations", duplicate.extra);
+    await ctx.db.delete("layeredContentLocations", duplicate.original);
+  });
+  expect(await snapshot()).toEqual({ items: [before?.items[3]], next: null });
+  await t.mutation(admin.withdrawLayer, { releaseId: base.id });
+  expect(await snapshot()).toBeNull();
 });

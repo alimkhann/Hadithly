@@ -40,9 +40,20 @@ export function findLayeredOutline(ctx: QueryCtx, arabicContentSHA256: string, o
     q.eq("arabicContentSHA256", arabicContentSHA256).eq("outlineShard", outlineShard)).unique();
 }
 
-export async function findPassage(ctx: QueryCtx, release: Doc<"layeredContentReleases">, canonicalId: string) {
+type LocatorBucketReads = Map<string, ReturnType<typeof findLocationBucket>>;
+
+export async function findPassage(ctx: QueryCtx, release: Doc<"layeredContentReleases">, canonicalId: string,
+  bucketReads?: LocatorBucketReads) {
   if (!release.locator || !CORPUS_ID.test(canonicalId)) return null;
-  const bucket = await findLocationBucket(ctx, release.locator.sha256, locatorBucket(canonicalId, release.locator.bits));
+  const { sha256, bits } = release.locator;
+  const number = locatorBucket(canonicalId, bits);
+  const key = `${sha256}:${number}`;
+  let pending = bucketReads?.get(key);
+  if (!pending) {
+    pending = findLocationBucket(ctx, sha256, number);
+    bucketReads?.set(key, pending);
+  }
+  const bucket = await pending;
   return bucket?.records.find(record => record.canonicalId === canonicalId) ?? null;
 }
 
@@ -553,8 +564,8 @@ async function unambiguousLegacy(ctx: QueryCtx, collectionId: string, canonicalI
 }
 
 async function resolvePassage(ctx: QueryCtx, release: Doc<"layeredContentReleases">,
-  canonicalId: string, legacy: Extract<CorpusAddress, {kind: "legacy"}> | null) {
-  const location = await findPassage(ctx, release, canonicalId);
+  canonicalId: string, legacy: Extract<CorpusAddress, {kind: "legacy"}> | null, bucketReads?: LocatorBucketReads) {
+  const location = await findPassage(ctx, release, canonicalId, bucketReads);
   const shard = location && release.manifest.shards[location.shard];
   if (!location || !shard) return null;
   const saved = legacy ? await findLegacyHadith(ctx, legacy) : null;
@@ -596,9 +607,10 @@ export const listLayeredReviewedAliases = query({
     const page = await ctx.db.query("layeredContentAliases").withIndex("by_collection_kind", q =>
       q.eq("collectionId", collectionId).eq("address.kind", "legacy"))
       .paginate({ cursor: after ?? null, numItems: 32 });
+    const bucketReads: LocatorBucketReads = new Map();
     const items = await Promise.all(page.page.map(async alias => {
       if (alias.address.kind !== "legacy") return null;
-      const location = await resolvePassage(ctx, release, alias.canonicalId, alias.address);
+      const location = await resolvePassage(ctx, release, alias.canonicalId, alias.address, bucketReads);
       if (!location?.legacyAnchor) return null;
       return { location, canonical: await unambiguousLegacy(ctx, collectionId, alias.canonicalId) !== null };
     }));
