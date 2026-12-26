@@ -449,7 +449,12 @@ final class ReaderR5UITests: XCTestCase {
             let menu = app.buttons["reader.menu"]
             if !menu.isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
             menu.tap()
-            app.buttons["reader.menu.settings"].tap()
+            let settings = app.buttons["reader.menu.settings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["reader.menu.translation"].exists)
+            XCTAssertFalse((settings.value as? String ?? "").isEmpty)
+            settings.tap()
+            XCTAssertTrue(app.buttons["reader.translationLanguages"].isHittable)
             let pageTurn = app.buttons["reader.pageTransition"]
             XCTAssertTrue(pageTurn.waitForExistence(timeout: 5))
             XCTAssertEqual(pageTurn.value as? String, "Curl")

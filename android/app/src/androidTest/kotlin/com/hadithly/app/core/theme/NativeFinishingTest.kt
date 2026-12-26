@@ -798,7 +798,19 @@ class NativeFinishingTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, if (large) 2f else 1f)) {
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp)) {
                     Box(Modifier.weight(1f, fill = false)) {
-                        com.hadithly.app.features.reader.ReaderMenuStack("Original %lld %@ اسم", bookmarked, { callbacks++ }, { callbacks++ }, { callbacks++ }, { bookmarked = !bookmarked; callbacks++ }, { callbacks++ })
+                        com.hadithly.app.features.reader.ReaderMenuStack(
+                            "Original %lld %@ اسم",
+                            bookmarked,
+                            { callbacks++ },
+                            { callbacks++ },
+                            { callbacks++ },
+                            {
+                                bookmarked = !bookmarked
+                                callbacks++
+                            },
+                            { callbacks++ },
+                            readingLanguage = "en"
+                        )
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         com.hadithly.app.features.reader.ReaderChromeCircle(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack, "Back", { callbacks++ })
@@ -812,8 +824,10 @@ class NativeFinishingTest {
             val values = copy.getJSONArray(tag); val labels = reuse.getJSONArray(tag)
             for ((i,name) in listOf("contents","saved","settings").withIndex()) {
                 val row = compose.onNodeWithTag("reader.menu.$name")
-                row.performScrollTo().assertIsDisplayed().assertTextContains(labels.getString(8+i)).assertTextContains(values.getString(7+i))
-                for (text in listOf(labels.getString(8+i), values.getString(7+i))) {
+                val subtitle = if (name == "settings") "English" else values.getString(7 + i)
+                row.performScrollTo().assertIsDisplayed()
+                    .assertTextContains(labels.getString(8 + i)).assertTextContains(subtitle)
+                for (text in listOf(labels.getString(8 + i), subtitle)) {
                     val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
                     compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
                     val layout = layouts.single()

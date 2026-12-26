@@ -261,6 +261,7 @@ import com.hadithly.app.features.library.libraryWorkCards
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
 import com.hadithly.app.features.saved.SavedFacet
 import com.hadithly.app.features.settings.LayeredTextSettings
+import com.hadithly.app.features.settings.publishedLanguageLabel
 import com.hadithly.app.feedbackSettingsAccess
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -1671,6 +1672,7 @@ private fun ReadingView(
                         orientation = orientation,
                         positionedReference = positioned?.readingReference,
                         isPositionedBookmarked = positioned?.let(viewModel::isBookmarked) == true,
+                        readingLanguage = state.language,
                         onContents = {
                             viewModel.cancelPendingTurn()
                             readerMenuExpanded = false
@@ -2095,6 +2097,7 @@ internal fun ReaderMenuStack(
     onSettings: () -> Unit,
     onBookmark: () -> Unit,
     onSearch: () -> Unit,
+    readingLanguage: String,
     modifier: Modifier = Modifier,
     orientation: ReaderOrientation? = null
 ) {
@@ -2127,7 +2130,7 @@ internal fun ReaderMenuStack(
             ) {
                 ReaderMenuCard(
                     title = "Contents",
-                    subtitle = "Volumes and chapters",
+                    subtitle = nativeText("Volumes and chapters"),
                     icon = Icons.AutoMirrored.Filled.List,
                     onClick = { tapped(onContents) },
                     testTag = "reader.menu.contents"
@@ -2135,7 +2138,7 @@ internal fun ReaderMenuStack(
                 HorizontalDivider(Modifier.padding(start = 52.dp), color = colors.divider)
                 ReaderMenuCard(
                     title = "Bookmarks & Notes",
-                    subtitle = "Your private saved reading",
+                    subtitle = nativeText("Your private saved reading"),
                     icon = Icons.Filled.Bookmark,
                     onClick = { tapped(onSaved) },
                     testTag = "reader.menu.saved"
@@ -2143,7 +2146,7 @@ internal fun ReaderMenuStack(
                 HorizontalDivider(Modifier.padding(start = 52.dp), color = colors.divider)
                 ReaderMenuCard(
                     title = "Settings",
-                    subtitle = "Type, appearance, and text",
+                    subtitle = publishedLanguageLabel(readingLanguage),
                     icon = Icons.Filled.FormatSize,
                     onClick = { tapped(onSettings) },
                     testTag = "reader.menu.settings"
@@ -2267,7 +2270,7 @@ private fun ReaderMenuCard(
                 fontWeight = FontWeight.SemiBold,
                 color = colors.textPrimary
             )
-            Text(nativeText(subtitle), style = ChromeType.caption, color = colors.textSecondary)
+            Text(subtitle, style = ChromeType.caption, color = colors.textSecondary)
         }
         Icon(
             Icons.AutoMirrored.Filled.NavigateNext,

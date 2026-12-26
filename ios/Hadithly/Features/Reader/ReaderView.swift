@@ -246,7 +246,6 @@ struct ReaderView: View {
     @State private var showIndex = false
     @State private var showPageJump = false
     @State private var showSettings = false
-    @State private var quickTranslation = false
     @State private var settingsLayoutChanged = false
     @State private var nativeCurlGestureRevision: Int?
     @State private var nativeTurnRequest: NativeReaderTurn?
@@ -525,16 +524,10 @@ struct ReaderView: View {
         .sheet(isPresented: $showSettings) {
             readerSheet {
                 if let model, model.phase == .reading {
-                    Group {
-                        if quickTranslation {
-                            ReaderTranslationChoices(reader: model)
-                        } else {
-                            ReaderSettingsSheet(
-                                onLanguage: model.setLanguage, publishedLocales: model.publishedTranslationLocales,
-                                reader: model
-                            )
-                        }
-                    }
+                    ReaderSettingsSheet(
+                        onLanguage: model.setLanguage, publishedLocales: model.publishedTranslationLocales,
+                        reader: model
+                    )
                     .task { await model.loadLayeredLocales() }
                 }
             }
@@ -1721,13 +1714,7 @@ struct ReaderView: View {
                     palette: palette,
                     orientation: orientation,
                     showsPersonalActions: !model.isLocalPreview,
-                    translationLanguage: SupportedLanguages.language(for: model.language).name,
-                    onTranslation: {
-                        ReaderHapticDispatcher.trigger(.menuItemTap)
-                        showReaderMenu = false
-                        quickTranslation = true
-                        showSettings = true
-                    },
+                    readingLanguage: SupportedLanguages.language(for: model.language).name,
                     onContents: {
                         ReaderHapticDispatcher.trigger(.menuItemTap)
                         showReaderMenu = false
@@ -1740,7 +1727,6 @@ struct ReaderView: View {
                     },
                     onSettings: {
                         ReaderHapticDispatcher.trigger(.menuItemTap)
-                        quickTranslation = false
                         showReaderMenu = false
                         showSettings = true
                     },
@@ -2024,8 +2010,7 @@ struct ReaderMenuStack: View {
     let palette: ReaderPalette
     var orientation: ReaderOrientation? = nil
     var showsPersonalActions = true
-    var translationLanguage: String? = nil
-    var onTranslation: (() -> Void)? = nil
+    let readingLanguage: String
     let onContents: () -> Void
     let onSaved: () -> Void
     let onSettings: () -> Void
@@ -2059,13 +2044,9 @@ struct ReaderMenuStack: View {
                 )
                 .accessibilityIdentifier("reader.menu.saved")
             }
-            if let translationLanguage, let onTranslation {
-                menuCard(
-                    title: "Translation", subtitle: translationLanguage, image: "globe", action: onTranslation
-                )
-                .accessibilityIdentifier("reader.menu.translation")
-            }
-            menuCard(title: "Settings", image: "textformat.size", action: onSettings)
+            menuCard(title: "Settings", subtitle: readingLanguage, image: "textformat.size", action: onSettings)
+                .accessibilityLabel("Settings")
+                .accessibilityValue(Text(verbatim: readingLanguage))
                 .accessibilityIdentifier("reader.menu.settings")
             HStack(spacing: Theme.Spacing.sm) {
                 if showsPersonalActions {

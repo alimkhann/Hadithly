@@ -285,6 +285,7 @@ class ReaderR6Round3Test {
                 ReaderMenuStack(
                     positionedReference = "Hadith 57",
                     isPositionedBookmarked = false,
+                    readingLanguage = "en",
                     onContents = {},
                     onSaved = {},
                     onSettings = {},
@@ -303,15 +304,17 @@ class ReaderR6Round3Test {
 
     @Test
     fun menuFollowsVideoOrderWithNoExcess() {
+        var settingsOpened = 0
         compose.setContent {
             HadithlyTheme {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     ReaderMenuStack(
                         positionedReference = "Sahih al-Bukhari · Hadith 57",
                         isPositionedBookmarked = false,
+                        readingLanguage = "ru",
                         onContents = {},
                         onSaved = {},
-                        onSettings = {},
+                        onSettings = { settingsOpened++ },
                         onBookmark = {},
                         onSearch = {},
                     )
@@ -323,6 +326,9 @@ class ReaderR6Round3Test {
         compose.onNodeWithTag("reader.menu.contents").assertIsDisplayed()
         compose.onNodeWithTag("reader.menu.saved").assertIsDisplayed()
         compose.onNodeWithTag("reader.menu.settings").assertIsDisplayed()
+        compose.onNodeWithText("Русский").assertIsDisplayed()
+        compose.onNodeWithTag("reader.menu.translation").assertDoesNotExist()
+        compose.onAllNodesWithTag("reader.menu.settings").assertCountEquals(1)
         compose.onNodeWithTag("reader.menu.bookmark").assertIsDisplayed()
         compose.onNodeWithTag("reader.menu.search").assertIsDisplayed()
         // The location card is deleted; the Note bottom-row card is gone
@@ -351,6 +357,8 @@ class ReaderR6Round3Test {
             bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
         }
         instrumentation.uiAutomation.executeShellCommand("cp ${file.absolutePath} /sdcard/Pictures/c-reader-menu.png").close()
+        compose.onNodeWithTag("reader.menu.settings").performClick()
+        compose.runOnIdle { assertEquals(1, settingsOpened) }
     }
 
     @Test
@@ -361,6 +369,7 @@ class ReaderR6Round3Test {
                 ReaderMenuStack(
                     positionedReference = "Sahih al-Bukhari · Hadith 57",
                     isPositionedBookmarked = bookmarked,
+                    readingLanguage = "en",
                     onContents = {},
                     onSaved = {},
                     onSettings = {},

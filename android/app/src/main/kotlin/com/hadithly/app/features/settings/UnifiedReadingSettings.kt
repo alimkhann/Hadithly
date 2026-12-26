@@ -485,7 +485,7 @@ private fun UnifiedReadingDownloads(
     }
 }
 
-private fun publishedLanguageLabel(code: String): String {
+internal fun publishedLanguageLabel(code: String): String {
     val locale = java.util.Locale.forLanguageTag(code)
     return SupportedLanguages.all.firstOrNull { it.first == code }?.second
         ?: locale.getDisplayName(locale).ifBlank { code }

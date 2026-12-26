@@ -156,7 +156,6 @@ struct ReaderLanguageAndSourcePicker: View {
     var available: [String]?
     var reader: ReaderModel?
     var prefix = "reader"
-    var onFinished: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
 
     private var availableLocales: [String] {
@@ -191,33 +190,7 @@ struct ReaderLanguageAndSourcePicker: View {
 
     private func select(_ code: String) {
         selection = code
-        if reader?.isLayeredReading != true {
-            if let onFinished { onFinished() } else { dismiss() }
-        }
-    }
-}
-
-struct ReaderTranslationChoices: View {
-    let reader: ReaderModel
-    @Environment(\.readerPalette) private var palette
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        NavigationStack {
-            ReaderLanguageAndSourcePicker(
-                selection: Binding(get: { reader.language }, set: reader.selectPublishedLanguage),
-                available: reader.publishedTranslationLocales, reader: reader, onFinished: { dismiss() }
-            )
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.accessibilityIdentifier("reader.settings.close")
-                }
-            }
-        }
-        .tint(palette.interactive)
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-        .presentationDragIndicator(.visible)
+        if reader?.isLayeredReading != true { dismiss() }
     }
 }
 

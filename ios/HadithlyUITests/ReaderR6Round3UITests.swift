@@ -51,6 +51,18 @@ final class ReaderR6Round3UITests: XCTestCase {
         XCTAssertTrue(app.buttons["reader.menu"].exists)
     }
 
+    func testTranslationAndSettingsShareOneMenuEntry() {
+        let app = launchRound3()
+        let settings = app.buttons["reader.menu.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: timeout))
+        XCTAssertEqual(settings.label, "Settings")
+        XCTAssertEqual(settings.value as? String, "Русский")
+        XCTAssertFalse(element("reader.menu.translation", in: app).exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "reader.menu.settings").count, 1)
+        settings.tap()
+        XCTAssertEqual(element("r6.opened", in: app).label, "SETTINGS")
+    }
+
     func testMenuBookmarkFilledWhenPositionedHadithBookmarked() {
         // Default: not bookmarked — the quiet bookmark card.
         let app = launchRound3()
