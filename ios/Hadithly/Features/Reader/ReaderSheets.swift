@@ -1004,7 +1004,7 @@ struct ReaderSettingsSheet: View {
                 set: { detent = $0 })
         )
         .onChange(of: path, initial: true) { _, next in
-            if !next.isEmpty { detent = .large }
+            if next.last == .language { detent = .large }
         }
         .presentationDragIndicator(.visible)
         .preferredColorScheme(palette.isDark ? .dark : .light)
