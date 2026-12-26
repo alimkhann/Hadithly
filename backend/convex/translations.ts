@@ -2,7 +2,7 @@ import { internalQuery, query } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { publicTranslationAvailable, translationExpiry } from "./lib/evidencePublication";
+import { publicReaderTranslationAvailable, publicTranslationAvailable, translationExpiry, type ReaderSourceLicenseReads } from "./lib/evidencePublication";
 import { generationLanguage } from "./lib/generationPolicy";
 import { canonicalizeLocaleTag } from "./lib/preferences";
 
@@ -12,14 +12,19 @@ export function compareTranslationSources(a: Doc<"translations">, b: Doc<"transl
   return translationPriority[a.source] - translationPriority[b.source];
 }
 
-export async function availableDefault(ctx: QueryCtx | MutationCtx, hadith: Doc<"hadiths">, language: string) {
+async function findDefault(ctx: QueryCtx, hadith: Doc<"hadiths">, language: string,
+  available: (row: Doc<"translations">) => Promise<boolean>) {
   const rows = await ctx.db.query("translations").withIndex("by_hadith_language_default", q =>
     q.eq("hadithId", hadith._id).eq("language", language).eq("isDefault", true)).collect();
   rows.sort(compareTranslationSources);
   for (const row of rows) {
-    if (row.content.trim() && await publicTranslationAvailable(ctx, row)) return row;
+    if (row.content.trim() && await available(row)) return row;
   }
   return null;
+}
+
+export function availableDefault(ctx: QueryCtx | MutationCtx, hadith: Doc<"hadiths">, language: string) {
+  return findDefault(ctx, hadith, language, row => publicTranslationAvailable(ctx, row));
 }
 
 export async function deleteContribution(ctx: MutationCtx, translation: Doc<"translations">) {
@@ -74,6 +79,7 @@ export const getReaderDefaults = query({
   handler: async (ctx, args) => {
     if (args.hadithInternalIds.length > 10) throw new Error("Too many reader hadiths");
     const language = generationLanguage(args.language);
+    const readerLicenses: ReaderSourceLicenseReads = new Map();
     return Promise.all([...new Set(args.hadithInternalIds)].map(async internalId => {
       const hadith = await ctx.db.query("hadiths").withIndex("by_canonical_id", q => q.eq("canonicalId", internalId)).unique();
       // Pre-F1 cache rows may lack canonicalId.
@@ -81,7 +87,8 @@ export const getReaderDefaults = query({
       const legacy = !hadith && parts.length === 3 && parts[0] === "sunnah_now" ? await ctx.db.query("hadiths")
         .withIndex("by_provider_ref", q => q.eq("provider", "sunnah_now").eq("collectionSlug", parts[1]).eq("providerHadithId", parts[2])).unique() : null;
       const source = hadith ?? legacy;
-      const row = source ? await availableDefault(ctx, source, language) : null;
+      const row = source ? await findDefault(ctx, source, language,
+        row => publicReaderTranslationAvailable(ctx, row, source, readerLicenses)) : null;
       return { hadithInternalId: internalId, translation: row ? publicTranslation(row) : null };
     }));
   },

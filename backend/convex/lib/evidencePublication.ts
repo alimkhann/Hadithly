@@ -49,10 +49,35 @@ export async function currentPublicationPermissions(ctx: QueryCtx | MutationCtx,
   return { valid, bindings };
 }
 
-export async function publicTranslationAvailable(ctx: QueryCtx | MutationCtx, row: Doc<"translations"> | null, visited: ReadonlySet<string> = new Set(), budget?: PublicationReadBudget): Promise<boolean> {
+export type ReaderSourceLicenseReads = Map<Id<"licenseRecords">, Promise<Doc<"licenseRecords"> | null>>;
+
+type ReaderSourceSnapshot = { hadith: Doc<"hadiths">; licenses: ReaderSourceLicenseReads };
+
+function readSourceLicense(ctx: QueryCtx, id: Id<"licenseRecords">, reads: ReaderSourceLicenseReads) {
+  let pending = reads.get(id);
+  if (!pending) {
+    pending = ctx.db.get(id);
+    reads.set(id, pending);
+  }
+  return pending;
+}
+
+export function publicTranslationAvailable(ctx: QueryCtx | MutationCtx, row: Doc<"translations"> | null,
+  visited: ReadonlySet<string> = new Set(), budget?: PublicationReadBudget): Promise<boolean> {
+  return checkTranslationAvailability(ctx, row, visited, budget);
+}
+
+export function publicReaderTranslationAvailable(ctx: QueryCtx, row: Doc<"translations">,
+  hadith: Doc<"hadiths">, licenses: ReaderSourceLicenseReads): Promise<boolean> {
+  return checkTranslationAvailability(ctx, row, new Set(), undefined, { hadith, licenses });
+}
+
+async function checkTranslationAvailability(ctx: QueryCtx | MutationCtx, row: Doc<"translations"> | null,
+  visited: ReadonlySet<string>, budget?: PublicationReadBudget, readerSource?: ReaderSourceSnapshot): Promise<boolean> {
   if (!row || row.status !== "live") return false;
   if (budget && !budget.spend(2)) return false;
-  const hadith = await ctx.db.get(row.hadithId);
+  const source = readerSource?.hadith._id === row.hadithId ? readerSource : undefined;
+  const hadith = source?.hadith ?? await ctx.db.get(row.hadithId);
   if (!hadith) return false;
   // Standalone suitability affects first reading only; a known meaning reversal
   // must also disappear from ordinary reader, cache and publication reads.
@@ -61,7 +86,9 @@ export async function publicTranslationAvailable(ctx: QueryCtx | MutationCtx, ro
     !await currentGenerationReferences(ctx, hadith, row.generationReferences, budget))) return false;
   if (row.source === "gemini_ai" && row.generationKey) {
     if (budget && !budget.spend(1)) return false;
-    const license = hadith.licenseRecordId ? await ctx.db.get(hadith.licenseRecordId) : null;
+    const license = hadith.licenseRecordId
+      ? await (source ? readSourceLicense(ctx, hadith.licenseRecordId, source.licenses) : ctx.db.get(hadith.licenseRecordId))
+      : null;
     if (license?.terms.kind !== "verified" || !license.terms.permitsDisplay) return false;
     const bindings = row.generationReferences ?? [];
     if (row.generationKey !== (await generationIdentity(hadith, row.language, bindings)).generationKey &&
