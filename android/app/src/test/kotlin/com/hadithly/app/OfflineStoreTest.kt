@@ -40,6 +40,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -825,6 +827,103 @@ class OfflineStoreTest {
         assertEquals("باب أول", volume?.chapters?.first()?.title)
         val page = store.offlinePage("bukhari", "2", 0, null)
         assertEquals(listOf("242", "135"), page?.items?.map { it.providerHadithId })
+    }
+
+    @Test
+    fun offlinePagePlanPreservesVolumesTargetsAndTracksActivationRollback() = runBlocking {
+        val version = hex('a')
+        val updatedVersion = hex('b')
+        val now = 1700000100000.0
+        val seed = json.decodeFromString(
+            OfflineBaseDump.serializer(),
+            baseBytes(version, listOf("2")).decodeToString()
+        )
+        val first = seed.copy(
+            hadiths = listOf(
+                hadith("2", "first").copy(chapterId = "2", arabicText = "ن".repeat(6000)),
+                hadith("10", "first").copy(volumeId = null, chapterId = "1"),
+                hadith("14.2", "first").copy(chapterId = "1"),
+                hadith("3", "first").copy(chapterId = "2"),
+                hadith("8", "first").copy(volumeId = "1", chapterId = null),
+                hadith("14.10", "first").copy(chapterId = "1"),
+            )
+        )
+        val second = first.copy(
+            contentVersion = "od1:$updatedVersion",
+            generatedAt = now,
+            hadiths = first.hadiths.map {
+                if (it.providerHadithId == "3") hadith("4", "updated").copy(chapterId = "2") else it
+            }
+        )
+        val oldBytes = json.encodeToString(OfflineBaseDump.serializer(), first).encodeToByteArray()
+        val newBytes = json.encodeToString(OfflineBaseDump.serializer(), second).encodeToByteArray()
+        val originalManifest = manifest(version, oldBytes)
+        val newManifest = manifest(updatedVersion, newBytes, generatedAt = now)
+        val server = FakeManifests(listOf(originalManifest))
+        val transport = FakeTransport().apply { handler = { oldBytes } }
+        val (store, root) = makeStore(transport, server, scope = this)
+        assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
+        waitUntil { store.recordFor("bukhari").activeBase == originalManifest.contentVersion }
+
+        val opening = checkNotNull(store.offlinePage("bukhari", "2", 0, "en"))
+        assertEquals(listOf("14.2", "14.10"), opening.items.map { it.providerHadithId })
+        assertEquals(1.0, opening.page, 0.0)
+        assertEquals(3.0, opening.totalPages, 0.0)
+        assertEquals("legacy", opening.contentVersion)
+        assertEquals("legacy", opening.pageKey)
+        assertTrue(opening.hasMore)
+        assertEquals(opening, store.offlinePage("bukhari", "2", -1, "ar"))
+        assertEquals(opening, store.offlinePage("bukhari", "2", 2, "ru", targetHadith = "14.10"))
+
+        val longPage = checkNotNull(store.offlinePage("bukhari", "2", 1, null))
+        assertEquals(listOf("2"), longPage.items.map { it.providerHadithId })
+        assertEquals(6000, longPage.items.single().arabicText.length)
+        val last = checkNotNull(store.offlinePage("bukhari", "2", Int.MAX_VALUE, null))
+        assertEquals(listOf("3"), last.items.map { it.providerHadithId })
+        assertFalse(last.hasMore)
+        assertNull(store.offlinePage("bukhari", "2", 0, null, targetHadith = "8"))
+        assertNull(store.offlinePage("bukhari", "missing", 0, null))
+        val firstVolume = checkNotNull(store.offlinePage("bukhari", "1", 0, null))
+        assertEquals(listOf("8", "10"), firstVolume.items.map { it.providerHadithId })
+        val allVolumes = checkNotNull(store.offlinePage("bukhari", null, 1, null))
+        assertEquals(listOf("3", "8", "10", "14.2", "14.10"), allVolumes.items.map { it.providerHadithId })
+        val results = (0 until 48).map { index ->
+            async(Dispatchers.Default) {
+                when (index % 3) {
+                    0 -> store.offlinePage("bukhari", "1", 0, "en")
+                    1 -> store.offlinePage("bukhari", "2", 0, "ar")
+                    else -> store.offlinePage("bukhari", null, 1, "ru")
+                }
+            }
+        }.awaitAll()
+        results.forEachIndexed { index, actual ->
+            assertEquals(listOf(firstVolume, opening, allVolumes)[index % 3], actual)
+        }
+        assertEquals(opening, store.offlinePage("bukhari", "2", 0, "kk"))
+
+        server.bases = listOf(newManifest)
+        transport.handler = { newBytes }
+        store.noteManifests(server.bases)
+        assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
+        waitUntil { store.recordFor("bukhari").activeBase == newManifest.contentVersion }
+        assertNull(store.offlinePage("bukhari", "2", 0, null, targetHadith = "3"))
+        assertEquals(
+            listOf("4"),
+            store.offlinePage("bukhari", "2", 0, "en", targetHadith = "4")?.items?.map { it.providerHadithId }
+        )
+
+        assertTrue(store.rollback("bukhari", originalManifest.contentVersion))
+        assertEquals(opening, store.offlinePage("bukhari", "2", 0, null))
+        assertEquals(last, store.offlinePage("bukhari", "2", 0, null, targetHadith = "3"))
+        assertNull(store.offlinePage("bukhari", "2", 0, null, targetHadith = "4"))
+        val reopened = OfflineStore(
+            root = root,
+            transport = FakeTransport(),
+            ioScope = this,
+        )
+        assertEquals(last, reopened.offlinePage("bukhari", "2", 2, null))
+        store.delete("bukhari")
+        assertNull(store.offlinePage("bukhari", "2", 2, null))
     }
 
     // MARK: - Interruption and process death
