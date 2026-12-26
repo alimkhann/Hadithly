@@ -579,6 +579,28 @@ final class LayeredSearchTests: XCTestCase {
         XCTAssertEqual(alternate.text.translation, "violetmarker")
         XCTAssertTrue(primary.text.sourceLabel.contains("Fixture first"))
         XCTAssertTrue(alternate.text.sourceLabel.contains("Fixture second"))
+        let preview = try await session.readPublished(
+            hadith, locale: "en", choice: nil, expectedDigest: a2.access.manifestSHA256, role: .main,
+            preview: true)
+        XCTAssertEqual(preview.digest, primary.digest)
+        let previewComparison = try await session.readPublished(
+            hadith, locale: "en", choice: nil, expectedDigest: b.access.manifestSHA256, role: .comparison,
+            preview: true)
+        XCTAssertEqual(previewComparison.digest, alternate.digest)
+        do {
+            _ = try await session.readPublished(
+                hadith, locale: "en", choice: nil, expectedDigest: b.access.manifestSHA256, role: .main,
+                preview: true)
+            XCTFail("Uncommitted neighbor replaced the active primary edition")
+        } catch PublishedReadingFailure.unavailable {}
+        do {
+            _ = try await session.readPrimary(
+                hadith, locale: "en", preference: nil, pinned: b.access.manifestSHA256, allowFallback: true,
+                choices: [], preview: true)
+            XCTFail("Uncommitted neighbor selected a different matched edition")
+        } catch PublishedReadingFailure.unavailable {}
+        let stillPrimary = try await session.translation(for: hadith, locale: "en")
+        XCTAssertEqual(stillPrimary?.translation, primary.text.translation)
         let rolled = try await store.rollbackTranslation(
             collection: slug, arabicDigest: base,
             currentDigest: a2.access.manifestSHA256, previousDigest: a1.access.manifestSHA256, check: check)

@@ -69,7 +69,15 @@ class ReaderPreferenceContentTest {
         search.performTextReplacement("Russian")
         compose.onNodeWithTag("reader.language.ru").performClick().assertDoesNotExist()
         picker.assertIsDisplayed().assertTextContains("لغة القراءة").assertTextContains("Русский")
+        picker.performClick()
+        compose.onNodeWithTag("reader.language.ru").assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithTag("reader.settings.back").performClick()
+        picker.assertTextContains("Русский")
         compose.onNodeWithTag("reader.settings.translation").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("reader.automaticTranslation").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("reader.showPublisherExplanations")
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("reader.settings.advanced").assertDoesNotExist()
     }
 
     @Test fun readerBrightnessSliderChangesWindowOverride() {
@@ -468,7 +476,7 @@ class ReaderPreferenceContentTest {
         compose.onNodeWithTag("reader.customize.reset").performScrollTo().performClick()
         compose.onNodeWithTag("reader.customize.done").performClick()
         compose.runOnIdle {
-            org.junit.Assert.assertEquals(26f, preferences.arabicFontSize)
+            org.junit.Assert.assertEquals(24f, preferences.arabicFontSize)
             org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ArabicFont.SYSTEM, preferences.arabicFont)
             org.junit.Assert.assertEquals(18f, preferences.translationFontSize)
             org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.LITERATA, preferences.translationFont)
@@ -512,7 +520,7 @@ class ReaderPreferenceContentTest {
             org.junit.Assert.assertEquals(8, preferences.typography.translationTracking)
             org.junit.Assert.assertEquals(24, preferences.typography.translationWordSpacing)
             org.junit.Assert.assertEquals(true, preferences.typography.translationJustified)
-            org.junit.Assert.assertEquals(26f, preferences.arabicFontSize)
+            org.junit.Assert.assertEquals(24f, preferences.arabicFontSize)
         }
         compose.onNodeWithTag("reader.customize").performScrollTo().performClick()
         compose.onNodeWithTag("reader.customize.reset").performScrollTo().performClick()
@@ -526,7 +534,7 @@ class ReaderPreferenceContentTest {
             org.junit.Assert.assertEquals(0, preferences.typography.translationTracking)
             org.junit.Assert.assertEquals(0, preferences.typography.translationWordSpacing)
             org.junit.Assert.assertEquals(false, preferences.typography.translationJustified)
-            org.junit.Assert.assertEquals(26f, preferences.arabicFontSize)
+            org.junit.Assert.assertEquals(24f, preferences.arabicFontSize)
         }
     }
 
@@ -642,6 +650,7 @@ class ReaderPreferenceContentTest {
         val shared = context.getSharedPreferences("quick-size-test", android.content.Context.MODE_PRIVATE)
         shared.edit().clear().commit()
         val store = com.hadithly.app.core.preferences.PreferencesStore(shared, preferredLanguages = listOf("en"))
+        store.setArabicFontSize(26f)
         var updates = 0
         store.onPreferencesChanged = { updates++ }
         try {
@@ -800,7 +809,9 @@ class ReaderPreferenceContentTest {
     }
 
     private fun verifyControls(prefix: String, fontScale: Float = 1f) {
-        var preferences by mutableStateOf(ReaderPreferences(appTheme = ReaderTheme.DARK))
+        var preferences by mutableStateOf(
+            ReaderPreferences(appTheme = ReaderTheme.DARK, arabicFontSize = 26f)
+        )
         compose.setContent {
             val baseContext = androidx.compose.ui.platform.LocalContext.current
             val config = android.content.res.Configuration(androidx.compose.ui.platform.LocalConfiguration.current).apply { setLocale(java.util.Locale.ENGLISH) }

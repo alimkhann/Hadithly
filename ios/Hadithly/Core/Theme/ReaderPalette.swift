@@ -191,7 +191,7 @@ enum ArabicTypeSize {
 }
 
 extension ReaderPreferences {
-    static let defaultArabicFontSize: Double = 26
+    static let defaultArabicFontSize: Double = 24
 
     /// The layout-affecting projection used to recompute the layout signature
     /// and re-anchor the semantic position when reading preferences change.
@@ -205,6 +205,7 @@ extension ReaderPreferences {
             String(Int(translationFontSize * 1000)),
             translationFont.rawValue,
         ]
+        if arabicVisible { parts.append("readerArabicStyle=2") }
         if showsPublisherExplanation { parts.append("publisherExplanation=1") }
         let typography = localTypography
         if typography.arabicSpacing != 0 { parts.append("arabicSpacing=\(typography.arabicSpacing)") }

@@ -261,6 +261,7 @@ import com.hadithly.app.features.library.libraryWorkCards
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
 import com.hadithly.app.features.saved.SavedFacet
 import com.hadithly.app.features.settings.LayeredTextSettings
+import com.hadithly.app.features.settings.publishedLanguageLabel
 import com.hadithly.app.feedbackSettingsAccess
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -386,6 +387,7 @@ fun ReaderScreen(
     }
     val brightness = com.hadithly.app.core.theme.rememberReaderBrightness()
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val appSettingsColors = LocalHadithlyColors.current
     // R4: the reader honors the ReaderTheme preference; everything outside
     // keeps the app-wide dark canvas.
     val effectiveReaderTheme = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
@@ -604,88 +606,109 @@ fun ReaderScreen(
                         androidx.compose.material3.rememberModalBottomSheetState(
                             skipPartiallyExpanded = false
                         )
-                    ModalBottomSheet(
-                        onDismissRequest = { showSettings = false },
-                        sheetState = settingsSheetState,
-                        containerColor = rememberReaderSheetSurface(),
-                        contentColor = colors.textPrimary
+                    val renderedSource = state.publishedPassages.values
+                        .firstNotNullOfOrNull { block ->
+                            if (block.selectedBySearch) {
+                                null
+                            } else {
+                                when (val primary = block.primary) {
+                                    is LayeredReadingTranslation.Available -> primary.option
+                                    is LayeredReadingTranslation.MissingText -> primary.option
+                                    else -> null
+                                }
+                            }
+                        }
+                    val settingsScope = rememberCoroutineScope()
+                    CompositionLocalProvider(
+                        LocalHadithlyColors provides appSettingsColors,
+                        com.hadithly.app.core.theme.LocalReaderGlass provides false
                     ) {
-                        SettingsSheet(
-                            modifier = Modifier.fillMaxHeight(),
-                            preferences = preferences,
-                            language = state.language,
-                            onLanguage = { viewModel.setLanguage(it) },
-                            publishedLocales = viewModel.publishedTranslationLocales,
-                            layeredTextSettings = if (viewModel.isLayeredReading) {
-                                LayeredTextSettings(
-                                    state.readingProfile.copy(
-                                        preferredSource = state.readingProfile.preferredFor(
-                                            state.language
-                                        )
-                                    ),
-                                    state.translationOptions,
-                                    state.publishedPassages.values.firstNotNullOfOrNull { block ->
-                                        if (block.selectedBySearch) {
-                                            null
-                                        } else {
-                                            when (val primary = block.primary) {
-                                                is LayeredReadingTranslation.Available ->
-                                                    primary.option
-                                                is LayeredReadingTranslation.MissingText ->
-                                                    primary.option
-                                                else -> null
+                        MaterialTheme(
+                            colorScheme = com.hadithly.app.core.theme.nativeColorScheme(
+                                appSettingsColors,
+                                appSettingsColors.background.luminance() < 0.5f
+                            )
+                        ) {
+                            ModalBottomSheet(
+                                onDismissRequest = { showSettings = false },
+                                sheetState = settingsSheetState,
+                                containerColor = rememberReaderSheetSurface(),
+                                contentColor = appSettingsColors.textPrimary
+                            ) {
+                                SettingsSheet(
+                                    modifier = Modifier.fillMaxHeight(),
+                                    preferences = preferences,
+                                    language = state.language,
+                                    onLanguage = { viewModel.setLanguage(it) },
+                                    publishedLocales = viewModel.publishedTranslationLocales,
+                                    layeredTextSettings = if (viewModel.isLayeredReading) {
+                                        LayeredTextSettings(
+                                            state.readingProfile.copy(
+                                                preferredSource = state.readingProfile.preferredFor(
+                                                    state.language
+                                                )
+                                            ),
+                                            state.translationOptions,
+                                            renderedSource,
+                                            collectionSlug,
+                                            state.referenceSubtitle ?: collectionName,
+                                            referenceOptions,
+                                            onChooseSource = viewModel::choosePublishedSource,
+                                            onChooseComparison = viewModel::chooseComparison,
+                                            onFillMissing = viewModel::setPublishedFallback,
+                                            estimateOffline = viewModel::downloadEstimate,
+                                            downloadOffline = viewModel::downloadReference,
+                                            onShowPublisherExplanations = {
+                                                app.preferences.setShowPublisherExplanations(it)
+                                            },
+                                            onReference = { edition ->
+                                                if (viewModel.rememberReferenceEdition(
+                                                        edition.slug
+                                                    )
+                                                ) {
+                                                    viewModel.closeReaderSession()
+                                                    onOpenReferenceEdition?.invoke(
+                                                        edition.slug,
+                                                        edition.name
+                                                    )
+                                                }
                                             }
+                                        )
+                                    } else {
+                                        null
+                                    },
+                                    onArabicFontSize = app.preferences::setArabicFontSize,
+                                    onStepVisibleTextSize = app.preferences::stepVisibleTextSize,
+                                    onTranslationFontSize = app.preferences::setTranslationFontSize,
+                                    onTranslationFont = app.preferences::setTranslationFont,
+                                    onArabicType = app.preferences::setArabicType,
+                                    onTranslationType = app.preferences::setTranslationType,
+                                    onReaderPreset = app.preferences::setReaderPreset,
+                                    onReaderAppearance = app.preferences::setReaderAppearance,
+                                    onTheme = {
+                                        app.preferences.setSeparateReaderTheme(true)
+                                        app.preferences.setReaderTheme(it)
+                                    },
+                                    onArabicFont = app.preferences::setArabicFont,
+                                    onVisibility = { arabic: Boolean?, translation: Boolean? ->
+                                        if (viewModel.isLayeredReading) {
+                                            viewModel.setLayeredTextVisibility(arabic, translation)
+                                        } else {
+                                            app.preferences.setVisibility(
+                                                arabic = arabic,
+                                                translation = translation
+                                            )
                                         }
                                     },
-                                    collectionSlug,
-                                    state.referenceSubtitle ?: collectionName,
-                                    referenceOptions,
-                                    onChooseSource = viewModel::choosePublishedSource,
-                                    onChooseComparison = viewModel::chooseComparison,
-                                    onFillMissing = viewModel::setPublishedFallback,
-                                    estimateOffline = viewModel::downloadEstimate,
-                                    downloadOffline = viewModel::downloadReference,
-                                    onShowPublisherExplanations = {
-                                        app.preferences.setShowPublisherExplanations(it)
-                                    },
-                                    onReference = { edition ->
-                                        if (viewModel.rememberReferenceEdition(edition.slug)) {
-                                            viewModel.closeReaderSession()
-                                            onOpenReferenceEdition?.invoke(
-                                                edition.slug,
-                                                edition.name
-                                            )
+                                    onDismiss = { showSettings = false },
+                                    onExpand = {
+                                        settingsScope.launch {
+                                            settingsSheetState.expand()
                                         }
                                     }
                                 )
-                            } else {
-                                null
-                            },
-                            onArabicFontSize = app.preferences::setArabicFontSize,
-                            onStepVisibleTextSize = app.preferences::stepVisibleTextSize,
-                            onTranslationFontSize = app.preferences::setTranslationFontSize,
-                            onTranslationFont = app.preferences::setTranslationFont,
-                            onArabicType = app.preferences::setArabicType,
-                            onTranslationType = app.preferences::setTranslationType,
-                            onReaderPreset = app.preferences::setReaderPreset,
-                            onReaderAppearance = app.preferences::setReaderAppearance,
-                            onTheme = {
-                                app.preferences.setSeparateReaderTheme(true)
-                                app.preferences.setReaderTheme(it)
-                            },
-                            onArabicFont = app.preferences::setArabicFont,
-                            onVisibility = { arabic: Boolean?, translation: Boolean? ->
-                                if (viewModel.isLayeredReading) {
-                                    viewModel.setLayeredTextVisibility(arabic, translation)
-                                } else {
-                                    app.preferences.setVisibility(
-                                        arabic = arabic,
-                                        translation = translation
-                                    )
-                                }
-                            },
-                            onDismiss = { showSettings = false }
-                        )
+                            }
+                        }
                     }
                 }
 
@@ -1399,8 +1422,9 @@ private fun ReadingView(
                     while (size <= context.index) add(ReaderPageResult())
                     this[context.index] = context.page
                 }
-                val preview = context.window?.takeUnless {
-                    state.selectedVolumeId == context.volume && state.pageIndex == context.index
+                val preview = context.takeIf {
+                    viewModel.isLayeredReading &&
+                        (state.selectedVolumeId != it.volume || state.pageIndex != it.index)
                 }?.let { viewModel.previewPassages(it) }
                 val pageState = state.copy(
                     publishedPassages = preview ?: state.publishedPassages,
@@ -1670,6 +1694,7 @@ private fun ReadingView(
                         orientation = orientation,
                         positionedReference = positioned?.readingReference,
                         isPositionedBookmarked = positioned?.let(viewModel::isBookmarked) == true,
+                        readingLanguage = state.language,
                         onContents = {
                             viewModel.cancelPendingTurn()
                             readerMenuExpanded = false
@@ -2094,6 +2119,7 @@ internal fun ReaderMenuStack(
     onSettings: () -> Unit,
     onBookmark: () -> Unit,
     onSearch: () -> Unit,
+    readingLanguage: String,
     modifier: Modifier = Modifier,
     orientation: ReaderOrientation? = null
 ) {
@@ -2126,7 +2152,7 @@ internal fun ReaderMenuStack(
             ) {
                 ReaderMenuCard(
                     title = "Contents",
-                    subtitle = "Volumes and chapters",
+                    subtitle = nativeText("Volumes and chapters"),
                     icon = Icons.AutoMirrored.Filled.List,
                     onClick = { tapped(onContents) },
                     testTag = "reader.menu.contents"
@@ -2134,7 +2160,7 @@ internal fun ReaderMenuStack(
                 HorizontalDivider(Modifier.padding(start = 52.dp), color = colors.divider)
                 ReaderMenuCard(
                     title = "Bookmarks & Notes",
-                    subtitle = "Your private saved reading",
+                    subtitle = nativeText("Your private saved reading"),
                     icon = Icons.Filled.Bookmark,
                     onClick = { tapped(onSaved) },
                     testTag = "reader.menu.saved"
@@ -2142,7 +2168,7 @@ internal fun ReaderMenuStack(
                 HorizontalDivider(Modifier.padding(start = 52.dp), color = colors.divider)
                 ReaderMenuCard(
                     title = "Settings",
-                    subtitle = "Type, appearance, and text",
+                    subtitle = publishedLanguageLabel(readingLanguage),
                     icon = Icons.Filled.FormatSize,
                     onClick = { tapped(onSettings) },
                     testTag = "reader.menu.settings"
@@ -2266,7 +2292,7 @@ private fun ReaderMenuCard(
                 fontWeight = FontWeight.SemiBold,
                 color = colors.textPrimary
             )
-            Text(nativeText(subtitle), style = ChromeType.caption, color = colors.textSecondary)
+            Text(subtitle, style = ChromeType.caption, color = colors.textSecondary)
         }
         Icon(
             Icons.AutoMirrored.Filled.NavigateNext,
@@ -5896,9 +5922,12 @@ internal fun ReaderArabicText(
             text = spacedText,
             fontSize = fontSize.sp,
             fontFamily = com.hadithly.app.core.theme.ArabicTypefaces.forFont(font),
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.Normal,
             color = LocalHadithlyColors.current.textPrimary,
-            lineHeight = (fontSize + fontSize * 0.75f * (1f + spacing / 100f)).sp,
+            lineHeight = com.hadithly.app.core.theme.ArabicTypefaces.readerLineHeight(
+                fontSize,
+                spacing
+            ),
             textAlign = if (justified) TextAlign.Justify else TextAlign.Start,
             modifier = Modifier.fillMaxWidth().padding(horizontal = margin.dp).testTag("reader.arabic"),
         )
@@ -6117,20 +6146,6 @@ private fun fawazWrapperTitle(source: ReaderHadith?, volumes: List<OutlineVolume
     return source.collectionName.takeIf { wrapper && it.isNotBlank() }
 }
 
-private fun isEmptyFawazPlaceholder(chapter: OutlineChapter): Boolean =
-    chapter.chapterId == "book-0" && chapter.title == "Book 0" && chapter.arabicTitle == null &&
-        chapter.hadithCount == 0.0 && chapter.firstProviderHadithId.isEmpty()
-
-private fun presentsFawazBooks(source: ReaderHadith?, volumes: List<OutlineVolume>): Boolean {
-    if (fawazWrapperTitle(source, volumes) == null) return false
-    val volume = volumes.single()
-    return volume.chapters.isNotEmpty() &&
-        volume.chapters.all {
-            it.isBookHeading && it.isLayeredHeading && it.chapterId?.startsWith("book-") == true &&
-                (it.hadithCount == 0.0 || it.firstProviderHadithId.isNotEmpty())
-        } && volume.chapters.sumOf { it.hadithCount } == volume.hadithCount
-}
-
 @Composable
 private fun volumeResources(locale: String): android.content.res.Resources {
     val context = LocalContext.current
@@ -6201,7 +6216,7 @@ internal fun ContentsSheet(
     val reading = volumeResources(readingLocale)
     val arabicResources = volumeResources("ar")
     val colors = LocalHadithlyColors.current
-    val booksOnly = presentsFawazBooks(source, volumes)
+    val booksOnly = fawazWrapperTitle(source, volumes) != null
     val rowDirection = if (booksOnly) LocalLayoutDirection.current else LayoutDirection.Ltr
     var expandedVolumeId by remember(selectedVolumeId) { mutableStateOf(selectedVolumeId) }
     val locale = LocalConfiguration.current.locales[0]
@@ -6250,22 +6265,6 @@ internal fun ContentsSheet(
         modifier = Modifier.testTag("reader.contents.sheet")
     ) {
         item { ReaderSheetHeader("Contents", onDismiss, "reader.contents.close", collectionName) }
-        source?.layeredArabicEdition?.let { edition ->
-            item(key = "contents-edition") {
-                Column {
-                    SourceDisclosure(edition.publisher, "reader.contents.edition", edition) {
-                        Text(
-                            "${edition.editionId} · ${edition.revision}",
-                            style = ChromeType.caption,
-                            color = colors.textSecondary
-                        )
-                        translation?.let {
-                            Text(it.label, style = ChromeType.caption, color = colors.textSecondary)
-                        }
-                    }
-                }
-            }
-        }
         item(key = "contents-jump") {
             val shape = ChromeShapes.panel
             val jumpFieldLabel = nativeText("Jump to hadith number")
@@ -6495,11 +6494,12 @@ internal fun ContentsSheet(
                 }
             }
             if (expanded) {
-                val chapters = if (booksOnly) {
-                    volume.chapters.filterNot(::isEmptyFawazPlaceholder)
+                val bookRows = if (booksOnly) {
+                    ReaderContentsBookNumber.rows(volume.chapters)
                 } else {
-                    volume.chapters
+                    emptyList()
                 }
+                val chapters = if (booksOnly) bookRows.map { it.chapter } else volume.chapters
                 items(
                     count = chapters.size,
                     key = { index ->
@@ -6524,16 +6524,33 @@ internal fun ContentsSheet(
                             color = colors.divider.copy(alpha = 0.5f),
                             modifier = Modifier.padding(start = Spacing.lg)
                         )
+                        val book = bookRows.getOrNull(index)
                         val displayTitle = chapterTitleForDisplay(chapter, readingLocale == "ar")
+                        val localized = titles[original.chapterId]
+                        val raw = book?.chapter?.let(ReaderContentsBookNumber::raw)
+                        val actualArabic = chapter.arabicTitle?.takeIf { it.isNotBlank() }
+                        val visibleTitle = when {
+                            book?.untitled == true && localized == null ->
+                                stringResource(R.string.reader_contents_untitled_passages)
+                            raw != null && localized == null && actualArabic != null &&
+                                ReaderContentsBookNumber.untitled(
+                                    chapter.title,
+                                    raw
+                                ) -> actualArabic
+                            else -> displayTitle
+                        }
+                        val numberedTitle = book?.number?.let {
+                            "${numbers.format(it)}. $visibleTitle"
+                        } ?: visibleTitle
                         val arabic = visibleArabicChapterTitle(
                             arabicVisible = arabicVisible,
-                            title = displayTitle,
+                            title = visibleTitle,
                             arabicTitle = chapter.arabicTitle
                         )
                         ListItem(
                             headlineContent = {
                                 Text(
-                                    displayTitle,
+                                    numberedTitle,
                                     style = LocalTextStyle.current.merge(contentsLabelStyle),
                                     color = colors.textPrimary,
                                     maxLines = if (booksOnly) Int.MAX_VALUE else 2,
@@ -6628,7 +6645,8 @@ internal fun SettingsSheet(
     onReaderAppearance: (com.hadithly.app.core.preferences.ReaderAppearance) -> Unit = {},
     modifier: Modifier = Modifier,
     publishedLocales: List<String>? = null,
-    layeredTextSettings: LayeredTextSettings? = null
+    layeredTextSettings: LayeredTextSettings? = null,
+    onExpand: () -> Unit = {}
 ) {
     val view = LocalView.current
     com.hadithly.app.features.settings.ReaderPreferenceContent(
@@ -6638,6 +6656,7 @@ internal fun SettingsSheet(
         onLanguage = onLanguage,
         publishedLocales = publishedLocales,
         layeredTextSettings = layeredTextSettings,
+        onExpand = onExpand,
         onArabicFontSize = onArabicFontSize,
         onTranslationFontSize = onTranslationFontSize,
         onTranslationFont = onTranslationFont,

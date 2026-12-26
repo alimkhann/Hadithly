@@ -57,8 +57,18 @@ class ReaderPreferencesTest {
         assertEquals(ReadingDirection.AUTO, preferences.readingDirection)
         assertTrue(preferences.arabicVisible)
         assertTrue(preferences.translationVisible)
-        assertEquals(26f, preferences.arabicFontSize)
+        assertEquals(24f, preferences.arabicFontSize)
         assertEquals(2, preferences.schemaVersion)
+    }
+
+    @Test
+    fun `Arabic typography preserves explicit sizes and uses compact leading`() {
+        val stored = Json.decodeFromString<ReaderPreferences>("""{"arabicFontSize":26}""")
+        assertEquals(26f, stored.arabicFontSize)
+        val face = com.hadithly.app.core.theme.ArabicTypefaces
+        assertEquals(36.48f, face.readerLineHeight(24f).value, 0.01f)
+        assertEquals(38.976f, face.readerLineHeight(24f, 20).value, 0.01f)
+        assertTrue(stored.layoutProjection.contains("readerArabicStyle=2"))
     }
 
     @Test
@@ -123,7 +133,7 @@ class ReaderPreferencesTest {
         assertTrue(wire["arabicFontSize"] is Double)
         assertTrue(wire["updatedAt"] is Double)
         assertEquals(2.0, wire["schemaVersion"])
-        assertEquals(26.0, wire["arabicFontSize"])
+        assertEquals(24.0, wire["arabicFontSize"])
         assertEquals("auto", wire["readingDirection"])
         assertEquals("system", wire["appTheme"])
         assertEquals("system", wire["readerTheme"])

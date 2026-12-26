@@ -263,6 +263,7 @@ class ReaderViewModel(
             )
             ).distinct()
         curatedAccessJob?.cancel()
+        clearNeighborPublications()
         curatedAccessJob = viewModelScope.launch {
             for (locale in locales) {
                 try {
@@ -301,7 +302,9 @@ class ReaderViewModel(
                 }
                 if (layeredSession !== session) break
             }
+            if (layeredSession === session) cacheAdjacentVolumes()
         }
+        _state.update { it.copy(preparedCacheRevision = it.preparedCacheRevision + 1) }
     }
 
     suspend fun loadLayeredVolumeTitle(volumeId: String, cachedOnly: Boolean = false) {
@@ -667,6 +670,59 @@ class ReaderViewModel(
     private var window: ReaderPassageWindow? = null
     private val turns = ReaderPassageWindow.Turns()
     private var windowLayout: ReaderPassageWindow.Layout? = null
+    private data class NeighborScope(
+        val session: LayeredReaderSession,
+        val revision: Int,
+        val epoch: Long,
+        val language: String,
+        val profile: UnifiedReadingProfile,
+        val search: LayeredSearchSelection?,
+        val translationVisible: Boolean,
+        val guestPin: String?,
+        val authorization: Job?
+    )
+    private val neighborPublications = ReaderNeighborPublications<NeighborScope>()
+    private val neighborJobs = mutableMapOf<Pair<String, Int>, Job>()
+    private val neighborAttempted = mutableSetOf<Pair<String, Int>>()
+    private var neighborJobScope: NeighborScope? = null
+
+    private fun neighborScope(session: LayeredReaderSession): NeighborScope {
+        val state = _state.value
+        return NeighborScope(
+            session,
+            _layeredSearchRevision.value,
+            preparedEpoch,
+            state.language,
+            state.readingProfile,
+            state.searchSelection,
+            state.readingProfile.translationVisible
+                ?: app.preferences.preferences.value.translationVisible,
+            openGuestPosition?.canonicalId.takeIf { guestResumeBlock != null },
+            curatedAccessJob
+        )
+    }
+
+    private fun clearNeighborPublications() {
+        val jobs = neighborJobs.values.toList()
+        neighborJobs.clear()
+        neighborAttempted.clear()
+        jobs.forEach { it.cancel() }
+        neighborJobScope = null
+        neighborPublications.clear()
+    }
+
+    private fun warmPublication(
+        session: LayeredReaderSession,
+        row: ReaderHadith
+    ): LayeredPublishedPassage? {
+        if (layeredSession !== session || !isLiveLayeredSession() ||
+            !session.stillAllows(session.referenceDigest, session.deadline) ||
+            curatedAccessJob?.isActive == true
+        ) {
+            return null
+        }
+        return neighborPublications.read(neighborScope(session), row) { session.permits(it) }
+    }
 
     private fun activeWindow(): ReaderPassageWindow? {
         val state = _state.value
@@ -680,6 +736,7 @@ class ReaderViewModel(
         window = null
         windowLayout = null
         turns.clear()
+        clearNeighborPublications()
     }
 
     internal fun reflowWindow(layout: ReaderPassageWindow.Layout) {
@@ -730,11 +787,23 @@ class ReaderViewModel(
     internal fun previewPassages(group: ReaderPassageWindow): Map<String, LayeredPublishedPassage> {
         val session = layeredSession ?: return emptyMap()
         if (!isLiveLayeredSession() ||
-            session.deadline <= System.currentTimeMillis()
+            !session.stillAllows(session.referenceDigest, session.deadline) ||
+            curatedAccessJob?.isActive == true
         ) {
             return emptyMap()
         }
-        return turns.preview(group).filterValues { session.permits(it) }
+        return turns.preview(group).filterValues { session.permits(it) } +
+            group.rows.mapNotNull { row ->
+                warmPublication(session, row)?.let { row.internalId to it }
+            }.toMap()
+    }
+
+    internal fun previewPassages(page: PreparedPage): Map<String, LayeredPublishedPassage> {
+        val session = layeredSession ?: return emptyMap()
+        if (!pageStore.isCompatible(page.page, collectionSlug)) return emptyMap()
+        return page.window?.let(::previewPassages) ?: page.page.items.mapNotNull { row ->
+            warmPublication(session, row)?.let { row.internalId to it }
+        }.toMap()
     }
 
     internal suspend fun extendWindow(
@@ -768,11 +837,13 @@ class ReaderViewModel(
         }
         if (!valid()) return
         val (expanded, block) = try {
+            neighborJobs[volume to index]?.join()
+            if (!valid()) return
             val page = fetchPage(volume, index)
             if (!valid()) return
             val expanded = current.appending(page) ?: return
-            expanded to
-                publishedBlock(session, expanded.rows.last(), state)
+            val row = expanded.rows.last()
+            expanded to (warmPublication(session, row) ?: publishedBlock(session, row, state))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -782,7 +853,13 @@ class ReaderViewModel(
         if (!valid() || !session.permits(block)) return
         val height = measure(row, block)
         currentCoroutineContext().ensureActive()
-        if (!layout.accepts(height, contentHeight) || !valid() || !session.permits(block)) return
+        if (!valid() || !session.permits(block)) return
+        if (!layout.accepts(height, contentHeight)) {
+            neighborPublications.remember(neighborScope(session), row, block)
+            _state.update { it.copy(preparedCacheRevision = it.preparedCacheRevision + 1) }
+            schedulePublishedExpiry(generation, _state.value.publishedPassages)
+            return
+        }
         val translation = (block.primary as? LayeredReadingTranslation.Available)?.text
         window = expanded
         _state.update {
@@ -858,7 +935,19 @@ class ReaderViewModel(
                 Triple(target.volumeId, page.pageNumber - 1, page)
             }
         }
-        if (index < 0 || page.isPlaceholder) return null
+        if (index < 0 || page.isPlaceholder ||
+            !pageStore.isCompatible(page, collectionSlug)
+        ) {
+            return null
+        }
+        val session = layeredSession
+        if (session != null && (
+                !isLiveLayeredSession() ||
+                    !session.stillAllows(session.referenceDigest, session.deadline)
+                )
+        ) {
+            return null
+        }
         val group = if (volume == originVolume) turns.returningTo(page) else null
         val landing = returnLanding(
             group,
@@ -890,6 +979,14 @@ class ReaderViewModel(
     }
 
     internal fun commitPreparedNeighbor(page: PreparedPage): Boolean {
+        val session = layeredSession
+        if (session != null && (
+                !isLiveLayeredSession() ||
+                    !session.stillAllows(session.referenceDigest, session.deadline)
+                )
+        ) {
+            return false
+        }
         val state = _state.value
         if (page.epoch != preparedEpoch || state.selectedVolumeId != page.originVolume ||
             state.pageIndex != page.originIndex || state.pages.getOrNull(state.pageIndex) != page.originPage ||
@@ -1837,7 +1934,8 @@ class ReaderViewModel(
                     recent ?: offlineStore.openLayeredReader(
                         collectionSlug,
                         language,
-                        offlineOnly = !hasDefaultNetwork()
+                        offlineOnly = !hasDefaultNetwork(),
+                        hasExplicitTranslation = profile.preferredFor(language) != null
                     )
                 }
             } catch (error: java.io.IOException) {
@@ -2633,6 +2731,7 @@ class ReaderViewModel(
      * the last loaded page while its content is in flight.
      */
     private fun prefetchForwardIfNeeded() {
+        if (layeredSession != null) return
         val s = _state.value
         if (s.isLoadingPage || s.pages.getOrNull(s.pageIndex)?.isLegacyPage() == true) return
         val lastPage = s.pages.lastOrNull() ?: return
@@ -2654,56 +2753,99 @@ class ReaderViewModel(
         s.selectedVolumeId?.let { loadPage(s.pages.size, it) }
     }
 
-    private val adjacentLayeredFlights = mutableSetOf<Pair<String, Int>>()
-
-    private fun cacheAdjacentVolumes() {
+    private fun neighborTargets(): List<Pair<String, Int>> {
         val state = _state.value
-        if (state.phase != Phase.Reading) return
-        val session = layeredSession
-        val epoch = preparedEpoch
-        val targets = if (session != null) {
-            val page = state.pages.getOrNull(state.pageIndex)
-                ?.takeUnless { it.isPlaceholder } ?: return
-            val active = activeWindow()
-            val last = active?.lastIndex ?: state.pageIndex
-            buildList {
-                if (active != null && active.rows.size > 1 && last + 1 < page.totalPagesInt) {
-                    state.selectedVolumeId?.let { add(it to last + 1) }
-                }
-                if (page.pageNumber <= 2) {
-                    previousVolume()?.let { add(it.volumeId to (it.hadithCount.toInt() - 1)) }
-                }
-                if (page.totalPagesInt - last - 1 <= 2) {
-                    nextVolume()?.let { add(it.volumeId to 0) }
-                }
+        val volume = state.selectedVolumeId ?: return emptyList()
+        val pills = pagePills()
+        return listOfNotNull(pills.previous?.target, pills.next?.target).mapNotNull { target ->
+            when (target) {
+                is ReaderPagePills.Target.Page -> volume to target.index
+                is ReaderPagePills.Target.VolumeFirst -> target.volumeId to 0
+                is ReaderPagePills.Target.VolumeLast ->
+                    state.volumes
+                        .firstOrNull { it.volumeId == target.volumeId && it.hadithCount > 0 }
+                        ?.let { it.volumeId to (it.hadithCount.toInt() - 1) }
             }
-        } else {
-            ReaderPrefetch.adjacentVolumeIds(state.volumes, state.selectedVolumeId).map { it to 0 }
+        }.distinct()
+    }
+
+    private fun warmLayeredNeighbors(session: LayeredReaderSession, state: ReaderState) {
+        if (!isLiveLayeredSession() || session.isRecent) return
+        val scope = neighborScope(session)
+        if (neighborJobScope != scope) {
+            neighborJobs.values.toList().forEach { it.cancel() }
+            neighborJobs.clear()
+            neighborAttempted.clear()
+            neighborJobScope = scope
+        }
+        val targets = neighborTargets()
+        neighborAttempted.retainAll(targets.toSet())
+        for (key in neighborJobs.keys.toList()) {
+            if (key !in targets) neighborJobs.remove(key)?.cancel()
         }
         for ((volume, index) in targets) {
             val key = volume to index
-            if (session != null) {
-                if (pageStore.peek(collectionSlug, volume, index) != null) continue
-                if (!adjacentLayeredFlights.add(key)) continue
-            }
-            viewModelScope.launch {
+            val cached = pageStore.peek(collectionSlug, volume, index)
+            val warm = cached?.items?.singleOrNull()?.let { warmPublication(session, it) }
+            val retained = cached?.let { turns.returningTo(it) }?.let { previewPassages(it) }
+            if (warm != null || !retained.isNullOrEmpty() || !neighborAttempted.add(key)) continue
+            val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+                fun valid(): Boolean = layeredSession === session && isLiveLayeredSession() &&
+                    session.stillAllows(session.referenceDigest, session.deadline) &&
+                    neighborScope(session) == scope &&
+                    key in neighborTargets() && _state.value.phase == Phase.Reading
                 try {
-                    if (session != null && (layeredSession !== session || preparedEpoch != epoch)) {
-                        return@launch
-                    }
-                    fetchPage(volume, index)
-                    if (session != null && (layeredSession !== session || preparedEpoch != epoch)) {
-                        return@launch
-                    }
+                    scope.authorization?.join()
+                    if (!valid()) return@launch
+                    val page = fetchPage(volume, index)
+                    if (!valid() || !pageStore.isCompatible(page, collectionSlug)) return@launch
                     _state.update { it.copy(preparedCacheRevision = it.preparedCacheRevision + 1) }
-                    if (volume != state.selectedVolumeId) {
+                    val row = page.items.singleOrNull() ?: return@launch
+                    translationJob?.join()
+                    if (!valid()) return@launch
+                    val block = warmPublication(session, row) ?: publishedBlock(session, row, state)
+                    if (!valid() || !session.permits(block)) return@launch
+                    neighborPublications.remember(scope, row, block)
+                    _state.update { it.copy(preparedCacheRevision = it.preparedCacheRevision + 1) }
+                    schedulePublishedExpiry(translationGeneration, _state.value.publishedPassages)
+                    if (volume !=
+                        state.selectedVolumeId
+                    ) {
                         loadLayeredVolumeTitle(volume, cachedOnly = true)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
                 } finally {
-                    if (session != null) adjacentLayeredFlights.remove(key)
+                    if (neighborJobs[key] ===
+                        currentCoroutineContext()[Job]
+                    ) {
+                        neighborJobs.remove(key)
+                    }
+                }
+            }
+            neighborJobs[key] = job
+            job.start()
+        }
+    }
+
+    private fun cacheAdjacentVolumes() {
+        val state = _state.value
+        if (state.phase != Phase.Reading) return
+        val session = layeredSession
+        if (session != null) {
+            warmLayeredNeighbors(session, state)
+            return
+        }
+        val targets = ReaderPrefetch.adjacentVolumeIds(state.volumes, state.selectedVolumeId)
+        for (volume in targets) {
+            viewModelScope.launch {
+                try {
+                    fetchPage(volume, 0)
+                    _state.update { it.copy(preparedCacheRevision = it.preparedCacheRevision + 1) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
                 }
             }
         }
@@ -3196,13 +3338,19 @@ class ReaderViewModel(
         val guestPreview = guestKey?.let { key ->
             current.publishedPassages[key]?.let { mapOf(key to it) }
         }.orEmpty()
-        val preview = activeWindow()?.let { previewPassages(it) }.orEmpty() + guestPreview
+        val warm = hadiths.mapNotNull { row ->
+            warmPublication(layered, row)?.let { row.internalId to it }
+        }.toMap()
+        val preview = activeWindow()?.let { previewPassages(it) }.orEmpty() + warm + guestPreview
         _state.update { it.copy(translations = preview.loadedTexts(), publishedPassages = preview) }
         schedulePublishedExpiry(generation, preview)
         translationJob = viewModelScope.launch {
             val blocks = linkedMapOf<String, LayeredPublishedPassage>()
             for (passage in hadiths) {
-                blocks[passage.internalId] = publishedBlock(layered, passage, current)
+                val cached = preview[passage.internalId]?.takeIf {
+                    ReaderNeighborPublications.reusable(it) && layered.permits(it)
+                }
+                blocks[passage.internalId] = cached ?: publishedBlock(layered, passage, current)
             }
             if (generation != translationGeneration || layeredSession !== layered ||
                 !isLiveLayeredSession()
@@ -3238,6 +3386,7 @@ class ReaderViewModel(
             refreshWidgetCapture()
             resolveSettledPassage()
             schedulePublishedExpiry(generation, ready)
+            cacheAdjacentVolumes()
         }
     }
 
@@ -3246,7 +3395,11 @@ class ReaderViewModel(
         blocks: Map<String, LayeredPublishedPassage>
     ) {
         publicationDeadlineJob?.cancel()
-        val deadlines = (blocks.values + turns.previewBlocks()).flatMap {
+        val session = layeredSession
+        val warmed = session?.let {
+            neighborPublications.authorizedBlocks(neighborScope(it)) { block -> it.permits(block) }
+        }.orEmpty()
+        val deadlines = (blocks.values + turns.previewBlocks() + warmed).flatMap {
             listOf(it.primary, it.comparison)
         }
             .filterIsInstance<LayeredReadingTranslation.Available>().map {

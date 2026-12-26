@@ -208,6 +208,7 @@ struct ReadingLayout: Equatable, Sendable {
             "width=\(widthClass.rawValue)",
             "pagination=\(pagination)",
         ]
+        if arabicVisible { parts.append("readerArabicStyle=2") }
         if translationFontId != "system" { parts.append("translationFont=\(translationFontId)") }
         if arabicBold { parts.append("arabicBold=1") }
         if arabicSpacing != 0 { parts.append("arabicSpacing=\(arabicSpacing)") }

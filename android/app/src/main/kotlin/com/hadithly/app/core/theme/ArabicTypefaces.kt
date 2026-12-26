@@ -23,6 +23,10 @@ object ArabicTypefaces {
     val notoNaskhArabic = FontFamily(Font(R.font.noto_naskh_arabic_regular))
     val system = FontFamily.Default
 
+    /** Compact, comfortable baselines for fully vocalized Arabic. */
+    fun readerLineHeight(fontSize: Float, spacing: Int = 0): TextUnit =
+        (fontSize * (1f + 0.52f * (1f + spacing / 100f))).sp
+
     fun forFont(font: ArabicFont): FontFamily = when (font) {
         ArabicFont.SYSTEM -> system
         ArabicFont.AMIRI -> amiri

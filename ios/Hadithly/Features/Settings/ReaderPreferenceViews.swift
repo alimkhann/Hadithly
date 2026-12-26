@@ -52,7 +52,7 @@ struct ReaderQuickSettings: View {
             }
             .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, Theme.Spacing.lg)
-            .background(.thinMaterial, in: Theme.Shape.control)
+            .background(palette.surface, in: Theme.Shape.control)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Reading language")
@@ -63,14 +63,13 @@ struct ReaderQuickSettings: View {
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.lg) {
-                readingLanguage
                 HStack(spacing: Theme.Spacing.sm) {
                     HStack(spacing: 0) {
                         sizeButton(larger: false)
                         Divider().frame(height: 28)
                         sizeButton(larger: true)
                     }
-                    .background(.thinMaterial, in: Capsule())
+                    .background(palette.surface, in: Capsule())
                     .overlay(alignment: .bottom) {
                         if showsSizeFeedback { sizeFeedback.offset(y: 10) }
                     }
@@ -86,7 +85,7 @@ struct ReaderQuickSettings: View {
                     } label: {
                         Image(systemName: "book.pages")
                             .frame(width: 64, height: 48)
-                            .background(.thinMaterial, in: Capsule())
+                            .background(palette.surface, in: Capsule())
                     }
                     .accessibilityLabel(Text("Page turn"))
                     .accessibilityValue(Text(LocalizedStringKey(environment.readerExperience.pageTransition.title)))
@@ -105,6 +104,7 @@ struct ReaderQuickSettings: View {
                     .tint(palette.interactive)
                     .padding(.horizontal, Theme.Spacing.xs)
                 }
+                readingLanguage
                 ReaderPreferenceSections(
                     prefix: "reader", inQuickSettings: true, unifiedReading: unifiedReading)
             }
@@ -194,7 +194,6 @@ struct AutomaticTranslationControl: View {
     let store: PreferencesStore
     let prefix: String
     var draft: Binding<Bool>? = nil
-    var compact = false
     @Environment(\.readerPalette) private var palette
 
     var body: some View {
@@ -212,13 +211,12 @@ struct AutomaticTranslationControl: View {
             )
             .disabled(audience == nil)
             .accessibilityIdentifier("\(prefix).automaticTranslation")
+            .accessibilityHint(
+                "Translate missing text automatically, within your allowance. Turn off to translate on request."
+            )
             Text("AI translations may contain errors.")
                 .appFont(.caption)
                 .foregroundStyle(palette.textSecondary)
-            SettingsDisclosure("About AI translations", identifier: "\(prefix).automaticTranslation.details") {
-                Text("Translate missing text automatically, within your allowance. Turn off to translate on request.")
-                Text("AI translations are labeled and may contain errors. Source details appear when available.")
-            }
         }
     }
 }
@@ -250,21 +248,23 @@ struct ReaderPreferenceSections: View {
                     link(.translation, value: size)
                         .padding(Theme.Spacing.lg)
                 }
-                .background(.thinMaterial, in: Theme.Shape.control)
+                .background(palette.surface, in: Theme.Shape.control)
                 if !unifiedReading {
                     VStack(spacing: 0) {
                         visibilityToggle("Arabic", arabic: true).padding(Theme.Spacing.lg)
                         Divider().padding(.leading, Theme.Spacing.lg)
                         visibilityToggle("Translation", arabic: false).padding(Theme.Spacing.lg)
                     }
-                    .background(.thinMaterial, in: Theme.Shape.control)
+                    .background(palette.surface, in: Theme.Shape.control)
                 }
-                SettingsDisclosure("Advanced", identifier: "reader.settings.advanced") {
-                    AutomaticTranslationControl(store: store, prefix: prefix, compact: true)
+                VStack(spacing: 0) {
+                    AutomaticTranslationControl(store: store, prefix: prefix)
+                        .padding(Theme.Spacing.lg)
+                    Divider().padding(.leading, Theme.Spacing.lg)
                     publisherExplanationToggle
+                        .padding(Theme.Spacing.lg)
                 }
-                .padding(Theme.Spacing.lg)
-                .background(.thinMaterial, in: Theme.Shape.control)
+                .background(palette.surface, in: Theme.Shape.control)
             }
         } else {
             Section {
@@ -298,7 +298,7 @@ struct ReaderPreferenceSections: View {
                 visibilityToggle("Translation", arabic: false)
             }
             Section {
-                AutomaticTranslationControl(store: store, prefix: prefix, compact: true)
+                AutomaticTranslationControl(store: store, prefix: prefix)
                 publisherExplanationToggle
             }
         }
@@ -542,20 +542,31 @@ struct ReaderPreferenceDetail: View {
         case .arabic:
             Group {
                 if preferences.localTypography.arabicJustified {
-                    ReaderJustifiedText(text: readerArabicTypePreview, font: .arabic(preferences.arabicFont), size: preferences.arabicFontSize, bold: false, lineSpacing: preferences.arabicFontSize * 0.75 * (1 + Double(preferences.localTypography.arabicSpacing) / 100), tracking: 0, wordSpacing: preferences.localTypography.arabicWordSpacing, color: palette.textPrimary, rightToLeft: true, maxLines: 0)
+                    ReaderJustifiedText(
+                        text: readerArabicTypePreview, font: .arabic(preferences.arabicFont),
+                        size: preferences.arabicFontSize, bold: false,
+                        lineSpacing: Theme.readerArabicLineSpacing(
+                            preferences.arabicFontSize, spacing: preferences.localTypography.arabicSpacing),
+                        tracking: 0, wordSpacing: preferences.localTypography.arabicWordSpacing,
+                        color: palette.textPrimary, rightToLeft: true, maxLines: 0)
                 } else {
-                    readerWordSpacedText(readerArabicTypePreview, tracking: 0, wordSpacing: preferences.localTypography.arabicWordSpacing)
+                    readerWordSpacedText(
+                        readerArabicTypePreview, tracking: 0, wordSpacing: preferences.localTypography.arabicWordSpacing
+                    )
                 }
             }
-                .font(Theme.arabic(preferences.arabicFontSize, preferences.arabicFont))
-                .lineSpacing(preferences.arabicFontSize * 0.75 * (1 + Double(preferences.localTypography.arabicSpacing) / 100))
-                .padding(.horizontal, CGFloat(preferences.localTypography.arabicMargin))
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .environment(\.layoutDirection, .rightToLeft)
-                .accessibilityLabel("Arabic type preview")
-                .accessibilityValue(Text(verbatim: readerArabicTypePreview))
-                .accessibilityIdentifier("\(prefix).typePreview")
+            .font(Theme.arabic(preferences.arabicFontSize, preferences.arabicFont))
+            .lineSpacing(
+                Theme.readerArabicLineSpacing(
+                    preferences.arabicFontSize, spacing: preferences.localTypography.arabicSpacing)
+            )
+            .padding(.horizontal, CGFloat(preferences.localTypography.arabicMargin))
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.layoutDirection, .rightToLeft)
+            .accessibilityLabel("Arabic type preview")
+            .accessibilityValue(Text(verbatim: readerArabicTypePreview))
+            .accessibilityIdentifier("\(prefix).typePreview")
         case .translation:
             let sample = LocaleFallback.fallbackChain(for: preferences.translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!
             let font = preferences.translationFont.shapingFont(for: sample)
@@ -826,19 +837,22 @@ private struct ReaderTypeCustomizationSheet: View {
             if isArabic {
                 Group {
                     if justified {
-                        ReaderJustifiedText(text: readerArabicTypePreview, font: .arabic(arabicFont), size: size, bold: false, lineSpacing: size * 0.75 * (1 + Double(spacing) / 100), tracking: 0, wordSpacing: wordSpacing, color: palette.textPrimary, rightToLeft: true)
+                        ReaderJustifiedText(
+                            text: readerArabicTypePreview, font: .arabic(arabicFont), size: size, bold: false,
+                            lineSpacing: Theme.readerArabicLineSpacing(size, spacing: spacing), tracking: 0,
+                            wordSpacing: wordSpacing, color: palette.textPrimary, rightToLeft: true)
                     } else {
                         readerWordSpacedText(readerArabicTypePreview, tracking: 0, wordSpacing: wordSpacing)
                     }
                 }
-                    .font(Theme.arabic(size, arabicFont))
-                    .lineSpacing(size * 0.75 * (1 + Double(spacing) / 100))
-                    .padding(.horizontal, CGFloat(margin))
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .environment(\.layoutDirection, .rightToLeft)
-                    .accessibilityLabel("Arabic type preview")
-                    .accessibilityValue(Text(verbatim: readerArabicTypePreview))
+                .font(Theme.arabic(size, arabicFont))
+                .lineSpacing(Theme.readerArabicLineSpacing(size, spacing: spacing))
+                .padding(.horizontal, CGFloat(margin))
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .environment(\.layoutDirection, .rightToLeft)
+                .accessibilityLabel("Arabic type preview")
+                .accessibilityValue(Text(verbatim: readerArabicTypePreview))
             } else {
                 let sample = LocaleFallback.fallbackChain(for: translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!
                 let font = translationFont.shapingFont(for: sample)
@@ -939,13 +953,13 @@ struct ReaderSettingsFixtureView: View {
         .sheet(isPresented: $showingSettings) {
             let preferences = environment.preferences.preferences
             let theme = preferences.theme
-            let palette = ReaderPalette.resolved(preferences, systemDark: systemScheme == .dark)
+            let palette = ReaderPalette.resolvedApp(preferences, systemDark: systemScheme == .dark)
             ReaderSettingsSheet(onLanguage: { _ in })
                 .environment(\.readerTheme, theme)
                 .environment(\.readerLocalAppearance, preferences.localAppearance)
                 .environment(\.readerSystemDark, systemScheme == .dark)
                 .environment(\.readerPalette, palette)
-                .preferredColorScheme(ReaderPalette.preferredColorScheme(for: preferences))
+                .preferredColorScheme(palette.isDark ? .dark : .light)
                 .presentationBackground { ReaderSheetMaterial().environment(\.readerPalette, palette) }
         }
         .task {

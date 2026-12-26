@@ -81,7 +81,7 @@ struct ReaderMenuAndSavedFixture: View {
             ReaderMenuStack(
                 bookmarked: menuBookmarked,
                 positionedReference: "Sahih al-Bukhari · Hadith 57",
-                palette: palette,
+                palette: palette, readingLanguage: SupportedLanguages.language(for: "ru").name,
                 onContents: { openedReference = "CONTENTS" },
                 onSaved: { openedReference = "SAVED" },
                 onSettings: { openedReference = "SETTINGS" },

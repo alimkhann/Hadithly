@@ -246,7 +246,6 @@ struct ReaderView: View {
     @State private var showIndex = false
     @State private var showPageJump = false
     @State private var showSettings = false
-    @State private var quickTranslation = false
     @State private var settingsLayoutChanged = false
     @State private var nativeCurlGestureRevision: Int?
     @State private var nativeTurnRequest: NativeReaderTurn?
@@ -523,18 +522,14 @@ struct ReaderView: View {
             }
         }
         .sheet(isPresented: $showSettings) {
-            readerSheet {
+            readerSheet(
+                paletteOverride: ReaderPalette.resolvedApp(palettePreferences, systemDark: deviceScheme == .dark)
+            ) {
                 if let model, model.phase == .reading {
-                    Group {
-                        if quickTranslation {
-                            ReaderTranslationChoices(reader: model)
-                        } else {
-                            ReaderSettingsSheet(
-                                onLanguage: model.setLanguage, publishedLocales: model.publishedTranslationLocales,
-                                reader: model
-                            )
-                        }
-                    }
+                    ReaderSettingsSheet(
+                        onLanguage: model.setLanguage, publishedLocales: model.publishedTranslationLocales,
+                        reader: model
+                    )
                     .task { await model.loadLayeredLocales() }
                 }
             }
@@ -1150,15 +1145,20 @@ struct ReaderView: View {
     /// falls back to the environment's dark default even when the page is
     /// Light or Paper.
     @ViewBuilder
-    private func readerSheet<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    private func readerSheet<Content: View>(
+        paletteOverride: ReaderPalette? = nil, @ViewBuilder content: () -> Content
+    ) -> some View {
+        let sheetPalette = paletteOverride ?? palette
+        let sheetScheme: ColorScheme? =
+            paletteOverride.map { $0.isDark ? .dark : .light } ?? preferredReaderScheme
         content()
-            .nativeAppearanceBoundary(preferredScheme: preferredReaderScheme)
+            .nativeAppearanceBoundary(preferredScheme: sheetScheme)
             .environment(\.readerTheme, readerTheme)
-            .environment(\.readerPalette, palette)
+            .environment(\.readerPalette, sheetPalette)
             .environment(\.readerLocalAppearance, palettePreferences.localAppearance)
             .environment(\.readerSystemDark, deviceScheme == .dark)
-            .preferredColorScheme(preferredReaderScheme)
-            .presentationBackground { ReaderSheetMaterial().environment(\.readerPalette, palette) }
+            .preferredColorScheme(sheetScheme)
+            .presentationBackground { ReaderSheetMaterial().environment(\.readerPalette, sheetPalette) }
     }
 
     // MARK: - Axis-locked drag paging (R6 round 3, note 1)
@@ -1721,13 +1721,7 @@ struct ReaderView: View {
                     palette: palette,
                     orientation: orientation,
                     showsPersonalActions: !model.isLocalPreview,
-                    translationLanguage: SupportedLanguages.language(for: model.language).name,
-                    onTranslation: {
-                        ReaderHapticDispatcher.trigger(.menuItemTap)
-                        showReaderMenu = false
-                        quickTranslation = true
-                        showSettings = true
-                    },
+                    readingLanguage: SupportedLanguages.language(for: model.language).name,
                     onContents: {
                         ReaderHapticDispatcher.trigger(.menuItemTap)
                         showReaderMenu = false
@@ -1740,7 +1734,6 @@ struct ReaderView: View {
                     },
                     onSettings: {
                         ReaderHapticDispatcher.trigger(.menuItemTap)
-                        quickTranslation = false
                         showReaderMenu = false
                         showSettings = true
                     },
@@ -2024,8 +2017,7 @@ struct ReaderMenuStack: View {
     let palette: ReaderPalette
     var orientation: ReaderOrientation? = nil
     var showsPersonalActions = true
-    var translationLanguage: String? = nil
-    var onTranslation: (() -> Void)? = nil
+    let readingLanguage: String
     let onContents: () -> Void
     let onSaved: () -> Void
     let onSettings: () -> Void
@@ -2059,13 +2051,9 @@ struct ReaderMenuStack: View {
                 )
                 .accessibilityIdentifier("reader.menu.saved")
             }
-            if let translationLanguage, let onTranslation {
-                menuCard(
-                    title: "Translation", subtitle: translationLanguage, image: "globe", action: onTranslation
-                )
-                .accessibilityIdentifier("reader.menu.translation")
-            }
-            menuCard(title: "Settings", image: "textformat.size", action: onSettings)
+            menuCard(title: "Settings", subtitle: readingLanguage, image: "textformat.size", action: onSettings)
+                .accessibilityLabel("Settings")
+                .accessibilityValue(Text(verbatim: readingLanguage))
                 .accessibilityIdentifier("reader.menu.settings")
             HStack(spacing: Theme.Spacing.sm) {
                 if showsPersonalActions {
@@ -2714,10 +2702,14 @@ struct ReaderPageView: View {
     /// One hadith row with its scroll-anchor tracking. Factored out so the
     /// chapter group (header + first hadith) and plain hadiths share it.
     private func hadithRow(_ hadith: ReaderHadith) -> some View {
-        HadithBlock(
+        let committed = model.isCommitted(context)
+        let publication =
+            committed || !model.isLayeredReading
+            ? nil : model.preparedReadingPublication(for: hadith, in: context) ?? .init(main: nil, fallback: false)
+        return HadithBlock(
             model: model,
             hadith: hadith,
-            translationState: model.translations[hadith.internalId],
+            translationState: publication.map { $0.translation } ?? model.translations[hadith.internalId],
             language: model.language,
             arabicFontSize: arabicFontSize,
             preferences: preferences,
@@ -2725,6 +2717,7 @@ struct ReaderPageView: View {
             onRetry: { model.retryTranslation(for: hadith) },
             onShowPaywall: onShowPaywall,
             isActivePage: isActive,
+            sizingPublication: publication,
             onGuestMenuHold: onGuestMenuHold
         )
         .id(hadith.internalId)
@@ -2744,6 +2737,14 @@ struct ReaderPageView: View {
                     ]
                 )
             })
+    }
+
+    private func publishedChapterTitle(for hadith: ReaderHadith) -> String? {
+        if model.isCommitted(context) { return model.displayedTranslation(for: hadith)?.chapterTitle }
+        if case .available(let block)? = model.preparedReadingPublication(for: hadith, in: context)?.main {
+            return block.chapterTitle
+        }
+        return nil
     }
 
     private func chapterHeader(for hadith: ReaderHadith, publishedTitle: String?) -> some View {
@@ -3134,7 +3135,7 @@ struct ReaderPageView: View {
                                     VStack(spacing: Theme.Spacing.md) {
                                         chapterHeader(
                                             for: hadith,
-                                            publishedTitle: model.displayedTranslation(for: hadith)?.chapterTitle)
+                                            publishedTitle: publishedChapterTitle(for: hadith))
                                         hadithRow(hadith)
                                     }
                                     .background(chapterAnchor(hadith))
@@ -3639,14 +3640,15 @@ struct ReaderArabicText: View {
             if justified {
                 ReaderJustifiedText(
                     text: text, font: .arabic(font), size: size * textScale, bold: false,
-                    lineSpacing: size * 0.75 * (1 + Double(spacing) / 100), tracking: 0, wordSpacing: wordSpacing,
+                    lineSpacing: Theme.readerArabicLineSpacing(size, spacing: spacing), tracking: 0,
+                    wordSpacing: wordSpacing,
                     color: color, rightToLeft: true)
             } else {
                 readerWordSpacedText(text, tracking: 0, wordSpacing: wordSpacing)
             }
         }
         .font(Theme.arabic(size, font))
-        .lineSpacing(size * 0.75 * (1 + Double(spacing) / 100))
+        .lineSpacing(Theme.readerArabicLineSpacing(size, spacing: spacing))
         .multilineTextAlignment(.leading)
         .foregroundStyle(color)
         .fixedSize(horizontal: false, vertical: true)

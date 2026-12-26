@@ -44,6 +44,9 @@ internal class LayeredContentClient private constructor(
     private val supportsTitles = account != null &&
         OfflineModels.appVersionSatisfiesMinimum(BuildConfig.VERSION_NAME, "0.1.1")
 
+    val canRefreshLocalTitleVariant: Boolean
+        get() = supportsTitles && apiOrigin.scheme == "http"
+
     private val transport = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)

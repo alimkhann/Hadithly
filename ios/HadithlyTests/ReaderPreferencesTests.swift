@@ -299,10 +299,19 @@ final class ReaderPreferencesTests: XCTestCase {
         XCTAssertEqual(preferences.readingDirection, .auto)
         XCTAssertEqual(preferences.theme, .system)
         XCTAssertEqual(preferences.arabicFont, .system)
-        XCTAssertEqual(preferences.arabicFontSize, 26)
+        XCTAssertEqual(preferences.arabicFontSize, 24)
         XCTAssertTrue(preferences.arabicVisible)
         XCTAssertTrue(preferences.translationVisible)
         XCTAssertEqual(preferences.schemaVersion, 2)
+    }
+
+    func testArabicTypeRefreshPreservesExplicitSizesAndCompactLeading() throws {
+        let stored = try JSONDecoder().decode(
+            ReaderPreferences.self, from: Data(#"{"arabicFontSize":26}"#.utf8))
+        XCTAssertEqual(stored.arabicFontSize, 26)
+        XCTAssertEqual(Theme.readerArabicLineSpacing(24), 9.6, accuracy: 0.01)
+        XCTAssertEqual(Theme.readerArabicLineSpacing(24, spacing: 20), 11.52, accuracy: 0.01)
+        XCTAssertTrue(stored.layoutProjection.contains("readerArabicStyle=2"))
     }
 
     func testValidatedRejectsTheAllHiddenVisibilityState() throws {

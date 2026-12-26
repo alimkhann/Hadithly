@@ -25,13 +25,14 @@ struct PublishedReadingSettings: View {
             } header: {
                 Text("Reading")
             }
-            .listRowBackground(ReaderSheetRow())
+            .scenicSettingsRows()
             if reader.language != "ar" {
-                DisclosureGroup("Advanced") {
+                Section {
                     Toggle(
                         "Allow another edition for missing passages",
                         isOn: Binding(
                             get: { reader.publishedProfile.allowFallback }, set: reader.allowPublishedFallback))
+                    .accessibilityIdentifier("reader.publishedFallback")
                     Text(
                         "A fallback is used only for a verified gap, in the same language. A connection or access error never changes your source."
                     )
@@ -41,8 +42,7 @@ struct PublishedReadingSettings: View {
                         Button("Stop comparison") { reader.comparePublished(nil) }
                     }
                 }
-                .accessibilityIdentifier("reader.advancedTranslation")
-                .listRowBackground(ReaderSheetRow())
+                .scenicSettingsRows()
             }
             Section {
                 DownloadReadingLayer(
@@ -61,7 +61,7 @@ struct PublishedReadingSettings: View {
             } footer: {
                 Text("Includes the exact Arabic reference. Other languages are not downloaded.")
             }
-            .listRowBackground(ReaderSheetRow())
+            .scenicSettingsRows()
             DisclosureGroup("Reference edition") {
                 ForEach(reader.referenceEditions) { edition in
                     if edition.slug == reader.collectionSlug {
@@ -79,11 +79,11 @@ struct PublishedReadingSettings: View {
                 }
                 if reader.referenceEditions.isEmpty { Text(verbatim: reader.collectionSlug) }
             }
-            .listRowBackground(ReaderSheetRow())
+            .scenicSettingsRows()
             NavigationLink("Translation typography") {
                 ReaderPreferenceDetail(typographyOnly: true, panel: .translation, prefix: "reader")
             }
-            .listRowBackground(ReaderSheetRow())
+            .scenicSettingsRows()
         }
         .scrollContentBackground(.hidden)
         .nativeSheetTopEdgeBlur()
@@ -156,8 +156,8 @@ struct ReaderLanguageAndSourcePicker: View {
     var available: [String]?
     var reader: ReaderModel?
     var prefix = "reader"
-    var onFinished: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.readerPalette) private var palette
 
     private var availableLocales: [String] {
         if let reader, reader.isLayeredReading {
@@ -172,8 +172,7 @@ struct ReaderLanguageAndSourcePicker: View {
                 PublishedSourceMenu(reader: reader)
                     .padding(Theme.Spacing.lg)
                     .frame(maxWidth: .infinity, minHeight: 48)
-                    .background { ReaderSheetMaterial() }
-                    .clipShape(Theme.Shape.control)
+                    .background(palette.surface, in: Theme.Shape.control)
                     .padding(.horizontal, Theme.Spacing.xl)
             }
             LanguagePickerView(
@@ -181,7 +180,10 @@ struct ReaderLanguageAndSourcePicker: View {
                 available: availableLocales, title: nil, identifierPrefix: "\(prefix).language",
                 settingsList: true, settingsContext: true
             )
+            .frame(maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background { ReaderSheetScenery() }
         .nativeSheetTopEdgeBlur()
         .padding(.top, Theme.Spacing.xs)
         .navigationTitle("Reading language")
@@ -191,33 +193,7 @@ struct ReaderLanguageAndSourcePicker: View {
 
     private func select(_ code: String) {
         selection = code
-        if reader?.isLayeredReading != true {
-            if let onFinished { onFinished() } else { dismiss() }
-        }
-    }
-}
-
-struct ReaderTranslationChoices: View {
-    let reader: ReaderModel
-    @Environment(\.readerPalette) private var palette
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        NavigationStack {
-            ReaderLanguageAndSourcePicker(
-                selection: Binding(get: { reader.language }, set: reader.selectPublishedLanguage),
-                available: reader.publishedTranslationLocales, reader: reader, onFinished: { dismiss() }
-            )
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.accessibilityIdentifier("reader.settings.close")
-                }
-            }
-        }
-        .tint(palette.interactive)
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-        .presentationDragIndicator(.visible)
+        if reader?.isLayeredReading != true { dismiss() }
     }
 }
 
@@ -233,7 +209,15 @@ private struct PublishedSourceMenu: View {
             ?? (rows.count == 1 && rows.first?.isDefault == nil ? rows.first : nil)
         let publisher = preferred == nil ? fallback?.publisher : selected?.publisher
         Menu {
-            Button("Use the published default") { reader.preferPublished(nil) }
+            Button {
+                reader.preferPublished(nil)
+            } label: {
+                if preferred == nil {
+                    Label("Use the published default", systemImage: "checkmark")
+                } else {
+                    Text("Use the published default")
+                }
+            }
             ForEach(rows) { row in
                 Button {
                     reader.preferPublished(.init(row))

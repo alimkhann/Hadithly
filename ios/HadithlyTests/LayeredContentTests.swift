@@ -6,6 +6,75 @@ import XCTest
 @testable import Hadithly
 
 final class LayeredContentTests: XCTestCase {
+    func testClassicEnglishCanAdoptOnlyTheSameAuthorizedTitleVariantWithoutExplicitPin() throws {
+        func hash(_ char: String) -> String { String(repeating: char, count: 64) }
+        let source = "https://example.invalid/snapshot"
+        let content = hash("1")
+        let outline = LayeredManifest.OutlineShard(
+            volumeId: "volume-1", count: 1, object: .init(sha256: hash("2"), byteSize: 1))
+        let license = LayeredLicense(
+            sourceKey: "test", sourceName: "Test", sourceUrl: source,
+            terms: .init(
+                kind: "verified", licenseName: "Test", licenseUrl: source, permitsDisplay: true,
+                permitsRedistribution: true, permitsOfflineDistribution: true, verifiedAt: 1))
+        func manifest(locale: String, heading: Bool = false, altered: Bool = false) -> LayeredManifest {
+            let arabic = locale == "ar"
+            return LayeredManifest(
+                format: "hadithly-offline-manifest", schemaVersion: 3, kind: arabic ? "base" : "pack",
+                collectionId: "bukhari", collectionName: "Bukhari",
+                edition: .init(
+                    editionId: "sunnah-now-bukhari-\(locale)", publisher: "Sunnah.now", sourceUrl: source,
+                    revision: "v0.1.1", snapshotSHA256: hash("3")),
+                locale: locale, minAppVersion: heading ? "0.1.1" : "0.1.0", passageCount: 1,
+                license: license,
+                shards: [
+                    .init(
+                        volumeId: "volume-1", count: 1,
+                        index: .init(sha256: hash(arabic ? "4" : "5"), byteSize: 1),
+                        pack: .init(sha256: hash(altered ? "8" : arabic ? "6" : "7"), byteSize: 1),
+                        firstPosition: nil, arabicIndexSHA256: arabic ? nil : hash("4"))
+                ],
+                outline: arabic ? [outline] : nil, arabicContentSHA256: arabic ? nil : content, passageOrder: nil,
+                translatedOutline: heading
+                    ? [
+                        .init(
+                            volumeId: outline.volumeId, arabicOutlineSHA256: outline.object.sha256,
+                            count: 1, object: .init(sha256: hash("9"), byteSize: 1))
+                    ]
+                    : nil)
+        }
+        func layer(_ locale: String, _ digest: String, subject: String?, heading: Bool = false, altered: Bool = false)
+            -> AuthorizedLayer
+        {
+            AuthorizedLayer(
+                manifest: manifest(locale: locale, heading: heading, altered: altered),
+                access: .init(
+                    manifestSHA256: hash(digest), expiresAt: 2_000, protectedAccountSubject: subject))
+        }
+        let base = layer("ar", "a", subject: "owner")
+        let classic = layer("en", "b", subject: "owner")
+        let variant = layer("en", "c", subject: "owner", heading: true)
+        let selected = LayeredSelection(
+            arabic: base, arabicContentSHA256: content, translation: classic, artifactPath: "/content/layered/")
+        XCTAssertTrue(selected.canRefreshLocalTitleVariant(locale: "en", hasExplicitTranslation: false))
+        XCTAssertFalse(selected.canRefreshLocalTitleVariant(locale: "en", hasExplicitTranslation: true))
+        XCTAssertFalse(selected.canRefreshLocalTitleVariant(locale: "ru", hasExplicitTranslation: false))
+        let refreshed = try XCTUnwrap(selected.adoptingLocalTitleVariant(variant))
+        XCTAssertEqual(refreshed.arabic.access.manifestSHA256, base.access.manifestSHA256)
+        XCTAssertEqual(refreshed.translation?.access.manifestSHA256, variant.access.manifestSHA256)
+        XCTAssertEqual(selected.translation?.access.manifestSHA256, classic.access.manifestSHA256)
+        XCTAssertFalse(refreshed.canRefreshLocalTitleVariant(locale: "en", hasExplicitTranslation: false))
+        XCTAssertNil(selected.adoptingLocalTitleVariant(classic))
+        XCTAssertNil(selected.adoptingLocalTitleVariant(layer("en", "c", subject: "other", heading: true)))
+        XCTAssertNil(
+            selected.adoptingLocalTitleVariant(layer("en", "c", subject: "owner", heading: true, altered: true)))
+        let guest = LayeredSelection(
+            arabic: layer("ar", "a", subject: nil), arabicContentSHA256: content,
+            translation: layer("en", "b", subject: nil), artifactPath: selected.artifactPath)
+        XCTAssertFalse(guest.canRefreshLocalTitleVariant(locale: "en", hasExplicitTranslation: false))
+        XCTAssertNil(guest.adoptingLocalTitleVariant(variant))
+    }
+
     func testTranslatedTitlesRequireOrderedSourceChapters() throws {
         let base: [LayeredHeading] = [
             .init(kind: .book, id: "book", title: "Book", bookId: nil),
@@ -516,12 +585,40 @@ final class LayeredContentTests: XCTestCase {
     }
 
     @MainActor
-    func testPinnedBukhariWarmsOnlyTheAdjacentEdge() async throws {
+    private func pinnedBukhariEndpoint(locale: String) async throws -> URL {
         try XCTSkipUnless(
             ProcessInfo.processInfo.environment["HAD73_REAL_BUKHARI"] == "1",
             "Requires the owner-local pinned Sunnah.now registry")
+        if ProcessInfo.processInfo.environment["HAD73_OWNER_LOCAL_BUKHARI"] == "1" {
+            let configured = (Bundle.main.object(forInfoDictionaryKey: "ConvexURL") as? String)
+                .flatMap { URL(string: $0) }
+            let endpoint = try XCTUnwrap(
+                configured.flatMap { LayeredContentClient.hasConfiguredOwnerLocalCapability(for: $0) ? $0 : nil },
+                "Use the existing owner-configured Local QA Debug build; no alternate origin is allowed")
+            let client = try XCTUnwrap(LayeredContentClient(localAPI: endpoint))
+            let selected = try await client.selection(collection: "bukhari", locale: locale)
+            let selection = try XCTUnwrap(selected, "Owner-local Bukhari release is not available")
+            let base = selection.arabic.manifest
+            let translation = selection.translation?.manifest
+            let snapshot = "bc965e339462c5a56946c9276f89a5bfbafe704cfa5fbdaf419ccf819f4cdd96"
+            guard base.edition.editionId == "sunnah-now-bukhari-ar", base.edition.publisher == "Sunnah.now",
+                base.edition.revision == "v0.1.1",
+                base.edition.snapshotSHA256 == snapshot, base.passageCount == 7277,
+                selection.arabicContentSHA256 == "c0409ad130a59551e017a3983199b93083504ea07cdb5f91628c904245e9a42d",
+                locale == "ar"
+                    || (translation?.edition.editionId == "sunnah-now-bukhari-en"
+                        && translation?.edition.revision == "v0.1.1"
+                        && translation?.edition.snapshotSHA256 == snapshot && translation?.passageCount == 7276)
+            else { throw PublishedReadingFailure.unverifiedMapping }
+            return endpoint
+        }
         let port = ProcessInfo.processInfo.environment["HAD73_MULTI_EDITION"] == "1" ? 18762 : 18754
-        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)"))
+        return try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)"))
+    }
+
+    @MainActor
+    func testPinnedBukhariWarmsOnlyTheAdjacentEdge() async throws {
+        let endpoint = try await pinnedBukhariEndpoint(locale: "ar")
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = OfflineStore(
@@ -544,9 +641,51 @@ final class LayeredContentTests: XCTestCase {
         }
 
         try await waitUntil { reader.currentPageHadiths.first?.canonicalId == "sunnah-now-bukhari-1" }
-        try await Task.sleep(for: .milliseconds(500))
-        XCTAssertEqual(reader.preparedPageRevision, 0)
-        for reference in 2...7 {
+
+        func makeDisplayGroup(count: Int) async throws {
+            try await waitUntil { reader.translationLayoutSettled }
+            if let landing = reader.verticalLanding { reader.acknowledgeVerticalLanding(landing) }
+            while reader.currentPageHadiths.count < count {
+                let context = try XCTUnwrap(reader.renderedCurrentPage())
+                let layout = ReaderPassageWindow.Layout(
+                    originRowHeight: 300, contentHeight: Double(reader.currentPageHadiths.count * 300),
+                    viewportHeight: 720, width: 320, revision: "real-bukhari-test"
+                )
+                try await waitUntil {
+                    reader.continuationDemand(in: context, layout: layout, channels: reader.readingChannels) != nil
+                }
+                let demand = try XCTUnwrap(
+                    reader.continuationDemand(in: context, layout: layout, channels: reader.readingChannels))
+                let previous = reader.currentPageHadiths.count
+                await reader.extendReading(
+                    demand, in: context, layout: layout,
+                    currentLayout: { layout },
+                    measure: { probe, _, _, _ in probe.measured(width: 320, height: 300) })
+                XCTAssertEqual(reader.currentPageHadiths.count, previous + 1)
+                if reader.currentPageHadiths.count != previous + 1 { return }
+            }
+        }
+
+        func turn(_ direction: ReaderPageTurn, to reference: Int) async throws {
+            let expected = "sunnah-now-bukhari-\(reference)"
+            try await waitUntil { reader.renderedNeighbor(direction)?.payload.items.first?.canonicalId == expected }
+            let prepared = try XCTUnwrap(reader.renderedNeighbor(direction))
+            XCTAssertTrue(reader.commitRenderedPage(prepared))
+            XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, expected)
+        }
+
+        try await makeDisplayGroup(count: 3)
+        XCTAssertEqual(reader.currentPageHadiths.map(\.canonicalId), (1...3).map { "sunnah-now-bukhari-\($0)" })
+        try await turn(.next, to: 4)
+        try await makeDisplayGroup(count: 2)
+        XCTAssertEqual(reader.currentPageHadiths.map(\.canonicalId), (4...5).map { "sunnah-now-bukhari-\($0)" })
+        try await turn(.previous, to: 1)
+        try await waitUntil { reader.currentPageHadiths.count == 3 }
+        XCTAssertEqual(reader.currentPageHadiths.map(\.canonicalId), (1...3).map { "sunnah-now-bukhari-\($0)" })
+        try await turn(.next, to: 4)
+        try await waitUntil { reader.currentPageHadiths.count == 2 }
+        XCTAssertEqual(reader.currentPageHadiths.map(\.canonicalId), (4...5).map { "sunnah-now-bukhari-\($0)" })
+        for reference in 6...7 {
             let expected = "sunnah-now-bukhari-\(reference)"
             try await waitUntil { reader.renderedNeighbor(.next)?.payload.items.first?.canonicalId == expected }
             let warmed = try XCTUnwrap(reader.renderedNeighbor(.next))
@@ -562,6 +701,80 @@ final class LayeredContentTests: XCTestCase {
         let previous = try XCTUnwrap(reader.renderedNeighbor(.previous))
         XCTAssertTrue(reader.commitRenderedPage(previous))
         XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, "sunnah-now-bukhari-7")
+    }
+
+    @MainActor
+    func testPinnedBukhariPreloadsBothExactPublishedNeighborReceipts() async throws {
+        let endpoint = try await pinnedBukhariEndpoint(locale: "en")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let key = PublishedReadingProfile.key(reference: LibraryEditionGroup.workID(for: "bukhari"), subject: nil)
+        let defaults = UserDefaults.standard
+        let previousProfile = defaults.data(forKey: key)
+        defaults.removeObject(forKey: key)
+        defer { defaults.set(previousProfile, forKey: key) }
+        let store = OfflineStore(
+            rootURL: root, chunkDirectory: root.appendingPathComponent("chunks"), layeredLocalAPI: endpoint)
+        await store.refreshContentCatalog()
+        let reader = ReaderModel(
+            convex: ConvexClientWithAuth(
+                deploymentUrl: endpoint.absoluteString, authProvider: ClerkConvexAuthProvider()),
+            collectionSlug: "bukhari", collectionName: "Bukhari", language: "en", isSignedIn: { false },
+            openVolumeId: "volume-2")
+        reader.offlineStore = store
+        reader.start()
+        defer { reader.stop() }
+
+        func waitUntil(_ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !condition(), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(condition())
+        }
+        func preview(_ direction: ReaderPageTurn) -> (ReaderModel.RenderedPageContext, ReaderTranslation)? {
+            guard let context = reader.renderedNeighbor(direction), let row = context.payload.items.first,
+                let publication = reader.preparedReadingPublication(for: row, in: context),
+                case .loaded(let text)? = publication.translation
+            else { return nil }
+            return (context, text)
+        }
+        func assertCommitted(_ context: ReaderModel.RenderedPageContext, text: ReaderTranslation) throws {
+            XCTAssertTrue(reader.commitRenderedPage(context))
+            let row = try XCTUnwrap(reader.currentPageHadiths.first)
+            XCTAssertEqual(row.canonicalId, context.payload.items.first?.canonicalId)
+            guard case .loaded(let shown)? = reader.translations[row.internalId] else {
+                return XCTFail("The committed first frame did not reuse its verified publisher receipt")
+            }
+            XCTAssertEqual(shown.translationId, text.translationId)
+            XCTAssertEqual(shown.translation, text.translation)
+            XCTAssertNil(reader.pendingTurn)
+        }
+
+        // Not every fixture registers legacy numeric aliases. Enter the actual
+        // source volume and step through its canonical ids instead of assuming one.
+        try await waitUntil { reader.currentPageHadiths.first?.canonicalId == "sunnah-now-bukhari-8" }
+        for reference in 9...14 {
+            let expected = "sunnah-now-bukhari-\(reference)"
+            try await waitUntil { reader.renderedNeighbor(.next)?.payload.items.first?.canonicalId == expected }
+            let neighbor = try XCTUnwrap(reader.renderedNeighbor(.next))
+            XCTAssertTrue(reader.commitRenderedPage(neighbor))
+            XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, expected)
+        }
+        try await waitUntil {
+            reader.currentPageHadiths.first?.canonicalId == "sunnah-now-bukhari-14"
+                && reader.translationLayoutSettled
+        }
+        try await waitUntil { preview(.previous) != nil && preview(.next) != nil }
+        let previous = try XCTUnwrap(preview(.previous))
+        let next = try XCTUnwrap(preview(.next))
+        XCTAssertEqual(previous.0.payload.items.first?.canonicalId, "sunnah-now-bukhari-13")
+        XCTAssertEqual(next.0.payload.items.first?.canonicalId, "sunnah-now-bukhari-15")
+        try assertCommitted(next.0, text: next.1)
+        try await waitUntil { preview(.previous) != nil }
+        let back = try XCTUnwrap(preview(.previous))
+        XCTAssertEqual(back.0.payload.items.first?.canonicalId, "sunnah-now-bukhari-14")
+        try assertCommitted(back.0, text: back.1)
     }
 
     func testOfflineReceiptFallbackRequiresAConnectivityFailure() {

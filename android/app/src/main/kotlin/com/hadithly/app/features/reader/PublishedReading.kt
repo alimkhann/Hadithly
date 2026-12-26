@@ -1,5 +1,6 @@
 package com.hadithly.app.features.reader
 
+import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.offline.LayeredContent
 import com.hadithly.app.core.offline.LayeredReadingTranslation
 import com.hadithly.app.core.offline.LayeredTranslationOption
@@ -13,6 +14,48 @@ data class LayeredPublishedPassage(
     val filledFromAlternative: Boolean,
     val privateResult: PrivateReadingResult? = null
 )
+
+internal class ReaderNeighborPublications<Scope> {
+    private var scope: Scope? = null
+    private val rows = linkedMapOf<ReaderHadith, LayeredPublishedPassage>()
+
+    fun clear() {
+        rows.clear()
+        scope = null
+    }
+
+    fun remember(scope: Scope, row: ReaderHadith, block: LayeredPublishedPassage) {
+        if (this.scope != scope) {
+            clear()
+            this.scope = scope
+        }
+        if (!reusable(block)) return
+        rows.remove(row)
+        rows[row] = block
+        if (rows.size > 2) rows.remove(rows.keys.first())
+    }
+
+    fun read(
+        scope: Scope,
+        row: ReaderHadith,
+        allows: (LayeredPublishedPassage) -> Boolean
+    ): LayeredPublishedPassage? {
+        if (this.scope != scope) return null
+        return rows[row]?.takeIf(allows)
+    }
+
+    fun authorizedBlocks(
+        scope: Scope,
+        allows: (LayeredPublishedPassage) -> Boolean
+    ): List<LayeredPublishedPassage> =
+        if (this.scope == scope) rows.values.filter(allows) else emptyList()
+
+    companion object {
+        fun reusable(block: LayeredPublishedPassage): Boolean = block.privateResult == null &&
+            (block.primary == null || block.primary is LayeredReadingTranslation.Available) &&
+            (block.comparison == null || block.comparison is LayeredReadingTranslation.Available)
+    }
+}
 
 internal fun translationLocaleForSearch(readingLocale: String, searchLocale: String?): String =
     searchLocale?.takeUnless { it == "ar" } ?: readingLocale

@@ -121,6 +121,7 @@ data class ReadingLayout(
                 "width=${widthClass.wire}",
                 "pagination=${paginationVersion.toInt()}",
             ) + buildList {
+                if (arabicVisible) add("readerArabicStyle=2")
                 if (translationFontId != "system") add("translationFont=$translationFontId")
                 if (arabicBold) add("arabicBold=1")
                 if (arabicSpacing != 0) add("arabicSpacing=$arabicSpacing")

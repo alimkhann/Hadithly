@@ -411,7 +411,7 @@ struct LanguagePickerView: View {
     @ViewBuilder private var searchResults: some View {
         let results = matchingLanguages
         if results.isEmpty {
-            if websitePreview {
+            if websitePreview || settingsList {
                 Text("No results")
                     .appFont(.body)
                     .foregroundStyle(palette.textSecondary)
@@ -439,7 +439,7 @@ struct LanguagePickerView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .settingsSoftTopScrollEdge(enabled: settingsContext)
-            .scrollClipDisabled()
+            .scrollClipDisabled(!settingsList)
             .modifier(
                 LanguageListEdgeFade(
                     enabled: redEarthPresentation && !settingsList, edgePoints: settingsContext ? 36 : 24))
@@ -554,18 +554,26 @@ struct LanguagePickerView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .settingsSoftTopScrollEdge(enabled: settingsContext)
-            .scrollClipDisabled()
+            .scrollClipDisabled(!settingsList)
             .modifier(
                 LanguageListEdgeFade(
                     enabled: redEarthPresentation && !settingsList, edgePoints: settingsContext ? 36 : 24)
             )
-            .onAppear {
+            .task(id: LanguageListCenter(code: selection, options: languages.map(\.code))) {
                 guard selectionAvailable else { return }
+                // Wait until the lazy rows exist; a source catalog can arrive after navigation.
+                await Task.yield()
+                guard !Task.isCancelled else { return }
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
                 withTransaction(transaction) { scroll.scrollTo(selection, anchor: .center) }
             }
         }
+    }
+
+    private struct LanguageListCenter: Equatable {
+        let code: String
+        let options: [String]
     }
 
     /// A settings list is a deliberate tap, not a scroll-to-select dial. Keep
@@ -581,7 +589,8 @@ struct LanguagePickerView: View {
                             .frame(width: 32, alignment: .leading)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(language.name).appFont(.body)
+                            Text(verbatim: language.name).appFont(.body)
+                                .multilineTextAlignment(.leading)
                             if let localized = locale.localizedString(forIdentifier: language.code),
                                 localized.compare(
                                     language.name, options: [.caseInsensitive, .diacriticInsensitive], locale: locale)

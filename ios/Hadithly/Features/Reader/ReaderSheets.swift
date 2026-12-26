@@ -462,19 +462,59 @@ func fawazWrapperTitle(_ source: ReaderHadith?, volumes: [OutlineVolume]) -> Str
     return source.collectionName
 }
 
-private func isEmptyFawazPlaceholder(_ chapter: OutlineChapter) -> Bool {
-    chapter.chapterId == "book-0" && chapter.title == "Book 0" && chapter.arabicTitle == nil
-        && chapter.hadithCount == 0 && chapter.firstProviderHadithId.isEmpty
-}
+enum ReaderContentsBookNumber {
+    static func raw(_ chapter: OutlineChapter) -> Int? {
+        guard chapter.isBookHeading, chapter.isLayeredHeading,
+            let id = chapter.chapterId, id.hasPrefix("book-"),
+            let number = Int(id.dropFirst("book-".count)), number >= 0, number < Int.max
+        else { return nil }
+        return number
+    }
 
-private func presentsFawazBooks(_ source: ReaderHadith?, volumes: [OutlineVolume]) -> Bool {
-    guard fawazWrapperTitle(source, volumes: volumes) != nil, let volume = volumes.first,
-        let books = volume.chapters, !books.isEmpty
-    else { return false }
-    return books.allSatisfy {
-        $0.isBookHeading && $0.isLayeredHeading && $0.chapterId?.hasPrefix("book-") == true
-            && ($0.hadithCount == 0 || !$0.firstProviderHadithId.isEmpty)
-    } && books.reduce(0) { $0 + $1.hadithCount } == volume.hadithCount
+    static func untitled(_ title: String, raw: Int) -> Bool {
+        let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty || value == "Book \(raw)"
+    }
+
+    static func display(raw: Int, namedZero: Bool) -> Int? {
+        guard raw >= 0, raw < Int.max, raw > 0 || namedZero else { return nil }
+        return namedZero ? raw + 1 : raw
+    }
+
+    private static func missingTitle(_ chapter: OutlineChapter, raw: Int) -> Bool {
+        untitled(chapter.title, raw: raw)
+            && (chapter.arabicTitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+
+    struct Row: Identifiable {
+        let chapter: OutlineChapter
+        let number: Int?
+        let untitled: Bool
+        var id: String { chapter.id }
+    }
+
+    static func rows(_ chapters: [OutlineChapter]) -> [Row] {
+        let namedZero = chapters.contains { chapter in
+            raw(chapter) == 0 && !missingTitle(chapter, raw: 0)
+        }
+        var rows: [Row] = []
+        var unnamedZero: [Row] = []
+        for chapter in chapters {
+            guard let raw = raw(chapter) else {
+                rows.append(Row(chapter: chapter, number: nil, untitled: false))
+                continue
+            }
+            let missing = missingTitle(chapter, raw: raw)
+            if raw == 0 && missing {
+                if chapter.hadithCount > 0 || !chapter.firstProviderHadithId.isEmpty {
+                    unnamedZero.append(Row(chapter: chapter, number: nil, untitled: true))
+                }
+            } else {
+                rows.append(Row(chapter: chapter, number: display(raw: raw, namedZero: namedZero), untitled: missing))
+            }
+        }
+        return rows + unnamedZero
+    }
 }
 
 /// Volume index for the current collection, served from the cached outline.
@@ -524,7 +564,7 @@ struct CollectionOutlineSheet: View {
 
     var body: some View {
         let booksOnly =
-            model.isLayeredReading && presentsFawazBooks(model.currentPageHadiths.first, volumes: model.volumes)
+            model.isLayeredReading && fawazWrapperTitle(model.currentPageHadiths.first, volumes: model.volumes) != nil
         ReaderSheetChrome(
             title: "Contents",
             subtitle: LibraryEditionGroup.collectionDisplayTitle(
@@ -543,21 +583,6 @@ struct CollectionOutlineSheet: View {
                 } else {
                     List {
                         Section {
-                            if let edition = model.currentPageHadiths.first?.layeredArabicEdition {
-                                DisclosureGroup {
-                                    Text(verbatim: "\(edition.editionId) · \(edition.revision)")
-                                    if let translation {
-                                        Text(verbatim: translation.text.sourceLabel)
-                                    }
-                                } label: {
-                                    Text(verbatim: edition.publisher).frame(minHeight: 44)
-                                }
-                                .appFont(.footnote)
-                                .foregroundStyle(palette.textPrimary)
-                                .tint(palette.interactive)
-                                .listRowBackground(Color.clear)
-                                .accessibilityIdentifier("reader.contents.edition")
-                            }
                             jumpField
                                 .listRowBackground(Color.clear)
                                 .listRowInsets(EdgeInsets())
@@ -570,7 +595,7 @@ struct CollectionOutlineSheet: View {
                                 .accessibilityIdentifier(jumpError == nil ? "reader.contents.jumpHint" : "reader.contents.jumpError")
                         }
                         Section {
-                            ForEach(model.volumes) { volume in
+                            ForEach(contentsVolumes) { volume in
                                 Group {
                                     if model.isLayeredReading {
                                         volumeDisclosure(volume, chapters: volume.chapters ?? [], booksOnly: booksOnly)
@@ -625,6 +650,18 @@ struct CollectionOutlineSheet: View {
     }
 
     private var outlineSecondary: Color { palette.textPrimary.opacity(0.84) }
+
+    private var localNamedZero: Bool {
+        model.volumes.contains {
+            $0.volumeId == "0" && !ReaderContentsBookNumber.untitled($0.title, raw: 0)
+        }
+    }
+
+    private var contentsVolumes: [OutlineVolume] {
+        guard model.isLocalPreview, !localNamedZero else { return model.volumes }
+        let zero = model.volumes.filter { $0.volumeId == "0" && $0.hadithCount > 0 }
+        return model.volumes.filter { $0.volumeId != "0" } + zero
+    }
 
     /// Jump-to-reference: a well-formed hadith number dismisses and
     /// navigates through the same path as canonical links (stale numbers
@@ -736,8 +773,13 @@ struct CollectionOutlineSheet: View {
         .accessibilityIdentifier("reader.volume.\(volume.volumeId)")
         if expansion.wrappedValue {
             if !booksOnly && volume.hadithCount > 0 { volumeStartRow(volume) }
-            let rows = booksOnly ? chapters.filter { !isEmptyFawazPlaceholder($0) } : chapters
-            ForEach(rows) { chapter in chapterRow(volume: volume, chapter: chapter) }
+            if booksOnly {
+                ForEach(ReaderContentsBookNumber.rows(chapters)) { row in
+                    chapterRow(volume: volume, chapter: row.chapter, book: row)
+                }
+            } else {
+                ForEach(chapters) { chapter in chapterRow(volume: volume, chapter: chapter) }
+            }
         }
     }
 
@@ -757,21 +799,36 @@ struct CollectionOutlineSheet: View {
         .accessibilityIdentifier("reader.contents.volumeStart.\(volume.volumeId)")
     }
 
-    private func chapterRow(volume: OutlineVolume, chapter: OutlineChapter) -> some View {
+    private func chapterRow(
+        volume: OutlineVolume, chapter: OutlineChapter, book: ReaderContentsBookNumber.Row? = nil
+    ) -> some View {
         let localized = titleDigest == selectedDigest ? titles[volume.volumeId]?[chapter.chapterId ?? ""] : nil
         let arabic = localized == nil ? chapter.arabicTitle : chapter.title
         let display = ReaderChapterLine.displayTitle(
             title: localized ?? chapter.title, arabicTitle: arabic,
             arabicVisible: arabicVisible, translationVisible: translationVisible && model.language != "ar")
+        let visibleTitle: String
+        if book?.untitled == true, localized == nil {
+            visibleTitle = String(localized: "Passages without a book title", table: "ReaderContents", locale: locale)
+        } else if let raw = ReaderContentsBookNumber.raw(chapter), book != nil, localized == nil,
+            ReaderContentsBookNumber.untitled(chapter.title, raw: raw), let arabic, !arabic.isEmpty
+        {
+            visibleTitle = arabic
+        } else {
+            visibleTitle = display
+        }
+        let numberedTitle =
+            book?.number.map { "\($0.formatted(.number.locale(locale))). \(visibleTitle)" } ?? visibleTitle
         return Button {
             model.selectChapter(volumeId: volume.volumeId, chapter: chapter); dismiss()
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text(display).appFont(.body, weight: chapter.isBookHeading ? .semibold : .regular).foregroundStyle(
-                        palette.textPrimary)
+                    Text(verbatim: numberedTitle)
+                        .appFont(.body, weight: chapter.isBookHeading ? .semibold : .regular)
+                        .foregroundStyle(palette.textPrimary)
                     if let subtitle = ReaderChapterLine.arabicSubtitle(
-                        title: display, arabicTitle: arabic, arabicVisible: arabicVisible)
+                        title: visibleTitle, arabicTitle: arabic, arabicVisible: arabicVisible)
                     {
                         Text(subtitle)
                             .font(.subheadline)
@@ -822,7 +879,14 @@ struct CollectionOutlineSheet: View {
                 (0x0600...0x06ff).contains($0.value)
             }
         let title: String
-        if model.usesSourceBookLabels, let book = Int(model.sourceBookLabel(volume)) {
+        if model.isLocalPreview, let raw = Int(volume.volumeId), raw >= 0 {
+            let displayNumber = ReaderContentsBookNumber.display(raw: raw, namedZero: localNamedZero)
+            let label =
+                ReaderContentsBookNumber.untitled(volume.title, raw: raw)
+                ? String(localized: "Passages without a book title", table: "ReaderContents", locale: locale)
+                : volume.title
+            title = displayNumber.map { "\($0.formatted(.number.locale(locale))). \(label)" } ?? label
+        } else if model.usesSourceBookLabels, let book = Int(model.sourceBookLabel(volume)) {
             let division = AppLocalization.string(model.sourceDivisionKey, locale: locale)
             let label = "\(division) \(book.formatted(.number.locale(locale)))"
             if model.usesNumericSections {
@@ -869,10 +933,8 @@ struct ReaderSettingsSheet: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
     @Environment(\.readerPalette) private var palette
-    @Environment(\.readerTheme) private var readerTheme
-    @Environment(\.readerLocalAppearance) private var readerLocalAppearance
-    @Environment(\.readerSystemDark) private var readerSystemDark
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var detent: PresentationDetent = .height(480)
     @State private var path: [ReaderPreferencePanel] = {
         #if DEBUG
         switch NativeFinishingFixtureView.readerScreen {
@@ -935,9 +997,17 @@ struct ReaderSettingsSheet: View {
             }
         }
         .tint(palette.interactive)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(480), .large])
+        .presentationDetents(
+            dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(480), .large],
+            selection: Binding(
+                get: { dynamicTypeSize.isAccessibilitySize ? .large : detent },
+                set: { detent = $0 })
+        )
+        .onChange(of: path, initial: true) { _, next in
+            if next.last == .language { detent = .large }
+        }
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
+        .preferredColorScheme(palette.isDark ? .dark : .light)
     }
 
     private var closeControl: some ToolbarContent {
@@ -1844,10 +1914,13 @@ struct ReaderJustifiedText: UIViewRepresentable {
             let system = UIFont.systemFont(ofSize: size)
             face = UIFont(descriptor: system.fontDescriptor.withDesign(.serif) ?? system.fontDescriptor, size: size)
         case .translation(.monospace): face = .monospacedSystemFont(ofSize: size, weight: .regular)
-        case .arabic(.system): face = .systemFont(ofSize: size, weight: .medium)
-        case .arabic(.amiri): face = UIFont(name: "Amiri-Regular", size: size) ?? .systemFont(ofSize: size, weight: .medium)
-        case .arabic(.scheherazadeNew): face = UIFont(name: "ScheherazadeNew-Regular", size: size) ?? .systemFont(ofSize: size, weight: .medium)
-        case .arabic(.notoNaskhArabic): face = UIFont(name: "NotoNaskhArabic-Regular", size: size) ?? .systemFont(ofSize: size, weight: .medium)
+        case .arabic(.system): face = .systemFont(ofSize: size, weight: .regular)
+        case .arabic(.amiri):
+            face = UIFont(name: "Amiri-Regular", size: size) ?? .systemFont(ofSize: size, weight: .regular)
+        case .arabic(.scheherazadeNew):
+            face = UIFont(name: "ScheherazadeNew-Regular", size: size) ?? .systemFont(ofSize: size, weight: .regular)
+        case .arabic(.notoNaskhArabic):
+            face = UIFont(name: "NotoNaskhArabic-Regular", size: size) ?? .systemFont(ofSize: size, weight: .regular)
         }
         let selectedFont = bold ? UIFont(descriptor: face.fontDescriptor.withSymbolicTraits(.traitBold) ?? face.fontDescriptor, size: size) : face
         let paragraph = NSMutableParagraphStyle()

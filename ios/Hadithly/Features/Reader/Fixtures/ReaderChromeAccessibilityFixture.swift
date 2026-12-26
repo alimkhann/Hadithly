@@ -10,6 +10,7 @@ struct ReaderChromeAccessibilityFixture: View {
         VStack {
             ReaderMenuStack(
                 bookmarked: bookmarked, positionedReference: "Original %lld %@ اسم", palette: palette,
+                readingLanguage: SupportedLanguages.language(for: "en").name,
                 onContents: { callbacks += 1 }, onSaved: { callbacks += 1 }, onSettings: { callbacks += 1 },
                 onBookmark: {
                     bookmarked.toggle()

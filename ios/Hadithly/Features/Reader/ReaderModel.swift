@@ -72,10 +72,21 @@ struct ReaderPassageWindow {
             }
         }
 
+        struct RetainedGroup {
+            let window: ReaderPassageWindow
+            let accessReceipt: Int
+            let main: [String: PublishedReadingOutcome]
+            let comparison: [String: PublishedReadingOutcome]
+            let fallback: Set<String>
+        }
+
         private var scope: Scope?
         private var starts: [Start] = []
+        private var admittedStarts: [Start] = []
+        private var retained: [RetainedGroup] = []
         private var cursor = 0
         private static let capacity = 16
+        private static let retainedCapacity = 4
 
         private func matches(_ window: ReaderPassageWindow, _ current: Scope) -> Bool {
             scope == current && starts.indices.contains(cursor) && starts[cursor] == Start(window.pages[0])
@@ -95,21 +106,48 @@ struct ReaderPassageWindow {
             from window: ReaderPassageWindow, in current: Scope, layout: Layout
         ) -> Int? {
             guard let index = window.nextIndex(in: layout) else { return nil }
-            if let boundary = following(from: window, in: current), index >= boundary.index { return nil }
+            guard matches(window, current), starts.indices.contains(cursor + 1) else { return index }
+            let origin = starts[cursor]
+            let following = starts[(cursor + 1)...]
+            let boundary =
+                admittedStarts.contains(origin)
+                ? following.first : following.first(where: { admittedStarts.contains($0) })
+            if let boundary, index >= boundary.index { return nil }
             return index
         }
 
+        func returning(
+            to page: ReaderPageResult, in current: Scope, accessReceipt: Int?
+        ) -> RetainedGroup? {
+            guard scope == current, let accessReceipt else { return nil }
+            return retained.last {
+                $0.accessReceipt == accessReceipt && $0.window.starts(at: page)
+            }
+        }
+
         mutating func commit(
-            from window: ReaderPassageWindow, to page: ReaderPageResult, in current: Scope
+            from window: ReaderPassageWindow, to page: ReaderPageResult, in current: Scope,
+            keeping group: RetainedGroup? = nil
         ) {
             guard let origin = Start(window.pages[0]), let destination = Start(page) else {
                 self = Self()
                 return
             }
             if !matches(window, current) {
+                self = Self()
                 scope = current
                 starts = [origin]
-                cursor = 0
+            }
+            if window.rows.count > 1, !admittedStarts.contains(origin) { admittedStarts.append(origin) }
+            if let group, group.window.starts(at: window.pages[0]) {
+                retained.removeAll { $0.window.starts(at: window.pages[0]) }
+                retained.append(group)
+                if retained.count > Self.retainedCapacity { retained.removeFirst() }
+            }
+            if starts.indices.contains(cursor + 1) {
+                let after = cursor + 1
+                let end = starts[after...].firstIndex(where: { $0.index > window.lastIndex }) ?? starts.endIndex
+                starts.removeSubrange(after..<end)
             }
             if previous(from: window, in: current) == destination {
                 cursor -= 1
@@ -128,8 +166,16 @@ struct ReaderPassageWindow {
                 }
             } else {
                 self = Self()
+                return
+            }
+            let kept = starts
+            admittedStarts.removeAll { !kept.contains($0) }
+            retained.removeAll { group in
+                guard let start = Start(group.window.pages[0]) else { return true }
+                return !kept.contains(start)
             }
         }
+
     }
 
     struct AccessReview {
@@ -754,7 +800,10 @@ final class ReaderModel {
         let ticket = publicationReview.begin()
         let locale = language
         curatedAccessTask = Task { [weak self] in
-            defer { self?.publicationReview.finish(ticket) }
+            defer {
+                self?.publicationReview.finish(ticket)
+                self?.warmAdjacentVolumes()
+            }
             do {
                 try await session.refreshAccess(locale: locale) { [weak self] denial in
                     guard let self, !Task.isCancelled, layeredSession === session else { return }
@@ -965,6 +1014,7 @@ final class ReaderModel {
     private var pageTask: Task<Void, Never>?
     private var warmingTask: Task<Void, Never>?
     private var warmingGeneration = 0
+    private var preparedPublications: [PreparedNeighbor] = []
     private(set) var pageGeneration = 0
     private(set) var navigationRevision = 0
     private enum PageLoadOperation {
@@ -1424,16 +1474,16 @@ final class ReaderModel {
         guard let volume = selectedVolumeId else { return nil }
         let index = turn == .next ? nextTurnIndex : previousTurnIndex
         if (turn == .next ? hasNextPage : hasPreviousPage) {
-            guard index != pageIndex, pages.indices.contains(index), !pages[index].isPlaceholder else { return nil }
+            guard index != pageIndex, let page = preparedPayload(volume: volume, index: index) else { return nil }
             if let window = activeWindow {
                 let expected = turn == .previous ? previousGroup : turnHistory.following(from: window, in: turnScope)
                 if let expected, expected.index == index,
-                    ReaderPassageWindow.TurnHistory.Start(pages[index]) != expected
+                    ReaderPassageWindow.TurnHistory.Start(page) != expected
                 {
                     return nil
                 }
             }
-            return renderedPage(volumeId: volume, index: index, payload: pages[index])
+            return renderedPage(volumeId: volume, index: index, payload: page)
         }
         guard let neighbor = turn == .next ? nextVolume : previousVolume else { return nil }
         let page = turn == .next
@@ -1441,6 +1491,18 @@ final class ReaderModel {
             : pageStore.peekLast(collection: collectionSlug, volume: neighbor.volumeId)
         guard let page else { return nil }
         return renderedPage(volumeId: neighbor.volumeId, index: max(0, page.page - 1), payload: page)
+    }
+
+    private func preparedPayload(volume: String, index: Int) -> ReaderPageResult? {
+        if selectedVolumeId == volume, pages.indices.contains(index), !pages[index].isPlaceholder,
+            pageStore.isCompatible(pages[index], collection: collectionSlug)
+        {
+            return pages[index]
+        }
+        guard let cached = pageStore.peek(collection: collectionSlug, volume: volume, index: index),
+            pageStore.isCompatible(cached, collection: collectionSlug)
+        else { return nil }
+        return cached
     }
 
     func isCommitted(_ context: RenderedPageContext) -> Bool {
@@ -1454,10 +1516,12 @@ final class ReaderModel {
         guard context.generation == pageGeneration, context.storeGeneration == pageStore.contextVersion else { return false }
         if context.volume.volumeId == selectedVolumeId {
             guard activeWindow == nil || context.index == previousTurnIndex || context.index == nextTurnIndex,
-                pages.indices.contains(context.index), pages[context.index].items == context.payload.items,
-                renderedPage(volumeId: context.volume.volumeId, index: context.index, payload: pages[context.index])?.id
-                    == context.id
+                let page = preparedPayload(volume: context.volume.volumeId, index: context.index),
+                page.items == context.payload.items,
+                renderedPage(volumeId: context.volume.volumeId, index: context.index, payload: page)?.id == context.id
             else { return false }
+            while pages.count <= context.index { pages.append(emptyPage()) }
+            pages[context.index] = page
             requestTurn(.page(context.volume.volumeId, context.index))
             guard pendingTurn == nil, isCommitted(context), pages[pageIndex].items == context.payload.items else {
                 return false
@@ -1760,6 +1824,7 @@ final class ReaderModel {
         let identity = current()
         guard passageWindow?.append(probe, measured: measured, current: identity, layout: live) == true else { return }
         applyPublication(resolved, to: row)
+        warmAdjacentVolumes()
     }
 
     var activePageIndex: Int { activeWindow?.activeIndex(leading: lastStableAnchor) ?? pageIndex }
@@ -1803,7 +1868,24 @@ final class ReaderModel {
         {
             return false
         }
-        turnHistory.commit(from: window, to: page, in: turnScope)
+        let keys = Set(window.rows.map(\.internalId))
+        let group: ReaderPassageWindow.TurnHistory.RetainedGroup?
+        if window.rows.count > 1, translationsSettled, let access = publicationReview.receipt,
+            window.rows.allSatisfy({
+                readingChannels.canContinue(
+                    language: language, main: mainOutcomes[$0.internalId],
+                    comparison: comparisonOutcomes[$0.internalId],
+                    arabicFallbackAvailable: !$0.arabicText.isEmpty)
+            })
+        {
+            group = .init(
+                window: window, accessReceipt: access, main: mainOutcomes.filter { keys.contains($0.key) },
+                comparison: comparisonOutcomes.filter { keys.contains($0.key) },
+                fallback: fallbackPassages.intersection(keys))
+        } else {
+            group = nil
+        }
+        turnHistory.commit(from: window, to: page, in: turnScope, keeping: group)
         return true
     }
 
@@ -2002,7 +2084,7 @@ final class ReaderModel {
             do {
                 session = try await offlineStore.openLayeredReader(
                     collectionSlug, locale: language, installedOnly: installedOnly || localResume != nil,
-                    guestPosition: localResume)
+                    guestPosition: localResume, hasExplicitTranslation: publishedProfile.preferred[language] != nil)
             } catch is URLError where !known {
                 return nil
             }
@@ -3090,23 +3172,133 @@ final class ReaderModel {
         warmingGeneration += 1
         warmingTask?.cancel()
         warmingTask = nil
+        preparedPublications = []
+    }
+
+    private struct PreparedNeighbor {
+        let start: ReaderPassageWindow.TurnHistory.Start
+        let row: ReaderHadith
+        let session: ObjectIdentifier
+        let scope: ReaderPassageWindow.TurnHistory.Scope
+        let receipt: Int
+        let language: String
+        let channels: ReaderPassageWindow.Channels
+        let arabicDigest: String
+        let expiresAt: Double
+        let publication: Publication?
+
+        var blockDigests: [String] {
+            [publication?.main, publication?.comparison].compactMap {
+                if case .available(let block) = $0 { return block.digest }
+                return nil
+            }
+        }
+    }
+
+    private func preparedPublication(for page: ReaderPageResult, session: LayeredReaderSession) -> PreparedNeighbor? {
+        guard let start = ReaderPassageWindow.TurnHistory.Start(page), let row = page.items.first,
+            let receipt = publicationReview.receipt, currentLibrarySession() == readingBinding,
+            pageStore.isCompatible(page, collection: collectionSlug)
+        else { return nil }
+        let scope = turnScope
+        let channels = readingChannels
+        return preparedPublications.last {
+            $0.start == start && $0.row == row && $0.session == ObjectIdentifier(session)
+                && $0.scope == scope && $0.receipt == receipt && $0.language == language && $0.channels == channels
+                && session.permitsPreparedReading(
+                    arabicDigest: $0.arabicDigest, expiresAt: $0.expiresAt,
+                    translationDigests: $0.blockDigests)
+        }
+    }
+
+    func preparedReadingPublication(
+        for row: ReaderHadith, in context: RenderedPageContext
+    ) -> ReaderSizingPublication? {
+        guard !isCommitted(context), context.generation == pageGeneration,
+            context.storeGeneration == pageStore.contextVersion, context.payload.items.first == row,
+            let session = layeredSession,
+            let publication = preparedPublication(for: context.payload, session: session)?.publication
+        else { return nil }
+        return .init(main: publication.main, fallback: publication.fallback)
+    }
+
+    private func layeredWarmTargets() -> [(volume: String, index: Int)] {
+        guard phase == .reading, let selected = selectedVolumeId,
+            pages.indices.contains(pageIndex), !pages[pageIndex].isPlaceholder
+        else { return [] }
+        let page = pages[pageIndex]
+        var edges: [(String, Int)] = []
+        if nextTurnIndex < page.totalPages {
+            edges.append((selected, nextTurnIndex))
+        } else if let nextVolume {
+            edges.append((nextVolume.volumeId, 0))
+        }
+        if previousTurnIndex >= 0 {
+            edges.append((selected, previousTurnIndex))
+        } else if let previousVolume {
+            edges.append((previousVolume.volumeId, previousVolume.hadithCount - 1))
+        }
+        return edges
+    }
+
+    private func prepareNeighborPublication(
+        _ page: ReaderPageResult, session: LayeredReaderSession, warming: Int, generation: Int
+    ) async {
+        guard let start = ReaderPassageWindow.TurnHistory.Start(page), let row = page.items.first,
+            let receipt = publicationReview.receipt, translationsSettled,
+            preparedPublication(for: page, session: session) == nil
+        else { return }
+        let scope = turnScope
+        let locale = language
+        let channels = readingChannels
+        func current() -> Bool {
+            !Task.isCancelled && warmingGeneration == warming && translationGeneration == generation
+                && layeredSession === session && turnScope == scope && language == locale && readingChannels == channels
+                && currentLibrarySession() == readingBinding && publicationReview.receipt == receipt
+                && layeredWarmTargets().contains { $0.volume == start.volume && $0.index == start.index }
+        }
+        guard current(),
+            let result = await readPublication(for: row, session: session, generation: generation, preview: true),
+            current()
+        else { return }
+        func stable(_ outcome: PublishedReadingOutcome?) -> Bool {
+            switch outcome {
+            case .none, .available: true
+            default: false
+            }
+        }
+        let publication = stable(result.main) && stable(result.comparison) ? result : nil
+        let blocks: [PublishedReadingBlock] = [publication?.main, publication?.comparison].compactMap {
+            if case .available(let block) = $0 { return block }
+            return nil
+        }
+        let digest = await session.referenceDigest
+        let deadline = min(await session.deadline, blocks.map(\.expiresAt).min() ?? .infinity)
+        guard current(), row.arabicManifestDigest == digest,
+            await session.permitsRetainedReading([row], blocks: blocks), current(),
+            session.permitsPreparedReading(
+                arabicDigest: digest, expiresAt: deadline, translationDigests: blocks.map(\.digest))
+        else { return }
+        preparedPublications.removeAll { $0.start == start }
+        preparedPublications.append(
+            .init(
+                start: start, row: row, session: ObjectIdentifier(session), scope: scope, receipt: receipt,
+                language: locale, channels: channels, arabicDigest: digest, expiresAt: deadline,
+                publication: publication))
+        if preparedPublications.count > 2 { preparedPublications.removeFirst() }
+        preparedPageRevision += 1
     }
 
     func warmAdjacentVolumes() {
         guard warmingTask == nil, !isReadingPartialEdition else { return }
         let session = layeredSession
         let targets: [(volume: String, index: Int)]
-        if session != nil {
-            guard phase == .reading, pages.indices.contains(pageIndex), !pages[pageIndex].isPlaceholder else { return }
-            let page = pages[pageIndex]
-            var edges: [(String, Int)] = []
-            if page.page <= 2, let previousVolume {
-                edges.append((previousVolume.volumeId, previousVolume.hadithCount - 1))
+        if let session {
+            targets = layeredWarmTargets().filter { edge in
+                guard let cached = preparedPayload(volume: edge.0, index: edge.1) else { return true }
+                return translationsSettled && publicationReview.receipt != nil
+                    && preparedPublication(for: cached, session: session) == nil
             }
-            if page.totalPages - page.page <= 2, let nextVolume {
-                edges.append((nextVolume.volumeId, 0))
-            }
-            targets = edges.filter { pageStore.peek(collection: collectionSlug, volume: $0.0, index: $0.1) == nil }
         } else {
             targets = ReaderPrefetchTargets.adjacentVolumeIds(volumes: volumes, selectedVolumeId: selectedVolumeId)
                 .map { ($0, 0) }
@@ -3116,26 +3308,54 @@ final class ReaderModel {
         let generation = warmingGeneration
         let originVolume = selectedVolumeId
         let originIndex = pageIndex
+        let originBoundary = activeWindow?.lastIndex
         warmingTask = Task { [weak self] in
             guard let self else { return }
+            let translationGeneration = self.translationGeneration
+            let canPrepare = self.translationsSettled
+            let receipt = self.publicationReview.receipt
+            if session != nil {
+                let edges = self.layeredWarmTargets()
+                self.preparedPublications.removeAll { prepared in
+                    !edges.contains { $0.volume == prepared.start.volume && $0.index == prepared.start.index }
+                }
+            }
             defer {
                 if generation == self.warmingGeneration {
                     self.warmingTask = nil
                     if session != nil, self.layeredSession === session,
                         self.selectedVolumeId != originVolume || self.pageIndex != originIndex
+                            || self.activeWindow?.lastIndex != originBoundary
+                            || self.translationGeneration != translationGeneration
+                            || self.publicationReview.receipt != receipt
+                            || (!canPrepare && self.translationsSettled)
                     {
                         self.warmAdjacentVolumes()
                     }
                 }
             }
+            var pages: [ReaderPageResult] = []
             for (volumeId, index) in targets {
                 guard !Task.isCancelled, self.layeredSession === session else { return }
-                if (try? await self.fetchReaderPage(index, volumeId: volumeId)) != nil,
-                    generation == self.warmingGeneration, !Task.isCancelled, self.layeredSession === session
+                let cached = self.preparedPayload(volume: volumeId, index: index)
+                let page: ReaderPageResult?
+                if let cached {
+                    page = cached
+                } else {
+                    page = try? await self.fetchReaderPage(index, volumeId: volumeId)
+                }
+                if let page, generation == self.warmingGeneration, !Task.isCancelled,
+                    self.layeredSession === session
                 {
+                    pages.append(page)
                     self.preparedPageRevision += 1
                     await self.loadLayeredVolumeTitle(volumeId, cachedOnly: true)
                 }
+            }
+            guard let session, self.translationsSettled else { return }
+            for page in pages {
+                await self.prepareNeighborPublication(
+                    page, session: session, warming: generation, generation: translationGeneration)
             }
         }
     }
@@ -3170,15 +3390,63 @@ final class ReaderModel {
             pageIndex = index
             return
         }
+        let scope = turnScope
+        let origin = pages[pageIndex]
+        let retained = turnHistory.returning(to: origin, in: scope, accessReceipt: publicationReview.receipt)
+        let prepared = preparedPublication(for: origin, session: session)?.publication
         clearPublishedBlocks()
-        passageWindow = ReaderPassageWindow(pages[pageIndex])
+        passageWindow = ReaderPassageWindow(origin)
         scheduledChannels = readingChannels
         translations = [:]
         translationGeneration += 1
         let generation = translationGeneration
         let restoring = lastStableNormalizedOffset > 0 && rows.contains { $0 == lastStableAnchor }
+        if let prepared, let row = origin.items.first {
+            applyPublication(prepared, to: row)
+        }
+        if prepared != nil, retained == nil, rows.count == 1 {
+            translationsSettled = true
+            resolveSettledPassage()
+            if restoring, verticalLanding == nil { reanchorAfterLayoutChange() }
+            queueGuestPositionAfterPublication()
+            warmAdjacentVolumes()
+            return
+        }
         translationTask = Task { [weak self] in
+            if let retained, let self {
+                let blocks: [PublishedReadingBlock] =
+                    (Array(retained.main.values) + Array(retained.comparison.values)).compactMap {
+                        if case .available(let block) = $0 { return block }
+                        return nil
+                    }
+                let permitted = await session.permitsRetainedReading(retained.window.rows, blocks: blocks)
+                guard !Task.isCancelled, translationGeneration == generation, layeredSession === session,
+                    currentLibrarySession() == readingBinding, passageWindow?.starts(at: origin) == true
+                else { return }
+                if permitted, turnScope == scope, publicationReview.receipt == retained.accessReceipt {
+                    passageWindow = retained.window
+                    mainOutcomes = retained.main
+                    comparisonOutcomes = retained.comparison
+                    fallbackPassages = retained.fallback
+                    for (key, outcome) in retained.main {
+                        if case .available(let block) = outcome { translations[key] = .loaded(block.text) }
+                    }
+                    translationsSettled = true
+                    schedulePublishedExpiry()
+                    resolveSettledPassage()
+                    if restoring, verticalLanding == nil { reanchorAfterLayoutChange() }
+                    queueGuestPositionAfterPublication()
+                    warmAdjacentVolumes()
+                    return
+                }
+            }
             for row in rows {
+                if let self, row == origin.items.first,
+                    let stillPrepared = self.preparedPublication(for: origin, session: session)?.publication
+                {
+                    self.applyPublication(stillPrepared, to: row)
+                    continue
+                }
                 guard
                     let resolved = await self?.readPublication(
                         for: row, session: session, generation: generation, showPrimaryImmediately: true),
@@ -3191,6 +3459,7 @@ final class ReaderModel {
             self?.resolveSettledPassage()
             if restoring, self?.verticalLanding == nil { self?.reanchorAfterLayoutChange() }
             self?.queueGuestPositionAfterPublication()
+            self?.warmAdjacentVolumes()
         }
     }
 
@@ -3221,7 +3490,7 @@ final class ReaderModel {
 
     private func readPublication(
         for row: ReaderHadith, session: LayeredReaderSession, generation: Int,
-        showPrimaryImmediately: Bool = false
+        showPrimaryImmediately: Bool = false, preview: Bool = false
     ) async -> Publication? {
         let locale = language
         let profile = publishedProfile
@@ -3249,7 +3518,8 @@ final class ReaderModel {
             do {
                 (actual, result.fallback) = try await session.readPrimary(
                     row, locale: locale, preference: preference, pinned: pinned,
-                    allowFallback: topic == nil && profile.allowsResolution(for: locale), choices: publishedChoices)
+                    allowFallback: topic == nil && profile.allowsResolution(for: locale), choices: publishedChoices,
+                    preview: preview)
                 result.main = actual.map(PublishedReadingOutcome.available) ?? .unavailable(.unavailable)
             } catch { result.main = .unavailable(.init(error)) }
             guard current() else { return nil }
@@ -3258,7 +3528,7 @@ final class ReaderModel {
         if channels.translation, let second = profile.comparison {
             do {
                 let block = try await session.readPublished(
-                    row, locale: second.locale, choice: second, role: .comparison)
+                    row, locale: second.locale, choice: second, role: .comparison, preview: preview)
                 if block.digest != actual?.digest { result.comparison = .available(block) }
             } catch { result.comparison = .unavailable(.init(error)) }
             guard current() else { return nil }

@@ -66,7 +66,10 @@ class ConvexCostJourneyTest {
         assertTrue(BuildConfig.CONVEX_URL.contains("festive-cobra-664"))
         assertNull("Use a guest emulator, never sign out an existing account", Clerk.user)
         val original = app.preferences.preferences.value
-        assertTrue("Pin the default reading sizes", original.arabicFontSize == 26f && original.translationFontSize == 16f)
+        assertTrue(
+            "Pin the default reading sizes",
+            original.arabicFontSize == 24f && original.translationFontSize == 16f
+        )
         val onboarded = app.settings.onboardingCompleted.value
         val started = System.currentTimeMillis() - (SystemClock.uptimeMillis() - Process.getStartUptimeMillis())
         try {

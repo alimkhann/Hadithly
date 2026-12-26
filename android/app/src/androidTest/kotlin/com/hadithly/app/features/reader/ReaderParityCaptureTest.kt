@@ -129,6 +129,7 @@ class ReaderParityCaptureTest {
             menu.assertIsDisplayed()
             capture(app.cacheDir, "paper-reader")
             menu.performClick()
+            compose.onNodeWithTag("reader.menu.translation").assertDoesNotExist()
             compose.onNodeWithTag("reader.menu.settings").assertIsDisplayed().performClick()
             compose.onNodeWithTag("reader.quickTheme.paper").assertDoesNotExist()
             compose.onNodeWithTag("reader.settings.title").assertIsDisplayed()

@@ -51,6 +51,72 @@ import org.junit.Test
 
 class LayeredContentTest {
     @Test
+    fun classicEnglishCanAdoptOnlyTheSameAuthorizedTitleVariantWithoutExplicitPin() {
+        fun hash(char: String) = char.repeat(64)
+        val content = hash("1")
+        val template = arabicManifest()
+        val baseManifest = template.copy(
+            collectionId = "bukhari",
+            edition = template.edition.copy(
+                editionId = "sunnah-now-bukhari-ar",
+                publisher = "Sunnah.now",
+                revision = "v0.1.1"
+            )
+        )
+        val classicManifest = baseManifest.copy(
+            kind = "pack",
+            locale = "en",
+            edition = baseManifest.edition.copy(editionId = "sunnah-now-bukhari-en"),
+            arabicContentSHA256 = content,
+            outline = null,
+            passageOrder = null,
+            shards = baseManifest.shards.map {
+                it.copy(arabicIndexSHA256 = it.index.sha256, firstPosition = null)
+            }
+        )
+        val outline = baseManifest.outline!!.first()
+        val extendedManifest = classicManifest.copy(
+            minAppVersion = "0.1.1",
+            translatedOutline = listOf(
+                LayeredManifest.TranslatedOutlineShard(
+                    volumeId = outline.volumeId,
+                    arabicOutlineSHA256 = outline.`object`.sha256,
+                    count = 1,
+                    `object` = LayeredArtifact(hash("2"), 1)
+                )
+            )
+        )
+        fun layer(manifest: LayeredManifest, digest: String, subject: String?) =
+            AuthorizedLayer(manifest, LayeredAccess(hash(digest), 2_000.0, subject))
+        val base = layer(baseManifest, "a", "owner")
+        val classic = layer(classicManifest, "b", "owner")
+        val extended = layer(extendedManifest, "c", "owner")
+        val selected = LayeredSelection(base, content, classic, "/content/layered/")
+        assertTrue(selected.canRefreshLocalTitleVariant("en", false))
+        assertFalse(selected.canRefreshLocalTitleVariant("en", true))
+        assertFalse(selected.canRefreshLocalTitleVariant("ru", false))
+        val refreshed = requireNotNull(selected.adoptingLocalTitleVariant(extended))
+        assertEquals(base.access.manifestSHA256, refreshed.arabic.access.manifestSHA256)
+        assertEquals(extended.access.manifestSHA256, refreshed.translation?.access?.manifestSHA256)
+        assertEquals(classic.access.manifestSHA256, selected.translation?.access?.manifestSHA256)
+        assertFalse(refreshed.canRefreshLocalTitleVariant("en", false))
+        assertNull(selected.adoptingLocalTitleVariant(classic))
+        assertNull(selected.adoptingLocalTitleVariant(layer(extendedManifest, "c", "other")))
+        val changed = extendedManifest.copy(
+            shards = extendedManifest.shards.map { it.copy(pack = LayeredArtifact(hash("4"), 1)) }
+        )
+        assertNull(selected.adoptingLocalTitleVariant(layer(changed, "c", "owner")))
+        val guest = LayeredSelection(
+            layer(baseManifest, "a", null),
+            content,
+            layer(classicManifest, "b", null),
+            selected.artifactPath
+        )
+        assertFalse(guest.canRefreshLocalTitleVariant("en", false))
+        assertNull(guest.adoptingLocalTitleVariant(extended))
+    }
+
+    @Test
     fun wifiOnlyBlocksLayeredDownloadsWithoutAWifiConnection() = runBlocking {
         val root = Files.createTempDirectory("layered-wifi").toFile()
         val api = "http://127.0.0.1:65534"

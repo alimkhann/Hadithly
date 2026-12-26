@@ -1,5 +1,6 @@
 package com.hadithly.app.features.settings
 
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,9 +10,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -112,8 +117,21 @@ internal fun ReaderLanguageAndSourceContent(
                     }.coerceAtLeast(0)
                 }
             )
-            LaunchedEffect(searching) {
-                if (searching) list.scrollToItem(0)
+            LaunchedEffect(options, searching, language) {
+                val index = if (searching) 0 else options.indexOfFirst { it.first == language }
+                if (index >= 0 && options.isNotEmpty()) {
+                    list.scrollToItem(index)
+                    if (!searching) {
+                        withFrameNanos { }
+                        val layout = list.layoutInfo
+                        val row = layout.visibleItemsInfo.firstOrNull { it.index == index }
+                        if (row != null) {
+                            val center =
+                                (layout.viewportStartOffset + layout.viewportEndOffset) / 2f
+                            list.scrollBy(row.offset + row.size / 2f - center)
+                        }
+                    }
+                }
             }
             LazyColumn(
                 state = list,
@@ -160,6 +178,11 @@ private fun PublishedSourceChoices(language: String, content: LayeredTextSetting
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
                 text = { Text(nativeText("Available verified translations")) },
+                trailingIcon = if (preferred == null) {
+                    { Icon(Icons.Filled.Check, contentDescription = null) }
+                } else {
+                    null
+                },
                 modifier = Modifier.testTag("$prefix.publishedSource.default").semantics {
                     role = Role.RadioButton
                     selected = preferred == null
@@ -172,6 +195,11 @@ private fun PublishedSourceChoices(language: String, content: LayeredTextSetting
             options.forEachIndexed { index, option ->
                 DropdownMenuItem(
                     text = { Text(option.label) },
+                    trailingIcon = if (option.manifestDigest == preferred?.manifestDigest) {
+                        { Icon(Icons.Filled.Check, contentDescription = null) }
+                    } else {
+                        null
+                    },
                     modifier = Modifier.testTag("$prefix.publishedSource.$index").semantics {
                         role = Role.RadioButton
                         selected = option.manifestDigest == preferred?.manifestDigest
@@ -485,7 +513,7 @@ private fun UnifiedReadingDownloads(
     }
 }
 
-private fun publishedLanguageLabel(code: String): String {
+internal fun publishedLanguageLabel(code: String): String {
     val locale = java.util.Locale.forLanguageTag(code)
     return SupportedLanguages.all.firstOrNull { it.first == code }?.second
         ?: locale.getDisplayName(locale).ifBlank { code }
