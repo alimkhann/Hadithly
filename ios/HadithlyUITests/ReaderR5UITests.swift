@@ -442,28 +442,28 @@ final class ReaderR5UITests: XCTestCase {
         }
     }
 
-    func testSelectedCurlSurvivesAppearanceChanges() {
+    func testSelectedCurlSurvivesReopeningSimplifiedSettings() {
         let app = edgeFixture(selectedCurl: true)
         defer { app.terminate() }
-        func chooseAppearance(_ name: String) {
+        func reopenSettings() {
             let menu = app.buttons["reader.menu"]
             if !menu.isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
             menu.tap()
             app.buttons["reader.menu.settings"].tap()
-            let appearance = app.buttons["reader.quickTheme.\(name)"]
-            XCTAssertTrue(appearance.waitForExistence(timeout: 5))
-            appearance.tap()
-            XCTAssertTrue(appearance.isSelected)
+            let pageTurn = app.buttons["reader.pageTransition"]
+            XCTAssertTrue(pageTurn.waitForExistence(timeout: 5))
+            XCTAssertEqual(pageTurn.value as? String, "Curl")
+            XCTAssertFalse(app.buttons["reader.quickTheme.paper"].exists)
             app.buttons["reader.settings.close"].tap()
         }
         edgeLocation(app, "2:1")
-        chooseAppearance("original")
+        reopenSettings()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         edgeLocation(app, "3:0")
-        chooseAppearance("serene")
+        reopenSettings()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).tap()
         edgeLocation(app, "2:1")
-        chooseAppearance("quiet")
+        reopenSettings()
     }
 
     func testSelectedCurlRequestsUnpreparedPage() {

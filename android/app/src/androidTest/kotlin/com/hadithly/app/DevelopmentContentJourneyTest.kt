@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -873,7 +874,8 @@ class DevelopmentContentJourneyTest {
         compose.onNodeWithTag("reader.menu.settings").performClick()
         compose.onNodeWithTag("reader.settings.translation").performScrollTo().performClick()
         compose.onNodeWithTag("reader.translationLanguages").performScrollTo().performClick()
-        compose.onNodeWithTag("reader.language.ru").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.language.list").performScrollToNode(hasTestTag("reader.language.ru"))
+        compose.onNodeWithTag("reader.language.ru").performClick()
         compose.onNodeWithTag("reader.settings.close").performClick()
         assertEdition(h1751, "HadeethEnc.com v2.25.0")
     }
@@ -902,10 +904,10 @@ class DevelopmentContentJourneyTest {
                     .performScrollTo().performClick()
                 compose.onNodeWithTag("reader.translationLanguages")
                     .performScrollTo().performClick()
-                compose.onNodeWithTag("reader.language.$locale").performScrollTo().performClick()
-                compose.onNodeWithTag("reader.publishedSource").performScrollTo().performClick()
-                compose.onNodeWithText("HadeethEnc.com · hadeethenc-$locale · $revision")
-                    .performScrollTo().performClick()
+                compose.onNodeWithTag("reader.language.list").performScrollToNode(hasTestTag("reader.language.$locale"))
+                compose.onNodeWithTag("reader.language.$locale").performClick()
+                compose.onNodeWithTag("reader.publishedSource").performClick()
+                compose.onNodeWithText("HadeethEnc.com · hadeethenc-$locale · $revision").performClick()
                 compose.onNodeWithTag("reader.settings.close").performClick()
                 val translated = SemanticsMatcher("Published $locale script") { node ->
                     node.config.getOrNull(SemanticsProperties.Text)
@@ -953,7 +955,8 @@ class DevelopmentContentJourneyTest {
             compose.onNodeWithTag("reader.menu.settings").performClick()
             compose.onNodeWithTag("reader.settings.translation").performScrollTo().performClick()
             compose.onNodeWithTag("reader.translationLanguages").performScrollTo().performClick()
-            compose.onNodeWithTag("reader.language.$locale").performScrollTo().performClick()
+            compose.onNodeWithTag("reader.language.list").performScrollToNode(hasTestTag("reader.language.$locale"))
+            compose.onNodeWithTag("reader.language.$locale").performClick()
             compose.onNodeWithTag("reader.settings.close").performClick()
             assertEdition(h3061, "HadeethEnc.com $edition")
         }
