@@ -140,3 +140,18 @@ export function createLayeredOrigin({ controlPlane, arabicManifestSHA256 }, cach
     },
   };
 }
+
+export function withLayeredDelivery(existing, config) {
+  const privateCache = () => caches.open("hadithly-layered-private");
+  const layered = createLayeredOrigin(config, {
+    match: async key => (await privateCache()).match(key),
+    put: async (key, entry) => (await privateCache()).put(key, entry),
+  });
+  return {
+    fetch(request, env, context) {
+      const path = new URL(request.url).pathname;
+      if (path.startsWith("/.hadithly-layered/")) return denied();
+      return path.startsWith("/content/layered/") ? layered.fetch(request, env, context) : existing.fetch(request, env, context);
+    },
+  };
+}

@@ -1,17 +1,40 @@
 import { internal } from "../_generated/api";
 import { httpAction } from "../_generated/server";
+import { isLocalContentBackend } from "./developmentContent";
 import { LAYERED_ARTIFACT_PATH } from "./layeredRelease";
 import { layeredR2Available, readLayeredR2 } from "./layeredR2";
 
-export const deliverLayeredArtifact = httpAction(async (ctx, request) => {
-  const privateHeaders = { "Cache-Control": "private, no-store", "Vary": "Authorization, X-Hadithly-Local-QA" };
-  const denied = () => new Response(null, { status: 404, headers: privateHeaders });
-  const path = new URL(request.url).pathname.slice(LAYERED_ARTIFACT_PATH.length);
-  const match = /^([0-9a-f]{64})\/([0-9a-f]{64})\/([0-9a-f]{64})$/.exec(path);
-  if (!match) return denied();
+export const LAYERED_ACCESS_PATH = "/content/layered-access/";
+const privateHeaders = { "Cache-Control": "private, no-store", "Vary": "Authorization, X-Hadithly-Local-QA" };
+const denied = () => new Response(null, { status: 404, headers: privateHeaders });
+
+function artifactAddress(url: URL, prefix: string) {
+  const match = /^([0-9a-f]{64})\/([0-9a-f]{64})\/([0-9a-f]{64})$/.exec(url.pathname.slice(prefix.length));
+  if (!match) return null;
   const [, arabicManifestSHA256, layerManifestSHA256, sha256] = match;
+  return { arabicManifestSHA256, layerManifestSHA256, sha256 };
+}
+
+export const authorizeLayeredDelivery = httpAction(async (ctx, request) => {
+  const url = new URL(request.url);
+  const address = artifactAddress(url, LAYERED_ACCESS_PATH);
+  if (!address || url.search || request.headers.has("X-Hadithly-Local-QA") ||
+    address.arabicManifestSHA256 !== process.env.HADITHLY_LAYERED_EDGE_ARABIC_SHA256 ||
+    !(await ctx.auth.getUserIdentity())?.subject) return denied();
+  const artifact = await ctx.runQuery(internal.layeredContent.authorizeLayeredArtifact, { ...address, requireAccount: true });
+  if (!artifact || artifact.authorizedUntil <= Date.now()) return denied();
+  if (!isLocalContentBackend(process.env.CONVEX_CLOUD_URL) &&
+    (!("storage" in artifact) || process.env.HADITHLY_LAYERED_R2_ENABLED !== "true")) return denied();
+  const { sha256, byteSize, authorizedUntil, binary } = artifact;
+  return Response.json({ sha256, byteSize, authorizedUntil, binary: binary === true }, { headers: privateHeaders });
+});
+
+export const deliverLayeredArtifact = httpAction(async (ctx, request) => {
+  const address = artifactAddress(new URL(request.url), LAYERED_ARTIFACT_PATH);
+  if (!address) return denied();
+  const { sha256 } = address;
   const artifact = await ctx.runQuery(internal.layeredContent.authorizeLayeredArtifact, {
-    arabicManifestSHA256, layerManifestSHA256, sha256,
+    ...address,
     localQaKey: request.headers.get("X-Hadithly-Local-QA") ?? undefined,
   });
   if (!artifact || artifact.authorizedUntil <= Date.now()) return denied();

@@ -647,7 +647,7 @@ struct LayeredContentClient: Sendable {
         guard api.scheme == "http", let host = api.host, ["127.0.0.1", "localhost"].contains(host),
             let port = api.port, (1024...65533).contains(port)
         else { return nil }
-        return URL(string: "http://\(host):\(port + 2)").map { ($0, digest) }
+        return URL(string: "http://127.0.0.1:\(port + 2)").map { ($0, digest) }
         #else
         return nil
         #endif

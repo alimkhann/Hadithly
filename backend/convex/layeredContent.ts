@@ -510,16 +510,21 @@ export const getLayeredSearchIndexes = query({
 });
 
 export const authorizeLayeredArtifact = internalQuery({
-  args: { localQaKey, arabicManifestSHA256: v.string(), layerManifestSHA256: v.string(), sha256: v.string() },
+  args: {
+    localQaKey, arabicManifestSHA256: v.string(), layerManifestSHA256: v.string(), sha256: v.string(),
+    requireAccount: v.optional(v.literal(true)),
+  },
   returns: v.union(v.null(),
     v.object({ ...storedLayerObject.fields, authorizedUntil: v.number(), binary: v.optional(v.literal(true)) }),
     v.object({ ...r2LayerObject.fields, authorizedUntil: v.number(), binary: v.optional(v.literal(true)) })),
-  handler: async (ctx, { localQaKey, arabicManifestSHA256, layerManifestSHA256, sha256 }) => {
+  handler: async (ctx, { localQaKey, arabicManifestSHA256, layerManifestSHA256, sha256, requireAccount }) => {
     if (!SHA256.test(sha256)) return null;
     const baseObject = arabicManifestSHA256 === layerManifestSHA256;
     const access = await readInstalledLayers(ctx, localQaKey, arabicManifestSHA256, baseObject ? undefined : layerManifestSHA256);
     const layer = baseObject ? access?.arabic : access?.translation;
     if (!access || !layer) return null;
+    if (requireAccount && (localQaKey !== undefined || !access.arabic.access.protectedAccountSubject ||
+      !layer.access.protectedAccountSubject)) return null;
     const corpusObject = layerObjects(layer.release.manifest).find(object => object.sha256 === sha256);
     const search = corpusObject ? null : await findLayeredSearch(ctx, layerManifestSHA256);
     const searchObject = search?.stagedAt !== undefined && search.withdrawnAt === undefined &&

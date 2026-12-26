@@ -180,6 +180,11 @@ final class LayeredContentTests: XCTestCase {
         let request = try download.artifactRequest(receipt, arabic: arabic, layer: layer)
         XCTAssertEqual(request.url?.absoluteString, "http://127.0.0.1:3212" + path)
         XCTAssertNil(request.value(forHTTPHeaderField: "X-Hadithly-Local-QA"))
+        let localhost = "http://localhost:3210"
+        let localhostPin = localhost + "|" + arabic.manifestSHA256
+        let localhostClient = try XCTUnwrap(
+            LayeredContentClient(accountAPI: URL(string: localhost), account: account, setting: localhostPin))
+        XCTAssertEqual(try localhostClient.artifactRequest(receipt, arabic: arabic, layer: layer).url, request.url)
         let guest = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: local)))
         let open = LayeredAccess(manifestSHA256: arabic.manifestSHA256, expiresAt: 1)
         XCTAssertEqual(try guest.artifactRequest(receipt, arabic: open, layer: open).url?.port, 3211)

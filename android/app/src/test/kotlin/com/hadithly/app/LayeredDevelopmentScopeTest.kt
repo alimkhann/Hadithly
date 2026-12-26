@@ -108,6 +108,10 @@ class LayeredDevelopmentScopeTest {
         val request = client.artifactRequest(receipt, arabic, layer, edge)
         assertEquals("http://127.0.0.1:3212$path", request.url.toString())
         assertNull(request.header("X-Hadithly-Local-QA"))
+        val localhost = "http://localhost:3210"
+        val localhostClient = requireNotNull(LayeredContentClient.developmentAccount(localhost, account))
+        val localhostPin = "$localhost|${arabic.manifestSHA256}"
+        assertEquals(request.url, localhostClient.artifactRequest(receipt, arabic, layer, localhostPin).url)
         val guest = requireNotNull(LayeredContentClient.local(local))
         val public = arabic.copy(protectedAccountSubject = null)
         assertEquals(3211, guest.artifactRequest(receipt, public, public, edge).url.port)

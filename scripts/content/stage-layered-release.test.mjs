@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { chmod, mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
@@ -124,6 +124,23 @@ test("local R2 requires a private absolute path, rejects deployment flags and ve
   await writeFile(join(objects, index.sha256 + ".json"), "test wrong");
   assert.match(run(storage).stderr, /Object receipt mismatch/);
   await assert.rejects(stat(storage), { code: "ENOENT" });
+});
+
+test("local R2 refuses Git worktree storage before creating private files", async t => {
+  const { run, storage } = await localLayer(t);
+  const root = dirname(storage);
+  const worktree = join(root, "worktree");
+  const alias = join(root, "alias");
+  await mkdir(worktree);
+  await writeFile(join(worktree, ".git"), "gitdir: elsewhere\n");
+  await symlink(worktree, alias);
+  for (const parent of [worktree, alias]) {
+    const path = join(parent, "private");
+    const result = run(path);
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /outside all Git worktrees/);
+    await assert.rejects(stat(path), { code: "ENOENT" });
+  }
 });
 
 const require = createRequire(import.meta.url);

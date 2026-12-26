@@ -263,35 +263,21 @@ async function loadTypeScript(file) {
   return import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64"));
 }
 
-async function localR2Worker(site, port, arabicManifestSHA256, destination) {
-  const { Miniflare, Response } = require("miniflare");
+async function localR2Worker(site, apiPort, arabicManifestSHA256, destination) {
+  const { startLocalLayeredWorker } = await import("./content/local-layered-r2.mjs");
+  assert.equal(site, "http://127.0.0.1:" + (apiPort + 1));
+  const { Response } = require("miniflare");
   const r2Persist = destination + ".r2";
   await mkdir(r2Persist, { mode: 0o700 });
   const metrics = { grantChecks: 0, convexBodyBytes: 0, r2Reads: 0, r2Bytes: 0 };
   const network = { offline: false, delayMs: 0 };
-  const worker = new Miniflare({
-    cf: false, host: "127.0.0.1", port, r2Buckets: ["CONTENT"], r2Persist,
-    modules: [
-      { type: "ESModule", path: "local.mjs", contents: `
-        import { createLayeredOrigin } from "./layered-r2-origin.mjs";
-        export default { async fetch(request, env, ctx) {
-          const origin = createLayeredOrigin(${JSON.stringify({ controlPlane: site, arabicManifestSHA256 })},
-            await caches.open("hadithly-layered-private"));
-          const CONTENT = { async get(key) {
-            const object = await env.CONTENT.get(key);
-            await env.RECORD.fetch("https://local.invalid/" + (object?.size ?? 0));
-            return object;
-          } };
-          return origin.fetch(request, { CONTENT }, ctx);
-        } };
-      ` },
-      { type: "ESModule", path: "layered-r2-origin.mjs", contents: await readFile(join(root, "scripts/content/layered-r2-origin.mjs"), "utf8") },
-    ],
-    serviceBindings: { RECORD: event => {
+  const worker = await startLocalLayeredWorker({
+    apiPort, arabicManifestSHA256, storage: r2Persist,
+    record: event => {
       metrics.r2Reads++;
       metrics.r2Bytes += Number(new URL(event.url).pathname.slice(1));
       return new Response(null);
-    } },
+    },
     outboundService: async event => {
       assert.equal(event.method, "POST");
       assert(event.url.startsWith(site + "/content/layered-access/"));
@@ -499,7 +485,7 @@ async function verify() {
     };
     step = "copy authorized Convex downloads into a fresh private local R2 bucket";
     const { migrateLayeredObjects } = await import("./content/migrate-layered-r2.mjs");
-    const { worker, metrics, network } = await localR2Worker(site, config.ports.cloud + 2, ar.sha256, destination);
+    const { worker, metrics, network } = await localR2Worker(site, config.ports.cloud, ar.sha256, destination);
     try {
       const bucket = await worker.getR2Bucket("CONTENT");
       const migrate = source => migrateLayeredObjects({ objects: [...objects.values()], read: source, bucket });

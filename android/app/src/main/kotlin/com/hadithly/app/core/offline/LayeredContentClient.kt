@@ -228,7 +228,7 @@ internal class LayeredContentClient private constructor(
                 apiOrigin.toString() == "https://festive-cobra-664.eu-west-1.convex.cloud" ->
                     URI(ProtectedContentOrigin.WORKER)
                 apiOrigin.scheme == "http" && apiOrigin.host in listOf("127.0.0.1", "localhost") &&
-                    apiOrigin.port <= 65533 -> URI("http://${apiOrigin.host}:${apiOrigin.port + 2}")
+                    apiOrigin.port <= 65533 -> URI("http://127.0.0.1:${apiOrigin.port + 2}")
                 else -> siteOrigin
             }
         } else {

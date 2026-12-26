@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
 import { execFile, execFileSync } from "node:child_process";
-import { lstat, mkdir, readFile, realpath, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -163,19 +163,11 @@ function requireTarget(deployment, cloudURL, existingR2) {
   }
 }
 
-async function stageSearch() {
-  const { backend, "search-index": directory, "search-permission": permissionRef,
-    "approve-search-manifest": approvalSource, deployment,
-    "cloud-url": cloudURL, "existing-r2": existingR2 } = values;
-  if (!backend || !directory || !!approvalSource !== !!permissionRef ||
-    values.manifest || values.grant || values["arabic-release"] || values.review) {
-    throw new StagingInputError("Provide --backend and --search-index. Approval also requires --approve-search-manifest and --search-permission.");
-  }
-  requireTarget(deployment, cloudURL, existingR2);
+async function readSearchIndex(directory) {
   const source = resolve(directory);
   const receipt = JSON.parse(await boundedFile(join(source, "receipt.json"), limits.index));
   const bytes = await boundedFile(join(source, "search.sqlite"), limits.search);
-  if (receipt.searchSchemaVersion !== 1 || !digest.test(receipt.manifestSHA256) ||
+  if (receipt.searchSchemaVersion !== 1 || typeof receipt.manifestSHA256 !== "string" || !digest.test(receipt.manifestSHA256) ||
     receipt.byteSize !== bytes.length || sha256(bytes) !== receipt.indexSHA256 ||
     !bytes.subarray(0, 16).equals(Buffer.from("SQLite format 3\x00"))) {
     throw new StagingInputError("Search index does not match its exact edition receipt");
@@ -190,6 +182,26 @@ async function stageSearch() {
   }
   const index = { searchSchemaVersion: 1, manifestSHA256: receipt.manifestSHA256,
     indexSHA256: receipt.indexSHA256, byteSize: bytes.length, chunks };
+  return { index, contents };
+}
+
+async function verifySearchSource(manifest, index) {
+  const verify = fileURLToPath(new URL("./verify_layered_search.py", import.meta.url));
+  const expected = JSON.stringify({ manifestSHA256: index.manifestSHA256,
+    indexSHA256: index.indexSHA256, byteSize: index.byteSize });
+  await promisify(execFile)("python3", ["-B", verify, resolve(manifest), expected], { timeout: 180_000 });
+}
+
+async function stageSearch() {
+  const { backend, "search-index": directory, "search-permission": permissionRef,
+    "approve-search-manifest": approvalSource, deployment,
+    "cloud-url": cloudURL, "existing-r2": existingR2 } = values;
+  if (!backend || !directory || !!approvalSource !== !!permissionRef ||
+    values.manifest || values.grant || values["arabic-release"] || values.review) {
+    throw new StagingInputError("Provide --backend and --search-index. Approval also requires --approve-search-manifest and --search-permission.");
+  }
+  requireTarget(deployment, cloudURL, existingR2);
+  const { index, contents } = await readSearchIndex(directory);
   const project = await realpath(backend);
   const require = createRequire(resolve(dirname(fileURLToPath(import.meta.url)), "../../backend/package.json"));
   const { cloud, run, putObject } = deployment
@@ -203,10 +215,7 @@ async function stageSearch() {
       permissionRef.length > 1024 || permissionRef !== permissionRef.trim()) {
       throw new StagingInputError("Search approval requires an HTTPS permission reference");
     }
-    const verify = fileURLToPath(new URL("./verify_layered_search.py", import.meta.url));
-    const expected = JSON.stringify({ manifestSHA256: index.manifestSHA256,
-      indexSHA256: index.indexSHA256, byteSize: index.byteSize });
-    await promisify(execFile)("python3", ["-B", verify, resolve(approvalSource), expected], { timeout: 180_000 });
+    await verifySearchSource(approvalSource, index);
     await run("layeredContent:approveLayeredSearch", { index, permissionRef });
     process.stdout.write(JSON.stringify({ approved: true, manifestSHA256: index.manifestSHA256,
       indexSHA256: index.indexSHA256 }) + "\n");
@@ -281,23 +290,23 @@ async function verifyLocalObject(directory, receipt) {
   return bytes;
 }
 
-async function migrateLocalR2(storage, directory, objects) {
+async function migrateLocalR2(storage, directory, objects, search) {
   process.umask(0o077);
-  await mkdir(storage, { recursive: true, mode: 0o700 });
-  const info = await lstat(storage);
-  if (!info.isDirectory() || info.uid !== process.getuid() || (info.mode & 0o077) !== 0) {
-    throw new StagingInputError("--local-r2 requires a private directory owned by the current user.");
-  }
+  const { privateLocalR2Directory } = await import("./local-layered-r2.mjs");
+  const r2Persist = await privateLocalR2Directory(storage, { create: true }).catch(error => {
+    if (error instanceof TypeError) throw new StagingInputError(error.message);
+    throw error;
+  });
   const { migrateLayeredObjects } = await import("./migrate-layered-r2.mjs");
   const { Miniflare } = createRequire(import.meta.url)("miniflare");
   const local = new Miniflare({
-    cf: false, host: "127.0.0.1", r2Persist: storage, r2Buckets: ["CONTENT"],
+    cf: false, host: "127.0.0.1", r2Persist, r2Buckets: ["CONTENT"],
     modules: true, script: "export default { fetch() { return new Response(null, { status: 404 }); } }",
   });
   try {
     return await migrateLayeredObjects({
-      objects: objects.values(), bucket: await local.getR2Bucket("CONTENT"),
-      read: receipt => readLocalObject(directory, receipt),
+      objects: [...objects.values(), ...(search?.index.chunks ?? [])], bucket: await local.getR2Bucket("CONTENT"),
+      read: receipt => search?.contents.get(receipt.sha256) ?? readLocalObject(directory, receipt),
     });
   } finally {
     await local.dispose();
@@ -307,10 +316,12 @@ async function migrateLocalR2(storage, directory, objects) {
 async function localR2() {
   const storage = values["local-r2"];
   const mode = storage === undefined ? "plan" : "local-r2";
-  if (!values.manifest || Object.keys(values).some(key => ![mode, "manifest", "object-dir"].includes(key))) {
+  const allowed = [mode, "manifest", "object-dir"];
+  if (mode === "local-r2" && !values["object-dir"]) allowed.push("search-index");
+  if (!values.manifest || Object.keys(values).some(key => !allowed.includes(key))) {
     throw new StagingInputError(mode === "plan"
       ? "Use --plan with --manifest and optional --object-dir; planning never selects a deployment."
-      : "Use --local-r2 with only --manifest and optional --object-dir.");
+      : "Use --local-r2 with only --manifest and optional --object-dir or --search-index.");
   }
   if (storage !== undefined && !isAbsolute(storage)) {
     throw new StagingInputError("--local-r2 requires an absolute path.");
@@ -324,13 +335,18 @@ async function localR2() {
     await verifyLocalObject(directory, receipt);
     bytes += receipt.byteSize;
   }
+  const search = values["search-index"] === undefined ? null : await readSearchIndex(values["search-index"]);
+  if (search) {
+    if (search.index.manifestSHA256 !== manifestSHA256) throw new StagingInputError("Search edition mismatch");
+    await verifySearchSource(path, search.index);
+  }
   const result = storage === undefined ? {
     mode: "local-read-only", objectCount: objects.size, bytes,
     upperBoundNewR2Objects: objects.size, upperBoundNewR2ObjectBytes: bytes,
-  } : { mode, ...await migrateLocalR2(resolve(storage), directory, objects) };
+  } : { mode, ...await migrateLocalR2(resolve(storage), directory, objects, search) };
   process.stdout.write(JSON.stringify({
     ...result, manifestSHA256, kind: manifest.kind,
-    includesSearchIndex: false, includesPrivateReviewReceipt: false,
+    includesSearchIndex: Boolean(search), includesPrivateReviewReceipt: false,
     hostedInventoryVerified: false, distributionPermissionVerified: false,
   }) + "\n");
 }

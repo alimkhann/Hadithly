@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { createLayeredOrigin } from "./layered-r2-origin.mjs";
+import { createLayeredOrigin, withLayeredDelivery } from "./layered-r2-origin.mjs";
 
 const config = { controlPlane: "https://test-123.eu-west-1.convex.site", arabicManifestSHA256: "a".repeat(64) };
 const bytes = Buffer.alloc(448_839, "0123456789abcdef");
@@ -234,4 +234,12 @@ test("refuses redirects, connection failures and invalid receipts before cache o
   }
   assert.equal(cache.match.mock.callCount(), 0);
   assert.equal(get.mock.callCount(), 0);
+});
+
+test("an opt-in layered route preserves existing routes and never falls through on denial", async () => {
+  const origin = withLayeredDelivery({ fetch: () => new Response("existing") }, config);
+  assert.equal(await (await origin.fetch(new Request("https://fixture.invalid/health"))).text(), "existing");
+  assert.equal((await origin.fetch(new Request(url))).status, 404);
+  assert.equal((await origin.fetch(new Request(url + "/wrong"))).status, 404);
+  assert.equal((await origin.fetch(new Request("https://fixture.invalid/.hadithly-layered/object"))).status, 404);
 });
