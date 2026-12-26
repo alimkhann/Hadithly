@@ -329,7 +329,7 @@ export const outcomePage = query({
 
 const FUTURE_RETIREMENT_LIMIT = 100;
 
-async function consumeRetirements(ctx: MutationCtx, userId: Id<"users">, clientKey: string, closedThrough: number): Promise<number> {
+async function consumeRetirementsExactly(ctx: MutationCtx, userId: Id<"users">, clientKey: string, closedThrough: number): Promise<number> {
   for (let inspected = 0; inspected < FUTURE_RETIREMENT_LIMIT; inspected++) {
     const next = await ctx.db.query("librarySyncRetirements").withIndex("by_user_client_sequence", q => q.eq("userId", userId).eq("clientKey", clientKey).eq("sequence", closedThrough + 1)).unique();
     if (!next) break;
@@ -337,6 +337,28 @@ async function consumeRetirements(ctx: MutationCtx, userId: Id<"users">, clientK
     closedThrough++;
   }
   return closedThrough;
+}
+
+async function consumeRetirements(ctx: MutationCtx, userId: Id<"users">, clientKey: string, closedThrough: number): Promise<number> {
+  if (!Number.isSafeInteger(closedThrough + FUTURE_RETIREMENT_LIMIT + 1)) return consumeRetirementsExactly(ctx, userId, clientKey, closedThrough);
+  const contiguous: Id<"librarySyncRetirements">[] = [];
+  const pending = ctx.db.query("librarySyncRetirements").withIndex("by_user_client_sequence",
+    q => q.eq("userId", userId).eq("clientKey", clientKey).gte("sequence", closedThrough + 1)).order("asc");
+  let requiresExactScan = false;
+  for await (const row of pending) {
+    const next = closedThrough + contiguous.length + 1;
+    if (contiguous.length && row.sequence === next - 1) throw new Error("SYNC_RETIREMENT_DUPLICATE");
+    if (contiguous.length === FUTURE_RETIREMENT_LIMIT) break;
+    if (!Number.isSafeInteger(row.sequence) || row.sequence < next) {
+      requiresExactScan = true;
+      break;
+    }
+    if (row.sequence !== next) break;
+    contiguous.push(row._id);
+  }
+  if (requiresExactScan) return consumeRetirementsExactly(ctx, userId, clientKey, closedThrough);
+  for (const id of contiguous) await ctx.db.delete(id);
+  return closedThrough + contiguous.length;
 }
 
 /** Fences one unsendable sequence, without skipping valid earlier work from a restored copy. */
