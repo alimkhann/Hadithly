@@ -22,7 +22,6 @@ import com.hadithly.app.features.reader.ReaderShare
 import com.hadithly.app.features.reader.ReaderVerticalLanding
 import com.hadithly.app.features.reader.ReaderVerticalLandingPage
 import com.hadithly.app.features.reader.ReaderVerticalLandingRequest
-import com.hadithly.app.features.reader.ReaderShare
 import com.hadithly.app.features.reader.bookmarkDialogRows
 import com.hadithly.app.features.reader.bookmarkPlacementTargets
 import com.hadithly.app.features.reader.pagePillsForPage

@@ -1,6 +1,7 @@
 package com.hadithly.app
 
 import com.hadithly.app.core.data.AuthenticityClaim
+import com.hadithly.app.core.data.CuratedTranslationState
 import com.hadithly.app.core.data.FirstReadingDocument
 import com.hadithly.app.core.data.FirstReadingText
 import com.hadithly.app.core.data.FirstReadingTextKind
@@ -9,6 +10,7 @@ import com.hadithly.app.core.data.ReaderEntryPassage
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
 import com.hadithly.app.core.data.ReaderTargetSource
+import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.ReadingPositionAnchor
 import com.hadithly.app.core.data.SyncHadithSummary
@@ -20,7 +22,9 @@ import com.hadithly.app.core.data.toFavorite
 import com.hadithly.app.core.data.toRef
 import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.links.CanonicalHadithUrl
+import com.hadithly.app.features.reader.ReaderCopyTranslation
 import com.hadithly.app.features.reader.ReaderOpenTarget
+import com.hadithly.app.features.reader.ReaderShare
 import com.hadithly.app.features.reader.savedReference
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
