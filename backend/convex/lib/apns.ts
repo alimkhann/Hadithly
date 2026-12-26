@@ -82,7 +82,7 @@ function providerToken(): string {
     }),
   );
   const signingInput = `${header}.${claims}`;
-  const key = crypto.createPrivateKey(process.env.APNS_PRIVATE_KEY!);
+  const key = crypto.createPrivateKey(process.env.APNS_PRIVATE_KEY!.replace(/\\n/g, "\n"));
   const der = crypto
     .createSign("SHA256")
     .update(signingInput)

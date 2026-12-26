@@ -71,6 +71,12 @@ async function resolveHadith(ctx: QueryCtx | MutationCtx, target: string): Promi
     .unique();
 }
 
+async function requireMatchingReplacement(ctx: QueryCtx | MutationCtx, replacementId: Id<"translations"> | undefined, hadithId: Id<"hadiths"> | undefined, language: string) {
+  if (replacementId === undefined) return;
+  const replacement = await ctx.db.get(replacementId);
+  if (!replacement || replacement.hadithId !== hadithId || replacement.language !== language) throw new Error("Replacement translation does not match");
+}
+
 async function ownDraft(ctx: QueryCtx | MutationCtx, submissionId: Id<"communitySubmissions">) {
   const user = await currentUser(ctx);
   const submission = await ctx.db.get(submissionId);
@@ -117,12 +123,24 @@ export const createEvidenceDraft = mutation({
       if (hadithInternalId !== undefined || args.legacySubmissionId || args.replacesTranslationId ||
         args.language !== v2Target.locale) throw new Error("INVALID_V2_CORRECTION_TARGET");
       if (args.expectedSubject !== user.clerkId) throw new Error("V2_CORRECTION_ACCOUNT_CHANGED");
-    } else if (hadithInternalId === undefined) throw new Error("Unknown hadith");
+    } else {
+      if (hadithInternalId === undefined) throw new Error("Unknown hadith");
+      if (args.expectedSubject !== undefined && args.expectedSubject !== user.clerkId) throw new Error("EVIDENCE_DRAFT_ACCOUNT_CHANGED");
+    }
     if (!/^[A-Za-z0-9_-]{8,100}$/.test(args.draftKey)) throw new Error("Invalid draft key");
     const existing = await ctx.db.query("communitySubmissions").withIndex("by_submitter_draft_key", q => q.eq("submittedBy", user._id).eq("draftKey", args.draftKey)).unique();
     if (existing) {
-      if (v2Target ? !existing.v2Target || !sameV2Target(existing.v2Target, v2Target) : existing.v2Target) {
-        throw new Error("Draft key belongs to another translation");
+      if (v2Target) {
+        if (!existing.v2Target || !sameV2Target(existing.v2Target, v2Target)) throw new Error("Draft key belongs to another translation");
+      } else {
+        const hadith = hadithInternalId === undefined ? null : await resolveHadith(ctx, hadithInternalId);
+        const isLegacyRetry = existing.legacyStatus !== undefined && args.legacySubmissionId === existing._id;
+        if (existing.v2Target || !hadith || existing.hadithId !== hadith._id || existing.language !== args.language.trim() ||
+          (args.legacySubmissionId !== undefined && !isLegacyRetry) ||
+          (!isLegacyRetry && existing.replacesTranslationId !== args.replacesTranslationId)) {
+          throw new Error("Draft key belongs to another translation");
+        }
+        if (isLegacyRetry) await requireMatchingReplacement(ctx, args.replacesTranslationId, hadith._id, existing.language);
       }
       const items = await ctx.db.query("evidenceItems").withIndex("by_submission", q => q.eq("submissionId", existing._id)).collect();
       return snapshot(existing, items);
@@ -147,10 +165,7 @@ export const createEvidenceDraft = mutation({
     else if (!hadithId) throw new Error("Unknown hadith");
     const language = args.language.trim();
     if (!/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(language)) throw new Error("Invalid language");
-    if (args.replacesTranslationId) {
-      const replacement = await ctx.db.get(args.replacesTranslationId);
-      if (!replacement || replacement.hadithId !== hadithId || replacement.language !== language) throw new Error("Replacement translation does not match");
-    }
+    await requireMatchingReplacement(ctx, args.replacesTranslationId, hadithId, language);
     const normalized = args.items.map(item => item.kind === "url"
       ? { ...item, url: normalizedUrl(item.url) }
       : { ...item, displayName: displayName(item.displayName) });
@@ -165,7 +180,8 @@ export const createEvidenceDraft = mutation({
       const { submission } = await ownDraft(ctx, args.legacySubmissionId);
       if (submission.hadithId !== hadithId || submission.language !== language || submission.status !== "legacy_evidence_missing") throw new Error("Legacy proposal cannot be upgraded");
       submissionId = submission._id;
-      await ctx.db.patch(submissionId, { proposedContent: content, status: "draft", draftKey: args.draftKey, expiresAt: now + DRAFT_EXPIRY_MS });
+      await ctx.db.patch(submissionId, { proposedContent: content, status: "draft", draftKey: args.draftKey, expiresAt: now + DRAFT_EXPIRY_MS,
+        legacyStatus: submission.legacyStatus ?? submission.status });
     } else {
       submissionId = await ctx.db.insert("communitySubmissions", { hadithId, v2Target, language, submittedBy: user._id, proposedContent: content, replacesTranslationId: args.replacesTranslationId, status: "draft", draftKey: args.draftKey, expiresAt: now + DRAFT_EXPIRY_MS, createdAt: now });
     }

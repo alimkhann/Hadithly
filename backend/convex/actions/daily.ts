@@ -336,7 +336,8 @@ export const getDailyWidgetPayload = action({
   args: { timezone: v.string(), translationLocale: v.string(), arabicVisible: v.optional(v.boolean()), translationVisible: v.optional(v.boolean()) },
   handler: async (ctx, args): Promise<DailyWidgetPayload | null> => {
     const io = { runQuery: ctx.runQuery, runMutation: ctx.runMutation };
-    const picked = await pickDailyHadith(io, args.timezone, Date.now());
+    const now = Date.now();
+    const picked = await pickDailyHadith(io, args.timezone, now);
     if (!picked) return null;
     const arabicOnly = args.arabicVisible === true && args.translationVisible === false;
     const translation = arabicOnly ? null : await resolveMaterializedWidgetTranslation(
@@ -358,9 +359,9 @@ export const getDailyWidgetPayload = action({
       isAI: translation?.isAI ?? false,
       sourceScope: sourceScopeForWidget(picked.authenticity),
       authenticityMark: authenticityMarkForWidget(picked.authenticity),
-      localDate: localDateInTimezone(Date.now(), args.timezone),
+      localDate: localDateInTimezone(now, args.timezone),
       timezone: args.timezone,
-      updatedAt: Date.now(),
+      updatedAt: now,
     };
   },
 });
