@@ -122,6 +122,8 @@ struct ReaderView: View {
     @Environment(\.locale) private var uiLocale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.readerOpeningCoverGeometry) private var openingCoverGeometry
+    @Environment(\.openSavedReader) private var openSavedReader
 
     let collectionSlug: String
     let collectionName: String
@@ -135,6 +137,7 @@ struct ReaderView: View {
     var dailyTarget: DailyReaderTarget?
     var savedHadithId: String?
     var firstReadingAnchor: ReadingPositionAnchor?
+    var savedReferenceProvider: String?
 
     private var reduceMotion: Bool {
         #if DEBUG
@@ -246,21 +249,21 @@ struct ReaderView: View {
     @State private var quickTranslation = false
     @State private var settingsLayoutChanged = false
     @State private var nativeCurlGestureRevision: Int?
+    @State private var nativeTurnRequest: NativeReaderTurn?
     @State private var windowTurnWitness: ReaderTurnWitness?
     @State private var showReaderMenu = false
     @State private var showSearch = false
     @State private var showSavedShortcut = false
+    @State private var showSavedOpenError = false
     @State private var showBookmarkPlacement = false
     @State private var showQuotaPaywall = false
     @State private var hadithModalPresented = false
     @State private var guestReadingPausedForMenu = false
     @State private var guestTurnReceiptGeneration = 0
     @State private var activityRevisionAtOpen: Int?
-    @State private var idleTouchActivity = ReaderIdleTouchActivity()
     @State private var orientation = ReaderOrientation()
     @State private var readerSafeInsets: UIEdgeInsets?
     @State private var cornerOrientation: UIInterfaceOrientation?
-    @State private var chromeActivity = 0
     @State private var switchControlEnabled = UIAccessibility.isSwitchControlRunning
     @State private var pageDragOffset: CGFloat = 0
     @State private var pageSettling = false
@@ -347,16 +350,6 @@ struct ReaderView: View {
     private var readerModalPresented: Bool {
         showIndex || showPageJump || showSettings || showSearch || showSavedShortcut
             || showBookmarkPlacement || showQuotaPaywall || hadithModalPresented
-    }
-
-    private func chromeIdleID(_ model: ReaderModel) -> Int? {
-        #if DEBUG
-        if NativeFinishingFixtureView.readerScreen != nil { return nil }
-        #endif
-        guard model.chromeVisible, scenePhase == .active, !readerModalPresented,
-            !voiceOverEnabled, !switchControlEnabled
-        else { return nil }
-        return chromeActivity
     }
 
     private var arabicFontSizeBinding: Binding<Double> {
@@ -446,6 +439,7 @@ struct ReaderView: View {
                 model?.dailyTarget = dailyTarget
                 model?.firstReadingAnchor = firstReadingAnchor
                 model?.savedHadithId = savedHadithId
+                model?.savedReferenceProvider = savedReferenceProvider
                 model?.updateReadingBinding(currentLibrarySession())
                 model?.offlineStore = environment.offline
                 model?.analytics = environment.analytics
@@ -583,10 +577,15 @@ struct ReaderView: View {
             readerSheet {
                 ReaderSavedShortcutSheet(
                     onOpen: { ref in
-                        showSavedShortcut = false
-                        if let number = ref.hadithNumber, !number.isEmpty {
-                            model?.jumpToHadith(volumeId: ref.volumeId, hadithNumber: number)
+                        guard let openSavedReader, let number = ref.hadithNumber,
+                            !number.isEmpty, !ref.hadithId.isEmpty
+                        else {
+                            showSavedOpenError = true
+                            return
                         }
+                        model?.saveCurrentProgress()
+                        showSavedShortcut = false
+                        openSavedReader(ref)
                     },
                     onEdit: {
                         showSavedShortcut = false
@@ -599,6 +598,9 @@ struct ReaderView: View {
                 // Bookmarks & Notes opens at medium with large available.
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.hidden)
+                .alert("Could not open this collection", isPresented: $showSavedOpenError) {
+                    Button("OK", role: .cancel) {}
+                }
             }
         }
         // Bookmark placement is a centered modal dialog (round 7), rendered
@@ -642,10 +644,11 @@ struct ReaderView: View {
     private func openingContent(
         viewport: CGSize, recovery: (failure: ReaderModel.OpeningFailure, retry: () -> Void)?
     ) -> some View {
-        let coverWidth = max(0, min(164, viewport.width - 2 * Theme.Spacing.xl, viewport.height * 0.20))
+        let measuredSize = openingCoverGeometry?.fittedSize(in: viewport)
+        let coverWidth = measuredSize?.width ?? max(0, min(82, viewport.width - 2 * Theme.Spacing.xl))
         return VStack(spacing: Theme.Spacing.lg) {
-            CollectionCover.catalog(slug: collectionSlug)
-                .frame(width: coverWidth)
+            CollectionCover.catalog(slug: collectionSlug, boardOnly: openingCoverGeometry?.boardOnly ?? false)
+                .frame(width: coverWidth, height: measuredSize?.height)
             Text(verbatim: LibraryEditionGroup.collectionDisplayTitle(for: collectionSlug, original: collectionName))
                 .appFont(.title2, weight: .semibold)
                 .foregroundStyle(palette.textPrimary)
@@ -720,6 +723,14 @@ struct ReaderView: View {
                 motion: sceneryMotion, pageID: pageID,
                 stationary: reduceMotion || voiceOverEnabled || dynamicTypeSize.isAccessibilitySize)
         }
+    }
+
+    private func applyScrollChromeIntent(_ visible: Bool, to model: ReaderModel) {
+        guard scenePhase == .active, !readerModalPresented, !showReaderMenu, !pageSettling,
+            !horizontalDragging, !voiceOverEnabled, !switchControlEnabled, !orientation.isResizing,
+            model.verticalLanding == nil, model.chromeVisible != visible
+        else { return }
+        model.chromeVisible = visible
     }
 
     private func recordSceneryScroll(_ offset: CGFloat, for context: ReaderModel.RenderedPageContext) {
@@ -917,7 +928,7 @@ struct ReaderView: View {
 
     @ViewBuilder
     private func pendingTurnControl(_ model: ReaderModel) -> some View {
-        if let pending = model.pendingTurn {
+        if let pending = model.pendingTurn, pending.status != .presenting {
             HStack(spacing: Theme.Spacing.md) {
                 if pending.status == .loading {
                     ProgressView()
@@ -1029,8 +1040,7 @@ struct ReaderView: View {
                             windowTurnWitness = nil
                         },
                         onBegin: { windowTurnWitness = guestTurnWitness(model) },
-                        onTouchActivity: { active in
-                            idleTouchActivity.record(active)
+                        onTouchActivity: { _ in
                             if countsGuestReading(model) { guestActivity?.interact() }
                         }
                     )
@@ -1051,8 +1061,7 @@ struct ReaderView: View {
                             dragReleased(model, turn: turn, witness: witness)
                         },
                         onBegin: { windowTurnWitness = guestTurnWitness(model) },
-                        onTouchActivity: { active in
-                            idleTouchActivity.record(active)
+                        onTouchActivity: { _ in
                             if countsGuestReading(model) { guestActivity?.interact() }
                         }
                     )
@@ -1110,22 +1119,6 @@ struct ReaderView: View {
                 NotificationCenter.default.publisher(for: UIAccessibility.switchControlStatusDidChangeNotification)
             ) { _ in
                 switchControlEnabled = UIAccessibility.isSwitchControlRunning
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.elementFocusedNotification)) { _ in
-                chromeActivity += 1
-            }
-            .task(id: chromeIdleID(model)) {
-                guard let idleID = chromeIdleID(model) else { return }
-                let startedAt = ProcessInfo.processInfo.systemUptime
-                while !Task.isCancelled {
-                    let remaining = idleTouchActivity.remaining(
-                        at: ProcessInfo.processInfo.systemUptime, startedAt: startedAt)
-                    if let remaining, remaining <= 0 {
-                        if chromeIdleID(model) == idleID { model.collapseToFocused() }
-                        return
-                    }
-                    do { try await Task.sleep(for: .seconds(remaining ?? 0.1)) } catch { return }
-                }
             }
             // A layout-affecting preference change (font, size, visibility,
             // translation locale) invalidates the raw offset; the semantic
@@ -1213,8 +1206,10 @@ struct ReaderView: View {
                 ? (ReaderPalette.isDark(palettePreferences, systemScheme: deviceScheme)
                     ? palette.surface : palette.background)
                 : nil,
+            programmaticTurn: nativeTurnRequest,
             content: { context in
-                AnyView(
+                let active = model.isCommitted(context)
+                return AnyView(
                     ReaderPageView(
                         model: model, context: context,
                         arabicFontSize: readingPreferences.arabicFontSize,
@@ -1227,12 +1222,16 @@ struct ReaderView: View {
                         onTap: { toggleChrome(model) },
                         onShowPaywall: { showQuotaPaywall = true },
                         edgeTapsTurnPage: true,
-                        scrollProgress: model.isCommitted(context) ? scrollProgress : nil,
+                        scrollProgress: active ? scrollProgress : nil,
                         onGuestMenuHold: { pauseGuestReadingForMenu(model) },
                         onGuestPageInput: { recordGuestPageInput(model) },
-                        onSceneryOffset: { recordSceneryScroll($0, for: context) }
+                        onSceneryOffset: { recordSceneryScroll($0, for: context) },
+                        onScrollChromeIntent: { applyScrollChromeIntent($0, to: model) }
                     )
+                    .scrollDisabled(!active || pageSettling)
                     .background { readingPageSurface(for: context.id).ignoresSafeArea() }
+                    .allowsHitTesting(active && !pageSettling)
+                    .accessibilityHidden(!active)
                     .environment(environment)
                     .environment(clerk)
                     .environment(\.locale, uiLocale)
@@ -1315,7 +1314,8 @@ struct ReaderView: View {
                                 } : nil,
                             onGuestMenuHold: { pauseGuestReadingForMenu(model) },
                             onGuestPageInput: { recordGuestPageInput(model) },
-                            onSceneryOffset: { recordSceneryScroll($0, for: context) }
+                            onSceneryOffset: { recordSceneryScroll($0, for: context) },
+                            onScrollChromeIntent: { applyScrollChromeIntent($0, to: model) }
                         )
                         .scrollDisabled(!active || horizontalDragging || pageSettling)
                         .allowsHitTesting(active && !pageSettling)
@@ -1454,13 +1454,20 @@ struct ReaderView: View {
     /// the incoming page is pixel-identical to the neighbor just shown, so
     /// the swap is invisible and nothing ever flickers. Anything short
     /// springs back in place. No haptic: page settle is silent (round 5).
-    private func dragReleased(_ model: ReaderModel, turn: ReaderPageTurn?, witness: ReaderTurnWitness? = nil) {
-        if gestureInvalidated {
+    private func dragReleased(
+        _ model: ReaderModel, turn: ReaderPageTurn?, witness: ReaderTurnWitness? = nil,
+        deferredCommit: (() -> Bool)? = nil, deferredCancel: (() -> Void)? = nil
+    ) {
+        if gestureInvalidated && deferredCommit == nil {
             gestureInvalidated = false
             return
         }
-        guard !pageSettling else { return }
+        guard !pageSettling else {
+            deferredCancel?()
+            return
+        }
         guard frozenOriginIsCurrent(model) else {
+            deferredCancel?()
             var transaction = Transaction(animation: nil)
             transaction.disablesAnimations = true
             withTransaction(transaction) {
@@ -1532,9 +1539,13 @@ struct ReaderView: View {
                         model.pages[originIndex].pageKey == originPageKey,
                         model.pages[originIndex].contentVersion == originContentVersion
                     {
-                        if let destination {
+                        if let deferredCommit {
+                            _ = deferredCommit()
+                        } else if let destination {
                             commitGuestAwarePage(destination, in: model, witness: witness)
                         }
+                    } else {
+                        deferredCancel?()
                     }
                     pageDragOffset = 0
                     horizontalDragging = false
@@ -1545,7 +1556,9 @@ struct ReaderView: View {
         } else {
             pageDragOffset = 0
             horizontalDragging = false
-            if let destination {
+            if let deferredCommit {
+                _ = deferredCommit()
+            } else if let destination {
                 commitGuestAwarePage(destination, in: model, witness: witness)
             }
             clearFrozenStrip()
@@ -1564,21 +1577,82 @@ struct ReaderView: View {
         model.chromeVisible.toggle()
     }
 
+    private func presentTurn(
+        _ model: ReaderModel, turn: ReaderPageTurn,
+        destination: ReaderModel.RenderedPageContext, witness: ReaderTurnWitness? = nil,
+        deferredCommit: (() -> Bool)? = nil, deferredCancel: (() -> Void)? = nil
+    ) {
+        guard !pageSettling, !readerModalPresented, let origin = model.renderedCurrentPage() else {
+            deferredCancel?()
+            return
+        }
+        if reduceMotion {
+            if let deferredCommit {
+                _ = deferredCommit()
+            } else {
+                commitGuestAwarePage(destination, in: model, witness: witness)
+            }
+            return
+        }
+        #if DEBUG
+        model.navigationTraceForUITest?("turn-animation")
+        #endif
+        if nativeCurlProbeEnabled {
+            let id = UUID()
+            let revision = model.navigationRevision
+            pageSettling = true
+            nativeTurnRequest = NativeReaderTurn(id: id, turn: turn, destination: destination) { finished in
+                guard nativeTurnRequest?.id == id else {
+                    deferredCancel?()
+                    return false
+                }
+                defer {
+                    nativeTurnRequest = nil
+                    pageSettling = false
+                }
+                guard finished, model.navigationRevision == revision, model.renderedCurrentPage()?.id == origin.id
+                else {
+                    deferredCancel?()
+                    return false
+                }
+                if let deferredCommit { return deferredCommit() }
+                return commitGuestAwarePage(destination, in: model, witness: witness)
+            }
+            return
+        }
+        gestureInvalidated = false
+        frozenOrigin = origin
+        frozenPrevious = turn == .previous ? destination : model.renderedNeighbor(.previous)
+        frozenNext = turn == .next ? destination : model.renderedNeighbor(.next)
+        frozenOriginRevision = model.navigationRevision
+        stripFrozen = true
+        pageDragOffset = 0
+        dragReleased(
+            model, turn: turn, witness: witness,
+            deferredCommit: deferredCommit, deferredCancel: deferredCancel)
+    }
+
     private func turnPage(
         _ model: ReaderModel, turn: ReaderPageTurn, witness: ReaderTurnWitness? = nil
     ) {
-        if fastFadeEnabled, !curlPrototypeEnabled, !reduceMotion, !pageSettling,
-            let origin = model.renderedCurrentPage(), model.renderedNeighbor(turn) != nil
-        {
-            frozenOrigin = origin
-            frozenPrevious = model.renderedNeighbor(.previous)
-            frozenNext = model.renderedNeighbor(.next)
-            frozenOriginRevision = model.navigationRevision
-            stripFrozen = true
-            pageDragOffset = 0
-            dragReleased(model, turn: turn, witness: witness)
+        guard !pageSettling, !readerModalPresented else { return }
+        if let destination = model.renderedNeighbor(turn), model.renderedCurrentPage() != nil {
+            if model.pendingTurn != nil { model.cancelPendingTurn() }
+            presentTurn(model, turn: turn, destination: destination, witness: witness)
             return
         }
+        let presentation: ReaderModel.TurnPresentation? =
+            reduceMotion
+            ? nil
+            : { [weak model] destination, commit, cancel in
+                guard let model else {
+                    cancel()
+                    return
+                }
+                presentTurn(
+                    model, turn: turn, destination: destination, witness: witness,
+                    deferredCommit: commit, deferredCancel: cancel)
+            }
         func receipt(_ target: ReaderModel.TurnTarget) -> (() -> Void)? {
             unpreparedGuestTurnReceipt(model, target: target, witness: witness)
         }
@@ -1586,25 +1660,23 @@ struct ReaderView: View {
             if model.hasNextPage {
                 if let volume = model.selectedVolumeId {
                     let target: ReaderModel.TurnTarget = .page(volume, model.nextTurnIndex)
-                    model.requestTurn(target, onCommit: receipt(target))
+                    model.requestTurn(target, onCommit: receipt(target), presentation: presentation)
                 }
             } else if let next = model.nextVolume {
-                // An outward swipe past the last page advances to the next
-                // volume's first page — the same jump path as the pills.
-                model.switchToVolume(next.volumeId, edge: .first, onCommit: receipt(.volumeEdge(next.volumeId, .first)))
+                model.switchToVolume(
+                    next.volumeId, edge: .first,
+                    onCommit: receipt(.volumeEdge(next.volumeId, .first)), presentation: presentation)
             }
         } else {
             if model.hasPreviousPage {
                 if let volume = model.selectedVolumeId {
                     let target: ReaderModel.TurnTarget = .page(volume, model.previousTurnIndex)
-                    model.requestTurn(target, onCommit: receipt(target))
+                    model.requestTurn(target, onCommit: receipt(target), presentation: presentation)
                 }
             } else if let previous = model.previousVolume {
-                // Before the first page goes to the previous volume's last
-                // page — the same jump path as the pills.
                 model.switchToVolume(
-                    previous.volumeId, edge: .last, onCommit: receipt(.volumeEdge(previous.volumeId, .last))
-                )
+                    previous.volumeId, edge: .last,
+                    onCommit: receipt(.volumeEdge(previous.volumeId, .last)), presentation: presentation)
             }
         }
     }
@@ -2313,6 +2385,7 @@ private final class ReaderLiveAnchorFrames {
     var scrollState: ReaderScrollState?
     var viewportSize: CGSize?
     weak var scrollView: UIScrollView?
+    var chromeIntent = ReaderChromeScrollIntent()
 
     var value: [String: ReaderAnchorFrame] {
         guard let scrollState else { return [:] }
@@ -2542,6 +2615,7 @@ struct ReaderPageView: View {
     var onGuestMenuHold: () -> Void = {}
     var onGuestPageInput: () -> Void = {}
     var onSceneryOffset: ((CGFloat) -> Void)? = nil
+    var onScrollChromeIntent: ((Bool) -> Void)? = nil
 
     @State private var initialLanding: ReaderVerticalLandingRequest?
     @State private var initializedLanding = false
@@ -2583,12 +2657,23 @@ struct ReaderPageView: View {
         }
     }
 
+    private var headingLocale: Locale {
+        ReaderVolumeTitle.headingLocale(
+            arabicVisible: preferences.arabicVisible, translationVisible: preferences.translationVisible,
+            translationLocale: preferences.translationLocale, fallback: locale)
+    }
+
     private var volumeCornerText: String? {
         let title =
             collectionTitle
             ?? (model.usesSourceBookLabels
-                ? "\(AppLocalization.string(model.sourceDivisionKey, locale: locale)) \(model.sourceBookLabel(context.volume))"
-                : localizedVolumeCornerTitle(context.volume.displayTitle, preferences: preferences, locale: locale))
+                ? ReaderVolumeHeaderTitle.sectionTitle(volume: context.volume, locale: headingLocale)
+                    ?? "\(AppLocalization.string(model.sourceDivisionKey, locale: headingLocale)) \(model.sourceBookLabel(context.volume))"
+                : localizedVolumeCornerTitle(
+                    context.volume.title.isEmpty
+                        ? context.volumeNumber.map { "Volume \($0)" } ?? ""
+                        : context.volume.title,
+                    preferences: preferences, locale: locale))
         if let range = context.range {
             return range.first == range.last ? "\(title): \(range.first)" : "\(title): \(range.first)–\(range.last)"
         }
@@ -2610,6 +2695,7 @@ struct ReaderPageView: View {
                     palette: palette,
                     arabicVisible: preferences.arabicVisible,
                     translationVisible: preferences.translationVisible,
+                    translationLocale: preferences.translationLocale,
                     collectionTitle: openingCollectionTitle,
                     volumeNumber: openingCollectionTitle == nil ? context.volumeNumber : nil,
                     sourceBookID: model.usesSourceBookLabels ? model.sourceBookLabel(volume) : nil,
@@ -2660,12 +2746,43 @@ struct ReaderPageView: View {
             })
     }
 
+    private func chapterHeader(for hadith: ReaderHadith, publishedTitle: String?) -> some View {
+        let localized = preferences.translationVisible ? publishedTitle : nil
+        let arabic =
+            localized != nil
+            ? hadith.chapterName
+            : ReaderChapterLine.arabicTitle(
+                forChapterId: hadith.chapterId, in: model.volumes, volumeId: context.volume.volumeId)
+        return ReaderChapterHeader(
+            title: ReaderChapterLine.displayTitle(
+                title: localized ?? hadith.chapterName ?? "", arabicTitle: arabic,
+                arabicVisible: preferences.arabicVisible,
+                translationVisible: preferences.translationVisible && model.language != "ar"),
+            arabicTitle: arabic, arabicVisible: preferences.arabicVisible, palette: palette,
+            typeScale: preferences.headingTypeScale, arabicTypeScale: preferences.arabicTypeScale)
+    }
+
     private func measureRow(_ candidate: ReaderSizingRow) -> some View {
-        HadithBlock(
-            model: model, hadith: candidate.hadith, translationState: candidate.publication.translation,
-            language: model.language, arabicFontSize: arabicFontSize, preferences: preferences, palette: palette,
-            onRetry: {}, onShowPaywall: {}, isActivePage: true, sizingPublication: candidate.publication
-        )
+        let opensChapter = ReaderChapterBoundaries.openingIndices(in: hadiths + [candidate.hadith])
+            .contains(hadiths.count)
+        let publishedTitle: String? =
+            if case .available(let block)? = candidate.publication.main, block.locale == model.language,
+                block.expiresAt > Date.now.timeIntervalSince1970 * 1000
+            {
+                block.chapterTitle
+            } else { nil }
+
+        return VStack(spacing: Theme.Spacing.md) {
+            if opensChapter {
+                chapterHeader(for: candidate.hadith, publishedTitle: publishedTitle)
+            }
+            HadithBlock(
+                model: model, hadith: candidate.hadith, translationState: candidate.publication.translation,
+                language: model.language, arabicFontSize: arabicFontSize, preferences: preferences, palette: palette,
+                onRetry: {}, onShowPaywall: {}, isActivePage: true, sizingPublication: candidate.publication
+            )
+        }
+        .padding(.top, Theme.Spacing.xl)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGSize.self) {
             $0.size
@@ -2974,9 +3091,26 @@ struct ReaderPageView: View {
                     }
 
                 }
+                let trackChrome: (Bool) -> Void = { allowUserScroll in
+                    guard isActive, let scroll = liveAnchorFrames.scrollView, let onScrollChromeIntent else {
+                        liveAnchorFrames.chromeIntent.reset()
+                        return
+                    }
+                    let inset = scroll.adjustedContentInset
+                    let extent = max(0, scroll.contentSize.height + inset.top + inset.bottom - scroll.bounds.height)
+                    if let show = liveAnchorFrames.chromeIntent.update(
+                        offset: scroll.contentOffset.y + inset.top, extent: extent,
+                        userScrolling: allowUserScroll && (scroll.isDragging || scroll.isDecelerating)
+                            && model.verticalLanding == nil && !viewportIsResizing(),
+                        chromeVisible: model.chromeVisible)
+                    {
+                        onScrollChromeIntent(show)
+                    }
+                }
                 let handleScrollState: (ReaderScrollState) -> Void = { state in
                     liveAnchorFrames.scrollState = state
                     handleFrames(liveAnchorFrames.value)
+                    trackChrome(true)
                     guard isActive else { return }
                     let scrolled = max(0, topContentInset - state.minY)
                     onSceneryOffset?(state.sceneryOffset)
@@ -2998,26 +3132,9 @@ struct ReaderPageView: View {
                             ForEach(Array(hadiths.enumerated()), id: \.element.internalId) { index, hadith in
                                 if chapterOpenings.contains(index) {
                                     VStack(spacing: Theme.Spacing.md) {
-                                        let localized =
-                                            preferences.translationVisible
-                                            ? model.displayedTranslation(for: hadith)?.chapterTitle : nil
-                                        let arabic =
-                                            localized != nil
-                                            ? hadith.chapterName
-                                            : ReaderChapterLine.arabicTitle(
-                                                forChapterId: hadith.chapterId, in: model.volumes,
-                                                volumeId: context.volume.volumeId)
-                                        ReaderChapterHeader(
-                                            title: ReaderChapterLine.displayTitle(
-                                                title: localized ?? hadith.chapterName ?? "", arabicTitle: arabic,
-                                                arabicVisible: true, translationVisible: model.language != "ar"
-                                            ),
-                                            arabicTitle: arabic,
-                                            arabicVisible: preferences.arabicVisible,
-                                            palette: palette,
-                                            typeScale: preferences.headingTypeScale,
-                                            arabicTypeScale: preferences.arabicTypeScale
-                                        )
+                                        chapterHeader(
+                                            for: hadith,
+                                            publishedTitle: model.displayedTranslation(for: hadith)?.chapterTitle)
                                         hadithRow(hadith)
                                     }
                                     .background(chapterAnchor(hadith))
@@ -3035,11 +3152,17 @@ struct ReaderPageView: View {
                                         pageIndex: context.index, hasPreviousPage: context.index > 0,
                                         hasNextPage: context.index + 1 < context.payload.totalPages,
                                         atLoadedPage: true, volumes: model.volumes,
-                                        selectedVolumeId: context.volume.volumeId),
+                                        selectedVolumeId: context.volume.volumeId,
+                                        skipEmptyVolumes: model.isLayeredReading),
                                 palette: palette,
-                                onFollow: { model.followPill($0) },
+                                onFollow: { pill in
+                                    guard isActive else { return }
+                                    onGuestPageInput()
+                                    onTurn(pill.turn)
+                                },
                                 arabicVisible: preferences.arabicVisible,
-                                translationVisible: preferences.translationVisible
+                                translationVisible: preferences.translationVisible,
+                                translationLocale: preferences.translationLocale
                             )
                             .padding(.top, Theme.Spacing.sm)
                         }
@@ -3054,6 +3177,7 @@ struct ReaderPageView: View {
                             ReaderScrollLocator {
                                 liveAnchorFrames.scrollView = $0
                                 handleFrames(liveAnchorFrames.value)
+                                trackChrome(false)
                             }
                         )
                         .background {
@@ -3107,7 +3231,9 @@ struct ReaderPageView: View {
                 .onChange(of: verticalLanding?.id) { _, _ in handleFrames(liveAnchorFrames.value) }
                 .onChange(of: visualSnapshot) { _, _ in handleFrames(liveAnchorFrames.value) }
                 .onChange(of: isActive) { _, active in
+                    liveAnchorFrames.chromeIntent.reset()
                     handleFrames(liveAnchorFrames.value)
+                    trackChrome(false)
                     if active, let state = liveAnchorFrames.scrollState {
                         onSceneryOffset?(state.sceneryOffset)
                     }
@@ -3119,6 +3245,10 @@ struct ReaderPageView: View {
                     ReaderScrollActivityModifier(
                         onActivityChanged: { active in
                             guard isActive else { return }
+                            if !active {
+                                liveAnchorFrames.chromeIntent.finishGesture()
+                                trackChrome(false)
+                            }
                             model.setViewportActive(active, id: viewportMotionID)
                         },
                         onUserInput: { if isActive { onGuestPageInput() } }
@@ -3127,7 +3257,8 @@ struct ReaderPageView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture(coordinateSpace: .local) { point in
-                if isActive { onGuestPageInput() }
+                guard isActive else { return }
+                onGuestPageInput()
                 let edge = point.x <= viewport.size.width * 0.12 || point.x >= viewport.size.width * 0.88
                 let verticalRange = point.y >= viewport.size.height * 0.15 && point.y <= viewport.size.height * 0.85
                 if !edgeTapsTurnPage || !edge || !verticalRange { onTap() }
@@ -3204,6 +3335,7 @@ struct ReaderVolumeHeaderView: View {
     let palette: ReaderPalette
     var arabicVisible: Bool = true
     var translationVisible: Bool = true
+    var translationLocale: String? = nil
     var collectionTitle: String? = nil
     /// 1-based position in outline order for the quiet eyebrow. Nil hides it.
     var volumeNumber: Int? = nil
@@ -3216,14 +3348,21 @@ struct ReaderVolumeHeaderView: View {
         var preferences = ReaderPreferences()
         preferences.arabicVisible = arabicVisible
         preferences.translationVisible = translationVisible
+        preferences.translationLocale = translationLocale ?? locale.identifier
         return preferences
+    }
+
+    private var headingLocale: Locale {
+        ReaderVolumeTitle.headingLocale(
+            arabicVisible: arabicVisible, translationVisible: translationVisible,
+            translationLocale: translationLocale, fallback: locale)
     }
 
     private var title: String {
         if let collectionTitle { return collectionTitle }
         if usesNumericSections, let sourceBookID {
-            return ReaderVolumeHeaderTitle.sectionTitle(volume: volume, locale: locale)
-                ?? "\(AppLocalization.string(sourceDivisionKey, locale: locale)) \(sourceBookID)"
+            return ReaderVolumeHeaderTitle.sectionTitle(volume: volume, locale: headingLocale)
+                ?? "\(AppLocalization.string(sourceDivisionKey, locale: headingLocale)) \(sourceBookID)"
         }
         return localizedVolumeTitle(
             ReaderVolumeHeaderTitle.actualTitle(
@@ -3237,10 +3376,19 @@ struct ReaderVolumeHeaderView: View {
 
     private var eyebrow: String? {
         if let sourceBookID {
-            let sourceBook = "\(AppLocalization.string(sourceDivisionKey, locale: locale)) \(sourceBookID)"
+            let sourceBook = "\(AppLocalization.string(sourceDivisionKey, locale: headingLocale)) \(sourceBookID)"
             return title == sourceBook ? nil : sourceBook
         }
-        return volumeNumber.map { AppLocalization.format("Volume %lld", locale: locale, $0) }
+        return volumeNumber.map { AppLocalization.format("Volume %lld", locale: headingLocale, $0) }
+    }
+
+    private var arabicSubtitle: String? {
+        guard collectionTitle == nil, arabicVisible, translationVisible,
+            ReaderVolumeHeaderTitle.sectionTitle(volume: volume, locale: headingLocale) == nil
+        else { return nil }
+        let original = volume.firstChapterArabicTitle ?? volume.chapters?.first?.arabicTitle
+        guard let original, !original.isEmpty, original != title else { return nil }
+        return original
     }
 
     private var passageCount: String {
@@ -3264,6 +3412,12 @@ struct ReaderVolumeHeaderView: View {
                 .appFont(scaledSize: titleSize * typeScale, weight: .semibold)
                 .foregroundStyle(palette.textPrimary)
                 .multilineTextAlignment(.center)
+            if let arabicSubtitle {
+                Text(arabicSubtitle)
+                    .appFont(scaledSize: countSize * typeScale, weight: .medium)
+                    .foregroundStyle(palette.textSecondary)
+                    .multilineTextAlignment(.center)
+            }
             Text(passageCount)
                 .appFont(scaledSize: countSize * typeScale)
                 .foregroundStyle(palette.textSecondary)
@@ -3300,24 +3454,17 @@ private struct ReaderVolumeHeaderPlaceholder: View {
     }
 }
 
-/// Volume titles follow the visible layers (R6 round 3): Arabic-only mode
-/// renders the localized volume name (`Volume %lld`) instead of the
-/// backend English title; every other mode keeps the outline title.
 func localizedVolumeTitle(_ title: String, preferences: ReaderPreferences, locale: Locale) -> String {
-    ReaderVolumeTitle.displayTitle(
-        title: title,
-        arabicVisible: preferences.arabicVisible,
-        translationVisible: preferences.translationVisible
-    ) { number in
-        AppLocalization.format("Volume %lld", locale: locale, number)
+    let headingLocale = ReaderVolumeTitle.headingLocale(
+        arabicVisible: preferences.arabicVisible, translationVisible: preferences.translationVisible,
+        translationLocale: preferences.translationLocale, fallback: locale)
+    return ReaderVolumeTitle.cornerTitle(title) { number in
+        AppLocalization.format("Volume %lld", locale: headingLocale, number)
     }
 }
 
 func localizedVolumeCornerTitle(_ title: String, preferences: ReaderPreferences, locale: Locale) -> String {
-    let cornerLocale = preferences.translationVisible ? Locale(identifier: preferences.translationLocale) : locale
-    return ReaderVolumeTitle.cornerTitle(title) { number in
-        AppLocalization.format("Volume %lld", locale: cornerLocale, number)
-    }
+    localizedVolumeTitle(title, preferences: preferences, locale: locale)
 }
 
 /// The quiet, name-only chapter line (R6 slice A). Never the word
@@ -3391,6 +3538,7 @@ struct ReaderVolumePills: View {
     /// renders the localized volume name. Defaults keep the outline title.
     var arabicVisible: Bool = true
     var translationVisible: Bool = true
+    var translationLocale: String? = nil
 
     var body: some View {
         HStack(spacing: Theme.Spacing.md) {
@@ -3461,6 +3609,7 @@ struct ReaderVolumePills: View {
         var preferences = ReaderPreferences()
         preferences.arabicVisible = arabicVisible
         preferences.translationVisible = translationVisible
+        preferences.translationLocale = translationLocale ?? locale.identifier
         return preferences
     }
 
@@ -4034,16 +4183,20 @@ struct HadithBlock: View {
 
     private func copyHadith() {
         guard !model.isLocalPreview else { return }
+        let opened: LayeredGenerationUpdate.Result? =
+            if case .result(let result) = model.openedTranslation(for: hadith) {
+                result
+            } else { nil }
+        let translation = ReaderShare.visibleTranslation(
+            for: hadith, language: language, visible: showsSelectedText, loaded: activeTranslation,
+            curated: model.curatedTranslations[hadith.internalId],
+            draft: model.curatedGeneration[hadith.internalId]?.result, opened: opened,
+            now: Date.now.timeIntervalSince1970 * 1000, locale: locale
+        )
         UIPasteboard.general.string = ReaderShare.copyText(
-            for: hadith,
-            arabicVisible: showsOriginal,
-            translationVisible: showsSelectedText,
-            translationText: hadith.provider == "layered" ? activeTranslation?.translation : displayedTranslation,
-            translationIsAI: activeTranslation?.source == "gemini_ai",
-            locale: locale,
-            translationEdition: hadith.provider == "layered"
-                ? activeTranslation?.layeredCreditLine
-                : hadith.sourceEditions?[language]?.first?.source.label
+            for: hadith, arabicVisible: showsOriginal, translationVisible: showsSelectedText,
+            translationText: translation?.text, translationIsAI: translation?.isAI == true,
+            locale: locale, translationEdition: translation?.source
         )
     }
 
@@ -4211,7 +4364,9 @@ struct HadithBlock: View {
                     .accessibilityIdentifier("reader.publisherEdition")
             } else if language != "ar" {
                 let state = model.curatedTranslations[hadith.internalId]
-                if let shared = state?.translation {
+                if let shared = state?.translation, shared.locale == language,
+                    shared.validUntil > Date.now.timeIntervalSince1970 * 1000
+                {
                     translationText(shared.content)
                     (shared.kind == "gemini_ai" ? Text(verbatim: "Hadithly AI") : Text("Community"))
                         .appFont(.caption)
@@ -4584,7 +4739,8 @@ struct HadithBlock: View {
     private var visibleSharedTranslation: CuratedTranslationState.Shared? {
         guard let editions = hadith.sourceEditions, preferences.translationVisible, language != "ar",
             editions[language]?.first?.text == nil,
-            let shared = model.curatedTranslations[hadith.internalId]?.translation, shared.locale == language
+            let shared = model.curatedTranslations[hadith.internalId]?.translation, shared.locale == language,
+            shared.validUntil > Date.now.timeIntervalSince1970 * 1000
         else { return nil }
         return shared
     }

@@ -5,6 +5,7 @@ import type { QueryCtx } from "../_generated/server";
 import { describeArtifact } from "./layeredContent";
 import { isLocalContentBackend } from "./developmentContent";
 import { artifactReceipt, layerManifestValidator, type LayerManifest } from "./layeredContentContract";
+import { licenseRecordDescriptorValidator, type LicenseRecordDescriptor } from "./contentLicense";
 import { findPointer } from "../contentReleases";
 import { translationTextDigest } from "./v2Translation";
 import { canonicalJson } from "./offlineDumps";
@@ -36,6 +37,40 @@ export const layeredReleaseFields = {
   locator: v.optional(v.object({ sha256: v.string(), bits: v.number() })),
   reviewReceipt: v.optional(storedLayerObject),
 };
+export const layeredArtifactAuthorityFields = {
+  releaseId: v.id("layeredContentReleases"),
+  epoch: v.string(),
+  manifestSHA256: v.string(),
+  arabicContentSHA256: v.string(),
+  grantId: v.id("contentReleaseGrants"),
+  publishedAt: v.number(),
+  anchorExpiresAt: v.optional(v.number()),
+  manifest: v.object({
+    kind: v.union(v.literal("base"), v.literal("pack")),
+    collectionId: v.string(), locale: v.string(), license: licenseRecordDescriptorValidator,
+    translatedOutline: v.optional(v.literal(true)),
+  }),
+  buckets: v.array(v.object({ bucket: v.string(), sha256: v.string() })),
+};
+export const layeredArtifactBucketFields = {
+  releaseId: v.id("layeredContentReleases"),
+  bucket: v.string(),
+  receipts: v.array(artifactReceipt),
+};
+
+type GrantManifest = {
+  kind: "base" | "pack";
+  collectionId: string;
+  locale: string;
+  license: LicenseRecordDescriptor;
+  translatedOutline?: unknown;
+};
+export type LayerGrantAuthority = Pick<Doc<"layeredContentReleases">,
+  "_id" | "manifestSHA256" | "arabicContentSHA256" | "grantId" | "publishedAt" | "withdrawnAt" | "expiredAt"> &
+  { manifest: GrantManifest };
+type LoadGrantAuthority = (ctx: QueryCtx, id: Id<"layeredContentReleases">) => Promise<LayerGrantAuthority | null>;
+const loadFullAuthority = (ctx: QueryCtx, id: Id<"layeredContentReleases">) => ctx.db.get("layeredContentReleases", id);
+
 export const SHA256 = /^[a-f0-9]{64}$/;
 export const CORPUS_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
 export const LAYERED_ARTIFACT_PATH = "/content/layered/";
@@ -81,7 +116,7 @@ export async function layerReader(ctx: QueryCtx, localQaKey?: string): Promise<L
 }
 
 export async function layeredGrant(
-  ctx: QueryCtx, release: Pick<Doc<"layeredContentReleases">, "manifest" | "manifestSHA256" | "grantId" | "withdrawnAt" | "expiredAt">,
+  ctx: QueryCtx, release: Pick<LayerGrantAuthority, "manifest" | "manifestSHA256" | "grantId" | "withdrawnAt" | "expiredAt">,
   now: number, reader?: LayerReader,
 ): Promise<Infer<typeof layeredGrantScope> | null> {
   if (release.withdrawnAt !== undefined || release.expiredAt !== undefined) return null;
@@ -105,7 +140,7 @@ export async function layeredGrant(
 }
 
 export function publishedLayerGrant(
-  ctx: QueryCtx, release: Doc<"layeredContentReleases">, now: number, reader?: LayerReader,
+  ctx: QueryCtx, release: LayerGrantAuthority, now: number, reader?: LayerReader,
 ) {
   return release.publishedAt === undefined ? null : layeredGrant(ctx, release, now, reader);
 }
@@ -115,7 +150,7 @@ export function findLayeredInvitationApproval(ctx: QueryCtx, manifestSHA256: str
     q.eq("manifestSHA256", manifestSHA256)).unique();
 }
 
-export async function currentInvitationApproval(ctx: QueryCtx, release: Doc<"layeredContentReleases">, now: number) {
+export async function currentInvitationApproval(ctx: QueryCtx, release: Pick<LayerGrantAuthority, "manifestSHA256" | "grantId">, now: number) {
   const approval = await findLayeredInvitationApproval(ctx, release.manifestSHA256);
   return approval?.anchorGrantId === release.grantId && approval.revokedAt === undefined &&
     approval.expiresAt > now ? approval : null;
@@ -131,11 +166,12 @@ export function findLayeredReaderCatalog(ctx: QueryCtx, tokenIdentifier: string,
     q.eq("tokenIdentifier", tokenIdentifier).eq("collectionId", collectionId)).unique();
 }
 
-export async function activeInvitationBase(ctx: QueryCtx, release: Doc<"layeredContentReleases">, now: number) {
+export async function activeInvitationBase(ctx: QueryCtx, release: LayerGrantAuthority, now: number,
+  loadBase: LoadGrantAuthority = loadFullAuthority) {
   if (!layeredContentEnabled() || !layeredHostedAccountOnly() || release.publishedAt === undefined || !await layeredGrant(ctx, release, now)) return null;
   const pointer = await findPointer(ctx, release.manifest.collectionId);
   if (!pointer?.layeredActive || !pointer.layeredArabicReleaseId) return null;
-  const base = await ctx.db.get("layeredContentReleases", pointer.layeredArabicReleaseId);
+  const base = pointer.layeredArabicReleaseId === release._id ? release : await loadBase(ctx, pointer.layeredArabicReleaseId);
   if (!base || base.manifest.kind !== "base" || base.manifest.collectionId !== release.manifest.collectionId ||
     base.publishedAt === undefined ||
     !await layeredGrant(ctx, base, now) || base.arabicContentSHA256 !== release.arabicContentSHA256) return null;
@@ -149,13 +185,13 @@ export async function activeInvitationBase(ctx: QueryCtx, release: Doc<"layeredC
 
 type ReaderGrant = { scope: Infer<typeof layeredGrantScope>; grantId: Id<"contentReleaseGrants"> };
 
-async function readerGrant(ctx: QueryCtx, release: Doc<"layeredContentReleases">,
-  now: number, reader: LayerReader): Promise<ReaderGrant | null> {
+async function readerGrant(ctx: QueryCtx, release: LayerGrantAuthority,
+  now: number, reader: LayerReader, loadBase: LoadGrantAuthority = loadFullAuthority): Promise<ReaderGrant | null> {
   const direct = await publishedLayerGrant(ctx, release, now, reader);
   if (direct) return { scope: direct, grantId: release.grantId };
   const identity = reader.identity;
   if (!layeredHostedAccountOnly() || !identity?.subject) return null;
-  const base = await activeInvitationBase(ctx, release, now);
+  const base = await activeInvitationBase(ctx, release, now, loadBase);
   if (!base) return null;
   const [invitation, approval] = await Promise.all([
     findLayeredReaderAccess(ctx, release.manifestSHA256, identity.tokenIdentifier),
@@ -173,7 +209,7 @@ async function readerGrant(ctx: QueryCtx, release: Doc<"layeredContentReleases">
     grant.scope.audience.tokenIdentifier !== identity.tokenIdentifier ||
     grant.scope.expiresAt <= now || grant.scope.expiresAt > anchor.scope.expiresAt ||
     grant.scope.expiresAt > approval.expiresAt) return null;
-  const baseGrant = base._id === release._id ? null : await readerGrant(ctx, base, now, reader);
+  const baseGrant = base._id === release._id ? null : await readerGrant(ctx, base, now, reader, loadBase);
   if (base._id !== release._id && !baseGrant) return null;
   const scope = { ...grant.scope, expiresAt: Math.min(grant.scope.expiresAt, baseGrant?.scope.expiresAt ?? grant.scope.expiresAt) };
   return { scope, grantId: invitation.grantId };
@@ -199,10 +235,10 @@ export async function readerGrantForAccountDigest(ctx: QueryCtx, release: Doc<"l
   } });
 }
 
-export async function readableLayer(ctx: QueryCtx, release: Doc<"layeredContentReleases"> | null,
-  reader: LayerReader, now: number) {
+export async function readableLayer<Release extends LayerGrantAuthority>(ctx: QueryCtx, release: Release | null,
+  reader: LayerReader, now: number, loadBase: LoadGrantAuthority = loadFullAuthority) {
   if (!release) return null;
-  const grant = await readerGrant(ctx, release, now, reader);
+  const grant = await readerGrant(ctx, release, now, reader, loadBase);
   const { identity } = reader;
   if (!grant) return null;
   const { scope, grantId } = grant;

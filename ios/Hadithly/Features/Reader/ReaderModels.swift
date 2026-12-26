@@ -65,6 +65,12 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
         case layeredPublisherDetails, layeredGrades
     }
 
+    var rangeDisplayNumber: String? {
+        let label = provider == "layered" ? layeredPrimaryNumber : providerHadithId
+        guard let label, !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return label
+    }
+
     var readingReference: String {
         guard provider == "layered" else { return referenceDisplay }
         return layeredPrimaryNumber.map { "\(collectionName) · \($0)" } ?? collectionName
@@ -204,6 +210,7 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
     let volumeId: String
     let title: String
     let firstChapterTitle: String?
+    let firstChapterArabicTitle: String?
     let minProviderHadithId: String?
     let maxProviderHadithId: String?
     let hadithCount: Int
@@ -214,6 +221,16 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
     var id: String { volumeId }
     var displayTitle: String { title.isEmpty ? volumeId : title }
 
+    var navigationTitle: String {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty, ReaderVolumeTitle.volumeNumber(in: name) == nil, name != volumeId { return name }
+        if let first = firstChapterTitle ?? chapters?.first?.title, !first.isEmpty { return first }
+        if !name.isEmpty, name != volumeId { return name }
+        let raw = volumeId.hasPrefix("volume-") ? String(volumeId.dropFirst("volume-".count)) : volumeId
+        if let number = Int(raw), number > 0 { return "Volume \(number)" }
+        return "Volume"
+    }
+
     init(
         volumeId: String,
         title: String,
@@ -221,11 +238,13 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
         hadithCount: Int,
         chapters: [OutlineChapter]? = nil,
         minProviderHadithId: String? = nil,
-        maxProviderHadithId: String? = nil
+        maxProviderHadithId: String? = nil,
+        firstChapterArabicTitle: String? = nil
     ) {
         self.volumeId = volumeId
         self.title = title
         self.firstChapterTitle = firstChapterTitle
+        self.firstChapterArabicTitle = firstChapterArabicTitle
         self.hadithCount = hadithCount
         self.chapters = chapters
         self.minProviderHadithId = minProviderHadithId
@@ -233,7 +252,8 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case volumeId, title, firstChapterTitle, hadithCount, chapters, minProviderHadithId, maxProviderHadithId
+        case volumeId, title, firstChapterTitle, firstChapterArabicTitle, hadithCount, chapters, minProviderHadithId,
+            maxProviderHadithId
     }
 
     init(from decoder: Decoder) throws {
@@ -241,6 +261,7 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
         volumeId = try container.decode(String.self, forKey: .volumeId)
         title = try container.decode(String.self, forKey: .title)
         firstChapterTitle = try container.decodeIfPresent(String.self, forKey: .firstChapterTitle)
+        firstChapterArabicTitle = try container.decodeIfPresent(String.self, forKey: .firstChapterArabicTitle)
         if let int = try? container.decode(Int.self, forKey: .hadithCount) {
             hadithCount = int
         } else {
@@ -475,8 +496,10 @@ enum TranslationFailure: Equatable {
 }
 
 enum CopyAttribution {
-    static func line(collection: String, id: String, source: String, isAI: Bool, locale: Locale) -> String {
-        "— \(collection) · \(AppLocalization.string("Hadith", locale: locale)) \(id) · \(source)" + (isAI ? " · " + AppLocalization.string("AI translation", locale: locale) : "")
+    static func line(collection: String, id: String?, source: String, isAI: Bool, locale: Locale) -> String {
+        let number = id.map { " · \(AppLocalization.string("Hadith", locale: locale)) \($0)" } ?? ""
+        return "— \(collection)\(number) · \(source)"
+            + (isAI ? " · " + AppLocalization.string("AI translation", locale: locale) : "")
     }
 }
 
@@ -484,12 +507,38 @@ func savedFolderFilterTitle(_ name: String?, locale: Locale) -> String {
     name ?? AppLocalization.string("All folders", locale: locale)
 }
 
+extension ReadingPosition {
+    func matchesEntryPage(_ page: ReaderPageResult) -> Bool {
+        let layered = contentVersion.hasPrefix("cv1:layered:")
+        if layered && (page.contentVersion != contentVersion || page.pageKey != pageKey) { return false }
+        return page.items.filter { row in
+            (!layered || row.provider == "layered") && row.collectionSlug == anchor.collectionSlug
+                && row.shareAnchor == anchor
+        }.count == 1
+    }
+}
+
 extension ReaderHadith {
+    func matchesSavedEntry(id: String, collection: String, number: String, provider: String?) -> Bool {
+        guard let anchor = shareAnchor, anchor.collectionSlug == collection, anchor.providerHadithId == number else {
+            return false
+        }
+        guard provider.map({ anchor.provider == $0 }) ?? true else { return false }
+        if _id == id { return true }
+        return self.provider != "layered" && provider != nil && _id == canonicalId
+    }
+
     var shareAnchor: ReadingPositionAnchor? {
         if provider == "layered" { return layeredLegacyAnchor }
         guard canonicalId == "\(provider):\(collectionSlug):\(providerHadithId)" else { return nil }
         return .init(provider: provider, collectionSlug: collectionSlug, providerHadithId: providerHadithId)
     }
+}
+
+struct ReaderCopyTranslation: Equatable {
+    let text: String
+    let source: String
+    let isAI: Bool
 }
 
 enum ReaderShare {
@@ -517,6 +566,45 @@ enum ReaderShare {
         CanonicalHadithLink.parse(collectionSlug: collectionSlug, providerHadithId: number) != nil
     }
 
+    static func visibleTranslation(
+        for hadith: ReaderHadith, language: String, visible: Bool, loaded: ReaderTranslation?,
+        curated: CuratedTranslationState?, draft: CuratedGenerationUpdate.Result?,
+        opened: LayeredGenerationUpdate.Result?, now: Double, locale: Locale
+    ) -> ReaderCopyTranslation? {
+        guard visible, language != "ar" else { return nil }
+        func shared(_ content: String, _ kind: String) -> ReaderCopyTranslation {
+            .init(
+                text: content,
+                source: kind == "community" ? AppLocalization.string("Community", locale: locale) : "Hadithly AI",
+                isAI: kind == "gemini_ai")
+        }
+        func stored(_ translation: ReaderTranslation) -> ReaderCopyTranslation {
+            .init(
+                text: translation.translation,
+                source: hadith.provider == "layered" ? translation.layeredCreditLine : translation.sourceLabel,
+                isAI: translation.source == "gemini_ai")
+        }
+        if hadith.provider == "layered" {
+            if let loaded { return stored(loaded) }
+            if let opened { return shared(opened.content, opened.shared?.kind ?? "gemini_ai") }
+        } else if let editions = hadith.sourceEditions {
+            if let edition = editions[language]?.first, let text = edition.text {
+                return .init(text: text, source: edition.source.label, isAI: false)
+            }
+            if let result = curated?.translation, result.locale == language, result.validUntil > now {
+                return shared(result.content, result.kind)
+            }
+            if curated?.generationAvailable == true, let draft, draft.expiresAt > now {
+                return shared(draft.content, "gemini_ai")
+            }
+        } else if loaded?.source != "official", language == "en", let english = hadith.englishText, !english.isEmpty {
+            return .init(text: english, source: hadith.authenticity.sourceName, isAI: false)
+        } else if let loaded {
+            return stored(loaded)
+        }
+        return nil
+    }
+
     /// Formats copied text: the visible Arabic when shown, the visible
     /// translation when shown, then a source line. The URL is never part of
     /// copied text; the AI suffix appears only when the copied translation
@@ -531,7 +619,8 @@ enum ReaderShare {
         translationEdition: String? = nil
     ) -> String {
         var parts: [String] = []
-        if arabicVisible {
+        let arabicIncluded = arabicVisible && !hadith.arabicText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if arabicIncluded {
             parts.append(hadith.arabicText)
         }
         if translationVisible,
@@ -541,15 +630,16 @@ enum ReaderShare {
         }
         let translationIncluded = translationVisible
             && !(translationText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let arabicSource = hadith.layeredArabicEdition?.publisher ?? hadith.authenticity.sourceName
         let source =
             if let translationEdition, translationIncluded {
-                arabicVisible
-                    ? [hadith.authenticity.sourceName, translationEdition].joined(separator: " · ") : translationEdition
+                arabicIncluded && arabicSource != translationEdition
+                    ? "\(arabicSource) · \(translationEdition)" : translationEdition
             } else {
-                hadith.authenticity.sourceName
+                arabicSource
             }
         let sourceLine = CopyAttribution.line(
-            collection: hadith.collectionName, id: hadith.providerHadithId,
+            collection: hadith.collectionName, id: hadith.rangeDisplayNumber,
             source: source, isAI: translationIncluded && translationIsAI, locale: locale
         )
         if parts.isEmpty { return sourceLine }

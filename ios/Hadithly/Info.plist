@@ -41,6 +41,10 @@
 	<string>$(HADITHLY_LANGUAGE_REQUESTS_ENABLED)</string>
 	<key>ProtectedCorpusEnabled</key>
 	<string>$(HADITHLY_PROTECTED_CORPUS_ENABLED)</string>
+	<key>LayeredEdgeProductionEnabled</key>
+	<string>$(HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED)</string>
+	<key>LayeredEdgeProductionSiteOrigin</key>
+	<string>$(HADITHLY_LAYERED_EDGE_PRODUCTION_SITE_ORIGIN)</string>
 	<key>DiagnosticsDSN</key>
 	<string>$(DIAGNOSTICS_DSN)</string>
 	<key>DiagnosticsEnvironment</key>

@@ -60,6 +60,12 @@ struct DebugSettingsView: View {
                             .accessibilityIdentifier("debug.paywall")
                         }
                     }
+                    if plan == .pro || plan == .trial {
+                        NavigationLink("Manage subscription") {
+                            SubscriptionView(previewMembership: true)
+                        }
+                        .accessibilityIdentifier("debug.subscriptionPreview")
+                    }
                     Button("Reset usage") { used = 0 }
                         .disabled(used == 0)
                         .accessibilityIdentifier("debug.resetUsage")

@@ -12,7 +12,7 @@ import {
   fetchVolumeHadiths,
 } from "../lib/sunnahNow";
 import type { HadithRecord } from "../lib/sunnahNow";
-import { canonicalJson } from "../lib/offlineDumps";
+import { readerVolumeDigestLine } from "../lib/legacyReaderVolume";
 import { parseCanonicalHadithPath } from "../lib/canonicalLinks";
 import { READER_PAGINATION_VERSION } from "../lib/readingPositions";
 
@@ -167,6 +167,20 @@ export const getReaderPage = action({
       );
 
       const expected = volume?.hadithCount ?? 0;
+      if (expected > 0 && process.env.HADITHLY_LEGACY_READER_PAGE_LAYOUT === "true") {
+        const cachedPage = await ctx.runQuery(internal.hadiths.getLegacyReaderVolumePage, {
+          collectionSlug: args.collectionSlug,
+          volumeId: args.volumeId,
+          expectedCount: expected,
+          requestedPage: page,
+          pageSize,
+          targetHadithNumber: args.targetHadithNumber,
+        });
+        if (cachedPage) {
+          const { contentVersion, ...result } = cachedPage;
+          return { ...result, pageSize, ...pageIdentityForVersion(contentVersion, result.items, args.volumeId) };
+        }
+      }
       const cached = expected > 0
         ? await ctx.runQuery(internal.hadiths.listByVolume, {
             provider: "sunnah_now",
@@ -274,24 +288,11 @@ function pageIdentity(
   volumeId: string,
 ): { contentVersion: string; paginationVersion: number; pageKey: string } {
   const contentHash = createHash("sha256");
-  for (const item of contentItems) {
-    contentHash.update(canonicalJson([
-      item.canonicalId,
-      item.volumeId ?? null,
-      item.chapterId ?? null,
-      item.arabicText,
-      item.englishText ?? null,
-      item.narrator ?? null,
-      item.narratorAr ?? null,
-      item.referenceDisplay,
-      item.collectionName,
-      item.bookName ?? null,
-      item.chapterName ?? null,
-      item.authenticity,
-    ]));
-    contentHash.update("\n");
-  }
-  const contentVersion = `cv1:${contentHash.digest("hex")}`;
+  for (const item of contentItems) contentHash.update(readerVolumeDigestLine(item));
+  return pageIdentityForVersion(`cv1:${contentHash.digest("hex")}`, pageItems, volumeId);
+}
+
+function pageIdentityForVersion(contentVersion: string, pageItems: ReaderHadithRecord[], volumeId: string) {
   const pageHash = createHash("sha256");
   pageHash.update(JSON.stringify([
     contentVersion,
