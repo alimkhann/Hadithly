@@ -126,6 +126,11 @@ The runner selects checks from the committed diff against current main.
   suite. Use `--full` for release candidates or whenever review calls for
   broader verification. Require a successful full-scope status in that case.
 
+Full local CI caps Vitest at four workers while TypeScript runs alongside
+the backend tests. To use the same cap for a standalone shared check on
+a machine with at least five logical CPUs, run
+`VITEST_MAX_WORKERS=4 uv run --script scripts/quality.py shared`.
+
 Use Node 22 for backend and app checks. Pass `--ios-simulator <udid>` when the
 scope includes iOS. Native checks use placeholder configuration and a device
 lock. For trusted PR runs on the same Mac, the publisher defaults to

@@ -490,6 +490,10 @@ def run_quality(scope, candidate, args):
             if index:
                 require_current(args.pr, candidate)
             command = ["uv", "run", "--script", "scripts/quality.py", group, "--base", base]
+            if group == "shared":
+                workers = max(1, min(4, (os.cpu_count() or 2) - 1))
+                run(*command, env={**env, "VITEST_MAX_WORKERS": str(workers)})
+                continue
             if group == "ios":
                 command.extend(["--ios-simulator", args.ios_simulator])
                 if args.ios_derived_data:
