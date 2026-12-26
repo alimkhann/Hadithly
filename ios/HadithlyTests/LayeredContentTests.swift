@@ -248,22 +248,42 @@ final class LayeredContentTests: XCTestCase {
         #endif
     }
 
-    func testPrivateDirectDevArtifactOriginRequiresExactDeploymentAndExplicitOptIn() throws {
-        let site = try XCTUnwrap(URL(string: "https://festive-cobra-664.eu-west-1.convex.site"))
-        XCTAssertEqual(
-            LayeredContentClient.directDevArtifactOrigin(
-                site: site, configured: site.absoluteString, enabled: true)?.absoluteString,
-            "https://content-dev.hadithly.app")
-        for config in [
-            nil, "", "https://other.convex.site", "https://festive-cobra-664.eu-west-1.convex.site.evil.invalid",
-        ] {
-            XCTAssertNil(LayeredContentClient.directDevArtifactOrigin(site: site, configured: config, enabled: true))
+    func testPrivateDirectArtifactOriginRequiresExactEnvironmentAndExplicitOptIn() throws {
+        let dev = "https://festive-cobra-664.eu-west-1.convex.site"
+        let prod = "https://giddy-ox-648.eu-west-1.convex.site"
+        let devSite = try XCTUnwrap(URL(string: dev))
+        let prodSite = try XCTUnwrap(URL(string: prod))
+        func resolve(_ site: URL, _ development: String?, _ production: String?, _ devOn: Bool, _ prodOn: Bool) -> URL? {
+            LayeredContentClient.directArtifactOrigin(
+                site: site, development: development, production: production,
+                developmentEnabled: devOn, productionEnabled: prodOn)
         }
-        XCTAssertNil(
-            LayeredContentClient.directDevArtifactOrigin(site: site, configured: site.absoluteString, enabled: false))
+        XCTAssertEqual(resolve(devSite, dev, nil, true, false)?.absoluteString, "https://content-dev.hadithly.app")
+        XCTAssertEqual(resolve(prodSite, nil, prod, false, true)?.absoluteString, "https://content.hadithly.app")
+        XCTAssertNil(resolve(devSite, dev, nil, false, false))
+        XCTAssertNil(resolve(prodSite, nil, prod, false, false))
+        XCTAssertNil(resolve(devSite, nil, prod, false, true))
+        XCTAssertNil(resolve(prodSite, dev, nil, true, false))
+        XCTAssertNil(resolve(devSite, prod, dev, true, true))
+        XCTAssertNil(resolve(prodSite, prod, dev, true, true))
+        for config in [nil, "", prod + ".evil.invalid", prod + "/", prod + ":443"] as [String?] {
+            XCTAssertNil(resolve(prodSite, nil, config, false, true))
+        }
         let local = try XCTUnwrap(URL(string: "http://127.0.0.1:3211"))
-        XCTAssertNil(
-            LayeredContentClient.directDevArtifactOrigin(site: local, configured: local.absoluteString, enabled: true))
+        XCTAssertNil(resolve(local, dev, prod, true, true))
+    }
+
+    func testPrivateDirectArtifactFallbackOnlyForUnavailableRoute() {
+        for status in [404, 503] {
+            XCTAssertTrue(LayeredContentClient.canFallbackFromDirectArtifact(OfflineDownloadError.httpStatus(status)))
+        }
+        for status in [301, 307, 401, 403, 416, 429, 500] {
+            XCTAssertFalse(LayeredContentClient.canFallbackFromDirectArtifact(OfflineDownloadError.httpStatus(status)))
+        }
+        XCTAssertTrue(LayeredContentClient.canFallbackFromDirectArtifact(URLError(.timedOut)))
+        XCTAssertFalse(LayeredContentClient.canFallbackFromDirectArtifact(URLError(.cancelled)))
+        XCTAssertFalse(LayeredContentClient.canFallbackFromDirectArtifact(URLError(.serverCertificateUntrusted)))
+        XCTAssertFalse(LayeredContentClient.canFallbackFromDirectArtifact(LayeredContentError.invalidArtifact))
     }
 
     func testMeaningTransportAcceptsValidatedOriginsOnlyWithExactLiveReceipt() async throws {

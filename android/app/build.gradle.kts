@@ -4,6 +4,7 @@ import java.net.URI
 import java.nio.file.Files
 import java.security.KeyStore
 import java.security.cert.X509Certificate
+import java.util.Base64
 import java.util.Properties
 
 // Secrets live in android/secrets.properties (gitignored). Copy
@@ -98,6 +99,23 @@ require(
         layeredEdgeDevSite == "https://festive-cobra-664.eu-west-1.convex.site"
 )
 
+val layeredEdgeProductionEnabled = providers.gradleProperty("hadithlyLayeredEdgeProductionEnabled").orElse("false").get()
+val layeredEdgeProductionSite = providers.gradleProperty("hadithlyLayeredEdgeProductionSite").orElse("").get()
+val layeredEdgeProductionCohort = providers.gradleProperty("hadithlyLayeredEdgeProductionCohortApproval").orElse("").get()
+require(layeredEdgeProductionEnabled in setOf("true", "false"))
+require(
+    if (layeredEdgeProductionEnabled == "true") {
+        val productionClerk = "pk_live_" + Base64.getEncoder().withoutPadding()
+            .encodeToString("clerk.hadithly.app$".toByteArray(Charsets.US_ASCII))
+        !qaRelease && hasPublishableSigning && layeredEdgeDevSite.isEmpty() &&
+            layeredEdgeProductionSite == "https://giddy-ox-648.eu-west-1.convex.site" &&
+            layeredEdgeProductionCohort.matches(Regex("[0-9a-f]{64}")) &&
+            productionSecret("clerk.publishableKey") == productionClerk
+    } else {
+        layeredEdgeProductionSite.isEmpty() && layeredEdgeProductionCohort.isEmpty()
+    }
+) { "Production edge requires a publishable release and explicit reviewed cohort." }
+
 abstract class DevelopmentNetwork : DefaultTask() {
     @get:Input abstract val endpoint: Property<String>
 
@@ -176,6 +194,8 @@ android {
 
         buildConfigField("String", "LOCAL_QA_KEY", "\"\"")
         buildConfigField("String", "LAYERED_EDGE_DEV_SITE", "\"$layeredEdgeDevSite\"")
+        buildConfigField("String", "LAYERED_EDGE_PRODUCTION_SITE", "\"\"")
+        buildConfigField("boolean", "LAYERED_EDGE_PRODUCTION_ENABLED", "false")
         buildConfigField("String", "CONVEX_URL", "\"$isolatedConvexUrl\"")
         buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"${secret("clerk.publishableKey")}\"")
         buildConfigField("String", "REVENUECAT_API_KEY", "\"${secret("revenuecat.apiKey")}\"")
@@ -222,6 +242,8 @@ android {
             buildConfigField("boolean", "AUTOMATION", "true")
         }
         release {
+            buildConfigField("String", "LAYERED_EDGE_PRODUCTION_SITE", "\"$layeredEdgeProductionSite\"")
+            buildConfigField("boolean", "LAYERED_EDGE_PRODUCTION_ENABLED", layeredEdgeProductionEnabled)
             buildConfigField(
                 "String",
                 "DIAGNOSTICS_DSN",

@@ -78,8 +78,8 @@ delta, current quota, search-index size, or permission to distribute. It never
 selects a deployment.
 
 The existing authenticated Convex artifact route remains the default. The
-[private Dev edge module](../scripts/content/layered-r2-edge.mjs) is a separate,
-off-by-default delivery path: it sends the user's bearer token to the configured
+[private edge module](../scripts/content/layered-r2-edge.mjs) is a separate,
+off-by-default delivery path for exact, paired Dev and Production origins: it sends the user's bearer token to the configured
 Convex site `/content/layered-access/<arabic-manifest>/<layer-manifest>/<object>`
 for a fresh, bodyless 204 authorization receipt. The exact R2 key is derived from
 the authorized digest, not provided by the caller. The Worker checks the R2's
@@ -110,9 +110,69 @@ pass the same exact control-plane site origin as `HADITHLY_LAYERED_EDGE_CONVEX_S
 configured HTTPS site and a Clerk test publishable key, and only send bearer
 tokens to the fixed first-party Dev host. TestFlightBeta also requires its already-validated Development Clerk issuer,
 protected cohort flag and approved fingerprint. Ordinary production releases,
-guests and local LAN builds keep their existing routes. If edge returns 404/503 or is unreachable,
-the client may retry through the independently authorized Convex route. A digest
-failure is not accepted or retried as valid content.
+guests and local LAN builds keep their existing routes unless a separately
+approved production build opts into the protected schema 3 transport. If edge
+returns 404/503 or is unreachable, the client may retry through the independently
+authorized Convex route. Redirects, nonavailability HTTP statuses, cancellation
+and digest failures are not accepted or retried as valid content.
+
+### Production edge preparation (not activated)
+
+The production pair is exactly `https://giddy-ox-648.eu-west-1.convex.site`
+and `https://content.hadithly.app` (the intended new first-party content
+hostname; availability and TLS are not established here). It is not an alias
+for the Dev Worker. Create a separate production Worker path and bind it to
+the approved private production corpus bucket before an authorized cutover.
+Never point the Dev Worker, account tokens or bucket at the production route.
+
+Use the same R2 and account-only Convex flags below, plus the edge flag and
+`HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED=true` on the exact production Convex
+deployment and its paired Worker. All must be explicitly approved and configured;
+the additional production flag defaults off. Worker `CONVEX_SITE_ORIGIN` and
+`EDGE_ORIGIN` must match the compiled pair; it rejects mixed or attacker
+origins before forwarding any bearer token or reading R2. Retain the Convex
+artifact route as an independently authorized fallback during rollout.
+
+A released native build still requires its correct production Clerk SDK key
+for `clerk.hadithly.app`. Gate the transport with an exact, independently
+reviewed 64-hex cohort fingerprint (a build approval marker, not a credential or
+a grant):
+
+| Build | Explicit configuration |
+| --- | --- |
+| iOS Release | `HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED=YES`, `HADITHLY_LAYERED_EDGE_PRODUCTION_SITE_ORIGIN=https://giddy-ox-648.eu-west-1.convex.site`, `HADITHLY_LAYERED_EDGE_PRODUCTION_COHORT_APPROVAL=<reviewed fingerprint>` |
+| Android publishable Release | `-PhadithlyLayeredEdgeProductionEnabled=true`, `-PhadithlyLayeredEdgeProductionSite=https://giddy-ox-648.eu-west-1.convex.site`, `-PhadithlyLayeredEdgeProductionCohortApproval=<reviewed fingerprint>` |
+
+Debug, local QA, automation, TestFlightBeta (Dev), debug-signed release and
+wrong-issuer builds cannot opt into the Production path. Omit all production
+edge settings for an ordinary build. The fingerprint is not shipped.
+This transport flag is separate from the existing protected schema 2 build
+setting. No publication pointer, public grant, collection right, AI processing
+scope or account invitation is added by this code. The production route remains
+available only to a current, authorized account with exact manifest grants;
+ordinary public/guest distribution requires its own reviewed rights and rollout.
+
+Before any production cutover, establish actual schema 3 Dev evidence using
+one explicitly approved edition and two isolated test accounts. Stage immutable
+objects with verified R2 SHA-256 and pin base and translation grants; never
+overwrite old objects just to make their checksums eligible. Verify on each
+native platform that online cold and repeated warm read, exact range and
+conditional requests, a binary search index chunk, offline install and airplane
+mode reopen return verified bytes. Verify wrong-account, revoked and expired
+grants fail before R2 access; test a permitted fallback on an unavailable route,
+invalid checksum handling, wrong-origin denial, and disabled feature flags.
+Do not expose public R2 URLs, enable shared caching, or log authorization headers.
+
+Measure the same ten-page and offline-install workload with proxy and direct
+edge in the authorized Dev cohort; capture Convex request counts, DB read
+bytes, HTTP action transfer and execution time, R2 GET/HEAD counts and bytes,
+and native transferred bytes separately, including cold/warm plus idle
+controls. Confirm that the 204 route returns no object body. The earlier
+schema 2 Dev origin rehearsal and mocked edge contract are not live schema 3
+acceptance. No hosting price, bill or production activation is inferred from a
+mock test.
+
+### Private R2 staging configuration
 
 Configure the selected hosted Convex deployment with
 `HADITHLY_LAYERED_CONTENT_ENABLED`, `HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY`,

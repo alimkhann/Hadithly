@@ -21,23 +21,33 @@ import org.junit.Test
 
 class LayeredDevelopmentScopeTest {
     @Test
-    fun directDevArtifactOriginRequiresExactDeploymentAndExplicitOptIn() {
-        val site = java.net.URI("https://festive-cobra-664.eu-west-1.convex.site")
-        assertEquals(
-            "https://content-dev.hadithly.app",
-            LayeredContentClient.directDevArtifactOrigin(site, site.toString(), true)?.toString()
-        )
-        for (config in listOf(
-            null,
-            "",
-            "https://other.convex.site",
-            "https://festive-cobra-664.eu-west-1.convex.site.evil.invalid"
-        )) {
-            assertNull(LayeredContentClient.directDevArtifactOrigin(site, config, true))
+    fun directArtifactOriginRequiresExactEnvironmentAndExplicitOptIn() {
+        val dev = "https://festive-cobra-664.eu-west-1.convex.site"
+        val prod = "https://giddy-ox-648.eu-west-1.convex.site"
+        val devSite = java.net.URI(dev)
+        val prodSite = java.net.URI(prod)
+        fun resolve(site: java.net.URI, development: String?, production: String?, devOn: Boolean, prodOn: Boolean) =
+            LayeredContentClient.directArtifactOrigin(site, development, production, devOn, prodOn)
+        assertEquals("https://content-dev.hadithly.app", resolve(devSite, dev, null, true, false)?.toString())
+        assertEquals("https://content.hadithly.app", resolve(prodSite, null, prod, false, true)?.toString())
+        assertNull(resolve(devSite, dev, null, false, false))
+        assertNull(resolve(prodSite, null, prod, false, false))
+        assertNull(resolve(devSite, null, prod, false, true))
+        assertNull(resolve(prodSite, dev, null, true, false))
+        assertNull(resolve(devSite, prod, dev, true, true))
+        assertNull(resolve(prodSite, prod, dev, true, true))
+        for (config in listOf(null, "", prod + ".evil.invalid", "$prod/", "$prod:443")) {
+            assertNull(resolve(prodSite, null, config, false, true))
         }
-        assertNull(LayeredContentClient.directDevArtifactOrigin(site, site.toString(), false))
-        val local = java.net.URI("http://127.0.0.1:3211")
-        assertNull(LayeredContentClient.directDevArtifactOrigin(local, local.toString(), true))
+        assertNull(resolve(java.net.URI("http://127.0.0.1:3211"), dev, prod, true, true))
+    }
+
+    @Test
+    fun directArtifactFallbackRejectsRedirectsAndOtherFailures() {
+        for (status in listOf(404, 503)) assertTrue(LayeredContentClient.canFallbackFromDirectArtifact(status))
+        for (status in listOf(301, 307, 401, 403, 416, 429, 500)) {
+            assertFalse(LayeredContentClient.canFallbackFromDirectArtifact(status))
+        }
     }
 
     @Test

@@ -296,7 +296,13 @@ leaves the release dormant until the operator activates it with the new grant ID
 
 The [R2 release origin](../scripts/content/r2-release-origin.mjs) streams schema
 2 pack bytes and serves checksum-addressed index and chunk objects. Convex
-owns discovery, exact manifests, Saved bindings, and release state. Use the
+owns discovery, exact manifests, Saved bindings, and release state.
+The [schema 3 private edge](HAD-66_LAYERED_BACKEND.md#production-edge-preparation-not-activated)
+can also stream exact R2 objects while Convex returns a bodyless, per-request
+authorization receipt. It is off by default; Dev and production account
+audiences, hosts, cohort approvals and immutable digest checks stay separate.
+Without the opt-in, the authenticated Convex artifact proxy remains the
+default delivery path. Use the
 origin's anonymous HTTPS routes only for permitted audiences. Keep restricted
 releases private or behind authorization that precedes cache lookup and every
 response.

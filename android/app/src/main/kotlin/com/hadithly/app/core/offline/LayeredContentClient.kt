@@ -7,6 +7,7 @@ import java.io.InterruptedIOException
 import java.net.SocketException
 import java.net.URI
 import java.net.UnknownHostException
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.currentCoroutineContext
@@ -236,11 +237,16 @@ internal class LayeredContentClient private constructor(
         val parts = listOf(arabic.manifestSHA256, layer.manifestSHA256, receipt.sha256)
         require(parts.all(LayeredContent::isDigest) && receipt.isValid(2 * 1024 * 1024))
         val path = "/content/layered/" + parts.joinToString("/")
-        val direct = directDevArtifactOrigin(
+        val productionKey = "pk_live_" + Base64.getEncoder().withoutPadding()
+            .encodeToString("clerk.hadithly.app$".toByteArray(Charsets.US_ASCII))
+        val direct = directArtifactOrigin(
             siteOrigin,
             BuildConfig.LAYERED_EDGE_DEV_SITE,
-            account != null && BuildConfig.DEBUG && !BuildConfig.AUTOMATION &&
-                BuildConfig.CLERK_PUBLISHABLE_KEY.startsWith("pk_test_")
+            BuildConfig.LAYERED_EDGE_PRODUCTION_SITE,
+            developmentEnabled = account != null && BuildConfig.DEBUG && !BuildConfig.AUTOMATION &&
+                BuildConfig.CLERK_PUBLISHABLE_KEY.startsWith("pk_test_"),
+            productionEnabled = account != null && !BuildConfig.DEBUG && !BuildConfig.AUTOMATION &&
+                BuildConfig.LAYERED_EDGE_PRODUCTION_ENABLED && BuildConfig.CLERK_PUBLISHABLE_KEY == productionKey
         )
         if (direct != null) {
             val bytes = try {
@@ -249,7 +255,7 @@ internal class LayeredContentClient private constructor(
                     receipt.byteSize
                 )
             } catch (status: DeliveryStatus) {
-                if (status.code != 404 && status.code != 503) throw status
+                if (!canFallbackFromDirectArtifact(status.code)) throw status
                 null
             } catch (error: IOException) {
                 if (!isLayeredNetworkUnavailable(error)) throw error
@@ -363,19 +369,25 @@ internal class LayeredContentClient private constructor(
         private val hostedDomain = Regex("^[a-z0-9-]+(?:\\.[a-z0-9-]+)?\\.convex\\.cloud$")
         private val bearer = Regex("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")
 
-        internal fun directDevArtifactOrigin(
+        internal fun directArtifactOrigin(
             site: URI,
-            configured: String?,
-            enabled: Boolean
+            development: String?,
+            production: String?,
+            developmentEnabled: Boolean,
+            productionEnabled: Boolean
         ): URI? {
             val developmentSite = "https://festive-cobra-664.eu-west-1.convex.site"
-            if (!enabled || configured != developmentSite ||
-                site.toString() != developmentSite
-            ) {
-                return null
+            val productionSite = "https://giddy-ox-648.eu-west-1.convex.site"
+            return when {
+                developmentEnabled && development == developmentSite && site.toString() == developmentSite ->
+                    URI("https://content-dev.hadithly.app")
+                productionEnabled && production == productionSite && site.toString() == productionSite ->
+                    URI("https://content.hadithly.app")
+                else -> null
             }
-            return URI("https://content-dev.hadithly.app")
         }
+
+        internal fun canFallbackFromDirectArtifact(status: Int): Boolean = status == 404 || status == 503
 
         private fun localQaKey(origin: URI): String? = BuildConfig.LOCAL_QA_KEY.takeIf {
             BuildConfig.DEBUG && !BuildConfig.AUTOMATION && origin.scheme == "http" &&

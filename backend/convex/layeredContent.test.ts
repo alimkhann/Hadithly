@@ -1020,7 +1020,26 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     expect((await readerA.fetch(edgePath)).status).toBe(404); // Opt-in only.
     vi.stubEnv("HADITHLY_LAYERED_EDGE_ENABLED", "true");
     vi.stubEnv("CONVEX_CLOUD_URL", "https://giddy-ox-648.eu-west-1.convex.cloud");
+    vi.stubEnv("HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED", "false");
     expect((await readerA.fetch(edgePath)).status).toBe(404);
+    vi.stubEnv("HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED", "true");
+    expect((await t.fetch(edgePath)).status).toBe(404);
+    expect((await t.withIdentity(other).fetch(edgePath)).status).toBe(404);
+    expect((await readerA.fetch(edgePath.replace(hash, "e".repeat(64)))).status).toBe(404);
+    expect((await readerA.fetch(edgePath, { headers: { "X-Hadithly-Local-QA": "x" } })).status).toBe(404);
+    const productionEdge = await readerA.fetch(edgePath);
+    expect(productionEdge.status).toBe(204);
+    expect(productionEdge.headers.get("X-Hadithly-Artifact-SHA256")).toBe(hash);
+    expect(productionEdge.headers.get("X-Hadithly-Artifact-Bytes")).toBe(String(receipts.get(hash)!.byteSize));
+    expect((await productionEdge.arrayBuffer()).byteLength).toBe(0);
+    expect(origin).not.toHaveBeenCalled();
+    vi.stubEnv("CONVEX_CLOUD_URL", "https://unrelated.eu-west-1.convex.cloud");
+    expect((await readerA.fetch(edgePath)).status).toBe(404);
+    vi.stubEnv("HADITHLY_LAYERED_EDGE_ENABLED", "false");
+    vi.stubEnv("CONVEX_CLOUD_URL", "https://giddy-ox-648.eu-west-1.convex.cloud");
+    expect((await readerA.fetch(edgePath)).status).toBe(404);
+    vi.stubEnv("HADITHLY_LAYERED_EDGE_ENABLED", "true");
+    vi.stubEnv("HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED", "false");
     vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.eu-west-1.convex.cloud");
     expect((await t.fetch(edgePath)).status).toBe(404);
     expect((await t.withIdentity(other).fetch(edgePath)).status).toBe(404);
@@ -1059,6 +1078,10 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     await t.mutation(admin.withdrawLayer, { releaseId });
     origin.mockClear();
     expect((await readerA.fetch(edgePath, { headers: { "If-None-Match": `"${hash}"` } })).status).toBe(404);
+    expect((await readerA.fetch(path)).status).toBe(404);
+    vi.stubEnv("CONVEX_CLOUD_URL", "https://giddy-ox-648.eu-west-1.convex.cloud");
+    vi.stubEnv("HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED", "true");
+    expect((await readerA.fetch(edgePath)).status).toBe(404);
     expect((await readerA.fetch(path)).status).toBe(404);
     expect(origin).not.toHaveBeenCalled();
   } finally {

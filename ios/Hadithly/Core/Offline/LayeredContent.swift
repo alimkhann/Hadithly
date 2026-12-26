@@ -901,11 +901,24 @@ struct LayeredContentClient: Sendable {
         return try await query("getLayeredContents", arguments: arguments, limit: 128 * 1024)
     }
 
-    static func directDevArtifactOrigin(site: URL, configured: String?, enabled: Bool) -> URL? {
+    static func directArtifactOrigin(
+        site: URL, development: String?, production: String?,
+        developmentEnabled: Bool, productionEnabled: Bool
+    ) -> URL? {
         let developmentSite = "https://festive-cobra-664.eu-west-1.convex.site"
-        guard enabled, configured == developmentSite, site.absoluteString == developmentSite
-        else { return nil }
-        return URL(string: "https://content-dev.hadithly.app")
+        let productionSite = "https://giddy-ox-648.eu-west-1.convex.site"
+        if developmentEnabled, development == developmentSite, site.absoluteString == developmentSite {
+            return URL(string: "https://content-dev.hadithly.app")
+        }
+        if productionEnabled, production == productionSite, site.absoluteString == productionSite {
+            return URL(string: "https://content.hadithly.app")
+        }
+        return nil
+    }
+
+    static func canFallbackFromDirectArtifact(_ error: Error) -> Bool {
+        if case OfflineDownloadError.httpStatus(let status) = error { return status == 404 || status == 503 }
+        return isLayeredNetworkUnavailable(error)
     }
 
     func artifact(_ receipt: LayeredArtifact, arabic: LayeredAccess, layer: LayeredAccess) async throws -> Data {
@@ -914,20 +927,27 @@ struct LayeredContentClient: Sendable {
         guard parts.allSatisfy(LayeredContent.isDigest), receipt.isValid(limit: 2 * 1024 * 1024) else {
             throw LayeredContentError.invalidArtifact
         }
+        let clerkKey = Bundle.main.object(forInfoDictionaryKey: "ClerkPublishableKey") as? String
         #if DEBUG
-        let edgeBuildPermitted = true
+        let developmentEnabled = clerkKey?.hasPrefix("pk_test_") == true
+        let productionEnabled = false
         #else
-        let edgeBuildPermitted =
-            Bundle.main.object(forInfoDictionaryKey: "HadithlyReleaseChannel") as? String == "testflight-beta"
+        let isTestFlight = Bundle.main.object(forInfoDictionaryKey: "HadithlyReleaseChannel") as? String == "testflight-beta"
+        let developmentEnabled = isTestFlight
             && Bundle.main.object(forInfoDictionaryKey: "ProtectedCorpusEnabled") as? String == "YES"
+            && clerkKey?.hasPrefix("pk_test_") == true
+        let productionKey = "pk_live_" + Data("clerk.hadithly.app$".utf8)
+            .base64EncodedString().replacingOccurrences(of: "=", with: "")
+        let productionEnabled = !isTestFlight
+            && Bundle.main.object(forInfoDictionaryKey: "LayeredEdgeProductionEnabled") as? String == "YES"
+            && clerkKey == productionKey
         #endif
         if account != nil,
-            let direct = Self.directDevArtifactOrigin(
+            let direct = Self.directArtifactOrigin(
                 site: siteOrigin,
-                configured: Bundle.main.object(forInfoDictionaryKey: "LayeredEdgeConvexSiteOrigin") as? String,
-                enabled: edgeBuildPermitted
-                    && (Bundle.main.object(forInfoDictionaryKey: "ClerkPublishableKey") as? String)?.hasPrefix(
-                        "pk_test_") == true
+                development: Bundle.main.object(forInfoDictionaryKey: "LayeredEdgeConvexSiteOrigin") as? String,
+                production: Bundle.main.object(forInfoDictionaryKey: "LayeredEdgeProductionSiteOrigin") as? String,
+                developmentEnabled: developmentEnabled, productionEnabled: productionEnabled
             )
         {
             let url = parts.reduce(direct.appendingPathComponent("content/layered")) { $0.appendingPathComponent($1) }
@@ -938,10 +958,8 @@ struct LayeredContentClient: Sendable {
                 try await requireCurrentAccount()
                 try receipt.verify(bytes)
                 return bytes
-            } catch OfflineDownloadError.httpStatus(let status) where status == 404 || status == 503 {
+            } catch where Self.canFallbackFromDirectArtifact(error) {
                 // A fresh grant check on the old route is still required, including revoked requests.
-            } catch let error as URLError where error.code != .cancelled {
-                // The opt-in edge deployment may not yet be reachable.
             }
             try Task.checkCancellation()
             try await requireCurrentAccount()
