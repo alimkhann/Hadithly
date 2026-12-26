@@ -5,6 +5,12 @@
   unblocked issue. Use the same issue from claim through verified integration.
 - Use the approved GPT model and one primary agent. Delegate only when requested
   or required. Isolate writers and device runs, then verify their work personally.
+- [Split verification by host](docs/CODE_GUIDE.md#choose-the-verification-host).
+  Default to Linux (`ssh omarchy` from the Mac) for shared checks, backend
+  work, Android builds and emulator tests. Use the Mac (`ssh mac` from Linux)
+  for Xcode, Apple devices and the full PR gate. Run independent checks on
+  both hosts against the same commit. Avoid duplicate builds and keep one
+  device run per host.
 - Use the [code guide](docs/CODE_GUIDE.md) for project conventions and checks.
   Read the [design contract](DESIGN.md) before changing UI. Update the
   [architecture map](docs/ARCHITECTURE.md) when ownership or call flow changes.
