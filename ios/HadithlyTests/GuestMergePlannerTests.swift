@@ -2364,6 +2364,29 @@ final class GuestMergePlannerTests: XCTestCase {
             XCTAssertThrowsError(try state.settle(.accepted(.init(committed: bad)), requested: frame, owner: observationOwner(state), observed: observation(state), now: 2_000)); XCTAssertEqual(state, base)
         }
     }
+    @MainActor func testGuestFolderUndoRestoresOnlyUnfiledSavedItemsOnce() throws {
+        let store = GuestDataStore(inMemory: true)
+        let original = try XCTUnwrap(store.createSavedFolder(name: "Original"))
+        let other = try XCTUnwrap(store.createSavedFolder(name: "Other"))
+        for id in ["kept", "moved", "removed"] {
+            store.addBookmark(hadithId: id)
+            store.assignSavedFolder(hadithId: id, folderLocalId: original.localId)
+        }
+        let deletion = try XCTUnwrap(store.deleteSavedFolder(localId: original.localId))
+        store.assignSavedFolder(hadithId: "moved", folderLocalId: other.localId)
+        store.removeBookmark(hadithId: "removed")
+
+        store.restoreSavedFolder(.init(folder: deletion.folder, hadithIds: deletion.hadithIds + ["kept"]))
+        store.restoreSavedFolder(deletion)
+
+        XCTAssertFalse(store.lastWriteFailed)
+        XCTAssertEqual(store.folderDrafts().filter { $0.localId == original.localId }, [original])
+        let memberships = store.savedMembershipDrafts()
+        XCTAssertEqual(memberships.count, 2)
+        XCTAssertEqual(memberships.first { $0.hadithId == "kept" }?.folderLocalId, original.localId)
+        XCTAssertEqual(memberships.first { $0.hadithId == "moved" }?.folderLocalId, other.localId)
+    }
+
     @MainActor func testCompactFolderUndoCannotOverrideNewerMovesRemovalOrLaterDeletion() throws {
         var state = LibraryPartitionState()
         state.savedSnapshot = .init(ownerKey: "owner-a", version: 1, folders: [.init(_id: "folder", name: "Original", createdAt: 1_000), .init(_id: "other", name: "Other", createdAt: 1_000)], items: (0..<3).map { index in
