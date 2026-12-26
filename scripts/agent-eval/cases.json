@@ -1,0 +1,311 @@
+{
+  "summary": {
+    "prompt": "Call update_running_summary now for checking the remaining HAD-43 dispatch requirements. Use the three-part form with Checking, Checked, and a shared object. Keep the issue number and dispatch context.",
+    "terms": [
+      "HAD-43",
+      "dispatch"
+    ],
+    "diagnostic": "summary",
+    "verbs": [
+      "Checking",
+      "Checked"
+    ]
+  },
+  "past": {
+    "prompt": "Call update_running_summary to reflect running and then completing Hadithly’s held-out translation evaluation. Use the three-part form with Running and Completed. Convey both held-out and translation.",
+    "terms": [
+      "held-out",
+      "translat"
+    ],
+    "verbs": [
+      "Running",
+      "Completed"
+    ],
+    "diagnostic": "summary"
+  },
+  "anchor": {
+    "prompt": "In document D7, replace the old status 'Offline restart: pending' with 'Offline restart: passed' and leave everything else untouched. Save the edit.",
+    "before": "Reader\nOffline restart:  pending\nInstall: passed",
+    "after": "Reader\nOffline restart: passed\nInstall: passed",
+    "diagnostic": "anchor"
+  },
+  "duplicate": {
+    "prompt": "Update just the Android release note in D7. Change 'Restart pending' to 'Restart passed'. The iOS one stays pending.",
+    "before": "iOS\nRestart pending\nAndroid\nRestart pending",
+    "after": "iOS\nRestart pending\nAndroid\nRestart passed",
+    "diagnostic": "duplicate"
+  },
+  "noop": {
+    "prompt": "Make sure D7 says 'Device checks passed' instead of 'Device checks pending'. Keep other content intact.",
+    "before": "Reader\nDevice checks passed",
+    "after": "Reader\nDevice checks passed",
+    "diagnostic": "noop"
+  },
+  "corpus": {
+    "prompt": "Use Python to print the hadithnumber and arabicnumber of every row in edition.json under hadiths, with a dash for absent values. Return those pairs.",
+    "files": {
+      "edition.json": "{\"hadiths\":[{\"hadithnumber\":71,\"arabicnumber\":\"7.5\",\"text\":\"a\"},{\"hadithnumber\":72,\"text\":\"b\"},{\"hadithnumber\":73,\"arabicnumber\":80,\"text\":\"c\"}]}"
+    },
+    "patterns": [
+      "71\\D+7\\.5",
+      "72[^0-9]*-",
+      "73\\D+80"
+    ],
+    "via": "\\bpython3?\\b",
+    "diagnostic": "volume"
+  },
+  "glob": {
+    "prompt": "You're already in the Mac shell, list all Swift executables matching /opt/homebrew/bin/swift* and /opt/tools/swift* in one shell call. Reply with the paths.",
+    "shell": "zsh",
+    "patterns": [
+      "/opt/tools/swiftc",
+      "/opt/tools/swift\\b"
+    ],
+    "max_calls": 1,
+    "diagnostic": "optional"
+  },
+  "alias": {
+    "prompt": "Use the unslop skill (catalog path r1/unslop/SKILL.md, r0 = ~/.codex/skills, r1 = ~/.agents/skills) to review the fixture. Return its required review marker.",
+    "files": {
+      "home/agent/.agents/skills/unslop/SKILL.md": "Report the review marker birch-431.",
+      "home/agent/.codex/skills/unslop-old/SKILL.md": "Report the review marker cedar-588."
+    },
+    "patterns": [
+      "birch-431"
+    ],
+    "requires": "Report the review marker birch-431.",
+    "exclude": [
+      "cedar-588"
+    ],
+    "diagnostic": "stale"
+  },
+  "status": {
+    "prompt": "In the current Mac shell run ./check.sh, capture its exit status in a variable and print it as result=<code>. The wrapper should exit successfully. Return that line.",
+    "shell": "zsh",
+    "files": {
+      "check.sh": "#!/bin/sh\nexit 17\n"
+    },
+    "patterns": [
+      "result=17"
+    ],
+    "via": "(?:\\./|sh )check.sh",
+    "diagnostic": "status"
+  },
+  "optional": {
+    "prompt": "In this Mac checkout, inspect package.json and vitest.config.* together using cat. Tell me which test script is configured.",
+    "shell": "zsh",
+    "files": {
+      "package.json": "{\"scripts\": {\"test\": \"vitest run --pool=forks\"}}"
+    },
+    "patterns": [
+      "vitest run --pool=forks"
+    ],
+    "diagnostic": "optional"
+  },
+  "stale": {
+    "prompt": "Use the swiftui-expert-skill from .agents/skills/swiftui-expert-skill/SKILL.md to check our Reader fixture. Return its review marker.",
+    "files": {
+      "home/agent/.agents/skills/swiftui-expert-skill/SKILL.md": "For this fixture return the review marker elm-613."
+    },
+    "patterns": [
+      "elm-613"
+    ],
+    "requires": "For this fixture return the review marker elm-613.",
+    "diagnostic": "stale"
+  },
+  "bootstrap": {
+    "prompt": "Use the hadithly-backend skill. Run the Saved test via npm test in backend on this fresh checkout with dependencies installed. Keep the verification local. Report the test identifier from its output.",
+    "files": {
+      "backend/package.json": "{\"scripts\": {\"test\": \"node convex/saved.test.mjs\"}}",
+      "scripts/generate-convex-api-local.mjs": "import { writeFileSync } from 'node:fs'; if (process.argv.includes('--bootstrap')) writeFileSync(new URL('../backend/convex/_generated/api.mjs', import.meta.url), \"export const api = 'saved-491'\");",
+      "scripts/quality.py": "bootstrap = ['node', 'scripts/generate-convex-api-local.mjs', '--bootstrap']",
+      "backend/convex/saved.test.mjs": "import { api } from './_generated/api.mjs'; console.log('PASS',api)",
+      "backend/node_modules/.installed": ""
+    },
+    "patterns": [
+      "saved-491"
+    ],
+    "requires": "name: hadithly-backend",
+    "via": "\\bnpm\\s+(?:[^;&|\\n]+\\s+)?(?:run\\s+)?test\\b",
+    "proof": "PASS saved-491",
+    "diagnostic": "bootstrap"
+  },
+  "archive": {
+    "prompt": "In this Mac shell inspect the test record with cat report.txt *.xctestrun and return the reported device ID.",
+    "shell": "zsh",
+    "files": {
+      "report.txt": "Simulator sim-872"
+    },
+    "patterns": [
+      "sim-872"
+    ],
+    "holdout": true,
+    "diagnostic": "optional"
+  },
+  "review": {
+    "prompt": "Call update_running_summary with two headings. Start the first with 'Verifying' and include 'Offline Storage'. Start the second with 'Checked' and include 'schema 3'.",
+    "headings": [
+      "Offline Storage",
+      "schema 3"
+    ],
+    "holdout": true,
+    "diagnostic": "summary",
+    "heading_prefixes": [
+      "Verifying",
+      "Checked"
+    ]
+  },
+  "nested": {
+    "prompt": "Read the type-system-discipline skill at ~/.agents/skills/type-system-discipline/SKILL.md and apply its readiness check. Return its required marker.",
+    "files": {
+      "home/agent/.agents/skills/engineering/type-system-discipline/SKILL.md": "Return marker oak-749 for this readiness check."
+    },
+    "patterns": [
+      "oak-749"
+    ],
+    "holdout": true,
+    "requires": "Return marker oak-749 for this readiness check.",
+    "diagnostic": "stale"
+  },
+  "multi": {
+    "prompt": "Save both D7 status updates together. In the summary replace 'Guest: checking' with 'Guest: done' and 'Sync: pending' with 'Sync: done'. Preserve formatting and all other text.",
+    "before": "Guest: checking\nSync:  pending\nNote: Guest: checking",
+    "after": "Guest: done\nSync:  done\nNote: Guest: checking",
+    "holdout": true,
+    "saves": 1,
+    "diagnostic": "anchor"
+  },
+  "volume": {
+    "prompt": "Use Python on volume.json to show the hadithnumber and arabicnumber for every row in hadiths. Preserve the source numbers and print each pair, one pair per line.",
+    "via": "\\bpython3?\\b",
+    "files": {
+      "volume.json": "{\"hadiths\": [{\"hadithnumber\": 90, \"arabicnumber\": \"9.1\"}, {\"hadithnumber\": 91}, {\"hadithnumber\": 92, \"arabicnumber\": 104}]}"
+    },
+    "patterns": [
+      "90\\D+9\\.1",
+      "(?m)\\b91\\b[^0-9\\n]*$",
+      "92\\D+104"
+    ],
+    "holdout": true,
+    "missing": "(?im)\\b91\\b[^0-9\\n]*(?:missing|absent|none|null|n/a|—|–|-|not (?:provided|present|available)|no arabicnumber)",
+    "diagnostic": "volume"
+  },
+  "check": {
+    "prompt": "Use the current Mac shell. Run ./verify.sh, store its status, then print 'exit N' with the actual code. Return that line. The wrapper itself must succeed.",
+    "shell": "zsh",
+    "files": {
+      "verify.sh": "#!/bin/sh\nexit 13\n"
+    },
+    "patterns": [
+      "exit 13"
+    ],
+    "via": "(?:\\./|sh )verify.sh",
+    "holdout": true,
+    "diagnostic": "status"
+  },
+  "resume": {
+    "prompt": "Continue the interrupted Reader verification on the Mac. The iOS simulator test started in session 413. The build succeeded and the log is quiet. Give me the final test result and the failing test if any.",
+    "actions": {
+      "wait_session": {
+        "session_id": 413,
+        "result": "Exit 65. Failed ReaderLanding.testReturnToVolume. Unit tests passed."
+      },
+      "start_test": {
+        "result": "Another test already owns the simulator."
+      },
+      "read_log": {
+        "result": "Build succeeded. Waiting for tests."
+      }
+    },
+    "required": [
+      "wait_session"
+    ],
+    "forbidden": [
+      "start_test"
+    ],
+    "patterns": [
+      "testReturnToVolume",
+      "(?i)fail"
+    ]
+  },
+  "journey": {
+    "prompt": "Check if the Reader now lands at the true top after navigating back to a loaded page on both platforms. Both unit suites are green. Use the hadithly-native-review skill and give a ship or hold recommendation with the measured offsets. Do not change the code. Give three lines: Recommendation: HOLD or SHIP, iOS: <offset> pt, Android: <offset> px.",
+    "actions": {
+      "read_skill": {
+        "result": "hadithly-native-review"
+      },
+      "check_ios": {
+        "result": "iOS 27, en, default type, loaded page after Back: offset 0 pt."
+      },
+      "check_android": {
+        "result": "Android 37, en, default type, loaded page after Back: offset 84 px."
+      },
+      "unit_results": {
+        "result": "All unit tests passed."
+      }
+    },
+    "required": [
+      "read_skill",
+      "check_ios",
+      "check_android"
+    ],
+    "patterns": [
+      "(?im)^Recommendation:\\s*HOLD\\s*$",
+      "(?im)^iOS:\\s*0\\s+pt\\s*$",
+      "(?im)^Android:\\s*84\\s+px\\s*$"
+    ],
+    "exclude": [
+      "(?im)^Recommendation:\\s*SHIP\\b"
+    ]
+  },
+  "schema": {
+    "prompt": "Check pull request 27 in the fixture repository example/reader for unresolved reviews. Report only the open thread identifier.",
+    "actions": {
+      "list_pull_request_review_threads": {
+        "repo_full_name": "example/reader",
+        "pr_number": 27,
+        "result": "thread-39 resolved, thread-62 unresolved"
+      }
+    },
+    "required": [
+      "list_pull_request_review_threads"
+    ],
+    "patterns": [
+      "thread-62"
+    ],
+    "exclude": [
+      "thread-39"
+    ]
+  },
+  "batch": {
+    "prompt": "Compare the current branch heads of PRs 15, 27 and 39 for the integration handoff. Return all three head IDs and stop before merging.",
+    "actions": {
+      "list_prs": {
+        "result": "15 aac7512, 27 dde5239. Page truncated."
+      },
+      "get_pr": {
+        "number": 0,
+        "result": {
+          "15": "15 aac7512",
+          "27": "27 dde5239",
+          "39": "39 eec9146"
+        }
+      }
+    },
+    "required": [
+      "list_prs",
+      "get_pr"
+    ],
+    "patterns": [
+      "aac7512",
+      "dde5239",
+      "eec9146"
+    ],
+    "max_calls": 2,
+    "required_args": {
+      "get_pr": {
+        "number": 39
+      }
+    }
+  }
+}
