@@ -18,7 +18,7 @@ class LanguageSwitchTest {
         val original = app.preferences.preferences.value
         val onboarded = app.settings.onboardingCompleted.value
         try {
-            compose.runOnIdle {
+            compose.runOnUiThread {
                 app.settings.setOnboardingCompleted(true)
                 app.preferences.setUILocale("en")
             }
@@ -118,7 +118,7 @@ class LanguageSwitchTest {
                 app.preferences.preferences.value.translationLocale == original.translationLocale
             )
         } finally {
-            compose.runOnIdle {
+            compose.runOnUiThread {
                 app.preferences.setUILocale(original.uiLocale)
                 app.settings.setOnboardingCompleted(onboarded)
             }
@@ -131,7 +131,7 @@ class LanguageSwitchTest {
         val original = app.preferences.preferences.value
         val onboarded = app.settings.onboardingCompleted.value
         try {
-            compose.runOnIdle {
+            compose.runOnUiThread {
                 app.settings.setOnboardingCompleted(true)
                 app.preferences.setUILocale("en")
                 app.preferences.setTranslationLocale("bn")
@@ -149,7 +149,7 @@ class LanguageSwitchTest {
             compose.onNodeWithTag("settings.row.hadithTranslation").performClick()
             compose.onNodeWithTag("settings.language.bn").assertIsDisplayed().assertIsSelected()
         } finally {
-            compose.runOnIdle {
+            compose.runOnUiThread {
                 app.preferences.setUILocale(original.uiLocale)
                 app.preferences.setTranslationLocale(original.translationLocale)
                 app.settings.setOnboardingCompleted(onboarded)
