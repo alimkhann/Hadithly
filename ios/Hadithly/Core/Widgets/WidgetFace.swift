@@ -280,6 +280,7 @@ struct ContinueWidgetReading: View {
         let copy = snapshot.presentation
         let small = family == .systemSmall
         let large = family == .systemLarge
+        let progressLabel = copy.progressLabel(for: family)
         let stale = WidgetRefreshPolicy.isStale(snapshot.updatedAt)
         return VStack(alignment: .leading, spacing: 5) {
             if !small || !typeSize.isAccessibilitySize {
@@ -306,14 +307,14 @@ struct ContinueWidgetReading: View {
                         \.layoutDirection,
                         Locale.Language(identifier: excerpt.language).characterDirection == .rightToLeft
                             ? .rightToLeft : .leftToRight)
-            } else {
-                Text(copy.progressLabel)
+            } else if let progressLabel {
+                Text(progressLabel)
                     .font(small ? .caption.monospacedDigit() : .subheadline.monospacedDigit())
                     .foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 0)
-            if !small, excerpt != nil {
-                Text(copy.progressLabel).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+            if !small, excerpt != nil, let progressLabel {
+                Text(progressLabel).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
             }
             if !small, stale {
                 Text(copy.staleMessage).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
@@ -432,37 +433,78 @@ struct ReadingActivityWidgetFace: View {
         let days = snapshot.weekDays(at: date)
         let planned = days.filter { $0.targetMinutes > 0 }.count
         let completed = days.filter { $0.targetMinutes > 0 && $0.completed }.count
-        let fraction = planned > 0 ? Double(completed) / Double(planned) : 0
         let count = "\(number(completed))/\(number(planned))"
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: locale)
+        let letters = formatter.veryShortStandaloneWeekdaySymbols ?? formatter.veryShortWeekdaySymbols ?? []
+        let names = formatter.standaloneWeekdaySymbols ?? formatter.weekdaySymbols ?? []
         return Group {
             if family == .accessoryCircular {
-                Gauge(value: fraction) {
-                    Text(text(.shortWeek)).lineLimit(1).minimumScaleFactor(0.7)
-                } currentValueLabel: {
-                    Text(count).font(.caption.weight(.semibold)).minimumScaleFactor(0.65).lineLimit(1)
-                }.gaugeStyle(.accessoryCircular)
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(title).font(accessory ? .caption.weight(.semibold) : .headline).lineLimit(1)
-                    Text(count).font(accessory ? .headline : .system(.largeTitle, design: .rounded, weight: .semibold))
-                    HStack(spacing: 3) {
-                        ForEach(days) { day in
-                            Capsule().fill(
-                                day.completed && day.targetMinutes > 0
-                                    ? accent : Color.primary.opacity(day.targetMinutes > 0 ? 0.2 : 0.06)
-                            )
-                            .frame(height: accessory ? 5 : 10)
-                            .widgetAccentable(day.completed && day.targetMinutes > 0)
-                        }
-                    }.accessibilityHidden(true)
-                    if !accessory {
-                        Spacer(minLength: 2)
-                        ProgressView(value: fraction).tint(accent).accessibilityHidden(true)
+                if planned > 0 {
+                    Gauge(value: Double(completed) / Double(planned)) {
+                        Text(text(.shortWeek)).lineLimit(1).minimumScaleFactor(0.7)
+                    } currentValueLabel: {
+                        Text(count).font(.caption.weight(.semibold)).minimumScaleFactor(0.65).lineLimit(1)
                     }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .gaugeStyle(.accessoryCircular)
+                    .accessibilityLabel(title)
+                    .accessibilityValue(count)
+                } else {
+                    Image(systemName: "target").font(.title2).accessibilityLabel(title)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: accessory ? 4 : 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(title).font(accessory ? .caption.weight(.semibold) : .headline)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                        Spacer(minLength: 0)
+                        if planned > 0 {
+                            Text(count).font(accessory ? .caption.weight(.semibold) : .title2.weight(.semibold))
+                                .monospacedDigit().lineLimit(1).fixedSize()
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(title)
+                    .accessibilityValue(planned > 0 ? count : "")
+
+                    if planned > 0 {
+                        HStack(spacing: accessory ? 2 : 4) {
+                            ForEach(days) { day in
+                                let index = day.weekdaySymbolIndex
+                                let name = names.indices.contains(index) ? names[index] : ""
+                                let letter = letters.indices.contains(index) ? letters[index] : String(name.prefix(1))
+                                weeklyBar(day, letter: letter, name: name)
+                            }
+                        }
+                    } else {
+                        Text(text(.empty)).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel(title).accessibilityValue(count)
+    }
+
+    private func weeklyBar(_ day: WidgetReadingDay, letter: String, name: String) -> some View {
+        VStack(spacing: 2) {
+            Text(letter).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.65)
+                .foregroundStyle(day.targetMinutes > 0 ? .primary : .secondary)
+                .padding(.top, accessory ? 2 : 5)
+            GeometryReader { geometry in
+                Rectangle()
+                    .fill(accent)
+                    .frame(height: geometry.size.height * CGFloat(day.goalFraction ?? 0))
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .widgetAccentable()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.primary.opacity(day.targetMinutes > 0 ? 0.16 : 0.055))
+        .clipShape(.rect(cornerRadius: accessory ? 3 : 6))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityValue(
+            day.targetMinutes > 0 ? "\(number(day.minutes)) / \(number(day.targetMinutes)) \(text(.minute))" : "")
     }
 
     private func ring(_ fraction: Double, day: WidgetReadingDay) -> some View {

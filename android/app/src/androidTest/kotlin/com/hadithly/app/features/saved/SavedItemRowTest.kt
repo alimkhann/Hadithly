@@ -92,6 +92,7 @@ class SavedItemRowTest {
             }
         }
         compose.onNodeWithTag("saved.actions.menu-fixture").performClick()
+        com.hadithly.app.captureAcceptance("saved-actions")
         compose.onNodeWithTag("saved.menu.bookmark").performClick()
         assertEquals(ref, addedBookmark)
         assertEquals(null, opened)

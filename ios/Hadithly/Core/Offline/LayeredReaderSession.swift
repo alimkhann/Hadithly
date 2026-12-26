@@ -882,12 +882,16 @@ actor LayeredReaderSession {
         return target
     }
 
-    func savedLocation(hadithId: String, number: String) async throws -> LayeredPassageLocation? {
+    func savedLocation(hadithId: String, number: String, provider: String? = nil) async throws
+        -> LayeredPassageLocation?
+    {
         try await requireArabicAccess()
         let arabic = selection.arabic
         let collection = arabic.manifest.collectionId
         var matches: [ReadingPositionAnchor] = []
-        for provider in ["sunnah_now", "sunnah_com", "local_dump"] {
+        let providers = ["sunnah_now", "sunnah_com", "local_dump"]
+        guard provider.map(providers.contains) ?? true else { return nil }
+        for provider in provider.map({ [$0] }) ?? providers {
             let anchor = ReadingPositionAnchor(provider: provider, collectionSlug: collection, providerHadithId: number)
             if let alias = await installation.savedAlias(anchor, arabic: arabic.access),
                 alias.savedHadithId == hadithId
@@ -897,10 +901,13 @@ actor LayeredReaderSession {
         }
         guard matches.count <= 1, !matches.isEmpty || source != .offlineReceipt else { return nil }
         let resolved = try await location(target: [
-            "kind": "legacy", "provider": matches.first?.provider ?? "sunnah_now", "collectionSlug": collection,
+            "kind": "legacy", "provider": provider ?? matches.first?.provider ?? "sunnah_now",
+            "collectionSlug": collection,
             "providerHadithId": number,
         ])
-        guard let resolved, resolved.savedHadithId == hadithId else { return nil }
+        guard let resolved, resolved.savedHadithId == hadithId,
+            provider.map({ resolved.legacyAnchor?.provider == $0 }) ?? true
+        else { return nil }
         return resolved
     }
 

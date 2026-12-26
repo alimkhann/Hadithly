@@ -350,9 +350,18 @@ struct ContinueWidgetPresentation: Equatable {
     }
     var title: String { WidgetCopy.text(.continueTitle, locale: locale) }
     var resumeText: String { WidgetCopy.text(.continueResume, locale: locale) }
-    var progressLabel: String {
-        guard let progressOrdinal else { return resumeText }
-        guard let progressTotal, progressTotal > 0 else { return WidgetCopy.format(.continueProgressPartial, locale: locale, numbers: progressOrdinal) }
+    var progressLabel: String { recordedProgressLabel ?? resumeText }
+    func progressLabel(for family: WidgetFamily) -> String? {
+        switch family {
+        case .systemMedium, .systemLarge, .systemExtraLarge: recordedProgressLabel
+        default: progressLabel
+        }
+    }
+    private var recordedProgressLabel: String? {
+        guard let progressOrdinal else { return nil }
+        guard let progressTotal, progressTotal > 0 else {
+            return WidgetCopy.format(.continueProgressPartial, locale: locale, numbers: progressOrdinal)
+        }
         return WidgetCopy.format(.continueProgressTotal, locale: locale, numbers: progressOrdinal, progressTotal)
     }
     var compactLines: [String] { [reference, progressLabel] }
@@ -565,6 +574,13 @@ struct WidgetReadingDay: Codable, Equatable, Identifiable {
     let targetMinutes: Int
     let completed: Bool
     var id: Int { epochDay }
+
+    var weekdaySymbolIndex: Int { ((epochDay % 7 + 4) % 7 + 7) % 7 }
+
+    var goalFraction: Double? {
+        guard targetMinutes > 0 else { return nil }
+        return min(1, Double(max(0, minutes)) / Double(targetMinutes))
+    }
 }
 
 /// Bounded aggregate only. Never contains account identifiers, raw intervals,

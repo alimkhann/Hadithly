@@ -183,7 +183,7 @@ private struct ContinueWidgetView: View {
                 }
                 .accessibilityLabel(
                     [
-                        copy.title, copy.reference, copy.progressLabel,
+                        copy.title, copy.reference, copy.progressLabel(for: family),
                         snapshot.visibleExcerpt(at: entry.date)?.text,
                         snapshot.visibleExcerpt(at: entry.date)?.isAI == true
                             ? WidgetCopy.text(.dailyAI, locale: snapshot.locale) : nil,

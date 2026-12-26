@@ -442,28 +442,48 @@ final class ReaderR5UITests: XCTestCase {
         }
     }
 
-    func testSelectedCurlSurvivesAppearanceChanges() {
+    func testSelectedCurlSurvivesReopeningSimplifiedSettings() {
         let app = edgeFixture(selectedCurl: true)
         defer { app.terminate() }
-        func chooseAppearance(_ name: String) {
+        func reopenSettings() {
             let menu = app.buttons["reader.menu"]
             if !menu.isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
             menu.tap()
             app.buttons["reader.menu.settings"].tap()
-            let appearance = app.buttons["reader.quickTheme.\(name)"]
-            XCTAssertTrue(appearance.waitForExistence(timeout: 5))
-            appearance.tap()
-            XCTAssertTrue(appearance.isSelected)
+            let pageTurn = app.buttons["reader.pageTransition"]
+            XCTAssertTrue(pageTurn.waitForExistence(timeout: 5))
+            XCTAssertEqual(pageTurn.value as? String, "Curl")
+            XCTAssertFalse(app.buttons["reader.quickTheme.paper"].exists)
             app.buttons["reader.settings.close"].tap()
         }
         edgeLocation(app, "2:1")
-        chooseAppearance("original")
+        reopenSettings()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         edgeLocation(app, "3:0")
-        chooseAppearance("serene")
+        reopenSettings()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).tap()
         edgeLocation(app, "2:1")
-        chooseAppearance("quiet")
+        reopenSettings()
+    }
+
+    func testNativeCurlExposesOnlyCommittedPageAccessibility() {
+        let app = edgeFixture(nativeCurl: true)
+        defer { app.terminate() }
+        func assertExposedPage(_ number: String) {
+            let passages = app.staticTexts.matching(identifier: "reader.arabic")
+            let current = passages.matching(NSPredicate(format: "label CONTAINS %@", number)).firstMatch
+            XCTAssertTrue(current.waitForExistence(timeout: 5))
+            XCTAssertEqual(passages.count, 1, "Inactive curl pages must not expose passages")
+        }
+
+        edgeLocation(app, "2:1")
+        assertExposedPage("202")
+        edgeDrag(app, forward: true, slow: true)
+        edgeLocation(app, "3:0")
+        assertExposedPage("301")
+        edgeDrag(app, forward: false, slow: true)
+        edgeLocation(app, "2:1")
+        assertExposedPage("202")
     }
 
     func testSelectedCurlRequestsUnpreparedPage() {
@@ -786,7 +806,7 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["a5.returned"].waitForExistence(timeout: 5))
     }
 
-    func testReaderChromeIdleAndSettingsDetent() {
+    func testReaderChromeToggleAndSettingsDetent() {
         let app = edgeFixture(reduceMotion: true)
         defer { app.terminate() }
         edgeLocation(app, "2:1")
@@ -796,7 +816,8 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 3))
         let text = app.staticTexts["reader.arabic"].firstMatch
         let textFrame = text.frame
-        XCTAssertTrue(menu.waitForNonExistence(timeout: 10))
+        center.tap()
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 3))
         XCTAssertEqual(text.frame.minY, textFrame.minY, accuracy: 1)
         center.tap()
         XCTAssertTrue(menu.waitForExistence(timeout: 3))
@@ -826,7 +847,7 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 3))
     }
 
-    func testReaderIdleTimerWaitsForTouchRelease() {
+    func testReaderControlsRemainVisibleWhileIdleOrHolding() {
         let app = edgeFixture(reduceMotion: true)
         defer { app.terminate() }
         edgeLocation(app, "2:1")
@@ -837,8 +858,25 @@ final class ReaderR5UITests: XCTestCase {
         margin.press(forDuration: 9)
         XCTAssertTrue(menu.exists, "Reader controls must remain visible while touching the page")
         Thread.sleep(forTimeInterval: 5)
-        XCTAssertTrue(menu.exists, "Reader controls must remain visible for eight seconds after release")
+        XCTAssertTrue(menu.exists, "Reader controls must remain visible until a real scroll or explicit toggle")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.45)).tap()
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 3))
+    }
+
+    func testReaderRealVerticalScrollHidesAndRestoresChrome() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-A5ContentsNavigationFixture"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_RECENT": "1"]
+        app.launch()
+        defer { app.terminate() }
+        let menu = app.buttons["reader.menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "Fresh entry must be unfocused")
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.76))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
         XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
+        end.press(forDuration: 0.05, thenDragTo: start, withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "Scroll toward the beginning restores chrome")
     }
 
     func testReaderOrientationLockPreservesHadithAndRestoresPortrait() throws {
@@ -934,8 +972,15 @@ final class ReaderR5UITests: XCTestCase {
         expectLandscape(true, after: "rotating to landscape before closing")
         if lockBeforeClosing {
             let menu = app.buttons["reader.menu"]
-            XCTAssertTrue(menu.waitForNonExistence(timeout: 10), "Previous reader controls must have cleared")
+            XCTAssertTrue(menu.waitForExistence(timeout: 3), "Rotation must preserve visible reader controls")
+            if menu.label == "Close reader menu" {
+                menu.tap()
+                XCTAssertTrue(menuLock.waitForNonExistence(timeout: 3))
+            }
+            try tapReaderGutter(in: app)
+            XCTAssertTrue(menu.waitForNonExistence(timeout: 3), "Only an explicit page tap hides the controls")
             try revealControls()
+            XCTAssertEqual(menu.label, "Open reader menu")
             menu.tap()
             XCTAssertTrue(menuLock.waitForExistence(timeout: 3))
             if !menuLock.isHittable { app.descendants(matching: .any)["reader.menuStack"].firstMatch.swipeUp() }
@@ -1068,10 +1113,36 @@ final class ReaderR5UITests: XCTestCase {
                 let values = value()
                 return values.count == 3 && values[1] <= -values[2] + 1
             }
+            let passage = app.staticTexts["reader.arabic"].firstMatch
+            let viewport = app.staticTexts["paging.viewport"]
+            let volumeHeader = app.descendants(matching: .any)["reader.volumeHeader"].firstMatch
+            // Recent-entry fixtures may open at the first hadith rather than the
+            // physical scroll start. Establish the full volume header before recording
+            // the baseline, not a different reading anchor that merely has zero parallax.
+            move(from: 0.45, to: 0.80)
+            var previousY: CGFloat?
+            var stableSamples = 0
+            let actualTop = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in
+                    let leadingY = viewport.label.split(separator: "|").first.flatMap { Double($0) } ?? 0
+                    guard leadingY > 1, volumeHeader.exists, abs(header()) <= 1, abs(artwork()) <= 1 else {
+                        previousY = nil
+                        stableSamples = 0
+                        return false
+                    }
+                    let currentY = passage.frame.minY
+                    if let previousY, abs(previousY - currentY) <= 1 {
+                        stableSamples += 1
+                    } else {
+                        stableSamples = 0
+                    }
+                    previousY = currentY
+                    return stableSamples >= 2
+                }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [actualTop], timeout: 5), .completed)
             let initial = artwork()
             XCTAssertEqual(initial, 0, accuracy: 1)
             XCTAssertEqual(header(), 0, accuracy: 1)
-            let passage = app.staticTexts["reader.arabic"].firstMatch
             let initialY = passage.frame.minY
             screenshot("top")
             move(from: 0.70, to: 0.45)
@@ -1099,6 +1170,14 @@ final class ReaderR5UITests: XCTestCase {
             for _ in 0..<8 where hidden() || header() < -1 || artwork() < -1 {
                 move(from: 0.22, to: 0.80)
             }
+            // Scenic offsets clamp to zero during the elastic overscroll. The actual
+            // passage frame must also return to its initial position after the bounce.
+            let settledAtTop = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in
+                    abs(header()) <= 1 && abs(artwork() - initial) <= 1
+                        && abs(passage.frame.minY - initialY) <= 4
+                }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [settledAtTop], timeout: 5), .completed)
             XCTAssertEqual(header(), 0, accuracy: 1)
             XCTAssertEqual(artwork(), initial, accuracy: 1)
             XCTAssertEqual(passage.frame.minY, initialY, accuracy: 4)
@@ -1284,6 +1363,7 @@ final class ReaderR5UITests: XCTestCase {
             thenHoldForDuration: 0)
         XCTAssertTrue(element("reader.pendingTurn", in: app).waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["paging.page"].label, "0")
+        XCTAssertFalse(app.staticTexts["a5.requests"].label.contains("turn-animation"))
         XCTAssertTrue(arabic.isHittable, "The outgoing reading text must remain visible while waiting")
         let waiting = XCTAttachment(screenshot: app.screenshot())
         waiting.name = "pending-outgoing-readable"
@@ -1297,6 +1377,12 @@ final class ReaderR5UITests: XCTestCase {
                         predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])
                 ], timeout: 5) == .completed)
         XCTAssertFalse(element("reader.pendingTurn", in: app).exists)
+        let trace = app.staticTexts["a5.requests"].label
+        let animation = trace.range(of: "turn-animation")
+        let commit = trace.range(of: "turn-commit")
+        XCTAssertNotNil(animation)
+        XCTAssertNotNil(commit)
+        if let animation, let commit { XCTAssertLessThan(animation.lowerBound, commit.lowerBound) }
         let landed = XCTAttachment(screenshot: app.screenshot())
         landed.name = "pending-target-landed"
         landed.lifetime = .keepAlways

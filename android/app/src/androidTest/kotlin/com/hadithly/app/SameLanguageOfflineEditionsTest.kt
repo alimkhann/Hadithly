@@ -198,7 +198,7 @@ class SameLanguageOfflineEditionsTest {
         }
     }
 
-    private class Fixture {
+    internal class Fixture {
         private val objects = mutableMapOf<String, ByteArray>()
         private val contentDigest = LayeredContent.digest(
             "synthetic Arabic base".encodeToByteArray()

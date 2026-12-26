@@ -13,14 +13,23 @@ internal object PaywallPricing {
     fun hasLocalizedAnnualCharge(price: String): Boolean = price.isNotBlank()
 
     fun localizedAnnualMonthlyEquivalent(product: StoreProduct, locale: Locale): String? {
-        product.formattedPricePerMonth(locale)?.takeIf(String::isNotBlank)?.let { return it }
+        runCatching { product.formattedPricePerMonth(locale) }.getOrNull()
+            ?.takeIf(String::isNotBlank)?.let { return it }
         return formatAnnualMonthlyEquivalent(product.price.amountMicros, product.price.currencyCode, locale)
     }
 
     internal fun formatAnnualMonthlyEquivalent(amountMicros: Long, currencyCode: String, locale: Locale): String? {
         if (amountMicros <= 0) return null
         return runCatching {
-            val formatter = NumberFormat.getCurrencyInstance(locale).apply { currency = Currency.getInstance(currencyCode) }
+            val storeCurrency = Currency.getInstance(currencyCode)
+            val fractionDigits = storeCurrency.defaultFractionDigits
+            if (fractionDigits < 0) return null
+            val formatter = NumberFormat.getCurrencyInstance(locale).apply {
+                currency = storeCurrency
+                maximumFractionDigits = fractionDigits
+                minimumFractionDigits = fractionDigits
+                roundingMode = RoundingMode.HALF_UP
+            }
             val monthlyAmount = BigDecimal.valueOf(amountMicros)
                 .movePointLeft(6)
                 .divide(BigDecimal.valueOf(12), MathContext.DECIMAL128)

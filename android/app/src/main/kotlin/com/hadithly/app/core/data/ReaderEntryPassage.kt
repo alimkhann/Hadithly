@@ -58,12 +58,37 @@ internal fun ReadingPosition.matchesEntryPage(page: ReaderPageResult): Boolean {
     if (layered && (page.contentVersion != contentVersion || page.pageKey != pageKey)) {
         return false
     }
-    return page.items.any { row ->
+    return page.items.count { row ->
         (!layered || row.provider == "layered") && row.collectionSlug == anchor.collectionSlug &&
             if (row.provider == "layered") {
                 row.layeredLegacyAnchor == anchor
             } else {
-                row.provider == anchor.provider && row.providerHadithId == anchor.providerHadithId
+                row.provider == anchor.provider &&
+                    row.providerHadithId == anchor.providerHadithId &&
+                    row.canonicalId ==
+                    "${anchor.provider}:${anchor.collectionSlug}:${anchor.providerHadithId}"
             }
+    } == 1
+}
+
+internal fun ReaderHadith.matchesSavedEntry(
+    id: String,
+    collection: String,
+    number: String,
+    provider: String?
+): Boolean {
+    val anchor = if (this.provider == "layered") {
+        layeredLegacyAnchor
+    } else if (canonicalId == "${this.provider}:$collectionSlug:$providerHadithId") {
+        ReadingPositionAnchor(this.provider, collectionSlug, providerHadithId)
+    } else {
+        null
     }
+    if (anchor == null || anchor.collectionSlug != collection ||
+        anchor.providerHadithId != number ||
+        (provider != null && anchor.provider != provider)
+    ) {
+        return false
+    }
+    return _id == id || this.provider != "layered" && provider != null && _id == canonicalId
 }

@@ -76,6 +76,39 @@ class ProfileHubNavigationTest {
         }
     }
 
+    @Test fun profileScrollsUnderStatusEdgeAndKeepsCloseFixed() {
+        val app = compose.activity.application as HadithlyApplication
+        assertFalse(app.isSignedIn())
+        val oldOnboarded = app.settings.onboardingCompleted.value
+        val oldLocale = app.preferences.preferences.value.uiLocale
+        try {
+            compose.runOnIdle {
+                app.settings.setOnboardingCompleted(true)
+                app.preferences.setUILocale("en")
+            }
+            compose.onNodeWithTag("today.settings").performClick()
+            val signIn = compose.onNodeWithTag("settings.signin").assertIsDisplayed()
+            val close = compose.onNodeWithTag("settings.root.back").assertIsDisplayed()
+            val signInTop = signIn.fetchSemanticsNode().boundsInRoot.top
+            val closeFrame = close.fetchSemanticsNode().boundsInRoot
+            capture("status-edge-at-rest")
+            compose.onNodeWithTag("profile.hubScroll").performTouchInput { swipeUp() }
+            val scrolledSignIn = compose.onAllNodesWithTag(
+                "settings.signin"
+            ).fetchSemanticsNodes().firstOrNull()
+            assertTrue(scrolledSignIn == null || scrolledSignIn.boundsInRoot.top < signInTop - 2f)
+            assertEquals(closeFrame, close.fetchSemanticsNode().boundsInRoot)
+            capture("status-edge-scrolled")
+            close.performClick()
+            compose.onNodeWithTag("today.settings").assertIsDisplayed()
+        } finally {
+            compose.runOnIdle {
+                app.settings.setOnboardingCompleted(oldOnboarded)
+                app.preferences.setUILocale(oldLocale)
+            }
+        }
+    }
+
     @Test fun guestProfileSeparatesSettingsAndWidgetGallery() {
         val app = compose.activity.application as HadithlyApplication
         assertFalse(app.isSignedIn())
@@ -84,7 +117,7 @@ class ProfileHubNavigationTest {
         val oldLabels = app.settings.showTabLabels.value
         val oldLocale = app.preferences.preferences.value.uiLocale
         try {
-            compose.runOnIdle {
+            compose.runOnUiThread {
                 app.settings.setOnboardingCompleted(true)
                 app.preferences.setUILocale("en")
             }
@@ -154,6 +187,7 @@ class ProfileHubNavigationTest {
                 "settings.appearance.showTabLabels"
             ).performScrollTo().performClick()
             compose.runOnIdle { assertEquals(!oldLabels, app.settings.showTabLabels.value) }
+            compose.onNodeWithTag("settings.row.appearance").assertDoesNotExist()
             compose.onNodeWithTag("profile.settings.back").performClick()
             compose.onNodeWithTag("settings.row.appearance").performScrollTo().performClick()
             capture("appearance")
@@ -161,7 +195,7 @@ class ProfileHubNavigationTest {
             compose.onNodeWithTag("settings.root.back").assertIsDisplayed().performClick()
             compose.onNodeWithTag("today.settings").assertIsDisplayed()
         } finally {
-            compose.runOnIdle {
+            compose.runOnUiThread {
                 app.settings.setOnboardingCompleted(oldOnboarded)
                 app.settings.setHapticsEnabled(oldHaptics)
                 app.settings.setShowTabLabels(oldLabels)

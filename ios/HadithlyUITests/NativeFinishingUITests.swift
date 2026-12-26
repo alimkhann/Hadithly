@@ -1264,6 +1264,48 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertTrue(element("finishing.complete", app).waitForExistence(timeout: 5))
     }
 
+    func testProfileScrollsUnderSoftTopEdgeAndCloseStaysFixed() {
+        let app = launch("settings-auth", theme: "dark")
+        let avatar = app.buttons["today.settings"]
+        XCTAssertTrue(avatar.waitForExistence(timeout: 10))
+        avatar.tap()
+        let close = app.buttons["profile.close"]
+        let signIn = app.buttons["settings.signin"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        XCTAssertTrue(signIn.waitForExistence(timeout: 10))
+        let closeFrame = close.frame
+        let signInTop = signIn.frame.minY
+        capture("profile-status-edge-at-rest", app)
+        app.swipeUp()
+        XCTAssertTrue(!signIn.isHittable || signIn.frame.minY < signInTop - 2)
+        XCTAssertEqual(close.frame.minY, closeFrame.minY, accuracy: 1)
+        XCTAssertEqual(close.frame.minX, closeFrame.minX, accuracy: 1)
+        capture("profile-status-edge-scrolled", app)
+        close.tap()
+        XCTAssertTrue(avatar.waitForExistence(timeout: 10))
+        XCTAssertTrue(avatar.isHittable)
+    }
+
+    func testGuestHomePlusDismissRestoresWordmarkAndCanOpenAgain() {
+        let app = launch("wadi-today", theme: "dark")
+        let plus = app.buttons["today.plus"]
+        let mark = element("today.homeHeading", app)
+        XCTAssertTrue(plus.waitForExistence(timeout: 10))
+        XCTAssertTrue(mark.exists)
+        let wordmarkFrame = mark.frame
+        for attempt in 1...2 {
+            plus.tap()
+            let close = app.buttons["signin.close"]
+            XCTAssertTrue(close.waitForExistence(timeout: 10))
+            close.tap()
+            XCTAssertTrue(plus.waitForExistence(timeout: 10))
+            XCTAssertTrue(plus.isHittable)
+            XCTAssertEqual(mark.frame.minX, wordmarkFrame.minX, accuracy: 1)
+            XCTAssertEqual(mark.frame.minY, wordmarkFrame.minY, accuracy: 1)
+            capture("home-wordmark-return-\(attempt)", app)
+        }
+    }
+
     func testProfileAvatarZoomOpensAndReturnsToHome() {
         let app = launch("settings-auth", theme: "dark")
         let avatar = app.buttons["today.settings"]

@@ -148,7 +148,7 @@ class LibraryEditionsTest {
     }
 
     @Test
-    fun freshTapUsesTheBestVerifiedFractionAndIgnoresUnrelatedEditions() {
+    fun freshTapUsesTheHighestVerifiedCanonicalCountThenFraction() {
         val stock = "bukhari"
         val russian = "fawaz-ara-bukhari"
         val later = "samt-bukhari"
@@ -176,6 +176,10 @@ class LibraryEditionsTest {
             }
             val close = mapOf(stock to count(131070, 131071), later to count(131071, 131072))
             assertEquals(later, work.freshEdition(recent, close::get).slug)
+            val differentSizes = mapOf(stock to count(600, 3_000), later to count(500, 750))
+            assertEquals(stock, work.freshEdition(recent, differentSizes::get).slug)
+            val tied = mapOf(stock to count(600, 3_000), later to count(600, 750))
+            assertEquals(later, work.freshEdition(recent, tied::get).slug)
             assertEquals(
                 russian,
                 work.freshEdition(recent) { if (it == russian) count(7477, 7565) else null }.slug
