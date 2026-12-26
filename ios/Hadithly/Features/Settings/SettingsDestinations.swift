@@ -2714,10 +2714,19 @@ struct SubscriptionView: View {
     @State private var retry = 0
     @State private var restoringSession: LibrarySyncSession?
     @State private var showPlans = false
+    private let previewMembership: Bool
 
     init(initialPlan: SettingsPlan = SettingsPlan()) {
         _plan = State(initialValue: initialPlan)
+        previewMembership = false
     }
+
+    #if DEBUG
+    init(previewMembership: Bool) {
+        _plan = State(initialValue: SettingsPlan())
+        self.previewMembership = previewMembership
+    }
+    #endif
 
     var body: some View {
         let session = currentLibrarySession()
@@ -2730,7 +2739,10 @@ struct SubscriptionView: View {
             plan: plan, session: session, hasStoreEntitlement: storeEntitlement)
         let loadFailed = plan.session == session && plan.failed
         Group {
-            if member, let session {
+            if previewMembership {
+                memberPaywall(session: nil, status: nil)
+                    .toolbar(.hidden, for: .navigationBar)
+            } else if member, let session {
                 memberPaywall(session: session, status: memberStatus)
                     .toolbar(.hidden, for: .navigationBar)
             } else {
@@ -2770,8 +2782,10 @@ struct SubscriptionView: View {
                             }
                             .disabled(isRestoring)
                             .accessibilityIdentifier("settings.subscription.restore")
-                            Link("Manage subscription", destination: manageURL(status))
-                                .accessibilityIdentifier("settings.subscription.manage")
+                            if let managementURL = SettingsSubscription.managementURL(for: status?.store) {
+                                Link("Manage subscription", destination: managementURL)
+                                    .accessibilityIdentifier("settings.subscription.manage")
+                            }
                             if let message = environment.purchases.errorMessage {
                                 RuntimeStatusNotice(source: message).appFont(.footnote)
                             }
@@ -2788,7 +2802,7 @@ struct SubscriptionView: View {
                 }
             }
         }
-        .modifier(ObserveSettingsPlan(plan: $plan, session: session, retry: retry))
+        .modifier(ObserveSettingsPlan(plan: $plan, session: previewMembership ? nil : session, retry: retry))
         .fullScreenCover(isPresented: $showPlans) {
             if let session, session == currentLibrarySession() {
                 QuotaPaywallView(
@@ -2799,11 +2813,6 @@ struct SubscriptionView: View {
             }
         }
         .onChange(of: session) { _, _ in showPlans = false }
-    }
-
-    private func manageURL(_ status: SubscriptionStatus?) -> URL {
-        status?.store == "play_store"
-            ? URL(string: "https://play.google.com/store/account/subscriptions")! : SettingsLinks.appleSubscriptions
     }
 
     private func restore(for session: LibrarySyncSession) {
@@ -2817,7 +2826,8 @@ struct SubscriptionView: View {
         }
     }
 
-    private func memberPaywall(session: LibrarySyncSession, status: SubscriptionStatus?) -> some View {
+    private func memberPaywall(session: LibrarySyncSession?, status: SubscriptionStatus?) -> some View {
+        let managementURL = SettingsSubscription.managementURL(for: status?.store)
         let accent = PaywallAccent.color(
             for: environment.preferences.preferences.appScenery(systemDark: palette.isDark))
         let close: () -> Void = { dismiss() }
@@ -2825,10 +2835,14 @@ struct SubscriptionView: View {
             PaywallHeading(showsQuotaExhausted: false)
         } content: {
             VStack(spacing: Theme.Spacing.md) {
-                Label("Hadithly+ is active", systemImage: "checkmark.circle.fill")
-                    .appFont(.title2, weight: .bold)
-                    .foregroundStyle(ReaderPalette.dark.textPrimary)
-                    .accessibilityIdentifier("settings.subscription.active")
+                Label(
+                    previewMembership ? LocalizedStringKey("Subscription preview") : "Hadithly+ is active",
+                    systemImage: "checkmark.circle.fill"
+                )
+                .appFont(.title2, weight: .bold)
+                .foregroundStyle(ReaderPalette.dark.textPrimary)
+                .accessibilityIdentifier(
+                    previewMembership ? "settings.subscription.preview" : "settings.subscription.active")
                 if let expiry = status?.entitlementExpiresAt {
                     LabeledContent(
                         status?.phase == "grace" ? "Grace ends" : "Access until",
@@ -2837,7 +2851,8 @@ struct SubscriptionView: View {
                     )
                     .appFont(.subheadline)
                     .foregroundStyle(ReaderPalette.dark.textSecondary)
-                } else {
+                }
+                if !previewMembership && (status?.entitlementExpiresAt == nil || managementURL == nil) {
                     Button("Try again") { retry += 1 }
                         .foregroundStyle(ReaderPalette.dark.textSecondary)
                         .accessibilityIdentifier("settings.subscription.retry")
@@ -2850,21 +2865,25 @@ struct SubscriptionView: View {
                 PlusPaywallCTA(
                     title: "Manage subscription",
                     action: {
-                        guard currentLibrarySession() == session else { return }
-                        openURL(manageURL(status))
+                        guard let session, currentLibrarySession() == session, let managementURL,
+                            let currentStatus = SettingsSubscription.verifiedMemberStatus(plan: plan, session: session),
+                            SettingsSubscription.managementURL(for: currentStatus.store) == managementURL
+                        else { return }
+                        openURL(managementURL)
                     }
                 )
+                .disabled(session == nil || managementURL == nil)
                 .accessibilityIdentifier("settings.subscription.manage")
                 Button(
-                    restoringSession == session ? LocalizedStringKey("Restoring…") : LocalizedStringKey("la2.restore")
+                    restoringSession != nil ? LocalizedStringKey("Restoring…") : LocalizedStringKey("la2.restore")
                 ) {
-                    restore(for: session)
+                    if let session { restore(for: session) }
                 }
-                .disabled(restoringSession != nil)
+                .disabled(session == nil || restoringSession != nil)
                 .foregroundStyle(ReaderPalette.dark.textPrimary)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("settings.subscription.restore")
-                if let message = environment.purchases.errorMessage {
+                if !previewMembership, let message = environment.purchases.errorMessage {
                     RuntimeStatusNotice(source: message).appFont(.subheadline)
                         .foregroundStyle(ReaderPalette.dark.textSecondary)
                 }

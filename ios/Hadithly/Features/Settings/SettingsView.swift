@@ -138,9 +138,11 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    SettingsLinkRow(
-                        destination: .appearance,
-                        value: environment.preferences.preferences.appScenery(systemDark: palette.isDark).sceneName)
+                    if !embeddedInProfile {
+                        SettingsLinkRow(
+                            destination: .appearance,
+                            value: environment.preferences.preferences.appScenery(systemDark: palette.isDark).sceneName)
+                    }
                     Toggle(isOn: $hapticsEnabled) { Label("Haptic feedback", systemImage: "waveform.path") }
                         .accessibilityIdentifier("settings.appearance.haptics")
                     Toggle(isOn: $showTabLabels) {
@@ -268,13 +270,15 @@ struct SettingsView: View {
             case .notifications: NotificationsView(showSignIn: $showSignIn)
             case .subscription:
                 #if DEBUG
-                if debugPlan == .account {
-                    SubscriptionView()
+                if debugPlan == .pro || debugPlan == .trial {
+                    SubscriptionView(previewMembership: true)
+                } else if debugPlan == .account {
+                    SubscriptionView(initialPlan: embeddedPlan ?? plan)
                 } else {
                     DebugSettingsView()
                 }
                 #else
-                SubscriptionView()
+                SubscriptionView(initialPlan: embeddedPlan ?? plan)
                 #endif
             case .privacyAndData: PrivacyDataView(showSignIn: $showSignIn)
             case .helpAndSupport: HelpSupportView()
