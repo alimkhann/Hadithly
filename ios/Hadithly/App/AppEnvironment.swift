@@ -110,7 +110,7 @@ struct CurrentPreferencesRow: Decodable {
     let translationFontSupported: Bool?
 }
 
-private struct InitialNotificationPreferences: Decodable {
+struct InitialNotificationPreferences: Decodable {
     let enabled: Bool
     let dailyTime: String
     let initialized: Bool
@@ -118,15 +118,80 @@ private struct InitialNotificationPreferences: Decodable {
 
 enum OnboardingNotificationGrant {
     static let key = "notifications.onboardingGrantOwner"
+    private static let generationKey = "notifications.onboardingGrantGeneration"
+
+    struct Claim: Equatable {
+        fileprivate let subject: String
+        fileprivate let generation: String
+
+        func isCurrent(defaults: UserDefaults = .standard) -> Bool {
+            defaults.string(forKey: OnboardingNotificationGrant.key) == subject
+                && defaults.string(forKey: OnboardingNotificationGrant.generationKey) == generation
+        }
+    }
 
     static func record(subject: String?, defaults: UserDefaults = .standard) {
+        defaults.set(UUID().uuidString, forKey: generationKey)
         defaults.set(subject ?? "guest", forKey: key)
     }
 
     static func claim(subject: String, defaults: UserDefaults = .standard) -> Bool {
         guard let owner = defaults.string(forKey: key), owner == "guest" || owner == subject else { return false }
+        if defaults.string(forKey: generationKey) == nil {
+            defaults.set(UUID().uuidString, forKey: generationKey)
+        }
         if owner == "guest" { defaults.set(subject, forKey: key) }
         return true
+    }
+
+    static func claimForSync(subject: String, defaults: UserDefaults = .standard) -> Claim? {
+        guard claim(subject: subject, defaults: defaults) else { return nil }
+        return capture(subject: subject, defaults: defaults)
+    }
+
+    static func capture(subject: String, defaults: UserDefaults = .standard) -> Claim? {
+        guard defaults.string(forKey: key) == subject,
+            let generation = defaults.string(forKey: generationKey)
+        else { return nil }
+        return Claim(subject: subject, generation: generation)
+    }
+
+    static func clear(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: generationKey)
+    }
+
+    @MainActor static func synchronize(
+        _ grant: Claim, defaults: UserDefaults = .standard,
+        capability: @MainActor () throws -> String,
+        authorization: @MainActor () async -> Bool,
+        initialize: @MainActor (String) async throws -> InitialNotificationPreferences,
+        setSyncFailed: @MainActor (Bool) -> Void
+    ) async {
+        @MainActor func currentCapability() -> String? {
+            guard !Task.isCancelled, grant.isCurrent(defaults: defaults) else { return nil }
+            return try? capability()
+        }
+
+        guard currentCapability() != nil else { return }
+        let authorized = await authorization()
+        guard let ownedCapability = currentCapability() else { return }
+        guard authorized else {
+            clear(defaults: defaults)
+            setSyncFailed(false)
+            return
+        }
+        do {
+            let result = try await initialize(ownedCapability)
+            guard currentCapability() != nil else { return }
+            defaults.set(result.enabled, forKey: "notifications.dailyEnabled")
+            defaults.set(result.dailyTime, forKey: "notifications.dailyTime")
+            clear(defaults: defaults)
+            setSyncFailed(false)
+        } catch {
+            guard currentCapability() != nil else { return }
+            setSyncFailed(true)
+        }
     }
 }
 
@@ -161,9 +226,13 @@ final class AppEnvironment {
     private(set) var lastSyncSummary: String?
     private var translationFontSyncSession: LibrarySyncSession?
     private(set) var notificationSyncFailed = false
+    @ObservationIgnored private var notificationSessionGeneration = UUID()
 
     private var authStateCancellable: AnyCancellable?
-    @ObservationIgnored private var localSignInSync: (id: UUID, session: LibrarySyncSession, task: Task<Void, Never>)?
+    @ObservationIgnored private var localSignInSync: (
+        id: UUID, session: LibrarySyncSession, notificationGrant: OnboardingNotificationGrant.Claim?,
+        task: Task<Void, Never>
+    )?
     @ObservationIgnored private var widgetAccessOwner: LibrarySyncSession?
     @ObservationIgnored private var widgetAccessPurchaseRevision: Int?
     @ObservationIgnored private var widgetAccessExpiry: Date?
@@ -518,9 +587,23 @@ final class AppEnvironment {
         if AppMode.isFunctionalLocalPreview {
             // The local onboarding route and restored-session observer may arrive
             // together. Join one owned sync rather than write twice.
-            if let task = scheduleLocalSignInSync(for: session) { await task.value }
+            if let active = localSignInSync, active.session == session {
+                let requestedGrant = OnboardingNotificationGrant.claimForSync(subject: session.subject)
+                let generation = notificationSessionGeneration
+                await active.task.value
+                if let requestedGrant, requestedGrant != active.notificationGrant, requestedGrant.isCurrent(),
+                    !Task.isCancelled, notificationSessionGeneration == generation, currentLibrarySession() == session,
+                    let task = scheduleLocalSignInSync(for: session)
+                {
+                    await task.value
+                }
+            } else if let task = scheduleLocalSignInSync(for: session) {
+                await task.value
+            }
         } else {
-            await performSignInSync(session)
+            await performSignInSync(
+                session, pendingNotification: OnboardingNotificationGrant.claimForSync(subject: session.subject),
+                notificationGeneration: notificationSessionGeneration)
         }
     }
 
@@ -532,6 +615,8 @@ final class AppEnvironment {
         if let active = localSignInSync, active.session == session { return active.task }
         localSignInSync?.task.cancel()
         let id = UUID()
+        let pendingNotification = OnboardingNotificationGrant.claimForSync(subject: session.subject)
+        let notificationGeneration = notificationSessionGeneration
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             self.traceLocalSignInSync("background sync started")
@@ -539,9 +624,10 @@ final class AppEnvironment {
                 if self.localSignInSync?.id == id { self.localSignInSync = nil }
                 self.traceLocalSignInSync("background sync ended")
             }
-            await self.performSignInSync(session)
+            await self.performSignInSync(
+                session, pendingNotification: pendingNotification, notificationGeneration: notificationGeneration)
         }
-        localSignInSync = (id, session, task)
+        localSignInSync = (id, session, pendingNotification, task)
         return task
     }
 
@@ -555,12 +641,18 @@ final class AppEnvironment {
         currentLibrarySession() == session && (!AppMode.isFunctionalLocalPreview || !Task.isCancelled)
     }
 
-    private func performSignInSync(_ session: LibrarySyncSession) async {
+    private func performSignInSync(
+        _ session: LibrarySyncSession, pendingNotification: OnboardingNotificationGrant.Claim?,
+        notificationGeneration: UUID
+    ) async {
         guard localSyncMayContinue(session) else { return }
-        let pendingNotification = OnboardingNotificationGrant.claim(subject: session.subject)
+        @MainActor func ownsNotificationGrant() -> Bool {
+            !Task.isCancelled && notificationSessionGeneration == notificationGeneration
+                && currentLibrarySession() == session && pendingNotification?.isCurrent() == true
+        }
         traceLocalSignInSync("waiting for Convex authentication")
         guard await waitForConvexAuthentication(), localSyncMayContinue(session) else {
-            if pendingNotification && localSyncMayContinue(session) { notificationSyncFailed = true }
+            if ownsNotificationGrant() { notificationSyncFailed = true }
             if AppMode.isFunctionalLocalPreview && localSyncMayContinue(session) {
                 lastSyncSummary = String(localized: "Saved items could not load")
             }
@@ -570,7 +662,7 @@ final class AppEnvironment {
         traceLocalSignInSync("activating library sync")
         await librarySync.activate(session)
         guard localSyncMayContinue(session), librarySync.owner?.subject == session.subject else {
-            if pendingNotification && localSyncMayContinue(session) { notificationSyncFailed = true }
+            if ownsNotificationGrant() { notificationSyncFailed = true }
             return
         }
         do {
@@ -595,13 +687,16 @@ final class AppEnvironment {
             library.refresh()
             traceLocalSignInSync("syncing notifications")
             await push.uploadTokenIfNeeded()
-            if AppMode.isFunctionalLocalPreview && !localSyncMayContinue(session) { return }
-            await syncOnboardingNotification(session: session)
+            guard localSyncMayContinue(session) else { return }
+            if let pendingNotification, ownsNotificationGrant() {
+                await syncOnboardingNotification(
+                    grant: pendingNotification, context: context, generation: notificationGeneration)
+            }
             traceLocalSignInSync("sync complete")
         } catch {
             if localSyncMayContinue(session) {
                 lastSyncSummary = String(localized: "Saved items could not load")
-                if pendingNotification { notificationSyncFailed = true }
+                if ownsNotificationGrant() { notificationSyncFailed = true }
             }
             traceLocalSignInSync("sync unavailable")
         }
@@ -745,40 +840,44 @@ final class AppEnvironment {
     }
 
     func acceptOnboardingNotificationGrant(subject: String?) async {
+        guard currentLibrarySession()?.subject == subject else { return }
         OnboardingNotificationGrant.record(subject: subject)
         await completeSignIn()
     }
 
     func clearOnboardingNotificationGrant() {
-        UserDefaults.standard.removeObject(forKey: OnboardingNotificationGrant.key)
+        OnboardingNotificationGrant.clear()
         notificationSyncFailed = false
     }
 
-    private func syncOnboardingNotification(session: LibrarySyncSession) async {
-        let defaults = UserDefaults.standard
-        guard OnboardingNotificationGrant.claim(subject: session.subject, defaults: defaults) else { return }
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional || settings.authorizationStatus == .ephemeral else {
-            clearOnboardingNotificationGrant()
-            return
-        }
-        do {
-            let context = try librarySync.captureWriteContext()
-            let capability = try librarySync.capability(for: context)
-            let prefs = preferences.preferences
-            let result: InitialNotificationPreferences = try await convex.mutation("library:initializeDailyNotification", with: [
-                "capability": capability as ConvexEncodable?, "timezone": TimeZone.current.identifier as ConvexEncodable?,
-                "uiLocale": prefs.uiLocale as ConvexEncodable?, "translationLocale": prefs.translationLocale as ConvexEncodable?,
-                "tzOffsetMinutes": Double(-TimeZone.current.secondsFromGMT() / 60) as ConvexEncodable?,
-            ])
-            guard currentLibrarySession() == session, defaults.string(forKey: OnboardingNotificationGrant.key) == session.subject else { return }
-            defaults.set(result.enabled, forKey: "notifications.dailyEnabled")
-            defaults.set(result.dailyTime, forKey: "notifications.dailyTime")
-            clearOnboardingNotificationGrant()
-        } catch { if currentLibrarySession() == session { notificationSyncFailed = true } }
+    private func syncOnboardingNotification(
+        grant: OnboardingNotificationGrant.Claim, context: LibraryWriteContext, generation: UUID
+    ) async {
+        await OnboardingNotificationGrant.synchronize(
+            grant,
+            capability: {
+                guard self.notificationSessionGeneration == generation else { throw LibrarySyncFailure.sessionChanged }
+                return try self.librarySync.capability(for: context)
+            },
+            authorization: {
+                let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+                return status == .authorized || status == .provisional || status == .ephemeral
+            },
+            initialize: { capability in
+                let prefs = self.preferences.preferences
+                return try await self.convex.mutation("library:initializeDailyNotification", with: [
+                    "capability": capability as ConvexEncodable?,
+                    "timezone": TimeZone.current.identifier as ConvexEncodable?,
+                    "uiLocale": prefs.uiLocale as ConvexEncodable?,
+                    "translationLocale": prefs.translationLocale as ConvexEncodable?,
+                    "tzOffsetMinutes": Double(-TimeZone.current.secondsFromGMT() / 60) as ConvexEncodable?,
+                ])
+            },
+            setSyncFailed: { self.notificationSyncFailed = $0 })
     }
 
     func accountSessionChanged(from previousSubject: String?, to nextSubject: String?) {
+        notificationSessionGeneration = UUID()
         clearWidgetPremiumAccess()
         if case .localAccount(let bound)? = readingActivity.boundScope, currentLibrarySession() != bound {
             readingActivity.unbind()
@@ -801,6 +900,7 @@ final class AppEnvironment {
 
     /// Rendering is invalidated before account-specific background work stops.
     func handleSignOut() {
+        notificationSessionGeneration = UUID()
         clearWidgetPremiumAccess()
         if case .localAccount? = readingActivity.boundScope { readingActivity.unbind() }
         localSignInSync?.task.cancel()
