@@ -51,5 +51,9 @@ args.output.parent.mkdir(parents=True, exist_ok=True)
 args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
 counts = {'ios': report['ios']['latestCounts'], **{'android_' + key: value['counts'] for key, value in report['android'].items()}}
 print(json.dumps(counts))
-if args.require_green and any(count.get('Failed', 0) > 0 for count in counts.values()):
-    raise SystemExit('Latest native test results contain failures')
+if args.require_green:
+    if any(count.get('Failed', 0) > 0 for count in counts.values()):
+        raise SystemExit('Latest native test results contain failures')
+    requested = [count for name, count in counts.items() if name != 'ios' or args.ios_result]
+    if not requested or any(count.get('Passed', 0) == 0 for count in requested):
+        raise SystemExit('No passing test cases in at least one requested native suite')

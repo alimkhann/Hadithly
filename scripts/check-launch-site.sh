@@ -14,6 +14,12 @@ if rg -n '\{\{[A-Z0-9_]+\}\}|example\.invalid|REQUIRED' "$site_root" \
   --glob '!assetlinks.template.json'; then
   echo "Launch site still contains publish-blocking placeholders." >&2
   exit 1
+else
+  scan_status=$?
+  if [[ "$scan_status" -ne 1 ]]; then
+    echo "Launch site placeholder scan failed (rg status $scan_status)." >&2
+    exit "$scan_status"
+  fi
 fi
 
 jq -e '

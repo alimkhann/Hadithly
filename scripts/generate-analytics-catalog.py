@@ -6,9 +6,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 catalog = json.loads((ROOT / "docs/analytics-catalog.json").read_text())
-assert catalog["version"] == 1 and len(catalog["families"]) == 10
+if catalog["version"] != 1 or len(catalog["families"]) != 10:
+    raise SystemExit("Expected version 1 and ten analytics event families")
 metrics = [f"{family}.{variant}" for family, variants in catalog["families"].items() for variant in variants]
-assert len(metrics) == len(set(metrics))
+if len(metrics) != len(set(metrics)):
+    raise SystemExit("Duplicate analytics metric")
 def camel(value):
     parts = value.replace(".", "_").split("_")
     return parts[0] + "".join(p.capitalize() for p in parts[1:])
@@ -24,7 +26,8 @@ args = check.parse_args()
 for name, content in outputs.items():
     path = ROOT / name
     if args.check:
-        assert path.exists() and path.read_text() == content, f"Catalog drift: {name}"
+        if not path.is_file() or path.read_text() != content:
+            raise SystemExit(f"Catalog drift: {name}")
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)

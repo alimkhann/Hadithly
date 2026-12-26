@@ -348,6 +348,9 @@ def checks(commands: list[tuple[Path, list[str]]]) -> bool:
 
 
 def shared_checks(files: list[str], changes: dict[str, list[tuple[int, int]]]) -> bool:
+    site_tests = sorted(str(path.relative_to(ROOT)) for path in (ROOT / "tests").glob("site-*.test.mjs"))
+    if not site_tests:
+        raise RuntimeError("No site regression tests found")
     passed = checks(
         [
             (ROOT, ["actionlint"]),
@@ -355,8 +358,14 @@ def shared_checks(files: list[str], changes: dict[str, list[tuple[int, int]]]) -
             (ROOT, [sys.executable, "scripts/test_q2_pricing.py"]),
             (ROOT, ["bash", "scripts/check-app-store-metadata.sh"]),
             (ROOT, ["bash", "scripts/check-launch-site.sh", "--source"]),
+            (ROOT, ["node", "--test", *site_tests]),
+            (ROOT, [sys.executable, "-B", "scripts/test_release_tooling.py"]),
+            (ROOT, [sys.executable, "-B", "scripts/test_generate_ui_polish_copy.py"]),
             (ROOT, [sys.executable, "scripts/localization_audit.py", "--allow-drafts"]),
             (ROOT, [sys.executable, "scripts/generate-analytics-catalog.py", "--check"]),
+            (ROOT, [sys.executable, "scripts/generate-ui-polish-copy.py", "--check"]),
+            (ROOT, [sys.executable, "scripts/generate-ui-polish-copy.py", "--source", "docs/first-reading-copy.json", "--check"]),
+            (ROOT, [sys.executable, "scripts/generate-ui-polish-copy.py", "--source", "docs/reader-state-copy.json", "--check"]),
             (ROOT, ["node", "scripts/generate-convex-api-local.mjs", "--bootstrap"]),
         ]
     )
