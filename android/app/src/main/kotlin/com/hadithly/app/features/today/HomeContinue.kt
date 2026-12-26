@@ -59,13 +59,14 @@ import com.hadithly.app.features.library.ProgressSlot
 import com.hadithly.app.features.library.collectionDisplayTitle
 import com.hadithly.app.features.library.libraryWorkIdentity
 import com.hadithly.app.features.reader.ReaderEntryOrigin
+import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import kotlin.math.abs
 
 internal fun validHomeReadingEntries(progress: List<ProgressEntry>): List<ProgressEntry> =
     progress.filter { entry ->
         entry.position?.anchor?.collectionSlug == entry.collectionSlug &&
-            (entry.isUnavailable || entry.hadith?.collectionSlug == entry.collectionSlug)
+            (entry.isUnavailable || ReaderOpenTarget.hasExactLibraryProgress(entry))
     }
 
 internal fun lastHomeReadingEntry(progress: List<ProgressEntry>): ProgressEntry? =

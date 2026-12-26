@@ -22,6 +22,7 @@ struct ReaderOpenTarget: Identifiable, Equatable {
     var dailyTarget: DailyReaderTarget?
     var savedHadithId: String?
     var firstReadingAnchor: ReadingPositionAnchor?
+    var savedReferenceProvider: String?
 
     static func firstReading(_ reading: FirstReadingDocument) -> Self? {
         guard reading.provider == "sunnah_now",
@@ -36,20 +37,29 @@ struct ReaderOpenTarget: Identifiable, Equatable {
                 providerHadithId: reading.providerHadithId))
     }
 
+    static func hasExactLibraryProgress(_ entry: ProgressEntry) -> Bool {
+        guard let hadith = entry.hadith, let position = entry.position,
+            hadith.collectionSlug == entry.collectionSlug, position.anchor.collectionSlug == entry.collectionSlug
+        else { return false }
+        return hadith.provider.map { $0 == position.anchor.provider } ?? true
+    }
+
     static func collection(
         slug: String, name: String, progress: ProgressEntry?, origin: ReaderEntrySource,
         guestPosition: GuestLayeredReadingPosition? = nil
     ) -> Self {
+        let exact = progress.flatMap {
+            $0.collectionSlug == slug && hasExactLibraryProgress($0) ? $0 : nil
+        }
         if let guestPosition, guestPosition.collection == slug,
-            progress?.position == nil || guestPosition.updatedAt > (progress?.updatedAt.millisecondsSinceEpoch ?? 0)
+            exact == nil || guestPosition.updatedAt > (exact?.updatedAt.millisecondsSinceEpoch ?? 0)
         {
             return resumeGuest(guestPosition, entrySource: origin)
         }
-        guard let progress, progress.collectionSlug == slug, progress.position != nil, let hadith = progress.hadith
-        else {
+        guard let exact, let hadith = exact.hadith else {
             return Self(slug: slug, name: name, entrySource: origin)
         }
-        return resume(progress, hadith: hadith, name: name, entrySource: origin)
+        return resume(exact, hadith: hadith, name: name, entrySource: origin)
     }
 
     static func resume(
@@ -77,7 +87,8 @@ struct ReaderOpenTarget: Identifiable, Equatable {
     static func saved(_ hadith: HadithRef, origin: ReaderEntrySource?) -> Self {
         Self(
             slug: hadith.collectionSlug, name: hadith.collectionName, volumeId: hadith.volumeId,
-            hadithNumber: hadith.hadithNumber, source: .saved, entrySource: origin, savedHadithId: hadith.hadithId
+            hadithNumber: hadith.hadithNumber, source: .saved, entrySource: origin,
+            savedHadithId: hadith.hadithId, savedReferenceProvider: hadith.provider
         )
     }
 

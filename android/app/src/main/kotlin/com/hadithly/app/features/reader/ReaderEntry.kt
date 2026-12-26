@@ -62,7 +62,8 @@ data class ReaderOpenTarget(
     val guestEpoch: Long? = null,
     val savedHadithId: String? = null,
     val exactPassage: ReaderEntryPassage? = null,
-    val reviewedTopic: ReviewedTopicLanding? = null
+    val reviewedTopic: ReviewedTopicLanding? = null,
+    val savedReferenceProvider: String? = null
 ) {
     companion object {
         internal fun firstReading(
@@ -90,6 +91,14 @@ data class ReaderOpenTarget(
             )
         }
 
+        internal fun hasExactLibraryProgress(entry: ProgressEntry): Boolean {
+            val hadith = entry.hadith ?: return false
+            val position = entry.position ?: return false
+            return hadith.collectionSlug == entry.collectionSlug &&
+                position.anchor.collectionSlug == entry.collectionSlug &&
+                (hadith.provider == null || hadith.provider == position.anchor.provider)
+        }
+
         internal fun collection(
             slug: String,
             name: String,
@@ -98,8 +107,7 @@ data class ReaderOpenTarget(
             guest: ReaderOpenTarget? = null
         ): ReaderOpenTarget {
             val saved = progress.filter {
-                it.collectionSlug == slug && it.hadith?.collectionSlug == slug &&
-                    it.position?.anchor?.collectionSlug == slug
+                it.collectionSlug == slug && hasExactLibraryProgress(it)
             }.maxByOrNull(ProgressEntry::updatedAt)
             val scoped = guest?.takeIf {
                 it.slug == slug && it.guestEpoch != null && it.guestPosition?.collectionId == slug
@@ -119,7 +127,7 @@ data class ReaderOpenTarget(
             val hadith = entry.hadith ?: return null
             val position = entry.position
             if (hadith.collectionSlug != entry.collectionSlug ||
-                (position != null && position.anchor.collectionSlug != entry.collectionSlug)
+                (position != null && !hasExactLibraryProgress(entry))
             ) {
                 return null
             }
@@ -173,7 +181,8 @@ data class ReaderOpenTarget(
             hadithNumber = hadith.hadithNumber,
             source = ReaderTargetSource.SAVED,
             savedHadithId = hadith.hadithId,
-            entryOrigin = origin
+            entryOrigin = origin,
+            savedReferenceProvider = hadith.provider
         )
 
         internal fun link(link: CanonicalHadithLink) = ReaderOpenTarget(
