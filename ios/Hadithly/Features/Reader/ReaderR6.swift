@@ -247,8 +247,8 @@ enum ReaderVolumeRange {
 
     /// First/last provider ids across loaded (non-empty) pages.
     static func endpointIDs(pages: [ReaderPageResult]) -> (first: String, last: String)? {
-        let ids = pages.flatMap { $0.items }.map { $0.providerHadithId }
-        guard let first = ids.first, let last = ids.last else { return nil }
+        let rows = pages.flatMap(\.items)
+        guard let first = rows.first?.rangeDisplayNumber, let last = rows.last?.rangeDisplayNumber else { return nil }
         return (first, last)
     }
 
@@ -330,7 +330,7 @@ enum ReaderPagePills {
         } else if atLoadedPage, let index = selectedIndex, index > 0 {
             let neighbor = volumes[index - 1]
             previous = Pill(
-                label: neighbor.displayTitle,
+                label: neighbor.navigationTitle,
                 target: .volumeLast(volumeId: neighbor.volumeId),
                 turn: .previous,
                 crossesVolume: true
@@ -350,7 +350,7 @@ enum ReaderPagePills {
         } else if atLoadedPage, let index = selectedIndex, index < volumes.count - 1 {
             let neighbor = volumes[index + 1]
             next = Pill(
-                label: neighbor.displayTitle,
+                label: neighbor.navigationTitle,
                 target: .volumeFirst(volumeId: neighbor.volumeId),
                 turn: .next,
                 crossesVolume: true

@@ -363,7 +363,7 @@ final class ReaderR6Round3Tests: XCTestCase {
         XCTAssertNil(ReaderVolumeTitle.volumeNumber(in: "Volume 2 Extra"))
     }
 
-    func testVolumeTitleLocalizesOnlyInArabicOnlyMode() {
+    func testVolumeTitleLocalizesGenericTitleInEveryMode() {
         let format: (Int) -> String = { "VOLUME-\($0)" }
         // Arabic-only renders the localized name.
         XCTAssertEqual(
@@ -373,20 +373,20 @@ final class ReaderR6Round3Tests: XCTestCase {
             ),
             "VOLUME-2"
         )
-        // Every other mode keeps the outline title untouched.
+        // Mixed and translation-only use the selected reading-language formatter too.
         XCTAssertEqual(
             ReaderVolumeTitle.displayTitle(
                 title: "Volume 2", arabicVisible: true, translationVisible: true,
                 localizedFormat: format
             ),
-            "Volume 2"
+            "VOLUME-2"
         )
         XCTAssertEqual(
             ReaderVolumeTitle.displayTitle(
                 title: "Volume 2", arabicVisible: false, translationVisible: true,
                 localizedFormat: format
             ),
-            "Volume 2"
+            "VOLUME-2"
         )
         // Unparseable titles are never rewritten.
         XCTAssertEqual(

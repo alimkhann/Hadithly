@@ -4338,6 +4338,7 @@ final class ReaderPageContentStore {
         var last: String?
     }
     private var coverage: [Volume: Coverage] = [:]
+    private var revisionByVolume: [Volume: (version: String, sequence: Int)] = [:]
     private var paginationByCollection: [String: (version: Double, sequence: Int)] = [:]
     private(set) var observedIdentityChanges = 0
 
@@ -4373,6 +4374,7 @@ final class ReaderPageContentStore {
         sequenceOrder.removeAll()
         paginationByCollection.removeAll()
         coverage.removeAll()
+        revisionByVolume.removeAll()
         reading = false
     }
 
@@ -4393,13 +4395,18 @@ final class ReaderPageContentStore {
         let key = Volume(collection: request.collection, volume: request.volume)
         var known = coverage[key].flatMap { $0.total == page.totalPages ? $0 : nil } ?? Coverage(total: page.totalPages)
         known.loaded.insert(index)
-        if index == 0 { known.first = page.items.first?.providerHadithId }
-        if index == page.totalPages - 1 { known.last = page.items.last?.providerHadithId }
+        if index == 0 { known.first = page.items.first?.rangeDisplayNumber }
+        if index == page.totalPages - 1 { known.last = page.items.last?.rangeDisplayNumber }
         coverage[key] = known
     }
 
     func isCompatible(_ page: ReaderPageResult, collection: String) -> Bool {
-        paginationByCollection[collection].map { $0.version == page.paginationVersion } ?? true
+        if let pagination = paginationByCollection[collection], pagination.version != page.paginationVersion { return false }
+        if let volume = page.items.first?.volumeId,
+           let revision = revisionByVolume[Volume(collection: collection, volume: volume)] {
+            return revision.version == page.contentVersion
+        }
+        return true
     }
 
     func peek(collection: String, volume: String, index: Int) -> ReaderPageResult? {
@@ -4476,16 +4483,28 @@ final class ReaderPageContentStore {
                 if let prior = paginationByCollection[request.collection], prior.version != pagination {
                     guard prior.sequence <= flight.sequence else { throw CancellationError() }
                     coverage = coverage.filter { $0.key.collection != request.collection }
+                    revisionByVolume = revisionByVolume.filter { $0.key.collection != request.collection }
                     let obsolete = entries.keys.filter { $0.collection == request.collection }
                     for key in obsolete { entries[key] = nil; order.removeAll { $0 == key } }
                 }
                 if (paginationByCollection[request.collection]?.sequence ?? -1) < flight.sequence {
                     paginationByCollection[request.collection] = (pagination, flight.sequence)
                 }
+                let priorIdentity = entries[slot]?.identity
+                let volume = Volume(collection: request.collection, volume: request.volume)
+                if let prior = revisionByVolume[volume], prior.version != version {
+                    guard prior.sequence <= flight.sequence else { throw CancellationError() }
+                    coverage[volume] = nil
+                    let obsolete = entries.keys.filter { $0.collection == request.collection && $0.volume == request.volume }
+                    for key in obsolete { entries[key] = nil; order.removeAll { $0 == key } }
+                }
+                if (revisionByVolume[volume]?.sequence ?? -1) < flight.sequence {
+                    revisionByVolume[volume] = (version, flight.sequence)
+                }
                 rememberCoverage(page, request: request)
                 let identity = Identity(key: key, version: version, pagination: pagination,
                     providers: page.items.map { "\($0.provider)|\($0.internalId)|\($0.id)" })
-                if let prior = entries[slot], prior.identity != identity { observedIdentityChanges += 1; entries[slot] = nil }
+                if let priorIdentity, priorIdentity != identity { observedIdentityChanges += 1; entries[slot] = nil }
                 entries[slot] = Entry(identity: identity, page: page, sequence: flight.sequence, storedAt: Date())
                 latestSequences[slot] = flight.sequence
                 sequenceOrder.removeAll { $0 == slot }; sequenceOrder.append(slot)

@@ -243,9 +243,7 @@ enum ReaderVolumeTitle {
         translationVisible: Bool,
         localizedFormat: (Int) -> String
     ) -> String {
-        guard arabicVisible, !translationVisible,
-              let number = volumeNumber(in: title)
-        else { return title }
+        guard let number = volumeNumber(in: title) else { return title }
         return localizedFormat(number)
     }
 }
@@ -309,6 +307,11 @@ enum ReaderVolumeHeaderTitle {
         arabicVisible: Bool = true,
         translationVisible: Bool = true
     ) -> String {
+        if arabicVisible, !translationVisible,
+           let firstArabic = (volume.firstChapterArabicTitle ?? volume.chapters?.first?.arabicTitle)?
+               .trimmingCharacters(in: .whitespacesAndNewlines), !firstArabic.isEmpty {
+            return firstArabic
+        }
         if let first = volume.firstChapterTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
            !first.isEmpty {
             return first
@@ -321,7 +324,7 @@ enum ReaderVolumeHeaderTitle {
                 translationVisible: translationVisible
             )
         }
-        return volume.displayTitle
+        return volume.navigationTitle
     }
 }
 

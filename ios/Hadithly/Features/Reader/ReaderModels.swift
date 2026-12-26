@@ -65,6 +65,12 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
         case layeredPublisherDetails, layeredGrades
     }
 
+    var rangeDisplayNumber: String? {
+        let label = provider == "layered" ? layeredPrimaryNumber : providerHadithId
+        guard let label, !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return label
+    }
+
     var readingReference: String {
         guard provider == "layered" else { return referenceDisplay }
         return layeredPrimaryNumber.map { "\(collectionName) · \($0)" } ?? collectionName
@@ -204,6 +210,7 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
     let volumeId: String
     let title: String
     let firstChapterTitle: String?
+    let firstChapterArabicTitle: String?
     let minProviderHadithId: String?
     let maxProviderHadithId: String?
     let hadithCount: Int
@@ -214,6 +221,16 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
     var id: String { volumeId }
     var displayTitle: String { title.isEmpty ? volumeId : title }
 
+    var navigationTitle: String {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty, ReaderVolumeTitle.volumeNumber(in: name) == nil, name != volumeId { return name }
+        if let first = firstChapterTitle ?? chapters?.first?.title, !first.isEmpty { return first }
+        if !name.isEmpty, name != volumeId { return name }
+        let raw = volumeId.hasPrefix("volume-") ? String(volumeId.dropFirst("volume-".count)) : volumeId
+        if let number = Int(raw), number > 0 { return "Volume \(number)" }
+        return "Volume"
+    }
+
     init(
         volumeId: String,
         title: String,
@@ -221,11 +238,13 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
         hadithCount: Int,
         chapters: [OutlineChapter]? = nil,
         minProviderHadithId: String? = nil,
-        maxProviderHadithId: String? = nil
+        maxProviderHadithId: String? = nil,
+        firstChapterArabicTitle: String? = nil
     ) {
         self.volumeId = volumeId
         self.title = title
         self.firstChapterTitle = firstChapterTitle
+        self.firstChapterArabicTitle = firstChapterArabicTitle
         self.hadithCount = hadithCount
         self.chapters = chapters
         self.minProviderHadithId = minProviderHadithId
@@ -233,7 +252,7 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case volumeId, title, firstChapterTitle, hadithCount, chapters, minProviderHadithId, maxProviderHadithId
+        case volumeId, title, firstChapterTitle, firstChapterArabicTitle, hadithCount, chapters, minProviderHadithId, maxProviderHadithId
     }
 
     init(from decoder: Decoder) throws {
@@ -241,6 +260,7 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
         volumeId = try container.decode(String.self, forKey: .volumeId)
         title = try container.decode(String.self, forKey: .title)
         firstChapterTitle = try container.decodeIfPresent(String.self, forKey: .firstChapterTitle)
+        firstChapterArabicTitle = try container.decodeIfPresent(String.self, forKey: .firstChapterArabicTitle)
         if let int = try? container.decode(Int.self, forKey: .hadithCount) {
             hadithCount = int
         } else {

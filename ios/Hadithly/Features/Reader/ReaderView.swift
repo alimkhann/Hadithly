@@ -2588,7 +2588,11 @@ struct ReaderPageView: View {
             collectionTitle
             ?? (model.usesSourceBookLabels
                 ? "\(AppLocalization.string(model.sourceDivisionKey, locale: locale)) \(model.sourceBookLabel(context.volume))"
-                : localizedVolumeCornerTitle(context.volume.displayTitle, preferences: preferences, locale: locale))
+                : localizedVolumeCornerTitle(
+                    ReaderVolumeHeaderTitle.actualTitle(
+                        volume: context.volume, arabicVisible: preferences.arabicVisible,
+                        translationVisible: preferences.translationVisible),
+                    preferences: preferences, locale: locale))
         if let range = context.range {
             return range.first == range.last ? "\(title): \(range.first)" : "\(title): \(range.first)–\(range.last)"
         }
@@ -2610,6 +2614,7 @@ struct ReaderPageView: View {
                     palette: palette,
                     arabicVisible: preferences.arabicVisible,
                     translationVisible: preferences.translationVisible,
+                    translationLocale: preferences.translationLocale,
                     collectionTitle: openingCollectionTitle,
                     volumeNumber: openingCollectionTitle == nil ? context.volumeNumber : nil,
                     sourceBookID: model.usesSourceBookLabels ? model.sourceBookLabel(volume) : nil,
@@ -3039,7 +3044,8 @@ struct ReaderPageView: View {
                                 palette: palette,
                                 onFollow: { model.followPill($0) },
                                 arabicVisible: preferences.arabicVisible,
-                                translationVisible: preferences.translationVisible
+                                translationVisible: preferences.translationVisible,
+                                translationLocale: preferences.translationLocale
                             )
                             .padding(.top, Theme.Spacing.sm)
                         }
@@ -3204,6 +3210,7 @@ struct ReaderVolumeHeaderView: View {
     let palette: ReaderPalette
     var arabicVisible: Bool = true
     var translationVisible: Bool = true
+    var translationLocale: String = "en"
     var collectionTitle: String? = nil
     /// 1-based position in outline order for the quiet eyebrow. Nil hides it.
     var volumeNumber: Int? = nil
@@ -3216,6 +3223,7 @@ struct ReaderVolumeHeaderView: View {
         var preferences = ReaderPreferences()
         preferences.arabicVisible = arabicVisible
         preferences.translationVisible = translationVisible
+        preferences.translationLocale = translationLocale
         return preferences
     }
 
@@ -3243,6 +3251,13 @@ struct ReaderVolumeHeaderView: View {
         return volumeNumber.map { AppLocalization.format("Volume %lld", locale: locale, $0) }
     }
 
+    private var arabicSubtitle: String? {
+        guard collectionTitle == nil, arabicVisible, translationVisible else { return nil }
+        let original = volume.firstChapterArabicTitle ?? volume.chapters?.first?.arabicTitle
+        guard let original, !original.isEmpty, original != title else { return nil }
+        return original
+    }
+
     private var passageCount: String {
         AppLocalization.format("%lld hadiths", locale: locale, volume.hadithCount)
     }
@@ -3264,6 +3279,12 @@ struct ReaderVolumeHeaderView: View {
                 .appFont(scaledSize: titleSize * typeScale, weight: .semibold)
                 .foregroundStyle(palette.textPrimary)
                 .multilineTextAlignment(.center)
+            if let arabicSubtitle {
+                Text(arabicSubtitle)
+                    .appFont(scaledSize: countSize * typeScale, weight: .medium)
+                    .foregroundStyle(palette.textSecondary)
+                    .multilineTextAlignment(.center)
+            }
             Text(passageCount)
                 .appFont(scaledSize: countSize * typeScale)
                 .foregroundStyle(palette.textSecondary)
@@ -3304,17 +3325,20 @@ private struct ReaderVolumeHeaderPlaceholder: View {
 /// renders the localized volume name (`Volume %lld`) instead of the
 /// backend English title; every other mode keeps the outline title.
 func localizedVolumeTitle(_ title: String, preferences: ReaderPreferences, locale: Locale) -> String {
-    ReaderVolumeTitle.displayTitle(
+    let readingLocale = preferences.translationVisible ? Locale(identifier: preferences.translationLocale)
+        : preferences.arabicVisible ? Locale(identifier: "ar") : locale
+    return ReaderVolumeTitle.displayTitle(
         title: title,
         arabicVisible: preferences.arabicVisible,
         translationVisible: preferences.translationVisible
     ) { number in
-        AppLocalization.format("Volume %lld", locale: locale, number)
+        AppLocalization.format("Volume %lld", locale: readingLocale, number)
     }
 }
 
 func localizedVolumeCornerTitle(_ title: String, preferences: ReaderPreferences, locale: Locale) -> String {
-    let cornerLocale = preferences.translationVisible ? Locale(identifier: preferences.translationLocale) : locale
+    let cornerLocale = preferences.translationVisible ? Locale(identifier: preferences.translationLocale)
+        : preferences.arabicVisible ? Locale(identifier: "ar") : locale
     return ReaderVolumeTitle.cornerTitle(title) { number in
         AppLocalization.format("Volume %lld", locale: cornerLocale, number)
     }
@@ -3391,6 +3415,7 @@ struct ReaderVolumePills: View {
     /// renders the localized volume name. Defaults keep the outline title.
     var arabicVisible: Bool = true
     var translationVisible: Bool = true
+    var translationLocale: String = "en"
 
     var body: some View {
         HStack(spacing: Theme.Spacing.md) {
@@ -3461,6 +3486,7 @@ struct ReaderVolumePills: View {
         var preferences = ReaderPreferences()
         preferences.arabicVisible = arabicVisible
         preferences.translationVisible = translationVisible
+        preferences.translationLocale = translationLocale
         return preferences
     }
 
