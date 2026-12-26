@@ -1,5 +1,11 @@
 {
   "native_review": "pending",
+  "android_resources": {
+    "Sources": [
+      { "name": "e3_sources", "file": "strings.xml" },
+      { "name": "native_caf85b0888d7", "file": "native.xml" }
+    ]
+  },
   "keys": [
     "No reading in this language is available yet.",
     "Choose another language",

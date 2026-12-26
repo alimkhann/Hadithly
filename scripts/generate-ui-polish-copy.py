@@ -19,23 +19,30 @@ check=args.check
 source=json.loads((ROOT/args.source).read_text())
 keys=source['keys']; locales=source['locales']
 asset_name=source.get('android_test_fixture_asset')
-if asset_name: assert Path(asset_name).name==asset_name and asset_name.endswith('.json')
+if asset_name and (Path(asset_name).name != asset_name or not asset_name.endswith('.json')):
+    raise SystemExit('Expected a local Android test fixture JSON filename')
 if source.get('reuse_indexed_ios'):
-    assert args.android_only, 'Indexed iOS reuse must not write the catalog'
+    if not args.android_only:
+        raise SystemExit('Indexed iOS reuse must not write the catalog')
     indexed=json.loads(subprocess.check_output(['git','show',':ios/Hadithly/Localizable.xcstrings'],cwd=ROOT,text=True))['strings']
     locales={locale:[indexed[key]['localizations'][locale]['stringUnit']['value'] for key in keys] for locale in locales}
-assert len(locales)==15 and all(len(values)==len(keys) and all(values) for values in locales.values())
+if len(locales) != 15 or not all(len(values) == len(keys) and all(values) for values in locales.values()):
+    raise SystemExit('Expected complete copy for all keys in fifteen locales')
 targets={key:source.get('android_resources',{}).get(key,[{'name':'native_'+hashlib.sha256(key.encode()).hexdigest()[:12],'file':'native.xml'}]) for key in keys}
 for resources in targets.values():
-    assert resources
+    if not resources:
+        raise SystemExit('Each copy key requires an Android resource target')
     for resource in resources:
-        assert re.fullmatch(r'[a-z][a-z0-9_]*',resource['name'])
-        assert Path(resource['file']).name==resource['file'] and resource['file'].endswith('.xml')
+        if not re.fullmatch(r'[a-z][a-z0-9_]*', resource['name']):
+            raise SystemExit("Invalid Android resource name: " + resource['name'])
+        if Path(resource['file']).name != resource['file'] or not resource['file'].endswith('.xml'):
+            raise SystemExit('Expected a local Android XML resource filename')
 ids={key:targets[key][0]['name'] for key in keys}
 
 def output(path,text):
     if check:
-        assert path.exists() and path.read_text()==text, f'UI-polish copy out of date: {path.relative_to(ROOT)}'
+        if not path.is_file() or path.read_text() != text:
+            raise SystemExit(f'UI-polish copy out of date: {path.relative_to(ROOT)}')
     else:
         path.write_text(text)
 
@@ -105,7 +112,11 @@ for key,name in ids.items():
     kotlin_quoted=quoted.replace('$',r'\$')
     row=f'    {kotlin_quoted} -> R.string.{name}'
     pattern=re.compile(r'^[ \t]*(?:'+re.escape(quoted)+'|'+re.escape(kotlin_quoted)+r') -> R\.string\.\w+',re.M)
-    if pattern.search(text):
+    existing = pattern.search(text)
+    if existing:
+        raw_row = f'{quoted} -> R.string.{name}'
+        if existing.group().strip() == raw_row and not re.search(r'\$(?:\w|\{)', key):
+            continue
         text=pattern.sub(lambda _:row,text)
     else:
         text=text.replace('    else -> null',row+'\n    else -> null')
