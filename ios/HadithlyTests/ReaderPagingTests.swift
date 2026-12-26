@@ -53,6 +53,28 @@ final class ReaderPagingTests: XCTestCase {
         XCTAssertNil(ReaderOpeningCoverGeometry(source: .daily, size: .init(width: 111, height: 167)))
     }
 
+    func testOpeningCoverRetainsScaledHomeAndProjectedShelfGeometry() throws {
+        let viewport = CGSize(width: 700, height: 600)
+        let scale = WelcomeStrip.scale(offset: 180, stride: 180, reduced: false)
+        let source = ReaderEntrySource.homeRecommendation("bukhari", slot: 2)
+        let visibleSize = CGSize(width: 160 * scale, height: 240 * scale)
+        let neighbor = try XCTUnwrap(ReaderOpeningCoverGeometry(source: source, size: visibleSize))
+        XCTAssertEqual(neighbor.fittedSize(in: viewport), visibleSize)
+
+        let projected = CGSize(width: 260, height: 380)
+        let shelf = try XCTUnwrap(
+            ReaderOpeningCoverGeometry(
+                source: .libraryCollection("bukhari"), size: projected, boardOnly: true))
+        XCTAssertEqual(shelf.fittedSize(in: viewport), projected)
+        XCTAssertEqual(shelf.boardOnly, true)
+        let compact = shelf.fittedSize(in: .init(width: 200, height: 600))
+        XCTAssertLessThan(compact.width, projected.width)
+        XCTAssertEqual(compact.width / compact.height, projected.width / projected.height, accuracy: 0.001)
+        XCTAssertNil(
+            ReaderOpeningCoverGeometry(
+                source: .libraryCollection("bukhari"), size: .init(width: 390, height: 420)))
+    }
+
     func testSparseLayeredVolumePillNamesAndTargetsTheSameAvailableNeighborAsSwipe() {
         let volumes = [
             OutlineVolume(volumeId: "1", title: "Volume 1", hadithCount: 4),

@@ -50,6 +50,8 @@ struct LibraryView: View {
     @State private var scopeTimedOut = false
     @State private var model = LibraryModel()
     @State private var shelfFocus = 3
+    @State private var shelfRotor = ShelfRotor()
+    @State private var shelfViewport = CGSize.zero
     @State private var wideGrid = false
     @State private var editionPicker: LibraryEditionChoice?
     @State private var editionDraftSlug: String?
@@ -352,17 +354,26 @@ struct LibraryView: View {
         let index = ShelfBook.wrapped(shelfFocus, count: books.count)
         if books.indices.contains(index) {
             let book = books[index].group
+            let source = ReaderEntrySource.libraryCollection(book.primary.slug)
+            let open: () -> Void = {
+                let cover = shelfRotor.openingCoverGeometry(source: source, focus: shelfFocus, viewport: shelfViewport)
+                openGroup(book, openingCover: cover)
+            }
             VStack(spacing: Theme.Spacing.md) {
-                LibraryShelfStage(books: books.map(\.binding), focus: $shelfFocus, visible: shelfVisible) {
-                    openGroup(book)
-                }
+                LibraryShelfStage(
+                    books: books.map(\.binding), focus: $shelfFocus, visible: shelfVisible,
+                    rotor: shelfRotor, open: open
+                )
                 .containerRelativeFrame(.vertical) { height, _ in min(490, max(235, height * 0.55)) }
+                .onGeometryChange(for: CGSize.self) {
+                    $0.size
+                } action: {
+                    shelfViewport = $0
+                }
                 .padding(.horizontal, -Theme.Spacing.lg)
-                .readerEntrySource(.libraryCollection(book.primary.slug), in: readerEntry.namespace)
+                .readerEntrySource(source, in: readerEntry.namespace, measureCover: false)
 
-                Button {
-                    openGroup(book)
-                } label: {
+                Button(action: open) {
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                         Text(book.title)
                             .appFont(.headline)
@@ -566,7 +577,7 @@ struct LibraryView: View {
         return (edition, language, scoped.preferred[language])
     }
 
-    private func openGroup(_ group: LibraryEditionGroup) {
+    private func openGroup(_ group: LibraryEditionGroup, openingCover: ReaderOpeningCoverGeometry? = nil) {
         readingRouteTask?.cancel()
         readingRouteTask = Task {
             let edition = await LibraryFreshOpen.resolve(
@@ -574,17 +585,19 @@ struct LibraryView: View {
             guard !Task.isCancelled, let edition, let live = collections.first(where: { $0.id == group.id }) else {
                 return
             }
-            openCollection(edition, from: live.primary.slug)
+            openCollection(edition, from: live.primary.slug, openingCover: openingCover)
         }
     }
 
-    private func openCollection(_ edition: LibraryEditionGroup.Edition, from coverSlug: String) {
-        readerEntry.open(
-            .collection(
-                slug: edition.slug, name: edition.name, progress: library.progress(for: edition.slug),
-                origin: .libraryCollection(coverSlug),
-                guestPosition: GuestReaderEntry.position(in: environment, collection: edition.slug)
-            ))
+    private func openCollection(
+        _ edition: LibraryEditionGroup.Edition, from coverSlug: String, openingCover: ReaderOpeningCoverGeometry? = nil
+    ) {
+        var target = ReaderOpenTarget.collection(
+            slug: edition.slug, name: edition.name, progress: library.progress(for: edition.slug),
+            origin: .libraryCollection(coverSlug),
+            guestPosition: GuestReaderEntry.position(in: environment, collection: edition.slug))
+        target.openingCoverGeometry = openingCover
+        readerEntry.open(target)
     }
 
     private func openEditionPicker(_ group: LibraryEditionGroup) {
@@ -919,6 +932,7 @@ private struct LibraryShelfStage: View {
     let books: [ShelfBook]
     @Binding var focus: Int
     let visible: Bool
+    let rotor: ShelfRotor
     let open: () -> Void
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -928,7 +942,6 @@ private struct LibraryShelfStage: View {
     @Environment(\.layoutDirection) private var direction
     @GestureState private var dragging = false
     @State private var failed = false
-    @State private var rotor = ShelfRotor()
 
     private var index: Int { ShelfBook.wrapped(focus, count: books.count) }
     private var sign: CGFloat { direction == .rightToLeft ? -1 : 1 }
@@ -1022,9 +1035,8 @@ private struct ShelfCoverPlaceholder: View {
 
     var body: some View {
         GeometryReader { viewport in
-            let height = min(viewport.size.height * 0.75, viewport.size.width / 0.66)
             book.cover
-                .frame(height: height)
+                .frame(height: ShelfRotor.placeholderCoverSize(in: viewport.size).height)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -1091,6 +1103,59 @@ final class ShelfRotor {
 
     func turn(at x: CGFloat) -> Int? {
         centers.min { abs($0.x - x) < abs($1.x - x) }?.turn
+    }
+
+    static func placeholderCoverSize(in viewport: CGSize) -> CGSize {
+        let height = max(0, min(viewport.height * 0.75, viewport.width / 0.66))
+        return CGSize(width: height * 0.66, height: height)
+    }
+
+    func openingCoverGeometry(source: ReaderEntrySource, focus: Int, viewport: CGSize) -> ReaderOpeningCoverGeometry? {
+        if !volumes.isEmpty {
+            let book = volumes[ShelfBook.wrapped(focus, count: volumes.count)]
+            if book.isEnabled {
+                let bounds = book.visualBounds(relativeTo: book)
+                var points: [SIMD3<Float>] = []
+                for x in [bounds.min.x, bounds.max.x] {
+                    for y in [bounds.min.y, bounds.max.y] {
+                        for z in [bounds.min.z, bounds.max.z] {
+                            points.append(book.convert(position: SIMD3(x, y, z), to: nil))
+                        }
+                    }
+                }
+                if let size = Self.projectedCoverSize(worldPoints: points, viewport: viewport) {
+                    return ReaderOpeningCoverGeometry(source: source, size: size, boardOnly: true)
+                }
+            }
+            return nil
+        }
+        return ReaderOpeningCoverGeometry(
+            source: source, size: Self.placeholderCoverSize(in: viewport), boardOnly: false)
+    }
+
+    static func projectedCoverSize(worldPoints: [SIMD3<Float>], viewport: CGSize) -> CGSize? {
+        guard !worldPoints.isEmpty, viewport.width > 0, viewport.height > 0 else { return nil }
+        let camera = SIMD3<Float>(0, Float(elevation), Float(distance))
+        let forward = simd_normalize(-camera)
+        let right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0)))
+        let up = simd_cross(right, forward)
+        let focalLength = viewport.height * distance / fieldHeight
+        var projected: [CGPoint] = []
+        for point in worldPoints {
+            let relative = point - camera
+            let depth = simd_dot(relative, forward)
+            guard depth.isFinite, depth > 0 else { return nil }
+            let x = viewport.width / 2 + CGFloat(simd_dot(relative, right) / depth) * focalLength
+            let y = viewport.height / 2 - CGFloat(simd_dot(relative, up) / depth) * focalLength
+            guard x.isFinite, y.isFinite else { return nil }
+            projected.append(CGPoint(x: x, y: y))
+        }
+        guard let minX = projected.map(\.x).min(), let maxX = projected.map(\.x).max(),
+            let minY = projected.map(\.y).min(), let maxY = projected.map(\.y).max()
+        else { return nil }
+        let rect = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+            .intersection(CGRect(origin: .zero, size: viewport))
+        return rect.isNull || rect.isEmpty ? nil : rect.size
     }
 
     func move(by offset: CGFloat) {

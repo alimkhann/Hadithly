@@ -32,6 +32,36 @@ final class ReaderModelsTests: XCTestCase {
     }
 
     @MainActor
+    func testShelfOpeningGeometryProjectsVisibleModelInsteadOfShelfStage() throws {
+        let viewport = CGSize(width: 390, height: 420)
+        let points = [
+            SIMD3<Float>(-0.34, -0.5, 0), SIMD3<Float>(-0.34, 0.5, 0),
+            SIMD3<Float>(0.34, -0.5, 0), SIMD3<Float>(0.34, 0.5, 0),
+        ]
+        let centered = try XCTUnwrap(ShelfRotor.projectedCoverSize(worldPoints: points, viewport: viewport))
+        let nearer = try XCTUnwrap(
+            ShelfRotor.projectedCoverSize(
+                worldPoints: points.map { $0 + SIMD3<Float>(0, 0, 0.48) }, viewport: viewport))
+        let widerViewport = try XCTUnwrap(
+            ShelfRotor.projectedCoverSize(
+                worldPoints: points, viewport: .init(width: 820, height: viewport.height)))
+        XCTAssertGreaterThan(centered.width, 150)
+        XCTAssertLessThan(centered.width, viewport.width)
+        XCTAssertGreaterThan(nearer.width, centered.width)
+        XCTAssertEqual(widerViewport.width, centered.width, accuracy: 0.001)
+        XCTAssertEqual(widerViewport.height, centered.height, accuracy: 0.001)
+        XCTAssertNil(
+            ShelfRotor.projectedCoverSize(
+                worldPoints: points.map { $0 + SIMD3<Float>(0, 0, 10) }, viewport: viewport))
+
+        let fallback = try XCTUnwrap(
+            ShelfRotor().openingCoverGeometry(
+                source: .libraryCollection("bukhari"), focus: 0, viewport: viewport))
+        XCTAssertEqual(fallback.size, ShelfRotor.placeholderCoverSize(in: viewport))
+        XCTAssertFalse(fallback.boardOnly)
+    }
+
+    @MainActor
     func testLibraryProgressFallbackDoesNotInventCountsOrUnknownHistory() {
         typealias Summary = LibraryModel.ProgressSummary
         let slug = "samt-bukhari"

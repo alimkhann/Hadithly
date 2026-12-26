@@ -644,12 +644,11 @@ struct ReaderView: View {
     private func openingContent(
         viewport: CGSize, recovery: (failure: ReaderModel.OpeningFailure, retry: () -> Void)?
     ) -> some View {
-        let coverWidth =
-            openingCoverGeometry?.width(in: viewport)
-            ?? max(0, min(82, viewport.width - 2 * Theme.Spacing.xl))
+        let measuredSize = openingCoverGeometry?.fittedSize(in: viewport)
+        let coverWidth = measuredSize?.width ?? max(0, min(82, viewport.width - 2 * Theme.Spacing.xl))
         return VStack(spacing: Theme.Spacing.lg) {
             CollectionCover.catalog(slug: collectionSlug, boardOnly: openingCoverGeometry?.boardOnly ?? false)
-                .frame(width: coverWidth)
+                .frame(width: coverWidth, height: measuredSize?.height)
             Text(verbatim: LibraryEditionGroup.collectionDisplayTitle(for: collectionSlug, original: collectionName))
                 .appFont(.title2, weight: .semibold)
                 .foregroundStyle(palette.textPrimary)

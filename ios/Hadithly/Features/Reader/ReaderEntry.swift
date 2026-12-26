@@ -23,6 +23,7 @@ struct ReaderOpenTarget: Identifiable, Equatable {
     var savedHadithId: String?
     var firstReadingAnchor: ReadingPositionAnchor?
     var savedReferenceProvider: String?
+    var openingCoverGeometry: ReaderOpeningCoverGeometry?
 
     static func firstReading(_ reading: FirstReadingDocument) -> Self? {
         guard reading.provider == "sunnah_now",
@@ -175,15 +176,17 @@ struct ReaderOpeningCoverGeometry: Equatable {
     let size: CGSize
     let boardOnly: Bool
 
-    init?(source: ReaderEntrySource, size: CGSize) {
+    init?(source: ReaderEntrySource, size: CGSize, boardOnly measuredBoard: Bool? = nil) {
+        let defaultBoard: Bool
         switch source {
-        case .libraryCollection: boardOnly = true
-        case .todayCollection, .homeRecommendation, .continueReading: boardOnly = false
+        case .libraryCollection: defaultBoard = true
+        case .todayCollection, .homeRecommendation, .continueReading: defaultBoard = false
         case .daily, .saved, .onboarding: return nil
         }
         guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
-            (0.5...0.85).contains(size.width / size.height)
+            measuredBoard != nil || (0.5...0.85).contains(size.width / size.height)
         else { return nil }
+        self.boardOnly = measuredBoard ?? defaultBoard
         self.size = size
     }
 
@@ -191,9 +194,14 @@ struct ReaderOpeningCoverGeometry: Equatable {
         lhs.size.width == rhs.size.width && lhs.size.height == rhs.size.height && lhs.boardOnly == rhs.boardOnly
     }
 
-    func width(in viewport: CGSize) -> CGFloat {
-        max(0, min(size.width, viewport.width - 2 * Theme.Spacing.xl, viewport.height * 0.40))
+    func fittedSize(in viewport: CGSize) -> CGSize {
+        let width = max(0, viewport.width - 2 * Theme.Spacing.xl)
+        let height = max(0, viewport.height - 2 * Theme.Spacing.xl)
+        let scale = min(1, width / size.width, height / size.height)
+        return CGSize(width: size.width * scale, height: size.height * scale)
     }
+
+    func width(in viewport: CGSize) -> CGFloat { fittedSize(in: viewport).width }
 }
 
 private struct ReaderEntryCoverSizes: PreferenceKey {
@@ -230,13 +238,19 @@ struct ReaderEntryPresentation {
 
 extension View {
     @ViewBuilder
-    func readerEntrySource(_ source: ReaderEntrySource, in namespace: Namespace.ID?) -> some View {
+    func readerEntrySource(
+        _ source: ReaderEntrySource, in namespace: Namespace.ID?,
+        measureCover: Bool = true, renderedScale: ((GeometryProxy) -> CGFloat)? = nil
+    ) -> some View {
         let measured = background {
             GeometryReader { geometry in
+                let scale = renderedScale?(geometry) ?? 1
+                let size = CGSize(width: geometry.size.width * scale, height: geometry.size.height * scale)
                 Color.clear.preference(
                     key: ReaderEntryCoverSizes.self,
-                    value:
-                        ReaderOpeningCoverGeometry(source: source, size: geometry.size).map { [source: $0] } ?? [:])
+                    value: measureCover
+                        ? (ReaderOpeningCoverGeometry(source: source, size: size).map { [source: $0] } ?? [:])
+                        : [:])
             }
         }
         if #available(iOS 18, *), let namespace {
@@ -315,7 +329,8 @@ private struct ReaderEntryCover<Destination: View>: ViewModifier {
             PresentedReader(item: transitionTarget, namespace: namespace, reduceMotion: reduceMotion, reader: reader)
                 .environment(
                     \.readerOpeningCoverGeometry,
-                    retainedCoverGeometry ?? (item?.entrySource.flatMap { sourceSizes[$0] })
+                    retainedCoverGeometry ?? item?.openingCoverGeometry
+                        ?? (item?.entrySource.flatMap { sourceSizes[$0] })
                 )
                 .modifier(BetaFeedbackHost())
                 .interactiveDismissDisabled()
@@ -324,7 +339,9 @@ private struct ReaderEntryCover<Destination: View>: ViewModifier {
         .onChange(of: item, initial: true) { previous, target in
             if let target {
                 if previous?.entrySource != target.entrySource || retainedCoverGeometry == nil {
-                    retainedCoverGeometry = target.entrySource.flatMap { sourceSizes[$0] }
+                    retainedCoverGeometry =
+                        target.openingCoverGeometry
+                        ?? target.entrySource.flatMap { sourceSizes[$0] }
                 }
                 retainedTarget = target
             }

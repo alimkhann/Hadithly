@@ -437,7 +437,11 @@ private struct HomeBookCarousel: View {
                                     open(card, source)
                                 } label: {
                                     CollectionCover.catalog(slug: card.slug)
-                                        .readerEntrySource(source, in: namespace)
+                                        .readerEntrySource(source, in: namespace) { frame in
+                                            WelcomeStrip.scale(
+                                                offset: frame.frame(in: .global).midX - center,
+                                                stride: stride, reduced: reduced)
+                                        }
                                         .frame(width: width, height: viewport.size.height)
                                         .visualEffect { cover, frame in
                                             let offset = frame.frame(in: .global).midX - center
