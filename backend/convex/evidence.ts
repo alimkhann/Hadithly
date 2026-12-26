@@ -236,12 +236,15 @@ export const getOwnLegacyProposal = query({
     const user = await currentUser(ctx);
     const hadith = await resolveHadith(ctx, args.hadithInternalId);
     if (!hadith) return null;
-    const hadithId = hadith._id;
-    const rows = await ctx.db.query("communitySubmissions")
-      .withIndex("by_submitted_by", q => q.eq("submittedBy", user._id)).collect();
-    const row = rows.filter(item => item.hadithId === hadithId && item.language === args.language && item.status === "legacy_evidence_missing")
-      .sort((a, b) => b.createdAt - a.createdAt)[0];
-    return row ? { submissionId: row._id, proposedContent: row.proposedContent } : null;
+    const proposals = ctx.db.query("communitySubmissions")
+      .withIndex("by_owner_target", q => q.eq("submittedBy", user._id).eq("hadithId", hadith._id).eq("language", args.language))
+      .order("desc");
+    let firstAtLatestTime: Doc<"communitySubmissions"> | null = null;
+    for await (const proposal of proposals) {
+      if (firstAtLatestTime && proposal.createdAt < firstAtLatestTime.createdAt) break;
+      if (proposal.status === "legacy_evidence_missing") firstAtLatestTime = proposal;
+    }
+    return firstAtLatestTime ? { submissionId: firstAtLatestTime._id, proposedContent: firstAtLatestTime.proposedContent } : null;
   },
 });
 
