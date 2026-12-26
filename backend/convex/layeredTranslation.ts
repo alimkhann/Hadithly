@@ -18,7 +18,7 @@ import { outcomeFor, sourceFor } from "./v2Translations";
 const artifactArgs = { target: layeredGenerationTarget, accountDigest: v.string() };
 const publisherSelection = { expectedTranslationManifestSHA256: v.optional(v.string()) };
 const publisherLayer = v.object({ digest: v.string(), shards: v.array(v.object({ index: artifactReceipt, pack: artifactReceipt })) });
-const artifacts = v.object({
+export const translationSourceArtifacts = v.object({
   index: registeredLayerObject,
   pack: registeredLayerObject,
   row: v.number(),
@@ -27,8 +27,8 @@ const artifacts = v.object({
 });
 type Artifact = Infer<typeof registeredLayerObject>;
 
-async function sourceBinding(ctx: QueryCtx, target: LayeredGenerationTarget, accountDigest: string,
-  expectedTranslationManifestSHA256?: string, localQaKey?: string) {
+export async function sourceBinding(ctx: QueryCtx, target: LayeredGenerationTarget, accountDigest: string,
+  expectedTranslationManifestSHA256?: string, localQaKey?: string, now = Date.now()) {
   if ((accountDigest !== "public" && !SHA256.test(accountDigest)) || !layeredContentEnabled() || !SHA256.test(target.arabicManifestSHA256) ||
     !CORPUS_ID.test(target.canonicalId) || !CORPUS_ID.test(target.collectionId) ||
     !target.editionId || target.editionId.length > 256 || !exactTranslationLocale(target.locale) || target.locale === "ar") {
@@ -37,7 +37,6 @@ async function sourceBinding(ctx: QueryCtx, target: LayeredGenerationTarget, acc
   const release = await findLayer(ctx, target.arabicManifestSHA256);
   if (!release || release.manifest.kind !== "base" || release.manifest.collectionId !== target.collectionId ||
     release.manifest.edition.editionId !== target.editionId) return { state: "source_missing" } as const;
-  const now = Date.now();
   const reader = localQaKey ? await layerReader(ctx, localQaKey) : undefined;
   const deliveryGrant = async (layer: Doc<"layeredContentReleases">) => {
     if (!reader) return readerGrantForAccountDigest(ctx, layer, now, accountDigest);
@@ -81,12 +80,22 @@ async function sourceBinding(ctx: QueryCtx, target: LayeredGenerationTarget, acc
   } as const;
 }
 
+type BoundSource = Extract<Awaited<ReturnType<typeof sourceBinding>>, { state: "bound" }>;
+
 async function registeredArtifact(ctx: QueryCtx, receipt: ArtifactReceipt): Promise<Artifact> {
   const value = await findLayerObject(ctx, receipt.sha256);
   if (!value || value.byteSize !== receipt.byteSize) throw new Error("AI_SOURCE_ARTIFACT_UNAVAILABLE");
   return "storageId" in value
     ? { sha256: value.sha256, byteSize: value.byteSize, storageId: value.storageId }
     : { sha256: value.sha256, byteSize: value.byteSize, storage: value.storage };
+}
+
+export async function sourceArtifactReceipts(ctx: QueryCtx, binding: BoundSource): Promise<Infer<typeof translationSourceArtifacts>> {
+  return {
+    index: await registeredArtifact(ctx, binding.shard.index), pack: await registeredArtifact(ctx, binding.shard.pack),
+    row: binding.location.row, deliveryGrantId: binding.deliveryGrantId,
+    publishers: binding.publishers.map(({ digest, shards }) => ({ digest, shards: shards.map(({ index, pack }) => ({ index, pack })) })),
+  };
 }
 
 export const publisherIndex = internalQuery({
@@ -97,15 +106,10 @@ export const publisherIndex = internalQuery({
 
 export const sourceArtifacts = internalQuery({
   args: { ...artifactArgs, ...publisherSelection, localQaKey: v.optional(v.string()) },
-  returns: v.union(artifacts, v.null()),
+  returns: v.union(translationSourceArtifacts, v.null()),
   handler: async (ctx, { target, accountDigest, expectedTranslationManifestSHA256, localQaKey }) => {
     const binding = await sourceBinding(ctx, target, accountDigest, expectedTranslationManifestSHA256, localQaKey);
-    if (binding.state !== "bound") return null;
-    return {
-      index: await registeredArtifact(ctx, binding.shard.index), pack: await registeredArtifact(ctx, binding.shard.pack),
-      row: binding.location.row, deliveryGrantId: binding.deliveryGrantId,
-      publishers: binding.publishers.map(({ digest, shards }) => ({ digest, shards: shards.map(({ index, pack }) => ({ index, pack })) })),
-    };
+    return binding.state === "bound" ? sourceArtifactReceipts(ctx, binding) : null;
   },
 });
 
@@ -120,11 +124,14 @@ function explanationText(passage: Record<string, unknown>) {
 }
 
 async function verifiedSource(ctx: ActionCtx, target: LayeredGenerationTarget, accountDigest: string,
-  expectedTranslationManifestSHA256?: string, localQaKey?: string): Promise<{
-  arabicText: string; explanation?: string; publisher: string | null; publisherDigests: string[]; deliveryGrantId: Id<"contentReleaseGrants">;
-}> {
+  expectedTranslationManifestSHA256?: string, localQaKey?: string) {
   const receipts = await ctx.runQuery(internal.layeredTranslation.sourceArtifacts, { target, accountDigest, expectedTranslationManifestSHA256, localQaKey });
   if (!receipts) throw new Error("AI_SOURCE_UNAVAILABLE");
+  return verifyArtifacts(ctx, target, receipts, expectedTranslationManifestSHA256);
+}
+
+async function verifyArtifacts(ctx: ActionCtx, target: LayeredGenerationTarget,
+  receipts: Infer<typeof translationSourceArtifacts>, expectedTranslationManifestSHA256?: string) {
   const json = (artifact: Artifact) => readVerifiedJSON(artifact, async () => {
     if ("storage" in artifact) {
       const bytes = await readLayeredR2(artifact);
@@ -263,13 +270,18 @@ export const recordApproval = internalMutation({
   },
 });
 
+export function layeredOriginalKey(release: Doc<"layeredContentReleases">,
+  canonicalId: string, originalRevision: string) {
+  return translationTextDigest(JSON.stringify([
+    3, release.manifest.collectionId, release.manifest.edition.editionId,
+    release.manifestSHA256, canonicalId, originalRevision,
+  ]));
+}
+
 async function ensureTranslationSource(ctx: MutationCtx, release: Doc<"layeredContentReleases">,
   target: LayeredGenerationTarget, originalRevision: string) {
   const prior = await sourceFor(ctx, release._id, target.canonicalId);
-  const originalKey = await translationTextDigest(JSON.stringify([
-    3, release.manifest.collectionId, release.manifest.edition.editionId,
-    release.manifestSHA256, target.canonicalId, originalRevision,
-  ]));
+  const originalKey = await layeredOriginalKey(release, target.canonicalId, originalRevision);
   if (prior && (prior.originalKey !== originalKey || prior.originalRevision !== originalRevision)) {
     throw new Error("AI_SOURCE_CHANGED");
   }
@@ -366,10 +378,15 @@ export async function layeredProcessingContext(ctx: QueryCtx, target: LayeredGen
   const binding = await sourceBinding(ctx, target, accountDigest);
   if (binding.state !== "bound") return binding;
   if (binding.primaryUnavailable) return { state: "source_missing" } as const;
-  const source = await sourceFor(ctx, binding.release._id, target.canonicalId);
+  return processingForBoundSource(ctx, target, accountDigest, binding,
+    await sourceFor(ctx, binding.release._id, target.canonicalId));
+}
+
+export async function processingForBoundSource(ctx: QueryCtx, target: LayeredGenerationTarget, accountDigest: string,
+  binding: BoundSource, source: Doc<"v2TranslationSources"> | null, now = Date.now()) {
   const explanation = target.profile === "publisher-explanation-v1";
   if (source && !explanation) {
-    const outcome = await outcomeFor(ctx, { offlineAccessUntil: binding.delivery.expiresAt }, source, target.locale, Date.now());
+    const outcome = await outcomeFor(ctx, { offlineAccessUntil: binding.delivery.expiresAt }, source, target.locale, now);
     if (outcome.state === "shared") return outcome;
     if (outcome.state !== "missing") return { state: "processing_denied" } as const;
   }
@@ -380,12 +397,12 @@ export async function layeredProcessingContext(ctx: QueryCtx, target: LayeredGen
   const publisherDigests = binding.publishers.map(row => row.digest).sort();
   const invited = binding.deliveryGrantId !== binding.release.grantId;
   const candidate = !invited && source && (!grant || grant.processingPolicyId) ? await latestProcessingPolicy(ctx, source._id, target) : null;
-  const policy = candidate && candidate.revokedAt === undefined && candidate.expiresAt > Date.now() &&
+  const policy = candidate && candidate.revokedAt === undefined && candidate.expiresAt > now &&
     candidate.deliveryGrantId === binding.release.grantId &&
     sameDigests(candidate.publisherDigests, publisherDigests) ? candidate : null;
   const linkedPolicyValid = !grant?.processingPolicyId || policy?._id === grant.processingPolicyId &&
     policy.explanationRevision === grant.explanationRevision && policy.expiresAt >= grant.expiresAt;
-  if (!source || !grant?.layeredOwnerId || !await ctx.db.get("users", grant.layeredOwnerId) || grant.revokedAt !== undefined || grant.expiresAt <= Date.now() ||
+  if (!source || !grant?.layeredOwnerId || !await ctx.db.get("users", grant.layeredOwnerId) || grant.revokedAt !== undefined || grant.expiresAt <= now ||
     (grant.layeredDeliveryGrantId ?? binding.release.grantId) !== binding.deliveryGrantId ||
     !grant.publisherDigests || !sameDigests(grant.publisherDigests, publisherDigests) || !linkedPolicyValid) {
     if (source && policy && (!grant || grant.processingPolicyId && grant.processingPolicyId !== policy._id && grant.revokedAt === undefined)) {
@@ -474,7 +491,15 @@ export const resolveOpened = action({
     if (identity?.clerkId !== expectedSubject) return { state: "sign_in_required" };
     const accountDigest = identity ? await translationTextDigest(identity.tokenIdentifier) : "public";
     try {
-      const source = await verifiedSource(ctx, target, accountDigest, expectedTranslationManifestSHA256, localQaKey);
+      const lookup = process.env.AI_LAYERED_OPENED_R2_CACHE === "true" && target.profile === "arabic-direct-v1" &&
+        expectedTranslationManifestSHA256 === undefined && localQaKey === undefined
+        ? await ctx.runQuery(internal.v2TranslationJobs.openedFromR2Metadata, {
+          target, expectedSubject, background, observedAt: Date.now(),
+        })
+        : null;
+      if (lookup && lookup.state !== "verify") return lookup;
+      const source = lookup ? await verifyArtifacts(ctx, target, lookup.receipts)
+        : await verifiedSource(ctx, target, accountDigest, expectedTranslationManifestSHA256, localQaKey);
       const current = await ctx.runQuery(internal.layeredTranslation.openedSource, {
         target, accountDigest, localQaKey, expectedTranslationManifestSHA256, publisherDigests: source.publisherDigests, publisher: source.publisher, deliveryGrantId: source.deliveryGrantId,
         originalRevision: await translationTextDigest(source.arabicText),
