@@ -79,7 +79,9 @@ class ContinueWidgetRouteTest {
         fun entry(refCollection: String, position: ReadingPosition, provider: String) =
             ProgressEntry(
                 collectionSlug = "bukhari",
-                hadith = HadithRef("local", refCollection, "Source", "2", "57", "", null, "57", provider),
+                hadith = HadithRef(
+                    "local", refCollection, "Source", "2", "57", "", null, "57", provider
+                ),
                 position = position,
                 updatedAt = 1_000.0
             )

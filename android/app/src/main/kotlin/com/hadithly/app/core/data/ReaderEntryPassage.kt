@@ -63,7 +63,8 @@ internal fun ReadingPosition.matchesEntryPage(page: ReaderPageResult): Boolean {
             if (row.provider == "layered") {
                 row.layeredLegacyAnchor == anchor
             } else {
-                row.provider == anchor.provider && row.providerHadithId == anchor.providerHadithId &&
+                row.provider == anchor.provider &&
+                    row.providerHadithId == anchor.providerHadithId &&
                     row.canonicalId ==
                     "${anchor.provider}:${anchor.collectionSlug}:${anchor.providerHadithId}"
             }
@@ -83,7 +84,8 @@ internal fun ReaderHadith.matchesSavedEntry(
     } else {
         null
     }
-    if (anchor == null || anchor.collectionSlug != collection || anchor.providerHadithId != number ||
+    if (anchor == null || anchor.collectionSlug != collection ||
+        anchor.providerHadithId != number ||
         (provider != null && anchor.provider != provider)
     ) {
         return false
