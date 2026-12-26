@@ -1111,9 +1111,9 @@ final class NativeFinishingUITests: XCTestCase {
             capture("review-settings-" + route, app)
             if route == "readingAndType" {
                 let automatic = app.switches["settings.automaticTranslation"]
-                let before = automatic.value as? String
                 for _ in 0..<4 where !automatic.isHittable { app.swipeUp() }
                 XCTAssertTrue(automatic.isHittable)
+                let before = automatic.value as? String
                 XCTAssertTrue(app.switches["settings.publisherExplanation"].exists)
                 XCTAssertTrue(app.staticTexts["AI translations may contain errors."].exists)
                 XCTAssertFalse(element("settings.automaticTranslation.details", app).exists)

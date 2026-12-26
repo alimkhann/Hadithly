@@ -955,9 +955,10 @@ final class ReaderSettingsUITests: XCTestCase {
 
     private func rowSurface(_ element: XCUIElement) -> [UInt8] {
         guard let image = element.screenshot().image.cgImage,
-            let crop = image.cropping(to: CGRect(
-                x: CGFloat(image.width) * 0.08, y: CGFloat(image.height) * 0.20,
-                width: 1, height: 1))
+            let crop = image.cropping(
+                to: CGRect(
+                    x: CGFloat(image.width) * 0.08, y: CGFloat(image.height) * 0.20,
+                    width: 1, height: 1))
         else {
             XCTFail("Settings row surface must be measurable")
             return []

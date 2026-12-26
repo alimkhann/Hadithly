@@ -639,18 +639,18 @@ fun ReaderScreen(
                                             state.translationOptions,
                                             state.publishedPassages.values
                                                 .firstNotNullOfOrNull { block ->
-                                                if (block.selectedBySearch) {
-                                                    null
-                                                } else {
-                                                    when (val primary = block.primary) {
-                                                        is LayeredReadingTranslation.Available ->
-                                                            primary.option
-                                                        is LayeredReadingTranslation.MissingText ->
-                                                            primary.option
-                                                        else -> null
+                                                    if (block.selectedBySearch) {
+                                                        null
+                                                    } else {
+                                                        when (val primary = block.primary) {
+                                                            is LayeredReadingTranslation.Available ->
+                                                                primary.option
+                                                            is LayeredReadingTranslation.MissingText ->
+                                                                primary.option
+                                                            else -> null
+                                                        }
                                                     }
-                                                }
-                                            },
+                                                },
                                             collectionSlug,
                                             state.referenceSubtitle ?: collectionName,
                                             referenceOptions,
