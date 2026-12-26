@@ -902,15 +902,17 @@ struct ReaderSettingsSheet: View {
         NavigationStack(path: $path) {
             ReaderQuickSettings(
                 unifiedReading: reader?.isLayeredReading == true,
-                language: readingLanguage,
-                publishedLocales: publishedLocales
+                language: readingLanguage
             )
             .nativeSheetTopEdgeBlur()
             .appNavigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: ReaderPreferencePanel.self) { panel in
                 Group {
-                    if panel == .translation, let reader, reader.isLayeredReading {
+                    if panel == .language {
+                        ReaderLanguageAndSourcePicker(
+                            selection: readingLanguage, available: publishedLocales, reader: reader)
+                    } else if panel == .translation, let reader, reader.isLayeredReading {
                         PublishedReadingSettings(reader: reader)
                     } else {
                         ReaderPreferenceDetail(

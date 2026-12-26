@@ -53,17 +53,27 @@ internal fun SearchableLanguages(
     onSelect: (String) -> Unit,
     scrollingHeader: (@Composable () -> Unit)? = null,
     currentOnly: Pair<String, String>? = null,
+    availableLocales: List<String>? = null,
     content: @Composable (List<Pair<String, String>>, Boolean, (String) -> Unit) -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     val locale = LocalConfiguration.current.locales[0] ?: Locale.ENGLISH
     val context = LocalContext.current
     val released = remember { orderedLanguages(context) }
-    val options = remember(released, currentOnly) {
-        if (currentOnly != null && released.none { it.first == currentOnly.first }) {
-            listOf(currentOnly) + released
+    val options = remember(released, currentOnly, availableLocales) {
+        val allowed = availableLocales?.let { codes ->
+            val requested = codes.toSet()
+            val known = released.filter { it.first in requested }
+            val remaining = requested - known.map { it.first }.toSet()
+            known + remaining.sorted().map { code ->
+                val language = Locale.forLanguageTag(code)
+                code to language.getDisplayName(language).ifBlank { code }
+            }
+        } ?: released
+        if (currentOnly != null && allowed.none { it.first == currentOnly.first }) {
+            listOf(currentOnly) + allowed
         } else {
-            released
+            allowed
         }
     }
     val index = remember(options, locale) { LanguageSearchIndex(options, locale) }

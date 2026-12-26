@@ -577,6 +577,9 @@ struct LanguagePickerView: View {
                     if search { chooseSearchResult(language.code) } else { choose(language.code, scroll: false) }
                 } label: {
                     HStack(spacing: 12) {
+                        Text(language.flag).appFont(.title2)
+                            .frame(width: 32, alignment: .leading)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(language.name).appFont(.body)
                             if let localized = locale.localizedString(forIdentifier: language.code),

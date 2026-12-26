@@ -138,11 +138,6 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    if !embeddedInProfile {
-                        SettingsLinkRow(
-                            destination: .appearance,
-                            value: environment.preferences.preferences.appScenery(systemDark: palette.isDark).sceneName)
-                    }
                     Toggle(isOn: $hapticsEnabled) { Label("Haptic feedback", systemImage: "waveform.path") }
                         .accessibilityIdentifier("settings.appearance.haptics")
                     Toggle(isOn: $showTabLabels) {
