@@ -283,8 +283,11 @@ final class GuestDataStore {
     func restoreSavedFolder(_ deletion: GuestFolderDeletion) {
         guard !fetchFolders().contains(where: { $0.localId == deletion.folder.localId }) else { return }
         context.insert(GuestSavedFolder(localId: deletion.folder.localId, name: deletion.folder.name, createdAt: deletion.folder.createdAt))
-        let savedHadithIds = Set(bookmarkDrafts().map(\.hadithId) + favoriteDrafts().map(\.hadithId) + noteDrafts().map(\.hadithId))
-        for hadithId in deletion.hadithIds where savedHadithIds.contains(hadithId) && !fetchMemberships().contains(where: { $0.hadithId == hadithId }) {
+        var unfiled = Set(
+            bookmarkDrafts().map(\.hadithId) + favoriteDrafts().map(\.hadithId) + noteDrafts().map(\.hadithId)
+        )
+        unfiled.subtract(fetchMemberships().lazy.map(\.hadithId))
+        for hadithId in deletion.hadithIds where unfiled.remove(hadithId) != nil {
             context.insert(GuestSavedMembership(hadithId: hadithId, folderLocalId: deletion.folder.localId))
         }
         saveGuestChanges()
