@@ -1399,8 +1399,9 @@ private fun ReadingView(
                     while (size <= context.index) add(ReaderPageResult())
                     this[context.index] = context.page
                 }
-                val preview = context.window?.takeUnless {
-                    state.selectedVolumeId == context.volume && state.pageIndex == context.index
+                val preview = context.takeIf {
+                    viewModel.isLayeredReading &&
+                        (state.selectedVolumeId != it.volume || state.pageIndex != it.index)
                 }?.let { viewModel.previewPassages(it) }
                 val pageState = state.copy(
                     publishedPassages = preview ?: state.publishedPassages,

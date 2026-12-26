@@ -1,10 +1,14 @@
 package com.hadithly.app
 
+import com.hadithly.app.core.data.AuthenticityClaim
+import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.offline.LayeredReadingTranslation
 import com.hadithly.app.core.offline.LayeredTranslationOption
 import com.hadithly.app.core.preferences.PublishedReadingSource
 import com.hadithly.app.core.preferences.UnifiedReadingProfile
+import com.hadithly.app.features.reader.LayeredPublishedPassage
+import com.hadithly.app.features.reader.ReaderNeighborPublications
 import com.hadithly.app.features.reader.publishedArabicVisible
 import com.hadithly.app.features.reader.publishedTranslationRequested
 import com.hadithly.app.features.reader.resolvePublishedReading
@@ -57,6 +61,49 @@ class PublishedReadingPolicyTest {
         assertTrue(publishedTranslationRequested("en", visible = false, exactPin = true))
         assertTrue(publishedTranslationRequested("en", visible = true))
         assertFalse(publishedTranslationRequested("ar", visible = true, exactPin = true))
+    }
+
+    @Test
+    fun neighborPublicationCacheIsBoundedAndRequiresExactRowScopeAndPermission() {
+        val first = ReaderHadith(
+            _id = "one", provider = "layered", canonicalId = "one", providerHadithId = "one",
+            collectionSlug = "book", arabicText = "text", volumeId = "chapter",
+            referenceDisplay = "1", collectionName = "Book",
+            authenticity = AuthenticityClaim("unknown", null, "none", "Print", "Publisher", "", ""),
+            layeredArabicIndexSHA256 = "index"
+        )
+        val second = first.copy(_id = "two", canonicalId = "two", providerHadithId = "two")
+        val third = first.copy(_id = "three", canonicalId = "three", providerHadithId = "three")
+        val option = LayeredTranslationOption("en", "digest", "Publisher", "Edition", "Revision")
+        val block = LayeredPublishedPassage("en", option.outcome("ready"), null, null, false, false)
+        val cache = ReaderNeighborPublications<String>()
+        cache.remember("account+edition+profile", first, block)
+        assertEquals(block, cache.read("account+edition+profile", first) { true })
+        assertEquals(null, cache.read("other-account", first) { true })
+        assertEquals(null, cache.read("account+edition+profile", first) { false })
+        assertEquals(
+            null,
+            cache.read(
+                "account+edition+profile",
+                first.copy(layeredArabicIndexSHA256 = "changed")
+            ) {
+                true
+            }
+        )
+        cache.remember("account+edition+profile", second, block)
+        cache.remember("account+edition+profile", third, block)
+        assertEquals(null, cache.read("account+edition+profile", first) { true })
+        assertEquals(block, cache.read("account+edition+profile", second) { true })
+        assertEquals(2, cache.authorizedBlocks("account+edition+profile") { true }.size)
+        assertTrue(cache.authorizedBlocks("account+edition+profile") { false }.isEmpty())
+        cache.remember("other-account", first, block.copy(primary = option.outcome("missingText")))
+        assertEquals(null, cache.read("other-account", first) { true })
+        assertEquals(null, cache.read("account+edition+profile", second) { true })
+        val arabicOnly = block.copy(primary = null)
+        cache.remember("other-account", first, arabicOnly)
+        assertEquals(arabicOnly, cache.read("other-account", first) { true })
+        cache.clear()
+        assertEquals(null, cache.read("other-account", first) { true })
     }
 
     @Test
