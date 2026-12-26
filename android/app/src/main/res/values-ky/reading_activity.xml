@@ -1,5 +1,5 @@
 <resources>
-    <string name="activity_activity">Окуу статистикасы</string>
+    <string name="activity_activity">Статистика</string>
     <string name="activity_goal">Окуу максаты</string>
     <string name="activity_today">Бүгүнкү окуу</string>
     <string name="activity_goal_met">Максат аткарылды</string>
@@ -15,7 +15,7 @@
     <string name="activity_remove">Максатты алып салуу</string>
     <string name="activity_reset">Статистиканы өчүрүү</string>
     <string name="activity_reset_detail">Окуу убактысы жана максат өчүрүлөт. Сакталгандар жана окуган жерлериңиз калат.</string>
-    <string name="activity_purpose">Окурманда жигердүү окуган убакыт гана эсептелет. Узак тыныгуулар эсептелбейт.</string>
+    <string name="activity_purpose">Ачык окуу экранындагы убакыт гана эсептелет. 90 секунд аракет болбосо, колдонмо фонго өтсө же экран кулпуланса, таймер токтойт.</string>
     <string name="activity_guest">Коноктун статистикасы бул түзмөктө гана сакталат.</string>
     <string name="activity_skip">Азыр эмес</string>
     <string name="activity_minutes">Күнүнө мүнөт</string>
@@ -24,4 +24,24 @@
     <string name="activity_decrease">Мүнөт азайтуу</string>
     <string name="activity_storage_error">Бул түзмөктө окуу статистикасын окуу же сактоо мүмкүн болгон жок.</string>
     <string name="activity_opt_out_pending">Окуу убактысын эсептөө убактылуу токтотулду. Өчүрүү сакталган жок. Колдонмону жабардан мурда кайра аракет кылыңыз.</string>
+    <string name="activity_calendar">Окуу календары</string>
+    <string name="activity_previous_month">Мурунку ай</string>
+    <string name="activity_next_month">Кийинки ай</string>
+    <string name="activity_future_date">Келечектеги күн</string>
+    <string name="activity_no_reading">Окуу катталган жок</string>
+    <string name="activity_reading_time">Окуу убактысы</string>
+    <string name="activity_trend_title">Окуу динамикасы</string>
+    <string name="activity_trend_7_days">7 күн</string>
+    <string name="activity_trend_30_days">30 күн</string>
+    <string name="activity_trend_period">Салыштыруу мезгили</string>
+    <string name="activity_trend_last_7">Акыркы 7 күн</string>
+    <string name="activity_trend_previous_7">Мурунку 7 күн</string>
+    <string name="activity_trend_last_30">Акыркы 30 күн</string>
+    <string name="activity_trend_previous_30">Мурунку 30 күн</string>
+    <string name="activity_trend_unlock">Hadithly+ менен салыштыруу</string>
+    <string name="activity_trend_compare">Ар башка мезгилдеги окуу активдүүлүгүн салыштырыңыз.</string>
+    <string name="activity_trend_local">Бул түзмөктө катталган. Бүгүнкү күн кирбейт.</string>
+    <string name="activity_joined_hadithly">Hadithly’ге кошулдуңуз</string>
+    <string name="activity_began">Окуу аракети башталды</string>
+    <string name="activity_before_join">Hadithly’ге кошулганга чейин</string>
 </resources>

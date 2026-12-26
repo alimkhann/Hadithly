@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paywall_widget_colors">পড়ার উইজেট</string>
+    <string name="paywall_widget_colors_detail">হোম স্ক্রিনে পড়া চালিয়ে যাওয়া, দৈনিক ও সাপ্তাহিক লক্ষ্য এবং নিয়মিত পড়ার উইজেট যোগ করুন।</string>
+    <string name="paywall_features">Hadithly+ ফিচার</string>
+    <string name="paywall_support_development">Hadithly-এর উন্নয়নে সহায়তা করুন</string>
+    <string name="paywall_reading_free">পড়া বিনামূল্যে থাকবে।</string>
+    <string name="paywall_details_expanded">প্রসারিত</string>
+    <string name="paywall_details_collapsed">সংকুচিত</string>
+    <string name="paywall_translation_scope">যোগ্য হাদিসের পাঠ এবং প্রকাশকের বিদ্যমান ব্যাখ্যার জন্য। বিদ্যমান অনুবাদ আপনার বরাদ্দ ব্যবহার করে না। নতুন অনুবাদ অনুপলব্ধ হতে পারে।</string>
+    <string name="paywall_app_icons">কাস্টম অ্যাপ আইকন</string>
+    <string name="paywall_app_icons_detail">থিমের সঙ্গে মানানসই অ্যাপ আইকন বেছে নিন।</string>
+</resources>

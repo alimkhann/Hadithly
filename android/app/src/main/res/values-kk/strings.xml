@@ -94,10 +94,10 @@
     <string name="settings_privacy_data" formatted="false">Құпиялылық және деректер</string>
     <string name="settings_help_support" formatted="false">Анықтама және қолдау</string>
     <string name="settings_about_legal" formatted="false">Қолданба туралы және заң ақпараты</string>
-    <string name="q2_quota" formatted="false">Тегін жоспар кез келген 7 күнде 5 жаңа AI аудармасын, ал Pro 100 аударманы қамтиды. Кэштелген аудармалар лимитті жұмсамайды. Оқу мен сақталған элементтер тегін қалады. Жаңа AI аудармалары уақытша қолжетімсіз болуы мүмкін.</string>
-    <string name="q2_devices" formatted="false">Pro қызметін өз iOS және Android құрылғыларыңызда бір Hadithly аккаунтымен пайдаланыңыз. Отбасымен бөлісу өшірулі.</string>
-    <string name="q2_manage" formatted="false">Төлемді сатып алған дүкенде басқарыңыз. Бастапқы Hadithly аккаунтыңызбен қалпына келтіріңіз. Pro жеке iOS және Android құрылғыларыңызда жұмыс істейді; отбасымен бөлісу өшірулі.</string>
-    <string name="q2_wait" formatted="false">Алдыңғы аудармалар 7 күндік терезеден шыққанда Pro лимитіңіз қайта қолжетімді болады. Кэштелген аудармалар мен оқу қолжетімді болып қалады.</string>
+    <string name="q2_quota" formatted="false">Тегін жоспар кез келген 7 күнде 5 жаңа AI аудармасын, ал Hadithly+ 100 аударманы қамтиды. Кэштелген аудармалар лимитті жұмсамайды. Оқу мен сақталған элементтер тегін қалады. Жаңа AI аудармалары уақытша қолжетімсіз болуы мүмкін.</string>
+    <string name="q2_devices" formatted="false">Hadithly+ қызметін өз iOS және Android құрылғыларыңызда бір Hadithly аккаунтымен пайдаланыңыз. Отбасымен бөлісу өшірулі.</string>
+    <string name="q2_manage" formatted="false">Төлемді сатып алған дүкенде басқарыңыз. Бастапқы Hadithly аккаунтыңызбен қалпына келтіріңіз. Hadithly+ жеке iOS және Android құрылғыларыңызда жұмыс істейді; отбасымен бөлісу өшірулі.</string>
+    <string name="q2_wait" formatted="false">Алдыңғы аудармалар 7 күндік терезеден шыққанда Hadithly+ лимитіңіз қайта қолжетімді болады. Кэштелген аудармалар мен оқу қолжетімді болып қалады.</string>
     <string name="diagnostics_consent" formatted="false">Ақаулар туралы есептерді жіберу</string>
     <string name="diagnostics_privacy" formatted="false">Қосымша. Sentry қызметіне жасырындатылған ақау және құрастыру ақпаратын жібереді. Оқу мәтіні мен аккаунт деректері жіберілмейді. Есептер 30 күннен кейін өшеді. Өшіру осы құрылғыдағы күтілетін есептерді жояды.</string>
     <plurals name="settings_languages_available">
@@ -160,6 +160,14 @@
     <string name="unified_multiple_assessments">Multiple assessments</string>
     <string name="unified_no_assessment">No assessment supplied</string>
     <string name="library_choose_edition">Choose an edition</string>
+    <string name="settings_haptics_enabled">Тактильді кері байланыс</string>
+    <string name="settings_show_tab_labels">Қойынды атауларын көрсету</string>
     <string name="library_standard_edition">Standard edition</string>
     <string name="library_fawaz_arabic_edition">Fawaz · Arabic edition %1$d</string>
+    <string name="profile_acknowledgements">Алғыс</string>
+    <string name="profile_model_modified">Жарық, кадр және материалдар бейімделген.</string>
+    <string name="profile_details">Толығырақ</string>
+    <string name="profile_background_image">Фон суреті</string>
+    <string name="profile_dimming">Күңгірттеу</string>
+    <string name="profile_guest">Қонақ</string>
 </resources>

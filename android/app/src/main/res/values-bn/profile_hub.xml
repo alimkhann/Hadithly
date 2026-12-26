@@ -1,0 +1,24 @@
+<resources>
+    <string name="profile_member_since">%1$s থেকে সদস্য</string>
+    <string name="profile_widgets">উইজেট</string>
+    <string name="profile_plus_detail">আরও AI অনুবাদ ও Hadithly-কে সমর্থন</string>
+    <string name="profile_add_widget">উইজেট যোগ করুন</string>
+    <string name="profile_widget_instruction">উইজেট যোগ করতে হোম স্ক্রিন চেপে ধরে রাখুন।</string>
+    <string name="profile_general">সাধারণ</string>
+    <string name="profile_personalization">ব্যক্তিগতকরণ</string>
+    <string name="profile_support_legal">সহায়তা ও আইনি তথ্য</string>
+    <string name="profile_accessibility">অভিগম্যতা</string>
+    <string name="profile_signout_title">Hadithly থেকে সাইন আউট করবেন?</string>
+    <string name="profile_signout_message">আপনার অ্যাকাউন্ট থাকবে। আবার সাইন ইন করতে পারবেন।</string>
+    <string name="profile_change_avatar">ছবি বদলান</string>
+    <string name="profile_avatar_updated">ছবি আপডেট হয়েছে</string>
+    <string name="profile_avatar_failed">ছবি আপডেট করা যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="profile_reduce_motion">গতি কমান</string>
+    <string name="profile_increase_contrast">কনট্রাস্ট বাড়ান</string>
+    <string name="profile_system_accessibility">Hadithly আপনার ডিভাইসের অ্যাক্সেসিবিলিটি সেটিংস অনুসরণ করে।</string>
+    <string name="profile_open_system_accessibility">Android সেটিংস খুলুন</string>
+    <string name="profile_translation_details">অনুবাদের বিবরণ</string>
+    <string name="profile_widget_small">ছোট</string>
+    <string name="profile_widget_medium">মাঝারি</string>
+    <string name="profile_notifications_unavailable">এই বিল্ডে বিজ্ঞপ্তি উপলব্ধ নয়।</string>
+</resources>

@@ -1,0 +1,24 @@
+<resources>
+    <string name="profile_member_since">В Hadithly с %1$s</string>
+    <string name="profile_widgets">Виджеты</string>
+    <string name="profile_plus_detail">Больше ИИ-переводов и поддержка Hadithly</string>
+    <string name="profile_add_widget">Добавить виджет</string>
+    <string name="profile_widget_instruction">Нажмите и удерживайте домашний экран, чтобы добавить виджет.</string>
+    <string name="profile_general">Общие</string>
+    <string name="profile_personalization">Персонализация</string>
+    <string name="profile_support_legal">Поддержка и правовая информация</string>
+    <string name="profile_accessibility">Специальные возможности</string>
+    <string name="profile_signout_title">Выйти из Hadithly?</string>
+    <string name="profile_signout_message">Ваш аккаунт сохранится. Вы сможете войти снова.</string>
+    <string name="profile_change_avatar">Изменить фото</string>
+    <string name="profile_avatar_updated">Фото обновлено</string>
+    <string name="profile_avatar_failed">Не удалось обновить фото. Попробуйте ещё раз.</string>
+    <string name="profile_reduce_motion">Уменьшение движения</string>
+    <string name="profile_increase_contrast">Повышение контраста</string>
+    <string name="profile_system_accessibility">Hadithly использует настройки универсального доступа устройства.</string>
+    <string name="profile_open_system_accessibility">Открыть настройки Android</string>
+    <string name="profile_translation_details">Подробнее о переводе</string>
+    <string name="profile_widget_small">Маленький</string>
+    <string name="profile_widget_medium">Средний</string>
+    <string name="profile_notifications_unavailable">В этой сборке уведомления недоступны.</string>
+</resources>

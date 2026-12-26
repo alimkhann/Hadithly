@@ -81,6 +81,7 @@ type DailyWidgetPayload = {
   translationVisible: boolean;
   isAI: boolean;
   sourceScope: string;
+  authenticityMark: "sahih" | "hasan" | "daif" | null;
   localDate: string;
   timezone: string;
   updatedAt: number;
@@ -267,6 +268,13 @@ function toDailyHadith(
   };
 }
 
+/** A dot is a compact rendering of an existing source claim, never an inferred grade. */
+function authenticityMarkForWidget(authenticity: AuthenticityClaim): DailyWidgetPayload["authenticityMark"] {
+  if (authenticity.claimScope === "none") return null;
+  const grade = authenticity.normalizedGrade;
+  return grade === "sahih" || grade === "hasan" || grade === "daif" ? grade : null;
+}
+
 function sourceScopeForWidget(authenticity: AuthenticityClaim): string {
   if (authenticity.claimScope === "collection") {
     return `Sahih collection scope · ${authenticity.sourceName}`;
@@ -349,6 +357,7 @@ export const getDailyWidgetPayload = action({
       translationVisible: args.translationVisible ?? true,
       isAI: translation?.isAI ?? false,
       sourceScope: sourceScopeForWidget(picked.authenticity),
+      authenticityMark: authenticityMarkForWidget(picked.authenticity),
       localDate: localDateInTimezone(Date.now(), args.timezone),
       timezone: args.timezone,
       updatedAt: Date.now(),

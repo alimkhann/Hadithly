@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paywall_widget_colors">Widget bacaan</string>
+    <string name="paywall_widget_colors_detail">Tambahkan lanjut membaca, target harian dan mingguan, serta konsistensi membaca ke layar utama.</string>
+    <string name="paywall_features">Fitur Hadithly+</string>
+    <string name="paywall_support_development">Dukung pengembangan Hadithly</string>
+    <string name="paywall_reading_free">Membaca tetap gratis.</string>
+    <string name="paywall_details_expanded">Diperluas</string>
+    <string name="paywall_details_collapsed">Diciutkan</string>
+    <string name="paywall_translation_scope">Untuk teks hadis yang memenuhi syarat dan penjelasan penerbit yang sudah ada. Terjemahan yang tersedia tidak menggunakan kuota Anda. Terjemahan baru mungkin tidak tersedia.</string>
+    <string name="paywall_app_icons">Ikon aplikasi khusus</string>
+    <string name="paywall_app_icons_detail">Pilih ikon aplikasi yang sesuai dengan tema Anda.</string>
+</resources>

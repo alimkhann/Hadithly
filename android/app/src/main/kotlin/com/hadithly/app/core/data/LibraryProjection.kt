@@ -85,6 +85,7 @@ val LibraryLocalSource.reference: HadithRef? get() = when (this) {
 
 class LibraryProjection(state: LibraryPartitionState, owner: LibrarySyncOwner, observed: LibrarySavedObservation) {
     val hasSavedBase = state.savedSnapshot != null
+    val hasPositionsBase = state.positionsSnapshot != null
     val items: List<SavedItemEntry>
     val folders: List<SavedFolder>
     val progress: List<ProgressEntry>

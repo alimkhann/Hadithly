@@ -28,9 +28,11 @@ import com.hadithly.app.core.offline.ReviewedTopicLanding
 import com.hadithly.app.features.main.canOpenLibraryTopic
 import com.sun.net.httpserver.HttpServer
 import java.io.File
+import java.net.BindException
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -83,14 +85,39 @@ class LayeredContentTest {
         )
         val value = LayeredContent.json.encodeToString(selection)
         val response = """{"status":"success","value":$value}""".encodeToByteArray()
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        // The local delivery protocol uses the next port for the artifact server.
+        // Reserve both so a missing Wi-Fi check would make an observable request.
+        val (server, artifactServer) = (1..16).firstNotNullOfOrNull {
+            val api = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            val port = api.address.port
+            if (port == 65535) {
+                api.stop(0)
+                null
+            } else {
+                try {
+                    api to HttpServer.create(InetSocketAddress("127.0.0.1", port + 1), 0)
+                } catch (_: BindException) {
+                    api.stop(0)
+                    null
+                }
+            }
+        } ?: error("Could not reserve adjacent test ports")
+        val selectionRequests = AtomicInteger()
+        val artifactRequests = AtomicInteger()
+        artifactServer.createContext("/") { exchange ->
+            artifactRequests.incrementAndGet()
+            exchange.sendResponseHeaders(500, -1)
+            exchange.close()
+        }
         server.createContext("/api/query") { exchange ->
+            selectionRequests.incrementAndGet()
             exchange.requestBody.close()
             connected.set(false)
             exchange.sendResponseHeaders(200, response.size.toLong())
             exchange.responseBody.use { it.write(response) }
         }
         server.start()
+        artifactServer.start()
         Dispatchers.setMain(Dispatchers.Unconfined)
         try {
             val store = coroutineScope {
@@ -103,13 +130,22 @@ class LayeredContentTest {
                 assertEquals(OfflineEnqueueResult.Started, downloads.downloadLayered(slug, null))
                 downloads
             }
-            assertEquals("Wi-Fi only", store.lastError)
-            assertEquals(OfflineCollectionStatus.NotInstalled, store.layeredStatus(slug))
+            assertNull(store.lastError)
+            assertEquals(OfflineCollectionStatus.Failed("Wi-Fi only"), store.layeredStatus(slug))
+            assertEquals(1, selectionRequests.get())
+            assertEquals(0, artifactRequests.get())
+            assertEquals(OfflineEnqueueResult.Blocked("Wi-Fi only"), store.retryLayered(slug))
+            assertEquals(OfflineCollectionStatus.Failed("Wi-Fi only"), store.layeredStatus(slug))
             store.setWifiOnly(false)
             assertNull(store.lastError)
+            store.discardLayeredAttempt(slug)
+            assertEquals(OfflineCollectionStatus.NotInstalled, store.layeredStatus(slug))
+            assertEquals(1, selectionRequests.get())
+            assertEquals(0, artifactRequests.get())
         } finally {
             Dispatchers.resetMain()
             server.stop(0)
+            artifactServer.stop(0)
             root.deleteRecursively()
         }
     }

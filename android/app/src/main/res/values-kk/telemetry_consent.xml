@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="telemetry_help_title">Hadithly қолданбасын жақсартуға көмектесіңіз</string>
+    <string name="telemetry_help_detail">Анонимді пайдалану статистикасы мен ақау есептері мәселелерді түзетуге көмектеседі. Оқу мәтіні, жазбалар және аккаунт деректері қосылмайды.</string>
+    <string name="telemetry_usage">Пайдалану статистикасы</string>
+    <string name="telemetry_crashes">Ақау есептері</string>
+    <string name="telemetry_share">Бөлісу</string>
+    <string name="telemetry_dont_share">Бөліспеу</string>
+</resources>

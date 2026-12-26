@@ -1,0 +1,17 @@
+<resources>
+    <string name="widget_reading_consistency">Оқу тұрақтылығы</string>
+    <string name="widget_reading_goal_description">Бүгінгі оқу мақсаты мен барысы.</string>
+    <string name="widget_reading_consistency_description">Осы айдағы оқу күндері.</string>
+    <string name="widget_reading_open">Оқу белсенділігін көру үшін Hadithly ашыңыз.</string>
+    <string name="widget_goal_minutes">%1$s / %2$s мин</string>
+    <string name="widget_reading_minutes">%1$s мин</string>
+    <string name="widget_days_read">Оқу күндері: %1$s</string>
+    <string name="widget_appearance">Көрініс</string>
+    <string name="widget_appearance_system">Жүйе</string>
+    <string name="widget_appearance_gold">Алтын</string>
+    <string name="widget_appearance_teal">Көкшіл жасыл</string>
+    <string name="widget_weekly_goal">Апталық мақсат</string>
+    <string name="widget_weekly_description">Осы аптадағы оқу мақсатын көріңіз.</string>
+    <string name="widget_weekly_days">%1$s / %2$s күн</string>
+    <string name="widget_requires_plus">Hadithly+ арқылы қолжетімді</string>
+</resources>

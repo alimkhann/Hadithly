@@ -55,6 +55,7 @@ import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.rememberMotionAllowed
 import com.hadithly.app.core.theme.rememberReaderSurroundings
 import com.hadithly.app.core.theme.wadiGlass
+import com.hadithly.app.features.library.collectionDisplayReference
 import com.hadithly.app.features.reader.ReaderArabicText
 import com.hadithly.app.features.reader.TranslationText
 import kotlinx.coroutines.CancellationException
@@ -140,14 +141,51 @@ fun SharedSavedItemRow(
                     stateDescription = savedStates
                 }.testTag("saved.open.${item.hadithId}").padding(vertical = Spacing.sm)
             ) {
-                Text(ref.referenceDisplay.ifBlank { ref.collectionName }, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    collectionDisplayReference(
+                        ref.collectionSlug,
+                        ref.collectionName,
+                        ref.referenceDisplay
+                    ),
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (item.bookmarkCreatedAt != null) Icon(Icons.Filled.Bookmark, null, Modifier.size(12.dp), tint = colors.bookmark)
-                    if (item.favoriteCreatedAt != null) Icon(Icons.Filled.Favorite, null, Modifier.size(12.dp), tint = colors.favorite)
-                    if (item.noteContent != null) Icon(Icons.Filled.EditNote, null, Modifier.size(12.dp), tint = colors.interactive)
+                    if (item.bookmarkCreatedAt !=
+                        null
+                    ) {
+                        Icon(
+                            Icons.Filled.Bookmark,
+                            null,
+                            Modifier.size(12.dp),
+                            tint = colors.bookmark
+                        )
+                    }
+                    if (item.favoriteCreatedAt !=
+                        null
+                    ) {
+                        Icon(
+                            Icons.Filled.Favorite,
+                            null,
+                            Modifier.size(12.dp),
+                            tint = colors.favorite
+                        )
+                    }
+                    if (item.noteContent !=
+                        null
+                    ) {
+                        Icon(
+                            Icons.Filled.EditNote,
+                            null,
+                            Modifier.size(12.dp),
+                            tint = colors.interactive
+                        )
+                    }
                     Text(
                         relativeSavedTime(
                             item.sortDate,

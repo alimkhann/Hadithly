@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_app_icon">Uygulama simgesi</string>
+    <string name="app_icon_default">Vadi Rum</string>
+    <string name="app_icon_current">Mevcut simge</string>
+    <string name="app_icon_apply">Simgeyi değiştir</string>
+    <string name="app_icon_unknown">Bilinmiyor</string>
+    <string name="app_icon_failed">Uygulama simgesi değiştirilemedi. Tekrar deneyin.</string>
+    <string name="app_icon_erg_chebbi">Erg Chebbi</string>
+    <string name="app_icon_al_ahsa">El-Ahsa</string>
+    <string name="app_icon_petra">Petra</string>
+    <string name="app_icon_sinai">Sina</string>
+    <string name="app_icon_musandam">Musandam Sahili</string>
+</resources>

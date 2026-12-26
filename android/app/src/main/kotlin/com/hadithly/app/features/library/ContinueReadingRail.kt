@@ -22,7 +22,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
@@ -58,7 +57,7 @@ fun ContinueReadingRail(
                     .testTag("$cardTagPrefix.${entry.collectionSlug}"),
             ) {
                 CollectionCover(
-                    Collections.all.indexOfFirst { it.first == entry.collectionSlug } + 1,
+                    entry.collectionSlug,
                     Modifier.size(width = 52.dp, height = 76.dp),
                 )
                 Spacer(Modifier.size(12.dp))
@@ -67,7 +66,7 @@ fun ContinueReadingRail(
                     verticalArrangement = Arrangement.spacedBy(Spacing.xs)
                 ) {
                     Text(
-                        hadith.collectionName,
+                        collectionDisplayTitle(hadith.collectionSlug, hadith.collectionName),
                         style = ChromeType.body,
                         fontWeight = FontWeight.SemiBold,
                         color = LocalHadithlyColors.current.textPrimary,

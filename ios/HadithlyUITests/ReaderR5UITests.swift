@@ -179,7 +179,8 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(resume.waitForExistence(timeout: 10))
         let continueCovers = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "today.continueCard."))
-        XCTAssertEqual(continueCovers.count, 1)
+        XCTAssertLessThanOrEqual(continueCovers.count, 3)
+        XCTAssertEqual(Set(continueCovers.allElementsBoundByIndex.map(\.identifier)).count, continueCovers.count)
         XCTAssertTrue(resume.isHittable)
         resume.tap()
         XCTAssertTrue(text.waitForExistence(timeout: 30))

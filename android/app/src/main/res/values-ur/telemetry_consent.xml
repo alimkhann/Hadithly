@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="telemetry_help_title">Hadithly کو بہتر بنانے میں مدد کریں</string>
+    <string name="telemetry_help_detail">گمنام استعمال کے اعداد و شمار اور کریش رپورٹس مسائل حل کرنے میں مدد کرتی ہیں۔ ان میں پڑھنے کا متن، نوٹس یا اکاؤنٹ کی تفصیلات شامل نہیں ہوتیں۔</string>
+    <string name="telemetry_usage">استعمال کے اعداد و شمار</string>
+    <string name="telemetry_crashes">کریش رپورٹس</string>
+    <string name="telemetry_share">شیئر کریں</string>
+    <string name="telemetry_dont_share">شیئر نہ کریں</string>
+</resources>

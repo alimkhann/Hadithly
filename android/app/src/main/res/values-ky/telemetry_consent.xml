@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="telemetry_help_title">Hadithly колдонмосун жакшыртууга жардам бериңиз</string>
+    <string name="telemetry_help_detail">Жашыруун колдонуу статистикасы жана ката отчеттору көйгөйлөрдү чечүүгө жардам берет. Окуу тексти, жазуулар жана аккаунт маалыматы кошулбайт.</string>
+    <string name="telemetry_usage">Колдонуу статистикасы</string>
+    <string name="telemetry_crashes">Ката отчеттору</string>
+    <string name="telemetry_share">Бөлүшүү</string>
+    <string name="telemetry_dont_share">Бөлүшпөө</string>
+</resources>

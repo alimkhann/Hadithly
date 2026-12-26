@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_collection_actions">Tindakan kumpulan</string>
+    <string name="offline_arabic_only">Hanya bahasa Arab</string>
+    <string name="offline_translation_coverage">%1$s: %2$d/%3$d hadis</string>
+    <string name="offline_arabic_download_notice">Mengunduh bahasa Arab; terjemahan bahasa pilihan belum terverifikasi.</string>
+    <string name="offline_download_arabic">Unduh bahasa Arab</string>
+    <string name="offline_remove_download_hint">Hanya berkas unduhan yang dihapus. Simpanan dan progres membaca tetap ada.</string>
+</resources>

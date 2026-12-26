@@ -94,10 +94,10 @@
     <string name="settings_privacy_data" formatted="false">गोपनीयता और डेटा</string>
     <string name="settings_help_support" formatted="false">सहायता और समर्थन</string>
     <string name="settings_about_legal" formatted="false">ऐप के बारे में और कानूनी जानकारी</string>
-    <string name="q2_quota" formatted="false">मुफ़्त योजना में किसी भी 7 दिनों में 5 नए AI अनुवाद हैं; Pro में 100। कैश किए गए अनुवाद सीमा नहीं घटाते। पढ़ना और सहेजी गई चीज़ें मुफ़्त रहती हैं। नए AI अनुवाद अस्थायी रूप से उपलब्ध नहीं हो सकते।</string>
-    <string name="q2_devices" formatted="false">अपने iOS और Android उपकरणों पर उसी Hadithly खाते से Pro उपयोग करें। Family Sharing बंद है।</string>
-    <string name="q2_manage" formatted="false">जिस स्टोर से खरीदा था वहीं बिलिंग प्रबंधित करें। अपने मूल Hadithly खाते से पुनर्स्थापित करें। Pro आपके iOS और Android उपकरणों पर काम करता है; Family Sharing बंद है।</string>
-    <string name="q2_wait" formatted="false">पिछले अनुवाद 7-दिन की अवधि से बाहर होने पर आपका Pro कोटा लौट आता है। कैश किए गए अनुवाद और पढ़ना उपलब्ध रहते हैं।</string>
+    <string name="q2_quota" formatted="false">मुफ़्त योजना में किसी भी 7 दिनों में 5 नए AI अनुवाद हैं; Hadithly+ में 100। कैश किए गए अनुवाद सीमा नहीं घटाते। पढ़ना और सहेजी गई चीज़ें मुफ़्त रहती हैं। नए AI अनुवाद अस्थायी रूप से उपलब्ध नहीं हो सकते।</string>
+    <string name="q2_devices" formatted="false">अपने iOS और Android उपकरणों पर उसी Hadithly खाते से Hadithly+ उपयोग करें। Family Sharing बंद है।</string>
+    <string name="q2_manage" formatted="false">जिस स्टोर से खरीदा था वहीं बिलिंग प्रबंधित करें। अपने मूल Hadithly खाते से पुनर्स्थापित करें। Hadithly+ आपके iOS और Android उपकरणों पर काम करता है; Family Sharing बंद है।</string>
+    <string name="q2_wait" formatted="false">पिछले अनुवाद 7-दिन की अवधि से बाहर होने पर आपका Hadithly+ कोटा लौट आता है। कैश किए गए अनुवाद और पढ़ना उपलब्ध रहते हैं।</string>
     <string name="diagnostics_consent" formatted="false">क्रैश रिपोर्ट भेजें</string>
     <string name="diagnostics_privacy" formatted="false">वैकल्पिक। संशोधित त्रुटियाँ और बिल्ड जानकारी Sentry को भेजता है। पढ़ने का पाठ या खाते की जानकारी नहीं भेजी जाती। रिपोर्ट 30 दिनों बाद समाप्त होती हैं। बंद करने पर इस उपकरण की लंबित रिपोर्ट हट जाती हैं।</string>
     <plurals name="settings_languages_available">
@@ -160,6 +160,14 @@
     <string name="unified_multiple_assessments">Multiple assessments</string>
     <string name="unified_no_assessment">No assessment supplied</string>
     <string name="library_choose_edition">Choose an edition</string>
+    <string name="settings_haptics_enabled">हैप्टिक फ़ीडबैक</string>
+    <string name="settings_show_tab_labels">टैब के नाम दिखाएँ</string>
     <string name="library_standard_edition">Standard edition</string>
     <string name="library_fawaz_arabic_edition">Fawaz · Arabic edition %1$d</string>
+    <string name="profile_acknowledgements">आभार</string>
+    <string name="profile_model_modified">प्रकाश, फ़्रेमिंग और सामग्री अनुकूलित।</string>
+    <string name="profile_details">विवरण</string>
+    <string name="profile_background_image">पृष्ठभूमि की छवि</string>
+    <string name="profile_dimming">धुंधलापन</string>
+    <string name="profile_guest">अतिथि</string>
 </resources>

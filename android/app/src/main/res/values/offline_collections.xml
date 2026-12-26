@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_collection_actions">Collection actions</string>
+    <string name="offline_arabic_only">Arabic only</string>
+    <string name="offline_translation_coverage">%1$s: %2$d/%3$d hadiths</string>
+    <string name="offline_arabic_download_notice">Downloading Arabic; no translation was verified for your selected language.</string>
+    <string name="offline_download_arabic">Download Arabic</string>
+    <string name="offline_remove_download_hint">Only downloaded files will be removed. Saved items and reading progress stay.</string>
+</resources>

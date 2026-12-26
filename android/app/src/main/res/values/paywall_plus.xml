@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paywall_widget_colors">Reading widgets</string>
+    <string name="paywall_widget_colors_detail">Add Continue Reading, daily and weekly goals, and reading consistency to your Home Screen.</string>
+    <string name="paywall_features">Hadithly+ Features</string>
+    <string name="paywall_support_development">Support Hadithly’s development</string>
+    <string name="paywall_reading_free">Reading stays free.</string>
+    <string name="paywall_details_expanded">Expanded</string>
+    <string name="paywall_details_collapsed">Collapsed</string>
+    <string name="paywall_translation_scope">For eligible hadith texts and existing publisher explanations. Existing translations do not use your allowance. New translations may be unavailable.</string>
+    <string name="paywall_app_icons">Custom app icons</string>
+    <string name="paywall_app_icons_detail">Choose an app icon to match your theme.</string>
+</resources>

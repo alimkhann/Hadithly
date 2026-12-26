@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { requestGeminiTranslation } from "./actions/translationProvider";
-import { GENERATION_MODEL, GENERATION_PROVIDER_SETTINGS, LEASE_MS, monthlyGenerationSpendPolicy } from "./lib/generationPolicy";
+import { aiProcessingProhibited, GENERATION_MODEL, GENERATION_PROVIDER_SETTINGS, LEASE_MS, monthlyGenerationSpendPolicy } from "./lib/generationPolicy";
 import { layerManifestReceipt } from "./lib/layeredContent";
 import { buildArabic, buildTranslation, FixtureArtifacts, fixtureTime, syntheticVolumes } from "./lib/layeredContent.test-helper";
 import type { LayerManifest } from "./lib/layeredContentContract";
@@ -32,6 +32,7 @@ beforeEach(() => {
   vi.stubEnv("HADITHLY_LAYERED_CONTENT_ENABLED", "true");
   vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "true");
   vi.stubEnv("AI_ENABLE_V2_GENERATION", "true");
+  vi.stubEnv("AI_ENABLE_V2_BACKGROUND_GENERATION", "false");
   vi.stubEnv("AI_V2_TRANSLATION_LOCALES", "ru,es-419");
   vi.stubEnv("AI_ALLOW_UNATTESTED_DEV", "true");
   vi.stubEnv("AI_MONTHLY_BUDGET_USD", "10");
@@ -46,7 +47,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function fixture(suffix = "", publicAccess = false, explanation?: string) {
+async function fixture(suffix = "", publicAccess = false, explanation?: string, prohibitedPublisher?: string) {
   const db = convexTest(schema, import.meta.glob("./**/*.ts"));
   const owner = db.withIdentity(identity);
   const other = db.withIdentity({ subject: "other-reader", tokenIdentifier: "https://fixture.invalid|other-reader" });
@@ -60,6 +61,9 @@ async function fixture(suffix = "", publicAccess = false, explanation?: string) 
     title: "عنوان", attribution: "ناشر", explanation, gradeLabel: "درجة", categories: [],
   };
   const base = await buildArabic(artifacts, volumes);
+  if (prohibitedPublisher) {
+    base.license = { ...base.license, sourceKey: prohibitedPublisher + "-fixture" };
+  }
   const upload = async (receipt: { sha256: string; byteSize: number }) => {
     const body = Uint8Array.from(await artifacts.read(receipt));
     return { ...receipt, storageId: await db.run(ctx => ctx.storage.store(new Blob([body]))) };
@@ -475,6 +479,126 @@ test("automatic requests cannot dispatch live when disabled or hosted, even with
   expect(await f.status(admitted.jobId)).toMatchObject({ phase: "superseded", result: null });
   expect(provider).not.toHaveBeenCalled();
   expect(await f.reservations()).toMatchObject([{ settled: true }]);
+});
+
+
+test("shipping background translation is separately enabled, requires the exact grant and uses the real guarded provider path", async () => {
+  const f = await fixture();
+  const opened = { target: f.target, expectedSubject: subject, background: true as const };
+  expect(await f.owner.action(api.layeredTranslation.resolveOpened, opened)).toEqual({ state: "processing_denied" });
+  await f.approve();
+  expect(await f.owner.action(api.layeredTranslation.resolveOpened, opened)).toEqual({ state: "unavailable" });
+  expect(await f.owner.mutation(api.generationIntegrity.beginV2Challenge, opened)).toEqual({ kind: "unavailable" });
+  await expect(f.owner.action(api.actions.v2TranslationGeneration.start, opened)).rejects.toThrow("AI_SERVICE_UNAVAILABLE");
+  vi.stubEnv("AI_ENABLE_V2_BACKGROUND_GENERATION", "true");
+  vi.stubEnv("GEMINI_API_KEY", "");
+  expect(await f.owner.action(api.layeredTranslation.resolveOpened, opened)).toEqual({ state: "unavailable" });
+  expect(await f.owner.mutation(api.generationIntegrity.beginV2Challenge, opened)).toEqual({ kind: "unavailable" });
+  vi.stubEnv("GEMINI_API_KEY", "inert-fixture");
+  expect(await f.owner.action(api.layeredTranslation.resolveOpened, opened)).toEqual({ state: "eligible" });
+  const issued = await f.owner.mutation(api.generationIntegrity.beginV2Challenge, opened);
+  if (issued.kind !== "challenge" || !issued.challenge) throw new Error("Expected background challenge");
+  // The named-development-only proof path is used in this mock test, never in hosted production.
+  await expect(f.owner.action(api.actions.v2TranslationGeneration.start, {
+    target: f.target, expectedSubject: subject, challengeId: issued.challenge.challengeId,
+    proof: { kind: "unavailable" },
+  })).rejects.toThrow("AI_INTEGRITY_REJECTED");
+  const admission = await f.owner.action(api.actions.v2TranslationGeneration.start, {
+    ...opened, challengeId: issued.challenge.challengeId, proof: { kind: "unavailable" },
+  });
+  if (admission.kind !== "job") throw new Error("Expected private job");
+  await Promise.all([f.runJob(admission.jobId), f.runJob(admission.jobId)]);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(await f.status(admission.jobId)).toMatchObject({ phase: "complete",
+    result: { content: "Проверенный частный перевод.", model: GENERATION_MODEL } });
+  expect(await f.reservations()).toHaveLength(1);
+  expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ used: 1, reserved: 0 });
+  vi.stubEnv("AI_ENABLE_V2_BACKGROUND_GENERATION", "false");
+  // Disabling automatic dispatch does not erase a still-authorized private result.
+  expect(await f.owner.action(api.layeredTranslation.resolveOpened, opened)).toEqual({
+    state: "private_cached", jobId: admission.jobId,
+  });
+  expect(await f.info()).toEqual({ state: "private_cached", jobId: admission.jobId });
+  await expect(f.owner.action(api.actions.v2TranslationGeneration.start, opened)).rejects.toThrow("AI_SERVICE_UNAVAILABLE");
+  expect(await f.other.query(api.v2TranslationJobs.status, { jobId: admission.jobId })).toBeNull();
+});
+
+test("a local synthetic fixture cannot be inherited by the real background lane", async () => {
+  enableLocalFixture();
+  const f = await fixture();
+  await f.approve();
+  const opened = { target: f.target, expectedSubject: subject };
+  const automatic = { ...opened, automatic: true as const };
+  const issued = await f.owner.mutation(api.generationIntegrity.beginV2Challenge, automatic);
+  if (issued.kind !== "challenge" || !issued.challenge) throw new Error("Expected local fixture challenge");
+  const admitted = await f.owner.action(api.actions.v2TranslationGeneration.start, { ...automatic,
+    challengeId: issued.challenge.challengeId, proof: { kind: "unavailable" } });
+  if (admitted.kind !== "job") throw new Error("Expected fixture job");
+  await f.runJob(admitted.jobId);
+  expect(await f.status(admitted.jobId)).toMatchObject({ result: { model: "local-fixture" } });
+  vi.stubEnv("AI_ENABLE_V2_BACKGROUND_GENERATION", "true");
+  const background = { ...opened, background: true as const };
+  expect(await f.owner.action(api.layeredTranslation.resolveOpened, background)).toEqual({ state: "eligible" });
+  const realChallenge = await f.owner.mutation(api.generationIntegrity.beginV2Challenge, background);
+  expect(realChallenge).toMatchObject({ kind: "challenge", challenge: { allowUnavailable: false } });
+  expect(provider).not.toHaveBeenCalled();
+});
+
+test("shipping background mode never accepts an unattested production proof or an automatic explanation", async () => {
+  const f = await fixture();
+  await f.approve();
+  vi.stubEnv("AI_ENABLE_V2_BACKGROUND_GENERATION", "true");
+  vi.stubEnv("CONVEX_CLOUD_URL", "https://production-fixture.convex.cloud");
+  const opened = { target: f.target, expectedSubject: subject, background: true as const };
+  const issued = await f.owner.mutation(api.generationIntegrity.beginV2Challenge, opened);
+  if (issued.kind !== "challenge" || !issued.challenge) throw new Error("Expected attestation challenge");
+  expect(issued.challenge.allowUnavailable).toBe(false);
+  await expect(f.owner.action(api.actions.v2TranslationGeneration.start, {
+    ...opened, challengeId: issued.challenge.challengeId, proof: { kind: "unavailable" },
+  })).rejects.toThrow("AI_INTEGRITY_REQUIRED");
+  await expect(f.owner.action(api.actions.v2TranslationGeneration.start, { ...opened,
+    target: { ...f.target, profile: "publisher-explanation-v1" },
+  })).rejects.toThrow("AI_SERVICE_UNAVAILABLE");
+  await expect(f.owner.action(api.actions.v2TranslationGeneration.start, { ...opened, automatic: true })).rejects.toThrow("AI_SERVICE_UNAVAILABLE");
+  expect(await f.jobs()).toEqual([]);
+  expect(provider).not.toHaveBeenCalled();
+});
+
+test("disabling shipping background before dispatch closes the reserved job without processing", async () => {
+  const f = await fixture();
+  await f.approve();
+  vi.stubEnv("AI_ENABLE_V2_BACKGROUND_GENERATION", "true");
+  const opened = { target: f.target, expectedSubject: subject, background: true as const };
+  const issued = await f.owner.mutation(api.generationIntegrity.beginV2Challenge, opened);
+  if (issued.kind !== "challenge" || !issued.challenge) throw new Error("Expected background challenge");
+  const admitted = await f.owner.action(api.actions.v2TranslationGeneration.start, { ...opened,
+    challengeId: issued.challenge.challengeId, proof: { kind: "unavailable" } });
+  if (admitted.kind !== "job") throw new Error("Expected job");
+  vi.stubEnv("AI_ENABLE_V2_BACKGROUND_GENERATION", "false");
+  await f.runJob(admitted.jobId);
+  expect(await f.status(admitted.jobId)).toMatchObject({ phase: "superseded", result: null });
+  expect(await f.reservations()).toMatchObject([{ settled: true }]);
+  expect(provider).not.toHaveBeenCalled();
+});
+
+test("explicit publisher AI restrictions survive a verified display grant and both generation modes", async () => {
+  vi.stubEnv("AI_ENABLE_V2_BACKGROUND_GENERATION", "true");
+  for (const publisher of ["hadeethenc", "islamhouse-rowad"]) {
+    const f = await fixture("", false, undefined, publisher);
+    expect(await f.owner.query(api.layeredContent.getLayeredManifest, {
+      schemaVersion: 3, collectionId: f.target.collectionId,
+    })).not.toBeNull();
+    expect(await f.info()).toEqual({ state: "processing_denied" });
+    await expect(f.approve()).rejects.toThrow("AI_PROCESSING_DENIED");
+    expect(await f.owner.action(api.layeredTranslation.resolveOpened, {
+      target: f.target, expectedSubject: subject, background: true,
+    })).toEqual({ state: "processing_denied" });
+    expect(await f.jobs()).toEqual([]);
+  }
+  expect(aiProcessingProhibited("https://l.islamhouse.com/kk/books/2830506")).toBe(true);
+  expect(aiProcessingProhibited("https://hadeethenc.com/en/home")).toBe(true);
+  expect(aiProcessingProhibited("https://github.com/fawazahmed0/hadith-api")).toBe(false);
+  expect(provider).not.toHaveBeenCalled();
 });
 
 async function seedApprovedTranslation(f: Awaited<ReturnType<typeof fixture>>) {
@@ -920,4 +1044,62 @@ test("permission alone cannot enable an unreviewed locale or finish a withdrawn 
   await f.runJob(job);
   expect(await f.status(job)).toMatchObject({ phase: "superseded", result: null });
   expect(provider).not.toHaveBeenCalled();
+});
+
+test("invited readers require a separate account processing grant and reinvitation cannot resurrect private output", async () => {
+  const f = await fixture();
+  const invited = { subject: "other-reader", tokenIdentifier: "https://fixture.invalid|other-reader" };
+  await approvePolicy(f, f.target, termsReceipt, null, null, identity.tokenIdentifier);
+  const approval = {
+    manifestSHA256: f.release.sha256, permissionRef: "https://fixture.invalid/invitation", approvalRevision: "e".repeat(64),
+    expiresAt: fixtureTime + 1_000_000,
+  };
+  await f.db.mutation(internal.layeredInvitations.approveInvitations, approval);
+  const ticket = { manifestSHA256: f.release.sha256, tokenIdentifier: invited.tokenIdentifier, expiresAt: fixtureTime + 900_000 };
+  const readGrant = await f.db.mutation(internal.layeredInvitations.inviteReader, ticket);
+  const info = () => f.other.query(api.v2TranslationJobs.inspectLayered, { target: f.target });
+  expect(await info()).toEqual({ state: "processing_denied" });
+  await expect(approvePolicy(f, f.target, "f".repeat(64), null, null, invited.tokenIdentifier)).rejects.toThrow("AI_PROCESSING_DENIED");
+  const approve = (receipt: string, expectedGrantId: Id<"v2TranslationProcessingGrants"> | null) =>
+    f.db.action(internal.layeredTranslation.approveProcessing, {
+      target: f.target, account: invited.tokenIdentifier, termsReceipt: receipt,
+      expiresAt: fixtureTime + 600_000, expectedGrantId, expectedRevokedAt: null,
+    });
+  const processingGrant = await approve("a".repeat(64), null);
+  expect(await info()).toEqual({ state: "eligible" });
+  const accountDigest = await translationTextDigest(invited.tokenIdentifier);
+  const context = await f.db.query(internal.v2TranslationJobs.requestContext, { target: f.target, accountDigest });
+  if (context.state !== "ready") throw Error("No generation context");
+  const admission = await f.db.mutation(internal.v2TranslationJobs.enqueue, {
+    target: f.target, accountDigest, clerkId: invited.subject, verifiedGenerationKey: context.generationKey, signal: "app_attest",
+  });
+  if (admission.kind !== "job") throw Error("No private job");
+  await f.runJob(admission.jobId);
+  expect(await f.other.query(api.v2TranslationJobs.status, { jobId: admission.jobId })).toMatchObject({ phase: "complete" });
+  expect(await f.status(admission.jobId)).toBeNull();
+  expect(provider).toHaveBeenCalledTimes(1);
+  await f.db.mutation(internal.layeredInvitations.revokeReader, {
+    manifestSHA256: ticket.manifestSHA256, tokenIdentifier: invited.tokenIdentifier, expectedGrantId: readGrant,
+  });
+  expect(await info()).toEqual({ state: "source_missing" });
+  expect(await f.other.query(api.v2TranslationJobs.status, { jobId: admission.jobId })).toMatchObject({ phase: "superseded", result: null });
+  expect(await f.db.mutation(internal.layeredInvitations.inviteReader, ticket)).not.toBe(readGrant);
+  expect(await info()).toEqual({ state: "processing_denied" });
+  expect(await f.other.query(api.v2TranslationJobs.status, { jobId: admission.jobId })).toMatchObject({ phase: "superseded", result: null });
+  await expect(approve("a".repeat(64), processingGrant)).rejects.toThrow("AI_PROCESSING_APPROVAL_REPLAY");
+  expect(await approve("c".repeat(64), processingGrant)).not.toBe(processingGrant);
+  expect(await info()).toEqual({ state: "eligible" });
+  const next = await f.db.query(internal.v2TranslationJobs.requestContext, { target: f.target, accountDigest });
+  if (next.state !== "ready") throw Error("No new generation context");
+  const pending = await f.db.mutation(internal.v2TranslationJobs.enqueue, {
+    target: f.target, accountDigest, clerkId: invited.subject, verifiedGenerationKey: next.generationKey, signal: "app_attest",
+  });
+  if (pending.kind !== "job") throw Error("No pending job");
+  // Approval-generation revoke invalidates even a reserved request before provider dispatch.
+  await f.db.mutation(internal.layeredInvitations.revokeInvitations, {
+    manifestSHA256: approval.manifestSHA256, expectedGeneration: 1,
+  });
+  await f.runJob(pending.jobId);
+  expect(await f.other.query(api.v2TranslationJobs.status, { jobId: pending.jobId })).toMatchObject({ phase: "superseded", result: null });
+  expect(provider).toHaveBeenCalledTimes(1);
 });

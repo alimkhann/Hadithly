@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paywall_widget_colors">مطالعے کے ویجٹس</string>
+    <string name="paywall_widget_colors_detail">ہوم اسکرین پر مطالعہ جاری رکھنے، روزانہ اور ہفتہ وار اہداف اور باقاعدگی شامل کریں۔</string>
+    <string name="paywall_features">Hadithly+ کی خصوصیات</string>
+    <string name="paywall_support_development">Hadithly کی ترقی میں تعاون کریں</string>
+    <string name="paywall_reading_free">مطالعہ مفت رہے گا۔</string>
+    <string name="paywall_details_expanded">کھلا ہوا</string>
+    <string name="paywall_details_collapsed">سمٹا ہوا</string>
+    <string name="paywall_translation_scope">مجاز احادیث کے متن اور ناشر کی موجودہ تشریحات کے لیے۔ موجودہ تراجم آپ کے کوٹے سے کم نہیں ہوتے۔ نئے تراجم دستیاب نہ بھی ہو سکتے ہیں۔</string>
+    <string name="paywall_app_icons">حسب ضرورت ایپ آئیکنز</string>
+    <string name="paywall_app_icons_detail">اپنی تھیم سے ملتا جلتا ایپ آئیکن منتخب کریں۔</string>
+</resources>

@@ -2,6 +2,7 @@ package com.hadithly.app.features.reader
 
 import android.speech.tts.Voice
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -73,6 +75,7 @@ import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.wadiGlass
+import com.hadithly.app.core.theme.rememberReaderSheetSurface
 import com.hadithly.app.features.reader.ReaderSpeaker.State
 import kotlinx.coroutines.delay
 
@@ -278,11 +281,9 @@ internal fun ReaderSpeechSheet(
     ) {
         Column(
             Modifier.padding(Spacing.md).fillMaxWidth()
-                .background(
-                    colors.background.copy(alpha = ChromeOpacity.GLASS_CONTROL),
-                    ChromeShapes.panel
-                )
-                .wadiGlass(ChromeShapes.panel, strength = 1.28f)
+                .clip(ChromeShapes.panel)
+                .background(rememberReaderSheetSurface(), ChromeShapes.panel)
+                .border(.7.dp, colors.textPrimary.copy(alpha = .16f), ChromeShapes.panel)
                 .verticalScroll(rememberScrollState()).padding(Spacing.lg),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {

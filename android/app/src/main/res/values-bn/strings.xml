@@ -94,10 +94,10 @@
     <string name="settings_privacy_data" formatted="false">গোপনীয়তা ও ডেটা</string>
     <string name="settings_help_support" formatted="false">সহায়তা ও সমর্থন</string>
     <string name="settings_about_legal" formatted="false">পরিচিতি ও আইনি তথ্য</string>
-    <string name="q2_quota" formatted="false">বিনামূল্যের প্ল্যানে যেকোনো ৭ দিনে ৫টি নতুন AI অনুবাদ আছে; Pro-তে ১০০টি। ক্যাশ করা অনুবাদ সীমা কমায় না। পড়া ও সংরক্ষিত জিনিস বিনামূল্যে থাকে। নতুন AI অনুবাদ সাময়িকভাবে অনুপলব্ধ হতে পারে।</string>
-    <string name="q2_devices" formatted="false">একই Hadithly অ্যাকাউন্ট দিয়ে নিজের iOS ও Android ডিভাইসে Pro ব্যবহার করুন। Family Sharing বন্ধ।</string>
-    <string name="q2_manage" formatted="false">যে স্টোরে কিনেছেন সেখানে বিলিং পরিচালনা করুন। মূল Hadithly অ্যাকাউন্ট দিয়ে পুনরুদ্ধার করুন। Pro আপনার iOS ও Android ডিভাইসে কাজ করে; Family Sharing বন্ধ।</string>
-    <string name="q2_wait" formatted="false">আগের অনুবাদগুলো ৭ দিনের সময়সীমা থেকে বের হলে আপনার Pro সীমা ফিরে আসে। ক্যাশ করা অনুবাদ ও পড়া চালু থাকে।</string>
+    <string name="q2_quota" formatted="false">বিনামূল্যের প্ল্যানে যেকোনো ৭ দিনে ৫টি নতুন AI অনুবাদ আছে; Hadithly+-তে ১০০টি। ক্যাশ করা অনুবাদ সীমা কমায় না। পড়া ও সংরক্ষিত জিনিস বিনামূল্যে থাকে। নতুন AI অনুবাদ সাময়িকভাবে অনুপলব্ধ হতে পারে।</string>
+    <string name="q2_devices" formatted="false">একই Hadithly অ্যাকাউন্ট দিয়ে নিজের iOS ও Android ডিভাইসে Hadithly+ ব্যবহার করুন। Family Sharing বন্ধ।</string>
+    <string name="q2_manage" formatted="false">যে স্টোরে কিনেছেন সেখানে বিলিং পরিচালনা করুন। মূল Hadithly অ্যাকাউন্ট দিয়ে পুনরুদ্ধার করুন। Hadithly+ আপনার iOS ও Android ডিভাইসে কাজ করে; Family Sharing বন্ধ।</string>
+    <string name="q2_wait" formatted="false">আগের অনুবাদগুলো ৭ দিনের সময়সীমা থেকে বের হলে আপনার Hadithly+ সীমা ফিরে আসে। ক্যাশ করা অনুবাদ ও পড়া চালু থাকে।</string>
     <string name="diagnostics_consent" formatted="false">ক্র্যাশ রিপোর্ট পাঠান</string>
     <string name="diagnostics_privacy" formatted="false">ঐচ্ছিক। সংশোধিত ত্রুটি ও বিল্ড তথ্য Sentry-তে পাঠায়। পড়ার লেখা বা অ্যাকাউন্টের বিবরণ নেই। ৩০ দিন পর রিপোর্টের মেয়াদ শেষ হয়। বন্ধ করলে এই ডিভাইসের অপেক্ষমাণ রিপোর্ট মুছে যায়।</string>
     <plurals name="settings_languages_available">
@@ -160,6 +160,14 @@
     <string name="unified_multiple_assessments">Multiple assessments</string>
     <string name="unified_no_assessment">No assessment supplied</string>
     <string name="library_choose_edition">Choose an edition</string>
+    <string name="settings_haptics_enabled">স্পর্শ প্রতিক্রিয়া</string>
+    <string name="settings_show_tab_labels">ট্যাবের নাম দেখান</string>
     <string name="library_standard_edition">Standard edition</string>
     <string name="library_fawaz_arabic_edition">Fawaz · Arabic edition %1$d</string>
+    <string name="profile_acknowledgements">কৃতজ্ঞতা</string>
+    <string name="profile_model_modified">আলো, ফ্রেমিং এবং উপকরণ অভিযোজিত।</string>
+    <string name="profile_details">বিস্তারিত</string>
+    <string name="profile_background_image">পটভূমির ছবি</string>
+    <string name="profile_dimming">অন্ধকার করা</string>
+    <string name="profile_guest">অতিথি</string>
 </resources>

@@ -189,10 +189,7 @@ class ChromeTypographyTest {
             chrome,
             compose.onNodeWithText("Monospace", useUnmergedTree = true).renderedFont()
         )
-        assertEquals(
-            chrome,
-            compose.onNodeWithTag("tabs.today.label", useUnmergedTree = true).renderedFont()
-        )
+        compose.onNodeWithTag("tabs.today.label", useUnmergedTree = true).assertDoesNotExist()
         assertEquals(
             chrome,
             compose.onNodeWithText("Settings", useUnmergedTree = true).renderedFont()

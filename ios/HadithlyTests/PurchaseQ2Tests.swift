@@ -41,6 +41,34 @@ final class PurchaseQ2Tests: XCTestCase {
         XCTAssertTrue(relaunched.blocks("original"))
     }
 
+    func testRedemptionPendingOwnerCannotBeReplacedByPurchaseOrAnotherCode() throws {
+        let name = "q2-redemption-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = PendingPurchaseStore(defaults: defaults)
+        XCTAssertTrue(store.begin(ownerID: "a", productID: nil, kind: .redeem))
+        let reloaded = PendingPurchaseStore(defaults: defaults)
+        XCTAssertEqual(reloaded.pending?.kind, .redeem)
+        XCTAssertTrue(reloaded.blocks("b"))
+        XCTAssertFalse(reloaded.begin(ownerID: "b", productID: nil, kind: .restore))
+        XCTAssertFalse(reloaded.begin(ownerID: "a", productID: "monthly", kind: .purchase))
+        XCTAssertFalse(reloaded.begin(ownerID: "a", productID: nil, kind: .redeem))
+        XCTAssertTrue(reloaded.begin(ownerID: "a", productID: nil, kind: .restore))
+        XCTAssertEqual(reloaded.pending?.kind, .redeem)
+        reloaded.clear(ownerID: "b")
+        XCTAssertNotNil(reloaded.pending)
+        reloaded.clear(ownerID: "a")
+        XCTAssertNil(reloaded.pending)
+    }
+
+    @MainActor
+    func testUnconfiguredOfferCodeCannotReserveOrUnlock() {
+        let manager = PurchaseManager(apiKey: "")
+        XCTAssertFalse(manager.canRedeemOfferCode)
+        XCTAssertNil(manager.beginOfferRedemption())
+        XCTAssertFalse(manager.hasProEntitlement)
+    }
+
     @MainActor
     func testOnlyRegisteredMonthlyAndAnnualProductsAreAccepted() {
         XCTAssertTrue(PurchaseManager.allowedProduct("com.hadithly.app.pro.monthly", annual: false))

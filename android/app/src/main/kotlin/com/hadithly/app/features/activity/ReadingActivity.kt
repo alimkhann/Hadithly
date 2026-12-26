@@ -144,6 +144,11 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
         }
     }
 
+    fun calendarMonth(month: java.time.YearMonth): ReadingCalendarMonth? {
+        if (!isBound || storageUnavailable) return null
+        return ledger.calendarMonth(month, now().day)
+    }
+
     fun checkpoint() {
         val stamp = now()
         if (sample(stamp)) {

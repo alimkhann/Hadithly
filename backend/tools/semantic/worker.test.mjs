@@ -53,3 +53,56 @@ test("quota errors and incomplete embeddings never return candidates or echo the
   const invalid = await submit({ INDEX: {}, AI: { run() { return { data: [[1]] }; } } });
   assert.equal(invalid.status, 502);
 });
+
+test("hosted requests require actual bound Worker version and Vectorize mutation before and after retrieval", async () => {
+  const version = "aaaabbbb-1111-2222-3333-ccccdddd0000";
+  const mutation = "bbbbcccc-0000-1111-2222-ddddeeee0000";
+  const revision = "d".repeat(64);
+  const receipt = "e".repeat(64);
+  let currentMutation = mutation;
+  let embeds = 0, reads = 0, queries = 0;
+  const env = {
+    ACCESS, CF_VERSION_METADATA: { id: version },
+    HADITHLY_MEANING_BINDINGS: JSON.stringify({ nawawi: {
+      model: "@cf/baai/bge-m3", modelRevision: revision, vectorMutation: mutation, vectorCount: 42,
+    } }),
+    AI: { async run() { embeds++; return { data: [Array(1024).fill(0.02)] }; } },
+    INDEX: {
+      async describe() { reads++; return { dimensions: 1024, vectorCount: 42, processedUpToMutation: currentMutation }; },
+      async query() { queries++; return { matches: [{ id: "a", score: 0.75 }] }; },
+    },
+  };
+  const binding = {
+    "X-Meaning-Receipt": receipt, "X-Meaning-Worker-Version": version,
+    "X-Meaning-Vector-Mutation": mutation, "X-Meaning-Vector-Count": "42", "X-Meaning-Model-Revision": revision,
+  };
+  const request = (method = "POST", overrides = {}) => worker.fetch(new Request("https://example.invalid", {
+    method, headers: { Authorization: "Bearer " + ACCESS, "X-Edition": "nawawi", ...binding, ...overrides },
+    ...(method === "POST" ? { body: "my search" } : {}),
+  }), env);
+  assert.equal((await submit(env)).status, 404);
+  assert.equal((await request("POST", { "X-Meaning-Worker-Version": mutation })).status, 404);
+  assert.equal((await request("POST", { "X-Meaning-Model-Revision": "f".repeat(64) })).status, 404);
+  currentMutation = version;
+  assert.equal((await request("HEAD")).status, 409);
+  assert.equal(embeds, 0);
+  assert.equal(queries, 0);
+  currentMutation = mutation;
+  const preflight = await request("HEAD");
+  assert.equal(preflight.status, 204);
+  for (const [key, value] of Object.entries(binding)) assert.equal(preflight.headers.get(key), value);
+  assert.equal(embeds, 0);
+  assert.equal(queries, 0);
+  const accepted = await request();
+  assert.equal(accepted.status, 200);
+  for (const [key, value] of Object.entries(binding)) assert.equal(accepted.headers.get(key), value);
+  assert.deepEqual(await accepted.json(), [{ id: "a", score: 0.75 }]);
+  assert.equal(embeds, 1);
+  assert.equal(queries, 1);
+  assert.equal(reads, 4);
+  env.INDEX.query = async () => {
+    currentMutation = version;
+    return { matches: [{ id: "a", score: 0.75 }] };
+  };
+  assert.equal((await request()).status, 409);
+});

@@ -1,5 +1,5 @@
 <resources>
-    <string name="activity_activity">Reading activity</string>
+    <string name="activity_activity">Statistics</string>
     <string name="activity_goal">Reading goal</string>
     <string name="activity_today">Reading today</string>
     <string name="activity_goal_met">Goal met</string>
@@ -15,7 +15,7 @@
     <string name="activity_remove">Remove goal</string>
     <string name="activity_reset">Reset activity</string>
     <string name="activity_reset_detail">This clears your reading time and goal. Saved items and reading positions stay intact.</string>
-    <string name="activity_purpose">Count active time in the Reader. Time away and long pauses don’t count.</string>
+    <string name="activity_purpose">Only time in the open reader counts. The timer pauses after 90 seconds without interaction, when the app is backgrounded or the screen is locked.</string>
     <string name="activity_guest">Guest activity stays on this device.</string>
     <string name="activity_skip">Not now</string>
     <string name="activity_minutes">Minutes per day</string>
@@ -24,4 +24,24 @@
     <string name="activity_decrease">Decrease minutes</string>
     <string name="activity_storage_error">Couldn’t read or save activity on this device.</string>
     <string name="activity_opt_out_pending">Tracking is paused. Turning it off couldn’t be saved. Retry before closing the app.</string>
+    <string name="activity_calendar">Reading calendar</string>
+    <string name="activity_previous_month">Previous month</string>
+    <string name="activity_next_month">Next month</string>
+    <string name="activity_future_date">Future date</string>
+    <string name="activity_no_reading">No reading recorded</string>
+    <string name="activity_reading_time">Reading time</string>
+    <string name="activity_trend_title">Reading trends</string>
+    <string name="activity_trend_7_days">7 days</string>
+    <string name="activity_trend_30_days">30 days</string>
+    <string name="activity_trend_period">Comparison period</string>
+    <string name="activity_trend_last_7">Last 7 days</string>
+    <string name="activity_trend_previous_7">Previous 7 days</string>
+    <string name="activity_trend_last_30">Last 30 days</string>
+    <string name="activity_trend_previous_30">Previous 30 days</string>
+    <string name="activity_trend_unlock">Compare with Hadithly+</string>
+    <string name="activity_trend_compare">Compare your reading activity across periods.</string>
+    <string name="activity_trend_local">Recorded on this device. Today is excluded.</string>
+    <string name="activity_joined_hadithly">Joined Hadithly</string>
+    <string name="activity_began">Reading activity began</string>
+    <string name="activity_before_join">Before joining Hadithly</string>
 </resources>

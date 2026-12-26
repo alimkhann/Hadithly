@@ -1,10 +1,90 @@
 import ClerkKit
 import XCTest
+
 @testable import Hadithly
 
 /// S1 gate: every Settings row resolves to a finished destination, deletion
 /// keeps its separate subscription warning, and export filenames stay stable.
 final class SettingsS1Tests: XCTestCase {
+    func testProfileAvatarURLsRequireClerkOrVerifiedGoogleHost() {
+        XCTAssertNotNil(ProfileAvatarStyle.safeURL("https://img.clerk.com/a"))
+        XCTAssertNil(ProfileAvatarStyle.safeURL("https://lh3.googleusercontent.com/a"))
+        XCTAssertNotNil(ProfileAvatarStyle.safeURL("https://lh3.googleusercontent.com/a", google: true))
+        for raw in ["http://img.clerk.com/a", "https://img.clerk.com.evil.example/a", "https://user@img.clerk.com/a"] {
+            XCTAssertNil(ProfileAvatarStyle.safeURL(raw, google: true))
+        }
+        XCTAssertEqual(ProfileAvatarStyle.current(nil), .person)
+    }
+
+    func testProfileAIAllowanceUsesActualRollingDatesAndNeverInventsMissingDate() throws {
+        let decoder = JSONDecoder()
+        func decode(_ json: String) throws -> ProfileAIAllowance {
+            try decoder.decode(ProfileAIAllowance.self, from: Data(json.utf8))
+        }
+        let partial = try decode(
+            #"{"limit":5,"used":2,"reserved":1,"remaining":2,"retryAt":null,"nextCreditAt":1800000000000,"windowMs":604800000}"#
+        )
+        XCTAssertTrue(partial.isValid)
+        XCTAssertEqual(partial.nextDate, Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertEqual(partial.remainingFraction, 0.4, accuracy: 0.0001)
+        let exhausted = try decode(
+            #"{"limit":5,"used":6,"reserved":1,"remaining":0,"retryAt":1800000000000,"nextCreditAt":1799999999000}"#)
+        XCTAssertTrue(exhausted.isValid)
+        XCTAssertEqual(exhausted.nextDate, Date(timeIntervalSince1970: 1_800_000_000))
+        let older = try decode(#"{"limit":5,"remaining":4,"retryAt":null}"#)
+        XCTAssertTrue(older.isValid)
+        XCTAssertNil(older.nextDate)
+        XCTAssertNil(older.used)
+        XCTAssertFalse(try decode(#"{"limit":5,"used":4,"reserved":1,"remaining":3}"#).isValid)
+        XCTAssertFalse(try decode(#"{"limit":5,"remaining":-1}"#).isValid)
+    }
+
+    #if DEBUG
+    func testProfileUsagePreviewDoesNotInventResetDates() throws {
+        let value = try XCTUnwrap(ProfileAIAllowance.preview(plan: .pro, consumed: 17))
+        XCTAssertEqual(value.remaining, 83)
+        XCTAssertEqual(value.used, 17)
+        XCTAssertNil(value.nextDate)
+        XCTAssertNil(ProfileAIAllowance.preview(plan: .account, consumed: 17))
+    }
+    #endif
+
+    func testSettingsValueDisplaysEveryAcceptedPickerLanguageWithoutChangingAvailability() {
+        for language in SupportedLanguages.websiteAll {
+            XCTAssertEqual(SettingsLanguageDisplay.name(for: language.code), language.name)
+        }
+        XCTAssertEqual(SettingsLanguageDisplay.name(for: "ru"), SupportedLanguages.language(for: "ru").name)
+    }
+
+    func testGuestOfferContinuationNeverCrossesAuthAttemptsOrAccountSwitches() {
+        let request = UUID()
+        let a = LibrarySyncSession(id: "session-a", subject: "reader-a")
+        let b = LibrarySyncSession(id: "session-b", subject: "reader-b")
+        let renewed = LibrarySyncSession(id: "renewed-a", subject: a.subject)
+        XCTAssertEqual(
+            ProfilePlusEntryPolicy.authenticatedOwner(
+                requested: request, pending: request, captured: a,
+                current: .localAccount(a), signInVisible: true), a)
+        for current in [ReadingActivityScope?.none, .guest, .localAccount(b), .localAccount(renewed)] {
+            XCTAssertNil(
+                ProfilePlusEntryPolicy.authenticatedOwner(
+                    requested: request, pending: request, captured: a,
+                    current: current, signInVisible: true))
+        }
+        XCTAssertNil(
+            ProfilePlusEntryPolicy.authenticatedOwner(
+                requested: nil, pending: request, captured: a,
+                current: .localAccount(a), signInVisible: true))
+        XCTAssertNil(
+            ProfilePlusEntryPolicy.authenticatedOwner(
+                requested: request, pending: UUID(), captured: a,
+                current: .localAccount(a), signInVisible: true))
+        XCTAssertNil(
+            ProfilePlusEntryPolicy.authenticatedOwner(
+                requested: request, pending: request, captured: a,
+                current: .localAccount(a), signInVisible: false))
+    }
+
     @MainActor
     func testProfilePhotoCannotFollowAnAccountSwitchDuringLoading() async throws {
         let owner = LibrarySyncSession(id: "first", subject: "reader-a")
@@ -24,6 +104,41 @@ final class SettingsS1Tests: XCTestCase {
             XCTAssertEqual(result, replacement == owner ? "Profile photo updated." : nil)
         }
         XCTAssertEqual(uploads, 1)
+    }
+
+    @MainActor
+    func testProfilePhotoCancellationAndLoadFailureNeverUpload() async throws {
+        let owner = LibrarySyncSession(id: "session", subject: "reader")
+        var uploads = 0
+        let missing = try await ProfilePhotoChange.upload(
+            owner: owner, current: { owner }, load: { nil }, send: { _ in uploads += 1 })
+        XCTAssertEqual(missing, "Could not read that photo.")
+        do {
+            _ = try await ProfilePhotoChange.upload(
+                owner: owner, current: { owner }, load: { throw CancellationError() }, send: { _ in uploads += 1 })
+            XCTFail("Cancelled load must not complete")
+        } catch is CancellationError {}
+        XCTAssertEqual(uploads, 0)
+    }
+
+    @MainActor
+    func testExistingSessionContinuationNeverCompletesForAReplacedAccountOrSession() async throws {
+        let expected = LibrarySyncSession(id: "session-a", subject: "account-a")
+        let continuation = ExistingSessionContinuation(expected: expected)
+        var completions = 0
+        for actual in [
+            nil, .init(id: "session-b", subject: expected.subject),
+            .init(id: expected.id, subject: "account-b"), expected,
+        ] as [LibrarySyncSession?] {
+            do {
+                try await continuation.complete(current: { actual }, action: { completions += 1 })
+                XCTAssertEqual(actual, expected)
+            } catch let error as AuthFailureMessage {
+                XCTAssertEqual(error, .session)
+                XCTAssertNotEqual(actual, expected)
+            }
+        }
+        XCTAssertEqual(completions, 1)
     }
 
     @MainActor
@@ -84,10 +199,21 @@ final class SettingsS1Tests: XCTestCase {
         let locale = Locale(identifier: "en")
         let opaque = "Original %lld %@ اسم"
         XCTAssertTrue(OfflineCopy.removed(opaque, locale: locale).contains(opaque))
-        XCTAssertEqual(OfflineCopy.message("Not enough storage: need 12 MB, 8 MB free.", locale: locale), "Not enough storage: need 12 MB, 8 MB free.")
-        XCTAssertEqual(OfflineCopy.message("The new file is missing 2 of your saved hadiths. Your copy stays active.", locale: locale), "The new file is missing 2 of your saved hadiths. Your copy stays active.")
-        XCTAssertEqual(OfflineCopy.message("Could not check for updates (Private diagnostic %@). Your downloads keep working offline.", locale: locale), OfflineCopy.keys[13])
-        for source in ["Private diagnostic %@", "Not enough storage: need private, name free.", "The new file is missing 99999999999999999999999 of your saved hadiths. Your copy stays active."] {
+        XCTAssertEqual(
+            OfflineCopy.message("Not enough storage: need 12 MB, 8 MB free.", locale: locale),
+            "Not enough storage: need 12 MB, 8 MB free.")
+        XCTAssertEqual(
+            OfflineCopy.message(
+                "The new file is missing 2 of your saved hadiths. Your copy stays active.", locale: locale),
+            "The new file is missing 2 of your saved hadiths. Your copy stays active.")
+        XCTAssertEqual(
+            OfflineCopy.message(
+                "Could not check for updates (Private diagnostic %@). Your downloads keep working offline.",
+                locale: locale), OfflineCopy.keys[13])
+        for source in [
+            "Private diagnostic %@", "Not enough storage: need private, name free.",
+            "The new file is missing 99999999999999999999999 of your saved hadiths. Your copy stays active.",
+        ] {
             XCTAssertEqual(OfflineCopy.message(source, locale: locale), "Download failed.")
         }
     }
@@ -96,15 +222,27 @@ final class SettingsS1Tests: XCTestCase {
         for tag in ["en", "ar", "ru", "kk", "ky", "uz", "tr", "id", "ur", "fr", "es-419", "pt-BR", "sw", "hi", "bn"] {
             let locale = Locale(identifier: tag)
             for (source, key) in RuntimeCopy.aliases {
-                XCTAssertEqual(RuntimeCopy.text(source, locale: locale), AppLocalization.string(key, locale: locale), tag)
+                XCTAssertEqual(
+                    RuntimeCopy.text(source, locale: locale), AppLocalization.string(key, locale: locale), tag)
             }
-            for source in ["Private diagnostic %@", "Export saved: 999999999999999999999999 saved items, 1 reading positions."] {
-                XCTAssertEqual(RuntimeCopy.text(source, locale: locale), AppLocalization.string("This action could not be completed. Please try again.", locale: locale), tag)
+            for source in [
+                "Private diagnostic %@", "Export saved: 999999999999999999999999 saved items, 1 reading positions.",
+            ] {
+                XCTAssertEqual(
+                    RuntimeCopy.text(source, locale: locale),
+                    AppLocalization.string("This action could not be completed. Please try again.", locale: locale), tag
+                )
             }
-            XCTAssertEqual(RuntimeCopy.text("Each file must be 10 MB or smaller.", locale: locale), AppLocalization.string("Each file must be 10 MB or smaller.", locale: locale))
-            XCTAssertEqual(RuntimeCopy.text("e4.appeal_error", locale: locale), AppLocalization.string("e4.appeal_error", locale: locale))
+            XCTAssertEqual(
+                RuntimeCopy.text("Each file must be 10 MB or smaller.", locale: locale),
+                AppLocalization.string("Each file must be 10 MB or smaller.", locale: locale))
+            XCTAssertEqual(
+                RuntimeCopy.text("e4.appeal_error", locale: locale),
+                AppLocalization.string("e4.appeal_error", locale: locale))
         }
-        XCTAssertEqual(AppLocalization.string("Export failed. Please try again.", locale: Locale(identifier: "xx-YY")), "Export failed. Please try again.")
+        XCTAssertEqual(
+            AppLocalization.string("Export failed. Please try again.", locale: Locale(identifier: "xx-YY")),
+            "Export failed. Please try again.")
     }
 
     func testProfileUsernameFailuresUseCodesAndBoundUnknownDetails() {
@@ -127,7 +265,7 @@ final class SettingsS1Tests: XCTestCase {
     func testRequiredS1DestinationsExist() {
         let ids = Set(SettingsDestination.allCases.map(\.rawValue))
         for required in [
-            "profile", "appearance", "appLanguage", "hadithTranslation",
+            "appearance", "appLanguage", "hadithTranslation",
             "offlineStorage", "notifications", "subscription",
             "privacyAndData", "helpAndSupport", "aboutAndLegal",
             "readingAndType",
@@ -175,7 +313,8 @@ final class SettingsS1Tests: XCTestCase {
     }
 
     func testExternalLinksStayOnHadithlyApp() {
-        for url in [SettingsLinks.privacy, SettingsLinks.terms, SettingsLinks.support, SettingsLinks.deleteAccountInfo] {
+        for url in [SettingsLinks.privacy, SettingsLinks.terms, SettingsLinks.support, SettingsLinks.deleteAccountInfo]
+        {
             XCTAssertEqual(url.host, "hadithly.app")
             XCTAssertEqual(url.scheme, "https")
         }
@@ -200,33 +339,32 @@ final class SettingsS1Tests: XCTestCase {
             SubscriptionStatus.self, from: Data(#"{"subscriptionTier":"pro","entitlementExpiresAt":1000}"#.utf8))
         XCTAssertEqual(legacy.visible(to: owner.subject, at: 999)?.subscriptionTier, "pro")
         XCTAssertEqual(legacy.visible(to: owner.subject, at: 1000)?.subscriptionTier, "free")
+        XCTAssertEqual(plan.verifiedCosmeticDeadline(in: owner, at: 999), 1000)
+        XCTAssertNil(plan.verifiedCosmeticDeadline(in: owner, at: 1000))
+        XCTAssertNil(plan.verifiedCosmeticDeadline(in: other, at: 999))
+        XCTAssertNil(SettingsPlan(session: owner, status: legacy).verifiedCosmeticDeadline(in: owner, at: 999))
+        XCTAssertNil(
+            SettingsPlan(
+                session: owner,
+                status: SubscriptionStatus(
+                    accountId: owner.subject,
+                    subscriptionTier: "pro", entitlementExpiresAt: .infinity)
+            ).verifiedCosmeticDeadline(in: owner, at: 999))
     }
 
     func testSubscriptionDisplayNames() {
-        XCTAssertEqual(SettingsSubscription.displayName(tier: "pro"), "Hadithly Pro")
-        XCTAssertEqual(SettingsSubscription.displayName(tier: "trial"), "Pro trial")
+        XCTAssertEqual(SettingsSubscription.displayName(tier: "pro"), "Hadithly+")
+        XCTAssertEqual(SettingsSubscription.displayName(tier: "trial"), "Hadithly+ trial")
         XCTAssertEqual(SettingsSubscription.displayName(tier: "free"), "Free")
         XCTAssertEqual(SettingsSubscription.displayName(tier: nil), "Free")
     }
 
-    func testPlanPickerRequiresTestFlightAndServerFreeStatusForTheCurrentSession() {
+    func testGeneralPlanPickerRequiresServerFreeStatusForTheCurrentSession() {
         let owner = LibrarySyncSession(id: "session-a", subject: "owner")
         let other = LibrarySyncSession(id: "session-b", subject: "other")
         let renewedSession = LibrarySyncSession(id: "new-session", subject: "owner")
-        let appInfo = ["ConvexURL": "https://example.invalid", "ClerkPublishableKey": "fixture"]
-        let release = AppConfig(infoDictionary: appInfo)
-        let preview = AppConfig(
-            infoDictionary: appInfo.merging(["HadithlyReleaseChannel": "external-beta"]) { _, new in new })
-        let testFlight = AppConfig(
-            infoDictionary: appInfo.merging(["HadithlyReleaseChannel": "testflight-beta"]) { _, new in new })
         let free = SubscriptionStatus(accountId: "owner", subscriptionTier: "free", phase: "free")
         let plan = SettingsPlan(session: owner, status: free.visible(to: owner.subject, at: 0))
-        XCTAssertTrue(plan.canShowTestFlightPlans(in: owner, config: testFlight))
-        XCTAssertFalse(plan.canShowTestFlightPlans(in: owner, config: release))
-        XCTAssertFalse(plan.canShowTestFlightPlans(in: owner, config: preview))
-        XCTAssertFalse(plan.canShowTestFlightPlans(in: nil, config: testFlight))
-        XCTAssertFalse(plan.canShowTestFlightPlans(in: other, config: testFlight))
-        XCTAssertFalse(plan.canShowTestFlightPlans(in: renewedSession, config: testFlight))
 
         let pro = SubscriptionStatus(
             accountId: "owner", subscriptionTier: "pro",
@@ -234,9 +372,24 @@ final class SettingsS1Tests: XCTestCase {
         let conflict = SubscriptionStatus(accountId: "owner", subscriptionTier: "free", phase: "account_conflict")
         for status in [pro, conflict, SubscriptionStatus(subscriptionTier: "free", phase: "free")] {
             let plan = SettingsPlan(session: owner, status: status.visible(to: owner.subject, at: 0))
-            XCTAssertFalse(plan.canShowTestFlightPlans(in: owner, config: testFlight))
+            XCTAssertFalse(SettingsSubscription.canOpenOffer(plan: plan, session: owner, hasStoreEntitlement: false))
         }
-        XCTAssertFalse(SettingsPlan(session: owner).canShowTestFlightPlans(in: owner, config: testFlight))
+        XCTAssertFalse(
+            SettingsSubscription.canOpenOffer(
+                plan: SettingsPlan(session: owner), session: owner, hasStoreEntitlement: false))
+        XCTAssertTrue(SettingsSubscription.canOpenOffer(plan: plan, session: owner, hasStoreEntitlement: false))
+        XCTAssertFalse(SettingsSubscription.canOpenOffer(plan: plan, session: owner, hasStoreEntitlement: true))
+        XCTAssertFalse(SettingsSubscription.canOpenOffer(plan: plan, session: nil, hasStoreEntitlement: false))
+        XCTAssertFalse(SettingsSubscription.canOpenOffer(plan: plan, session: other, hasStoreEntitlement: false))
+        XCTAssertFalse(
+            SettingsSubscription.canOpenOffer(plan: plan, session: renewedSession, hasStoreEntitlement: false))
+        XCTAssertFalse(
+            SettingsSubscription.canOpenOffer(
+                plan: SettingsPlan(session: owner, status: conflict), session: owner, hasStoreEntitlement: false))
+        XCTAssertFalse(
+            SettingsSubscription.canOpenOffer(
+                plan: SettingsPlan(session: owner, status: pro), session: owner, hasStoreEntitlement: false))
+
     }
 
 }

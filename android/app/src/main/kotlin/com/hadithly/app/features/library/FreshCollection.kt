@@ -1,7 +1,6 @@
 package com.hadithly.app.features.library
 
 import com.hadithly.app.HadithlyApplication
-import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.UnifiedReadingProfile
@@ -15,7 +14,14 @@ internal suspend fun HadithlyApplication.freshCollection(
     name: String
 ): LibraryEdition? {
     val original = LibraryEdition(slug, name)
-    if (!offline.permitsLocalLayeredDiscovery) return original
+    fun rows() =
+        readerCatalogRows(offline.curatedCollections(), offline.usesAuthoritativeReaderCatalog)
+    if (!offline.permitsLocalLayeredDiscovery) {
+        return original.takeIf {
+            !offline.usesAuthoritativeReaderCatalog ||
+                rows().any { row -> row.first == slug }
+        }
+    }
     val work = libraryWorkIdentity(slug)
     val session = currentLibrarySession()
     val profile = preferences.readingProfile(work, session?.subject)
@@ -23,7 +29,7 @@ internal suspend fun HadithlyApplication.freshCollection(
     val language = settings.translationLocale
     val visible = profile.translationVisible ?: settings.translationVisible
 
-    fun card() = libraryWorkCards(Collections.all + offline.curatedCollections())
+    fun card() = libraryWorkCards(rows())
         .firstOrNull { group -> group.editions.any { it.slug == slug } }
 
     fun current() = session == currentLibrarySession() &&
@@ -36,18 +42,29 @@ internal suspend fun HadithlyApplication.freshCollection(
     }
     if (pinned != null) {
         initial.editions.firstOrNull { it.slug == pinned }?.let { return it }
-        if (initial.mayHaveUnloadedEditions) offline.prepareLocalReadingCatalog()
+        if (initial.mayHaveUnloadedEditions(
+                offline.layeredCatalogIncomplete
+            )
+        ) {
+            offline.prepareLocalReadingCatalog()
+        }
         if (!current()) return null
         return card()?.editions?.firstOrNull { it.slug == pinned }
     }
-    val guest = guestContinue.entry.value?.let(guestContinue::targetFor)
+    val guest = guestContinue.recentEntries.value.firstNotNullOfOrNull { entry ->
+        guestContinue.targetFor(entry)?.takeIf { it.collectionId == slug }
+    }
     val hasGuestReceipt = guest?.takeIf { it.collectionId == slug }
         ?.matchesReaderDisplay(language, profile.forReference(slug), settings) == true
     if (hasGuestReceipt) {
         initial.editions.firstOrNull { it.slug == slug }?.let { return it }
     }
     recentEdition(initial, library.progress.value)?.let { return it }
-    if (initial.editions.size == 1 && !initial.mayHaveUnloadedEditions) return original
+    if (initial.editions.size == 1 &&
+        !initial.mayHaveUnloadedEditions(offline.layeredCatalogIncomplete)
+    ) {
+        return original
+    }
     if (!visible || language == "ar") {
         if (!offline.layeredCatalogOffline) return original
         return initial.offlineFallback(original) {
@@ -71,7 +88,12 @@ internal suspend fun HadithlyApplication.freshCollection(
     ) {
         return preferred
     }
-    if (initial.mayHaveUnloadedEditions) offline.prepareLocalReadingCatalog()
+    if (initial.mayHaveUnloadedEditions(
+            offline.layeredCatalogIncomplete
+        )
+    ) {
+        offline.prepareLocalReadingCatalog()
+    }
     currentCoroutineContext().ensureActive()
     if (!current()) return null
     val group = card() ?: return null

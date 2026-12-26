@@ -400,6 +400,7 @@ def android_checks(files: list[str], changes: dict[str, list[tuple[int, int]]]) 
                     "env",
                     "CONVEX_URL=http://127.0.0.1:3210",
                     "./gradlew",
+                    "-PhadithlyQaRelease=true",
                     ":app:assembleDebug",
                     ":app:assembleRelease",
                     ":app:testDebugUnitTest",

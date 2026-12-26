@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_start_reading">Mulai membaca</string>
+    <string name="home_reading_goals">Target membaca</string>
+    <string name="home_keep_reading">Lanjut membaca</string>
+    <string name="home_goal_of">dari target %1$s</string>
+    <string name="home_activity_unavailable">Aktivitas membaca saat ini tidak tersedia.</string>
+    <string name="home_activity_local">Aktivitas membaca hanya disimpan di perangkat ini.</string>
+</resources>

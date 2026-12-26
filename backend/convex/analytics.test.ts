@@ -30,6 +30,28 @@ test("ten families and exact fields reject forbidden content at every input leve
   expect(parseSummary({ ...body(), hour: body().hour - 24 }, fixed)).toBeNull();
 });
 
+test("anonymous onboarding reach, activation and return variants accept counts but no local cohort identifiers", async () => {
+  const t = convexTest(schema, modules);
+  const additions = [
+    "onboarding_step.ordered_intent", "onboarding_step.ordered_source", "onboarding_step.ordered_appearance",
+    "onboarding_step.ordered_daily_goal", "onboarding_step.ordered_weekly_goal", "onboarding_step.ordered_reminder",
+    "onboarding_completed.activation_under_5m", "onboarding_completed.activation_under_30m",
+    "onboarding_completed.activation_later_or_resumed", "onboarding_completed.reading_return_d1",
+    "onboarding_completed.reading_return_d7",
+  ];
+  const report = { ...body(), counters: additions.map(metric => ({ metric, count: 1 })) };
+  const headers = { "Content-Type": "application/json" };
+  expect((await t.fetch("/analytics/summary", { method: "POST", headers, body: JSON.stringify(report) })).status).toBe(204);
+  for (const forbidden of ["installId", "cohortDay", "accountId", "activationTime"]) {
+    const dirty = { ...report, batchId: body(2).batchId, [forbidden]: "PRIVATE_CANARY" };
+    expect((await t.fetch("/analytics/summary", { method: "POST", headers, body: JSON.stringify(dirty) })).status).toBe(400);
+    expect(parseSummary({ ...report, counters: [{ ...report.counters[0], [forbidden]: "PRIVATE_CANARY" }] }, fixed)).toBeNull();
+  }
+  const bucket = await t.run(ctx => ctx.db.query("analyticsBuckets").unique());
+  expect(bucket?.counters).toEqual(report.counters);
+  expect(JSON.stringify(bucket)).not.toContain("PRIVATE_CANARY");
+});
+
 test("real HTTP rejects credentials, content, oversized bytes and client environment", async () => {
   const t = convexTest(schema, modules), headers = { "Content-Type": "application/json" };
   expect((await t.fetch("/analytics/summary", { method: "POST", headers, body: JSON.stringify(body()) })).status).toBe(204);

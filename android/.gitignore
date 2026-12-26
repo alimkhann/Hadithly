@@ -1,1 +1,4 @@
 .kotlin/
+
+# Owner-local temporary Reader Appearance sample; debug only, never commit.
+/app/src/debug/assets/reader_appearance_bukhari.json

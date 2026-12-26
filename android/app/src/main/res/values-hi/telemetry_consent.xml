@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="telemetry_help_title">Hadithly को बेहतर बनाने में मदद करें</string>
+    <string name="telemetry_help_detail">अनाम उपयोग आँकड़े और क्रैश रिपोर्ट समस्याएँ सुधारने में मदद करते हैं। इनमें पढ़ने का पाठ, नोट्स या खाते की जानकारी नहीं होती।</string>
+    <string name="telemetry_usage">उपयोग आँकड़े</string>
+    <string name="telemetry_crashes">क्रैश रिपोर्ट</string>
+    <string name="telemetry_share">शेयर करें</string>
+    <string name="telemetry_dont_share">शेयर न करें</string>
+</resources>

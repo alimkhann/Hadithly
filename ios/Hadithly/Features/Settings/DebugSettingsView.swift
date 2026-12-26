@@ -51,10 +51,8 @@ struct DebugSettingsView: View {
                             .appFont(.footnote)
                         if plan == .free {
                             NavigationLink("Preview paywall") {
-                                FinishingPaywallOptions(showTotal: true)
-                                    .navigationTitle("Sample prices")
-                                    .appBarTypography()
-                                    .navigationBarTitleDisplayMode(.inline)
+                                FinishingPaywallOptions()
+                                    .settingsNavigationTitle("Sample prices")
                             }
                             .accessibilityIdentifier("debug.paywall")
                         }
@@ -115,7 +113,6 @@ private struct DebugOnboardingView: View {
     let session: DebugReplay
     @State private var language = "en"
     @Environment(\.dismiss) private var dismiss
-    @Environment(AppEnvironment.self) private var environment
 
     var body: some View {
         OnboardingFlowView(firstReadingSource: Self.sample, replayLanguage: $language) { dismiss() }
@@ -130,7 +127,7 @@ private struct DebugOnboardingView: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("debug.closePreview")
             }
-            .modifier(ScenicLaunch(scene: environment.preferences.preferences.appScene ?? .original))
+            .modifier(WordmarkLaunch(explicitReplay: true))
     }
 
     private static func sample(_ locale: String) -> AsyncThrowingStream<FirstReadingResult, Error> {

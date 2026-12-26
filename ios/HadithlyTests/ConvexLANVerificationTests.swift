@@ -22,6 +22,55 @@ final class ConvexLANVerificationTests: XCTestCase {
         }
     }
 
+    func testLanguageRequestHostedClientRequiresExplicitTrustedOrigin() {
+        let valid = "https://deployment.convex.cloud"
+        XCTAssertTrue(LanguageRequestTransport.hostedAvailable(configured: valid, enabled: true))
+        XCTAssertFalse(LanguageRequestTransport.hostedAvailable(configured: valid, enabled: false))
+        for invalid in [
+            nil, "", "http://deployment.convex.cloud", "https://deployment.convex.cloud.evil.example",
+            "https://example.invalid", "https://deployment.convex.cloud:443", "https://deployment.convex.cloud/path",
+            "https://user@deployment.convex.cloud", "https://deployment.convex.cloud?x=1",
+        ] {
+            XCTAssertFalse(LanguageRequestTransport.hostedAvailable(configured: invalid, enabled: true))
+        }
+    }
+
+    func testLanguageRequestPickerOffersOnlyUnrestrictedExplicitContexts() {
+        XCTAssertTrue(
+            LanguageRequestTransport.pickerPermits(
+                unrestricted: true, completed: false,
+                websitePreview: false, onboarding: false, settings: true))
+        XCTAssertTrue(
+            LanguageRequestTransport.pickerPermits(
+                unrestricted: true, completed: false,
+                websitePreview: false, onboarding: true, settings: false))
+        XCTAssertFalse(
+            LanguageRequestTransport.pickerPermits(
+                unrestricted: false, completed: false,
+                websitePreview: false, onboarding: false, settings: true))
+        XCTAssertFalse(
+            LanguageRequestTransport.pickerPermits(
+                unrestricted: true, completed: true,
+                websitePreview: false, onboarding: true, settings: false))
+        XCTAssertFalse(
+            LanguageRequestTransport.pickerPermits(
+                unrestricted: true, completed: false,
+                websitePreview: false, onboarding: false, settings: false))
+    }
+
+    func testLanguageRequestTimeoutAndDismissalRejectLateCompletion() {
+        var fence = LanguageRequestSendAttempt()
+        let timedOut = fence.begin()
+        XCTAssertTrue(fence.finish(timedOut))
+        let retry = fence.begin()
+        XCTAssertFalse(fence.finish(timedOut))
+        fence.cancel()
+        XCTAssertFalse(fence.finish(retry))
+        let fresh = fence.begin()
+        XCTAssertTrue(fence.finish(fresh))
+        XCTAssertFalse(fence.finish(fresh))
+    }
+
     func testPhysicalDebugBuildReadsFromPrivateLAN() async throws {
         #if targetEnvironment(simulator)
         throw XCTSkip("Requires an iPhone connected to the Mac's local network")

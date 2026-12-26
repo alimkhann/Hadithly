@@ -105,11 +105,11 @@ struct SystemReaderHapticPlayer: ReaderHapticPlayer {
     func play(_ event: ReaderHapticEvent) {
         switch ReaderHaptics.style(for: event) {
         case .light:
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            AppHaptics.impact(.light)
         case .medium:
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            AppHaptics.impact(.medium)
         case .error:
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            AppHaptics.notification(.error)
         }
     }
 }

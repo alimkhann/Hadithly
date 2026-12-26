@@ -44,3 +44,6 @@ legacy/
 # Owner-local derived topic catalog
 /catalog/private/
 /backend/tools/topics/.private/
+
+# Owner-authorized temporary Reader appearance fixture (never ship or commit)
+/ios/Hadithly/Resources/ReaderAppearanceBukhari.json

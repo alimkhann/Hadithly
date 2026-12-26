@@ -94,10 +94,10 @@
     <string name="settings_privacy_data" formatted="false">Gizlilik ve veriler</string>
     <string name="settings_help_support" formatted="false">Yardım ve destek</string>
     <string name="settings_about_legal" formatted="false">Hakkında ve yasal bilgiler</string>
-    <string name="q2_quota" formatted="false">Ücretsiz plan herhangi 7 günde 5 yeni AI çevirisi içerir; Pro 100 içerir. Önbellekteki çeviriler kotayı kullanmaz. Okuma ve kayıtlı öğeler ücretsiz kalır. Yeni AI çevirileri geçici olarak kullanılamayabilir.</string>
-    <string name="q2_devices" formatted="false">Aynı Hadithly hesabıyla kendi iOS ve Android cihazlarınızda Pro kullanın. Aile Paylaşımı kapalıdır.</string>
-    <string name="q2_manage" formatted="false">Faturalandırmayı satın aldığınız mağazada yönetin. Özgün Hadithly hesabınızla geri yükleyin. Pro kendi iOS ve Android cihazlarınızda çalışır; Aile Paylaşımı kapalıdır.</string>
-    <string name="q2_wait" formatted="false">Önceki çeviriler 7 günlük pencereden çıktığında Pro kotanız geri gelir. Önbellekteki çeviriler ve okuma kullanılabilir kalır.</string>
+    <string name="q2_quota" formatted="false">Ücretsiz plan herhangi 7 günde 5 yeni AI çevirisi içerir; Hadithly+ 100 içerir. Önbellekteki çeviriler kotayı kullanmaz. Okuma ve kayıtlı öğeler ücretsiz kalır. Yeni AI çevirileri geçici olarak kullanılamayabilir.</string>
+    <string name="q2_devices" formatted="false">Aynı Hadithly hesabıyla kendi iOS ve Android cihazlarınızda Hadithly+ kullanın. Aile Paylaşımı kapalıdır.</string>
+    <string name="q2_manage" formatted="false">Faturalandırmayı satın aldığınız mağazada yönetin. Özgün Hadithly hesabınızla geri yükleyin. Hadithly+ kendi iOS ve Android cihazlarınızda çalışır; Aile Paylaşımı kapalıdır.</string>
+    <string name="q2_wait" formatted="false">Önceki çeviriler 7 günlük pencereden çıktığında Hadithly+ kotanız geri gelir. Önbellekteki çeviriler ve okuma kullanılabilir kalır.</string>
     <string name="diagnostics_consent" formatted="false">Çökme raporlarını gönder</string>
     <string name="diagnostics_privacy" formatted="false">İsteğe bağlı. Düzeltilmiş hata ve derleme bilgilerini Sentry’ye gönderir. Okuma metni veya hesap ayrıntıları gönderilmez. Raporlar 30 gün sonra sona erer. Kapatmak bu cihazdaki bekleyen raporları temizler.</string>
     <plurals name="settings_languages_available">
@@ -160,6 +160,14 @@
     <string name="unified_multiple_assessments">Multiple assessments</string>
     <string name="unified_no_assessment">No assessment supplied</string>
     <string name="library_choose_edition">Choose an edition</string>
+    <string name="settings_haptics_enabled">Dokunsal geri bildirim</string>
+    <string name="settings_show_tab_labels">Sekme adlarını göster</string>
     <string name="library_standard_edition">Standard edition</string>
     <string name="library_fawaz_arabic_edition">Fawaz · Arabic edition %1$d</string>
+    <string name="profile_acknowledgements">Teşekkürler</string>
+    <string name="profile_model_modified">Aydınlatma, kadraj ve malzemeler uyarlandı.</string>
+    <string name="profile_details">Ayrıntılar</string>
+    <string name="profile_background_image">Arka plan resmi</string>
+    <string name="profile_dimming">Karartma</string>
+    <string name="profile_guest">Misafir</string>
 </resources>

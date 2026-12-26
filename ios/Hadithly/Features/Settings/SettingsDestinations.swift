@@ -1,41 +1,38 @@
 import ClerkKit
 import ConvexMobile
+import ImageIO
 import LocalAuthentication
 import PhotosUI
+import StoreKit
 import SwiftUI
 import UserNotifications
 
 // MARK: - Shared pieces (native)
 
-// Monochrome: interactive elements resolve to white; semantic colors
-// (red destructive, amber bookmark, pink favorite, emerald grade dots and
-// success) keep their meaning. No other hue is used for chrome.
-private var settingsTint: Color { Theme.accent }
-
+// Settings follows the actual current app or Reader palette. Semantic
+// destructive and success colors retain their meaning.
 private struct SettingsPane: View {
     @Environment(\.readerPalette) private var palette
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
 
-    var body: some View {
-        if reduceTransparency || contrast == .increased || AppMode.isPrivatePreview {
-            palette.surface
-        } else {
-            Rectangle().fill(.thinMaterial)
-                .overlay(palette.surface.opacity(palette.isDark ? 0.18 : 0.26))
-        }
+    var body: some View { palette.surface }
+}
+
+private struct SettingsRowAppearance: ViewModifier {
+    @Environment(\.readerPalette) private var palette
+    func body(content: Content) -> some View {
+        content.listRowBackground(SettingsPane())
+            .listRowSeparatorTint(palette.textPrimary.opacity(0.07))
+            .listSectionSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 16))
     }
 }
 
 extension View {
-    func scenicSettingsRows() -> some View {
-        listRowBackground(SettingsPane())
-            .listRowSeparatorTint(.primary.opacity(0.14))
-            .listSectionSeparator(.hidden)
-    }
+    func scenicSettingsRows() -> some View { modifier(SettingsRowAppearance()) }
 
     func scenicSettingsList(reader: Bool = false) -> some View {
         scrollContentBackground(.hidden)
+            .settingsNoTopScrollCurtain()
             .background {
                 if reader { ReaderSheetScenery() } else { DashboardBackdrop() }
             }
@@ -60,24 +57,58 @@ struct SettingsList<Content: View>: View {
         .listStyle(.insetGrouped)
         .toggleStyle(SettingsToggleStyle())
         .scenicSettingsList(reader: usesReaderSeparators)
-        .appNavigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .settingsNavigationTitle(title)
     }
 }
 
-private struct SettingsToggleStyle: ToggleStyle {
-    @Environment(\.readerPalette) private var palette
-
+struct SettingsToggleStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Toggle(isOn: configuration.$isOn) {
             configuration.label
         }
         .toggleStyle(.switch)
+        .tint(Theme.brand)
+    }
+}
+
+/// Full contextual disclosure without making secondary detail the default
+/// layout. SwiftUI supplies the expandable control and VoiceOver state.
+struct SettingsDisclosure<Content: View>: View {
+    let title: LocalizedStringKey
+    let identifier: String
+    let content: Content
+    @Environment(\.readerPalette) private var palette
+    @State private var expanded = false
+
+    init(_ title: LocalizedStringKey, identifier: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.identifier = identifier
+        self.content = content()
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 8) {
+                content
+            }
+            .appFont(.footnote)
+            .foregroundStyle(palette.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 6)
+            .accessibilityElement(children: .contain)
+        } label: {
+            Text(title).appFont(.subheadline, weight: .medium)
+                .foregroundStyle(palette.textSecondary)
+                .frame(minHeight: 44, alignment: .leading)
+                .accessibilityIdentifier(identifier + ".label")
+        }
         .tint(palette.textSecondary)
+        .accessibilityIdentifier(identifier)
     }
 }
 
 private struct SettingsLinkRow: View {
+    @Environment(\.readerPalette) private var palette
     let title: LocalizedStringKey
     let subtitle: String?
     let systemImage: String
@@ -87,21 +118,21 @@ private struct SettingsLinkRow: View {
         Link(destination: destination) {
             HStack(spacing: Theme.Spacing.md) {
                 Image(systemName: systemImage)
-                    .foregroundStyle(Theme.textPrimary)
+                    .foregroundStyle(palette.textPrimary)
                     .frame(width: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .foregroundStyle(Theme.textPrimary)
+                        .foregroundStyle(palette.textPrimary)
                     if let subtitle {
                         Text(subtitle)
                             .appFont(.caption)
-                            .foregroundStyle(Theme.textSecondary)
+                            .foregroundStyle(palette.textSecondary)
                     }
                 }
                 Spacer()
                 Image(systemName: "arrow.up.right")
                     .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
+                    .foregroundStyle(palette.textSecondary)
             }
         }
     }
@@ -124,198 +155,805 @@ enum ProfilePhotoChange {
     }
 }
 
-struct ProfileView: View {
-    @Environment(\.locale) private var uiLocale
-    @Environment(AppEnvironment.self) private var environment
-    @Environment(Clerk.self) private var clerk
+enum ProfileAvatarStyle: String, CaseIterable, Identifiable {
+    case initials, person, photo, google
+    var id: String { rawValue }
+    static let metadataKey = "hadithlyAvatarStyle"
 
-    @Environment(\.dismiss) private var dismiss
-    @State private var owner: LibrarySyncSession?
-    @State private var firstName = ""
-    @State private var lastName = ""
-    @State private var isSigningOut = false
-    @State private var isDeletingAccount = false
-    @State private var notice: String?
-    @State private var isSaving = false
-    @State private var photoItem: PhotosPickerItem?
-    @State private var isUploadingPhoto = false
+    static func current(_ user: ClerkKit.User?) -> Self {
+        guard let user else { return .person }
+        if case .object(let metadata)? = user.unsafeMetadata,
+            case .string(let raw)? = metadata[metadataKey], let style = Self(rawValue: raw)
+        {
+            return style == .google && googleURL(user) == nil ? .initials : style
+        }
+        if let google = googleURL(user), safeURL(user.imageUrl, google: true) == google { return .google }
+        return user.hasImage ? .photo : .initials
+    }
 
-    private var endingSession: Bool { isSigningOut || isDeletingAccount }
+    static func googleURL(_ user: ClerkKit.User?) -> URL? {
+        user?.verifiedExternalAccounts.filter { $0.provider == "google" || $0.provider == "oauth_google" }
+            .sorted { $0.id < $1.id }.compactMap { safeURL($0.imageUrl, google: true) }.first
+    }
+
+    static func safeURL(_ value: String?, google: Bool = false) -> URL? {
+        guard let value, let url = URL(string: value), url.scheme == "https", url.user == nil, url.password == nil,
+            let host = url.host?.lowercased(),
+            ["img.clerk.com", "images.clerk.dev"].contains(host) || (google && host == "lh3.googleusercontent.com")
+        else { return nil }
+        return url
+    }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .initials: "Initials"
+        case .person: "Default icon"
+        case .photo: "Choose photo"
+        case .google: "Google photo"
+        }
+    }
+}
+
+/// One account-scoped image store for the profile and its moving avatar.
+@MainActor @Observable
+private final class ProfileAvatarImages {
+    private var owner: String?
+    private var images: [URL: UIImage] = [:]
+
+    func image(for user: ClerkKit.User?, style: ProfileAvatarStyle) -> UIImage? {
+        guard owner == user?.id, let url = url(for: user, style: style) else { return nil }
+        return images[url]
+    }
+
+    private func url(for user: ClerkKit.User?, style: ProfileAvatarStyle) -> URL? {
+        switch style {
+        case .google: ProfileAvatarStyle.googleURL(user)
+        case .photo: ProfileAvatarStyle.safeURL(user?.imageUrl)
+        default: nil
+        }
+    }
+
+    func remember(_ image: UIImage, for user: ClerkKit.User, style: ProfileAvatarStyle) {
+        guard owner == user.id, let url = url(for: user, style: style) else { return }
+        images[url] = image
+    }
+
+    func load(_ user: ClerkKit.User?) async {
+        let id = user?.id
+        if owner != id {
+            owner = id
+            images.removeAll()
+        }
+        guard let id else { return }
+        let urls = Set([url(for: user, style: .photo), url(for: user, style: .google)].compactMap { $0 })
+        for url in urls where images[url] == nil {
+            guard !Task.isCancelled, owner == id else { return }
+            if let (data, response) = try? await URLSession.shared.data(from: url),
+                let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                data.count <= 8 * 1024 * 1024, let image = UIImage(data: data),
+                !Task.isCancelled, owner == id
+            {
+                images[url] = image
+            }
+        }
+    }
+}
+
+struct ProfileAvatarContent: View {
+    let user: ClerkKit.User?
+    let style: ProfileAvatarStyle
+    let diameter: CGFloat
+    var preview: UIImage? = nil
+    var sharedImage: UIImage? = nil
+    var usesSharedImage = false
+    @Environment(\.readerPalette) private var palette
 
     var body: some View {
-        SettingsList("Profile") {
-            Section {
-                HStack(spacing: Theme.Spacing.lg) {
-                    avatar
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(displayName)
-                            .appFont(.headline)
-                            .foregroundStyle(Theme.textPrimary)
-                        if let email = clerk.user?.primaryEmailAddress?.emailAddress {
-                            Text(email)
-                                .appFont(.footnote)
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-                        if clerk.user?.hasImage != true {
-                            Text("Avatar is set by your sign-in method.")
-                                .appFont(.caption2)
-                                .foregroundStyle(Theme.textSecondary)
-                        }
+        Group {
+            if style == .photo, let preview {
+                Image(uiImage: preview).resizable().scaledToFill()
+            } else if let sharedImage {
+                Image(uiImage: sharedImage).resizable().scaledToFill()
+            } else if !usesSharedImage,
+                let url = style == .google
+                    ? ProfileAvatarStyle.googleURL(user)
+                    : (style == .photo ? ProfileAvatarStyle.safeURL(user?.imageUrl) : nil)
+            {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image { image.resizable().scaledToFill() } else { placeholder }
+                }
+            } else {
+                placeholder
+            }
+        }
+        .frame(width: diameter, height: diameter)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var placeholder: some View {
+        if style == .initials || ((style == .photo || style == .google) && user != nil) {
+            let name = [user?.firstName, user?.lastName].compactMap { $0 }.joined(separator: " ")
+            let letters = name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
+                .uppercased()
+            if !letters.isEmpty {
+                Text(letters).appFont(scaledSize: diameter * 0.36, weight: .semibold).foregroundStyle(
+                    palette.textPrimary)
+            } else {
+                person
+            }
+        } else {
+            person
+        }
+    }
+    private var person: some View {
+        Image(systemName: "person.fill").font(.system(size: diameter * 0.39, weight: .medium))
+            .foregroundStyle(palette.textPrimary)
+    }
+}
+
+extension View {
+    @ViewBuilder fileprivate func profileAvatarGlass(interactive: Bool) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(interactive ? .regular.interactive() : .regular, in: Circle())
+        } else {
+            self.background(.regularMaterial, in: Circle())
+        }
+    }
+}
+
+private struct ProfileAvatarPresentation {
+    let user: ClerkKit.User
+    let owner: LibrarySyncSession
+    let frame: CGRect
+    let style: ProfileAvatarStyle
+    let image: UIImage?
+}
+
+struct ProfileIdentityHeader: View {
+    let account: ClerkKit.User?
+    let owner: LibrarySyncSession?
+    let confirmedGuest: Bool
+    let onSignIn: () -> Void
+    @Environment(\.locale) private var locale
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.accessibilityReduceTransparency) private var opaqueName
+    @Environment(\.colorSchemeContrast) private var nameContrast
+    @State private var editedUser: ClerkKit.User?
+    @State private var editing = false
+    @State private var nameDraft = ""
+    @State private var saving = false
+    @State private var notice: String?
+    @State private var showAvatar = false
+    @State private var avatarInFlight = false
+    @State private var avatarTicket: ProfileAvatarPresentation?
+    @State private var avatarFrame: CGRect = .zero
+    @State private var avatarImages = ProfileAvatarImages()
+    @FocusState private var focused: Bool
+    @ScaledMetric(relativeTo: .largeTitle) private var avatarSize = 112.0
+    @ScaledMetric(relativeTo: .largeTitle) private var nameSize = 40.0
+
+    private var user: ClerkKit.User? { editedUser?.id == account?.id ? (editedUser ?? account) : account }
+    private var name: String {
+        guard let user else { return AppLocalization.string(confirmedGuest ? "Guest" : "Account", locale: locale) }
+        let full = [user.firstName, user.lastName].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }.joined(separator: " ")
+        return full.isEmpty ? (user.username ?? AppLocalization.string("Account", locale: locale)) : full
+    }
+    private var canEdit: Bool { owner != nil && owner == currentLibrarySession() && user?.id == owner?.subject }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Button {
+                AppHaptics.selection()
+                if canEdit {
+                    if editing { closeName() }
+                    presentAvatar(true)
+                } else if confirmedGuest {
+                    onSignIn()
+                }
+            } label: {
+                ZStack(alignment: .bottomTrailing) {
+                    ProfileAvatarContent(
+                        user: user, style: ProfileAvatarStyle.current(user), diameter: min(avatarSize, 148) - 16,
+                        sharedImage: avatarImages.image(for: user, style: ProfileAvatarStyle.current(user)),
+                        usesSharedImage: true
+                    )
+                    .padding(8)
+                    .profileAvatarGlass(interactive: true)
+                    if canEdit {
+                        Image(systemName: "pencil").font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(palette.textPrimary).frame(width: 32, height: 32)
+                            .profileAvatarGlass(interactive: true)
+                            .accessibilityHidden(true)
                     }
-                    Spacer()
+                }
+                .contentShape(Circle())
+                .opacity(avatarInFlight ? 0 : 1)
+            }
+            .buttonStyle(.plain)
+            .disabled(showAvatar || !canEdit && !confirmedGuest || saving)
+            .accessibilityLabel(canEdit ? Text("Edit profile") : Text("Sign in"))
+            .accessibilityIdentifier(canEdit ? "settings.profile.changePhoto" : "profile.avatar.signin")
+            .onGeometryChange(for: CGRect.self) {
+                $0.frame(in: .global)
+            } action: {
+                avatarFrame = $0
+            }
+
+            if editing && canEdit {
+                TextField("Name", text: $nameDraft)
+                    .appFont(.largeTitle, scaledSize: nameSize, weight: .bold)
+                    .foregroundStyle(palette.textPrimary).multilineTextAlignment(.center)
+                    .textContentType(.name).submitLabel(.done).focused($focused)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .disabled(saving).accessibilityIdentifier("settings.profile.nameField")
+                    .onSubmit { Task { await saveName() } }
+                    .task {
+                        await Task.yield()
+                        if editing { focused = true }
+                    }
+            } else if canEdit {
+                Button {
+                    guard canEdit else { return }
+                    nameDraft = name
+                    notice = nil
+                    AppHaptics.selection()
+                    editing = true
+                } label: {
+                    nameLabel.frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .contentShape(Rectangle())
+                .accessibilityValue(Text(user?.primaryEmailAddress?.emailAddress ?? ""))
+                .accessibilityIdentifier("settings.row.profile")
+            } else {
+                nameLabel
+            }
+            if let user, canEdit {
+                if user.createdAt.timeIntervalSince1970 > 0, user.createdAt <= Date() {
+                    let date = user.createdAt.formatted(.dateTime.month(.wide).year().locale(locale))
+                    Text("Member since \(date)").appFont(.caption).foregroundStyle(palette.textSecondary)
+                }
+                ConnectedSignInProviders(accounts: user.externalAccounts)
+            } else if confirmedGuest {
+                Button(action: onSignIn) {
+                    Text("Sign in").appFont(.subheadline, weight: .semibold)
+                        .foregroundStyle(palette.onInteractive).padding(.horizontal, 20).frame(minHeight: 44)
+                        .background(palette.interactive, in: Capsule())
+                }.buttonStyle(.plain).accessibilityIdentifier("settings.signin")
+            }
+            if let notice { ProfileStatusNotice(source: notice) }
+        }
+        .padding(.bottom, 8).frame(maxWidth: .infinity)
+        .task(
+            id: "\(user?.id ?? "")|\(user?.imageUrl ?? "")|\(ProfileAvatarStyle.googleURL(user)?.absoluteString ?? "")"
+        ) {
+            await avatarImages.load(user)
+        }
+        .onChange(of: account) { _, next in if next != editedUser { editedUser = nil } }
+        .onDisappear { if editing && !saving { closeName() } }
+        .fullScreenCover(
+            isPresented: $showAvatar,
+            onDismiss: {
+                avatarInFlight = false
+                avatarTicket = nil
+            },
+            content: {
+                if let ticket = avatarTicket, currentLibrarySession() == ticket.owner {
+                    ProfileAvatarSheet(
+                        ticket: ticket, images: avatarImages, onFlightStart: { avatarInFlight = true },
+                        onClose: { presentAvatar(false) },
+                        onSave: { updated in
+                            if currentLibrarySession() == ticket.owner { editedUser = updated }
+                        }
+                    )
+                    .presentationBackground(.clear)
+                } else {
+                    Color.clear.task { presentAvatar(false) }
+                }
+            }
+        )
+    }
+
+    private func presentAvatar(_ open: Bool) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            if open {
+                guard let user, let owner, canEdit else { return }
+                let style = ProfileAvatarStyle.current(user)
+                avatarTicket = ProfileAvatarPresentation(
+                    user: user, owner: owner, frame: avatarFrame,
+                    style: style, image: avatarImages.image(for: user, style: style))
+                showAvatar = true
+            } else {
+                avatarInFlight = false
+                showAvatar = false
+            }
+        }
+    }
+
+    private var nameLabel: some View {
+        let label = Text(name).appFont(.largeTitle, scaledSize: nameSize, weight: .bold)
+            .multilineTextAlignment(.center)
+        return label.foregroundStyle(
+            canEdit && !opaqueName && nameContrast != .increased ? Color.clear : palette.textPrimary
+        )
+        .overlay {
+            if canEdit && !opaqueName && nameContrast != .increased {
+                Rectangle().fill(.regularMaterial)
+                    .overlay {
+                        LinearGradient(
+                            colors: [
+                                palette.textPrimary.opacity(0.82), palette.textPrimary.opacity(0.48),
+                                palette.textPrimary.opacity(0.74),
+                            ],
+                            startPoint: .top, endPoint: .bottom)
+                    }
+                    .mask(label.foregroundStyle(.white))
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }.accessibilityAddTraits(.isHeader)
+    }
+    private func closeName() {
+        focused = false
+        editing = false
+    }
+    private func saveName() async {
+        guard let owner, let user, canEdit, !saving else { return }
+        let normalized = nameDraft.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !normalized.isEmpty else {
+            closeName()
+            return
+        }
+        guard normalized != name.split(whereSeparator: \.isWhitespace).joined(separator: " ") else {
+            closeName()
+            return
+        }
+        let parts = normalized.split(separator: " ", maxSplits: 1).map(String.init)
+        saving = true
+        notice = nil
+        defer { saving = false }
+        do {
+            let updated = try await user.update(.init(firstName: parts[0], lastName: parts.count > 1 ? parts[1] : ""))
+            guard currentLibrarySession() == owner else { return }
+            editedUser = updated
+            closeName()
+        } catch { if currentLibrarySession() == owner { notice = ProfileNotice.nameFailed.rawValue } }
+    }
+}
+
+private struct ProfileAvatarSheet: View {
+    let ticket: ProfileAvatarPresentation
+    let images: ProfileAvatarImages
+    let onFlightStart: () -> Void
+    let onClose: () -> Void
+    let onSave: (ClerkKit.User) -> Void
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.layoutDirection) private var direction
+    @State private var opened = false
+    @State private var closing = false
+    @State private var flightUser: ClerkKit.User?
+    @State private var flightStyle: ProfileAvatarStyle?
+    @State private var flightPreview: UIImage?
+    @State private var flightImage: UIImage?
+    @State private var selection: ProfileAvatarStyle
+    @State private var carouselDrag: CGFloat = 0
+    @GestureState private var carouselTouch = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var photoData: Data?
+    @State private var preview: UIImage?
+    @State private var busy = false
+    @State private var loading = false
+    @State private var notice: String?
+    init(
+        ticket: ProfileAvatarPresentation, images: ProfileAvatarImages, onFlightStart: @escaping () -> Void,
+        onClose: @escaping () -> Void, onSave: @escaping (ClerkKit.User) -> Void
+    ) {
+        self.ticket = ticket
+        self.images = images
+        self.onFlightStart = onFlightStart
+        self.onClose = onClose
+        self.onSave = onSave
+        _selection = State(initialValue: ticket.style)
+    }
+    private var user: ClerkKit.User { ticket.user }
+    private var owner: LibrarySyncSession { ticket.owner }
+    private var sourceFrame: CGRect { ticket.frame }
+    private var style: ProfileAvatarStyle { selection }
+    private var options: [ProfileAvatarStyle] {
+        [.initials, .person, .photo] + (ProfileAvatarStyle.googleURL(user) == nil ? [] : [.google])
+    }
+    private var canSave: Bool {
+        !busy && !loading && currentLibrarySession() == owner && (style != .photo || photoData != nil || user.hasImage)
+    }
+    var body: some View {
+        GeometryReader { proxy in
+            let width = min(proxy.size.width - 16, 520)
+            let height = min(proxy.size.height * 0.62, 580)
+            let sheet = CGRect(
+                x: (proxy.size.width - width) / 2, y: proxy.size.height - 10 - height, width: width, height: height)
+            let source =
+                sourceFrame.isEmpty
+                ? CGRect(x: sheet.midX - 56, y: proxy.size.height * 0.19 - 56, width: 112, height: 112) : sourceFrame
+            let scale = min(1, height / 540)
+            let diameter = 142 * scale
+            let destination = CGRect(
+                x: sheet.midX - diameter / 2, y: sheet.minY + 40 + 143 * scale - diameter / 2, width: diameter,
+                height: diameter)
+            AvatarSheetMorph(
+                progress: opened ? 1 : 0, source: source, sheet: sheet, destination: destination,
+                reducedMotion: reducedMotion || dynamicTypeSize.isAccessibilitySize,
+                reduceTransparency: reduceTransparency,
+                palette: palette, onBackdrop: { if !busy { close() } },
+                panel: { handoff in
+                    panel(width: width, height: height, avatarHandoff: handoff)
+                },
+                hero: { amount in
+                    ZStack {
+                        Circle().fill(palette.surfaceElevated.opacity(Double(amount)))
+                            .profileAvatarGlass(interactive: false)
+                        Circle().strokeBorder(palette.textPrimary.opacity(0.10), lineWidth: 1)
+                        ProfileAvatarContent(
+                            user: flightUser ?? user, style: flightStyle ?? ticket.style,
+                            diameter: diameter
+                                * ((max(1, source.width - 16) / max(1, source.width)) * (1 - amount) + 0.79 * amount),
+                            preview: flightPreview,
+                            sharedImage: closing ? flightImage : ticket.image,
+                            usesSharedImage: true)
+                    }.frame(width: diameter, height: diameter)
+                }
+            )
+            .accessibilityAddTraits(.isModal)
+            .accessibilityAction(.escape) { if !busy { close() } }
+        }.ignoresSafeArea()
+            .foregroundStyle(palette.textPrimary)
+            .interactiveDismissDisabled(true)
+            .task {
+                onFlightStart()
+                // Establish the source pose on a presented frame before the flight.
+                try? await Task.sleep(for: .milliseconds(17))
+                guard !Task.isCancelled else { return }
+                withAnimation(
+                    reducedMotion ? .easeOut(duration: 0.12) : .timingCurve(0.20, 0.75, 0.20, 1, duration: 0.37)
+                ) { opened = true }
+            }
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                Task {
+                    loading = true
+                    defer { loading = false }
+                    do {
+                        guard let data = try await item.loadTransferable(type: Data.self),
+                            data.count <= 30 * 1024 * 1024,
+                            let source = CGImageSourceCreateWithData(data as CFData, nil),
+                            let image = CGImageSourceCreateThumbnailAtIndex(
+                                source, 0,
+                                [
+                                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                    kCGImageSourceCreateThumbnailWithTransform: true,
+                                    kCGImageSourceThumbnailMaxPixelSize: 1024,
+                                ] as CFDictionary),
+                            let compressed = UIImage(cgImage: image).jpegData(compressionQuality: 0.88),
+                            currentLibrarySession() == owner
+                        else {
+                            notice = "Could not read that photo."
+                            return
+                        }
+                        photoData = compressed
+                        preview = UIImage(cgImage: image)
+                        selection = .photo
+                        notice = nil
+                    } catch { if currentLibrarySession() == owner { notice = "Could not read that photo." } }
+                }
+            }
+    }
+    private func panel(width: CGFloat, height: CGFloat, avatarHandoff: CGFloat) -> some View {
+        let scale = min(1, height / 540)
+        let spacing = max(8, 18 * scale)
+        return VStack(spacing: 0) {
+            HStack {
+                Text("Profile photo").appFont(.title2, weight: .bold)
+                Spacer()
+                Button {
+                    close()
+                } label: {
+                    Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 40, height: 40)
+                        .readerControlSurface(in: Circle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Close").disabled(busy)
+            }.frame(height: dynamicTypeSize.isAccessibilitySize ? nil : 40)
+                .padding(.horizontal, 22).padding(.top, 18 * scale)
+            if dynamicTypeSize.isAccessibilitySize || height < 400 {
+                ScrollView { avatarChoices(scale: scale, avatarHandoff: avatarHandoff) }
+                    .scrollIndicators(.hidden).sheetTopEdgeBlur()
+            } else {
+                avatarChoices(scale: scale, avatarHandoff: avatarHandoff)
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
+            Group {
+                if style == .photo && photoData == nil && !user.hasImage {
                     PhotosPicker(selection: $photoItem, matching: .images) {
-                        Image(systemName: "photo.badge.plus")
-                            .font(.title3)
-                            .foregroundStyle(settingsTint)
+                        primaryLabel("Choose photo", symbol: "photo.on.rectangle")
+                    }
+                    .buttonStyle(.plain).disabled(busy || loading)
+                } else {
+                    Button {
+                        Task { await save() }
+                    } label: {
+                        primaryLabel("Save")
+                    }
+                    .buttonStyle(.plain).disabled(!canSave).accessibilityIdentifier("profile.avatar.save")
+                }
+            }.padding(.horizontal, 19).padding(.top, spacing).padding(.bottom, 62 * scale)
+        }
+    }
+
+    private func avatarChoices(scale: CGFloat, avatarHandoff: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: 45 * scale).accessibilityHidden(true)
+            carousel(diameter: 142 * scale, height: 160 * scale, transition: avatarHandoff)
+            Color.clear.frame(height: 28 * scale).accessibilityHidden(true)
+            Text(style.title).appFont(.title2, weight: .bold).multilineTextAlignment(.center)
+                .id(style).transition(.opacity.combined(with: .offset(y: reducedMotion ? 0 : 5)))
+                .animation(reducedMotion ? nil : .easeInOut(duration: 0.18), value: style)
+                .frame(minHeight: 48 * scale)
+            if style == .photo && (photoData != nil || user.hasImage) {
+                PhotosPicker(selection: $photoItem, matching: .images) {
+                    Label("Choose photo", systemImage: "photo.on.rectangle")
+                        .appFont(.footnote, weight: .semibold).foregroundStyle(palette.textPrimary)
+                        .padding(.horizontal, 14).frame(minHeight: 44)
+                        .background(palette.surfaceElevated, in: Capsule())
+                }.buttonStyle(.plain).disabled(busy || loading)
+            } else {
+                Color.clear.frame(height: 44 * scale).accessibilityHidden(true)
+            }
+            if let notice { ProfileStatusNotice(source: notice).padding(.horizontal, 18) }
+        }.frame(maxWidth: .infinity)
+    }
+
+    private func carousel(diameter: CGFloat, height: CGFloat, transition: CGFloat) -> some View {
+        GeometryReader { proxy in
+            let step = min(diameter, proxy.size.width * 0.40)
+            let selectedIndex = options.firstIndex(of: style) ?? 0
+            let sign: CGFloat = direction == .rightToLeft ? -1 : 1
+            let ownsCenter = transition >= 0.999
+            let neighborReveal = min(1, max(0, (transition - 0.72) / 0.25))
+            ZStack {
+                Circle().fill(palette.surfaceElevated).frame(width: diameter, height: diameter)
+                    .profileAvatarGlass(interactive: true)
+                    .overlay { Circle().strokeBorder(palette.textPrimary.opacity(0.10), lineWidth: 1) }
+                    .opacity(ownsCenter ? 1 : 0)
+                ForEach(Array(options.enumerated()), id: \.element) { index, item in
+                    let distance = CGFloat(index - selectedIndex) + carouselDrag * sign / max(1, step)
+                    Button {
+                        choose(item)
+                    } label: {
+                        Group {
+                            if item == .photo && preview == nil && !user.hasImage {
+                                Image(systemName: "photo.on.rectangle").font(
+                                    .system(size: diameter * 0.34, weight: .medium))
+                            } else {
+                                ProfileAvatarContent(
+                                    user: user, style: item, diameter: diameter * 0.79, preview: preview,
+                                    sharedImage: images.image(for: user, style: item), usesSharedImage: true)
+                            }
+                        }
+                        .frame(width: step, height: height)
+                        .scaleEffect(reducedMotion ? 1 : 1 - 0.48 * min(abs(distance), 1))
+                        .opacity(
+                            abs(distance) > 1.55
+                                ? 0
+                                : (1 - 0.46 * min(abs(distance), 1))
+                                    * (item == style ? (ownsCenter ? 1 : 0) : neighborReveal)
+                        )
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(isUploadingPhoto || endingSession)
-                    .accessibilityIdentifier("settings.profile.changePhoto")
-                    .onChange(of: photoItem) { _, item in
-                        Task { await uploadPhoto(item) }
+                    .offset(x: distance * step * sign)
+                    .allowsHitTesting(ownsCenter && abs(distance) < 1.5)
+                    .accessibilityHidden(abs(index - selectedIndex) > 1)
+                    .accessibilityLabel(Text(item.title))
+                    .accessibilityAddTraits(style == item ? .isSelected : [])
+                    .accessibilityIdentifier("profile.avatar.\(item.rawValue)")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .clipped()
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 3)
+                    .updating($carouselTouch) { _, active, _ in active = true }
+                    .onChanged { value in
+                        let delta = value.translation.width * sign
+                        let lower = -CGFloat(options.count - 1 - selectedIndex) * step
+                        let upper = CGFloat(selectedIndex) * step
+                        let limited = min(upper, max(lower, delta))
+                        let elastic = limited + (delta - limited) * 0.24
+                        var transaction = Transaction(animation: nil)
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) { carouselDrag = elastic * sign }
                     }
-                }
-                .padding(.vertical, Theme.Spacing.xs)
-            }
-
-            Section("Name") {
-                TextField("First name", text: $firstName)
-                TextField("Last name", text: $lastName)
-                Button {
-                    Task { await saveName() }
-                } label: {
-                    if isSaving {
-                        ProgressView().frame(maxWidth: .infinity)
-                    } else {
-                        Text("Save name").frame(maxWidth: .infinity)
-                    }
-                }
-                .disabled(isSaving)
-                .accessibilityIdentifier("settings.profile.saveName")
-            }
-            .disabled(endingSession)
-
-            if let notice {
-                Section {
-                    ProfileStatusNotice(source: notice)
-                }
-            }
-
-            if let session = clerk.session {
-                Section {
-                    Button(role: .destructive) {
-                        Task { await signOut(sessionID: session.id) }
-                    } label: {
-                        if isSigningOut {
-                            ProgressView().frame(maxWidth: .infinity)
-                        } else {
-                            Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+                    .onEnded { value in
+                        let delta = value.translation.width * sign
+                        let projected = value.predictedEndTranslation.width * sign
+                        let travel = abs(delta) > step * 0.16 || abs(projected) > step * 0.22
+                        let pages = travel ? max(1, min(2, Int((abs(projected) / step).rounded()))) : 0
+                        let next = min(options.count - 1, max(0, selectedIndex + (projected < 0 ? pages : -pages)))
+                        if options[next] != selection { AppHaptics.selection() }
+                        withAnimation(reducedMotion ? nil : .snappy(duration: 0.30, extraBounce: 0.02)) {
+                            selection = options[next]
+                            carouselDrag = 0
                         }
                     }
-                    .accessibilityIdentifier("settings.signout")
-                }
-                .disabled(endingSession || isSaving || isUploadingPhoto)
-
-                AccountDeletionSection(
-                    isDeleting: $isDeletingAccount, isBusy: isSigningOut || isSaving || isUploadingPhoto)
-            }
-        }
-        .task {
-            owner = currentLibrarySession()
-            firstName = clerk.user?.firstName ?? ""
-            lastName = clerk.user?.lastName ?? ""
-        }
-        .onChange(of: clerk.session?.id) { _, _ in
-            owner = nil
-            dismiss()
-        }
-    }
-
-    private var displayName: String {
-        let full = [clerk.user?.firstName, clerk.user?.lastName]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-        return full.isEmpty ? AppLocalization.string("Account", locale: uiLocale) : full
-    }
-
-    @ViewBuilder
-    private var avatar: some View {
-        if let urlString = clerk.user?.imageUrl, let url = URL(string: urlString) {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().scaledToFill()
-                default:
-                    initialsBadge
-                }
-            }
-            .frame(width: 56, height: 56)
-            .clipShape(Circle())
-            .accessibilityIdentifier("settings.profile.avatar")
-        } else {
-            initialsBadge
-                .frame(width: 56, height: 56)
-                .clipShape(Circle())
-        }
-    }
-
-    private var initialsBadge: some View {
-        ZStack {
-            Theme.surfaceElevated
-            Text(initials)
-                .appFont(.title3, weight: .semibold)
-                .foregroundStyle(Theme.textSecondary)
-        }
-    }
-
-    private var initials: String {
-        let parts = displayName.split(separator: " ")
-        let letters = parts.prefix(2).compactMap { $0.first.map(String.init) }
-        return letters.joined().uppercased()
-    }
-
-    private func signOut(sessionID: String) async {
-        guard !endingSession, clerk.session?.id == sessionID else { return }
-        isSigningOut = true
-        defer { isSigningOut = false }
-        do {
-            try await clerk.auth.signOut(sessionId: sessionID)
-            if clerk.session == nil { environment.handleSignOut() }
-        } catch {
-            notice = ProfileNotice.retry.rawValue
-        }
-    }
-
-    private func saveName() async {
-        guard let owner, currentLibrarySession() == owner, let user = clerk.session?.user else { return }
-        isSaving = true
-        defer { isSaving = false }
-        do {
-            _ = try await user.update(
-                .init(
-                    firstName: firstName.trimmingCharacters(in: .whitespacesAndNewlines),
-                    lastName: lastName.trimmingCharacters(in: .whitespacesAndNewlines)
-                ))
-            if currentLibrarySession() == owner { notice = ProfileNotice.nameSaved.rawValue }
-        } catch {
-            if currentLibrarySession() == owner { notice = ProfileNotice.nameFailed.rawValue }
-        }
-    }
-
-    private func uploadPhoto(_ item: PhotosPickerItem?) async {
-        guard let item, let owner, currentLibrarySession() == owner, let user = clerk.session?.user else { return }
-        isUploadingPhoto = true
-        defer { isUploadingPhoto = false }
-        do {
-            notice = try await ProfilePhotoChange.upload(
-                owner: owner,
-                current: currentLibrarySession,
-                load: { try await item.loadTransferable(type: Data.self) },
-                send: { _ = try await user.setProfileImage(imageData: $0) }
             )
-        } catch {
-            if currentLibrarySession() == owner { notice = "Could not update your photo. Please try again." }
+            .onChange(of: carouselTouch) { _, active in
+                if !active && carouselDrag != 0 {
+                    withAnimation(reducedMotion ? nil : .snappy(duration: 0.24)) { carouselDrag = 0 }
+                }
+            }
+            .disabled(busy || loading || closing || !ownsCenter)
+            .accessibilityAdjustableAction { direction in
+                let next = selectedIndex + (direction == .increment ? 1 : -1)
+                if options.indices.contains(next) { choose(options[next]) }
+            }
+        }.frame(height: height)
+    }
+
+    private func choose(_ next: ProfileAvatarStyle) {
+        guard !busy, !loading, next != selection else { return }
+        AppHaptics.selection()
+        withAnimation(reducedMotion ? nil : .snappy(duration: 0.28)) { selection = next }
+    }
+
+    private func primaryLabel(_ title: LocalizedStringKey, symbol: String? = nil) -> some View {
+        Group {
+            if busy || loading {
+                ProgressView()
+            } else if let symbol {
+                Label(title, systemImage: symbol).appFont(.headline)
+            } else {
+                Text(title).appFont(.headline)
+            }
+        }.frame(maxWidth: .infinity, minHeight: 52).foregroundStyle(palette.onInteractive)
+            .background(palette.interactive.opacity(busy || loading ? 0.38 : 1), in: Capsule())
+    }
+
+    private func close(saved: ClerkKit.User? = nil) {
+        guard !closing else { return }
+        closing = true
+        let returnStyle = saved == nil ? ticket.style : style
+        let returnUser = saved ?? user
+        flightUser = returnUser
+        flightStyle = returnStyle
+        flightPreview = saved != nil && returnStyle == .photo ? preview : nil
+        flightImage = images.image(for: returnUser, style: returnStyle)
+        // Cancel restores the original selection before contraction, so the
+        // central avatar and flight are never different images.
+        if saved == nil, selection != returnStyle {
+            withAnimation(reducedMotion ? nil : .snappy(duration: 0.20), completionCriteria: .logicallyComplete) {
+                selection = returnStyle
+                carouselDrag = 0
+            } completion: {
+                contract()
+            }
+        } else {
+            contract()
+        }
+    }
+
+    private func contract() {
+        withAnimation(
+            reducedMotion ? .easeOut(duration: 0.10) : .timingCurve(0.35, 0, 0.7, 1, duration: 0.32),
+            completionCriteria: .logicallyComplete
+        ) {
+            opened = false
+        } completion: {
+            onClose()
+        }
+    }
+    private func save() async {
+        guard canSave else { return }
+        busy = true
+        defer { busy = false }
+        notice = nil
+        do {
+            if style == .photo, let data = photoData {
+                let uploaded = try await ProfilePhotoChange.upload(
+                    owner: owner, current: currentLibrarySession,
+                    load: { data }, send: { _ = try await user.setProfileImage(imageData: $0) })
+                guard uploaded != nil, currentLibrarySession() == owner else { return }
+            }
+            guard currentLibrarySession() == owner else { return }
+            let updated = try await user.updateMetadata(
+                unsafeMetadata: .object([ProfileAvatarStyle.metadataKey: .string(style.rawValue)]))
+            guard currentLibrarySession() == owner else { return }
+            if style == .photo, let preview { images.remember(preview, for: updated, style: .photo) }
+            onSave(updated)
+            close(saved: updated)
+        } catch { if currentLibrarySession() == owner { notice = "Could not update your photo. Please try again." } }
+    }
+}
+
+private struct AvatarSheetMorph<Panel: View, Hero: View>: View, Animatable {
+    var progress: CGFloat
+    let source: CGRect
+    let sheet: CGRect
+    let destination: CGRect
+    let reducedMotion: Bool
+    let reduceTransparency: Bool
+    let palette: ReaderPalette
+    let onBackdrop: () -> Void
+    @ViewBuilder let panel: (CGFloat) -> Panel
+    @ViewBuilder let hero: (CGFloat) -> Hero
+    @GestureState private var touching = false
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+    private func mix(_ a: CGFloat, _ b: CGFloat, _ p: CGFloat) -> CGFloat { a + (b - a) * p }
+    private func ramp(_ lo: CGFloat, _ hi: CGFloat, _ p: CGFloat) -> CGFloat {
+        let x = min(1, max(0, (p - lo) / (hi - lo)))
+        return x * x * (3 - 2 * x)
+    }
+    var body: some View {
+        let p = min(1, max(0, progress))
+        let travel = reducedMotion ? 1 : p
+        let reveal = reducedMotion ? 1 : ramp(0.08, 1, p)
+        let handoff = reducedMotion ? 1 : p
+        let centerOwnedByPanel = handoff >= 0.999
+        let cover = CGPoint(x: mix(source.midX, sheet.midX, travel), y: mix(source.midY, sheet.midY, travel))
+        let circle = CGPoint(
+            x: mix(source.midX, destination.midX, travel), y: mix(source.midY, destination.midY, travel))
+        let revealWidth = mix(source.width, sheet.width, reveal)
+        let revealHeight = mix(source.height, sheet.height, reveal)
+        let radius = mix(source.width / 2, 36, reveal)
+        let silhouette = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let pressed = touching && p > 0.98 && !reducedMotion
+        ZStack {
+            Group {
+                if reduceTransparency {
+                    palette.background.opacity(0.94)
+                } else {
+                    Rectangle().fill(.ultraThinMaterial).overlay(Color.black.opacity(palette.isDark ? 0.38 : 0.25))
+                }
+            }.opacity(Double(p)).onTapGesture(perform: onBackdrop)
+            ZStack {
+                if #available(iOS 26.0, *), !reduceTransparency {
+                    Color.clear.glassEffect(.regular.tint(palette.surface.opacity(0.70)).interactive(), in: silhouette)
+                } else {
+                    silhouette.fill(palette.surface)
+                }
+                silhouette.strokeBorder(palette.textPrimary.opacity(pressed ? 0.20 : 0.10), lineWidth: 1)
+                silhouette.fill(palette.textPrimary.opacity(pressed ? 0.035 : 0))
+            }.frame(width: revealWidth, height: revealHeight)
+                .scaleEffect(pressed ? 1.014 : 1)
+                .animation(.snappy(duration: 0.23), value: pressed)
+                .position(cover).opacity(Double(reducedMotion ? p : ramp(0.12, 0.72, p)))
+                .allowsHitTesting(false)
+            panel(handoff)
+                .frame(width: sheet.width, height: sheet.height)
+                .scaleEffect(reducedMotion ? 1 : mix(0.80, 1, reveal))
+                .position(cover)
+                .mask { silhouette.frame(width: revealWidth, height: revealHeight).position(cover) }
+                .opacity(Double(reducedMotion ? p : ramp(0.22, 0.86, p)))
+                .allowsHitTesting(p > 0.98)
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.06, maximumDistance: 12)
+                        .updating($touching) { value, state, _ in state = value })
+            if !reducedMotion && !centerOwnedByPanel {
+                hero(p).frame(width: destination.width, height: destination.height)
+                    .scaleEffect(mix(source.width, destination.width, p) / max(1, destination.width))
+                    .position(circle)
+                    .transition(.identity)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
         }
     }
 }
@@ -329,6 +967,7 @@ struct AppearanceView: View {
     @Environment(\.readerSystemDark) private var deviceDark
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
 
     private var store: PreferencesStore { environment.preferences }
     private var preferences: ReaderPreferences { store.preferences }
@@ -361,8 +1000,32 @@ struct AppearanceView: View {
                     .accessibilityLabel("App appearance")
                     .accessibilityIdentifier("settings.appearance.target")
                 }
+                AppearanceDevicePreview(reader: reader, preferences: preferences)
+                    .id(reader)
+                    .overlay {
+                        GeometryReader { region in
+                            Color.clear.contentShape(Rectangle())
+                                .simultaneousGesture(
+                                    DragGesture(minimumDistance: 24).onEnded { value in
+                                        guard
+                                            let next = ScenicPreviewSwipe.next(
+                                                selected, width: region.size.width, startX: value.startLocation.x,
+                                                delta: value.translation, rtl: layoutDirection == .rightToLeft
+                                            )
+                                        else { return }
+                                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.32)) {
+                                            selection.wrappedValue = next
+                                        }
+                                        AppHaptics.selection()
+                                    }
+                                )
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.appearance.preview")
                 ScenicThemePicker(
-                    selection: selection, identifierPrefix: reader ? "settings.readerTheme" : "settings.theme"
+                    selection: selection, identifierPrefix: reader ? "settings.readerTheme" : "settings.theme",
+                    compact: true
                 )
                 .id(reader)
 
@@ -399,13 +1062,12 @@ struct AppearanceView: View {
                     .padding(.horizontal, Theme.Spacing.xl)
                 }
 
-                if !reader && !AppMode.isPrivatePreview { ScenicIconPicker() }
             }
             .padding(.vertical, Theme.Spacing.lg)
         }
         .scrollBounceBehavior(.basedOnSize)
         .background {
-            if readerOnly { ReaderSheetScenery() } else { WadiRumBackdrop(isReader: reader) }
+            display.background.ignoresSafeArea()
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: reader)
         .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: display.isDark)
@@ -413,13 +1075,363 @@ struct AppearanceView: View {
         .environment(\.colorScheme, display.isDark ? .dark : .light)
         .foregroundStyle(display.textPrimary)
         .tint(display.interactive)
-        .appNavigationTitle(readerOnly ? "Reader appearance" : "Appearance")
-        .navigationBarTitleDisplayMode(.inline)
+        .toggleStyle(SettingsToggleStyle())
+        .settingsNavigationTitle(readerOnly ? "Reader appearance" : "Appearance")
+        .scenicShelfEdgeBackOnly()
         .toolbarBackground(.hidden, for: .navigationBar)
     }
 }
 
+private struct AppearanceDevicePreview: View {
+    let reader: Bool
+    let preferences: ReaderPreferences
+    @Environment(Clerk.self) private var clerk: Clerk?
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Namespace private var previewNamespace
+    @State private var measuredWidth: CGFloat = 340
+    @State private var contentHeight: CGFloat = 366
+    @State private var arrived = false
+
+    private static let bodyWidth = PreviewHandsetMetrics.bodyWidth
+    private static let bodyHeight = PreviewHandsetMetrics.bodyHeight
+    private static let screenWidth = PreviewHandsetMetrics.screenWidth
+    private static let screenHeight = PreviewHandsetMetrics.screenHeight
+    private static let statusHeight: CGFloat = 56
+    private var scale: CGFloat { min(340, measuredWidth * 0.84) / Self.bodyWidth }
+    private var cropHeight: CGFloat {
+        min(reader ? 640 : Self.bodyHeight, max(360, contentHeight + Self.statusHeight + 32))
+    }
+
+    var body: some View {
+        handset
+            .frame(width: Self.bodyWidth, height: cropHeight, alignment: .top)
+            .clipped()
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: Self.bodyWidth * scale, height: cropHeight * scale, alignment: .topLeading)
+            .modifier(SettingsHandsetBottomFade(height: cropHeight * scale))
+            .offset(y: reducedMotion || arrived ? 0 : 80)
+            .blur(radius: reducedMotion || arrived ? 0 : 8)
+            .opacity(reducedMotion || arrived ? 1 : 0)
+            .animation(
+                reducedMotion ? nil : .timingCurve(0.20, 0.76, 0.24, 1, duration: 0.48).delay(0.20), value: arrived
+            )
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.width
+            } action: { width in
+                if width > 0 { measuredWidth = width }
+            }
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("Reader appearance"))
+            .accessibilityValue(Text(verbatim: readerPreviewCredit))
+            .accessibilityHidden(!reader)
+            .onAppear { arrived = true }
+    }
+
+    private var readerPreviewCredit: String {
+        guard reader, let sample = ReaderAppearanceSample.local else { return "" }
+        var credits = [String]()
+        if preferences.arabicVisible { credits.append(sample.source.publisher) }
+        if preferences.translationVisible,
+            let credit = sample.translation(locale: preferences.translationLocale)?.credit,
+            !credits.contains(credit)
+        {
+            credits.append(credit)
+        }
+        return credits.joined(separator: " · ")
+    }
+
+    private var handset: some View {
+        NativePreviewHandset { screen }
+    }
+
+    private var screen: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                HStack {
+                    TimelineView(.everyMinute) { context in
+                        Text(context.date, format: .dateTime.hour().minute().locale(locale))
+                            .font(.system(size: 15, weight: .semibold))
+                            .monospacedDigit()
+                    }
+                    Spacer()
+                    HStack(spacing: 5) {
+                        Image(systemName: "cellularbars").font(.system(size: 14, weight: .semibold))
+                        Image(systemName: "wifi").font(.system(size: 15, weight: .semibold))
+                        Image(systemName: "battery.100percent").font(.system(size: 20, weight: .medium))
+                    }
+                }
+                .padding(.horizontal, 38)
+                Capsule().fill(.black).frame(width: 116, height: 32)
+            }
+            .frame(height: Self.statusHeight)
+            Group {
+                if reader {
+                    ReaderAppearancePagePreview(preferences: preferences)
+                } else {
+                    TodayView(
+                        readerEntry: ReaderEntryPresentation(namespace: previewNamespace, open: { _ in }),
+                        openSettings: {}, homePlusScope: currentReadingActivityScope(clerk), appearancePreviewOnly: true
+                    )
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.height
+            } action: { height in
+                if height > 0 { contentHeight = height }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(width: Self.screenWidth, height: Self.screenHeight, alignment: .top)
+        .background {
+            if reader {
+                if preferences.usesSeparateReaderTheme {
+                    WadiRumBackdrop(unshaded: true, isReader: true)
+                        .overlay {
+                            LinearGradient(
+                                stops: [
+                                    .init(color: palette.background.opacity(0.48), location: 0),
+                                    .init(color: palette.background.opacity(0.68), location: 0.27),
+                                    .init(color: palette.background.opacity(0.62), location: 0.72),
+                                    .init(color: palette.background.opacity(0.52), location: 1),
+                                ], startPoint: .top, endPoint: .bottom)
+                        }
+                } else {
+                    palette.background
+                }
+            } else {
+                let pose = TabSceneryPose.settled(.home)
+                ZStack(alignment: .top) {
+                    palette.background
+                    WadiRumBackdrop(unshaded: true)
+                        .frame(width: Self.screenWidth, height: min(640, Self.screenHeight * pose.fraction))
+                        .mask {
+                            LinearGradient(
+                                stops: homeSceneryMaskStops(visibility: pose.visibility),
+                                startPoint: .top, endPoint: .bottom)
+                        }
+                }
+            }
+        }
+        .environment(\.horizontalSizeClass, .compact)
+        .environment(\.dynamicTypeSize, .large)
+        .foregroundStyle(palette.textPrimary)
+    }
+}
+
+struct ReaderAppearanceSample: Decodable {
+    struct Source: Decodable {
+        let publisher: String
+        let edition: String
+        let url: String
+        let licenseScope: String
+    }
+
+    struct Translation: Decodable {
+        enum Kind: String, Decodable { case source, ai }
+        let text: String
+        let kind: Kind
+        let publisher: String?
+        let url: String?
+
+        func displayText(locale: String) -> String {
+            locale == "ru" ? text.replacingOccurrences(of: "\\n", with: "\n") : text
+        }
+
+        var credit: String? {
+            switch kind {
+            case .ai: "Hadithly AI"
+            case .source:
+                if let publisher, !publisher.isEmpty, let url, LayeredContent.isSourceURL(url) {
+                    publisher
+                } else {
+                    nil
+                }
+            }
+        }
+    }
+
+    let canonicalId: String
+    let collectionSlug: String
+    let hadithNumber: Int
+    let arabic: String
+    let source: Source
+    let translations: [String: Translation]
+
+    private enum CodingKeys: CodingKey { case canonicalId, collectionSlug, hadithNumber, arabic, source, translations }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        canonicalId = try fields.decode(String.self, forKey: .canonicalId)
+        collectionSlug = try fields.decode(String.self, forKey: .collectionSlug)
+        if let number = try? fields.decode(Int.self, forKey: .hadithNumber) {
+            hadithNumber = number
+        } else {
+            let number = try fields.decode(String.self, forKey: .hadithNumber)
+            hadithNumber = number == "1" ? 1 : 0
+        }
+        arabic = try fields.decode(String.self, forKey: .arabic)
+        source = try fields.decode(Source.self, forKey: .source)
+        translations = try fields.decode([String: Translation].self, forKey: .translations)
+    }
+
+    static func decode(_ bytes: Data) -> Self? {
+        guard bytes.count <= 256 * 1024, let sample = try? JSONDecoder().decode(Self.self, from: bytes),
+            sample.hadithNumber == 1, sample.collectionSlug == "fawaz-ara-bukhari",
+            sample.canonicalId == "fawaz-fc6ca3ef2fb5a723054895cc3fad084a6ab4cffff26cf392963648c6c4ae088b",
+            !sample.arabic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            sample.source.publisher == "Fawaz Hadith API", !sample.source.edition.isEmpty,
+            !sample.source.licenseScope.isEmpty,
+            LayeredContent.isSourceURL(sample.source.url)
+        else { return nil }
+        return sample
+    }
+
+    func translation(locale: String) -> Translation? {
+        guard let result = translations[locale], result.credit != nil,
+            !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        return result
+    }
+
+    static let local: Self? = {
+        guard AppMode.isFunctionalLocalPreview,
+            let url = Bundle.main.url(forResource: "ReaderAppearanceBukhari", withExtension: "json"),
+            let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            size <= 256 * 1024, let bytes = try? Data(contentsOf: url)
+        else { return nil }
+        return decode(bytes)
+    }()
+}
+
+private struct ReaderAppearancePagePreview: View {
+    let preferences: ReaderPreferences
+    @Environment(\.readerPalette) private var palette
+    private let sample = ReaderAppearanceSample.local
+
+    private var bothVisible: Bool { preferences.arabicVisible && preferences.translationVisible }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Text(verbatim: LibraryEditionGroup.collectionDisplayTitle(for: "bukhari", original: "Sahih al-Bukhari"))
+                .appFont(.title2, weight: .semibold)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.top, Theme.Spacing.sm)
+
+            if let sample {
+                let translation =
+                    preferences.translationVisible ? sample.translation(locale: preferences.translationLocale) : nil
+                HStack {
+                    Text(verbatim: String(sample.hadithNumber))
+                        .appFont(.caption, weight: .semibold)
+                    Spacer()
+                    sourceMarker(sample: sample, translation: translation)
+                }
+                .foregroundStyle(palette.textSecondary)
+
+                if preferences.arabicVisible {
+                    ReaderAppearanceExcerpt(limit: bothVisible ? 218 : 452) {
+                        ReaderArabicText(
+                            text: sample.arabic, size: preferences.arabicFontSize, font: preferences.arabicFont,
+                            color: palette.textPrimary, spacing: preferences.localTypography.arabicSpacing,
+                            margin: preferences.localTypography.arabicMargin,
+                            justified: preferences.localTypography.arabicJustified,
+                            wordSpacing: preferences.localTypography.arabicWordSpacing)
+                    }
+                }
+                if preferences.translationVisible {
+                    if let translation {
+                        ReaderAppearanceExcerpt(limit: bothVisible ? 195 : 452) {
+                            ReaderStoredTranslationView(
+                                text: translation.displayText(locale: preferences.translationLocale),
+                                translation: nil, palette: palette,
+                                fontSize: preferences.translationFontSize, font: preferences.translationFont,
+                                bold: preferences.localTypography.translationBold,
+                                spacing: preferences.localTypography.translationSpacing,
+                                margin: preferences.localTypography.translationMargin,
+                                tracking: preferences.localTypography.translationTracking,
+                                wordSpacing: preferences.localTypography.translationWordSpacing,
+                                justified: preferences.localTypography.translationJustified
+                            )
+                            .environment(
+                                \.layoutDirection,
+                                LocaleFallback.isRTL(preferences.translationLocale) ? .rightToLeft : .leftToRight)
+                        }
+                    } else {
+                        Text("No translation yet").appFont(.footnote).foregroundStyle(palette.textSecondary)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.lg)
+        .padding(.vertical, Theme.Spacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func sourceMarker(
+        sample: ReaderAppearanceSample, translation: ReaderAppearanceSample.Translation?
+    ) -> some View {
+        if let translation {
+            switch translation.kind {
+            case .ai:
+                Text(verbatim: "AI")
+                    .appFont(.caption, weight: .medium)
+                    .accessibilityLabel(Text("AI translation"))
+            case .source:
+                if let publisher = translation.publisher {
+                    if publisher == "Fawaz Hadith API" || publisher == "Isnad.link (via Fawaz Hadith API)" {
+                        Text(verbatim: "F").appFont(.caption, weight: .medium)
+                            .accessibilityLabel(Text(verbatim: publisher))
+                    } else {
+                        Image(systemName: "globe").font(.caption.weight(.medium))
+                            .accessibilityLabel(Text(verbatim: publisher))
+                    }
+                }
+            }
+        } else if preferences.arabicVisible {
+            Text(verbatim: "F").appFont(.caption, weight: .medium)
+                .accessibilityLabel(Text(verbatim: sample.source.publisher))
+        }
+    }
+}
+
+private struct ReaderAppearanceExcerpt<Content: View>: View {
+    let limit: CGFloat
+    @ViewBuilder let content: () -> Content
+    @State private var contentHeight: CGFloat = 0
+
+    var body: some View {
+        content()
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.height
+            } action: {
+                contentHeight = $0
+            }
+            .frame(maxHeight: limit, alignment: .top)
+            .clipped()
+            .mask {
+                if contentHeight > limit {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0),
+                            .init(color: .black, location: 0.88),
+                            .init(color: .clear, location: 1),
+                        ], startPoint: .top, endPoint: .bottom)
+                } else {
+                    Rectangle()
+                }
+            }
+    }
+}
+
 private struct SceneImageControls: View {
+    @Environment(\.readerPalette) private var palette
     let reader: Bool
     let onChange: () -> Void
     @Environment(AppEnvironment.self) private var environment
@@ -427,7 +1439,7 @@ private struct SceneImageControls: View {
     @AppStorage("scenery.app.image") private var appImage = true
     @AppStorage("scenery.app.dim") private var appDim = 0.0
     @AppStorage("scenery.reader.image") private var readerImage = true
-    @AppStorage("scenery.reader.dim") private var readerDim = 0.0
+    @AppStorage("scenery.reader.dim") private var readerDim = ReaderSceneryMotion.defaultDim
 
     private var independent: Bool { reader && environment.preferences.preferences.usesSeparateReaderTheme }
     private var image: Binding<Bool> {
@@ -435,7 +1447,6 @@ private struct SceneImageControls: View {
             get: { independent ? readerImage : appImage },
             set: { value in
                 if reader {
-                    if !independent { readerDim = appDim }
                     onChange()
                     readerImage = value
                 } else {
@@ -470,7 +1481,7 @@ private struct SceneImageControls: View {
                     Spacer()
                     Text(dim.wrappedValue, format: .percent.precision(.fractionLength(0)))
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.textSecondary)
                 }
                 .appFont(.subheadline)
                 .accessibilityHidden(true)
@@ -494,11 +1505,10 @@ struct AppLanguageView: View {
                 get: { environment.preferences.preferences.uiLocale },
                 set: { environment.preferences.setUILocale($0) }
             ),
-            title: nil, identifierPrefix: "settings.uiLanguage"
+            title: nil, identifierPrefix: "settings.uiLanguage", settingsContext: true
         )
         .background { WadiRumBackdrop() }
-        .appNavigationTitle("App language")
-        .navigationBarTitleDisplayMode(.inline)
+        .settingsNavigationTitle("App language")
     }
 }
 
@@ -512,11 +1522,10 @@ struct TranslationLanguageView: View {
                 get: { environment.preferences.preferences.translationLocale },
                 set: { environment.preferences.setTranslationLocale($0) }
             ),
-            available: availableLocales, title: nil, identifierPrefix: "settings.language"
+            available: availableLocales, title: nil, identifierPrefix: "settings.language", settingsContext: true
         )
         .background { WadiRumBackdrop() }
-        .appNavigationTitle("Hadith translation")
-        .navigationBarTitleDisplayMode(.inline)
+        .settingsNavigationTitle("Hadith translation")
     }
 }
 
@@ -545,24 +1554,6 @@ struct ReadingTypeView: View {
                 .pickerStyle(.inline)
                 .labelsHidden()
             }
-            if !AppMode.isPrivatePreview {
-                Section("Saved") {
-                    Toggle(
-                        isOn: Binding(
-                            get: { environment.savedSafety.confirmsRemoval },
-                            set: { environment.savedSafety.confirmsRemoval = $0 }
-                        )
-                    ) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Confirm before removing")
-                            Text("Ask before removing saved items")
-                                .appFont(.caption)
-                                .foregroundStyle(palette.textSecondary)
-                        }
-                    }
-                    .accessibilityIdentifier("settings.confirmSavedRemoval")
-                }
-            }
         }
     }
 }
@@ -570,19 +1561,24 @@ struct ReadingTypeView: View {
 // MARK: - Offline storage (O2 download management)
 
 struct OfflineStorageView: View {
+    @Environment(\.readerPalette) private var palette
     @Environment(AppEnvironment.self) private var environment
     @State private var cacheSize: String = "…"
     @State private var clearNotice: String?
     @State private var actionNotice: String?
     @State private var showLearnMore = false
+    @State private var sourceRequest = 0
+    @State private var loadingSources = false
 
     private var locale: String {
         environment.preferences.preferences.translationLocale
     }
 
-    private var offlineCollections: [(slug: String, name: String)] {
-        LibraryView.mergedCollections(
-            environment.offline.curatedCollections + environment.offline.retainedLayeredCollections)
+    private var offlineCollections: [LibraryEditionGroup] {
+        LibraryEditionGroup.visible(
+            LibraryEditionGroup.readerRows(
+                admitted: environment.offline.curatedCollections + environment.offline.retainedLayeredCollections,
+                authoritativeCatalog: environment.offline.usesAuthoritativeReaderCatalog))
     }
 
     var body: some View {
@@ -616,32 +1612,38 @@ struct OfflineStorageView: View {
                 if let actionNotice {
                     Text(actionNotice)
                         .appFont(.caption)
-                        .foregroundStyle(Theme.textSecondary)
+                        .foregroundStyle(palette.textSecondary)
                 }
-                if let lastError = environment.offline.lastError {
+                if let lastError = environment.offline.lastError, !environment.offline.displaysLayeredFailure(lastError)
+                {
                     OfflineStatusNotice(source: lastError)
                         .appFont(.caption)
-                        .foregroundStyle(Theme.textSecondary)
+                        .foregroundStyle(palette.textSecondary)
                 }
-            } footer: {
-                Text("Your current copy stays available during updates.")
-                    .foregroundStyle(Theme.textPrimary.opacity(0.86))
             }
 
             Section("Collections") {
-                ForEach(Array(collections.enumerated()), id: \.element.slug) { index, collection in
-                    let cursor = index == collections.count - 1 ? environment.offline.layeredCursor : nil
+                if loadingSources {
+                    Label("Loading…", systemImage: "arrow.triangle.2.circlepath")
+                        .foregroundStyle(Theme.textSecondary)
+                        .accessibilityIdentifier("settings.offline.sources.loading")
+                } else if environment.offline.layeredCatalogIncomplete {
+                    Button("Load more sources") { sourceRequest += 1 }
+                        .accessibilityIdentifier("settings.offline.sources.more")
+                }
+                ForEach(collections) { collection in
                     OfflineCollectionRow(
-                        slug: collection.slug,
-                        name: collection.name,
-                        position: index + 1,
+                        group: collection,
                         locale: locale,
+                        sourcesIncomplete: environment.offline.layeredCatalogIncomplete,
+                        onLoadSources: { sourceRequest += 1 },
                         onNotice: { actionNotice = $0 }
                     )
-                    .task { await environment.offline.loadMoreContentCollections(after: collection.slug) }
-                    .task(id: cursor) {
-                        guard let cursor else { return }
-                        await environment.offline.loadMoreLayeredCollections(after: cursor)
+                    .id("\(collection.id)|\(currentLibrarySession()?.subject ?? "")")
+                    .task(id: collection.routeSlugs) {
+                        for slug in collection.routeSlugs {
+                            await environment.offline.loadMoreContentCollections(after: slug)
+                        }
                     }
                 }
             }
@@ -661,7 +1663,7 @@ struct OfflineStorageView: View {
                 if let clearNotice {
                     OfflineStatusNotice(source: clearNotice)
                         .appFont(.caption)
-                        .foregroundStyle(Theme.textSecondary)
+                        .foregroundStyle(palette.textSecondary)
                 }
             } header: {
                 Text("Temporary cache")
@@ -678,13 +1680,14 @@ struct OfflineStorageView: View {
                     Label("Open app settings", systemImage: "gear")
                 }
                 .accessibilityIdentifier("settings.offline.systemSettings")
-            } footer: {
-                Text("See Hadithly's total device storage from the system settings page.")
             }
         }
         .task { await refreshSize() }
-        .task {
-            await environment.offline.refresh(translationLocale: locale)
+        .task(id: sourceRequest) {
+            loadingSources = true
+            defer { if !Task.isCancelled { loadingSources = false } }
+            if sourceRequest == 0 { await environment.offline.refresh(translationLocale: locale) }
+            await environment.offline.discoverSettingsSources()
         }
         .sheet(isPresented: $showLearnMore) {
             NavigationStack {
@@ -707,7 +1710,7 @@ struct OfflineStorageView: View {
             Text(bytes == 0 ? "0 KB" : OfflineModels.format(bytes: bytes))
                 .appFont(.body, weight: .semibold)
                 .monospacedDigit()
-                .foregroundStyle(Theme.textPrimary)
+                .foregroundStyle(palette.textPrimary)
                 .fixedSize(horizontal: true, vertical: false)
         } label: {
             Label(title, systemImage: icon)
@@ -725,10 +1728,12 @@ struct OfflineStorageView: View {
         URLCache.shared.removeAllCachedResponses()
         let fileManager = FileManager.default
         for directory in [fileManager.temporaryDirectory] {
-            for url in (try? fileManager.contentsOfDirectory(
-                at: directory,
-                includingPropertiesForKeys: nil
-            )) ?? [] {
+            for url
+                in (try? fileManager.contentsOfDirectory(
+                    at: directory,
+                    includingPropertiesForKeys: nil
+                )) ?? []
+            {
                 try? fileManager.removeItem(at: url)
             }
         }
@@ -740,10 +1745,12 @@ struct OfflineStorageView: View {
         let fileManager = FileManager.default
         var total = 0
         for directory in [fileManager.temporaryDirectory] {
-            guard let urls = try? fileManager.contentsOfDirectory(
-                at: directory,
-                includingPropertiesForKeys: [.fileSizeKey]
-            ) else { continue }
+            guard
+                let urls = try? fileManager.contentsOfDirectory(
+                    at: directory,
+                    includingPropertiesForKeys: [.fileSizeKey]
+                )
+            else { continue }
             for url in urls {
                 total += (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             }
@@ -751,64 +1758,156 @@ struct OfflineStorageView: View {
         return total
     }
 
-
 }
 
 /// One collection's download state and actions. Base and translation-pack
 /// rows share the same state machine; deleting either removes files only.
 struct OfflineCollectionRow: View {
+    @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var uiLocale
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dynamicTypeSize) private var typeSize
-    let slug: String
-    let name: String
-    let position: Int
+    let group: LibraryEditionGroup
     let locale: String
+    let sourcesIncomplete: Bool
+    let onLoadSources: () -> Void
     let onNotice: (String?) -> Void
+    @State private var selectedSlug: String?
     @State private var displayedProgress = 0.0
     @State private var syncingTranslation = false
+    @State private var removal: (() -> Void)?
+    @State private var confirmsRemoval = false
+
+    private var edition: LibraryEditionGroup.Edition {
+        if let selected = group.editions.first(where: { $0.slug == selectedSlug }) { return selected }
+        let store = environment.offline
+        let preferred = UserDefaults.standard.string(
+            forKey: LibraryEditionGroup.referencePreference(
+                group.id, subject: currentLibrarySession()?.subject))
+        return group.readingEdition(
+            language: locale, preferred: preferred, recent: nil,
+            offlineBase: group.routeSlugs.first { store.readableInstall($0) != nil }
+        ) {
+            store.hasLayeredTranslation($0, locale: locale)
+        }
+    }
+
+    private var slug: String { edition.slug }
+    private var name: String { group.title }
 
     var body: some View {
         let store = environment.offline
         let layered = store.isLayeredCollection(slug)
         let status = layered ? store.layeredStatus(slug) : store.status(for: slug, translationLocale: locale)
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(spacing: Theme.Spacing.md) {
-                CollectionCover(position: position).frame(width: 40, height: 58)
+        let layout =
+            typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+        layout {
+            HStack(spacing: Theme.Spacing.sm) {
+                CollectionCover.catalog(slug: slug).frame(width: 40, height: 58)
+                    .accessibilityHidden(true)
                 details(status, store: store, layered: layered)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if !layered && !typeSize.isAccessibilitySize {
-                    actionButtons(for: status, store: store)
-                }
             }
-            if layered {
-                VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                if layered {
                     layeredButtons(for: status, store: store)
+                } else {
+                    actionButtons(for: status, store: store)
+                    if group.editions.count > 1 || hasUnloadedSources {
+                        Menu {
+                            editionsMenu(store)
+                        } label: {
+                            moreIcon
+                        }
+                        .accessibilityLabel(Text("Source"))
+                    }
                 }
-                .appFont(.subheadline, weight: .medium)
-                .labelStyle(.titleAndIcon)
-                .multilineTextAlignment(.leading)
-            } else if typeSize.isAccessibilitySize {
-                actionButtons(for: status, store: store)
             }
         }
         .buttonStyle(.borderless)
-        .task(id: layered ? locale : "") {
-            if layered { await store.updateLayeredInstallStatus(slug) }
+        .confirmationDialog("Delete download", isPresented: $confirmsRemoval, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) {
+                let perform = removal
+                removal = nil
+                perform?()
+            }
+            Button("Cancel", role: .cancel) { removal = nil }
         }
-        .onChange(of: fraction(status)) { _, next in withAnimation(.easeOut(duration: 0.25)) { displayedProgress = next } }
+        .task(id: slug) {
+            if layered { await store.updateLayeredInstallStatus(slug) }
+            displayedProgress = fraction(status)
+        }
+        .onChange(of: fraction(status)) { _, next in
+            withAnimation(.easeOut(duration: 0.25)) { displayedProgress = next }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings.offline.\(slug).row")
+    }
+
+    private func confirmRemoval(_ perform: @escaping () -> Void) {
+        let scope = currentLibrarySession()
+        removal = {
+            guard currentLibrarySession() == scope else { return }
+            perform()
+        }
+        confirmsRemoval = true
+    }
+
+    private var hasUnloadedSources: Bool {
+        group.mayHaveUnloadedEditions(catalogIncomplete: sourcesIncomplete)
+    }
+
+    @ViewBuilder private func editionsMenu(_ store: OfflineStore) -> some View {
+        if group.editions.count > 1 || hasUnloadedSources {
+            Menu("Source") {
+                ForEach(group.editions) { item in
+                    Button {
+                        selectedSlug = item.slug
+                    } label: {
+                        if item.slug == slug {
+                            Label(item.displayName, systemImage: "checkmark")
+                        } else if store.readableInstall(item.slug) != nil {
+                            Label(item.displayName, systemImage: "arrow.down.circle.fill")
+                        } else {
+                            Text(item.displayName)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.offline.edition.\(item.slug)")
+                }
+                if hasUnloadedSources {
+                    Button("Load more sources", action: onLoadSources)
+                        .accessibilityIdentifier("settings.offline.editions.more")
+                }
+            }
+        }
+    }
+
+    private var moreIcon: some View {
+        Image(systemName: "ellipsis.circle")
+            .appFont(.title2)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }
 
     private func details(_ status: OfflineCollectionStatus, store: OfflineStore, layered: Bool) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text(name)
                 .appFont(.body, weight: .medium)
-                .foregroundStyle(Theme.textPrimary)
+                .foregroundStyle(palette.textPrimary)
+            if group.editions.count > 1 {
+                Text(
+                    verbatim: edition.source
+                        + (edition.isUnvocalizedFawaz
+                            ? " · " + AppLocalization.string("Without diacritics", locale: uiLocale) : "")
+                )
+                .appFont(.caption)
+                .foregroundStyle(palette.textSecondary)
+            }
             Text(statusLine(for: status, store: store))
                 .appFont(.caption)
-                .foregroundStyle(Theme.textPrimary.opacity(0.76))
+                .foregroundStyle(palette.textSecondary)
             if layered && status == .verifying {
                 ProgressView()
                     .accessibilityIdentifier("settings.offline.\(slug).progress")
@@ -824,14 +1923,18 @@ struct OfflineCollectionRow: View {
     }
 
     private func fraction(_ status: OfflineCollectionStatus) -> Double {
-        switch status { case .downloading(let value), .queued(let value): value; default: 0 }
+        switch status {
+        case .downloading(let value), .queued(let value): value
+        default: 0
+        }
     }
 
     private func statusLine(for status: OfflineCollectionStatus, store: OfflineStore) -> String {
         switch status {
         case .notInstalled:
             if let manifest = store.baseManifest(for: slug) {
-                return AppLocalization.string("Not downloaded", locale: uiLocale) + " · " + OfflineModels.format(bytes: Int64(manifest.byteSize))
+                return AppLocalization.string("Not downloaded", locale: uiLocale) + " · "
+                    + OfflineModels.format(bytes: Int64(manifest.byteSize))
             }
             return AppLocalization.string("Not downloaded", locale: uiLocale)
         case .queued:
@@ -843,15 +1946,35 @@ struct OfflineCollectionRow: View {
         case .verifying:
             return AppLocalization.string("Checking the file…", locale: uiLocale)
         case .failed(let reason):
-            return OfflineCopy.message(reason, locale: uiLocale)
+            let error = OfflineCopy.message(reason, locale: uiLocale)
+            if store.isLayeredCollection(slug), store.readableInstall(slug) != nil {
+                return AppLocalization.string("Downloaded", locale: uiLocale) + " · " + error
+            }
+            return error
         case .active(_, let updateAvailable, let stalePack):
             var parts: [String] = [AppLocalization.string("Downloaded", locale: uiLocale)]
             if updateAvailable { parts.append(AppLocalization.string("update available", locale: uiLocale)) }
             if stalePack { parts.append(AppLocalization.string("translation outdated", locale: uiLocale)) }
             if let pack = store.packManifest(for: slug, locale: locale),
-               store.registry.record(for: slug).activePacks[locale] == nil
+                store.registry.record(for: slug).activePacks[locale] == nil
             {
-                parts.append(AppLocalization.format("%@ translation available", locale: uiLocale, OfflineModels.format(bytes: Int64(pack.byteSize))))
+                parts.append(
+                    AppLocalization.format(
+                        "%@ translation available", locale: uiLocale, OfflineModels.format(bytes: Int64(pack.byteSize)))
+                )
+            }
+            if store.isLayeredCollection(slug), locale != "ar" {
+                if let coverage = store.installedFreshOpenCoverage(slug, locale: locale)?.coverage {
+                    if !coverage.isComplete {
+                        parts.append(
+                            "\(SettingsLanguageDisplay.name(for: locale)) \(coverage.translated.formatted())/\(coverage.total.formatted())"
+                        )
+                    } else {
+                        parts.append(SettingsLanguageDisplay.name(for: locale))
+                    }
+                } else {
+                    parts.append(AppLocalization.string("Arabic only", locale: uiLocale))
+                }
             }
             return parts.joined(separator: " · ")
         case .appUpdateRequired(let minimum):
@@ -861,73 +1984,126 @@ struct OfflineCollectionRow: View {
 
     @ViewBuilder
     private func layeredButtons(for status: OfflineCollectionStatus, store: OfflineStore) -> some View {
+        let exactSlug = slug
         switch status {
-        case .downloading, .verifying:
-            Button("Pause", systemImage: "pause.circle") { store.pauseLayered(slug) }
+        case .downloading, .verifying, .queued:
+            action("Pause", icon: "pause.circle") { store.pauseLayered(exactSlug) }
                 .accessibilityIdentifier("settings.offline.\(slug).pause")
+        case .paused:
+            action("Resume", icon: "play.circle") { report(store.retryLayered(exactSlug)) }
+                .accessibilityIdentifier("settings.offline.\(slug).resume")
+        case .failed(let reason):
+            if reason == "No translation yet" {
+                if store.readableInstall(exactSlug) != nil {
+                    Image(systemName: "checkmark.circle.fill").appFont(.title2)
+                        .frame(minWidth: 44, minHeight: 44).foregroundStyle(palette.textSecondary)
+                        .accessibilityLabel(Text("Downloaded"))
+                } else {
+                    action("Arabic only", icon: "arrow.down.circle") {
+                        report(store.downloadLayered(exactSlug, locale: nil))
+                    }
+                    .accessibilityIdentifier("settings.offline.\(slug).downloadArabic")
+                }
+            } else {
+                action("Retry", icon: "arrow.clockwise.circle") { report(store.retryLayered(exactSlug)) }
+                    .accessibilityIdentifier("settings.offline.\(slug).retry")
+            }
         case .active(_, let updateAvailable, _):
             if updateAvailable {
-                Button("Update", systemImage: "arrow.triangle.2.circlepath") {
-                    report(store.downloadLayered(slug, locale: nil))
+                action("Update", icon: "arrow.triangle.2.circlepath") {
+                    report(store.downloadLayered(exactSlug, locale: nil))
                 }
-                    .accessibilityIdentifier("settings.offline.\(slug).update")
-            } else if locale != "ar" {
-                let title: LocalizedStringKey =
-                    store.hasLayeredTranslation(slug, locale: locale)
-                    ? "Update translation" : "Download translation"
-                Button(title, systemImage: "character.bubble") { report(store.downloadLayered(slug, locale: locale)) }
-                    .accessibilityIdentifier("settings.offline.\(slug).translation")
-            }
-            if store.canRollbackLayered(slug) {
-                Button("Roll back", systemImage: "arrow.uturn.backward.circle") {
-                    Task { await store.rollbackLayered(slug, locale: locale) }
+                .accessibilityIdentifier("settings.offline.\(slug).update")
+            } else if locale != "ar" && !store.hasLayeredTranslation(exactSlug, locale: locale) {
+                action("Download translation", icon: "arrow.down.circle") {
+                    report(store.downloadLayered(exactSlug, locale: locale))
                 }
+                .accessibilityIdentifier("settings.offline.\(slug).translation")
+            } else {
+                Image(systemName: "checkmark.circle.fill").appFont(.title2)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityLabel(Text("Downloaded"))
             }
-            ForEach(store.installedTranslationSlots(slug)) { slot in
-                Menu {
-                    if slot.previous != nil {
-                        Button("Roll back", systemImage: "arrow.uturn.backward.circle") {
-                            Task { await store.manageTranslation(slug, slot: slot, rollback: true) }
-                        }
+        case .notInstalled:
+            action(locale == "ar" ? "Arabic only" : "Download translation", icon: "arrow.down.circle") {
+                report(store.downloadLayered(exactSlug, locale: locale == "ar" ? nil : locale))
+            }
+            .accessibilityIdentifier("settings.offline.\(slug).download")
+        case .appUpdateRequired:
+            Image(systemName: "exclamationmark.circle").appFont(.title2)
+                .frame(minWidth: 44, minHeight: 44).accessibilityHidden(true)
+        }
+        Menu {
+            editionsMenu(store)
+            switch status {
+            case .downloading, .verifying, .queued:
+                EmptyView()
+            case .appUpdateRequired:
+                EmptyView()
+            default:
+                if store.readableInstall(exactSlug) == nil {
+                    Button("Arabic only", systemImage: "arrow.down.circle") {
+                        report(store.downloadLayered(exactSlug, locale: nil))
                     }
-                    if slot.current != nil || slot.previous != nil {
+                }
+                if locale != "ar" {
+                    Button(
+                        store.hasLayeredTranslation(exactSlug, locale: locale)
+                            ? "Update translation" : "Download translation",
+                        systemImage: "character.bubble"
+                    ) {
+                        report(store.downloadLayered(exactSlug, locale: locale))
+                    }
+                }
+                if case .paused = status {
+                    Button("Cancel", systemImage: "xmark.circle") { store.dismissLayeredInterruption(exactSlug) }
+                } else if case .failed = status {
+                    Button("Cancel", systemImage: "xmark.circle") { store.dismissLayeredInterruption(exactSlug) }
+                }
+                if store.canRollbackLayered(exactSlug) {
+                    Button("Roll back", systemImage: "arrow.uturn.backward.circle") {
+                        Task { await store.rollbackLayered(exactSlug, locale: locale) }
+                    }
+                }
+                ForEach(store.installedTranslationSlots(exactSlug)) { slot in
+                    Menu {
+                        if slot.previous != nil {
+                            Button("Roll back", systemImage: "arrow.uturn.backward.circle") {
+                                Task { await store.manageTranslation(exactSlug, slot: slot, rollback: true) }
+                            }
+                        }
                         Button("Remove", systemImage: "trash", role: .destructive) {
-                            Task { await store.manageTranslation(slug, slot: slot, rollback: false) }
+                            confirmRemoval {
+                                Task { await store.manageTranslation(exactSlug, slot: slot, rollback: false) }
+                            }
                         }
-                    }
-                } label: {
-                    Label {
+                    } label: {
                         Text(
                             verbatim:
-                                "\(slot.layer.manifest.edition.publisher) · \(slot.layer.manifest.locale) · \(slot.layer.manifest.edition.editionId) · \(slot.layer.manifest.edition.revision)"
+                                "\(slot.layer.manifest.edition.publisher) · \(SettingsLanguageDisplay.name(for: slot.layer.manifest.locale)) · \(slot.layer.manifest.edition.editionId) · \(slot.layer.manifest.edition.revision)"
                         )
-                        .fixedSize(horizontal: false, vertical: true)
-                    } icon: {
-                        Image(systemName: "ellipsis.circle")
                     }
                 }
-            }
-            Button("Remove", systemImage: "trash", role: .destructive) {
-                Task { await store.removeLayered(slug) }
-            }
-        default:
-            VStack(alignment: .leading, spacing: 0) {
-                if store.canRollbackLayered(slug) {
-                    Button("Roll back", systemImage: "arrow.uturn.backward.circle") {
-                        Task { await store.rollbackLayered(slug, locale: locale) }
+                if store.readableInstall(exactSlug) != nil {
+                    Button("Remove", systemImage: "trash", role: .destructive) {
+                        confirmRemoval { Task { await store.removeLayered(exactSlug) } }
                     }
-                }
-                Button("Download Arabic", systemImage: "arrow.down.circle") {
-                    report(store.downloadLayered(slug, locale: nil))
-                }
-                    .accessibilityIdentifier("settings.offline.\(slug).download")
-                if locale != "ar" {
-                    Button("Download translation", systemImage: "character.bubble") {
-                        report(store.downloadLayered(slug, locale: locale))
-                    }
-                        .accessibilityIdentifier("settings.offline.\(slug).translation")
+                    .accessibilityIdentifier("settings.offline.\(slug).delete")
                 }
             }
+        } label: {
+            moreIcon
+        }
+        .disabled((status == .verifying || isLayeredRunning(status)) && group.editions.count == 1)
+        .accessibilityLabel(Text("More"))
+        .accessibilityIdentifier("settings.offline.\(slug).more")
+    }
+
+    private func isLayeredRunning(_ status: OfflineCollectionStatus) -> Bool {
+        switch status {
+        case .downloading, .queued: true
+        default: false
         }
     }
 
@@ -974,7 +2150,7 @@ struct OfflineCollectionRow: View {
         case .verifying:
             Text("Checking…")
                 .appFont(.caption)
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(palette.textSecondary)
         case .failed:
             HStack(spacing: Theme.Spacing.xs) {
                 action("Retry", icon: "arrow.clockwise.circle") { store.retry(slug: slug) }
@@ -990,7 +2166,7 @@ struct OfflineCollectionRow: View {
                             report(await store.update(slug: slug, translationLocale: locale))
                         }
                     }
-                        .accessibilityIdentifier("settings.offline.\(slug).update")
+                    .accessibilityIdentifier("settings.offline.\(slug).update")
                 } else if store.canSyncTranslationOverlay(slug: slug, locale: locale) {
                     action(
                         syncingTranslation ? "Checking…" : "Download translation",
@@ -1013,7 +2189,7 @@ struct OfflineCollectionRow: View {
                     .disabled(syncingTranslation)
                     .accessibilityIdentifier("settings.offline.\(slug).downloadOverlay")
                 } else if store.packManifest(for: slug, locale: locale) != nil,
-                          store.registry.record(for: slug).activePacks[locale] == nil
+                    store.registry.record(for: slug).activePacks[locale] == nil
                 {
                     action("Download translation", icon: "character.bubble") {
                         report(store.enqueue(slug: slug, kind: "pack", locale: locale))
@@ -1021,8 +2197,11 @@ struct OfflineCollectionRow: View {
                     .accessibilityIdentifier("settings.offline.\(slug).downloadPack")
                 }
                 action("Remove", icon: "trash", role: .destructive) {
-                    store.delete(slug: slug)
-                    onNotice(OfflineCopy.removed(name, locale: uiLocale))
+                    let exactSlug = slug
+                    confirmRemoval {
+                        store.delete(slug: exactSlug)
+                        onNotice(OfflineCopy.removed(name, locale: uiLocale))
+                    }
                 }
                 .accessibilityIdentifier("settings.offline.\(slug).delete")
             }
@@ -1086,41 +2265,58 @@ struct NotificationsView: View {
     @State private var resumeAfterSettings = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                Text("Daily hadith")
-                    .appFont(.largeTitle, weight: .bold)
-                    .accessibilityAddTraits(.isHeader)
-                DailyReminderCard(signedIn: clerk.session != nil, onboarding: false)
-                if clerk.session != nil {
+        SettingsList("Notifications") {
+            if clerk.session != nil {
+                Section {
                     reminderControls
-                    if denied {
-                        OnboardingPrimaryButton("Open Settings") {
+                }
+                if denied {
+                    Section {
+                        Button {
                             guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
                             resumeAfterSettings = true
                             openURL(url)
+                        } label: {
+                            Label("Open Settings", systemImage: "gearshape")
                         }
+                    } footer: {
+                        Text("Notifications are not allowed in system settings.")
                     }
-                    if environment.notificationSyncFailed {
-                        RuntimeStatusNotice(source: "Could not save notification settings. Please try again.", fallback: "Could not save notification settings. Please try again.")
+                }
+                if environment.notificationSyncFailed {
+                    Section {
+                        RuntimeStatusNotice(
+                            source: "Could not save notification settings. Please try again.",
+                            fallback: "Could not save notification settings. Please try again.")
                         Button("Retry") { Task { await environment.completeSignIn() } }
                     }
-                } else {
-                    OnboardingPrimaryButton("Sign in") { showSignIn = true }
+                }
+            } else {
+                Section {
+                    Button {
+                        showSignIn = true
+                    } label: {
+                        Label("Sign in", systemImage: "person.crop.circle")
+                            .frame(minHeight: 44)
+                    }
+                } footer: {
+                    Text("Sign in to receive the daily hadith on this device.")
+                        .accessibilityIdentifier("settings.notifications.signedOut")
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Theme.Spacing.xl)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .background { DashboardBackdrop() }
-        .foregroundStyle(palette.textPrimary)
-        .appNavigationTitle("Notifications")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .onChange(of: currentLibrarySession()) { _, _ in
+            statusLine = nil
+            denied = false
+            isRegistering = false
+            resumeAfterSettings = false
+        }
         .task(id: scenePhase) {
-            guard scenePhase == .active, !AutomationContext.isActive, clerk.session != nil else { return }
+            guard scenePhase == .active, !AutomationContext.isActive, let owner = currentLibrarySession() else {
+                return
+            }
             let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            guard currentLibrarySession() == owner else { return }
             denied = status == .denied
             guard resumeAfterSettings else { return }
             resumeAfterSettings = false
@@ -1130,38 +2326,36 @@ struct NotificationsView: View {
         }
     }
 
-    private var reminderControls: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Toggle(
-                "Daily hadith",
-                isOn: Binding(
-                    get: { enabled },
-                    set: { newValue in Task { await setEnabled(newValue) } }
-                )
+    @ViewBuilder private var reminderControls: some View {
+        Toggle(
+            isOn: Binding(
+                get: { enabled },
+                set: { value in Task { await setEnabled(value) } }
             )
-            .accessibilityIdentifier("settings.notificationsToggle")
-            Divider()
-            DatePicker(
-                selection: Binding(
-                    get: { Self.time(from: dailyTime) ?? .now },
-                    set: { newValue in setDailyTime(newValue) }
-                ),
-                displayedComponents: .hourAndMinute
-            ) { Label("Time", systemImage: "clock") }
-            .tint(settingsTint)
-            .disabled(!enabled)
-            .accessibilityIdentifier("settings.notificationsTime")
-            if let statusLine {
-                RuntimeStatusNotice(
-                    source: statusLine, fallback: "Could not register this device. Check your connection and try again."
-                )
-                .appFont(.caption)
-                .foregroundStyle(.secondary)
-            }
+        ) {
+            Label("Daily hadith", systemImage: "bell.fill")
+                .frame(minHeight: 44)
         }
         .disabled(isRegistering)
-        .padding(Theme.Spacing.lg)
-        .background { DashboardGlass() }
+        .accessibilityIdentifier("settings.notificationsToggle")
+        DatePicker(
+            selection: Binding(
+                get: { Self.time(from: dailyTime) ?? .now },
+                set: { newValue in setDailyTime(newValue) }
+            ),
+            displayedComponents: .hourAndMinute
+        ) { Label("Time", systemImage: "clock").frame(minHeight: 44) }
+        .tint(palette.interactive)
+        .disabled(!enabled || isRegistering)
+        .accessibilityIdentifier("settings.notificationsTime")
+        if isRegistering { ProgressView().frame(maxWidth: .infinity) }
+        if let statusLine, !denied {
+            RuntimeStatusNotice(
+                source: statusLine, fallback: "Could not register this device. Check your connection and try again."
+            )
+            .appFont(.caption)
+            .foregroundStyle(palette.textSecondary)
+        }
     }
 
     private static func time(from string: String) -> Date? {
@@ -1181,14 +2375,18 @@ struct NotificationsView: View {
     }
 
     private func setEnabled(_ newValue: Bool) async {
+        guard let owner = currentLibrarySession(), !isRegistering else { return }
         environment.clearOnboardingNotificationGrant()
         let previous = enabled
         isRegistering = true
-        defer { isRegistering = false }
+        defer { if currentLibrarySession() == owner { isRegistering = false } }
         if newValue {
             let granted = await push.requestAuthorizationAndRegister()
+            guard currentLibrarySession() == owner else { return }
             guard granted else {
-                denied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+                let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+                guard currentLibrarySession() == owner else { return }
+                denied = status == .denied
                 statusLine = denied ? "Notifications are not allowed in system settings." : pushStateLine
                 enabled = false
                 return
@@ -1197,50 +2395,52 @@ struct NotificationsView: View {
         } else {
             statusLine = nil
         }
-        guard await savePreferences(enabled: newValue) else {
-            enabled = previous
-            return
-        }
-        enabled = newValue
+        let saved = await savePreferences(enabled: newValue, owner: owner)
+        guard currentLibrarySession() == owner else { return }
+        enabled = saved ? newValue : previous
     }
 
     private func setDailyTime(_ date: Date) {
+        guard let owner = currentLibrarySession() else { return }
         environment.clearOnboardingNotificationGrant()
         let previous = dailyTime
-        dailyTime = Self.string(from: date)
+        let requested = Self.string(from: date)
+        dailyTime = requested
         Task {
-            guard await savePreferences(enabled: enabled) else {
-                dailyTime = previous
-                return
-            }
+            let saved = await savePreferences(enabled: enabled, owner: owner, time: requested)
+            guard currentLibrarySession() == owner, dailyTime == requested else { return }
+            if !saved { dailyTime = previous }
         }
     }
 
-    private func savePreferences(enabled: Bool) async -> Bool {
+    private func savePreferences(enabled: Bool, owner: LibrarySyncSession, time: String? = nil) async -> Bool {
+        guard currentLibrarySession() == owner else { return false }
         let tzOffsetMinutes = Double(-TimeZone.current.secondsFromGMT() / 60)
         let prefs = environment.preferences.preferences
         do {
             let _: Double = try await environment.convex.mutation(
                 "library:setDailyNotification",
                 with: [
-                "enabled": enabled as ConvexEncodable?,
-                "dailyTime": dailyTime as ConvexEncodable?,
-                "timezone": TimeZone.current.identifier as ConvexEncodable?,
-                "uiLocale": prefs.uiLocale as ConvexEncodable?,
-                "translationLocale": prefs.translationLocale as ConvexEncodable?,
-                "tzOffsetMinutes": tzOffsetMinutes as ConvexEncodable?,
+                    "enabled": enabled as ConvexEncodable?,
+                    "dailyTime": (time ?? dailyTime) as ConvexEncodable?,
+                    "timezone": TimeZone.current.identifier as ConvexEncodable?,
+                    "uiLocale": prefs.uiLocale as ConvexEncodable?,
+                    "translationLocale": prefs.translationLocale as ConvexEncodable?,
+                    "tzOffsetMinutes": tzOffsetMinutes as ConvexEncodable?,
                 ]
             )
-            return true
+            return currentLibrarySession() == owner
         } catch {
-            statusLine = "Could not save notification settings. Please try again."
+            if currentLibrarySession() == owner {
+                statusLine = "Could not save notification settings. Please try again."
+            }
             return false
         }
     }
 
     private var pushStateLine: String? {
         switch push.state {
-        case .registered: "This device is registered."
+        case .registered: nil
         case .notAuthorized: "Notifications are not allowed in system settings."
         case .failed(let message): message
         case .unknown: nil
@@ -1277,10 +2477,16 @@ struct SettingsPlan {
         return status?.visible(to: current.subject, at: now)
     }
 
-    func canShowTestFlightPlans(in current: LibrarySyncSession?, config: AppConfig) -> Bool {
-        guard config.isExternalTestFlight, let status = visible(in: current) else { return false }
-        return status.subscriptionTier == "free" && status.phase == "free"
+    func verifiedCosmeticDeadline(in current: LibrarySyncSession?, at now: Double = Date().timeIntervalSince1970 * 1000)
+        -> Double?
+    {
+        guard let current, let plan = visible(in: current, at: now),
+            plan.accountId == current.subject, plan.subscriptionTier == "pro",
+            let expiry = plan.entitlementExpiresAt, expiry.isFinite, expiry > now
+        else { return nil }
+        return expiry
     }
+
 }
 
 struct ObserveSettingsPlan: ViewModifier {
@@ -1330,13 +2536,14 @@ struct ObserveSettingsPlan: ViewModifier {
 }
 
 struct SubscriptionView: View {
+    @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale
     @Environment(AppEnvironment.self) private var environment
 
     @State private var plan = SettingsPlan()
     @State private var retry = 0
     @State private var restoringSession: LibrarySyncSession?
-    @State private var showTestFlightPlans = false
+    @State private var showPlans = false
 
     var body: some View {
         let session = currentLibrarySession()
@@ -1349,24 +2556,28 @@ struct SubscriptionView: View {
                     if !loadFailed && status == nil {
                         ContentSkeleton(kind: .compact, label: "Loading subscription")
                     } else if loadFailed && status == nil {
-                        Text("Subscription details could not load").foregroundStyle(Theme.textSecondary)
+                        Text("Subscription details could not load").foregroundStyle(palette.textSecondary)
                         Button("Try again") { retry += 1 }
                     } else {
-                        LabeledContent("Plan", value: AppLocalization.string(SettingsSubscription.displayName(tier: status?.subscriptionTier), locale: locale))
+                        LabeledContent(
+                            "Plan",
+                            value: AppLocalization.string(
+                                SettingsSubscription.displayName(tier: status?.subscriptionTier), locale: locale))
                     }
                     if let expires = status?.entitlementExpiresAt, expires > 0 {
                         LabeledContent(
                             status?.phase == "grace" ? "Grace ends" : "Access until",
-                            value: Date(timeIntervalSince1970: expires / 1000).formatted(date: .abbreviated, time: .omitted)
+                            value: Date(timeIntervalSince1970: expires / 1000).formatted(
+                                date: .abbreviated, time: .omitted)
                         )
                     }
-                    if status?.subscriptionTier == "pro" {
-                        Label("Pro is active for this account", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(Theme.textPrimary)
-                    } else if plan.canShowTestFlightPlans(in: session, config: environment.config) {
+                    if SettingsSubscription.canOpenOffer(
+                        plan: plan, session: session,
+                        hasStoreEntitlement: environment.purchases.hasProEntitlement)
+                    {
                         Button("See plans") {
                             guard session == currentLibrarySession() else { return }
-                            showTestFlightPlans = true
+                            showPlans = true
                         }
                         .disabled(isRestoring || environment.purchases.isPurchasing)
                         .accessibilityIdentifier("settings.subscription.seePlans")
@@ -1392,7 +2603,11 @@ struct SubscriptionView: View {
                     }
                     .disabled(isRestoring)
                     .accessibilityIdentifier("settings.subscription.restore")
-                    Link("Manage subscription", destination: status?.store == "play_store" ? URL(string: "https://play.google.com/store/account/subscriptions")! : SettingsLinks.appleSubscriptions)
+                    Link(
+                        "Manage subscription",
+                        destination: status?.store == "play_store"
+                            ? URL(string: "https://play.google.com/store/account/subscriptions")!
+                            : SettingsLinks.appleSubscriptions)
                     Text("q2.manage")
                         .appFont(.footnote)
                     if let message = environment.purchases.errorMessage {
@@ -1401,19 +2616,25 @@ struct SubscriptionView: View {
                 }
             } else {
                 Section {
-                    Text("Sign in to see your subscription. Purchases stay attached to your Hadithly account across devices.")
-                        .foregroundStyle(Theme.textSecondary)
-                        .accessibilityIdentifier("settings.subscription.signedOut")
+                    Text(
+                        "Sign in to see your subscription. Purchases stay attached to your Hadithly account across devices."
+                    )
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityIdentifier("settings.subscription.signedOut")
                 }
             }
         }
         .modifier(ObserveSettingsPlan(plan: $plan, session: session, retry: retry))
-        .sheet(isPresented: $showTestFlightPlans) {
-            QuotaPaywallView {
-                if session == currentLibrarySession() { retry += 1 }
+        .fullScreenCover(isPresented: $showPlans) {
+            if let session, session == currentLibrarySession() {
+                QuotaPaywallView(
+                    isReaderSheet: false,
+                    onUnlocked: {
+                        if session == currentLibrarySession() { retry += 1 }
+                    })
             }
         }
-        .onChange(of: session) { _, _ in showTestFlightPlans = false }
+        .onChange(of: session) { _, _ in showPlans = false }
     }
 }
 
@@ -1426,24 +2647,123 @@ struct AccountDeletionWarning: View {
     }
 }
 
+/// Compact native confirmation styled like other profile sheets. The
+/// essential deletion disclosure remains scrollable and the destructive
+/// action stays separate from cancel for all Dynamic Type sizes.
+struct SettingsConfirmationSheet: View {
+    let title: LocalizedStringKey
+    let message: String?
+    let symbol: String
+    let actionTitle: LocalizedStringKey
+    let destructive: Bool
+    var showsCancel = false
+    var confirmIdentifier: String? = nil
+    var cancelIdentifier: String? = nil
+    let close: FloatingSheetClose
+    let action: () -> Void
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Image(systemName: symbol)
+                        .font(.headline)
+                        .foregroundStyle(destructive ? palette.destructive : palette.textPrimary)
+                        .frame(width: 44, height: 44)
+                        .background(
+                            destructive ? palette.destructive.opacity(0.12) : palette.surfaceElevated, in: Circle()
+                        )
+                        .accessibilityHidden(true)
+                    Spacer()
+                    Button {
+                        close()
+                    } label: {
+                        Image(systemName: "xmark").font(.headline)
+                            .frame(width: 44, height: 44)
+                            .readerControlSurface(in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(palette.textPrimary)
+                    .accessibilityLabel(Text("Close"))
+                }
+                .contentShape(Rectangle())
+                Text(title).appFont(.title2, weight: .bold)
+                    .foregroundStyle(palette.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                if let message {
+                    Text(verbatim: message)
+                        .appFont(.subheadline)
+                        .foregroundStyle(palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(Theme.Spacing.lg)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .floatingSheetHeightContribution()
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .sheetTopEdgeBlur()
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 8) {
+                Button(role: destructive ? .destructive : nil, action: action) {
+                    Text(actionTitle).appFont(.headline, weight: .semibold)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .padding(.horizontal, 8)
+                        .foregroundStyle(destructive ? .white : palette.onInteractive)
+                        .background(
+                            destructive ? Theme.SettingsConfirmation.destructiveAction : palette.interactive,
+                            in: Capsule()
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(confirmIdentifier ?? "settings.confirm")
+                if showsCancel {
+                    Button(role: .cancel) {
+                        close()
+                    } label: {
+                        Text("Cancel").appFont(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .foregroundStyle(palette.textPrimary)
+                            .background(palette.surfaceElevated, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier(cancelIdentifier ?? "settings.cancel")
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.vertical, Theme.Spacing.md)
+            .floatingSheetHeightContribution()
+        }
+    }
+}
+
 struct AccountDeletionConfirmation: ViewModifier {
     @Environment(\.locale) private var locale
     @Binding var isPresented: Bool
     let onDelete: () -> Void
 
     func body(content: Content) -> some View {
-        content.confirmationDialog(LocalizedStringKey(SettingsDeletionCopy.title), isPresented: $isPresented, titleVisibility: .visible) {
-            Button("Delete account and data", role: .destructive, action: onDelete)
-                .accessibilityIdentifier("settings.confirmDeletion")
-            Button("Cancel", role: .cancel) {}
-                .accessibilityIdentifier("settings.cancelDeletion")
-        } message: {
-            Text(verbatim: AppLocalization.string(SettingsDeletionCopy.message, locale: locale) + "\n\n" + AppLocalization.string(SettingsDeletionCopy.subscriptionWarning, locale: locale))
+        content.floatingSheet(isPresented: $isPresented, fraction: 0.46, fitContent: true) { close in
+            SettingsConfirmationSheet(
+                title: LocalizedStringKey(SettingsDeletionCopy.title),
+                message: AppLocalization.string(SettingsDeletionCopy.message, locale: locale) + "\n\n"
+                    + AppLocalization.string(SettingsDeletionCopy.subscriptionWarning, locale: locale),
+                symbol: "trash.fill",
+                actionTitle: "Delete account and data",
+                destructive: true,
+                showsCancel: true,
+                confirmIdentifier: "settings.confirmDeletion",
+                cancelIdentifier: "settings.cancelDeletion", close: close
+            ) {
+                close.finish { onDelete() }
+            }
         }
     }
 }
 
-private struct AccountDeletionSection: View {
+struct AccountDeletionSection: View {
     @Environment(Clerk.self) private var clerk
     @Environment(AppEnvironment.self) private var environment
     @Binding var isDeleting: Bool
@@ -1458,7 +2778,9 @@ private struct AccountDeletionSection: View {
             Section {
                 Button(role: .destructive) {
                     pendingSession = currentLibrarySession()
-                    showConfirmation = pendingSession != nil
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { showConfirmation = pendingSession != nil }
                 } label: {
                     if isDeleting {
                         ProgressView().frame(maxWidth: .infinity)
@@ -1529,6 +2851,7 @@ struct AccountDeletionCopyAuditFixture: View {
 #endif
 
 struct PrivacyDataView: View {
+    @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale
     @Environment(AppEnvironment.self) private var environment
     @Environment(Clerk.self) private var clerk
@@ -1548,16 +2871,28 @@ struct PrivacyDataView: View {
     var body: some View {
         SettingsList("Privacy & data") {
             Section {
-                Toggle("la2.usage", isOn: Binding(get: { environment.analytics.sharing },
-                    set: { environment.analytics.setSharing($0) }))
-                    .accessibilityIdentifier("settings.usageStatistics")
-            } footer: { Text("Share basic app statistics to help improve Hadithly. Your reading text, notes and account details are never included. Turning this off clears pending statistics.") }
-            Section {
-                Toggle("Send crash reports", isOn: $crashConsent)
+                Toggle(
+                    "Usage statistics",
+                    isOn: Binding(
+                        get: { environment.analytics.recordedChoice == true },
+                        set: { environment.analytics.setUserChoice($0) })
+                )
+                .accessibilityIdentifier("settings.usageStatistics")
+                Toggle("Crash reports", isOn: $crashConsent)
                     .accessibilityIdentifier("settings.crashReports")
                     .onChange(of: crashConsent) { _, enabled in CrashReporting.shared.setConsent(enabled) }
+                SettingsDisclosure("What is shared?", identifier: "settings.privacy.diagnosticsDetails") {
+                    Text(
+                        "Share basic app statistics to help improve Hadithly. Your reading text, notes and account details are never included. Turning this off clears pending statistics."
+                    )
+                    Text(
+                        "Crash reports help us fix problems. They never include your reading text, notes or account details. Turning this off clears pending reports on this device."
+                    )
+                }
+            } header: {
+                Text("Optional diagnostics")
             } footer: {
-                Text("Crash reports help us fix problems. They never include your reading text, notes or account details. Turning this off clears pending reports on this device.")
+                Text("Reading text, notes and account details are never included.")
             }
             Section {
                 if clerk.session?.status == .active {
@@ -1580,16 +2915,19 @@ struct PrivacyDataView: View {
                     if let exportError {
                         RuntimeStatusNotice(source: exportError)
                             .appFont(.caption)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(palette.destructive)
                     }
                 } else {
                     Button("Sign in") { showSignIn = true }
                         .accessibilityIdentifier("settings.signin")
                 }
+                SettingsDisclosure("What can I export?", identifier: "settings.privacy.exportDetails") {
+                    Text(
+                        "Download your profile, settings, saved items, folders, reading progress and contributions. Guest data stays on this device."
+                    )
+                }
             } header: {
                 Text("Your data")
-            } footer: {
-                Text("Download your profile, settings, saved items, folders, reading progress and contributions. Guest data stays on this device.")
             }
 
             AccountDeletionSection(isDeleting: $isDeletingAccount, isBusy: isExporting || showExportConfirm)
@@ -1633,15 +2971,20 @@ struct PrivacyDataView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The file contains only your portable data. Confirm with Face ID, Touch ID, or your device passcode when asked.")
+            Text(
+                "The file contains only your portable data. Confirm with Face ID, Touch ID, or your device passcode when asked."
+            )
         }
 
     }
 
     private func clearExportPresentation() {
-        exportTask?.cancel(); exportTask = nil
+        exportTask?.cancel()
+        exportTask = nil
         discardPreparedExport()
-        exportError = nil; showExportConfirm = false; pendingExportContext = nil
+        exportError = nil
+        showExportConfirm = false
+        pendingExportContext = nil
     }
 
     private func discardPreparedExport() {
@@ -1665,7 +3008,8 @@ struct PrivacyDataView: View {
                 do {
                     _ = try await context.evaluatePolicy(
                         .deviceOwnerAuthentication,
-                        localizedReason: AppLocalization.string("Confirm it is you before exporting your data.", locale: locale)
+                        localizedReason: AppLocalization.string(
+                            "Confirm it is you before exporting your data.", locale: locale)
                     )
                 } catch {
                     exportError = "Export cancelled: device check did not pass."
@@ -1673,18 +3017,23 @@ struct PrivacyDataView: View {
                 }
             }
             let capability = try environment.librarySync.capability(for: captured)
-            guard let server = try await environment.convex
-                .subscribe(to: "users:exportCurrentUserData", with: ["capability": capability], yielding: LibraryExportValue.self)
-                .values.first(where: { _ in true }) else {
+            guard
+                let server = try await environment.convex
+                    .subscribe(
+                        to: "users:exportCurrentUserData", with: ["capability": capability],
+                        yielding: LibraryExportValue.self
+                    )
+                    .values.first(where: { _ in true })
+            else {
                 exportError = "Export is unavailable right now."
                 return
             }
             try Task.checkCancellation()
             _ = try environment.librarySync.capability(for: captured)
-            preparedExport = try await environment.librarySync.preparePortableExport(server: server, context: captured, fileName: SettingsExport.fileName())
+            preparedExport = try await environment.librarySync.preparePortableExport(
+                server: server, context: captured, fileName: SettingsExport.fileName())
             exportError = nil
-        } catch is CancellationError { }
-        catch {
+        } catch is CancellationError {} catch {
             exportError = "Export failed. Please try again."
         }
     }
@@ -1693,13 +3042,18 @@ struct PrivacyDataView: View {
 // MARK: - Help & support
 
 struct HelpSupportView: View {
-    @Environment(\.locale) private var locale
+    @Environment(\.readerPalette) private var palette
     @Environment(AppEnvironment.self) private var environment
     @Environment(Clerk.self) private var clerk
+    @Environment(\.openGeneralFeedback) private var openGeneralFeedback
+    @Environment(\.openTranslationFeedback) private var openTranslationFeedback
+    @Environment(\.openBetaFeedback) private var openBetaFeedback
+    @Environment(\.openURL) private var openURL
     @State private var recoveringAccount = false
+    @State private var emailUnavailable = false
 
     var body: some View {
-        SettingsList("Help & support") {
+        SettingsList("Contact support") {
             if clerk.session == nil && !AppMode.isPrivatePreview {
                 Section("Account") {
                     Button {
@@ -1711,38 +3065,70 @@ struct HelpSupportView: View {
                 }
             }
             Section {
-                SettingsLinkRow(
-                    title: "FAQ & guides",
-                    subtitle: "hadithly.app",
-                    systemImage: "book.pages",
-                    destination: SettingsLinks.support
-                )
-                SettingsLinkRow(
-                    title: "Contact support",
-                    subtitle: SettingsLinks.supportEmail,
-                    systemImage: "envelope",
-                    destination: URL(string: "mailto:\(SettingsLinks.supportEmail)?subject=Hadithly%20support")!
-                )
-                .accessibilityIdentifier("settings.help.contact")
-                SettingsLinkRow(
-                    title: "Report a translation issue",
-                    subtitle: AppLocalization.string("Include the collection and hadith number", locale: locale),
-                    systemImage: "exclamationmark.bubble",
-                    destination: URL(string: "mailto:\(SettingsLinks.supportEmail)?subject=Translation%20issue")!
-                )
-                ShareLink(item: URL(string: "https://hadithly.app")!) {
-                    HStack(spacing: Theme.Spacing.md) {
-                        Image(systemName: "square.and.arrow.up")
-                            .foregroundStyle(Theme.textPrimary)
-                            .frame(width: 26)
-                        Text("Share Hadithly")
-                            .foregroundStyle(Theme.textPrimary)
-                        Spacer()
+                if let openGeneralFeedback {
+                    Button(action: openGeneralFeedback) {
+                        Label {
+                            Text("feedback", tableName: "BetaFeedback")
+                        } icon: {
+                            Image(systemName: "bubble.left")
+                        }
+                        .frame(minHeight: 44)
                     }
+                    .accessibilityIdentifier("settings.help.feedback")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("settings.help.share")
+                if let openTranslationFeedback {
+                    Button {
+                        openTranslationFeedback(nil)
+                    } label: {
+                        Label {
+                            Text("translation_report", tableName: "BetaFeedback")
+                        } icon: {
+                            Image(systemName: "text.bubble")
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("settings.help.translation")
+                }
+                if let openBetaFeedback {
+                    Button(action: openBetaFeedback) {
+                        Label {
+                            Text("send", tableName: "BetaFeedback")
+                        } icon: {
+                            Image(systemName: "exclamationmark.bubble")
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("settings.help.issue")
+                }
+                if openGeneralFeedback == nil && openBetaFeedback == nil && openTranslationFeedback == nil {
+                    Text("not_available", tableName: "BetaFeedback").foregroundStyle(palette.textSecondary)
+                }
             }
+            Section {
+                Button {
+                    guard let url = URL(string: "mailto:" + SettingsLinks.supportEmail) else {
+                        emailUnavailable = true
+                        return
+                    }
+                    openURL(url) { accepted in
+                        if !accepted { emailUnavailable = true }
+                    }
+                } label: {
+                    Label {
+                        Text("email_us", tableName: "BetaFeedback")
+                    } icon: {
+                        Image(systemName: "envelope")
+                    }
+                    .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("settings.help.email")
+            }
+        }
+        .alert(Text("email_unavailable", tableName: "BetaFeedback"), isPresented: $emailUnavailable) {
+            Button("Copy") { UIPasteboard.general.string = SettingsLinks.supportEmail }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(verbatim: SettingsLinks.supportEmail)
         }
         .navigationDestination(isPresented: $recoveringAccount) {
             SignInView(
@@ -1762,37 +3148,186 @@ struct HelpSupportView: View {
 
 struct AboutLegalView: View {
     @Environment(AppEnvironment.self) private var environment
-    @ScaledMetric(relativeTo: .subheadline) private var wordmarkWidth = 107.0
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.requestReview) private var requestReview
+    @ScaledMetric(relativeTo: .title2) private var iconSize = 92.0
+    @ScaledMetric(relativeTo: .subheadline) private var wordmarkWidth = 112.0
 
     var body: some View {
         SettingsList("About & legal") {
             Section {
-                LabeledContent("Version", value: SettingsLinks.appVersion)
-                Text("A quiet reader for the seven major hadith collections. Arabic text is licensed from its sources; AI translations are always labeled.")
-                .appFont(.subheadline)
-                    .foregroundStyle(Theme.textSecondary)
+                if !environment.config.isExternalTestFlight && !AppMode.isPrivatePreview {
+                    Button {
+                        requestReview()
+                    } label: {
+                        Label("Rate Hadithly", systemImage: "star")
+                            .frame(minHeight: 44)
+                    }
+                }
+                SettingsLinkRow(
+                    title: "Terms of Use", subtitle: nil, systemImage: "doc.text",
+                    destination: environment.config.termsOfUseURL ?? SettingsLinks.terms)
+                NavigationLink {
+                    SettingsPrivacyOverview(policyURL: environment.config.privacyPolicyURL ?? SettingsLinks.privacy)
+                } label: {
+                    Label("Privacy Policy", systemImage: "lock.shield").frame(minHeight: 44)
+                }
+                NavigationLink {
+                    SettingsCreditsView()
+                } label: {
+                    Label("Credits", systemImage: "heart").frame(minHeight: 44)
+                }
             } header: {
-                Image("HadithlyWordmark")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: wordmarkWidth)
-                    .accessibilityLabel(Text(verbatim: "Hadithly"))
-            }
-
-            Section("Legal") {
-                if let privacyURL = environment.config.privacyPolicyURL {
-                    Link("Privacy Policy", destination: privacyURL)
-                } else {
-                    Link("Privacy Policy", destination: SettingsLinks.privacy)
+                VStack(spacing: 8) {
+                    Image("HadithlyIconPreview")
+                        .resizable().scaledToFit()
+                        .frame(width: min(iconSize, 124), height: min(iconSize, 124))
+                        .clipShape(RoundedRectangle(cornerRadius: min(iconSize, 124) * 0.22))
+                        .accessibilityHidden(true)
+                    Image("HadithlyWordmark").renderingMode(.template)
+                        .resizable().scaledToFit()
+                        .frame(maxWidth: wordmarkWidth)
+                        .foregroundStyle(palette.textPrimary)
+                        .accessibilityLabel(Text(verbatim: "Hadithly"))
+                    Text(SettingsLinks.appVersion).appFont(.caption).foregroundStyle(palette.textSecondary)
                 }
-                if let termsURL = environment.config.termsOfUseURL {
-                    Link("Terms of Use", destination: termsURL)
-                } else {
-                    Link("Terms of Use", destination: SettingsLinks.terms)
-                }
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+                .textCase(nil)
             }
         }
+    }
+}
 
+/// An overview uses existing, verified privacy statements. The full policy
+/// remains the authoritative external document at its actual configured URL.
+private struct SettingsPrivacyOverview: View {
+    let policyURL: URL
+    @Environment(\.readerPalette) private var palette
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                privacyCard(
+                    "Your data",
+                    message:
+                        "Your saved items and reading progress sync when you sign in. Guest data stays on this device.",
+                    symbol: "person.crop.circle")
+                privacyCard(
+                    "Optional diagnostics",
+                    message:
+                        "Usage statistics and crash reports are optional. They never include your reading text, notes or account details.",
+                    symbol: "chart.bar.xaxis")
+                privacyCard(
+                    "Privacy & data", message: "Export your data or delete your account in Settings.",
+                    symbol: "lock.shield")
+                Link(destination: policyURL) {
+                    Label("Privacy Policy", systemImage: "arrow.up.right")
+                        .appFont(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .foregroundStyle(palette.textPrimary)
+                        .background(palette.surfaceElevated, in: Capsule())
+                }
+                .accessibilityIdentifier("settings.privacy.fullPolicy")
+            }
+            .padding(Theme.Spacing.lg)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+        }
+        .background { DashboardBackdrop() }
+        .settingsNavigationTitle("Privacy Policy")
+    }
+
+    private func privacyCard(_ title: LocalizedStringKey, message: LocalizedStringKey, symbol: String) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label(title, systemImage: symbol)
+                .appFont(.headline)
+                .foregroundStyle(palette.textPrimary)
+            Text(message).appFont(.subheadline).foregroundStyle(palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(Theme.Spacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { DashboardGlass() }
+    }
+}
+
+private struct SettingsCreditsView: View {
+    private struct FontCredit: Identifiable {
+        let name: String
+        let file: String
+        var id: String { file }
+    }
+    private static let fonts = [
+        FontCredit(name: "Sora", file: "Sora-OFL"),
+        FontCredit(name: "Literata", file: "Literata-OFL"),
+        FontCredit(name: "Noto Sans", file: "NotoSans-OFL"),
+        FontCredit(name: "Amiri", file: "Amiri-OFL"),
+        FontCredit(name: "Scheherazade New", file: "ScheherazadeNew-OFL"),
+        FontCredit(name: "Noto Naskh Arabic", file: "NotoNaskhArabic-OFL"),
+    ]
+    @Environment(\.readerPalette) private var palette
+
+    var body: some View {
+        SettingsList("Credits") {
+            Section("Fonts") {
+                ForEach(Self.fonts) { credit in
+                    NavigationLink {
+                        FontCreditView(name: credit.name, file: credit.file)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(verbatim: credit.name).appFont(.body)
+                            Text(verbatim: "SIL Open Font License 1.1").appFont(.caption)
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                        .frame(minHeight: 44)
+                    }
+                }
+            }
+            Section("Music") {
+                SettingsLinkRow(
+                    title: "Ambiment", subtitle: "Kevin MacLeod", systemImage: "music.note",
+                    destination: URL(string: "https://hadithly.app/credits/")!)
+                Link(destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!) {
+                    Text(verbatim: "CC BY 4.0")
+                }
+            }
+            Section {
+                SettingsLinkRow(
+                    title: "Credits", subtitle: nil, systemImage: "arrow.up.right",
+                    destination: URL(string: "https://hadithly.app/credits/")!)
+            }
+        }
+    }
+}
+
+private struct FontCreditView: View {
+    let name: String
+    let file: String
+    @State private var text: String?
+    @Environment(\.readerPalette) private var palette
+    var body: some View {
+        ScrollView {
+            Group {
+                if let text {
+                    Text(verbatim: text).appFont(.body).textSelection(.enabled)
+                } else {
+                    Link("SIL Open Font License 1.1", destination: URL(string: "https://openfontlicense.org/")!)
+                }
+            }
+            .padding(Theme.Spacing.lg)
+            .frame(maxWidth: 620, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .background { DashboardBackdrop() }
+        .foregroundStyle(palette.textPrimary)
+        .settingsNavigationTitle(name, verbatim: true)
+        .task {
+            let url =
+                Bundle.main.url(forResource: file, withExtension: "txt")
+                ?? Bundle.main.url(forResource: file, withExtension: "txt", subdirectory: "Fonts")
+            if let url { text = try? String(contentsOf: url, encoding: .utf8) }
+        }
     }
 }
 
@@ -1813,6 +3348,7 @@ enum ProfileNotice: String, CaseIterable {
 }
 
 struct ProfileStatusNotice: View {
+    @Environment(\.readerPalette) private var palette
     let source: String
     var body: some View {
         Group {
@@ -1823,7 +3359,7 @@ struct ProfileStatusNotice: View {
             }
         }
         .appFont(.footnote)
-        .foregroundStyle(Theme.textSecondary)
+        .foregroundStyle(palette.textSecondary)
         .accessibilityIdentifier("settings.profile.notice")
     }
 }
@@ -1878,46 +3414,60 @@ enum OfflineCopy {
         "This file's license could not be verified.",
         "This file failed validation. Your installed copy still works.",
         "Download failed.",
-        "Wi-Fi only"
+        "No translation yet",
+        "Wi-Fi only",
     ]
     static func removed(_ name: String, locale: Locale) -> String {
-        AppLocalization.format("Deleted the %@ files. Your saved items and positions stay.", locale: locale, "\u{2068}" + name + "\u{2069}")
+        AppLocalization.format(
+            "Deleted the %@ files. Your saved items and positions stay.", locale: locale, "\u{2068}" + name + "\u{2069}"
+        )
     }
     static func message(_ source: String, locale: Locale) -> String {
         if keys.contains(source), !source.contains("%@"), !source.contains("%lld") {
             return AppLocalization.string(source, locale: locale)
         }
-        if source.hasPrefix("Could not check for updates ("), source.hasSuffix("). Your downloads keep working offline.") {
-            return AppLocalization.string("Could not check for updates. Your downloads keep working offline.", locale: locale)
+        if source.hasPrefix("Could not check for updates ("),
+            source.hasSuffix("). Your downloads keep working offline.")
+        {
+            return AppLocalization.string(
+                "Could not check for updates. Your downloads keep working offline.", locale: locale)
         }
         let storage = #"^Not enough storage: need ([0-9.]+ [A-Z]+), ([0-9.]+ [A-Z]+) free\.$"#
         if let values = captures(storage, source), values.count == 2 {
             return AppLocalization.format("Not enough storage: need %@, %@ free.", locale: locale, values[0], values[1])
         }
-        if let values = captures(#"^The new file is missing ([0-9]+) of your saved hadiths\. Your copy stays active\.$"#, source),
-           let count = Int(values[0]) {
-            return AppLocalization.format("The new file is missing %lld of your saved hadiths. Your copy stays active.", locale: locale, count)
+        if let values = captures(
+            #"^The new file is missing ([0-9]+) of your saved hadiths\. Your copy stays active\.$"#, source),
+            let count = Int(values[0])
+        {
+            return AppLocalization.format(
+                "The new file is missing %lld of your saved hadiths. Your copy stays active.", locale: locale, count)
         }
         return AppLocalization.string("Download failed.", locale: locale)
     }
     private static func captures(_ pattern: String, _ source: String) -> [String]? {
         guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)) else { return nil }
-        return (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: source).map { String(source[$0]) } }
+            let match = regex.firstMatch(in: source, range: NSRange(source.startIndex..., in: source))
+        else { return nil }
+        return (1..<match.numberOfRanges).compactMap {
+            Range(match.range(at: $0), in: source).map { String(source[$0]) }
+        }
     }
 }
 
 struct OfflineStatusNotice: View {
+    @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale
     let source: String
     var body: some View {
-        Text(OfflineCopy.message(source, locale: locale)).appFont(.caption).foregroundStyle(Theme.textSecondary)
+        Text(OfflineCopy.message(source, locale: locale)).appFont(.caption).foregroundStyle(palette.textSecondary)
             .accessibilityIdentifier("settings.offline.notice")
     }
 }
 
 #if DEBUG
 struct OfflineNoticeCopyAuditFixture: View {
+    @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale
     @State private var index = 0
     @State private var callbacks = 0
@@ -1926,7 +3476,7 @@ struct OfflineNoticeCopyAuditFixture: View {
         SettingsList("Offline storage") {
             Section {
                 Text(name).accessibilityIdentifier("offlineAudit.name")
-                Text(rendered).appFont(.caption).foregroundStyle(Theme.textSecondary).accessibilityIdentifier(
+                Text(rendered).appFont(.caption).foregroundStyle(palette.textSecondary).accessibilityIdentifier(
                     "offlineAudit.notice")
                 Button("Next fixture notice") { index = (index + 1) % OfflineCopy.keys.count }
                     .accessibilityIdentifier("offlineAudit.next")
@@ -1944,7 +3494,9 @@ struct OfflineNoticeCopyAuditFixture: View {
         case 10: return AppLocalization.format(key, locale: locale, "12 MB")
         case 11: return AppLocalization.format(key, locale: locale, "2.0")
         case 18: return OfflineCopy.message("Not enough storage: need 12 MB, 8 MB free.", locale: locale)
-        case 23: return OfflineCopy.message("The new file is missing 2 of your saved hadiths. Your copy stays active.", locale: locale)
+        case 23:
+            return OfflineCopy.message(
+                "The new file is missing 2 of your saved hadiths. Your copy stays active.", locale: locale)
         default: return OfflineCopy.message(key, locale: locale)
         }
     }

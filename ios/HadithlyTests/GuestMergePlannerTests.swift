@@ -402,7 +402,7 @@ final class GuestMergePlannerTests: XCTestCase {
         fixture.positions.send(try snapshot(.nan, at: 7_000))
         try await Task.sleep(for: .milliseconds(40))
         XCTAssertEqual(fixture.model.latestPositionTimestamp(for: "bukhari"), 2_000)
-        XCTAssertEqual(fixture.model.loadState, .failed)
+        XCTAssertEqual(fixture.model.positionsLoadState, .failed)
         fixture.stop()
         fixture.session.value = .init(id: "session-b", subject: "subject-b")
         await fixture.start()
@@ -690,8 +690,12 @@ final class GuestMergePlannerTests: XCTestCase {
         state.collectingOutcome = pending
         state.savedSnapshot = .init(ownerKey: owner.key, version: 999, folders: [], items: [])
         let before = state
-        for peer in [LibrarySyncOwner(key: owner.key, subject: "another-subject"), LibrarySyncOwner(key: owner.key, subject: owner.subject, namespace: "another-deployment")] {
-            let foreign = try LibrarySavedObservation.legacy(peer, snapshot: .init(ownerKey: peer.key, version: 999, folders: [], items: []))
+        for peer in [
+            LibrarySyncOwner(key: owner.key, subject: "another-subject"),
+            LibrarySyncOwner(key: owner.key, subject: owner.subject, namespace: "another-deployment"),
+        ] {
+            let foreign = try LibrarySavedObservation.legacy(
+                peer, snapshot: .init(ownerKey: peer.key, version: 999, folders: [], items: []))
             XCTAssertThrowsError(try state.projectedFrozenChanges(owner: owner, observed: foreign))
             XCTAssertThrowsError(try state.pruneConfirmed(owner: owner, observed: foreign)); XCTAssertEqual(state, before)
             XCTAssertThrowsError(try state.settleCollectedOutcome(pending, binding: binding, checkpoint: checkpoint, observed: foreign, now: 2_000)); XCTAssertEqual(state, before)
@@ -1076,8 +1080,15 @@ final class GuestMergePlannerTests: XCTestCase {
         let changed = try XCTUnwrap(LibrarySavedViewPolicy.point(current, change: update, outcome: nil, mappings: [:], route: nil))
         stamp = try store.writeSavedViewRows(stamp, items: [changed])
         XCTAssertThrowsError(try store.draftSavedViewPage(old, selection: .init(), ticket: first.next))
-        XCTAssertEqual(try store.draftSavedViewPage(stamp, selection: .init(facet: .notes)).items.first?.value.noteContent, "Offscreen accepted note")
-        stamp = try store.writeSavedViewRows(stamp, items: [], folders: [.init(_id: "\u{E000}", name: " ΟΣ ", createdAt: 1_000), .init(_id: "\u{10000}", name: "ος", createdAt: 1_000)])
+        XCTAssertEqual(
+            try store.draftSavedViewPage(stamp, selection: .init(facet: .notes)).items.first?.value.noteContent,
+            "Offscreen accepted note")
+        stamp = try store.writeSavedViewRows(
+            stamp, items: [],
+            folders: [
+                .init(_id: "\u{E000}", name: " ΟΣ ", createdAt: 1_000),
+                .init(_id: "\u{10000}", name: "ος", createdAt: 1_000),
+            ])
         XCTAssertEqual(try store.draftSavedViewFolders(stamp, name: "ΟΣ").folders.first?._id, "\u{E000}")
         var folderCount = 0, ticket: LibrarySavedViewFolderTicket?
         repeat { let page = try store.draftSavedViewFolders(stamp, ticket: ticket); folderCount += page.folders.count; ticket = page.next } while ticket != nil
@@ -1196,8 +1207,13 @@ final class GuestMergePlannerTests: XCTestCase {
             .bookmark(.init(sourceId: "b1", ordinal: 0, hadithId: "h", createdAt: 100)),
             .bookmark(.init(sourceId: "b2", ordinal: 1, hadithId: "h", createdAt: 20)),
             .favorite(.init(sourceId: "f1", ordinal: 2, hadithId: "h", createdAt: 200)),
-            .note(.init(sourceId: "n1", ordinal: 3, hadithId: "h", content: "First note", createdAt: 10, updatedAt: 50)),
-            .note(.init(sourceId: "n2", ordinal: 4, hadithId: "h", content: "Equal note loses", createdAt: 5, updatedAt: 50))]
+            .note(
+                .init(sourceId: "n1", ordinal: 3, hadithId: "h", content: "First note", createdAt: 10, updatedAt: 50)),
+            .note(
+                .init(
+                    sourceId: "n2", ordinal: 4, hadithId: "h", content: "Equal note loses", createdAt: 5, updatedAt: 50)
+            ),
+        ]
         var result: LibrarySavedProjection?
         for fact in facts { result = try LibrarySavedPolicy.fold(fact, previous: result) }
         guard case .item(let row, let first) = result else { return XCTFail("Missing private row") }
@@ -1220,15 +1236,39 @@ final class GuestMergePlannerTests: XCTestCase {
         let owner = LibrarySyncOwner(key: "owner", subject: "subject")
         let first = try savedPlan(.page(.init(ownerKey: owner.key, version: 1, assemblyId: "root", input: nil, start: 0, facts: [], next: "next")), owner: owner)
         let invalid: [SavedFactsReply] = [
-            .page(.init(ownerKey: "other", version: 1, assemblyId: "root", input: "next", start: 0, facts: [], next: "new")),
-            .page(.init(ownerKey: owner.key, version: 2, assemblyId: "root", input: "next", start: 0, facts: [], next: "new")),
-            .page(.init(ownerKey: owner.key, version: 1, assemblyId: "other-root", input: "next", start: 0, facts: [], next: "new")),
-            .page(.init(ownerKey: owner.key, version: 1, assemblyId: "root", input: "wrong", start: 0, facts: [], next: "new")),
-            .page(.init(ownerKey: owner.key, version: 1, assemblyId: "root", input: "next", start: 1, facts: [], next: "new")),
-            .page(.init(ownerKey: owner.key, version: 1, assemblyId: "root", input: "next", start: 0, facts: [], next: "next")),
-            .complete(.init(ownerKey: owner.key, version: 1, assemblyId: "root", input: "next", start: 0, facts: [], total: 1, completion: "finish")),
-            .restart(.init(reason: "unrecognized"))]
-        for reply in invalid { XCTAssertThrowsError(try LibrarySavedPolicy.inspect(reply, owner: owner, previous: first.position, requested: "next")) }
+            .page(
+                .init(
+                    ownerKey: "other", version: 1, assemblyId: "root", input: "next", start: 0, facts: [], next: "new")),
+            .page(
+                .init(
+                    ownerKey: owner.key, version: 2, assemblyId: "root", input: "next", start: 0, facts: [], next: "new"
+                )),
+            .page(
+                .init(
+                    ownerKey: owner.key, version: 1, assemblyId: "other-root", input: "next", start: 0, facts: [],
+                    next: "new")),
+            .page(
+                .init(
+                    ownerKey: owner.key, version: 1, assemblyId: "root", input: "wrong", start: 0, facts: [],
+                    next: "new")),
+            .page(
+                .init(
+                    ownerKey: owner.key, version: 1, assemblyId: "root", input: "next", start: 1, facts: [], next: "new"
+                )),
+            .page(
+                .init(
+                    ownerKey: owner.key, version: 1, assemblyId: "root", input: "next", start: 0, facts: [],
+                    next: "next")),
+            .complete(
+                .init(
+                    ownerKey: owner.key, version: 1, assemblyId: "root", input: "next", start: 0, facts: [], total: 1,
+                    completion: "finish")),
+            .restart(.init(reason: "unrecognized")),
+        ]
+        for reply in invalid {
+            XCTAssertThrowsError(
+                try LibrarySavedPolicy.inspect(reply, owner: owner, previous: first.position, requested: "next"))
+        }
         XCTAssertEqual(first.position.nextOrdinal, 0)
     }
     func testSavedPhaseAndWireBoundsRejectMalformedFacts() throws {
@@ -1668,7 +1708,14 @@ final class GuestMergePlannerTests: XCTestCase {
         let owner = LibrarySyncOwner(key: "owner-a", subject: "subject-a"), lease = try store.beginSavedAssembly(owner)
         let own: [SavedFact] = [.note(.init(sourceId: "own-source", ordinal: 0, hadithId: "own-target", content: "Own note says capability", createdAt: 1, updatedAt: 2))]
         try await prepareSaved(store, lease: lease, facts: own)
-        let peers = [(LibrarySyncOwner(key: "old-owner", subject: owner.subject), "Old owner retained note"), (LibrarySyncOwner(key: "foreign-owner", subject: "foreign-subject"), "Foreign private note"), (LibrarySyncOwner(key: "old-owner", subject: owner.subject, namespace: "other-deployment"), "Other deployment private note")]
+        let peers = [
+            (LibrarySyncOwner(key: "old-owner", subject: owner.subject), "Old owner retained note"),
+            (LibrarySyncOwner(key: "foreign-owner", subject: "foreign-subject"), "Foreign private note"),
+            (
+                LibrarySyncOwner(key: "old-owner", subject: owner.subject, namespace: "other-deployment"),
+                "Other deployment private note"
+            ),
+        ]
         for (peer, text) in peers {
             try store.claimGuestForSync(peer); let candidate = try store.beginSavedAssembly(peer)
             let facts: [SavedFact] = [.note(.init(sourceId: "peer-source", ordinal: 0, hadithId: "peer-target", content: text, createdAt: 1, updatedAt: 2))]
@@ -1754,7 +1801,10 @@ final class GuestMergePlannerTests: XCTestCase {
         var database: OpaquePointer?
         XCTAssertEqual(sqlite3_open_v2(url.path, &database, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
         defer { sqlite3_close(database) }
-        for (table, column) in [("ZGUESTSAVEDFACTROW", "ZKEY"), ("ZGUESTSAVEDPAGEROW", "ZSEQUENCEKEY"), ("ZGUESTSAVEDPROJECTIONROW", "ZKEY")] {
+        for (table, column) in [
+            ("ZGUESTSAVEDFACTROW", "ZKEY"), ("ZGUESTSAVEDPAGEROW", "ZSEQUENCEKEY"),
+            ("ZGUESTSAVEDPROJECTIONROW", "ZKEY"),
+        ] {
             var statement: OpaquePointer?
             let sql = "EXPLAIN QUERY PLAN SELECT \(column) FROM \(table) WHERE \(column)>'0' AND \(column)<'~' ORDER BY \(column) LIMIT 8"
             XCTAssertEqual(sqlite3_prepare_v2(database, sql, -1, &statement, nil), SQLITE_OK)
@@ -2366,7 +2416,13 @@ final class GuestMergePlannerTests: XCTestCase {
     }
     @MainActor func testCompactFolderUndoCannotOverrideNewerMovesRemovalOrLaterDeletion() throws {
         var state = LibraryPartitionState()
-        state.savedSnapshot = .init(ownerKey: "owner-a", version: 1, folders: [.init(_id: "folder", name: "Original", createdAt: 1_000), .init(_id: "other", name: "Other", createdAt: 1_000)], items: (0..<3).map { index in
+        state.savedSnapshot = .init(
+            ownerKey: "owner-a", version: 1,
+            folders: [
+                .init(_id: "folder", name: "Original", createdAt: 1_000),
+                .init(_id: "other", name: "Other", createdAt: 1_000),
+            ],
+            items: (0..<3).map { index in
                 .init(
                     hadithId: "item-\(index)", createdAt: 1_000, updatedAt: 1_000, bookmarkCreatedAt: 1_000,
                     favoriteCreatedAt: nil, noteContent: nil, noteCreatedAt: nil, noteUpdatedAt: nil,
@@ -2430,7 +2486,10 @@ final class GuestMergePlannerTests: XCTestCase {
         state.append(.account(nil), command: .folderDelete(.init(folder: .server(.init(id: "folder")))), at: 1_000)
         let original = try XCTUnwrap(state.freeze()), operation = original.batch.operations[0]
         var encoded = String(decoding: try JSONEncoder().encode(state), as: UTF8.self)
-        for (from, to) in [(state.clientKey, "retention-device"), (original.batch.id, "retention-batch"), (operation.id, "retention-operation"), (operation.revision, "retention-revision")] { encoded = encoded.replacingOccurrences(of: from, with: to) }
+        for (from, to) in [
+            (state.clientKey, "retention-device"), (original.batch.id, "retention-batch"),
+            (operation.id, "retention-operation"), (operation.revision, "retention-revision"),
+        ] { encoded = encoded.replacingOccurrences(of: from, with: to) }
         state = try JSONDecoder().decode(LibraryPartitionState.self, from: Data(encoded.utf8))
         try seedPartitionFixture(state, owner: owner, url: url)
         let store = GuestDataStore(storeURL: url), frame = try XCTUnwrap(store.freezeSyncFrame(owner)), sent = frame.batch.operations[0]
@@ -3108,8 +3167,13 @@ final class GuestMergePlannerTests: XCTestCase {
         let id = "jn7fxd3z54153q9j13kmhgzkv18df2zd"
         let owner = LibrarySyncOwner(key: "owner-a", subject: "subject-a")
         do {
-            let schema = Schema([GuestBookmark.self, GuestNote.self, GuestFavorite.self, GuestSavedFolder.self, GuestSavedMembership.self, GuestReadingProgress.self, GuestLibraryPartition.self, GuestAccountDeletion.self])
-            let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, url: url)])
+            let schema = Schema([
+                GuestBookmark.self, GuestNote.self, GuestFavorite.self, GuestSavedFolder.self,
+                GuestSavedMembership.self, GuestReadingProgress.self, GuestLibraryPartition.self,
+                GuestAccountDeletion.self,
+            ])
+            let container = try ModelContainer(
+                for: schema, configurations: [ModelConfiguration(schema: schema, url: url)])
             let context = ModelContext(container)
             context.insert(GuestBookmark(hadithId: id, createdAt: date(1)))
             context.insert(GuestSavedFolder(localId: "old-guest-folder", name: "Old guest folder", createdAt: date(9)))
@@ -3523,11 +3587,81 @@ final class GuestMergePlannerTests: XCTestCase {
         let owner = LibrarySyncOwner(key: "owner-a", subject: "subject-a")
         try store.claimGuestForSync(owner)
         for index in 1...2 {
-            try store.enqueueSyncChange(.init(command: .folderDelete(.init(folder: .local(.init(key: "folder-\(index)")))), at: 1_000, source: .account(nil)), owner: owner)
+            try store.enqueueSyncChange(
+                .init(
+                    command: .folderDelete(.init(folder: .local(.init(key: "folder-\(index)")))), at: 1_000,
+                    source: .account(nil)), owner: owner)
         }
         let frame = try XCTUnwrap(store.freezeSyncFrame(owner))
         XCTAssertEqual(frame.batch.operations.count, 1)
         XCTAssertEqual(try store.syncPartition(owner)?.pending.count, 1)
+    }
+
+    @MainActor func testActualLibraryFacadeTimesOutUnknownReadsAndRecoversFromLateOwnedSnapshot() async throws {
+        let fixture = LibraryFacadeFixture(
+            store: GuestDataStore(inMemory: true), initialReadTimeout: .milliseconds(200))
+        defer { fixture.stop() }
+        fixture.model.refresh()
+        XCTAssertEqual(fixture.model.loadState, .loading)
+        XCTAssertEqual(fixture.model.positionsLoadState, .loading)
+        try await waitForLibrary { fixture.model.loadState == .failed && fixture.model.positionsLoadState == .failed }
+        fixture.model.refresh()
+        XCTAssertEqual(
+            fixture.model.loadState, .failed, "Refreshing without an owner must not restart an endless spinner")
+        XCTAssertEqual(fixture.model.positionsLoadState, .failed)
+        await fixture.start()
+        XCTAssertEqual(fixture.model.loadState, .loading)
+        fixture.saved.send(.init(ownerKey: "owner-b", version: 0, folders: [], items: []))
+        try await waitForLibrary { fixture.model.loadState == .failed && fixture.model.positionsLoadState == .failed }
+        fixture.model.refresh()
+        XCTAssertEqual(fixture.model.loadState, .failed, "A silent owned subscription is unavailable, not empty")
+        fixture.saved.send(.init(ownerKey: "owner-a", version: 0, folders: [], items: []))
+        try await waitForLibrary { fixture.model.loadState == .ready }
+        XCTAssertTrue(fixture.model.savedItems.isEmpty, "Only the valid owned empty snapshot proves emptiness")
+        XCTAssertEqual(
+            fixture.model.positionsLoadState, .failed, "Saved must not declare unknown reading history empty")
+        fixture.positions.send(.init(ownerKey: "owner-a", version: 0, rows: [], unavailableTargets: nil))
+        try await waitForLibrary { fixture.model.positionsLoadState == .ready }
+        fixture.session.value = .init(id: "session-b", subject: "subject-b")
+        fixture.sync.deactivate()
+        fixture.model.refresh()
+        XCTAssertEqual(fixture.model.loadState, .loading)
+        fixture.session.value = .init(id: "session-a-reopened", subject: "subject-a")
+        fixture.sync.deactivate()
+        fixture.model.refresh()
+        await fixture.start()
+        try await waitForLibrary { fixture.model.loadState == .ready }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(
+            fixture.model.loadState, .ready, "A stale B deadline must not invalidate reopened A's owned snapshot")
+        XCTAssertEqual(fixture.model.positionsLoadState, .ready)
+    }
+
+    @MainActor func testActualLibraryFacadeReadsKnownPositionsWithoutWaitingForSaved() async throws {
+        let fixture = LibraryFacadeFixture(
+            store: GuestDataStore(inMemory: true), initialReadTimeout: .milliseconds(200))
+        defer { fixture.stop() }
+        await fixture.start()
+        let hadith = try XCTUnwrap(fixture.snapshot(version: 0, note: "Fixture").items.first?.hadith)
+        let position = try XCTUnwrap(
+            ReadingPosition.legacy(collectionSlug: "bukhari", providerHadithId: "1", volumeId: "1", updatedAt: 1_000))
+        fixture.positions.send(
+            .init(
+                ownerKey: "owner-a", version: 0,
+                rows: [
+                    .init(
+                        collectionSlug: "bukhari", hadithId: hadith._id, updatedAt: 1_000,
+                        position: position, readerTarget: nil, hadith: hadith)
+                ], unavailableTargets: nil))
+        try await waitForLibrary { fixture.model.positionsLoadState == .ready }
+        XCTAssertEqual(fixture.model.continueReading?.position?.anchor.providerHadithId, "1")
+        try await waitForLibrary { fixture.model.loadState == .failed }
+        XCTAssertEqual(fixture.model.positionsLoadState, .ready, "Missing Saved must not hide confirmed Continue")
+        fixture.model.refresh()
+        XCTAssertEqual(fixture.model.positionsLoadState, .ready)
+        fixture.saved.send(.init(ownerKey: "owner-a", version: 0, folders: [], items: []))
+        try await waitForLibrary { fixture.model.loadState == .ready }
+        XCTAssertEqual(fixture.model.positionsLoadState, .ready)
     }
 
     @MainActor func testActualLibraryFacadePersistsOfflineIntentsAndRestoresProjectionAfterReopen() async throws {
@@ -3552,7 +3686,8 @@ final class GuestMergePlannerTests: XCTestCase {
         first.model.restoreBookmark(ref, createdAt: .now)
         let note = try XCTUnwrap(first.model.notes.first)
         first.model.deleteNote(ref, scope: first.model.actionScope)
-        first.model.restoreNote(ref, content: "Offline private fixture", createdAt: note.createdAt, updatedAt: note.sortDate)
+        first.model.restoreNote(
+            ref, content: "Offline private fixture", createdAt: note.createdAt, updatedAt: note.sortDate)
         first.model.deleteFolder(folder, scope: first.model.actionScope)
         first.model.undoDeleteFolder()
         XCTAssertTrue(first.model.isBookmarked(hadithId: ref.hadithId))
@@ -3561,6 +3696,9 @@ final class GuestMergePlannerTests: XCTestCase {
         XCTAssertEqual(first.model.folders.first?.name, "Private folder")
         XCTAssertEqual(first.model.savedItems.first?.folderId, first.model.folders.first?.id)
         XCTAssertEqual(first.model.continueReading?.position?.anchor.providerHadithId, "1")
+        XCTAssertEqual(
+            first.model.positionsLoadState, .ready,
+            "Projected offline Continue is available without a remote positions base")
         try await waitForLibrary { !first.server.frames.isEmpty }
         let owner = try XCTUnwrap(first.sync.owner)
         let state = try XCTUnwrap(first.store.syncPartition(owner))
@@ -3681,7 +3819,7 @@ final class GuestMergePlannerTests: XCTestCase {
                 GuestBookmarkDraft(hadithId: "jn7fxd3z54153q9j13kmhgzkv18df2zd", createdAt: date(200)),
             ],
             notes: [
-                GuestNoteDraft(hadithId: "", content: "orphan", createdAt: date(1), updatedAt: date(1)),
+                GuestNoteDraft(hadithId: "", content: "orphan", createdAt: date(1), updatedAt: date(1))
             ]
         )
         XCTAssertEqual(payload.bookmarks.count, 1)
@@ -3787,7 +3925,7 @@ final class GuestMergePlannerTests: XCTestCase {
             bookmarks: [],
             notes: [],
             favorites: [
-                GuestFavoriteDraft(hadithId: "jn7fxd3z54153q9j13kmhgzkv18df2zd", createdAt: date(1)),
+                GuestFavoriteDraft(hadithId: "jn7fxd3z54153q9j13kmhgzkv18df2zd", createdAt: date(1))
             ]
         )
         XCTAssertFalse(withFavorite.isEmpty)
@@ -3834,29 +3972,58 @@ final class GuestMergePlannerTests: XCTestCase {
     let positions = PassthroughSubject<SyncPositionsSnapshot, Error>()
     let sync: LibrarySync
     let model: UserLibraryModel
-    let reference = HadithRef(hadithId: "jn7fxd3z54153q9j13kmhgzkv18df2zd", collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: "1", hadithNumber: "1", arabicText: "نص", englishText: "Fixture", referenceDisplay: "Bukhari 1")
-    init(store: GuestDataStore) {
+    let reference = HadithRef(
+        hadithId: "jn7fxd3z54153q9j13kmhgzkv18df2zd", collectionSlug: "bukhari", collectionName: "Bukhari",
+        volumeId: "1", hadithNumber: "1", arabicText: "نص", englishText: "Fixture", referenceDisplay: "Bukhari 1")
+    init(store: GuestDataStore, initialReadTimeout: Duration = .seconds(12)) {
         self.store = store
-        let session = self.session, server = self.server, saved = self.saved, positions = self.positions
-        sync = LibrarySync(store: store, transport: .init(namespace: "fixture", open: {
-            guard let current = session.value else { throw LibrarySyncFailure.sessionChanged }
-            let owner = current.subject == "subject-a" ? "owner-a" : "owner-b"
-            return .init(ownerKey: owner, subject: current.subject, capability: "fixture:" + owner, validUntil: Date.now.millisecondsSinceEpoch + 900_000)
-        }, acknowledge: { capability, value in
-            server.acknowledgements += 1
-            if server.failAcknowledgements { throw LibraryFixtureServer.Failure.offline }
-            return .init(ownerKey: String(capability.dropFirst("fixture:".count)), clientKey: value.clientKey, cursor: .init(closedThrough: value.sequence, outstanding: nil))
-        }, send: { capability, frame in try await server.send(capability, frame) }), currentSession: { session.value })
-        model = UserLibraryModel(reads: .init(saved: { saved.eraseToAnyPublisher() }, positions: { positions.eraseToAnyPublisher() }), guestData: store, sync: sync, currentSession: { session.value })
+        let session = self.session
+        let server = self.server
+        let saved = self.saved
+        let positions = self.positions
+        sync = LibrarySync(
+            store: store,
+            transport: .init(
+                namespace: "fixture",
+                open: {
+                    guard let current = session.value else { throw LibrarySyncFailure.sessionChanged }
+                    let owner = current.subject == "subject-a" ? "owner-a" : "owner-b"
+                    return .init(
+                        ownerKey: owner, subject: current.subject, capability: "fixture:" + owner,
+                        validUntil: Date.now.millisecondsSinceEpoch + 900_000)
+                },
+                acknowledge: { capability, value in
+                    server.acknowledgements += 1
+                    if server.failAcknowledgements { throw LibraryFixtureServer.Failure.offline }
+                    return .init(
+                        ownerKey: String(capability.dropFirst("fixture:".count)), clientKey: value.clientKey,
+                        cursor: .init(closedThrough: value.sequence, outstanding: nil))
+                }, send: { capability, frame in try await server.send(capability, frame) }),
+            currentSession: { session.value })
+        model = UserLibraryModel(
+            reads: .init(saved: { saved.eraseToAnyPublisher() }, positions: { positions.eraseToAnyPublisher() }),
+            guestData: store, sync: sync, currentSession: { session.value }, initialReadTimeout: initialReadTimeout)
         let model = self.model
         sync.onOwnerChange = { [weak model] _ in model?.refresh() }
         sync.onPartitionChange = { [weak model] owner in model?.partitionChanged(owner) }
     }
-    func start() async { if let current = session.value { await sync.activate(current) }; model.refresh() }
-    func stop() { sync.deactivate(); session.value = nil; model.refresh() }
+    func start() async {
+        if let current = session.value { await sync.activate(current) }
+        model.refresh()
+    }
+    func stop() {
+        sync.deactivate()
+        session.value = nil
+        model.refresh()
+    }
     func snapshot(version: Double, note: String) -> SyncSavedSnapshot {
-        .init(ownerKey: "owner-a", version: version, folders: [], items: [.init(hadithId: reference.hadithId, createdAt: 1_000, updatedAt: 2_000,
-            bookmarkCreatedAt: nil, favoriteCreatedAt: nil, noteContent: note, noteCreatedAt: 1_000, noteUpdatedAt: 2_000, folderId: nil,
+        .init(
+            ownerKey: "owner-a", version: version, folders: [],
+            items: [
+                .init(
+                    hadithId: reference.hadithId, createdAt: 1_000, updatedAt: 2_000,
+                    bookmarkCreatedAt: nil, favoriteCreatedAt: nil, noteContent: note, noteCreatedAt: 1_000,
+                    noteUpdatedAt: 2_000, folderId: nil,
                     hadith: .init(
                         _id: reference.hadithId, providerHadithId: "1", collectionSlug: "bukhari",
                         collectionName: "Bukhari", volumeId: "1", arabicText: "نص", englishText: "Fixture",

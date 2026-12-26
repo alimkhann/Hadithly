@@ -1,0 +1,689 @@
+{
+  "schemaVersion": 1,
+  "existing": [
+    {
+      "key": "bukhari",
+      "coverResource": "cover_bukhari",
+      "modelResource": "front_bukhari",
+      "aliases": [
+        "bukhari",
+        "fawaz-ara-bukhari",
+        "fawaz-ara-bukhari1",
+        "mhashim6-bukhari",
+        "samt-bukhari",
+        "sunnah-com-bukhari",
+        "sunnah-com-sql-bukhari"
+      ]
+    },
+    {
+      "key": "muslim",
+      "coverResource": "cover_muslim",
+      "modelResource": "front_muslim",
+      "aliases": [
+        "fawaz-ara-muslim",
+        "fawaz-ara-muslim1",
+        "mhashim6-muslim",
+        "muslim",
+        "sahih-muslim",
+        "samt-muslim",
+        "sunnah-com-muslim",
+        "sunnah-com-sql-muslim"
+      ]
+    },
+    {
+      "key": "sunan-nasai",
+      "coverResource": "cover_sunan_nasai",
+      "modelResource": "front_sunan_nasai",
+      "aliases": [
+        "fawaz-ara-nasai",
+        "fawaz-ara-nasai1",
+        "mhashim6-nasai",
+        "nasai",
+        "samt-nasai",
+        "samt-sunan-nasai",
+        "sunan-nasai",
+        "sunnah-com-nasai",
+        "sunnah-com-sql-nasai",
+        "sunnah-com-sql-sunan-nasai",
+        "sunnah-com-sunan-nasai"
+      ]
+    },
+    {
+      "key": "abu-dawood",
+      "coverResource": "cover_abu_dawood",
+      "modelResource": "front_abu_dawood",
+      "aliases": [
+        "abu-dawood",
+        "abudawud",
+        "fawaz-ara-abudawud",
+        "fawaz-ara-abudawud1",
+        "mhashim6-abu-dawud",
+        "samt-abu-dawood",
+        "samt-abudawud",
+        "sunnah-com-abu-dawood",
+        "sunnah-com-abudawud",
+        "sunnah-com-sql-abu-dawood",
+        "sunnah-com-sql-abudawud"
+      ]
+    },
+    {
+      "key": "tirmidhi",
+      "coverResource": "cover_tirmidhi",
+      "modelResource": "front_tirmidhi",
+      "aliases": [
+        "fawaz-ara-tirmidhi",
+        "fawaz-ara-tirmidhi1",
+        "mhashim6-tirmidhi",
+        "samt-tirmidhi",
+        "sunnah-com-sql-tirmidhi",
+        "sunnah-com-tirmidhi",
+        "tirmidhi"
+      ]
+    },
+    {
+      "key": "ibn-majah",
+      "coverResource": "cover_ibn_majah",
+      "modelResource": "front_ibn_majah",
+      "aliases": [
+        "fawaz-ara-ibnmajah",
+        "fawaz-ara-ibnmajah1",
+        "ibn-majah",
+        "ibnmajah",
+        "mhashim6-ibn-majah",
+        "samt-ibn-majah",
+        "samt-ibnmajah",
+        "sunnah-com-ibn-majah",
+        "sunnah-com-ibnmajah",
+        "sunnah-com-sql-ibn-majah",
+        "sunnah-com-sql-ibnmajah"
+      ]
+    },
+    {
+      "key": "mishkat-al-masabih",
+      "coverResource": "cover_mishkat",
+      "modelResource": "front_mishkat",
+      "aliases": [
+        "fawaz-ara-mishkat",
+        "fawaz-ara-mishkat1",
+        "mishkat",
+        "mishkat-al-masabih",
+        "sunnah-com-mishkat",
+        "sunnah-com-mishkat-al-masabih",
+        "sunnah-com-sql-mishkat",
+        "sunnah-com-sql-mishkat-al-masabih"
+      ]
+    }
+  ],
+  "generated": [
+    {
+      "key": "muwatta-malik",
+      "titleLines": [
+        "Muwatta",
+        "Malik"
+      ],
+      "palette": "ocher",
+      "pattern": "steps",
+      "aliases": [
+        "fawaz-ara-malik",
+        "fawaz-ara-malik1",
+        "malik",
+        "mhashim6-muwatta",
+        "muwatta",
+        "muwatta-malik",
+        "samt-malik",
+        "samt-muwatta-malik",
+        "sunnah-com-malik",
+        "sunnah-com-muwatta",
+        "sunnah-com-muwatta-malik",
+        "sunnah-com-sql-malik",
+        "sunnah-com-sql-muwatta",
+        "sunnah-com-sql-muwatta-malik"
+      ],
+      "clothHex": "#65502b"
+    },
+    {
+      "key": "darimi",
+      "titleLines": [
+        "Sunan",
+        "al-Darimi"
+      ],
+      "palette": "slate",
+      "pattern": "ridge",
+      "aliases": [
+        "darimi",
+        "mhashim6-darimi",
+        "samt-darimi",
+        "sunnah-com-darimi",
+        "sunnah-com-sql-darimi"
+      ],
+      "clothHex": "#263e51"
+    },
+    {
+      "key": "musnad-ahmad",
+      "titleLines": [
+        "Musnad",
+        "Ahmad"
+      ],
+      "palette": "umber",
+      "pattern": "orbit",
+      "aliases": [
+        "ahmad",
+        "mhashim6-musnad-ahmad",
+        "musnad-ahmad",
+        "samt-ahmad",
+        "sunnah-com-ahmad",
+        "sunnah-com-musnad-ahmad",
+        "sunnah-com-sql-ahmad",
+        "sunnah-com-sql-musnad-ahmad"
+      ],
+      "clothHex": "#583b2b"
+    },
+    {
+      "key": "tabarani-kabir",
+      "titleLines": [
+        "Al-Mu'jam",
+        "al-Kabir",
+        "at-Tabarani"
+      ],
+      "palette": "pine",
+      "pattern": "fan",
+      "aliases": [
+        "samt-tabaranikabir",
+        "sunnah-com-sql-tabarani-kabir",
+        "sunnah-com-sql-tabaranikabir",
+        "sunnah-com-tabarani-kabir",
+        "sunnah-com-tabaranikabir",
+        "tabarani-kabir",
+        "tabaranikabir"
+      ],
+      "clothHex": "#183e2d"
+    },
+    {
+      "key": "tabarani-awsat",
+      "titleLines": [
+        "Al-Mu'jam",
+        "al-Awsat",
+        "at-Tabarani"
+      ],
+      "palette": "sage",
+      "pattern": "fan",
+      "aliases": [
+        "samt-tabaraniawsat",
+        "sunnah-com-sql-tabarani-awsat",
+        "sunnah-com-sql-tabaraniawsat",
+        "sunnah-com-tabarani-awsat",
+        "sunnah-com-tabaraniawsat",
+        "tabarani-awsat",
+        "tabaraniawsat"
+      ],
+      "clothHex": "#486055"
+    },
+    {
+      "key": "tabarani-saghir",
+      "titleLines": [
+        "Al-Mu'jam",
+        "al-Saghir",
+        "at-Tabarani"
+      ],
+      "palette": "mint",
+      "pattern": "fan",
+      "aliases": [
+        "samt-tabaranisaghir",
+        "sunnah-com-sql-tabarani-saghir",
+        "sunnah-com-sql-tabaranisaghir",
+        "sunnah-com-tabarani-saghir",
+        "sunnah-com-tabaranisaghir",
+        "tabarani-saghir",
+        "tabaranisaghir"
+      ],
+      "clothHex": "#92a79a"
+    },
+    {
+      "key": "tayalisi",
+      "titleLines": [
+        "Musnad",
+        "al-Tayalisi"
+      ],
+      "palette": "indigo",
+      "pattern": "ridge",
+      "aliases": [
+        "samt-tayalisi",
+        "sunnah-com-sql-tayalisi",
+        "sunnah-com-tayalisi",
+        "tayalisi"
+      ],
+      "clothHex": "#3e4064"
+    },
+    {
+      "key": "humaydi",
+      "titleLines": [
+        "Musnad",
+        "al-Humaydi"
+      ],
+      "palette": "brick",
+      "pattern": "orbit",
+      "aliases": [
+        "humaydi",
+        "samt-humaydi",
+        "sunnah-com-humaydi",
+        "sunnah-com-sql-humaydi"
+      ],
+      "clothHex": "#803b36"
+    },
+    {
+      "key": "ibnjarud",
+      "titleLines": [
+        "Al-Muntaqa",
+        "Ibn al-Jarud"
+      ],
+      "palette": "clay",
+      "pattern": "steps",
+      "aliases": [
+        "ibnjarud",
+        "samt-ibnjarud",
+        "sunnah-com-ibnjarud",
+        "sunnah-com-sql-ibnjarud"
+      ],
+      "clothHex": "#795541"
+    },
+    {
+      "key": "adabmufrad",
+      "titleLines": [
+        "Al-Adab",
+        "al-Mufrad"
+      ],
+      "palette": "pine",
+      "pattern": "fold",
+      "aliases": [
+        "adab",
+        "adabmufrad",
+        "samt-adabmufrad",
+        "sunnah-com-adab",
+        "sunnah-com-adabmufrad",
+        "sunnah-com-sql-adab",
+        "sunnah-com-sql-adabmufrad"
+      ],
+      "clothHex": "#183e2d"
+    },
+    {
+      "key": "tahawi",
+      "titleLines": [
+        "Sharh Ma'ani",
+        "al-Athar",
+        "at-Tahawi"
+      ],
+      "palette": "wine",
+      "pattern": "ridge",
+      "aliases": [
+        "samt-tahawi",
+        "sunnah-com-sql-tahawi",
+        "sunnah-com-tahawi",
+        "tahawi"
+      ],
+      "clothHex": "#542c3b"
+    },
+    {
+      "key": "nasaikubra",
+      "titleLines": [
+        "Al-Sunan",
+        "al-Kubra",
+        "an-Nasa'i"
+      ],
+      "palette": "slate",
+      "pattern": "steps",
+      "aliases": [
+        "nasaikubra",
+        "samt-nasaikubra",
+        "sunnah-com-nasaikubra",
+        "sunnah-com-sql-nasaikubra"
+      ],
+      "clothHex": "#263e51"
+    },
+    {
+      "key": "ibnabishaybah",
+      "titleLines": [
+        "Musannaf",
+        "Ibn Abi Shaybah"
+      ],
+      "palette": "indigo",
+      "pattern": "river",
+      "aliases": [
+        "ibnabishayba",
+        "ibnabishaybah",
+        "samt-ibnabishaybah",
+        "sunnah-com-ibnabishaybah",
+        "sunnah-com-sql-ibnabishaybah"
+      ],
+      "clothHex": "#3e4064"
+    },
+    {
+      "key": "hakim",
+      "titleLines": [
+        "Al-Mustadrak",
+        "al-Hakim"
+      ],
+      "palette": "ocher",
+      "pattern": "orbit",
+      "aliases": [
+        "hakim",
+        "samt-hakim",
+        "sunnah-com-hakim",
+        "sunnah-com-sql-hakim"
+      ],
+      "clothHex": "#65502b"
+    },
+    {
+      "key": "daraqutni",
+      "titleLines": [
+        "Sunan",
+        "al-Daraqutni"
+      ],
+      "palette": "sage",
+      "pattern": "ridge",
+      "aliases": [
+        "daraqutni",
+        "samt-daraqutni",
+        "sunnah-com-daraqutni",
+        "sunnah-com-sql-daraqutni"
+      ],
+      "clothHex": "#486055"
+    },
+    {
+      "key": "ibnkhuzaymah",
+      "titleLines": [
+        "Sahih",
+        "Ibn Khuzaymah"
+      ],
+      "palette": "blue",
+      "pattern": "steps",
+      "aliases": [
+        "ibnkhuzayma",
+        "ibnkhuzaymah",
+        "samt-ibnkhuzaymah",
+        "sunnah-com-ibnkhuzaymah",
+        "sunnah-com-sql-ibnkhuzaymah"
+      ],
+      "clothHex": "#18355b"
+    },
+    {
+      "key": "ibnhibban",
+      "titleLines": [
+        "Sahih",
+        "Ibn Hibban"
+      ],
+      "palette": "midnight",
+      "pattern": "orbit",
+      "aliases": [
+        "ibnhibban",
+        "samt-ibnhibban",
+        "sunnah-com-ibnhibban",
+        "sunnah-com-sql-ibnhibban"
+      ],
+      "clothHex": "#292f43"
+    },
+    {
+      "key": "abdurrazzaq",
+      "titleLines": [
+        "Musannaf",
+        "Abd al-Razzaq"
+      ],
+      "palette": "wine",
+      "pattern": "river",
+      "aliases": [
+        "abdurrazzaq",
+        "samt-abdurrazzaq",
+        "sunnah-com-abdurrazzaq",
+        "sunnah-com-sql-abdurrazzaq"
+      ],
+      "clothHex": "#542c3b"
+    },
+    {
+      "key": "bayhaqi",
+      "titleLines": [
+        "Al-Sunan",
+        "al-Kubra",
+        "al-Bayhaqi"
+      ],
+      "palette": "umber",
+      "pattern": "steps",
+      "aliases": [
+        "bayhaqi",
+        "samt-bayhaqi",
+        "sunnah-com-bayhaqi",
+        "sunnah-com-sql-bayhaqi"
+      ],
+      "clothHex": "#583b2b"
+    },
+    {
+      "key": "abuyala",
+      "titleLines": [
+        "Musnad",
+        "Abu Ya'la"
+      ],
+      "palette": "brick",
+      "pattern": "fan",
+      "aliases": [
+        "abuyala",
+        "samt-abuyala",
+        "sunnah-com-abuyala",
+        "sunnah-com-sql-abuyala"
+      ],
+      "clothHex": "#803b36"
+    },
+    {
+      "key": "bazzar",
+      "titleLines": [
+        "Musnad",
+        "al-Bazzar"
+      ],
+      "palette": "slate",
+      "pattern": "river",
+      "aliases": [
+        "bazzar",
+        "samt-bazzar",
+        "sunnah-com-bazzar",
+        "sunnah-com-sql-bazzar"
+      ],
+      "clothHex": "#263e51"
+    },
+    {
+      "key": "fawaz-ara-dehlawi",
+      "titleLines": [
+        "Forty Hadith",
+        "Shah Waliullah",
+        "Dehlawi"
+      ],
+      "palette": "clay",
+      "pattern": "ridge",
+      "aliases": [
+        "dehlawi",
+        "fawaz-ara-dehlawi",
+        "fawaz-ara-dehlawi1",
+        "shahwaliullah40",
+        "sunnah-com-dehlawi",
+        "sunnah-com-shahwaliullah40",
+        "sunnah-com-sql-dehlawi",
+        "sunnah-com-sql-shahwaliullah40"
+      ],
+      "clothHex": "#795541"
+    },
+    {
+      "key": "fawaz-ara-nawawi",
+      "titleLines": [
+        "Forty Hadith",
+        "an-Nawawi"
+      ],
+      "palette": "sage",
+      "pattern": "arches",
+      "aliases": [
+        "fawaz-ara-nawawi",
+        "fawaz-ara-nawawi1",
+        "nawawi",
+        "nawawi40",
+        "sunnah-com-nawawi",
+        "sunnah-com-nawawi40",
+        "sunnah-com-sql-nawawi",
+        "sunnah-com-sql-nawawi40"
+      ],
+      "clothHex": "#486055"
+    },
+    {
+      "key": "fawaz-ara-qudsi",
+      "titleLines": [
+        "Forty Hadith",
+        "Qudsi"
+      ],
+      "palette": "ocher",
+      "pattern": "orbit",
+      "aliases": [
+        "fawaz-ara-qudsi",
+        "fawaz-ara-qudsi1",
+        "qudsi",
+        "qudsi40",
+        "sunnah-com-qudsi",
+        "sunnah-com-qudsi40",
+        "sunnah-com-sql-qudsi",
+        "sunnah-com-sql-qudsi40"
+      ],
+      "clothHex": "#65502b"
+    },
+    {
+      "key": "shamail",
+      "titleLines": [
+        "Ash-Shama'il",
+        "al-Muhammadiyah"
+      ],
+      "palette": "pine",
+      "pattern": "ripple",
+      "aliases": [
+        "shamail",
+        "sunnah-com-shamail",
+        "sunnah-com-sql-shamail"
+      ],
+      "clothHex": "#183e2d"
+    },
+    {
+      "key": "riyad",
+      "titleLines": [
+        "Riyad",
+        "as-Salihin"
+      ],
+      "palette": "wine",
+      "pattern": "river",
+      "aliases": [
+        "riyad",
+        "riyadh-jaguar16-v1",
+        "riyadussalihin",
+        "sunnah-com-riyad",
+        "sunnah-com-riyadussalihin",
+        "sunnah-com-sql-riyad"
+      ],
+      "clothHex": "#542c3b"
+    },
+    {
+      "key": "bulugh",
+      "titleLines": [
+        "Bulugh",
+        "al-Maram"
+      ],
+      "palette": "blue",
+      "pattern": "ridge",
+      "aliases": [
+        "bulugh",
+        "sunnah-com-bulugh",
+        "sunnah-com-sql-bulugh"
+      ],
+      "clothHex": "#18355b"
+    },
+    {
+      "key": "forty",
+      "titleLines": [
+        "Collections",
+        "of Forty"
+      ],
+      "palette": "midnight",
+      "pattern": "steps",
+      "aliases": [
+        "forty",
+        "sunnah-com-forty",
+        "sunnah-com-sql-forty"
+      ],
+      "clothHex": "#292f43",
+      "composite": true
+    },
+    {
+      "key": "hisn",
+      "titleLines": [
+        "Hisn",
+        "al-Muslim"
+      ],
+      "palette": "umber",
+      "pattern": "arches",
+      "aliases": [
+        "hisn",
+        "sunnah-com-hisn",
+        "sunnah-com-sql-hisn"
+      ],
+      "clothHex": "#583b2b"
+    },
+    {
+      "key": "virtues",
+      "titleLines": [
+        "Special Virtues",
+        "of the Qur'an's",
+        "Chapters and Verses"
+      ],
+      "palette": "sage",
+      "pattern": "river",
+      "aliases": [
+        "sunnah-com-sql-virtues",
+        "sunnah-com-virtues",
+        "virtues"
+      ],
+      "clothHex": "#486055"
+    },
+    {
+      "key": "thulathiyyat",
+      "titleLines": [
+        "Three-Narrator",
+        "Ahadith"
+      ],
+      "palette": "indigo",
+      "pattern": "orbit",
+      "aliases": [
+        "sunnah-com-sql-thulathiyyat",
+        "sunnah-com-thulathiyyat",
+        "thulathiyyat"
+      ],
+      "clothHex": "#3e4064"
+    },
+    {
+      "key": "hadeethenc",
+      "titleLines": [
+        "Encyclopedia of",
+        "Prophetic Hadiths"
+      ],
+      "palette": "slate",
+      "pattern": "river",
+      "aliases": [
+        "hadeethenc",
+        "hadeethenc-pilot"
+      ],
+      "clothHex": "#263e51"
+    },
+    {
+      "key": "rowad-nawawi-appendix",
+      "titleLines": [
+        "Forty Hadith",
+        "Appendix",
+        "Ibn Rajab"
+      ],
+      "palette": "sage",
+      "pattern": "arches",
+      "aliases": [
+        "rowad-nawawi-appendix"
+      ],
+      "clothHex": "#486055"
+    }
+  ]
+}

@@ -810,6 +810,116 @@ test("hosted opt-in serves exact layer bytes only to a verified account", async 
   expect(await readerA.query(reader.listLayeredCatalog, wire)).toEqual({ items: [], next: null });
 });
 
+test("invited hosted readers share immutable content with isolated grants, revocation and expiry", async () => {
+  const t = deployment();
+  const f = await fixture(t);
+  const invite = internal.layeredInvitations.inviteReader;
+  const revoke = internal.layeredInvitations.revokeReader;
+  const expiry = fixtureTime + 50_000;
+  vi.stubEnv("CONVEX_CLOUD_URL", "https://fixture.convex.cloud");
+  vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "true");
+  const base = await f.stage(f.base, { account: owner.tokenIdentifier, expiresAt: expiry });
+  const english = await buildTranslation(f.artifacts, f.base, "en");
+  const pack = await f.stage(english, { account: owner.tokenIdentifier, expiresAt: expiry, arabicReleaseId: base.id });
+  const identityB = { subject: "reader-c", tokenIdentifier: "https://fixture.example|reader-c" };
+  const identityC = { subject: "reader-d", tokenIdentifier: "https://fixture.example|reader-d" };
+  const a = t.withIdentity(other), b = t.withIdentity(identityB), c = t.withIdentity(identityC), anchor = t.withIdentity(owner);
+  const ticket = { manifestSHA256: base.sha256, tokenIdentifier: other.tokenIdentifier, expiresAt: fixtureTime + 20_000 };
+  await expect(t.mutation(invite, ticket)).rejects.toThrow("LAYER_INVITATION_UNAVAILABLE");
+  await f.publish(base.id);
+  await f.publish(pack.id);
+  await expect(t.mutation(invite, ticket)).rejects.toThrow("LAYER_INVITATION_APPROVAL_REQUIRED");
+  const policy = { manifestSHA256: base.sha256, permissionRef: "https://fixture.invalid/reader-approval", approvalRevision: "a".repeat(64), expiresAt: expiry };
+  const approveInvitations = internal.layeredInvitations.approveInvitations;
+  const generation = await t.mutation(approveInvitations, policy);
+  expect(await t.mutation(approveInvitations, policy)).toBe(generation);
+  await t.mutation(approveInvitations, { ...policy, manifestSHA256: pack.sha256 });
+  const installed = { ...wire, arabicManifestSHA256: base.sha256, translationManifestSHA256: pack.sha256 };
+  const manifestArgs = { ...wire, collectionId: f.base.collectionId, locale: "en" };
+  const basePath = asset(base.sha256, base.sha256, f.base.shards[0].pack.sha256);
+  const packPath = asset(base.sha256, pack.sha256, english.shards[0].pack.sha256);
+  const indexBytes = new Uint8Array(4096);
+  indexBytes.set(new TextEncoder().encode("SQLite format 3\x00"));
+  const receipt = await describeArtifact(indexBytes);
+  const index = { searchSchemaVersion: 1 as const, manifestSHA256: base.sha256, indexSHA256: receipt.sha256,
+    byteSize: receipt.byteSize, chunks: [receipt] };
+  const storageId = await t.run(ctx => ctx.storage.store(new Blob([indexBytes])));
+  await t.mutation(internal.layeredContent.approveLayeredSearch, { index, permissionRef: "https://fixture.invalid/lexical" });
+  await t.action(internal.layeredSearchAdmin.stageIndex, { index, objects: [{ ...receipt, storageId }] });
+  const searchPath = asset(base.sha256, base.sha256, receipt.sha256);
+  const passage = f.volumes[0].passages[0].canonicalId;
+  const exact = { ...wire, arabicManifestSHA256: base.sha256, target: { canonicalId: passage } };
+  await expect(t.mutation(invite, { ...ticket, expiresAt: expiry + 1 })).rejects.toThrow("LAYER_INVITATION_APPROVAL_REQUIRED");
+  const first = await t.mutation(invite, ticket);
+  expect(await t.mutation(invite, ticket)).toBe(first);
+  const second = await t.mutation(invite, { ...ticket, tokenIdentifier: identityB.tokenIdentifier, expiresAt: fixtureTime + 40_000 });
+  expect(second).not.toBe(first);
+  expect((await a.query(reader.getLayeredManifest, manifestArgs))?.translation).toBeNull();
+  for (const [identity, client, effectiveExpiry] of [[other, a, fixtureTime + 20_000], [identityB, b, fixtureTime + 40_000]] as const) {
+    await t.mutation(invite, { manifestSHA256: pack.sha256, tokenIdentifier: identity.tokenIdentifier, expiresAt: expiry });
+    expect((await client.query(reader.listLayeredCatalog, wire)).items).toMatchObject([{
+      collectionId: f.base.collectionId, manifestSHA256: base.sha256, protectedAccountSubject: identity.subject,
+    }]);
+    expect(await client.query(reader.getLayeredManifest, manifestArgs)).toMatchObject({
+      arabic: { access: { manifestSHA256: base.sha256, expiresAt: effectiveExpiry, protectedAccountSubject: identity.subject } },
+      translation: { access: { manifestSHA256: pack.sha256, expiresAt: effectiveExpiry, protectedAccountSubject: identity.subject } },
+    });
+    expect(await client.query(reader.getLayeredInstalledAccess, installed)).toMatchObject({
+      arabic: { expiresAt: effectiveExpiry }, translation: { expiresAt: effectiveExpiry },
+    });
+    expect(await client.query(reader.locateLayeredPassage, exact)).toMatchObject({ canonicalId: passage });
+    expect(await client.query(reader.getLayeredSearchIndexes, installed)).toMatchObject([{ index }]);
+    for (const path of [basePath, packPath, searchPath]) expect((await client.fetch(path)).status).toBe(200);
+  }
+  await t.mutation(invite, { manifestSHA256: pack.sha256, tokenIdentifier: identityC.tokenIdentifier, expiresAt: expiry });
+  for (const denied of [t, c]) {
+    expect(await denied.query(reader.listLayeredCatalog, wire)).toEqual({ items: [], next: null });
+    expect(await denied.query(reader.getLayeredManifest, manifestArgs)).toBeNull();
+    expect(await denied.query(reader.getLayeredInstalledAccess, installed)).toBeNull();
+    expect(await denied.query(reader.locateLayeredPassage, exact)).toBeNull();
+    expect(await denied.query(reader.getLayeredSearchIndexes, installed)).toEqual([]);
+    for (const path of [basePath, packPath, searchPath]) expect((await denied.fetch(path)).status).toBe(404);
+  }
+  const revokeA = { manifestSHA256: base.sha256, tokenIdentifier: other.tokenIdentifier, expectedGrantId: first };
+  expect(await t.mutation(revoke, revokeA)).toBe(true);
+  expect(await a.query(reader.getLayeredManifest, manifestArgs)).toBeNull();
+  expect((await a.fetch(packPath)).status).toBe(404);
+  expect((await b.fetch(packPath)).status).toBe(200);
+  expect((await anchor.fetch(basePath)).status).toBe(200);
+  const renewed = await t.mutation(invite, { ...ticket, expiresAt: fixtureTime + 30_000 });
+  expect(renewed).not.toBe(first);
+  expect(await t.mutation(revoke, revokeA)).toBe(false);
+  expect((await a.fetch(packPath)).status).toBe(200);
+  vi.setSystemTime(fixtureTime + 30_000);
+  expect((await a.fetch(basePath)).status).toBe(404);
+  expect((await b.fetch(basePath)).status).toBe(200);
+  const replacement = await f.stage({ ...f.base, edition: { ...f.base.edition, revision: "replacement" } },
+    { account: owner.tokenIdentifier, expiresAt: expiry });
+  await f.publish(replacement.id, base.sha256);
+  expect((await b.fetch(basePath)).status).toBe(404);
+  expect(await b.query(reader.getLayeredManifest, manifestArgs)).toBeNull();
+  expect(await b.query(reader.listLayeredCatalog, wire)).toEqual({ items: [], next: null });
+  await f.publish(base.id, replacement.sha256);
+  expect((await b.fetch(basePath)).status).toBe(200);
+  expect(await t.mutation(internal.layeredInvitations.revokeInvitations, {
+    manifestSHA256: base.sha256, expectedGeneration: generation,
+  })).toBe(true);
+  expect((await b.fetch(basePath)).status).toBe(404);
+  expect((await anchor.fetch(basePath)).status).toBe(200);
+  await expect(t.mutation(approveInvitations, policy)).rejects.toThrow("IMMUTABLE_LAYER_INVITATION_APPROVAL");
+  const nextGeneration = await t.mutation(approveInvitations, { ...policy, approvalRevision: "b".repeat(64) });
+  expect(nextGeneration).toBe(generation + 1);
+  expect((await b.fetch(basePath)).status).toBe(404);
+  await t.mutation(invite, { ...ticket, tokenIdentifier: identityB.tokenIdentifier, expiresAt: fixtureTime + 40_000 });
+  expect((await b.fetch(basePath)).status).toBe(200);
+  expect(await t.mutation(internal.layeredInvitations.revokeInvitations, {
+    manifestSHA256: base.sha256, expectedGeneration: generation,
+  })).toBe(false);
+  await t.mutation(admin.withdrawLayer, { releaseId: base.id });
+  expect((await b.fetch(basePath)).status).toBe(404);
+  expect((await anchor.fetch(basePath)).status).toBe(404);
+});
+
 test("requires grant scope and independently verified rights before opening artifacts", async () => {
   const t = deployment();
   const f = await fixture(t);
@@ -845,7 +955,7 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
   const t = deployment();
   const { base, artifacts } = await fixture(t);
   const account = "a".repeat(32);
-  vi.stubEnv("CONVEX_CLOUD_URL", "https://hosted.example.convex.cloud");
+  vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.eu-west-1.convex.cloud");
   vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "true");
   vi.stubEnv("HADITHLY_LAYERED_R2_ENABLED", "true");
   vi.stubEnv("HADITHLY_LAYERED_R2_ACCOUNT", account);
@@ -906,6 +1016,24 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     expect((await t.withIdentity(other).fetch(path)).status).toBe(404);
     expect(origin).not.toHaveBeenCalled();
     const readerA = t.withIdentity(owner);
+    const edgePath = path.replace("/content/layered/", "/content/layered-access/");
+    expect((await readerA.fetch(edgePath)).status).toBe(404); // Opt-in only.
+    vi.stubEnv("HADITHLY_LAYERED_EDGE_ENABLED", "true");
+    vi.stubEnv("CONVEX_CLOUD_URL", "https://giddy-ox-648.eu-west-1.convex.cloud");
+    expect((await readerA.fetch(edgePath)).status).toBe(404);
+    vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.eu-west-1.convex.cloud");
+    expect((await t.fetch(edgePath)).status).toBe(404);
+    expect((await t.withIdentity(other).fetch(edgePath)).status).toBe(404);
+    expect((await readerA.fetch(edgePath.replace(hash, "e".repeat(64)))).status).toBe(404);
+    expect((await readerA.fetch(edgePath, { headers: { "X-Hadithly-Local-QA": "x" } })).status).toBe(404);
+    const edge = await readerA.fetch(edgePath);
+    expect(edge.status).toBe(204);
+    expect(edge.headers.get("X-Hadithly-Artifact-SHA256")).toBe(hash);
+    expect(edge.headers.get("X-Hadithly-Artifact-Bytes")).toBe(String(receipts.get(hash)!.byteSize));
+    expect(edge.headers.get("X-Hadithly-Artifact-Until")).toBe(String(fixtureTime + 10_000));
+    expect(edge.headers.get("X-Hadithly-Artifact-Type")).toBe("application/json");
+    expect((await edge.arrayBuffer()).byteLength).toBe(0);
+    expect(origin).not.toHaveBeenCalled();
     const invalidRange = { Range: `bytes=${base.shards[0].pack.byteSize}-` };
     const rejectedRange = await readerA.fetch(path, { headers: invalidRange });
     expect(rejectedRange.status).toBe(416);
@@ -930,6 +1058,7 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     expect((await readerA.fetch(path, { headers: { "If-None-Match": `"${hash}"` } })).status).toBe(404);
     await t.mutation(admin.withdrawLayer, { releaseId });
     origin.mockClear();
+    expect((await readerA.fetch(edgePath, { headers: { "If-None-Match": `"${hash}"` } })).status).toBe(404);
     expect((await readerA.fetch(path)).status).toBe(404);
     expect(origin).not.toHaveBeenCalled();
   } finally {
@@ -1107,10 +1236,17 @@ test("local QA shares only reviewed delivery grants across builds without impers
   expect((await t.query(reader.getLayeredManifest, args))?.translation).toBeNull();
   expect((await t.fetch(url)).status).toBe(404);
   expect(await t.withIdentity(other).query(reader.getLayeredManifest, { ...args, localQaKey: "a".repeat(64) })).toBeNull();
+  vi.stubEnv("HADITHLY_LOCAL_QA_GRANTS_2", entry(pack.grantId));
+  expect((await t.query(reader.getLayeredManifest, args))?.translation?.access.manifestSHA256).toBe(pack.sha256);
+  vi.stubEnv("HADITHLY_LOCAL_QA_GRANTS_2", entry(pack.grantId) + ",malformed");
+  expect(await t.withIdentity(other).query(reader.getLayeredManifest, args)).toBeNull();
+  vi.stubEnv("HADITHLY_LOCAL_QA_GRANTS_2", undefined);
   vi.stubEnv("HADITHLY_LOCAL_QA_GRANTS", [base.grantId, pack.grantId].map(entry).join(","));
   expect((await t.query(reader.getLayeredManifest, args))?.translation?.access).toEqual({
     manifestSHA256: pack.sha256, expiresAt: fixtureTime + 10_000,
   });
+  vi.stubEnv("HADITHLY_LOCAL_QA_GRANTS", entry(base.grantId));
+  vi.stubEnv("HADITHLY_LOCAL_QA_GRANTS_2", entry(pack.grantId));
   vi.stubEnv("CONVEX_CLOUD_URL", "https://fixture.convex.cloud");
   vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "true");
   expect(await t.withIdentity(other).query(reader.getLayeredManifest, args)).toBeNull();

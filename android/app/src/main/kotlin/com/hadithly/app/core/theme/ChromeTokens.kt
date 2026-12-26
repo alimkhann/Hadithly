@@ -62,6 +62,7 @@ internal class ContrastInk(darkSurface: Long, lightSurface: Long) {
 }
 
 internal object SemanticInk {
+    val destructiveActionFill = Color(0xFFB91C1C)
     val error = ContrastInk(0xFFFCA5A5, 0xFF991B1B)
     val bookmark = ContrastInk(0xFFF59E0B, 0xFFB45309)
     val favorite = ContrastInk(0xFFF472B6, 0xFFBE185D)

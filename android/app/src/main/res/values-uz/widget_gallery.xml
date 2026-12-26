@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_launcher_home">Bosh ekran</string>
+    <string name="widget_premium_preview">Hadithly+ ko‘rinishini ko‘rib chiqish</string>
+    <string name="widget_see_plus">Hadithly+ ko‘rish</string>
+    <string name="widget_add_standard">Standart vidjetni qo‘shish</string>
+    <string name="widget_apply_appearance">Ko‘rinishni qo‘llash</string>
+    <string name="widget_resize_launcher">Qo‘shgach, bosh ekranda vidjet o‘lchamini o‘zgartiring.</string>
+    <string name="profile_widget_large">Katta</string>
+    <string name="widget_example">Misol</string>
+</resources>

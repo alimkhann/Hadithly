@@ -227,7 +227,8 @@ internal fun UnifiedTextChoices(
             )
             content.editions.forEach { edition ->
                 val source = when (edition.source) {
-                    LibraryEditionSource.STANDARD -> "Standard edition"
+                    LibraryEditionSource.STANDARD -> "Sunnah.now"
+                    LibraryEditionSource.SUNNAH_COM -> "Sunnah.com"
                     LibraryEditionSource.FAWAZ -> "Fawaz · Arabic edition 1"
                     LibraryEditionSource.FAWAZ_ALTERNATE -> "Fawaz · Arabic edition 2"
                     LibraryEditionSource.SAMT -> "Samt"

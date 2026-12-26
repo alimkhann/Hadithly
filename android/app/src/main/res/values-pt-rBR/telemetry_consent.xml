@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="telemetry_help_title">Ajude a melhorar o Hadithly</string>
+    <string name="telemetry_help_detail">Estatísticas anônimas e relatórios de falhas nos ajudam a corrigir problemas. Nunca incluem textos de leitura, notas ou dados da conta.</string>
+    <string name="telemetry_usage">Estatísticas de uso</string>
+    <string name="telemetry_crashes">Relatórios de falhas</string>
+    <string name="telemetry_share">Compartilhar</string>
+    <string name="telemetry_dont_share">Não compartilhar</string>
+</resources>

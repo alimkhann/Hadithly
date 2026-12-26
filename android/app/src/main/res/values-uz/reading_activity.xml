@@ -1,5 +1,5 @@
 <resources>
-    <string name="activity_activity">O‘qish statistikasi</string>
+    <string name="activity_activity">Statistika</string>
     <string name="activity_goal">O‘qish maqsadi</string>
     <string name="activity_today">Bugungi o‘qish</string>
     <string name="activity_goal_met">Maqsad bajarildi</string>
@@ -15,7 +15,7 @@
     <string name="activity_remove">Maqsadni olib tashlash</string>
     <string name="activity_reset">Statistikani tozalash</string>
     <string name="activity_reset_detail">O‘qish vaqti va maqsad o‘chadi. Saqlanganlar va o‘qish joylari qoladi.</string>
-    <string name="activity_purpose">Faqat o‘qish ekranidagi faol vaqt hisoblanadi. Uzoq tanaffuslar hisoblanmaydi.</string>
+    <string name="activity_purpose">Faqat ochiq o‘qish ekranidagi vaqt hisoblanadi. 90 soniya harakat bo‘lmasa, ilova fon rejimiga o‘tsa yoki ekran qulflansa, taymer to‘xtaydi.</string>
     <string name="activity_guest">Mehmon statistikasi faqat shu qurilmada qoladi.</string>
     <string name="activity_skip">Hozir emas</string>
     <string name="activity_minutes">Kuniga daqiqa</string>
@@ -24,4 +24,24 @@
     <string name="activity_decrease">Daqiqa kamaytirish</string>
     <string name="activity_storage_error">Bu qurilmada o‘qish statistikasini o‘qib yoki saqlab bo‘lmadi.</string>
     <string name="activity_opt_out_pending">O‘qish vaqtini kuzatish vaqtincha to‘xtatildi. Uni o‘chirish saqlanmadi. Ilovani yopishdan oldin qayta urinib ko‘ring.</string>
+    <string name="activity_calendar">O‘qish taqvimi</string>
+    <string name="activity_previous_month">Oldingi oy</string>
+    <string name="activity_next_month">Keyingi oy</string>
+    <string name="activity_future_date">Kelgusi sana</string>
+    <string name="activity_no_reading">O‘qish qayd etilmagan</string>
+    <string name="activity_reading_time">O‘qish vaqti</string>
+    <string name="activity_trend_title">O‘qish dinamikasi</string>
+    <string name="activity_trend_7_days">7 kun</string>
+    <string name="activity_trend_30_days">30 kun</string>
+    <string name="activity_trend_period">Taqqoslash davri</string>
+    <string name="activity_trend_last_7">Oxirgi 7 kun</string>
+    <string name="activity_trend_previous_7">Oldingi 7 kun</string>
+    <string name="activity_trend_last_30">Oxirgi 30 kun</string>
+    <string name="activity_trend_previous_30">Oldingi 30 kun</string>
+    <string name="activity_trend_unlock">Hadithly+ bilan taqqoslang</string>
+    <string name="activity_trend_compare">Turli davrlardagi o‘qish faolligingizni taqqoslang.</string>
+    <string name="activity_trend_local">Shu qurilmada qayd etilgan. Bugungi kun kiritilmagan.</string>
+    <string name="activity_joined_hadithly">Hadithly’ga qoʻshildingiz</string>
+    <string name="activity_began">Oʻqish faolligi boshlandi</string>
+    <string name="activity_before_join">Hadithly’ga qoʻshilishdan oldin</string>
 </resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_app_icon">ایپ آئیکن</string>
+    <string name="app_icon_default">وادی رم</string>
+    <string name="app_icon_current">موجودہ آئیکن</string>
+    <string name="app_icon_apply">آئیکن تبدیل کریں</string>
+    <string name="app_icon_unknown">نامعلوم</string>
+    <string name="app_icon_failed">ایپ آئیکن تبدیل نہیں ہو سکا۔ دوبارہ کوشش کریں۔</string>
+    <string name="app_icon_erg_chebbi">عرق الشبی</string>
+    <string name="app_icon_al_ahsa">الاحساء</string>
+    <string name="app_icon_petra">پیٹرا</string>
+    <string name="app_icon_sinai">سیناء</string>
+    <string name="app_icon_musandam">مسندم کا ساحل</string>
+</resources>

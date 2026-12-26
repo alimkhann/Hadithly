@@ -553,6 +553,7 @@ struct TranslationSubmissionSheet: View {
                     form
                 }
             }
+            .sheetTopEdgeBlur()
             .navigationTitle("Suggest a translation")
             .appBarTypography()
             .navigationBarTitleDisplayMode(.inline)

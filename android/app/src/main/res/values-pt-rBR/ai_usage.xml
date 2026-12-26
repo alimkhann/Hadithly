@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_usage_title">Uso de IA</string>
+    <string name="ai_usage_guest">Entre para consultar seu limite de traduções por IA.</string>
+    <string name="ai_usage_preview">Prévia local. Este não é seu uso real.</string>
+    <string name="ai_usage_remaining">Restantes</string>
+    <string name="ai_usage_limit">Limite</string>
+    <string name="ai_usage_used">Usados</string>
+    <string name="ai_usage_pending">Pendentes</string>
+    <string name="ai_usage_rolling">Últimos %1$d dias</string>
+    <string name="ai_usage_available_again">Disponível novamente</string>
+    <string name="ai_usage_next_credit">Próximo crédito liberado</string>
+    <string name="ai_usage_time_unknown">Horário de liberação indisponível.</string>
+    <string name="ai_usage_cached">Traduções em cache não consomem créditos.</string>
+    <string name="ai_usage_loading">Carregando…</string>
+    <string name="ai_usage_unavailable">Não foi possível carregar o limite.</string>
+    <string name="ai_usage_sign_in">Entrar</string>
+    <string name="ai_usage_upgrade">Conhecer Hadithly+</string>
+    <string name="ai_usage_retry">Tentar novamente</string>
+</resources>

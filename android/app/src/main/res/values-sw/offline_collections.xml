@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_collection_actions">Vitendo vya mkusanyo</string>
+    <string name="offline_arabic_only">Kiarabu pekee</string>
+    <string name="offline_translation_coverage">%1$s: hadithi %2$d/%3$d</string>
+    <string name="offline_arabic_download_notice">Inapakua Kiarabu; tafsiri ya lugha uliyochagua haijathibitishwa.</string>
+    <string name="offline_download_arabic">Pakua Kiarabu</string>
+    <string name="offline_remove_download_hint">Faili zilizopakuliwa pekee zitaondolewa. Vilivyohifadhiwa na maendeleo ya kusoma yatabaki.</string>
+</resources>

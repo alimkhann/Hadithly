@@ -10,18 +10,44 @@ import kotlinx.coroutines.flow.StateFlow
  * UserDefaults keys so behavior matches feature for feature.
  */
 class AppSettings internal constructor(private val prefs: SharedPreferences) {
-    constructor(context: Context) : this(context.getSharedPreferences("hadithly", Context.MODE_PRIVATE))
+    constructor(
+        context: Context
+    ) : this(context.getSharedPreferences("hadithly", Context.MODE_PRIVATE))
 
     private val _onboardingCompleted = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDED, false))
     val onboardingCompleted: StateFlow<Boolean> = _onboardingCompleted
 
-    private val _onboardingNotificationPromptPending = MutableStateFlow(prefs.getBoolean(KEY_NOTIFICATION_PROMPT_PENDING, false))
+    private val _onboardingNotificationPromptPending =
+        MutableStateFlow(prefs.getBoolean(KEY_NOTIFICATION_PROMPT_PENDING, false))
     val onboardingNotificationPromptPending: StateFlow<Boolean> = _onboardingNotificationPromptPending
+    private val _telemetryPromptPending =
+        MutableStateFlow(prefs.getBoolean(KEY_TELEMETRY_PENDING, false))
+    val telemetryPromptPending: StateFlow<Boolean> = _telemetryPromptPending
 
-    private val _dailyNotificationEnabled = MutableStateFlow(prefs.getBoolean(KEY_DAILY_ENABLED, false))
+    private val _showTabLabels = MutableStateFlow(prefs.getBoolean(KEY_TAB_LABELS, false))
+    val showTabLabels: StateFlow<Boolean> = _showTabLabels
+
+    fun setShowTabLabels(enabled: Boolean) {
+        if (_showTabLabels.value == enabled) return
+        prefs.edit().putBoolean(KEY_TAB_LABELS, enabled).apply()
+        _showTabLabels.value = enabled
+    }
+
+    private val _hapticsEnabled = MutableStateFlow(AppHaptics.isEnabled(prefs))
+    val hapticsEnabled: StateFlow<Boolean> = _hapticsEnabled
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        if (_hapticsEnabled.value == enabled) return
+        prefs.edit().putBoolean(AppHaptics.KEY, enabled).apply()
+        _hapticsEnabled.value = enabled
+    }
+
+    private val _dailyNotificationEnabled =
+        MutableStateFlow(prefs.getBoolean(KEY_DAILY_ENABLED, false))
     val dailyNotificationEnabled: StateFlow<Boolean> = _dailyNotificationEnabled
 
-    private val _dailyNotificationTime = MutableStateFlow(prefs.getString(KEY_DAILY_TIME, "08:00") ?: "08:00")
+    private val _dailyNotificationTime =
+        MutableStateFlow(prefs.getString(KEY_DAILY_TIME, "08:00") ?: "08:00")
     val dailyNotificationTime: StateFlow<String> = _dailyNotificationTime
 
     fun setOnboardingCompleted(completed: Boolean) {
@@ -29,14 +55,33 @@ class AppSettings internal constructor(private val prefs: SharedPreferences) {
         _onboardingCompleted.value = completed
     }
 
-    fun finishOnboarding(promptPending: Boolean = true) {
+    fun finishOnboarding(promptPending: Boolean = true, telemetryPending: Boolean = false) {
         if (_onboardingCompleted.value) return
-        prefs.edit().putBoolean(
-            KEY_ONBOARDED,
-            true
-        ).putBoolean(KEY_NOTIFICATION_PROMPT_PENDING, promptPending).commit()
+        val pending = telemetryPending && !prefs.getBoolean(KEY_TELEMETRY_SEEN, false)
+        prefs.edit().putBoolean(KEY_ONBOARDED, true)
+            .putBoolean(KEY_NOTIFICATION_PROMPT_PENDING, promptPending)
+            .putBoolean(KEY_TELEMETRY_PENDING, pending).commit()
         _onboardingNotificationPromptPending.value = promptPending
+        _telemetryPromptPending.value = pending
         _onboardingCompleted.value = true
+    }
+
+    /** Consume before displaying, so cancellation or process loss cannot create repeated prompts. */
+    @Synchronized fun consumeTelemetryPrompt(): Boolean {
+        if (!_telemetryPromptPending.value ||
+            prefs.getBoolean(KEY_TELEMETRY_SEEN, false)
+        ) {
+            return false
+        }
+        if (!prefs.edit().putBoolean(
+                KEY_TELEMETRY_PENDING,
+                false
+            ).putBoolean(KEY_TELEMETRY_SEEN, true).commit()
+        ) {
+            return false
+        }
+        _telemetryPromptPending.value = false
+        return true
     }
 
     fun consumeOnboardingNotificationPrompt(subject: String?) {
@@ -73,10 +118,13 @@ class AppSettings internal constructor(private val prefs: SharedPreferences) {
 
     private companion object {
         const val KEY_ONBOARDED = "onboarding.completed"
+        const val KEY_TELEMETRY_PENDING = "telemetry.onboardingPromptPending.v1"
+        const val KEY_TELEMETRY_SEEN = "telemetry.onboardingPromptSeen.v1"
         const val KEY_NOTIFICATION_PROMPT_PENDING = "notifications.onboardingPromptPending"
         const val KEY_NOTIFICATION_PROMPT_OWNER = "notifications.onboardingPromptOwner"
         const val KEY_NOTIFICATION_GRANT_OWNER = "notifications.onboardingGrantOwner"
         const val GUEST_OWNER = "guest"
+        const val KEY_TAB_LABELS = "ui.showTabLabels.v1"
         const val KEY_DAILY_ENABLED = "notifications.dailyEnabled"
         const val KEY_DAILY_TIME = "notifications.dailyTime"
     }

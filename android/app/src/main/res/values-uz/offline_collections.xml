@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_collection_actions">Toʻplam amallari</string>
+    <string name="offline_arabic_only">Faqat arabcha</string>
+    <string name="offline_translation_coverage">%1$s: %2$d/%3$d hadis</string>
+    <string name="offline_arabic_download_notice">Arabcha yuklanmoqda; tanlangan til uchun tarjima tasdiqlanmadi.</string>
+    <string name="offline_download_arabic">Arabchani yuklab olish</string>
+    <string name="offline_remove_download_hint">Faqat yuklangan fayllar oʻchiriladi. Saqlanganlar va oʻqish jarayoni qoladi.</string>
+</resources>

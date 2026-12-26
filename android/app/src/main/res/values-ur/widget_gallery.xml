@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_launcher_home">ہوم اسکرین</string>
+    <string name="widget_premium_preview">Hadithly+ ظاہری شکل کا پیش نظارہ</string>
+    <string name="widget_see_plus">Hadithly+ دیکھیں</string>
+    <string name="widget_add_standard">معیاری ویجیٹ شامل کریں</string>
+    <string name="widget_apply_appearance">ظاہری شکل لاگو کریں</string>
+    <string name="widget_resize_launcher">شامل کرنے کے بعد ہوم اسکرین پر ویجیٹ کا سائز تبدیل کریں۔</string>
+    <string name="profile_widget_large">بڑا</string>
+    <string name="widget_example">مثال</string>
+</resources>

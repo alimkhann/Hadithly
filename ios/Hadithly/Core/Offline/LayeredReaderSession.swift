@@ -637,7 +637,14 @@ actor LayeredReaderSession {
         if supportsMeaning, !requiresInstalledArtifacts,
             recentWindow == nil
         {
-            locales = (try? await client.meaningLocales(digest: referenceDigest)) ?? []
+            do {
+                try await requireArabicAccess()
+                let response = try await client.meaningLocales(access: selection.arabic.access)
+                try await requireArabicAccess()
+                locales = response
+            } catch {
+                locales = []
+            }
         }
         if downloaded.contains(locale), downloaded.contains("ar") {
             return .init(downloaded: downloaded, online: [], onlineUnavailable: false, meaningLocales: locales)
@@ -747,7 +754,7 @@ actor LayeredReaderSession {
             query.contains(where: { $0.isLetter })
         else { return nil }
         try await requireArabicAccess()
-        guard let hit = try await client.meaning(query: query, locale: locale, digest: referenceDigest),
+        guard let hit = try await client.meaning(query: query, locale: locale, access: selection.arabic.access),
             hit.manifestSHA256 == referenceDigest, (1...basePassageCount).contains(hit.number),
             let target = try await location(target: ["canonicalId": hit.canonicalId]),
             target.canonicalId == hit.canonicalId,
@@ -771,7 +778,7 @@ actor LayeredReaderSession {
                 ? "\(row.collectionName) · \(row.canonicalId)" : row.readingReference,
             snippet: String(row.arabicText.replacingOccurrences(of: "<br>", with: " ").prefix(240)),
             searchSource: referenceName, arabicSearchDigest: referenceDigest, searchDigest: referenceDigest,
-            searchDeadline: meaningDeadline)
+            searchDeadline: meaningDeadline, meaningReceipt: .init(locale: locale, value: hit.meaningReceipt))
     }
 
     func searchLocation(_ hit: EnglishSearchResult, locale: String) async -> LayeredPassageLocation? {
@@ -779,6 +786,22 @@ actor LayeredReaderSession {
             let digest = hit.searchDigest, let deadline = hit.searchDeadline,
             deadline > Date.now.timeIntervalSince1970 * 1000, !installation.isDenied(digest)
         else { return nil }
+        if let receipt = hit.meaningReceipt {
+            guard supportsMeaning, !requiresInstalledArtifacts, recentWindow == nil,
+                receipt.isValid, hit.layeredLocation == nil,
+                digest == referenceDigest, hit.arabicSearchDigest == referenceDigest,
+                hit.collectionSlug == selection.arabic.manifest.collectionId,
+                let sources = try? await hostedSearchIndexes(locale: "ar"),
+                sources.contains(where: { $0.access.manifestSHA256 == digest }),
+                let target = try? await location(target: ["canonicalId": hit.canonicalId]),
+                target.canonicalId == hit.canonicalId,
+                (try? await client.validateMeaningAccess(access: selection.arabic.access, receipt: receipt)) == true,
+                (try? await requireArabicAccess()) != nil,
+                !Task.isCancelled, deadline > Date.now.timeIntervalSince1970 * 1000,
+                !installation.isDenied(digest)
+            else { return nil }
+            return target
+        }
         if let target = hit.layeredLocation {
             guard
                 let installed = try? await installation.searchSelection(

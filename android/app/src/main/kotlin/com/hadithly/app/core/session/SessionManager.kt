@@ -166,51 +166,117 @@ class SessionManager(
             val write = sync.captureWriteContext()
             val capability = sync.capability(write)
             val current = preferences.preferences.value
-            val result = repository.initializeDailyNotification(capability, DevicePushProfile(PushNotificationManager.timezoneId(), current.uiLocale, current.translationLocale))
-            if (currentLibrarySession() != session || !settings.claimOnboardingNotificationGrant(session.subject)) return
+            val result = repository.initializeDailyNotification(
+                capability,
+                DevicePushProfile(
+                    PushNotificationManager.timezoneId(),
+                    current.uiLocale,
+                    current.translationLocale
+                )
+            )
+            if (currentLibrarySession() != session ||
+                !settings.claimOnboardingNotificationGrant(session.subject)
+            ) {
+                return
+            }
             settings.setDailyNotificationEnabled(result.enabled)
             settings.setDailyNotificationTime(result.dailyTime)
             settings.clearOnboardingNotificationGrant()
             _notificationSyncFailed.value = false
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { if (currentLibrarySession() == session) _notificationSyncFailed.value = true }
+        } catch (
+            cancelled: CancellationException
+        ) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (currentLibrarySession() ==
+                session
+            ) {
+                _notificationSyncFailed.value = true
+            }
+        }
     }
 
     fun handleSignOut() {
         sync.deactivate()
         (context.applicationContext as com.hadithly.app.HadithlyApplication).analytics.clearPending()
-        library.refresh(); _syncSummary.value = null; initializedSession = null
+        library.refresh()
+        _syncSummary.value = null
+        initializedSession = null
         if (currentLibrarySession() == null) purchases.logOut()
     }
 
-    suspend fun deleteAccount(captured: LibrarySyncSession): Result<Unit> = withContext(Dispatchers.Main.immediate) {
-        try {
-            if (currentLibrarySession() != captured) throw LibrarySyncFailure.SessionChanged
-            val user = Clerk.session?.user ?: throw LibrarySyncFailure.SessionChanged
-            if (user.id != captured.subject) throw LibrarySyncFailure.SessionChanged
-            val flow = LibraryAccountDeletion(guestData, repository.namespace, ::currentLibrarySession,
-                invalidate = {
-                    (context.applicationContext as com.hadithly.app.HadithlyApplication).analytics.setSharing(false)
-                    sync.deactivate(); library.refresh()
-                }, prepare = repository::prepareAccountDeletion, erase = repository::deleteCurrentUser,
-                cleanup = { subject -> EvidenceLocalDrafts.clearForAccount(context, subject) },
-                deleteIdentity = { expected ->
-                    if (currentLibrarySession() != expected) throw LibrarySyncFailure.SessionChanged
-                    when (val result = user.delete()) {
-                        is ClerkResult.Success -> Unit
-                        is ClerkResult.Failure -> error(result.errorMessage)
-                    }
-                })
-            flow.run(captured)
-            if (currentLibrarySession() == null) handleSignOut()
-            Result.success(Unit)
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Exception) { Result.failure(error) }
-    }
+    suspend fun deleteAccount(captured: LibrarySyncSession): Result<Unit> =
+        withContext(Dispatchers.Main.immediate) {
+            try {
+                if (currentLibrarySession() != captured) throw LibrarySyncFailure.SessionChanged
+                val user = Clerk.session?.user ?: throw LibrarySyncFailure.SessionChanged
+                if (user.id != captured.subject) throw LibrarySyncFailure.SessionChanged
+                val readingAccountKey = com.hadithly.app.features.activity.accountReadingStorageKey(
+                    repository.namespace,
+                    Clerk.publishableKey ?: throw LibrarySyncFailure.SessionChanged,
+                    captured.subject
+                )
+                val flow =
+                    LibraryAccountDeletion(
+                        guestData,
+                        repository.namespace,
+                        ::currentLibrarySession,
+                        invalidate = {
+                            (context.applicationContext as com.hadithly.app.HadithlyApplication)
+                                .analytics.setSharing(
+                                    false
+                                )
+                            com.hadithly.app.features.activity.blockAccountReadingActivity(
+                                readingAccountKey
+                            )
+                            sync.deactivate()
+                            library.refresh()
+                        },
+                        prepare = repository::prepareAccountDeletion,
+                        erase = repository::deleteCurrentUser,
+                        cleanup = { subject ->
+                            check(
+                                com.hadithly.app.features.activity.deleteAccountReadingActivity(
+                                    context,
+                                    readingAccountKey
+                                )
+                            ) {
+                                "Could not erase local reading activity"
+                            }
+                            EvidenceLocalDrafts.clearForAccount(context, subject)
+                        },
+                        deleteIdentity = { expected ->
+                            if (currentLibrarySession() !=
+                                expected
+                            ) {
+                                throw LibrarySyncFailure.SessionChanged
+                            }
+                            when (val result = user.delete()) {
+                                is ClerkResult.Success -> Unit
+                                is ClerkResult.Failure -> error(result.errorMessage)
+                            }
+                        }
+                    )
+                flow.run(captured)
+                if (currentLibrarySession() == null) handleSignOut()
+                Result.success(Unit)
+            } catch (
+                cancelled: CancellationException
+            ) {
+                throw cancelled
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
+        }
 
-    private suspend fun waitForConvexAuthentication(session: LibrarySyncSession, timeoutMs: Long = 15_000): Boolean {
+    private suspend fun waitForConvexAuthentication(
+        session: LibrarySyncSession,
+        timeoutMs: Long = 15_000
+    ): Boolean {
         val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
-        while (android.os.SystemClock.elapsedRealtime() < deadline && currentLibrarySession() == session) {
+        while (android.os.SystemClock.elapsedRealtime() < deadline &&
+            currentLibrarySession() == session
+        ) {
             if (repository.isAuthenticated) return true
             repository.convex.loginFromCache()
             delay(250)

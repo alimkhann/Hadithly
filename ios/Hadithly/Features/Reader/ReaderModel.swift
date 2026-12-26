@@ -2036,7 +2036,9 @@ final class ReaderModel {
             let dailyOffline = dailyTarget == nil ? false : await backendUnreachable()
             let layeredOutline = localContent == nil ? try await openLayeredOutline(dailyOffline: dailyOffline) : nil
             if (installedTopicLanding != nil || activeReviewedLanding != nil || guestPosition != nil
-                || openPosition?.anchor.provider == "layered")
+                || openPosition?.anchor.provider == "layered"
+                || (dailyTarget == nil && localContent == nil
+                    && offlineStore?.isLayeredCollection(collectionSlug) == true))
                 && layeredOutline == nil
             {
                 throw PublishedReadingFailure.unverifiedMapping
@@ -3689,10 +3691,11 @@ final class ReaderModel {
     func sharedTranslationReport(
         for hadith: ReaderHadith, translation: CuratedTranslationState.Shared
     ) -> ((String) async throws -> Void)? {
-        guard let target = correctionTarget(for: hadith, translation: translation) else { return nil }
-        let account = Clerk.shared.user?.id
+        guard isSignedIn(), let account = Clerk.shared.user?.id,
+            let target = correctionTarget(for: hadith, translation: translation)
+        else { return nil }
         return { reason in
-            guard let account, self.isSignedIn(), Clerk.shared.user?.id == account else {
+            guard self.isSignedIn(), Clerk.shared.user?.id == account else {
                 throw ClientError.ServerError(msg: "V2_TRANSLATION_REPORT_SIGN_IN")
             }
             var arguments = target.arguments
@@ -4111,7 +4114,74 @@ final class ReaderModel {
             updatedAt: updatedAt
         )
         library.saveProgress(position, ref: ref(for: anchor))
+        captureContinueWidgetExcerpt(
+            anchor, target: .library(position.anchor, contentVersion: position.contentVersion),
+            updatedAt: position.updatedAt, library: library)
         saveLocalRecentWindow(anchor)
+    }
+
+    private func captureContinueWidgetExcerpt(
+        _ row: ReaderHadith, target: ContinueWidgetExcerptBinding.Target,
+        updatedAt: Double, library: UserLibraryModel
+    ) {
+        guard !isLocalPreview, !isReadingPartialEdition else { return }
+        let channels = readingChannels
+        let translation: ReaderTranslation?
+        let block = displayedTranslation(for: row)
+        if channels.translation && !fallbackPassages.contains(row.internalId) {
+            if layeredSession != nil {
+                translation = block?.text
+            } else if case .loaded(let value)? = translations[row.internalId],
+                ["official", "gemini_ai"].contains(value.source)
+            {
+                translation = value
+            } else {
+                translation = nil
+            }
+        } else {
+            translation = nil
+        }
+        let text: String
+        let locale: String
+        let isAI: Bool
+        if let translation, ["official", "gemini_ai"].contains(translation.source),
+            !translation.translation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+            text = translation.translation
+            locale = language
+            isAI = translation.source == "gemini_ai"
+        } else if channels.arabic {
+            text = row.arabicText
+            locale = "ar"
+            isAI = false
+        } else {
+            return
+        }
+        let mark =
+            ["hadith", "collection"].contains(row.authenticity.claimScope) ? row.authenticity.normalizedGrade : nil
+        let scope = library.actionScope
+        let generation = readingBindingGeneration
+        let session = layeredSession
+        let upper = Date.now.addingTimeInterval(24 * 3600).timeIntervalSince1970 * 1000
+        let sourceDeadline = min(upper, block?.expiresAt ?? upper, developmentManifest?.offlineAccessUntil ?? upper)
+        Task { [self] in
+            let deadline: Double
+            if let session {
+                deadline = min(sourceDeadline, await session.deadline)
+            } else {
+                deadline = sourceDeadline
+            }
+            guard readingBindingGeneration == generation,
+                library.isActionCurrent(scope), session === layeredSession,
+                locale == "ar" || locale == language,
+                deadline > Date.now.timeIntervalSince1970 * 1000,
+                let excerpt = WidgetContinueExcerpt(
+                    text: text, language: locale, isAI: isAI,
+                    authenticityMark: mark, expiresAt: Date(timeIntervalSince1970: deadline / 1000))
+            else { return }
+            library.captureContinueWidgetExcerpt(
+                .init(target: target, updatedAt: updatedAt, excerpt: excerpt), scope: scope)
+        }
     }
 
     private func saveLocalRecentWindow(_ passage: ReaderHadith) {
@@ -4146,8 +4216,10 @@ final class ReaderModel {
         _ anchor: ReaderHadith, page: ReaderPageResult, rawOffset: Double, normalizedOffset: Double, at: Double
     ) {
         guard !isSignedIn(), readingBinding == nil, let store = offlineStore, store.permitsLocalLayeredDiscovery,
-            let session = layeredSession, publishedProfile.comparison == nil, !publishedProfile.allowFallback
+            let session = layeredSession, let library, publishedProfile.comparison == nil,
+            !publishedProfile.allowFallback
         else { return }
+        let actionScope = library.actionScope
         let channels = readingChannels
         let digest: String?
         if channels.translation {
@@ -4175,9 +4247,15 @@ final class ReaderModel {
                     for: anchor, language: locale, showsArabic: channels.arabic, visibleTranslationDigest: digest,
                     rawOffset: rawOffset, normalizedOffset: normalizedOffset, layoutSignature: layout,
                     viewport: viewport, at: at),
-                readingBindingGeneration == generation, !isSignedIn()
+                readingBindingGeneration == generation, !isSignedIn(), library.isActionCurrent(actionScope)
             else { return }
             store.storeGuestLayeredPosition(position)
+            captureContinueWidgetExcerpt(
+                anchor,
+                target: .guest(
+                    collection: position.collection,
+                    canonicalID: position.canonicalID, manifestDigest: position.arabic.manifestDigest),
+                updatedAt: position.updatedAt, library: library)
         }
     }
 

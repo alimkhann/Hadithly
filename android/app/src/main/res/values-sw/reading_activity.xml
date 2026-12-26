@@ -1,5 +1,5 @@
 <resources>
-    <string name="activity_activity">Shughuli za kusoma</string>
+    <string name="activity_activity">Takwimu</string>
     <string name="activity_goal">Lengo la kusoma</string>
     <string name="activity_today">Usomaji wa leo</string>
     <string name="activity_goal_met">Lengo limefikiwa</string>
@@ -15,7 +15,7 @@
     <string name="activity_remove">Ondoa lengo</string>
     <string name="activity_reset">Futa shughuli</string>
     <string name="activity_reset_detail">Muda wa kusoma na lengo vitafutwa. Vilivyohifadhiwa na nafasi za kusoma zitabaki.</string>
-    <string name="activity_purpose">Ni muda wa kusoma tu unaohesabiwa. Mapumziko marefu hayahesabiwi.</string>
+    <string name="activity_purpose">Muda huhesabiwa tu skrini ya kusoma ikiwa wazi. Kipima muda husimama baada ya sekunde 90 bila kitendo, programu ikiwekwa chinichini au skrini ikifungwa.</string>
     <string name="activity_guest">Shughuli za mgeni hubaki kwenye kifaa hiki tu.</string>
     <string name="activity_skip">Si sasa</string>
     <string name="activity_minutes">Dakika kwa siku</string>
@@ -24,4 +24,24 @@
     <string name="activity_decrease">Punguza dakika</string>
     <string name="activity_storage_error">Imeshindikana kusoma au kuhifadhi shughuli kwenye kifaa hiki.</string>
     <string name="activity_opt_out_pending">Ufuatiliaji wa kusoma umesitishwa kwa muda. Ombi la kuuzima halikuhifadhiwa. Jaribu tena kabla ya kufunga programu.</string>
+    <string name="activity_calendar">Kalenda ya kusoma</string>
+    <string name="activity_previous_month">Mwezi uliopita</string>
+    <string name="activity_next_month">Mwezi unaofuata</string>
+    <string name="activity_future_date">Tarehe ya baadaye</string>
+    <string name="activity_no_reading">Hakuna usomaji uliorekodiwa</string>
+    <string name="activity_reading_time">Muda wa kusoma</string>
+    <string name="activity_trend_title">Mwenendo wa kusoma</string>
+    <string name="activity_trend_7_days">Siku 7</string>
+    <string name="activity_trend_30_days">Siku 30</string>
+    <string name="activity_trend_period">Kipindi cha kulinganisha</string>
+    <string name="activity_trend_last_7">Siku 7 zilizopita</string>
+    <string name="activity_trend_previous_7">Siku 7 za awali</string>
+    <string name="activity_trend_last_30">Siku 30 zilizopita</string>
+    <string name="activity_trend_previous_30">Siku 30 za awali</string>
+    <string name="activity_trend_unlock">Linganisha kwa Hadithly+</string>
+    <string name="activity_trend_compare">Linganisha shughuli zako za kusoma katika vipindi tofauti.</string>
+    <string name="activity_trend_local">Imerekodiwa kwenye kifaa hiki. Leo haijajumuishwa.</string>
+    <string name="activity_joined_hadithly">Ulijiunga na Hadithly</string>
+    <string name="activity_began">Shughuli ya kusoma ilianza</string>
+    <string name="activity_before_join">Kabla ya kujiunga na Hadithly</string>
 </resources>

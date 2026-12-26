@@ -27,9 +27,12 @@ import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.push.notificationHadithTarget
+import com.hadithly.app.core.settings.WithAppHapticFeedback
+import com.hadithly.app.core.theme.ColdProcessLaunch
 import com.hadithly.app.core.theme.HadithlyTheme
 import com.hadithly.app.core.theme.WadiEnvironment
 import com.hadithly.app.core.theme.WadiLaunch
+import com.hadithly.app.core.widgets.ReadingWidgetRequest
 import com.hadithly.app.features.activity.GuestReadingActivityScope
 import com.hadithly.app.features.activity.LocalGuestReadingHost
 import com.hadithly.app.features.activity.makeGuestReadingHost
@@ -49,6 +52,9 @@ import kotlinx.coroutines.launch
  * links are ignored and the app opens wherever it normally would.
  */
 class MainActivity : ComponentActivity() {
+    private companion object {
+        val coldEntry = ColdProcessLaunch()
+    }
     private val guestReadingHost by lazy(LazyThreadSafetyMode.NONE) {
         makeGuestReadingHost(applicationContext)
     }
@@ -60,12 +66,18 @@ class MainActivity : ComponentActivity() {
     }
     private var notificationTarget by mutableStateOf<ReaderOpenTarget?>(null)
     private var continueWidgetRequest by mutableStateOf<Long?>(null)
+    private var readingWidgetRequest by mutableStateOf<ReadingWidgetRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The platform starting window is black and contains no launcher-logo animation.
+        setTheme(R.style.Theme_Hadithly)
         super.onCreate(savedInstanceState)
+        val cold = coldEntry.claim()
         if (BuildConfig.AUTOMATION && intent?.getStringExtra("fixture") == "la1_crash") {
             com.hadithly.app.core.diagnostics.CrashReporting.setConsent(true)
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ error("LA1SyntheticFailure") }, 3000)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                error("LA1SyntheticFailure")
+            }, 3000)
         }
         if (BuildConfig.AUTOMATION && intent?.getStringExtra("fixture") == "la1_disable") {
             com.hadithly.app.core.diagnostics.CrashReporting.setConsent(false)
@@ -74,19 +86,33 @@ class MainActivity : ComponentActivity() {
         canonicalTarget = canonicalTargetFrom(intent)
         notificationTarget = notificationTarget(intent)
         continueWidgetRequest = widgetContinueRequest(intent)
-        val fixtureExtras = if (BuildConfig.AUTOMATION && intent?.getStringExtra("fixture") == "r4") intent.extras else null
+        readingWidgetRequest =
+            if (savedInstanceState == null) readingWidgetRequest(intent) else null
+        val fixtureExtras = if (BuildConfig.AUTOMATION &&
+            intent?.getStringExtra("fixture") == "r4"
+        ) {
+            intent.extras
+        } else {
+            null
+        }
         setContent {
-            if (fixtureExtras != null) {
-                HadithlyTheme {
-                    com.hadithly.app.features.reader.ReaderTypographicFixture(extras = fixtureExtras)
-                }
-            } else {
-                CompositionLocalProvider(LocalGuestReadingHost provides guestReadingHost) {
-                    LocalizedRootApp(
-                        canonicalTarget = canonicalTarget,
-                        notificationTarget = notificationTarget,
-                        continueWidgetRequest = continueWidgetRequest
-                    )
+            WithAppHapticFeedback {
+                if (fixtureExtras != null) {
+                    HadithlyTheme {
+                        com.hadithly.app.features.reader.ReaderTypographicFixture(
+                            extras = fixtureExtras
+                        )
+                    }
+                } else {
+                    CompositionLocalProvider(LocalGuestReadingHost provides guestReadingHost) {
+                        LocalizedRootApp(
+                            canonicalTarget = canonicalTarget,
+                            notificationTarget = notificationTarget,
+                            continueWidgetRequest = continueWidgetRequest,
+                            readingWidgetRequest = readingWidgetRequest,
+                            cold = cold
+                        )
+                    }
                 }
             }
         }
@@ -114,7 +140,18 @@ class MainActivity : ComponentActivity() {
         canonicalTargetFrom(intent)?.let { canonicalTarget = it }
         notificationTarget(intent)?.let { notificationTarget = it }
         widgetContinueRequest(intent)?.let { continueWidgetRequest = it }
+        readingWidgetRequest(intent)?.let { readingWidgetRequest = it }
     }
+
+    private fun readingWidgetRequest(
+        intent: Intent?
+    ): com.hadithly.app.core.widgets.ReadingWidgetRequest? =
+        com.hadithly.app.core.widgets.ReadingWidgetRoute.fromAction(intent?.action)?.let {
+            com.hadithly.app.core.widgets.ReadingWidgetRequest(
+                it,
+                android.os.SystemClock.elapsedRealtimeNanos()
+            )
+        }
 
     private fun canonicalTargetFrom(intent: Intent?): ReaderOpenTarget? {
         val uri = intent?.data ?: return null
@@ -161,10 +198,15 @@ private fun LocalizedRootApp(
     canonicalTarget: ReaderOpenTarget?,
     notificationTarget: ReaderOpenTarget?,
     continueWidgetRequest: Long?,
+    readingWidgetRequest: com.hadithly.app.core.widgets.ReadingWidgetRequest?,
+    cold: Boolean
 ) {
     val baseContext = LocalContext.current
     val app = baseContext.applicationContext as HadithlyApplication
     val preferences by app.preferences.preferences.collectAsState()
+    val modernOnboardingLaunch = remember {
+        !BuildConfig.AUTOMATION && !app.settings.onboardingCompleted.value
+    }
     val baseConfiguration = LocalConfiguration.current
     val localizedConfiguration = remember(baseConfiguration, preferences.uiLocale) {
         Configuration(baseConfiguration).apply {
@@ -188,20 +230,23 @@ private fun LocalizedRootApp(
             ),
         LocalConfiguration provides localizedConfiguration,
         LocalResources provides localizedResources,
-        androidx.compose.ui.platform.LocalLayoutDirection provides layoutDirection,
+        androidx.compose.ui.platform.LocalLayoutDirection provides layoutDirection
     ) {
         HadithlyTheme(theme = preferences.appTheme) {
             WadiEnvironment {
-                Box(Modifier.fillMaxSize()) {
+                WadiLaunch(
+                    cold = cold,
+                    skip =
+                    modernOnboardingLaunch || canonicalTarget != null ||
+                        notificationTarget != null ||
+                        continueWidgetRequest != null || readingWidgetRequest != null ||
+                        BuildConfig.AUTOMATION
+                ) {
                     RootApp(
                         canonicalTarget = canonicalTarget,
                         notificationTarget = notificationTarget,
-                        continueWidgetRequest = continueWidgetRequest
-                    )
-                    WadiLaunch(
-                        skip =
-                        canonicalTarget != null || notificationTarget != null ||
-                            continueWidgetRequest != null
+                        continueWidgetRequest = continueWidgetRequest,
+                        readingWidgetRequest = readingWidgetRequest
                     )
                 }
             }
@@ -214,9 +259,12 @@ fun RootApp(
     canonicalTarget: ReaderOpenTarget? = null,
     notificationTarget: ReaderOpenTarget? = null,
     continueWidgetRequest: Long? = null,
+    readingWidgetRequest: com.hadithly.app.core.widgets.ReadingWidgetRequest? = null
 ) {
     val app = LocalContext.current.applicationContext as HadithlyApplication
     val onboardingCompleted by app.settings.onboardingCompleted.collectAsState()
+    val actualOnboarding =
+        !BuildConfig.AUTOMATION && !com.hadithly.app.core.theme.LocalWadiFixtures.current
     val preferences by app.preferences.preferences.collectAsState()
 
     var showSignIn by remember { mutableStateOf(false) }
@@ -231,7 +279,8 @@ fun RootApp(
                         signInVisible = showSignIn,
                         canonicalTarget = canonicalTarget,
                         notificationTarget = notificationTarget,
-                        continueWidgetRequest = continueWidgetRequest
+                        continueWidgetRequest = continueWidgetRequest,
+                        readingWidgetRequest = readingWidgetRequest
                     )
                 }
             }
@@ -240,7 +289,12 @@ fun RootApp(
         OnboardingFlow(
             selectedLanguage = preferences.uiLocale,
             onSelectLanguage = app.preferences::setUILocale,
-            onComplete = { app.settings.finishOnboarding(promptPending = false) }
+            onComplete = {
+                app.settings.finishOnboarding(
+                    promptPending = false,
+                    telemetryPending = actualOnboarding
+                )
+            }
         )
     }
 

@@ -21,6 +21,7 @@ object CrashReporting {
     private var context: Context? = null
     private var running = false
     val hasConsent: Boolean get() = readConsent(preferences())
+    val hasExplicitPreference: Boolean get() = preferences()?.all?.get("consent") is Boolean
 
     internal fun readConsent(preferences: SharedPreferences?): Boolean =
         try {

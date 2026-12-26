@@ -19,6 +19,28 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertTrue(CrashReporting(defaults: defaults).hasConsent)
     }
 
+    func testPreviewChoiceNeverStartsCrashCaptureAndClearsUnconsentedCache() throws {
+        let suite = "diagnostics-preview-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: cache)
+        }
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        try Data("unconsented fixture".utf8).write(to: cache.appendingPathComponent("pending"))
+        let reporter = CrashReporting(defaults: defaults, cache: cache, collectionAllowed: false)
+        reporter.setConsent(true)
+        XCTAssertTrue(reporter.hasConsent)
+        XCTAssertFalse(reporter.isCapturing)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cache.path))
+        reporter.startIfConsented(dsnOverride: "https://fixture.invalid")
+        reporter.failure(.synthetic)
+        XCTAssertFalse(reporter.isCapturing)
+        reporter.setConsent(false)
+        XCTAssertFalse(reporter.hasConsent)
+    }
+
     func testStartupWithoutConsentPurgesPendingReportsFromEarlierBuilds() throws {
         let suite = "diagnostics-upgrade-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

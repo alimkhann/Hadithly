@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="telemetry_help_title">Помогите улучшить Hadithly</string>
+    <string name="telemetry_help_detail">Анонимная статистика и отчёты о сбоях помогают нам исправлять проблемы. Тексты чтения, заметки и данные аккаунта не передаются.</string>
+    <string name="telemetry_usage">Статистика использования</string>
+    <string name="telemetry_crashes">Отчёты о сбоях</string>
+    <string name="telemetry_share">Поделиться</string>
+    <string name="telemetry_dont_share">Не делиться</string>
+</resources>

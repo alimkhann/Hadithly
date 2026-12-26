@@ -1,0 +1,24 @@
+<resources>
+    <string name="profile_member_since">Mwanachama tangu %1$s</string>
+    <string name="profile_widgets">Wijeti</string>
+    <string name="profile_plus_detail">Tafsiri zaidi za AI na kuunga mkono Hadithly</string>
+    <string name="profile_add_widget">Ongeza wijeti</string>
+    <string name="profile_widget_instruction">Gusa na ushikilie skrini ya mwanzo ili kuongeza wijeti.</string>
+    <string name="profile_general">Jumla</string>
+    <string name="profile_personalization">Ubinafsishaji</string>
+    <string name="profile_support_legal">Usaidizi na taarifa za kisheria</string>
+    <string name="profile_accessibility">Ufikivu</string>
+    <string name="profile_signout_title">Ondoka kwenye akaunti ya Hadithly?</string>
+    <string name="profile_signout_message">Akaunti yako itabaki. Unaweza kuingia tena.</string>
+    <string name="profile_change_avatar">Badilisha picha</string>
+    <string name="profile_avatar_updated">Picha imesasishwa</string>
+    <string name="profile_avatar_failed">Picha haikusasishwa. Jaribu tena.</string>
+    <string name="profile_reduce_motion">Punguza mwendo</string>
+    <string name="profile_increase_contrast">Ongeza utofautishaji</string>
+    <string name="profile_system_accessibility">Hadithly hufuata mipangilio ya ufikivu ya kifaa chako.</string>
+    <string name="profile_open_system_accessibility">Fungua mipangilio ya Android</string>
+    <string name="profile_translation_details">Maelezo ya tafsiri</string>
+    <string name="profile_widget_small">Ndogo</string>
+    <string name="profile_widget_medium">Wastani</string>
+    <string name="profile_notifications_unavailable">Arifa hazipatikani katika toleo hili.</string>
+</resources>

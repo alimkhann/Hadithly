@@ -10,6 +10,7 @@ final class LanguageSwitchUITests: XCTestCase {
         let settings = app.buttons["today.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
+        app.enterSettingsFromProfile()
         let languageRow = app.buttons["settings.row.hadithTranslation"]
         XCTAssertTrue(languageRow.waitForExistence(timeout: 10))
         languageRow.tap()
@@ -17,20 +18,21 @@ final class LanguageSwitchUITests: XCTestCase {
         XCTAssertTrue(urdu.waitForExistence(timeout: 10))
         urdu.tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.navigationBars.buttons.firstMatch.tap()
+        app.closeProfileHub()
         capture("language-english-interface-urdu-translation")
         XCTAssertLessThan(
             app.tabBars.buttons["Home"].frame.midX,
             app.tabBars.buttons["Library"].frame.midX)
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
+        app.enterSettingsFromProfile()
         XCTAssertTrue(languageRow.waitForExistence(timeout: 10))
         languageRow.tap()
         let english = app.buttons["settings.language.en"]
         XCTAssertTrue(english.waitForExistence(timeout: 10))
         english.tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.navigationBars.buttons.firstMatch.tap()
+        app.closeProfileHub()
     }
 
     func testLiveLanguageSwitchKeepsEnglishLTRAndArabicLabels() throws {
@@ -43,10 +45,12 @@ final class LanguageSwitchUITests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
         XCTAssertTrue(app.buttons["settings.signin"].waitForExistence(timeout: 5), "This regression must run as a guest")
+        app.enterSettingsFromProfile()
         app.buttons["settings.row.appLanguage"].tap()
         app.buttons["settings.uiLanguage.en"].tap()
         capture("language-english-picker")
         app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.closeProfileHub()
         XCTAssertTrue(app.tabBars.buttons["Home"].exists)
         XCTAssertLessThan(
             app.tabBars.buttons["Home"].frame.midX,
@@ -55,6 +59,7 @@ final class LanguageSwitchUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["today.settings"].waitForExistence(timeout: 10))
         app.buttons["today.settings"].tap()
+        app.enterSettingsFromProfile()
         capture("language-english-settings")
         let englishRow = app.buttons["settings.row.appLanguage"].screenshot().image
         app.buttons["settings.row.appLanguage"].tap()
@@ -63,6 +68,7 @@ final class LanguageSwitchUITests: XCTestCase {
         let pickerTitleLocalized = app.navigationBars["لغة التطبيق"].exists
         app.navigationBars.buttons.element(boundBy: 0).tap()
         capture("language-arabic-settings")
+        app.closeProfileHub()
         let localizedHome = app.tabBars.buttons["الرئيسية"]
         // Always restore English, even when the regression assertion fails.
         let hasArabicLabel = localizedHome.exists
@@ -71,11 +77,13 @@ final class LanguageSwitchUITests: XCTestCase {
                 localizedHome.frame.midX,
                 app.tabBars.buttons["المكتبة"].frame.midX)
         }
+        settings.tap()
+        app.enterSettingsFromProfile()
         app.buttons["settings.row.appLanguage"].tap()
         app.buttons["settings.uiLanguage.en"].tap()
         capture("language-english-picker-restored")
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.navigationBars.buttons.firstMatch.tap()
+        app.closeProfileHub()
         capture("language-english-restored")
         XCTAssertTrue(hasArabicLabel, "Arabic app language still displays English shell labels")
         XCTAssertTrue(pickerTitleLocalized, "Navigation title retained the previous language")
@@ -83,6 +91,7 @@ final class LanguageSwitchUITests: XCTestCase {
             app.tabBars.buttons["Home"].frame.midX,
             app.tabBars.buttons["Library"].frame.midX)
         app.buttons["today.settings"].tap()
+        app.enterSettingsFromProfile()
         XCTAssertTrue(app.buttons["settings.row.appLanguage"].waitForExistence(timeout: 5))
         capture("language-english-settings-return")
         assertEnglishRowOrientation(app.buttons["settings.row.appLanguage"].screenshot().image, baseline: englishRow)
@@ -90,10 +99,8 @@ final class LanguageSwitchUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["today.settings"].waitForExistence(timeout: 10))
         app.buttons["today.settings"].tap()
+        app.enterSettingsFromProfile()
         XCTAssertTrue(app.buttons["settings.row.appLanguage"].waitForExistence(timeout: 5))
-        XCTAssertLessThan(
-            app.tabBars.buttons["Home"].frame.midX,
-            app.tabBars.buttons["Library"].frame.midX)
         capture("language-english-settings-relaunch")
         assertEnglishRowOrientation(app.buttons["settings.row.appLanguage"].screenshot().image, baseline: englishRow)
     }

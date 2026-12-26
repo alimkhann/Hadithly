@@ -123,6 +123,12 @@ class UserLibraryModel private constructor(
     enum class LoadState { Loading, Ready, Failed }
     private val _loadState = MutableStateFlow(LoadState.Loading)
     val loadState: StateFlow<LoadState> = _loadState
+    private val _progressLoadState = MutableStateFlow(LoadState.Loading)
+    val progressLoadState: StateFlow<LoadState> = _progressLoadState
+    private val _positionsComplete = MutableStateFlow(false)
+
+    /** Ready can include just a local projected position; only a full base proves absence. */
+    val positionsComplete: StateFlow<Boolean> = _positionsComplete
 
     private val _savedItems = MutableStateFlow<List<SavedItemEntry>>(emptyList())
     val savedItems: StateFlow<List<SavedItemEntry>> = _savedItems
@@ -147,36 +153,127 @@ class UserLibraryModel private constructor(
     private var subscriptions: MutableList<Job> = mutableListOf()
     private var subscriptionsActive = false
     private var retriesLeft = 5
+    private var hydrationDeadline: Job? = null
 
     fun refresh() {
         val session = currentSession()
         val owner = account?.sync?.owner?.value?.takeIf { it.subject == session?.subject }
         if (session != scopedSession || owner != scopedOwner) {
-            unsubscribe(); scopedSession = session; scopedOwner = owner; retriesLeft = 5
+            unsubscribe()
+            scopedSession = session
+            scopedOwner = owner
+            retriesLeft = 5
         }
-        if (session == null) { launchGuestOperation { loadGuestData() }; return }
-        if (owner == null) { _loadState.value = LoadState.Loading; return }
+        if (session == null) {
+            launchGuestOperation { loadGuestData() }
+            return
+        }
+        scheduleHydrationDeadline(session, epoch)
+        if (owner == null) return
         scope.launch { reloadAccount(owner) }
         if (subscriptionsActive) return
         subscriptionsActive = true
         subscribeAll(owner, session, epoch)
     }
 
-    fun partitionChanged(owner: LibrarySyncOwner) { scope.launch { reloadAccount(owner) } }
+    /** Retry missing snapshots, without throwing away an already-known local projection. */
+    fun retryLoading() {
+        hydrationDeadline?.cancel()
+        hydrationDeadline = null
+        if (_loadState.value == LoadState.Failed) _loadState.value = LoadState.Loading
+        if (_progressLoadState.value ==
+            LoadState.Failed
+        ) {
+            _progressLoadState.value = LoadState.Loading
+        }
+        unsubscribeJobs()
+        subscriptionsActive = false
+        retriesLeft = 5
+        refresh()
+    }
+
+    private fun scheduleHydrationDeadline(session: LibrarySyncSession, capturedEpoch: String) {
+        if (hydrationDeadline?.isActive == true ||
+            (_loadState.value != LoadState.Loading && _progressLoadState.value != LoadState.Loading)
+        ) {
+            return
+        }
+        // Authentication can spend up to 15 seconds restoring Convex; allow it
+        // to recover without showing an unbounded skeleton if the owner never opens.
+        hydrationDeadline = scope.launch {
+            delay(18_000)
+            if (epoch == capturedEpoch && currentSession() == session) {
+                if (_loadState.value == LoadState.Loading) _loadState.value = LoadState.Failed
+                if (_progressLoadState.value ==
+                    LoadState.Loading
+                ) {
+                    _progressLoadState.value = LoadState.Failed
+                }
+            }
+        }
+    }
+
+    fun partitionChanged(owner: LibrarySyncOwner) {
+        scope.launch { reloadAccount(owner) }
+    }
 
     private suspend fun reloadAccount(owner: LibrarySyncOwner) {
         val capturedEpoch = epoch
         if (scopedOwner != owner || currentSession() != scopedSession) return
         try {
             val value = guestData.libraryProjection(owner)
-            if (epoch != capturedEpoch || scopedOwner != owner || currentSession() != scopedSession) return
-            _savedItems.value = value.items; _folders.value = value.folders; _progress.value = value.progress
-            _bookmarks.value = value.items.mapNotNull { item -> item.bookmarkCreatedAt?.let { SavedEntry(item.hadithId, it, hadith = item.hadith) } }
-            _favorites.value = value.items.mapNotNull { item -> item.favoriteCreatedAt?.let { SavedEntry(item.hadithId, it, hadith = item.hadith) } }
-            _notes.value = value.items.mapNotNull { item -> item.noteContent?.let { SavedEntry(item.hadithId, item.noteCreatedAt ?: item.createdAt, item.noteUpdatedAt ?: item.updatedAt, it, item.hadith) } }
-            _loadState.value = if (value.hasSavedBase || value.items.isNotEmpty()) LoadState.Ready else LoadState.Loading
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { if (epoch == capturedEpoch) _loadState.value = LoadState.Failed }
+            if (epoch != capturedEpoch || scopedOwner != owner ||
+                currentSession() != scopedSession
+            ) {
+                return
+            }
+            _savedItems.value = value.items
+            _folders.value = value.folders
+            _progress.value =
+                value.progress
+            _bookmarks.value =
+                value.items.mapNotNull { item ->
+                    item.bookmarkCreatedAt?.let {
+                        SavedEntry(item.hadithId, it, hadith = item.hadith)
+                    }
+                }
+            _favorites.value =
+                value.items.mapNotNull { item ->
+                    item.favoriteCreatedAt?.let {
+                        SavedEntry(item.hadithId, it, hadith = item.hadith)
+                    }
+                }
+            _notes.value =
+                value.items.mapNotNull { item ->
+                    item.noteContent?.let {
+                        SavedEntry(
+                            item.hadithId,
+                            item.noteCreatedAt ?: item.createdAt,
+                            item.noteUpdatedAt ?: item.updatedAt,
+                            it,
+                            item.hadith
+                        )
+                    }
+                }
+            if (value.hasSavedBase || value.items.isNotEmpty()) _loadState.value = LoadState.Ready
+            _positionsComplete.value = value.hasPositionsBase
+            if (value.hasPositionsBase ||
+                value.progress.isNotEmpty()
+            ) {
+                _progressLoadState.value = LoadState.Ready
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (epoch == capturedEpoch) {
+                if (_loadState.value == LoadState.Loading) _loadState.value = LoadState.Failed
+                if (_progressLoadState.value ==
+                    LoadState.Loading
+                ) {
+                    _progressLoadState.value = LoadState.Failed
+                }
+            }
+        }
     }
 
     private fun folderReference(id: String?): SyncFolderReference = when {
@@ -303,106 +400,259 @@ class UserLibraryModel private constructor(
         }
     }
     fun deleteNote(ref: HadithRef, capturedScope: String): Deferred<Boolean> {
-        if (!isActionCurrent(capturedScope) || _notes.value.none { it.hadith?.hadithId == ref.hadithId }) return CompletableDeferred(false)
+        if (!isActionCurrent(capturedScope) ||
+            _notes.value.none { it.hadith?.hadithId == ref.hadithId }
+        ) {
+            return CompletableDeferred(false)
+        }
         val key = "note:${ref.hadithId}"
-        return if (isSignedIn()) ownedWrite(ref, command = { SyncCommand.NoteRemove(ref.hadithId) }, queued = { change, context -> recordAccountUndo(key, change, context) })
-        else launchGuestOperation { guestData.deleteNote(ref.hadithId); recordGuestUndo(key); loadGuestData() }
+        return if (isSignedIn()) {
+            ownedWrite(ref, command = {
+                SyncCommand.NoteRemove(ref.hadithId)
+            }, queued = { change, context -> recordAccountUndo(key, change, context) })
+        } else {
+            launchGuestOperation {
+                guestData.deleteNote(ref.hadithId)
+                recordGuestUndo(key)
+                loadGuestData()
+            }
+        }
     }
     fun createFolder(name: String, capturedScope: String) {
         if (!isActionCurrent(capturedScope)) return
-        if (!GuestMergePlanner.isValidFolderName(name)) { _lastWriteFailed.value = true; return }
-        if (isSignedIn()) { val key = java.util.UUID.randomUUID().toString(); ownedWrite(command = { SyncCommand.FolderCreate(key, name.trim(), SyncCommandFolderCreatePurpose.CREATE) }) }
-        else launchGuestOperation { guestData.createSavedFolder(name.trim()); loadGuestData() }
+        if (!GuestMergePlanner.isValidFolderName(name)) {
+            _lastWriteFailed.value = true
+            return
+        }
+        if (isSignedIn()) {
+            val key = java.util.UUID.randomUUID().toString()
+            ownedWrite(command = {
+                SyncCommand.FolderCreate(key, name.trim(), SyncCommandFolderCreatePurpose.CREATE)
+            })
+        } else {
+            launchGuestOperation {
+                guestData.createSavedFolder(name.trim())
+                loadGuestData()
+            }
+        }
     }
     fun assignFolder(hadithId: String, folderId: String?, capturedScope: String) {
         if (!isActionCurrent(capturedScope)) return
-        if (isSignedIn()) ownedWrite(_savedItems.value.firstOrNull { it.hadithId == hadithId }?.hadith, command = { SyncCommand.MembershipPut(hadithId, folderReference(folderId)) })
-        else launchGuestOperation { guestData.assignSavedFolder(hadithId, folderId); loadGuestData() }
+        if (isSignedIn()) {
+            ownedWrite(
+                _savedItems.value.firstOrNull {
+                    it.hadithId == hadithId
+                }?.hadith,
+                command = { SyncCommand.MembershipPut(hadithId, folderReference(folderId)) }
+            )
+        } else {
+            launchGuestOperation {
+                guestData.assignSavedFolder(hadithId, folderId)
+                loadGuestData()
+            }
+        }
     }
     fun deleteFolder(folder: SavedFolder, message: String, capturedScope: String) {
         if (!isActionCurrent(capturedScope)) return
         if (isSignedIn()) {
-            ownedWrite(command = { SyncCommand.FolderDelete(folderReference(folder.id)) }, queued = { change, context ->
-                undo.show(message) { ownedWrite(captured = context, command = { SyncCommand.FolderRestore(change.operation.id, folder.name, emptyList()) }) }
+            ownedWrite(command = {
+                SyncCommand.FolderDelete(folderReference(folder.id))
+            }, queued = { change, context ->
+                undo.show(message) {
+                    ownedWrite(captured = context, command = {
+                        SyncCommand.FolderRestore(change.operation.id, folder.name, emptyList())
+                    })
+                }
             })
-        } else launchGuestOperation {
-            val deletion = guestData.deleteSavedFolder(folder.id)
-            val capturedEpoch = epoch
-            loadGuestData()
-            if (deletion != null) undo.show(message) {
-                if (!isSignedIn() && capturedEpoch == epoch) launchGuestOperation { guestData.restoreSavedFolder(deletion); loadGuestData() }
+        } else {
+            launchGuestOperation {
+                val deletion = guestData.deleteSavedFolder(folder.id)
+                val capturedEpoch = epoch
+                loadGuestData()
+                if (deletion != null) {
+                    undo.show(message) {
+                        if (!isSignedIn() &&
+                            capturedEpoch == epoch
+                        ) {
+                            launchGuestOperation {
+                                guestData.restoreSavedFolder(deletion)
+                                loadGuestData()
+                            }
+                        }
+                    }
+                }
             }
         }
     }
-    fun restoreBookmark(ref: HadithRef, createdAt: Double) = restoreFacet(ref, "bookmark:${ref.hadithId}", SyncCommandFacetRestoreValue.Bookmark(createdAt)) {
+    fun restoreBookmark(ref: HadithRef, createdAt: Double) = restoreFacet(
+        ref,
+        "bookmark:${ref.hadithId}",
+        SyncCommandFacetRestoreValue.Bookmark(createdAt)
+    ) {
         guestData.addBookmark(ref.toBookmark(createdAt))
     }
-    fun restoreFavorite(ref: HadithRef, createdAt: Double) = restoreFacet(ref, "favorite:${ref.hadithId}", SyncCommandFacetRestoreValue.Favorite(createdAt)) {
+    fun restoreFavorite(ref: HadithRef, createdAt: Double) = restoreFacet(
+        ref,
+        "favorite:${ref.hadithId}",
+        SyncCommandFacetRestoreValue.Favorite(createdAt)
+    ) {
         guestData.addFavorite(ref.toFavorite(createdAt))
     }
-    fun restoreNote(ref: HadithRef, content: String, createdAt: Double, updatedAt: Double) = restoreFacet(ref, "note:${ref.hadithId}", SyncCommandFacetRestoreValue.Note(content, createdAt, updatedAt)) {
-        guestData.restoreNote(
-            GuestNoteDraft(
-                ref.hadithId,
-                content,
-                createdAt,
-                updatedAt,
-                ref.collectionName,
-                ref.referenceDisplay,
-                ref.volumeId,
-                ref.hadithNumber,
-                ref.collectionSlug,
-                ref.arabicText,
-                ref.englishText,
-                ref.provider
+    fun restoreNote(ref: HadithRef, content: String, createdAt: Double, updatedAt: Double) =
+        restoreFacet(
+            ref,
+            "note:${ref.hadithId}",
+            SyncCommandFacetRestoreValue.Note(content, createdAt, updatedAt)
+        ) {
+            guestData.restoreNote(
+                GuestNoteDraft(
+                    ref.hadithId,
+                    content,
+                    createdAt,
+                    updatedAt,
+                    ref.collectionName,
+                    ref.referenceDisplay,
+                    ref.volumeId,
+                    ref.hadithNumber,
+                    ref.collectionSlug,
+                    ref.arabicText,
+                    ref.englishText,
+                    ref.provider
+                )
             )
-        )
-    }
-    fun noteContentFor(hadithId: String): String? = _notes.value.firstOrNull { it.hadith?.hadithId == hadithId }?.noteContent
+        }
+    fun noteContentFor(hadithId: String): String? = _notes.value.firstOrNull {
+        it.hadith?.hadithId ==
+            hadithId
+    }?.noteContent
     fun saveProgress(position: ReadingPosition, ref: HadithRef) {
-        if (isSignedIn()) ownedWrite(ref, command = { SyncCommand.PositionPut(position) })
-        else launchGuestOperation { guestData.saveProgress(GuestReadingProgressDraft(ref.collectionSlug, ref.collectionName, ref.hadithId, ref.volumeId, ref.hadithNumber, ref.referenceDisplay, position.updatedAt, ref.arabicText, ref.englishText, position)); loadGuestData() }
+        if (isSignedIn()) {
+            ownedWrite(ref, command = { SyncCommand.PositionPut(position) })
+        } else {
+            launchGuestOperation {
+                guestData.saveProgress(
+                    GuestReadingProgressDraft(
+                        ref.collectionSlug,
+                        ref.collectionName,
+                        ref.hadithId,
+                        ref.volumeId,
+                        ref.hadithNumber,
+                        ref.referenceDisplay,
+                        position.updatedAt,
+                        ref.arabicText,
+                        ref.englishText,
+                        position
+                    )
+                )
+                loadGuestData()
+            }
+        }
     }
 
     // Owned subscriptions
-    private fun matches(owner: LibrarySyncOwner, session: LibrarySyncSession, capturedEpoch: String) = epoch == capturedEpoch && scopedOwner == owner && scopedSession == session && currentSession() == session && account?.sync?.owner?.value == owner
+    private fun matches(
+        owner: LibrarySyncOwner,
+        session: LibrarySyncSession,
+        capturedEpoch: String
+    ) = epoch == capturedEpoch && scopedOwner == owner && scopedSession == session &&
+        currentSession() == session &&
+        account?.sync?.owner?.value == owner
 
-    private fun subscribeAll(owner: LibrarySyncOwner, session: LibrarySyncSession, capturedEpoch: String) {
+    private fun subscribeAll(
+        owner: LibrarySyncOwner,
+        session: LibrarySyncSession,
+        capturedEpoch: String
+    ) {
         val reads = account?.reads ?: return
         unsubscribeJobs()
-        subscriptions.add(scope.launch {
-            try { reads.savedSnapshot().collect { value ->
-                if (!matches(owner, session, capturedEpoch) || value.ownerKey != owner.key) return@collect
-                guestData.cacheSavedSnapshot(value, owner)
-                if (matches(owner, session, capturedEpoch)) {
-                    reloadAccount(owner)
-                    if (matches(owner, session, capturedEpoch)) account?.sync?.wake()
+        subscriptions.add(
+            scope.launch {
+                try {
+                    reads.savedSnapshot().collect { value ->
+                        if (!matches(owner, session, capturedEpoch) ||
+                            value.ownerKey != owner.key
+                        ) {
+                            return@collect
+                        }
+                        guestData.cacheSavedSnapshot(value, owner)
+                        if (matches(owner, session, capturedEpoch)) {
+                            reloadAccount(owner)
+                            if (matches(owner, session, capturedEpoch)) account?.sync?.wake()
+                        }
+                    }
+                } catch (
+                    cancelled: CancellationException
+                ) {
+                    throw cancelled
+                } catch (
+                    _: Exception
+                ) {
+                    subscriptionFailed(owner, session, capturedEpoch, _loadState)
                 }
-            } } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { subscriptionFailed(owner, session, capturedEpoch) }
-        })
-        subscriptions.add(scope.launch {
-            try { reads.positionsSnapshot().collect { value ->
-                if (!matches(owner, session, capturedEpoch) || value.ownerKey != owner.key) return@collect
-                guestData.cachePositionsSnapshot(value, owner)
-                if (matches(owner, session, capturedEpoch)) reloadAccount(owner)
-            } } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { subscriptionFailed(owner, session, capturedEpoch) }
-        })
+            }
+        )
+        subscriptions.add(
+            scope.launch {
+                try {
+                    reads.positionsSnapshot().collect { value ->
+                        if (!matches(owner, session, capturedEpoch) ||
+                            value.ownerKey != owner.key
+                        ) {
+                            return@collect
+                        }
+                        guestData.cachePositionsSnapshot(value, owner)
+                        if (matches(owner, session, capturedEpoch)) reloadAccount(owner)
+                    }
+                } catch (
+                    cancelled: CancellationException
+                ) {
+                    throw cancelled
+                } catch (
+                    _: Exception
+                ) {
+                    subscriptionFailed(owner, session, capturedEpoch, _progressLoadState)
+                }
+            }
+        )
     }
-    private fun subscriptionFailed(owner: LibrarySyncOwner, session: LibrarySyncSession, capturedEpoch: String) {
+    private fun subscriptionFailed(
+        owner: LibrarySyncOwner,
+        session: LibrarySyncSession,
+        capturedEpoch: String,
+        sourceState: MutableStateFlow<LoadState>
+    ) {
         if (!matches(owner, session, capturedEpoch)) return
-        if (_savedItems.value.isEmpty()) _loadState.value = LoadState.Failed
+        if (sourceState.value == LoadState.Loading) sourceState.value = LoadState.Failed
         subscriptionsActive = false
         if (retriesLeft-- <= 0) return
-        scope.launch { delay(1_500); if (matches(owner, session, capturedEpoch)) refresh() }
+        scope.launch {
+            delay(1_500)
+            if (matches(owner, session, capturedEpoch)) refresh()
+        }
     }
-    private fun unsubscribeJobs() { subscriptions.forEach { it.cancel() }; subscriptions.clear() }
+    private fun unsubscribeJobs() {
+        subscriptions.forEach { it.cancel() }
+        subscriptions.clear()
+    }
     private fun unsubscribe() {
         epoch = java.util.UUID.randomUUID().toString()
-        unsubscribeJobs(); subscriptionsActive = false
-        _savedItems.value = emptyList(); _folders.value = emptyList(); _bookmarks.value = emptyList(); _favorites.value = emptyList(); _notes.value = emptyList(); _progress.value = emptyList()
-        undoActions.clear(); undo.clear()
+        hydrationDeadline?.cancel()
+        hydrationDeadline = null
+        unsubscribeJobs()
+        subscriptionsActive = false
+        _loadState.value = LoadState.Loading
+        _progressLoadState.value = LoadState.Loading
+        _positionsComplete.value = false
+        _savedItems.value = emptyList()
+        _folders.value = emptyList()
+        _bookmarks.value =
+            emptyList()
+        _favorites.value = emptyList()
+        _notes.value = emptyList()
+        _progress.value =
+            emptyList()
+        undoActions.clear()
+        undo.clear()
     }
 
     // Guest data
@@ -411,9 +661,23 @@ class UserLibraryModel private constructor(
         val capturedEpoch = epoch
         return scope.async {
             if (isSignedIn() || epoch != capturedEpoch) return@async false
-            try { block(); true }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { _lastWriteFailed.value = true; _loadState.value = LoadState.Failed; false }
+            try {
+                block()
+                true
+            } catch (
+                cancelled: CancellationException
+            ) {
+                throw cancelled
+            } catch (_: Exception) {
+                _lastWriteFailed.value = true
+                if (_loadState.value == LoadState.Loading) _loadState.value = LoadState.Failed
+                if (_progressLoadState.value ==
+                    LoadState.Loading
+                ) {
+                    _progressLoadState.value = LoadState.Failed
+                }
+                false
+            }
         }
     }
 
@@ -450,12 +714,15 @@ class UserLibraryModel private constructor(
                 collectionSlug = it.collectionSlug,
                 hadith = it.toRef(),
                 position = it.readingPosition,
-                updatedAt = it.updatedAt,
+                updatedAt = it.updatedAt
             )
         }
-        _folders.value = snapshot.savedFolders.map { SavedFolder(it.localId, it.name, it.createdAt) }
+        _folders.value =
+            snapshot.savedFolders.map { SavedFolder(it.localId, it.name, it.createdAt) }
         rebuildGuestSavedItems(snapshot.savedMemberships)
         _loadState.value = LoadState.Ready
+        _positionsComplete.value = true
+        _progressLoadState.value = LoadState.Ready
     }
 
     private fun rebuildGuestSavedItems(memberships: List<GuestSavedMembership> = emptyList()) {

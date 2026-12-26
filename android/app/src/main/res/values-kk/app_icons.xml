@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_app_icon">Қолданба белгішесі</string>
+    <string name="app_icon_default">Уади-Рум</string>
+    <string name="app_icon_current">Ағымдағы белгіше</string>
+    <string name="app_icon_apply">Белгішені өзгерту</string>
+    <string name="app_icon_unknown">Белгісіз</string>
+    <string name="app_icon_failed">Белгішені өзгерту мүмкін болмады. Қайталап көріңіз.</string>
+    <string name="app_icon_erg_chebbi">Эрг-Шебби</string>
+    <string name="app_icon_al_ahsa">Әл-Ахса</string>
+    <string name="app_icon_petra">Петра</string>
+    <string name="app_icon_sinai">Синай</string>
+    <string name="app_icon_musandam">Мусандам жағалауы</string>
+</resources>
