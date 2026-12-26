@@ -17,6 +17,7 @@ beforeEach(() => {
   vi.stubEnv("SUPPORT_ENABLED", "1"); vi.stubEnv("OPERATIONS_MAIL_ENABLED", "1");
   vi.stubEnv("OPERATIONS_EMAIL", "operator@example.invalid"); vi.stubEnv("RESEND_API_KEY", "synthetic-api-key");
   vi.stubEnv("SUPPORT_TURNSTILE_SECRET", "synthetic-turnstile"); vi.stubEnv("SUPPORT_RATE_SECRET", "synthetic-rate-secret-longer-than-32-characters");
+  vi.stubGlobal("fetch", async () => { throw new Error("Unexpected external request in the support fixture"); });
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 test("closed form contract rejects extra fields, headers, spam, oversize and control characters", async () => {
@@ -69,6 +70,7 @@ test("atomic support admission enforces duplicate, per-address, daily and monthl
   await t.run(async ctx => { const row = await ctx.db.query("operationsState").unique(); if (row) await ctx.db.patch(row._id, { supportMonthly: 199 }); });
   const race = await Promise.all([20, 21, 22].map(n => t.mutation(internal.support.accept, fields(n))));
   expect(race.filter(value => value === "accepted")).toHaveLength(1);
+  expect(await t.run(ctx => ctx.db.query("operationsState").unique())).toMatchObject({ supportDaily: 4, supportMonthly: 200 });
   vi.setSystemTime(Date.parse("2026-11-01T01:00:00Z"));
   expect(await t.mutation(internal.support.accept, fields(30))).toBe("accepted");
   await t.run(async ctx => { const row = await ctx.db.query("operationsState").unique(); if (row) await ctx.db.patch(row._id, { supportDaily: 20 }); });
@@ -78,7 +80,109 @@ test("ingress limits challenge calls before verification and resets each minute"
   const t = convexTest(schema, modules);
   const attempts = await Promise.all(Array.from({ length: 20 }, () => t.mutation(internal.support.ingress, {})));
   expect(attempts.filter(Boolean)).toHaveLength(10);
+  expect(await t.run(ctx => ctx.db.query("operationsState").unique())).toMatchObject({ ingressMinute: 10, ingressDaily: 10 });
   vi.advanceTimersByTime(60_001); expect(await t.mutation(internal.support.ingress, {})).toBe(true);
+  expect(await t.run(ctx => ctx.db.query("operationsState").unique())).toMatchObject({ ingressMinute: 1, ingressDaily: 11 });
+});
+
+test("current-period operations admission does not repeat an identical state patch", async () => {
+  const t = convexTest(schema, modules);
+  const runtime = Reflect.get(globalThis, "Convex") as { asyncSyscall: (operation: string, args: string) => Promise<string> };
+  const calls = vi.spyOn(runtime, "asyncSyscall");
+  try {
+    expect(await t.mutation(internal.support.ingress, {})).toBe(true);
+    const initialized = await t.run(ctx => ctx.db.query("operationsState").unique());
+    if (!initialized) throw new Error("Missing initialized operations state");
+    const id = initialized._id;
+    const countPatches = () => calls.mock.calls.filter(([operation, args]) =>
+      operation === "1.0/shallowMerge" && (JSON.parse(args) as { id?: string }).id === id).length;
+    const counts: Record<string, number> = { initialize: countPatches() };
+    expect(initialized).toMatchObject({
+      day: "2026-10-14", month: "2026-10", minute: Math.floor(Date.now() / 60_000),
+      ingressMinute: 1, ingressDaily: 1, supportDaily: 0, supportMonthly: 0, mailDaily: 0, mailMonthly: 0, suppressed: false,
+    });
+    const limits = { ingressMinute: 9, ingressDaily: 90, supportDaily: 19, supportMonthly: 199, mailDaily: 49, mailMonthly: 499 };
+    await t.run(ctx => ctx.db.patch(id, limits));
+    let expected = { ...initialized, ...limits };
+    const readState = () => t.run(ctx => ctx.db.get(id));
+    async function measured<T>(name: string, action: () => Promise<T>) {
+      calls.mockClear();
+      const response = await action();
+      counts[name] = countPatches();
+      return response;
+    }
+    expect(await measured("ingressAccepted", () => t.mutation(internal.support.ingress, {}))).toBe(true);
+    expected = { ...expected, ingressMinute: 10, ingressDaily: 91 };
+    expect(await readState()).toEqual(expected);
+    expect(await measured("ingressDenied", () => t.mutation(internal.support.ingress, {}))).toBe(false);
+    expect(await readState()).toEqual(expected);
+    expect(await measured("supportAccepted", () => t.mutation(internal.support.accept, fields()))).toBe("accepted");
+    expected = { ...expected, supportDaily: 20, supportMonthly: 200 };
+    expect(await readState()).toEqual(expected);
+    expect(await measured("supportDuplicate", () => t.mutation(internal.support.accept, fields()))).toBe("duplicate");
+    expect(await measured("supportDenied", () => t.mutation(internal.support.accept, fields(2)))).toBe("limited");
+    expect(await readState()).toEqual(expected);
+    expect(await t.run(ctx => ctx.db.query("supportRequests").take(2))).toMatchObject([{ requestId: fields().requestId }]);
+    const mail = await t.run(ctx => ctx.db.query("operationsMail").withIndex("by_kind_reference",
+      q => q.eq("kind", "support").eq("reference", fields().requestId)).unique());
+    if (!mail) throw new Error("Missing queued support notice");
+    expect(await measured("mailAccepted", () => t.mutation(internal.support.claimMail, { mailId: mail._id })))
+      .toEqual({ kind: "support", reference: fields().requestId });
+    expected = { ...expected, mailDaily: 50, mailMonthly: 500 };
+    expect(await readState()).toEqual(expected);
+    expect(await t.run(ctx => ctx.db.get(mail._id))).toMatchObject({ state: "attempted" });
+    await t.mutation(internal.support.testNotice, {});
+    const second = await t.run(ctx => ctx.db.query("operationsMail").withIndex("by_kind_reference",
+      q => q.eq("kind", "test").eq("reference", "2026-10-14")).unique());
+    if (!second) throw new Error("Missing second queued notice");
+    expect(await measured("mailDenied", () => t.mutation(internal.support.claimMail, { mailId: second._id }))).toBeNull();
+    expect(await t.run(ctx => ctx.db.get(second._id))).toMatchObject({ state: "queued" });
+    expect(await readState()).toEqual(expected);
+    await t.mutation(internal.support.finishMail, { mailId: mail._id, providerId: "synthetic-provider" });
+    expect(await measured("mailBounce", () => t.mutation(internal.support.mailEvent,
+      { providerId: "synthetic-provider", outcome: "bounced" }))).toBe(true);
+    expect(await readState()).toEqual({ ...expected, suppressed: true });
+    expect(await t.run(ctx => ctx.db.get(mail._id))).toMatchObject({ state: "bounced" });
+    expect(counts).toEqual({
+      initialize: 1, ingressAccepted: 1, ingressDenied: 0, supportAccepted: 1, supportDuplicate: 0,
+      supportDenied: 0, mailAccepted: 1, mailDenied: 0, mailBounce: 1,
+    });
+  } finally { calls.mockRestore(); }
+});
+
+test("operations rollover still resets only elapsed UTC counters and persists a denied minute", async () => {
+  const t = convexTest(schema, modules);
+  const initial = { day: "2026-10-14", month: "2026-10", minute: Math.floor(Date.now() / 60_000),
+    ingressMinute: 10, ingressDaily: 1000, supportDaily: 19, supportMonthly: 199,
+    mailDaily: 49, mailMonthly: 499, suppressed: true };
+  const id = await t.run(ctx => ctx.db.insert("operationsState", initial));
+  const original = await t.run(ctx => ctx.db.get(id));
+  if (!original) throw new Error("Missing rollover fixture");
+  const runtime = Reflect.get(globalThis, "Convex") as { asyncSyscall: (operation: string, args: string) => Promise<string> };
+  const calls = vi.spyOn(runtime, "asyncSyscall");
+  const patches = () => calls.mock.calls.filter(([operation, args]) =>
+    operation === "1.0/shallowMerge" && (JSON.parse(args) as { id?: string }).id === id).length;
+  try {
+    vi.setSystemTime(Date.parse("2026-10-14T06:01:00Z"));
+    expect(await t.mutation(internal.support.ingress, {})).toBe(false);
+    expect(patches()).toBe(1);
+    expect(await t.run(ctx => ctx.db.get(id))).toEqual({ ...original, minute: Math.floor(Date.now() / 60_000), ingressMinute: 0 });
+
+    calls.mockClear();
+    vi.setSystemTime(Date.parse("2026-10-15T00:00:00Z"));
+    expect(await t.mutation(internal.support.ingress, {})).toBe(true);
+    expect(patches()).toBe(2);
+    expect(await t.run(ctx => ctx.db.get(id))).toEqual({ ...original, day: "2026-10-15", minute: Math.floor(Date.now() / 60_000),
+      ingressMinute: 1, ingressDaily: 1, supportDaily: 0, mailDaily: 0 });
+
+    calls.mockClear();
+    vi.setSystemTime(Date.parse("2026-11-01T00:00:00Z"));
+    expect(await t.mutation(internal.support.ingress, {})).toBe(true);
+    expect(patches()).toBe(2);
+    expect(await t.run(ctx => ctx.db.get(id))).toEqual({ ...original, day: "2026-11-01", month: "2026-11",
+      minute: Math.floor(Date.now() / 60_000), ingressMinute: 1, ingressDaily: 1, supportDaily: 0,
+      supportMonthly: 0, mailDaily: 0, mailMonthly: 0 });
+  } finally { calls.mockRestore(); }
 });
 test("operator inbox denies guests and non-operators, expires exact deadline, retention drains bursts", async () => {
   const t = convexTest(schema, modules); await t.mutation(internal.support.accept, fields());

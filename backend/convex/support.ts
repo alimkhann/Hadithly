@@ -17,6 +17,7 @@ async function state(ctx: MutationCtx) {
     row = await ctx.db.get(id);
   }
   if (!row) throw new Error("OPERATIONS_STATE_MISSING");
+  if (row.day === day && row.month === month && row.minute === minute) return row;
   const current = { ...row,
     ingressMinute: row.minute === minute ? row.ingressMinute : 0, ingressDaily: row.day === day ? row.ingressDaily : 0,
     supportDaily: row.day === day ? row.supportDaily : 0, supportMonthly: row.month === month ? row.supportMonthly : 0,

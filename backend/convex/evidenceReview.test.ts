@@ -13,6 +13,104 @@ import { independentReviews } from "./actions/evidenceReview";
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 describe("E3 actual Convex publication boundary", () => {
+  test.each([0, 3, 10, 12])("review reuses a complete short default range with %i rows and binds every default", async count => {
+    vi.setSystemTime(new Date("2026-10-13T10:00:00.000Z"));
+    const f = await fixture();
+    const seeded = await f.t.run(async ctx => {
+      await ctx.db.patch(f.draft.submissionId, { language: "ru" });
+      const defaults = [];
+      const insert = async (language: string, content: string, live: boolean) => {
+        const id = await ctx.db.insert("translations", { hadithId: f.hadithId, language,
+          content, source: "official", sourceLabel: "Fixture comparison", status: live ? "live" : "archived",
+          isDefault: true, groundingUsed: false, createdAt: Date.now(), updatedAt: Date.now() });
+        if (live) {
+          const hash = await textDigest(content);
+          await ctx.db.insert("evidencePermissionGrants", { grant: { ...f.grant,
+            sourceKind: "approved_translation", sourceUrl: "", artifactSha256: hash, textSha256: hash, language },
+            createdAt: Date.now(), submissionId: f.draft.submissionId });
+        }
+        const row = await ctx.db.get(id);
+        if (!row) throw new Error("Missing comparison fixture");
+        return row;
+      };
+      for (let index = 0; index < count; index++) {
+        defaults.push(await insert("ru", `Same-language comparison ${index + 1}: ${"text ".repeat(30)}`, index === 0 || index === 10));
+      }
+      const related = await insert("uk", "Related language comparison", true);
+      return { defaults, related };
+    });
+    const runtime = Reflect.get(globalThis, "Convex") as {
+      syscall: (operation: string, args: string) => string;
+      asyncSyscall: (operation: string, args: string) => Promise<string>;
+    };
+    const starts = vi.spyOn(runtime, "syscall"), reads = vi.spyOn(runtime, "asyncSyscall");
+    const measure = async (language: string) => {
+      const queryIds = new Set<number>();
+      for (const [index, [operation, args]] of starts.mock.calls.entries()) {
+        if (operation !== "1.0/queryStream") continue;
+        const { query } = JSON.parse(args) as { query: { source: {
+          indexName?: string; range?: Array<{ type: string; fieldPath: string; value: unknown }>;
+        } } };
+        if (query.source.indexName !== "translations.by_hadith_language_default") continue;
+        const range = query.source.range ?? [];
+        const equals = (field: string, value: unknown) =>
+          range.some(entry => entry.type === "Eq" && entry.fieldPath === field && entry.value === value);
+        if (range.length !== 3 || !equals("hadithId", f.hadithId) || !equals("language", language) || !equals("isDefault", true)) continue;
+        const result = starts.mock.results[index];
+        if (result?.type !== "return") throw new Error("Query stream did not start");
+        const id = (JSON.parse(result.value) as { queryId: number }).queryId;
+        queryIds.add(id);
+      }
+      const records: unknown[] = [];
+      let rowBytes = 0;
+      for (const [index, [operation, args]] of reads.mock.calls.entries()) {
+        if (operation !== "1.0/queryStreamNext" ||
+          !queryIds.has((JSON.parse(args) as { queryId: number }).queryId)) continue;
+        const result = reads.mock.results[index];
+        if (result?.type !== "return") throw new Error("Query stream failed");
+        const { value, done } = JSON.parse(await result.value) as { value: Record<string, unknown> | null; done: boolean };
+        if (done) continue;
+        if (!value) throw new Error("Missing query result");
+        records.push(value);
+        rowBytes += Buffer.byteLength(JSON.stringify(value));
+      }
+      return { starts: queryIds.size, records, rowBytes };
+    };
+    const { claim, primary, related } = await (async () => {
+      try {
+        const claim = await reviewClaim(f);
+        return { claim, primary: await measure("ru"), related: await measure("uk") };
+      } finally {
+        starts.mockRestore();
+        reads.mockRestore();
+      }
+    })();
+    const job = await f.t.run(ctx => ctx.db.query("evidenceReviewJobs")
+      .withIndex("by_submission", q => q.eq("submissionId", f.draft.submissionId)).unique());
+    if (process.env.HADITHLY_EVIDENCE_RANGE_RECEIPT === "1") {
+      console.info("HAD-117", JSON.stringify({ fixtureCount: count, rangeStarts: primary.starts,
+        returnedRows: primary.records.length, returnedJSONBytes: primary.rowBytes,
+        relatedStarts: related.starts, relatedRows: related.records.length, binding: job?.snapshotSha256,
+        packetSha256: await textDigest(JSON.stringify(claim.packet)) }));
+    }
+    const expectedRows = count < 10 ? seeded.defaults : [...seeded.defaults.slice(0, 10), ...seeded.defaults];
+    expect(primary.starts).toBe(count < 10 ? 1 : 2);
+    expect(primary.records).toEqual(expectedRows);
+    expect(primary.rowBytes).toBe(expectedRows.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row)), 0));
+    expect(related.starts).toBe(1);
+    expect(related.records).toEqual([seeded.related]);
+    const expectedComparisons = seeded.defaults.length ? [seeded.defaults[0]?.content, seeded.related.content] : [seeded.related.content];
+    expect(claim.packet.untrustedData.sources.filter(source => source.kind === "approved_translation" || source.kind === "related_language").map(source => source.text)).toEqual(expectedComparisons);
+    if (count > 10) {
+      const eleventh = seeded.defaults[10];
+      if (!eleventh) throw new Error("Missing eleventh default");
+      await f.t.run(ctx => ctx.db.patch(eleventh._id, { content: "Changed after review claim" }));
+      expect(await f.t.mutation(internal.evidenceReview.finish, { submissionId: f.draft.submissionId, token: claim.token, passes: passes(claim.packet) })).toBe(false);
+      expect(await f.t.run(ctx => ctx.db.query("evidencePublicationRevisions").first())).toBeNull();
+    } else {
+      expect(await f.t.mutation(internal.evidenceReview.finish, { submissionId: f.draft.submissionId, token: claim.token, passes: passes(claim.packet) })).toBe(true);
+    }
+  });
   test("publishes a live default with retained citations, private status, and idempotent revision", async () => {
     const { t, owner, outsider, draft, hadithId } = await fixture();
     const claim = await t.mutation(internal.evidenceReview.claim, { submissionId: draft.submissionId, reviewEnabled: true }); if (!claim) throw new Error("Missing claim");

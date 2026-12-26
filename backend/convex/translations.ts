@@ -2,7 +2,7 @@ import { internalQuery, query } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { publicReaderTranslationAvailable, publicTranslationAvailable, translationExpiry, type ReaderSourceLicenseReads } from "./lib/evidencePublication";
+import { publicReaderTranslationAvailable, publicTranslationAvailable, watchedTranslationPublication, type ReaderSourceLicenseReads } from "./lib/evidencePublication";
 import { generationLanguage } from "./lib/generationPolicy";
 import { canonicalizeLocaleTag } from "./lib/preferences";
 
@@ -68,7 +68,7 @@ export const watchPublications = query({
     if (args.translationIds.length > 40) throw new Error("Too many loaded translations");
     return Promise.all([...new Set(args.translationIds)].map(async translationId => {
       const row = await ctx.db.get(translationId);
-      return { translationId, available: await publicTranslationAvailable(ctx, row), validUntil: await translationExpiry(ctx, row) };
+      return { translationId, ...await watchedTranslationPublication(ctx, row) };
     }));
   },
 });
@@ -119,7 +119,8 @@ export const getDefaultForProviderRef = query({
     if (!hadith) return null;
     const language = canonicalizeLocaleTag(args.language);
     if (!language) return null;
-    const row = await availableDefault(ctx, hadith, language);
+    const licenses: ReaderSourceLicenseReads = new Map();
+    const row = await findDefault(ctx, hadith, language, row => publicReaderTranslationAvailable(ctx, row, hadith, licenses));
     return row ? publicTranslation(row) : null;
   },
 });
@@ -141,7 +142,9 @@ export const getDefaultForHadithLanguage = internalQuery({
   handler: async (ctx, args) => {
     const hadith = await ctx.db.get(args.hadithId);
     const language = canonicalizeLocaleTag(args.language);
-    return hadith && language ? await availableDefault(ctx, hadith, language) : null;
+    if (!hadith || !language) return null;
+    const licenses: ReaderSourceLicenseReads = new Map();
+    return findDefault(ctx, hadith, language, row => publicReaderTranslationAvailable(ctx, row, hadith, licenses));
   },
 });
 

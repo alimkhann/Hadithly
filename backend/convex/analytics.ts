@@ -5,6 +5,7 @@ import { DAY, HOUR, UUID, parseSummary, mergeCounters, isMetric, type Counter } 
 import { diagnosticsEnvironment } from "./lib/diagnosticsPolicy";
 
 const counter = v.object({ metric: v.string(), count: v.number() });
+const REJECTION_COUNT_CAP = 50_000;
 export const platform = v.union(v.literal("ios"), v.literal("android"));
 export const enabled = () => process.env.ANALYTICS_ENABLED === "1";
 
@@ -45,7 +46,11 @@ export const claim = internalMutation({
     const now = Date.now(), today = new Date(now).toISOString().slice(0, 10), month = today.slice(0, 7);
     const verification = args.verifyCurrentDay === true && process.env.ANALYTICS_VERIFY_CURRENT_DAY === "1"
       && process.env.CONVEX_CLOUD_URL === "https://festive-cobra-664.eu-west-1.convex.cloud";
-    const candidates = await ctx.db.query("analyticsBuckets").withIndex("by_pending", q => q.eq("exported", false)).take(100);
+    const cutoffDay = verification ? undefined : new Date(now - 2 * DAY).toISOString().slice(0, 10);
+    const candidates = await ctx.db.query("analyticsBuckets").withIndex("by_pending", q => {
+      const pending = q.eq("exported", false);
+      return cutoffDay === undefined ? pending : pending.lte("day", cutoffDay);
+    }).take(100);
     const bucket = candidates.find(row => (Date.parse(`${row.day}T00:00:00Z`) + 2 * DAY <= now || verification && row.day === today) && row.summaries >= 10
       && row.expiresAt > now && (row.attempts ?? 0) < 3 && (row.nextAttemptAt ?? 0) <= now);
     if (!bucket) return null;
@@ -53,6 +58,10 @@ export const claim = internalMutation({
     if (!state) return null;
     const used = state.month === month ? state.exportedMonthly : 0;
     if (used + bucket.counters.length > 10_000) return null;
+    const healthCandidates = cutoffDay !== undefined && candidates.length < 100
+      ? [...candidates, ...await ctx.db.query("analyticsBuckets")
+        .withIndex("by_pending", q => q.eq("exported", false).gt("day", cutoffDay)).take(100 - candidates.length)]
+      : candidates;
     const attempts = (bucket.attempts ?? 0) + 1;
     await ctx.db.patch(state._id, { month, admittedMonthly: state.month === month ? state.admittedMonthly : 0,
       rejectedMonthly: state.month === month ? state.rejectedMonthly ?? 0 : 0,
@@ -64,7 +73,7 @@ export const claim = internalMutation({
       counters: bucket.counters, environment: diagnosticsEnvironment(), health: { month,
         admittedMonthly: state.month === month ? state.admittedMonthly : 0, exportedMonthly: used + bucket.counters.length,
         exportFailures: state.month === month ? state.exportFailures : 0, rejectedMonthly: state.month === month ? state.rejectedMonthly ?? 0 : 0,
-        suppressedBuckets: candidates.filter(row => row.summaries < 10 && row.expiresAt > now).length, observedHour: Math.floor(now / HOUR) } };
+        suppressedBuckets: healthCandidates.filter(row => row.summaries < 10 && row.expiresAt > now).length, observedHour: Math.floor(now / HOUR) } };
   },
 });
 
@@ -93,7 +102,8 @@ export const recordRejection = internalMutation({ args: {}, handler: async ctx =
   if (!enabled()) return;
   const today = new Date().toISOString().slice(0, 10), month = today.slice(0, 7);
   const state = await ctx.db.query("analyticsState").unique();
-  if (state) await ctx.db.patch(state._id, { rejectedMonthly: Math.min(50_000, (state.month === month ? state.rejectedMonthly ?? 0 : 0) + 1),
+  if (state?.month === month && state.rejectedMonthly === REJECTION_COUNT_CAP) return;
+  if (state) await ctx.db.patch(state._id, { rejectedMonthly: Math.min(REJECTION_COUNT_CAP, (state.month === month ? state.rejectedMonthly ?? 0 : 0) + 1),
     ...(state.month !== month ? { month, admittedMonthly: 0, exportedMonthly: 0, exportFailures: 0 } : {}) });
   else await ctx.db.insert("analyticsState", { day: today, month, admittedDaily: 0, admittedMonthly: 0, exportedMonthly: 0,
     lastExportAt: 0, exportFailures: 0, rejectedMonthly: 1 });
