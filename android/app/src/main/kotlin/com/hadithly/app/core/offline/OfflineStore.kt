@@ -1623,10 +1623,11 @@ class OfflineStore(
             }.orEmpty()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (error: Exception) {
-            // Older backends may not have the compact query. Fall back only to
-            // their current verified manifest metadata, never data packs.
-            if (isLayeredNetworkUnavailable(error)) emptyList() else coroutineScope {
+        } catch (_: LayeredContentClient.DefaultCoverageUnavailable) {
+            // Older backends may not have the compact query. A denial or
+            // transient failure must not fan out requests.
+            if (client !== layeredClient || !layeredScopeIsCurrent || layeredSession != session) return emptyMap()
+            coroutineScope {
                 bases.keys.map { slug ->
                     async(Dispatchers.IO) {
                         try {
@@ -1648,6 +1649,8 @@ class OfflineStore(
                     }
                 }.awaitAll().filterNotNull()
             }
+        } catch (_: Exception) {
+            emptyList()
         }
         if (client !== layeredClient || !layeredScopeIsCurrent || layeredSession != session) return emptyMap()
         val now = System.currentTimeMillis()

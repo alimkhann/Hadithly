@@ -6,6 +6,7 @@ enum LayeredContentError: Error, Equatable {
     case invalidArtifact
     case incompatibleApp
     case expired
+    case defaultCoverageUnavailable
 }
 
 struct LayeredArtifact: Codable, Hashable, Sendable {
@@ -760,8 +761,15 @@ struct LayeredContentClient: Sendable {
             ["collectionId": $0.key, "arabicManifestSHA256": $0.value]
         }
         if supportsTitles && locale == "en" { args["translatedOutlineVersion"] = 1 }
-        return try await query(
-            "getLayeredDefaultTranslationCoverage", arguments: args, limit: 16 * 1024, capturesFailure: true, timeout: 2)
+        do {
+            return try await query(
+                "getLayeredDefaultTranslationCoverage", arguments: args, limit: 16 * 1024,
+                capturesFailure: true, timeout: 2)
+        } catch OfflineDownloadError.convexFunctionFailure(let bytes)
+            where Self.missingDefaultCoverageQuery(bytes)
+        {
+            throw LayeredContentError.defaultCoverageUnavailable
+        }
     }
 
     func readingTranslation(
@@ -1036,6 +1044,18 @@ struct LayeredContentClient: Sendable {
     private struct Reply<Value: Decodable>: Decodable {
         let status: String
         let value: Value
+    }
+
+    static func missingDefaultCoverageQuery(_ data: Data) -> Bool {
+        struct Failure: Decodable {
+            let status: String
+            let errorMessage: String
+        }
+        guard let failure = try? JSONDecoder().decode(Failure.self, from: data), failure.status == "error" else {
+            return false
+        }
+        return failure.errorMessage.contains(
+            "Could not find public function for 'layeredContent:getLayeredDefaultTranslationCoverage'.")
     }
 
     private static func unsupportedArgument(_ data: Data, _ field: String) -> Bool {

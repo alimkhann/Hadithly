@@ -223,6 +223,29 @@ test("serves translated chapter titles only as exact private English manifest me
     manifest: { translatedOutline }, access: { manifestSHA256: staged.sha256, protectedAccountSubject: owner.subject },
   });
   expect(updatedApp?.arabic).toEqual(oldApp?.arabic);
+  const rankArgs = { ...wire, locale: "en", candidates: [
+    { collectionId: f.base.collectionId, arabicManifestSHA256: base.sha256 },
+    { collectionId: "unknown-edition", arabicManifestSHA256: "0".repeat(64) },
+  ] };
+  const rank = reader.getLayeredDefaultTranslationCoverage;
+  const ranked = await ownerView.query(rank, rankArgs);
+  expect(ranked).toEqual([{
+    collectionId: f.base.collectionId, locale: "en", total: 20,
+    translated: oldApp?.translation?.manifest.passageCount,
+    arabicAccess: oldApp?.arabic.access, translationAccess: oldApp?.translation?.access,
+    arabicMinAppVersion: oldApp?.arabic.manifest.minAppVersion,
+    translationMinAppVersion: oldApp?.translation?.manifest.minAppVersion,
+  }]);
+  expect(await ownerView.query(rank, { ...rankArgs, translatedOutlineVersion: 1 })).toMatchObject([{
+    translationAccess: { manifestSHA256: staged.sha256, protectedAccountSubject: owner.subject },
+    translationMinAppVersion: "0.1.1",
+  }]);
+  expect(await t.withIdentity(other).query(rank, rankArgs)).toEqual([]);
+  expect(await t.query(rank, rankArgs)).toEqual([]);
+  expect(await ownerView.query(rank, { ...rankArgs, locale: "ar" })).toEqual([]);
+  expect(await ownerView.query(rank, { ...rankArgs, locale: "EN" })).toEqual([]);
+  expect(await ownerView.query(rank, { ...rankArgs, candidates: [rankArgs.candidates[0], rankArgs.candidates[0]] }))
+    .toEqual([]);
   const catalog = { ...wire, arabicManifestSHA256: base.sha256 };
   const lookup = { ...catalog, locale: "en" };
   const outlineOptIn = { translatedOutlineVersion: 1 } as const;
@@ -256,6 +279,9 @@ test("serves translated chapter titles only as exact private English manifest me
   expect((await ownerView.fetch(url)).status).toBe(404);
   vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
   vi.setSystemTime(expiresAt);
+  expect(await ownerView.query(rank, { ...rankArgs, translatedOutlineVersion: 1 })).toMatchObject([{
+    translationAccess: { manifestSHA256: legacy.sha256 },
+  }]);
   expect((await ownerView.fetch(url)).status).toBe(404);
   expect(await ownerView.query(translation, { ...lookup, ...outlineOptIn, expectedTranslationManifestSHA256: staged.sha256 }))
     .toEqual({ status: "accessUnavailable" });

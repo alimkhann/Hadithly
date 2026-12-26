@@ -76,12 +76,14 @@ internal class LayeredContentClient private constructor(
         }
     }
 
+    class DefaultCoverageUnavailable : IOException("Default translation coverage is not supported")
+
     suspend fun defaultTranslationCoverage(
         candidates: Map<String, String>,
         locale: String
     ): List<LayeredReadingCoverage> {
         require(candidates.size <= 8)
-        return query("getLayeredDefaultTranslationCoverage", 16 * 1024) {
+        return query("getLayeredDefaultTranslationCoverage", 16 * 1024, captureFunctionFailure = true) {
             put("locale", locale)
             put("candidates", kotlinx.serialization.json.JsonArray(candidates.toSortedMap().map { (collection, digest) ->
                 buildJsonObject {
@@ -129,7 +131,8 @@ internal class LayeredContentClient private constructor(
     ): LayeredLocalePage {
         suspend fun load(withCoverage: Boolean): LayeredLocalePage = query(
             "listLayeredLocales",
-            96 * 1024
+            96 * 1024,
+            captureFunctionFailure = withCoverage
         ) {
             put("arabicManifestSHA256", arabicDigest)
             put("includeAlternatives", true)
@@ -141,11 +144,6 @@ internal class LayeredContentClient private constructor(
         return try {
             load(true)
         } catch (_: UnsupportedCoverage) {
-            load(false)
-        } catch (error: DeliveryStatus) {
-            // An older Convex deployment rejects the optional argument with
-            // a function or validator error. The old query keeps the same rights checks.
-            if (error.code != 400 && error.code != 560) throw error
             load(false)
         }
     }
@@ -317,6 +315,7 @@ internal class LayeredContentClient private constructor(
     private suspend inline fun <reified Value> query(
         name: String,
         limit: Int,
+        captureFunctionFailure: Boolean = false,
         arguments: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit
     ): Value {
         val body = buildJsonObject {
@@ -333,19 +332,21 @@ internal class LayeredContentClient private constructor(
         }
         val request = Request.Builder().url(apiOrigin.resolve("/api/query").toString())
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
-        val bytes = request(request, limit)
+        val bytes = try {
+            request(request, limit, captureFunctionFailure)
+        } catch (error: ConvexFunctionFailure) {
+            throw queryFailure(name, error.detail)
+        }
         val result: JsonObject = LayeredContent.json
             .parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)).jsonObject
         val value = result["value"]
         if (result["status"]?.jsonPrimitive?.content != "success" || value == null) {
-            if (name == "listLayeredLocales" &&
-                result["errorMessage"]?.jsonPrimitive?.content?.contains(
-                    "Object contains extra field `includeCoverage` that is not in the validator."
-                ) == true
-            ) {
-                throw UnsupportedCoverage()
+            val message = if (result["status"]?.jsonPrimitive?.content == "error") {
+                result["errorMessage"]?.jsonPrimitive?.content.orEmpty()
+            } else {
+                ""
             }
-            throw IOException("Layered query failed")
+            throw queryFailure(name, message)
         }
         return LayeredContent.json.decodeFromString<Value>(value.toString())
     }
@@ -359,14 +360,22 @@ internal class LayeredContentClient private constructor(
         if (account?.isCurrent?.invoke() == false) throw denied()
     }
 
+    private class ConvexFunctionFailure(val detail: String) : IOException("Layered query failed")
     private class UnsupportedCoverage : IOException("Publisher coverage is not supported")
+
+    private fun queryFailure(name: String, message: String): IOException = when {
+        name == "getLayeredDefaultTranslationCoverage" && missingDefaultCoverageQuery(message) ->
+            DefaultCoverageUnavailable()
+        name == "listLayeredLocales" && unsupportedPublisherCoverage(message) -> UnsupportedCoverage()
+        else -> IOException("Layered query failed")
+    }
     private class AccessRejected : IOException("Layered account access was rejected")
     private class DeliveryStatus(val code: Int) :
         IOException("Layered delivery failed (HTTP $code)")
 
     private fun denied() = IOException("Layered account access is unavailable")
 
-    private suspend fun request(request: Request, limit: Int): ByteArray {
+    private suspend fun request(request: Request, limit: Int, captureFunctionFailure: Boolean = false): ByteArray {
         requireCurrentAccount()
         val authorized = if (account == null) {
             request
@@ -377,10 +386,14 @@ internal class LayeredContentClient private constructor(
             requireCurrentAccount()
             request.newBuilder().header("Authorization", "Bearer " + token).build()
         }
-        return fetch(authorized, limit).also { requireCurrentAccount() }
+        return fetch(authorized, limit, captureFunctionFailure).also { requireCurrentAccount() }
     }
 
-    private suspend fun fetch(request: Request, limit: Int): ByteArray =
+    private suspend fun fetch(
+        request: Request,
+        limit: Int,
+        captureFunctionFailure: Boolean = false
+    ): ByteArray =
         suspendCancellableCoroutine { transfer ->
             val call = transport.newCall(request)
             transfer.invokeOnCancellation { call.cancel() }
@@ -393,17 +406,30 @@ internal class LayeredContentClient private constructor(
                     val result = runCatching {
                         response.use {
                             if (it.code == 403) throw AccessRejected()
-                            if (!it.isSuccessful) {
+                            val captured = captureFunctionFailure && it.code == 560
+                            if (!it.isSuccessful && !captured) {
                                 throw DeliveryStatus(it.code)
                             }
                             val source = checkNotNull(it.body).source()
+                            val responseLimit = if (captured) minOf(limit, 8192) else limit
                             if (source.request(
-                                    limit.toLong() + 1
+                                    responseLimit.toLong() + 1
                                 )
                             ) {
                                 throw IOException("Oversized layered response")
                             }
-                            source.readByteArray()
+                            val bytes = source.readByteArray()
+                            if (captured) {
+                                val failure = runCatching {
+                                    LayeredContent.json.parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true))
+                                        .jsonObject
+                                }.getOrNull()
+                                if (failure?.get("status")?.jsonPrimitive?.content == "error") {
+                                    throw ConvexFunctionFailure(failure["errorMessage"]?.jsonPrimitive?.content.orEmpty())
+                                }
+                                throw DeliveryStatus(it.code)
+                            }
+                            bytes
                         }
                     }
                     transfer.resumeWith(result)
@@ -412,6 +438,12 @@ internal class LayeredContentClient private constructor(
         }
 
     companion object {
+        internal fun missingDefaultCoverageQuery(message: String): Boolean =
+            message.contains("Could not find public function for 'layeredContent:getLayeredDefaultTranslationCoverage'.")
+
+        internal fun unsupportedPublisherCoverage(message: String): Boolean =
+            message.contains("ArgumentValidationError: Object contains extra field `includeCoverage` that is not in the validator.")
+
         private val hostedDomain = Regex("^[a-z0-9-]+(?:\\.[a-z0-9-]+)?\\.convex\\.cloud$")
         private val bearer = Regex("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")
 

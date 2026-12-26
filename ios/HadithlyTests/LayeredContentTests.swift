@@ -274,6 +274,19 @@ final class LayeredContentTests: XCTestCase {
         XCTAssertNil(resolve(local, dev, prod, true, true))
     }
 
+    func testDefaultCoverageFallbackOnlyForExplicitMissingFunction() throws {
+        func failure(_ message: String, status: String = "error") throws -> Data {
+            try JSONSerialization.data(withJSONObject: ["status": status, "errorMessage": message])
+        }
+        let missing = "Could not find public function for 'layeredContent:getLayeredDefaultTranslationCoverage'."
+        XCTAssertTrue(LayeredContentClient.missingDefaultCoverageQuery(try failure(missing)))
+        XCTAssertFalse(LayeredContentClient.missingDefaultCoverageQuery(try failure(missing, status: "success")))
+        XCTAssertFalse(LayeredContentClient.missingDefaultCoverageQuery(try failure("Authorization denied.")))
+        XCTAssertFalse(LayeredContentClient.missingDefaultCoverageQuery(try failure(
+            "Could not find public function for 'layeredContent:getLayeredManifest'.")))
+        XCTAssertFalse(LayeredContentClient.missingDefaultCoverageQuery(Data("not JSON".utf8)))
+    }
+
     func testPrivateDirectArtifactFallbackOnlyForUnavailableRoute() {
         for status in [404, 503] {
             XCTAssertTrue(LayeredContentClient.canFallbackFromDirectArtifact(OfflineDownloadError.httpStatus(status)))

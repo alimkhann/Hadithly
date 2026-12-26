@@ -353,7 +353,7 @@ enum LibraryFreshOpen {
         }
         func fallback(in group: LibraryEditionGroup) -> LibraryEditionGroup.Edition {
             let recent = library.progress.filter {
-                $0.hadith != nil && $0.position != nil && group.routeSlugs.contains($0.collectionSlug)
+                ReaderOpenTarget.hasExactLibraryProgress($0) && group.routeSlugs.contains($0.collectionSlug)
             }.max { $0.updatedAt < $1.updatedAt }
             return group.readingEdition(
                 language: language, preferred: reference, recent: recent?.collectionSlug,
@@ -370,7 +370,7 @@ enum LibraryFreshOpen {
             }),
             let edition = originalGroup.editions.first(where: { $0.slug == guest.collection }),
             !library.progress.contains(where: {
-                $0.position != nil && originalGroup.routeSlugs.contains($0.collectionSlug)
+                ReaderOpenTarget.hasExactLibraryProgress($0) && originalGroup.routeSlugs.contains($0.collectionSlug)
                     && $0.updatedAt.millisecondsSinceEpoch >= guest.updatedAt
             })
         {
@@ -388,6 +388,11 @@ enum LibraryFreshOpen {
         let initial = fallback(in: originalGroup)
         let layer = preference(for: initial)
         guard language != "ar", reference == nil, layer == nil else { return initial }
+        // A card carrying a valid position resumes that edition. Only an
+        // unpinned fresh opening without an actual position is reranked.
+        if library.progress.contains(where: {
+            $0.collectionSlug == initial.slug && ReaderOpenTarget.hasExactLibraryProgress($0)
+        }) { return initial }
 
         func remainsCurrent() -> Bool {
             !Task.isCancelled && currentLibrarySession() == session && readingLanguage() == language

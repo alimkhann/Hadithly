@@ -472,7 +472,9 @@ manifest candidates; it reads no text packs and does not create a grant.
 Installed eligible counts remain available offline. The coverage sheet's
 publisher union is broader than the default reader pack because alternate
 publisher fallback is a separate reading preference. A saved reference or
-publisher selection, Continue, Saved, deep link and widget exact reference
-do not participate in automatic ranking. Old servers may supply verified
-manifest metadata for the same comparison. Unknown counts do not beat known
+publisher selection, already-readable progress displayed on a Library card,
+Continue, Saved, deep link and widget exact reference do not participate in
+automatic ranking. Old servers may supply verified manifest metadata only
+when they explicitly report the compact query missing; access and transport
+failures do not trigger a fan-out retry. Unknown counts do not beat known
 counts; an entirely unknown work keeps the established fallback.

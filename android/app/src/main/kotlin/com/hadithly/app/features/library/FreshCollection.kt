@@ -5,6 +5,7 @@ import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.UnifiedReadingProfile
 import com.hadithly.app.core.session.currentLibrarySession
+import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.matchesReaderDisplay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -30,9 +31,11 @@ internal suspend fun HadithlyApplication.freshCollection(
         settings == preferences.preferences.value &&
         profile == preferences.readingProfile(work, session?.subject)
 
-    val initial = card() ?: return original.takeIf { !offline.usesAuthoritativeReaderCatalog }
     val pinned = profile.referenceEdition ?: profile.sourceReferenceEdition?.takeIf {
         profile.preferredFor(language) != null
+    }
+    val initial = card() ?: return original.takeIf {
+        pinned == null && !offline.usesAuthoritativeReaderCatalog
     }
     if (pinned != null) {
         initial.editions.firstOrNull { it.slug == pinned }?.let { return it }
@@ -50,7 +53,10 @@ internal suspend fun HadithlyApplication.freshCollection(
     }
     val hasGuestReceipt = guest?.takeIf { it.collectionId == slug }
         ?.matchesReaderDisplay(language, profile.forReference(slug), settings) == true
-    if (hasGuestReceipt) {
+    if (hasGuestReceipt || library.progress.value.any {
+            it.collectionSlug == slug && ReaderOpenTarget.hasExactLibraryProgress(it)
+        }
+    ) {
         initial.editions.firstOrNull { it.slug == slug }?.let { return it }
     }
     if (initial.editions.size == 1 &&
@@ -98,9 +104,7 @@ internal suspend fun HadithlyApplication.freshCollection(
 internal fun recentEdition(work: LibraryWorkCard, entries: List<ProgressEntry>): LibraryEdition? {
     val choices = work.editions.associateBy(LibraryEdition::slug)
     return entries.filter { entry ->
-        entry.hadith?.collectionSlug == entry.collectionSlug &&
-            entry.position?.anchor?.collectionSlug == entry.collectionSlug &&
-            entry.collectionSlug in choices
+        ReaderOpenTarget.hasExactLibraryProgress(entry) && entry.collectionSlug in choices
     }.maxByOrNull(ProgressEntry::updatedAt)?.collectionSlug?.let(choices::get)
 }
 

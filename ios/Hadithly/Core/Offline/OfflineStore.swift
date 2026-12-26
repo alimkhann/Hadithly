@@ -1355,8 +1355,10 @@ final class OfflineStore {
                     result[row.collectionId] = reading
                 }
             }
-        } catch OfflineDownloadError.convexFunctionFailure(_) {
+        } catch LayeredContentError.defaultCoverageUnavailable {
             // Older backends support the same exact selection as full manifest metadata.
+            // A denial, malformed response, or transient server failure must not fan out requests.
+            guard !Task.isCancelled, layeredScopeIsCurrent, layeredSession == session else { return [:] }
             let legacy = await withTaskGroup(of: (String, FreshOpenCoverage?).self) { tasks in
                 for slug in remote.keys {
                     tasks.addTask { @MainActor in (slug, await self.freshOpenCoverage(slug, locale: locale)) }

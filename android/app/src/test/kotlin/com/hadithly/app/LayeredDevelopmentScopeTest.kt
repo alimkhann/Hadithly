@@ -21,6 +21,32 @@ import org.junit.Test
 
 class LayeredDevelopmentScopeTest {
     @Test
+    fun defaultCoverageFallbackOnlyForExplicitMissingFunction() {
+        assertTrue(
+            LayeredContentClient.missingDefaultCoverageQuery(
+                "Could not find public function for 'layeredContent:getLayeredDefaultTranslationCoverage'."
+            )
+        )
+        assertFalse(LayeredContentClient.missingDefaultCoverageQuery("Authorization denied."))
+        assertFalse(
+            LayeredContentClient.missingDefaultCoverageQuery(
+                "Could not find public function for 'layeredContent:getLayeredManifest'."
+            )
+        )
+    }
+
+    @Test
+    fun olderPublisherCoverageFallbackRequiresAnExactValidatorError() {
+        assertTrue(LayeredContentClient.unsupportedPublisherCoverage(
+            "ArgumentValidationError: Object contains extra field `includeCoverage` that is not in the validator."
+        ))
+        assertFalse(LayeredContentClient.unsupportedPublisherCoverage("Authorization denied."))
+        assertFalse(LayeredContentClient.unsupportedPublisherCoverage(
+            "ArgumentValidationError: Object contains extra field `locale` that is not in the validator."
+        ))
+    }
+
+    @Test
     fun directArtifactOriginRequiresExactEnvironmentAndExplicitOptIn() {
         val dev = "https://festive-cobra-664.eu-west-1.convex.site"
         val prod = "https://giddy-ox-648.eu-west-1.convex.site"
