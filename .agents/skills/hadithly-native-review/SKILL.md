@@ -9,7 +9,9 @@ Inspect the rendered app and interactions before proposing changes.
 - Regenerate the Xcode project with XcodeGen after adding sources or changing
   the project configuration. Treat that configuration as the source of truth.
   Select the retained iPhone 18 Pro simulator explicitly and reuse its runtime.
-- Run connected Android UI checks from the repo root through
+- Default to the [Linux Android launcher](../../../docs/CODE_GUIDE.md#linux-android-setup)
+  for fixture UI tests. Use the Mac for iOS. With a reserved Android
+  emulator already running, run connected checks from the repo root through
   `python3 scripts/run-android-ui-tests.py --serial emulator-5554 --class package.Class#method`.
   For physical checks, follow the session's device gate and select one device
   explicitly. Avoid implicit all-device runs.
