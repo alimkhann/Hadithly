@@ -10,6 +10,7 @@ import os
 struct ReaderTurnWitness {
     weak var scene: UIWindowScene?
     let generation: Int
+    let bindingRevision: Int
     let originID: String
 }
 
@@ -155,6 +156,7 @@ environment.readerExperience.pageTransition == .fastFade
     @State private var hadithModalPresented = false
     @State private var guestReadingPausedForMenu = false
     @State private var guestTurnReceiptGeneration = 0
+    @State private var activityRevisionAtOpen: Int?
     @State private var idleTouchActivity = ReaderIdleTouchActivity()
     @State private var orientation = ReaderOrientation()
     @State private var readerSafeInsets: UIEdgeInsets?
@@ -313,6 +315,7 @@ environment.readerExperience.pageTransition == .fastFade
         .environment(\.readerSystemDark, deviceScheme == .dark)
         .preferredColorScheme(preferredReaderScheme)
         .task {
+            activityRevisionAtOpen = boundActivityRevision
             if let model, model.isLocalPreview {
                 model.start()
                 return
@@ -392,8 +395,9 @@ environment.readerExperience.pageTransition == .fastFade
             guard let scene = notification.object as? UIWindowScene, scene === orientation.windowScene else { return }
             invalidateGuestTurnReceipts()
         }
-        .onChange(of: guestReadingAuthorized) { _, authorized in
-            if !authorized { invalidateGuestTurnReceipts() }
+        .onChange(of: readingActivityRevision) { _, _ in
+            invalidateGuestTurnReceipts()
+            guestReadingPausedForMenu = false
         }
         .onChange(of: model?.phase) { _, phase in
             if case .failed = phase {
@@ -498,15 +502,12 @@ environment.readerExperience.pageTransition == .fastFade
         }
         // Bookmark placement is a centered modal dialog (round 7), rendered
         // as an overlay in readingView — not a bottom sheet.
-        .sheet(isPresented: $showQuotaPaywall) {
-            readerSheet {
-                QuotaPaywallView(isReaderSheet: true) {
-                    Task {
-                        try? await Task.sleep(for: .seconds(1))
-                        model?.retryTranslationsAfterPurchase()
-                    }
+        .fullScreenCover(isPresented: $showQuotaPaywall) {
+            QuotaPaywallView(isReaderSheet: true) {
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    model?.retryTranslationsAfterPurchase()
                 }
-                .presentationDetents([.large])
             }
         }
         .readerBrightnessScope()
@@ -540,13 +541,11 @@ environment.readerExperience.pageTransition == .fastFade
     private func openingContent(
         viewport: CGSize, recovery: (failure: ReaderModel.OpeningFailure, retry: () -> Void)?
     ) -> some View {
-        let work = LibraryEditionGroup.workID(for: collectionSlug)
-        let position = ReaderModels.collections.firstIndex { $0.slug == work }.map { $0 + 1 } ?? 0
         let coverWidth = max(0, min(164, viewport.width - 2 * Theme.Spacing.xl, viewport.height * 0.20))
         return VStack(spacing: Theme.Spacing.lg) {
-            CollectionCover(position: position)
+            CollectionCover.catalog(slug: collectionSlug)
                 .frame(width: coverWidth)
-            Text(verbatim: collectionName)
+            Text(verbatim: LibraryEditionGroup.collectionDisplayTitle(for: collectionSlug, original: collectionName))
                 .appFont(.title2, weight: .semibold)
                 .foregroundStyle(palette.textPrimary)
                 .accessibilityAddTraits(.isHeader)
@@ -630,9 +629,18 @@ environment.readerExperience.pageTransition == .fastFade
         }
     }
 
-    private var guestReadingAuthorized: Bool {
-        guestActivity?.isBound == true && clerk?.isLoaded == true && clerk?.session == nil && clerk?.user == nil
+    private var boundActivityRevision: Int? {
+        guard let scope = currentReadingActivityScope(clerk), let activity = guestActivity, activity.isBound(to: scope)
+        else { return nil }
+        return activity.bindingRevision
     }
+
+    private var readingActivityRevision: Int? {
+        guard let revision = boundActivityRevision, revision == activityRevisionAtOpen else { return nil }
+        return revision
+    }
+
+    private var guestReadingAuthorized: Bool { readingActivityRevision != nil }
 
     private func guestReadingEligible(_ model: ReaderModel) -> Bool {
         guestReadingAuthorized && scenePhase == .active && !readerModalPresented && !showReaderMenu
@@ -666,17 +674,18 @@ environment.readerExperience.pageTransition == .fastFade
     }
 
     private func guestTurnWitness(_ model: ReaderModel) -> ReaderTurnWitness? {
-        guard guestReadingEligible(model), let scene = orientation.windowScene,
+        guard guestReadingEligible(model), let bindingRevision = readingActivityRevision, let scene = orientation.windowScene,
             scene.activationState == .foregroundActive,
             let originID = model.renderedCurrentPage()?.id
         else { return nil }
-        return ReaderTurnWitness(scene: scene, generation: guestTurnReceiptGeneration, originID: originID)
+        return ReaderTurnWitness(scene: scene, generation: guestTurnReceiptGeneration, bindingRevision: bindingRevision, originID: originID)
     }
 
     private func recordGuestTurn(_ witness: ReaderTurnWitness?, in model: ReaderModel) {
         guard let witness, let scene = witness.scene, orientation.windowScene === scene,
             scene.activationState == .foregroundActive,
             guestTurnReceiptGeneration == witness.generation,
+            readingActivityRevision == witness.bindingRevision,
             let destination = model.renderedCurrentPage(), destination.id != witness.originID
         else { return }
         recordGuestPageInput(model)
@@ -932,20 +941,26 @@ environment.readerExperience.pageTransition == .fastFade
             toggleChrome(model)
         }
         .onPreferenceChange(ReaderHadithModalKey.self) { hadithModalPresented = $0 }
-            .onChange(of: countsGuestReading(model), initial: true) { _, counts in
-                guestActivity?.readerVisible(counts)
+            .onChange(of: countsGuestReading(model) ? readingActivityRevision : nil, initial: true) { _, revision in
+                let expected = countsGuestReading(model) ? readingActivityRevision : nil
+                if revision == expected, let opened = activityRevisionAtOpen, boundActivityRevision == opened {
+                    guestActivity?.readerVisible(revision != nil)
+                }
             }
-            .task(id: countsGuestReading(model) && guestActivity?.progress.trackingEnabled == true) {
-                guard countsGuestReading(model), guestActivity?.progress.trackingEnabled == true else { return }
+            .task(id: countsGuestReading(model) && guestActivity?.progress.trackingEnabled == true ? readingActivityRevision : nil) {
+                guard countsGuestReading(model), let revision = readingActivityRevision,
+                    guestActivity?.progress.trackingEnabled == true else { return }
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(15)) } catch { return }
-                    guard countsGuestReading(model) else { return }
+                    guard readingActivityRevision == revision, countsGuestReading(model) else { return }
                     guestActivity?.checkpoint()
                 }
             }
             .onDisappear {
                 invalidateGuestTurnReceipts()
-                guestActivity?.readerVisible(false)
+                if let opened = activityRevisionAtOpen, boundActivityRevision == opened {
+                    guestActivity?.readerVisible(false)
+                }
             }
             .onChange(of: scenePhase == .active && !readerModalPresented && !showReaderMenu, initial: true) {
                 _, active in
@@ -2334,9 +2349,9 @@ struct ReaderPageView: View {
 
     private var openingCollectionTitle: String? {
         if model.usesNumericSections, context.volumeNumber == 1 {
-            return model.collectionName
+            return LibraryEditionGroup.collectionDisplayTitle(for: model.collectionSlug, original: model.collectionName)
         }
-        return collectionTitle
+        return collectionTitle.map { LibraryEditionGroup.collectionDisplayTitle(for: model.collectionSlug, original: $0) }
     }
 
     private var volumeCornerText: String? {
@@ -3422,7 +3437,7 @@ struct HadithBlock: View {
                     Circle()
                         .fill(ReaderGradeDot.color(for: kind, palette: palette))
                         .frame(width: 8, height: 8)
-                    Text(verbatim: ReaderSourceLabel.headerText(for: hadith))
+                    Text(verbatim: LibraryEditionGroup.collectionDisplayReference(for: hadith.collectionSlug, original: hadith.collectionName, reference: ReaderSourceLabel.headerText(for: hadith)))
                         .appFont(.caption, weight: .semibold)
                         .foregroundStyle(palette.textPrimary)
                         .multilineTextAlignment(.leading)
@@ -4408,6 +4423,7 @@ struct HadithSourceSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(Theme.Spacing.lg)
             }
+            .sheetTopEdgeBlur()
             .navigationTitle("Sources")
             .appBarTypography()
             .navigationBarTitleDisplayMode(.inline)

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_usage_title">Yapay zekâ kullanımı</string>
+    <string name="ai_usage_guest">Yapay zekâ çeviri hakkınızı görmek için giriş yapın.</string>
+    <string name="ai_usage_preview">Yalnızca yerel önizleme. Gerçek kullanımınız değildir.</string>
+    <string name="ai_usage_remaining">Kalan</string>
+    <string name="ai_usage_limit">Sınır</string>
+    <string name="ai_usage_used">Kullanılan</string>
+    <string name="ai_usage_pending">Bekleyen</string>
+    <string name="ai_usage_rolling">Son %1$d gün</string>
+    <string name="ai_usage_available_again">Yeniden kullanılabilir</string>
+    <string name="ai_usage_next_credit">Sonraki hak yenileniyor</string>
+    <string name="ai_usage_time_unknown">Yenilenme zamanı bulunamadı.</string>
+    <string name="ai_usage_cached">Hazır çeviriler hakkınızı tüketmez.</string>
+    <string name="ai_usage_loading">Yükleniyor…</string>
+    <string name="ai_usage_unavailable">Hak bilgisi yüklenemedi.</string>
+    <string name="ai_usage_sign_in">Giriş yap</string>
+    <string name="ai_usage_upgrade">Hadithly+ keşfet</string>
+    <string name="ai_usage_retry">Tekrar dene</string>
+</resources>

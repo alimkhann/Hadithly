@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_app_icon">Ikon aplikasi</string>
+    <string name="app_icon_default">Wadi Rum</string>
+    <string name="app_icon_current">Ikon saat ini</string>
+    <string name="app_icon_apply">Ubah ikon</string>
+    <string name="app_icon_unknown">Tidak diketahui</string>
+    <string name="app_icon_failed">Ikon aplikasi tidak dapat diubah. Coba lagi.</string>
+    <string name="app_icon_erg_chebbi">Erg Chebbi</string>
+    <string name="app_icon_al_ahsa">Al-Ahsa</string>
+    <string name="app_icon_petra">Petra</string>
+    <string name="app_icon_sinai">Sinai</string>
+    <string name="app_icon_musandam">Pesisir Musandam</string>
+</resources>

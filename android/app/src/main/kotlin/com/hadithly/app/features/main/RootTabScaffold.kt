@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -22,13 +20,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -36,10 +32,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -57,40 +54,48 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.R
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.InterfaceMotion
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.ProvideFlatBackdrop
-import com.hadithly.app.core.theme.WadiBackdrop
+import com.hadithly.app.core.theme.RootScenicBackdrop
 import com.hadithly.app.core.theme.WadiBackdropProfile
-import com.hadithly.app.core.theme.dockBackdropLayer
+import com.hadithly.app.core.theme.rootTabScrollEdge
 import com.hadithly.app.core.theme.dockGlass
 import com.hadithly.app.core.theme.rememberDockBackdrop
 import com.hadithly.app.core.theme.rememberMotionAllowed
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-private val DockCornerRadius = 30.dp
-private val DockCellHeight = 62.dp
+private val DockCornerRadius = 27.dp
+private val DockCellHeight = 54.dp
+private val DockMaxWidth = 244.dp
 private val DockSelectionInset = 3.dp
 private val NoTabDock = PaddingValues(0.dp)
 private val LocalTabDock = staticCompositionLocalOf { NoTabDock }
 
 private class TabViewportPadding(measured: PaddingValues) : PaddingValues by measured {
+    override fun calculateTopPadding() = 0.dp
+    override fun calculateBottomPadding() = 0.dp
+}
+
+private class TabConsumedInsets(measured: PaddingValues) : PaddingValues by measured {
     override fun calculateBottomPadding() = 0.dp
 }
 
@@ -98,6 +103,8 @@ private class TabContentPadding(
     private val content: PaddingValues,
     private val measuredDock: PaddingValues
 ) : PaddingValues by content {
+    override fun calculateTopPadding() =
+        content.calculateTopPadding() + measuredDock.calculateTopPadding()
     override fun calculateBottomPadding() =
         content.calculateBottomPadding() + measuredDock.calculateBottomPadding() + 8.dp
 }
@@ -134,6 +141,8 @@ internal fun RootTabScaffold(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     aboveDock: @Composable () -> Unit = {},
+    contentWindowInsets: WindowInsets = ScaffoldDefaults.contentWindowInsets,
+    showLabels: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val blur = rememberDockBackdrop()
@@ -142,28 +151,30 @@ internal fun RootTabScaffold(
         1 -> WadiBackdropProfile.Library
         else -> WadiBackdropProfile.Flat
     }
+    RootScenicBackdrop(profile)
     ProvideFlatBackdrop(enabled = selected == 2) {
-        WadiBackdrop(profile = profile)
         Scaffold(
             modifier = modifier,
             containerColor = Color.Transparent,
+            contentWindowInsets = contentWindowInsets,
             bottomBar = {
                 Box {
                     Column {
                         aboveDock()
-                        HadithlyBottomNavigation(selected, blur, onSelect)
+                        HadithlyBottomNavigation(selected, blur, showLabels, onSelect)
                     }
                 }
             }
         ) { measuredDock ->
             val viewportPadding = remember(measuredDock) { TabViewportPadding(measuredDock) }
+            val consumedInsets = remember(measuredDock) { TabConsumedInsets(measuredDock) }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(viewportPadding)
-                    .consumeWindowInsets(viewportPadding)
+                    .consumeWindowInsets(consumedInsets)
                     .imePadding()
-                    .dockBackdropLayer(blur)
+                    .rootTabScrollEdge(blur, measuredDock.calculateTopPadding())
                     .testTag("tabs.viewport")
             ) {
                 CompositionLocalProvider(LocalTabDock provides measuredDock) {
@@ -175,19 +186,23 @@ internal fun RootTabScaffold(
 }
 
 @Composable
-internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
-    HadithlyBottomNavigation(selected, null, onSelect)
+internal fun HadithlyBottomNavigation(selected: Int, showLabels: Boolean = false, onSelect: (Int) -> Unit) {
+    HadithlyBottomNavigation(selected, null, showLabels, onSelect)
 }
 
 @Composable
 private fun HadithlyBottomNavigation(
     selected: Int,
     blur: com.hadithly.app.core.theme.DockBackdrop?,
+    showLabels: Boolean,
     onSelect: (Int) -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     val destinations = listOf(
-        RootDestination(stringResource(R.string.app_today), Icons.Filled.WbSunny, "tabs.today"),
+        RootDestination(
+            stringResource(R.string.app_today), Icons.Outlined.Home, "tabs.today",
+            activeIcon = Icons.Filled.Home
+        ),
         RootDestination(
             stringResource(R.string.app_library),
             ImageVector.vectorResource(R.drawable.ic_tab_library),
@@ -200,7 +215,14 @@ private fun HadithlyBottomNavigation(
             activeIcon = Icons.Filled.Bookmark
         ),
     )
-    val largeText = LocalDensity.current.fontScale > 1.5f
+    val density = LocalDensity.current
+    val labelStyle = ChromeType.caption.copy(fontSize = 11.sp, lineHeight = 13.sp)
+    val measurer = rememberTextMeasurer()
+    val labelCellWidth = if (showLabels) {
+        with(density) {
+            maxOf(48.dp, destinations.maxOf { measurer.measure(it.title, labelStyle).size.width }.toDp() + 12.dp)
+        }
+    } else 48.dp
     val actualSelection by rememberUpdatedState(selected)
     val selectTab by rememberUpdatedState(onSelect)
     val hitTargets = remember { RootDockHitTargets(destinations.size) }
@@ -210,7 +232,6 @@ private fun HadithlyBottomNavigation(
     var settleJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val allowMotion by rememberUpdatedState(rememberMotionAllowed())
-    val dark = colors.surface.luminance() < 0.5f
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -218,19 +239,17 @@ private fun HadithlyBottomNavigation(
             .padding(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 6.dp),
         contentAlignment = Alignment.Center
     ) {
-        // Keep real type size. On a wide short window there is room for the
-        // full labels alongside icons, so don't spend a second row of height.
-        val singleRow = if (largeText) {
-            maxWidth >= 720.dp && maxHeight < 480.dp
-        } else {
-            maxWidth >= 144.dp // Three full 48dp touch targets, even in split screen.
-        }
+        // Preserve existing compact targets; labels may widen the dock, especially at large text sizes.
+        val singleRow = maxWidth >= labelCellWidth * destinations.size
         val columns = if (singleRow) destinations.size else 2
+        val dockShape = RoundedCornerShape(DockCornerRadius)
         Surface(
-            modifier = Modifier.widthIn(
-                max = if (largeText) 840.dp else 280.dp
-            ).fillMaxWidth().dockGlass(CircleShape, blur).testTag("tabs.bar"),
-            shape = RoundedCornerShape(DockCornerRadius),
+            modifier = Modifier
+                .widthIn(max = maxOf(DockMaxWidth, labelCellWidth * destinations.size))
+                .fillMaxWidth()
+                .dockGlass(dockShape, blur)
+                .testTag("tabs.bar"),
+            shape = dockShape,
             color = Color.Transparent
         ) {
             Box {
@@ -240,7 +259,7 @@ private fun HadithlyBottomNavigation(
                         hitTargets,
                         preview ?: selected,
                         { pillX },
-                        dockCapsuleColor(dark),
+                        colors.interactiveSoft,
                         colors.textPrimary.copy(alpha = 0.15f),
                         Modifier.matchParentSize()
                     )
@@ -289,8 +308,8 @@ private fun HadithlyBottomNavigation(
                                 val index = rowIndex * columns + column
                                 RootTabCell(
                                     destination = destination,
-                                    leadingIcon = largeText,
-                                    darkDock = dark,
+                                    showLabels = showLabels,
+                                    labelStyle = labelStyle,
                                     selected = selected == index,
                                     highlighted = (preview ?: selected) == index,
                                     paintPill = !travelling,
@@ -341,12 +360,6 @@ private fun HadithlyBottomNavigation(
 }
 
 @Composable
-private fun dockCapsuleColor(dark: Boolean): Color {
-    val colors = LocalHadithlyColors.current
-    return if (dark) colors.background.copy(alpha = .68f) else colors.interactiveSoft
-}
-
-@Composable
 private fun TravellingDockPill(
     targets: RootDockHitTargets,
     tab: Int,
@@ -382,8 +395,8 @@ private fun TravellingDockPill(
 @Composable
 private fun RootTabCell(
     destination: RootDestination,
-    leadingIcon: Boolean,
-    darkDock: Boolean,
+    showLabels: Boolean,
+    labelStyle: androidx.compose.ui.text.TextStyle,
     selected: Boolean,
     highlighted: Boolean,
     paintPill: Boolean,
@@ -392,11 +405,8 @@ private fun RootTabCell(
 ) {
     val colors = LocalHadithlyColors.current
     val cellClip = RoundedCornerShape(DockCornerRadius)
-    val labelStyle = MaterialTheme.typography.labelSmall.copy(
-        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-    )
     val tint = if (highlighted) colors.textPrimary else colors.textPrimary.copy(alpha = 0.87f)
-    val capsule = dockCapsuleColor(darkDock)
+    val capsule = colors.interactiveSoft
     Box(
         modifier
             .sizeIn(minWidth = 48.dp)
@@ -409,6 +419,7 @@ private fun RootTabCell(
                 role = Role.Tab,
                 onClick = onSelect
             )
+            .semantics { contentDescription = destination.title }
             .testTag(destination.tag),
         contentAlignment = Alignment.Center
     ) {
@@ -422,42 +433,20 @@ private fun RootTabCell(
                 )
             }
         }
-        val icon: @Composable () -> Unit = {
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+        ) {
             Icon(
                 destination.activeIcon.takeIf { selected } ?: destination.icon,
                 contentDescription = null,
-                modifier = Modifier.size(27.dp).testTag("${destination.tag}.icon"),
+                modifier = Modifier.size(25.dp).testTag("${destination.tag}.icon"),
                 tint = tint
             )
-        }
-        val label: @Composable () -> Unit = {
-            Text(
-                destination.title,
-                Modifier.testTag("${destination.tag}.label"),
-                color = tint,
-                style = labelStyle,
-                textAlign = TextAlign.Center,
-                maxLines = 2
+            if (showLabels) Text(
+                destination.title, style = labelStyle, color = tint, textAlign = TextAlign.Center,
+                maxLines = 2, modifier = Modifier.testTag("${destination.tag}.label").clearAndSetSemantics {}
             )
-        }
-        if (leadingIcon) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                icon()
-                label()
-            }
-        } else {
-            Column(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                icon()
-                label()
-            }
         }
     }
 }

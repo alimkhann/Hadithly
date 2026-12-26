@@ -55,7 +55,9 @@ final class PushNotificationManager: NSObject {
             state = .notAuthorized
             return false
         }
-        UIApplication.shared.registerForRemoteNotifications()
+        if !AppMode.isFunctionalLocalPreview {
+            UIApplication.shared.registerForRemoteNotifications()
+        }
         return true
     }
 
@@ -133,7 +135,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .badge]
+        #if DEBUG && HADITHLY_FUNCTIONAL_LOCAL_PREVIEW
+        if notification.request.identifier.hasPrefix("hadithly-local-test-") {
+            return [.banner, .list, .sound]
+        }
+        #endif
+        return [.banner, .sound, .badge]
     }
 
     func userNotificationCenter(

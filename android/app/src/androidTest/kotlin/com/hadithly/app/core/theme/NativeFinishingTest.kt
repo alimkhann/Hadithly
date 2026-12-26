@@ -6,11 +6,13 @@ import com.hadithly.app.core.preferences.runtimeNoticeText
 
 import androidx.compose.material.icons.filled.Bookmark
 import android.graphics.Bitmap
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -282,7 +284,10 @@ class NativeFinishingTest {
             "bn" to listOf("অ্যাপের চেহারা", "পড়ার জন্য আলাদা চেহারা ব্যবহার করুন", "সিস্টেম", "হালকা"),
         )) {
             compose.runOnIdle { locale = language }
-            compose.onNodeWithText(labels[0]).assertIsDisplayed()
+            compose.onNodeWithTag("settings.appearance.phonePreview").assertIsDisplayed()
+            // The surrounding destination supplies the localized Appearance title;
+            // the redundant App appearance subheading is intentionally removed.
+            compose.onNodeWithText(labels[0]).assertDoesNotExist()
             compose.onNodeWithText(labels[1]).performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("settings.appearance.system").assertTextContains(labels[2])
             compose.onNodeWithTag("settings.appearance.light").assertTextContains(labels[3]).assertIsSelected()
@@ -976,7 +981,9 @@ class NativeFinishingTest {
             Triple("bn", "Hadithly উন্নত করতে সাহায্য করার জন্য অ্যাপের মৌলিক পরিসংখ্যান শেয়ার করুন। আপনি যে লেখা পড়ছেন, আপনার নোট ও অ্যাকাউন্টের তথ্য কখনো অন্তর্ভুক্ত হয় না। এটি বন্ধ করলে পাঠানোর অপেক্ষায় থাকা পরিসংখ্যান মুছে যায়।", "ক্র্যাশ রিপোর্ট আমাদের সমস্যা ঠিক করতে সাহায্য করে। এতে আপনি যে লেখা পড়ছেন, আপনার নোট বা অ্যাকাউন্টের তথ্য কখনো অন্তর্ভুক্ত হয় না। এটি বন্ধ করলে এই ডিভাইসে পাঠানোর অপেক্ষায় থাকা রিপোর্ট মুছে যায়।"),
         )) {
             compose.runOnIdle { locale = language }
+            compose.onNodeWithTag("settings.privacy.analytics").performScrollTo().performClick()
             compose.onNodeWithText(analytics).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("settings.privacy.crash").performScrollTo().performClick()
             compose.onNodeWithText(crash).performScrollTo().assertIsDisplayed()
             capture("privacy-disclosures-" + language)
             for (title in policyLabels.getValue(language)) compose.onNodeWithText(title).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
@@ -1381,12 +1388,16 @@ class NativeFinishingTest {
         compose.setContent { LocalizedPreview(theme) {
             var annual by remember { mutableStateOf(true) }
             Box(Modifier.fillMaxSize()) {
-                EntryArtworkBackdrop()
+                Box(Modifier.fillMaxSize().background(Color.Black))
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
                     .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     com.hadithly.app.features.purchases.PaywallHeading()
-                    com.hadithly.app.features.purchases.PaywallPlanOption(true, annual, "$2.08", 30) { annual = true }
-                    com.hadithly.app.features.purchases.PaywallPlanOption(false, !annual, "$2.99", null) { annual = false }
+                    com.hadithly.app.features.purchases.PaywallPlanSelectionGroup(if (annual) "annual" else "monthly") {
+                        com.hadithly.app.features.purchases.PaywallPlanSelectionGroup(if (annual) "annual" else "monthly") {
+                            com.hadithly.app.features.purchases.PaywallPlanOption(true, annual, "$2.08", 30, annualTotal = "$24.96") { annual = true }
+                            com.hadithly.app.features.purchases.PaywallPlanOption(false, !annual, "$2.99", null) { annual = false }
+                        }
+                    }
                     androidx.compose.material3.Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
                         androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(if (annual) com.hadithly.app.R.string.la2_subscribe_annual else com.hadithly.app.R.string.la2_subscribe_monthly))
                     }
@@ -1396,10 +1407,10 @@ class NativeFinishingTest {
         } }
         compose.onNodeWithTag("paywall.annual").assertIsSelected()
         compose.onNodeWithTag("paywall.quotaReason").assertExists()
-        compose.onNodeWithText("$2.08").assertIsDisplayed()
-        compose.onNodeWithText("$24.99").assertDoesNotExist()
-        compose.onNodeWithTag("paywall.monthly").performClick().assertIsSelected()
-        compose.onNodeWithTag("paywall.annual").performClick()
+        compose.onNodeWithText("$2.08").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("$24.96").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("paywall.monthly").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("paywall.annual").performScrollTo().performClick()
         compose.onNodeWithText("More AI translations").performScrollTo()
         capture("paywall-prototype-light")
         compose.runOnIdle { theme = ReaderTheme.DARK }
@@ -1412,12 +1423,12 @@ class NativeFinishingTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f),
                 LocalLayoutDirection provides LayoutDirection.Rtl) {
                 Box(Modifier.fillMaxSize()) {
-                    EntryArtworkBackdrop()
+                    Box(Modifier.fillMaxSize().background(Color.Black))
                     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
                         .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp)) {
                         com.hadithly.app.features.purchases.PaywallHeading()
-                        com.hadithly.app.features.purchases.PaywallPlanOption(true, annual, "$2.08", 30) { annual = true }
+                        com.hadithly.app.features.purchases.PaywallPlanOption(true, annual, "$2.08", 30, annualTotal = "$24.96") { annual = true }
                         com.hadithly.app.features.purchases.PaywallPlanOption(false, !annual, "$2.99", null) { annual = false }
                         com.hadithly.app.features.purchases.PaywallRenewalNotice()
                     }
@@ -1429,7 +1440,7 @@ class NativeFinishingTest {
         capture("paywall-prototype-large-rtl-annual")
         compose.onNodeWithTag("paywall.monthly").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithText("$2.99").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("$24.99").assertDoesNotExist()
+        compose.onNodeWithText("$24.96").performScrollTo().assertIsDisplayed()
         capture("paywall-prototype-large-rtl-monthly")
     }
 

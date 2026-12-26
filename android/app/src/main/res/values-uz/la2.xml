@@ -23,7 +23,7 @@
     <string name="la2_usage" formatted="false">Shaxsiy foydalanish statistikasini ulashish</string>
     <string name="la2_usage_explanation">Yig‘ma natijalar Convex orqali PostHog EU’ga yuboriladi. Matn, hadis manzili, hisob yoki qurilma identifikatori yuborilmaydi. O‘chirish kutilayotgan statistikani tozalaydi. Yig‘ma natijalar sizni aniqlamaydi.</string>
     <string name="la2_more_translations">Ko‘proq SI tarjimalari</string>
-    <string name="la2_allowance">Oxirgi 7 kunda 5 bepul yoki Pro bilan 100 yangi tarjima. Tasdiqlangan va saqlangan tarjimalar bepul.</string>
+    <string name="la2_allowance">Oxirgi 7 kunda 5 bepul yoki Hadithly+ bilan 100 yangi tarjima. Tasdiqlangan va saqlangan tarjimalar bepul.</string>
     <string name="la2_monthly">Oylik</string>
     <string name="la2_annual">Yillik</string>
     <string name="la2_subscribe_monthly">Oylik obuna bo‘lish</string>
@@ -35,8 +35,10 @@
     <string name="la2_privacy">Maxfiylik</string>
     <string name="la2_terms">Shartlar</string>
     <string name="la2_renewal">Obuna avtomatik yangilanadi. Uni do‘kondagi hisobingizdan boshqarishingiz yoki bekor qilishingiz mumkin.</string>
-    <string name="la2_checking">Pro huquqi tekshirilmoqda…</string>
+    <string name="la2_checking">Hadithly+ huquqi tekshirilmoqda…</string>
     <string name="la2_cancelled">Xarid bekor qilindi. O‘qishni davom ettirishingiz mumkin.</string>
-    <string name="la2_pending">To‘lov kutilmoqda. Do‘kon tasdiqlagach Pro ochiladi.</string>
+    <string name="la2_pending">To‘lov kutilmoqda. Do‘kon tasdiqlagach Hadithly+ ochiladi.</string>
     <!-- UI-polish locale entries are generated drafts; native review pending. -->
+    <string name="paywall_free_cached">Mavjud va keshlangan tarjimalar bepul qoladi.</string>
+    <string name="paywall_own_devices">O‘z qurilmalaringiz</string>
 </resources>

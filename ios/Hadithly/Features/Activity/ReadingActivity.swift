@@ -35,6 +35,52 @@ struct ReadingMoment {
     }
 }
 
+enum ReadingActivityScope: Equatable {
+    case guest
+    case localAccount(LibrarySyncSession)
+
+    var storageAccount: String? {
+        switch self {
+        case .guest: nil
+        case .localAccount(let session): Self.accountStorageKey(session.subject)
+        }
+    }
+
+    static func accountStorageKey(_ subject: String) -> String { "local:\(subject)" }
+
+    /// Release and debug use the same local account policy. Unknown, pending
+    /// or inconsistent authentication is never treated as a guest.
+    static func verified(
+        loaded: Bool, privateFixture: Bool, activeSession: LibrarySyncSession?,
+        publishedSessionID: String?, publishedUserSubject: String?
+    ) -> Self? {
+        guard loaded, !privateFixture else { return nil }
+        if activeSession == nil, publishedSessionID == nil, publishedUserSubject == nil { return .guest }
+        guard let activeSession, !activeSession.id.isEmpty, !activeSession.subject.isEmpty,
+              publishedSessionID == activeSession.id, publishedUserSubject == activeSession.subject else { return nil }
+        return .localAccount(activeSession)
+    }
+}
+
+enum ReadingTrendEntitlement {
+    static func permits(confirmed: Bool, bound: ReadingActivityScope?, current: ReadingActivityScope?) -> Bool {
+        guard confirmed, let current, case .localAccount = current else { return false }
+        return bound == current
+    }
+    #if DEBUG
+    /// Local preview changes visibility only. It never grants a store
+    /// entitlement, performs a purchase, or exposes another owner's ledger.
+    static func permitsPreview(plan: DebugPlan, localPreview: Bool, confirmed: Bool,
+                               bound: ReadingActivityScope?, current: ReadingActivityScope?) -> Bool {
+        guard localPreview, plan != .account else {
+            return permits(confirmed: confirmed, bound: bound, current: current)
+        }
+        guard let current, bound == current else { return false }
+        return plan == .pro || plan == .trial
+    }
+    #endif
+}
+
 @MainActor
 @Observable
 final class ReadingActivity {
@@ -46,12 +92,15 @@ final class ReadingActivity {
     @ObservationIgnored private var idleAt: Int64 = 0
     @ObservationIgnored private var generation = 0
     private(set) var isBound = false
+    private(set) var boundScope: ReadingActivityScope?
+    private(set) var bindingRevision = 0
     @ObservationIgnored private var account: String?
     @ObservationIgnored private var file: URL
     @ObservationIgnored private var pendingOptOuts: [URL: ReadingLedger] = [:]
     private var pendingResets: Set<URL> = []
     var optOutPending: Bool { isBound && pendingOptOuts[file] != nil }
     var resetPending: Bool { isBound && pendingResets.contains(file) }
+    @ObservationIgnored var invalidateWidgetSnapshot: (() -> Void)?
     private let now: () -> ReadingMoment
     private let root: URL
     private static let storage = DispatchQueue(label: "app.hadithly.private-reading", qos: .utility)
@@ -73,13 +122,26 @@ final class ReadingActivity {
     }
 
     func unbind() {
+        invalidateWidgetSnapshot?()
         readerVisible(false)
         generation += 1
+        bindingRevision += 1
+        boundScope = nil
         account = nil
         isBound = false
         ledger = ReadingLedger()
         storageUnavailable = false
         refresh(now())
+    }
+
+    func bind(scope: ReadingActivityScope) {
+        if boundScope != scope, isBound { unbind() }
+        bind(account: scope.storageAccount)
+        if isBound { boundScope = scope }
+    }
+
+    func isBound(to scope: ReadingActivityScope) -> Bool {
+        isBound && boundScope == scope
     }
 
     func bind(account: String?) {
@@ -90,6 +152,8 @@ final class ReadingActivity {
         guard !isBound || self.account != account || storageUnavailable else { return }
         readerVisible(false)
         generation += 1
+        bindingRevision += 1
+        boundScope = nil
         isBound = true
         self.account = account
         file = root.appendingPathComponent(account.map { Self.key($0) } ?? "guest")
@@ -98,6 +162,7 @@ final class ReadingActivity {
 
     func setTracking(_ enabled: Bool) {
         guard isBound, !resetPending else { return }
+        if !enabled { invalidateWidgetSnapshot?() }
         let stamp = now()
         if let pendingOptOut = pendingOptOuts[file] {
             guard !enabled else { return }
@@ -124,6 +189,23 @@ final class ReadingActivity {
         persist(stamp, change: wasTracking ? .goal : .consent)
     }
 
+    /// Apply an explicitly chosen onboarding goal only to the same identity
+    /// which accepted it. A missing/deleting scope and invalid plan are no-ops.
+    @discardableResult
+    func commitOnboardingGoal(
+        _ goal: ReadingGoal, audience: AutomaticTranslationAudience, verifiedScope: ReadingActivityScope?
+    ) -> Bool {
+        guard goal.isValid, let verifiedScope else { return false }
+        switch audience {
+        case .guest: guard verifiedScope == .guest else { return false }
+        case .account(let expected): guard verifiedScope == .localAccount(expected) else { return false }
+        }
+        bind(scope: verifiedScope)
+        guard !storageUnavailable else { return false }
+        if progress.goal != goal || !progress.trackingEnabled { setGoal(goal) }
+        return !storageUnavailable && progress.goal == goal && progress.trackingEnabled
+    }
+
     func readerVisible(_ isVisible: Bool) {
         guard isBound, visible != isVisible else { return }
         if !isVisible { checkpoint() }
@@ -142,6 +224,30 @@ final class ReadingActivity {
         }
     }
 
+    func widgetSnapshot(scope: ReadingActivityScope, locale: String) -> WidgetReadingSnapshot? {
+        guard isBound(to: scope), !storageUnavailable, !resetPending, !optOutPending, progress.trackingEnabled else { return nil }
+        let stamp = now()
+        let day = stamp.day(at: stamp.wall)
+        let month = WidgetReadingSnapshot.monthIndex(day)
+        guard let history = ledger.calendarMonth(month, today: day) else { return nil }
+        let weekStart = WidgetReadingSnapshot.weekStart(day)
+        let previousWeekDays = WidgetReadingSnapshot.monthIndex(weekStart) != month
+            ? ledger.calendarMonth(month - 1, today: day)?.days.filter { $0.epochDay >= weekStart } ?? [] : []
+        return WidgetReadingSnapshot(
+            locale: locale, today: day, month: month,
+            goalMinutes: progress.goal?.minutes ?? 0, weekdays: progress.goal?.weekdays ?? 0,
+            days: (previousWeekDays + history.days).map {
+                .init(epochDay: $0.epochDay, minutes: Int(max(0, $0.millis) / 60_000),
+                      didRead: $0.millis > 0, targetMinutes: $0.targetMinutes, completed: $0.completed)
+            })
+    }
+
+    func calendarMonth(_ index: Int, scope: ReadingActivityScope, revision: Int) -> ReadingCalendarMonth? {
+        guard isBound(to: scope), bindingRevision == revision, !storageUnavailable else { return nil }
+        let stamp = now()
+        return ledger.calendarMonth(index, today: stamp.day(at: stamp.wall))
+    }
+
     func checkpoint() {
         let stamp = now()
         if sample(stamp) {
@@ -154,7 +260,9 @@ final class ReadingActivity {
     @discardableResult
     func reset() -> Bool {
         guard isBound else { return false }
+        invalidateWidgetSnapshot?()
         generation += 1
+        bindingRevision += 1
         lastSample = nil
         let erased = erase(file)
         pendingOptOuts.removeValue(forKey: file)

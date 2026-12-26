@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -11,6 +12,50 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class OnboardingNotificationSettingsTest {
+    @Test fun hapticPreferenceDefaultsOnAndGatesLiveFeedbackWithoutBypassingTheSystem() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "haptic-fixture-${UUID.randomUUID()}"
+        val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+        try {
+            val settings = AppSettings(prefs)
+            assertTrue(settings.hapticsEnabled.value)
+            var dispatchCount = 0
+            fun dispatch(): Boolean = AppHaptics.performIfEnabled(prefs) { dispatchCount++; true }
+            assertTrue(dispatch())
+            settings.setHapticsEnabled(false)
+            assertFalse(AppSettings(prefs).hapticsEnabled.value)
+            assertFalse(dispatch())
+            assertEquals(1, dispatchCount)
+            settings.setHapticsEnabled(true)
+            assertTrue(dispatch())
+            assertEquals(2, dispatchCount)
+            assertFalse(AppHaptics.performIfEnabled(prefs) { false })
+            assertFalse(settings.showTabLabels.value)
+        } finally {
+            prefs.edit().clear().commit()
+            context.deleteSharedPreferences(name)
+        }
+    }
+
+    @Test fun tabLabelsDefaultOffAndPersistIndependentlyOfOnboarding() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "tab-labels-fixture-${UUID.randomUUID()}"
+        val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+        try {
+            val settings = AppSettings(prefs)
+            assertFalse(settings.showTabLabels.value)
+            settings.setShowTabLabels(true)
+            assertTrue(settings.showTabLabels.value)
+            assertTrue(AppSettings(prefs).showTabLabels.value)
+            assertFalse(AppSettings(prefs).onboardingCompleted.value)
+            settings.setShowTabLabels(false)
+            assertFalse(AppSettings(prefs).showTabLabels.value)
+        } finally {
+            prefs.edit().clear().commit()
+            context.deleteSharedPreferences(name)
+        }
+    }
+
     @Test fun freshCompletionArmsOnceAndGuestGrantRemainsWithFirstAccount() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "notification-fixture-${UUID.randomUUID()}"

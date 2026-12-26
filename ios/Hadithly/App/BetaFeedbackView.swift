@@ -1,7 +1,8 @@
 import AVFoundation
 import CoreTransferable
 import ImageIO
-import MessageUI
+import AVKit
+import ClerkKit
 import PhotosUI
 import Speech
 import SwiftUI
@@ -12,7 +13,15 @@ private struct BetaFeedbackActionKey: EnvironmentKey {
     static let defaultValue: (() -> Void)? = nil
 }
 
+private struct GeneralFeedbackActionKey: EnvironmentKey {
+    static let defaultValue: (() -> Void)? = nil
+}
+
 extension EnvironmentValues {
+    var openGeneralFeedback: (() -> Void)? {
+        get { self[GeneralFeedbackActionKey.self] }
+        set { self[GeneralFeedbackActionKey.self] = newValue }
+    }
     var openBetaFeedback: (() -> Void)? {
         get { self[BetaFeedbackActionKey.self] }
         set { self[BetaFeedbackActionKey.self] = newValue }
@@ -23,13 +32,23 @@ struct BetaFeedbackHost: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("betaFeedback.shake") private var shake = true
     @State private var capture: (() -> UIImage?)?
-    @State private var attachment: FeedbackAttachment<UIImage>?
+    @State private var attachment: FeedbackPresentation?
     @State private var listenerID = UUID()
+    @State private var dismissLocked = false
+
+    private struct FeedbackPresentation: Identifiable {
+        let id = UUID()
+        let attachment: FeedbackAttachment<UIImage>
+        let scope: FeedbackAuthScope?
+    }
 
     func body(content: Content) -> some View {
-        if BetaFeedbackDraft.isEnabled(in: Bundle.main.infoDictionary) {
+        if BetaFeedbackDraft.isEnabled(
+            in: Bundle.main.infoDictionary, functionalLocalPreview: AppMode.isFunctionalLocalPreview
+        ) {
             content
                 .environment(\.openBetaFeedback, { open(.settings) })
+                .environment(\.openGeneralFeedback, { open(.feedback) })
                 .background {
                     BetaShakeListener(
                         active: shake && scenePhase == .active && attachment == nil, onShake: { open(.shake) },
@@ -38,8 +57,9 @@ struct BetaFeedbackHost: ViewModifier {
                     .accessibilityHidden(true)
                     .id(listenerID)
                 }
-                .sheet(item: $attachment, onDismiss: reset) { draft in
-                    BetaFeedbackView(attachment: draft, shake: $shake).id(draft.id)
+                .floatingSheet(item: $attachment, fraction: 0.62, fitContent: true, onDismiss: reset, dismissLocked: $dismissLocked) { draft, close in
+                    BetaFeedbackView(attachment: draft.attachment, openedScope: draft.scope, close: close,
+                                     dismissLocked: $dismissLocked).id(draft.id)
                 }
         } else {
             content
@@ -47,235 +67,574 @@ struct BetaFeedbackHost: ViewModifier {
     }
 
     private func reset() {
+        dismissLocked = false
         listenerID = UUID()
     }
 
     private func open(_ entry: FeedbackAttachment<UIImage>.Entry) {
         guard scenePhase == .active, attachment == nil else { return }
-        attachment = FeedbackAttachment(entry) { capture?() }
+        let scope = FeedbackAuthScope.current()
+        dismissLocked = false
+        let presentation = FeedbackPresentation(attachment: FeedbackAttachment(entry) { capture?() }, scope: scope)
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { attachment = presentation }
+    }
+}
+
+@MainActor
+private enum FeedbackAuthScope: Equatable {
+    case guest
+    case account(LibrarySyncSession)
+
+    static func current() -> Self? {
+        guard Clerk.shared.isLoaded else { return nil }
+        if let session = currentLibrarySession() { return .account(session) }
+        guard Clerk.shared.session == nil, Clerk.shared.user == nil else { return nil }
+        return .guest
+    }
+
+    func token() async throws -> String? {
+        guard Self.current() == self else { throw FeedbackError.unavailable }
+        switch self {
+        case .guest: return nil
+        case .account:
+            guard let token = try await Clerk.shared.session?.getToken(), !token.isEmpty,
+                  Self.current() == self else { throw FeedbackError.unavailable }
+            return token
+        }
     }
 }
 
 private struct BetaFeedbackView: View {
-    @Environment(\.dismiss) private var dismiss
-    let attachment: FeedbackAttachment<UIImage>
-    @State private var selection: PhotosPickerItem?
-    @Binding var shake: Bool
-    @State private var text = ""
+    @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
+    @Environment(Clerk.self) private var clerk: Clerk?
+    let attachment: FeedbackAttachment<UIImage>
+    let openedScope: FeedbackAuthScope?
+    let close: FloatingSheetClose
+    @Binding var dismissLocked: Bool
+    @State private var text = ""
+    @State private var subject = ""
+    @FocusState private var subjectFocused: Bool
+    @State private var media: [FeedbackMedia] = []
+    @State private var images: [PhotosPickerItem] = []
+    @State private var videoSelection: PhotosPickerItem?
+    @State private var importing = false
+    @State private var importError: LocalizedStringKey?
+    @State private var preview: FeedbackMedia?
+    @State private var player: AVPlayer?
     @StateObject private var voice = FeedbackDictation()
-    @State private var composing = false
+    @State private var identity = FeedbackRequestIdentity()
+    @State private var captured = false
+    @State private var uploadTask: Task<Void, Never>?
+    @State private var attempt: UUID?
+    @State private var uploadProgress = 0.0
+    @State private var failed = false
+    @State private var receipt: FeedbackUpload.Receipt?
+    @AppStorage("betaFeedback.installID") private var installation = ""
 
-    private var draft: BetaFeedbackDraft { BetaFeedbackDraft(text: text, info: Bundle.main.infoDictionary) }
+    private var general: Bool { attachment.entry == .feedback }
+    private var draft: BetaFeedbackDraft {
+        BetaFeedbackDraft(text: text, subject: general ? subject : nil, info: Bundle.main.infoDictionary)
+    }
+    private var generalTextTooLong: Bool {
+        subject.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count > 120
+            || subject.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count + 2
+                + text.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count > BetaFeedbackDraft.maximumCharacters
+    }
+    private var endpoint: FeedbackEndpoint? {
+        FeedbackEndpoint.configured(in: Bundle.main.infoDictionary, functionalLocalPreview: AppMode.isFunctionalLocalPreview)
+    }
+    private var canDictate: Bool {
+        BetaFeedbackDraft.canDictate(in: Bundle.main.infoDictionary, functionalLocalPreview: AppMode.isFunctionalLocalPreview)
+    }
+    private var currentScope: FeedbackAuthScope? {
+        guard clerk?.isLoaded == true else { return nil }
+        return FeedbackAuthScope.current()
+    }
+    private var sending: Bool { attempt != nil }
+    private var maximumBytes: Int { endpoint?.maximumBytes ?? FeedbackLimits.hostedBytes }
+    private var imageCount: Int { media.filter { $0.kind == .image }.count }
+    private var canSend: Bool {
+        draft.canSubmit && endpoint != nil && openedScope != nil && openedScope == currentScope
+            && FeedbackMedia.validate(media, maximumBytes: maximumBytes)
+            && !sending && !importing && !voice.active
+    }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            FloatingSheetHeader(title: Text(general ? "feedback" : "send", tableName: "BetaFeedback"), close: close,
+                                closeID: "betaFeedback.close", onClose: { if sending { cancelUpload() } else { close() } },
+                                closeEnabled: !importing)
             ScrollView {
-                VStack(spacing: 24) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if let image = attachment.image {
-                            Image(uiImage: image)
-                                .resizable().aspectRatio(contentMode: attachment.entry == .settings ? .fit : .fill)
-                                .frame(width: 114, height: 114, alignment: .top)
-                                .clipShape(RoundedRectangle(cornerRadius: 16))
-                                .overlay(alignment: .topTrailing) {
-                                    Button {
-                                        attachment.clear()
-                                    } label: {
-                                        Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
-                                            .foregroundStyle(.white, .black.opacity(0.75))
-                                            .font(.title2).frame(width: 44, height: 44)
-                                    }
-                                    .accessibilityLabel(Text("remove", tableName: "BetaFeedback"))
-                                }
-                        } else if attachment.entry == .settings {
-                            if selection != nil {
-                                ProgressView().frame(minHeight: 44)
-                            } else {
-                                PhotosPicker(selection: $selection, matching: .images) {
-                                    Label {
-                                        Text("add_image", tableName: "BetaFeedback")
-                                    } icon: {
-                                        Image(systemName: "photo.badge.plus")
-                                    }
-                                    .frame(minHeight: 44)
-                                }
-                                .accessibilityIdentifier("betaFeedback.addImage")
-                                if attachment.failed {
-                                    Text("image_error", tableName: "BetaFeedback").font(.footnote)
-                                }
+                VStack(spacing: Theme.Spacing.lg) {
+                    if receipt != nil {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundStyle(palette.interactive)
+                            .accessibilityHidden(true)
+                        Text(general ? "feedback_sent" : "sent", tableName: "BetaFeedback").appFont(.title3, weight: .semibold)
+                            .accessibilityIdentifier("betaFeedback.sent")
+                        primaryButton("done") { close() }
+                    } else {
+                        if general { generalForm } else { reportForm }
+                        if sending {
+                            VStack(spacing: 8) {
+                                if uploadProgress > 0 { ProgressView(value: uploadProgress).tint(palette.interactive) }
+                                else { ProgressView().tint(palette.interactive) }
+                                Text("sending", tableName: "BetaFeedback").appFont(.caption).foregroundStyle(palette.textSecondary)
+                                Button { cancelUpload() } label: {
+                                    Text("cancel_upload", tableName: "BetaFeedback").appFont(.body)
+                                }.buttonStyle(.plain).foregroundStyle(palette.textPrimary)
+                                    .accessibilityIdentifier("betaFeedback.cancelUpload")
                             }
-                        }
-                        HStack(alignment: .bottom, spacing: 4) {
-                            TextField(text: $text, axis: .vertical) {
-                                Text("description", tableName: "BetaFeedback").foregroundStyle(
-                                    Color(uiColor: .label).opacity(0.65))
+                        } else {
+                            if failed {
+                                Text("send_error", tableName: "BetaFeedback").appFont(.footnote)
+                                    .foregroundStyle(palette.destructive)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .lineLimit(2...7)
-                            .accessibilityIdentifier("betaFeedback.description")
-                            .onChange(of: text) { _, value in
-                                text = String(value.prefix(BetaFeedbackDraft.maximumCharacters))
+                            if endpoint == nil {
+                                Text("not_available", tableName: "BetaFeedback").appFont(.footnote)
+                                    .foregroundStyle(palette.textSecondary)
                             }
-                            .disabled(voice.active)
-                            Button {
-                                if voice.active {
-                                    voice.stop()
-                                } else {
-                                    let prefix = text.isEmpty || text.last?.isWhitespace == true ? text : text + " "
-                                    Task {
-                                        await voice.start(locale: locale) { words in
-                                            text = String((prefix + words).prefix(BetaFeedbackDraft.maximumCharacters))
-                                        }
-                                    }
-                                }
-                            } label: {
-                                Image(systemName: voice.active ? "stop.circle.fill" : "mic")
-                                    .font(.title2)
-                                    .frame(width: 44, height: 44)
-                            }
-                            .accessibilityLabel(Text(voice.active ? "stop" : "dictate", tableName: "BetaFeedback"))
-                            .disabled(!voice.active && text.count >= BetaFeedbackDraft.maximumCharacters)
-                        }
-                        if voice.unavailable {
-                            Text("unavailable", tableName: "BetaFeedback").font(.footnote)
+                            Text(general ? "feedback_privacy" : "privacy", tableName: "BetaFeedback")
+                                .appFont(.footnote).foregroundStyle(palette.textSecondary).multilineTextAlignment(.center)
+                            primaryButton(failed ? "retry" : (general ? "feedback_submit" : "submit"), enabled: canSend) { submit() }
+                                .accessibilityIdentifier("betaFeedback.submit")
                         }
                     }
-                    .padding(14)
-                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 28))
-                    Toggle(isOn: $shake) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("shake", tableName: "BetaFeedback")
-                            Text("hint", tableName: "BetaFeedback").font(.footnote).foregroundStyle(
-                                Color(uiColor: .label).opacity(0.76))
-                        }
-                    }
-                    .tint(.blue)
-                    .padding()
-                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24))
-                    Button {
-                        composing = true
-                    } label: {
-                        Text(
-                            MFMailComposeViewController.canSendMail() ? "open_email" : "share_draft",
-                            tableName: "BetaFeedback"
-                        )
-                        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color(uiColor: .systemBackground))
-                    .background(Color(uiColor: .label).opacity(draft.canOpen ? 1 : 0.70), in: Capsule())
-                    .disabled(!draft.canOpen || voice.active || selection != nil)
-                    .accessibilityIdentifier("betaFeedback.openEmail")
-                    VStack(spacing: 2) {
-                        Text("privacy", tableName: "BetaFeedback")
-                        Link(destination: SettingsLinks.support) {
-                            Text("support", tableName: "BetaFeedback").underline()
-                        }
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(Color(uiColor: .label).opacity(0.76))
-                    .multilineTextAlignment(.center)
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
+                }.padding(Theme.Spacing.lg)
+                    .floatingSheetHeightContribution()
             }
+            .foregroundStyle(palette.textPrimary)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(Text("send", tableName: "BetaFeedback"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(role: .cancel) {
-                        dismiss()
-                    } label: {
-                        Label("Cancel", systemImage: "xmark")
-                    }
-                }
-            }
-            .sheet(isPresented: $composing) {
-                FeedbackComposer(bodyText: draft.body, screenshot: attachment.image, close: { composing = false })
+            .sheetTopEdgeBlur()
+        }
+        .onChange(of: sending || importing, initial: true) { _, locked in dismissLocked = locked }
+        .task {
+            guard !captured else { return }
+            captured = true
+            guard openedScope == currentScope else { releaseMedia(); close(); return }
+            FeedbackTemporaryFile.cleanupAbandoned()
+            if general { subjectFocused = true }
+            if let image = attachment.image {
+                do { media.append(try FeedbackMediaProcessor.screenshot(image)) }
+                catch { importError = "image_error" }
+                attachment.clear()
             }
         }
-        .task(id: selection) {
-            guard let item = selection else { return }
-            let token = attachment.begin()
-            let photo = try? await item.loadTransferable(type: FeedbackPhoto.self)
-            guard !Task.isCancelled, selection == item else { return }
-            attachment.finish(token, image: photo.map { UIImage(cgImage: $0.image) })
-            selection = nil
+        .task(id: images) {
+            guard !images.isEmpty else { return }
+            let selection = images
+            importing = true; importError = nil
+            defer { if images == selection { images = []; importing = false } }
+            for item in selection {
+                guard !Task.isCancelled, images == selection, openedScope == currentScope else { return }
+                do {
+                    guard let photo = try await item.loadTransferable(type: FeedbackPhoto.self) else { throw FeedbackError.invalidMedia }
+                    guard !Task.isCancelled, images == selection, openedScope == currentScope else { return }
+                    append(photo.media)
+                } catch {
+                    if !Task.isCancelled { importError = "image_error" }
+                }
+            }
+        }
+        .task(id: videoSelection) {
+            guard let item = videoSelection else { return }
+            importing = true; importError = nil
+            defer { if videoSelection == item { videoSelection = nil; importing = false } }
+            do {
+                guard let video = try await item.loadTransferable(type: FeedbackVideo.self) else { throw FeedbackError.invalidMedia }
+                guard !Task.isCancelled, videoSelection == item, openedScope == currentScope else { return }
+                append(video.media)
+            } catch {
+                if !Task.isCancelled { importError = "video_error" }
+            }
+        }
+        .onChange(of: currentScope) { _, scope in
+            if captured, scope != openedScope {
+                cancelUpload()
+                releaseMedia()
+                close()
+            }
         }
         .onDisappear {
             voice.stop()
-            if attachment.pending != nil {
-                attachment.clear()
-                selection = nil
+            cancelUpload()
+            releaseMedia()
+        }
+        .onChange(of: phase) { _, value in if value == .background { voice.stop(); player?.pause() } }
+    }
+
+    private var generalForm: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            VStack(alignment: .leading, spacing: 7) {
+                Text("subject", tableName: "BetaFeedback").appFont(.caption, weight: .medium)
+                    .foregroundStyle(palette.textSecondary)
+                TextField(text: $subject) {
+                    Text("subject_hint", tableName: "BetaFeedback")
+                }
+                .appFont(.body)
+                .focused($subjectFocused)
+                .accessibilityLabel(Text("subject", tableName: "BetaFeedback"))
+                .accessibilityIdentifier("feedback.subject")
+                .disabled(sending)
+                .onChange(of: subject) { _, _ in identity.contentChanged(); failed = false }
+            }
+            .padding(14)
+            .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+            VStack(alignment: .leading, spacing: 7) {
+                Text("message", tableName: "BetaFeedback").appFont(.caption, weight: .medium)
+                    .foregroundStyle(palette.textSecondary)
+                TextField(text: $text, axis: .vertical) {
+                    Text("message_hint", tableName: "BetaFeedback")
+                }
+                .appFont(.body).lineLimit(4...8)
+                .accessibilityLabel(Text("message", tableName: "BetaFeedback"))
+                .accessibilityIdentifier("feedback.message")
+                .disabled(sending)
+                .onChange(of: text) { _, _ in identity.contentChanged(); failed = false }
+            }
+            .padding(14)
+            .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+            if generalTextTooLong {
+                Text("text_limit", tableName: "BetaFeedback").appFont(.footnote)
+                    .foregroundStyle(palette.destructive)
             }
         }
-        .onChange(of: phase) { _, value in
-            if value == .background { voice.stop() }
+    }
+
+    private var reportForm: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            HStack(alignment: .bottom, spacing: 4) {
+                TextField(text: $text, axis: .vertical) {
+                    Text("description", tableName: "BetaFeedback").foregroundStyle(palette.textSecondary)
+                }
+                .appFont(.body).lineLimit(4...8)
+                .accessibilityIdentifier("betaFeedback.description")
+                .onChange(of: text) { _, value in
+                    let bounded = BetaFeedbackDraft.bounded(value)
+                    if bounded != value { text = bounded }
+                    identity.contentChanged()
+                    failed = false
+                }
+                .disabled(voice.active || sending)
+                if canDictate {
+                    Button {
+                        if voice.active { voice.stop() }
+                        else {
+                            let prefix = text.isEmpty || text.last?.isWhitespace == true ? text : text + " "
+                            Task {
+                                await voice.start(locale: locale) { words in text = BetaFeedbackDraft.bounded(prefix + words) }
+                            }
+                        }
+                    } label: {
+                        Image(systemName: voice.active ? "stop.circle.fill" : "mic")
+                            .font(.title2).frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(Text(voice.active ? "stop" : "dictate", tableName: "BetaFeedback"))
+                    .accessibilityIdentifier("betaFeedback.dictate")
+                    .disabled(sending || (!voice.active && text.unicodeScalars.count >= BetaFeedbackDraft.maximumCharacters))
+                }
+            }
+            .padding(Theme.Spacing.lg)
+            .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 18))
+            if voice.unavailable { Text("unavailable", tableName: "BetaFeedback").appFont(.footnote) }
+            if !media.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(media) { item in mediaTile(item) }
+                    }
+                }.scrollIndicators(.hidden)
+            }
+            if let preview {
+                if let player, preview.kind == .video {
+                    VideoPlayer(player: player).frame(height: 200).clipShape(RoundedRectangle(cornerRadius: 14))
+                } else if preview.kind == .image, let image = UIImage(contentsOfFile: preview.file.url.path) {
+                    Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 270)
+                        .frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+                Button { stopPreview() } label: { Text("close_preview", tableName: "BetaFeedback").appFont(.caption) }
+                    .frame(minHeight: 44)
+            }
+            if importing {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 44)
+            } else if !sending {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Theme.Spacing.sm)) : AnyLayout(HStackLayout(spacing: Theme.Spacing.md))
+                layout {
+                    if imageCount < FeedbackLimits.images {
+                        PhotosPicker(selection: $images, maxSelectionCount: FeedbackLimits.images - imageCount,
+                                     matching: .images, preferredItemEncoding: .current) {
+                            Label { Text("add_image", tableName: "BetaFeedback") } icon: { Image(systemName: "photo.badge.plus") }
+                                .appFont(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
+                                .background(palette.surfaceElevated, in: Capsule())
+                        }.accessibilityIdentifier("betaFeedback.addImage")
+                    }
+                    if !media.contains(where: { $0.kind == .video }) {
+                        PhotosPicker(selection: $videoSelection, matching: .videos, preferredItemEncoding: .current) {
+                            Label { Text("add_video", tableName: "BetaFeedback") } icon: { Image(systemName: "video.badge.plus") }
+                                .appFont(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
+                                .background(palette.surfaceElevated, in: Capsule())
+                        }.accessibilityIdentifier("betaFeedback.addVideo")
+                    }
+                }
+                Text("attachments_hint", tableName: "BetaFeedback").appFont(.caption).foregroundStyle(palette.textSecondary)
+                if !media.isEmpty || importError != nil {
+                    Text(endpoint?.maximumBytes == FeedbackLimits.localBytes ? "local_limit" : "hosted_limit",
+                         tableName: "BetaFeedback").appFont(.caption).foregroundStyle(palette.textSecondary)
+                }
+            }
+            if let importError {
+                Text(importError, tableName: "BetaFeedback").appFont(.footnote).foregroundStyle(palette.destructive)
+            }
         }
-        .presentationDragIndicator(.hidden)
-        .presentationBackground(Color(uiColor: .systemBackground))
-        .presentationDetents([.height(510), .large])
+    }
+
+    private func mediaTile(_ item: FeedbackMedia) -> some View {
+        ZStack(alignment: .topTrailing) {
+            Button {
+                stopPreview()
+                preview = item
+                if item.kind == .video { player = AVPlayer(url: item.file.url) }
+            } label: {
+                ZStack {
+                    if let thumbnail = item.thumbnail, let image = UIImage(data: thumbnail) {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    } else {
+                        Rectangle().fill(palette.interactiveSoft)
+                    }
+                    if item.kind == .video {
+                        Image(systemName: "play.circle.fill").font(.title).foregroundStyle(.white).shadow(radius: 2)
+                    }
+                }.frame(width: 96, height: 96).clipShape(RoundedRectangle(cornerRadius: 12))
+            }.buttonStyle(.plain)
+                .accessibilityLabel(Text(item.kind == .video ? "preview_video" : "preview_image", tableName: "BetaFeedback"))
+            Button {
+                if preview?.id == item.id { stopPreview() }
+                media.removeAll { $0.id == item.id }
+                identity.contentChanged(); failed = false; importError = nil
+            } label: {
+                Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, .black.opacity(0.75)).font(.title2).frame(width: 44, height: 44)
+            }.buttonStyle(.plain).disabled(sending)
+                .accessibilityLabel(Text("remove", tableName: "BetaFeedback"))
+        }
+    }
+
+    private func primaryButton(_ key: LocalizedStringKey, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(key, tableName: "BetaFeedback").appFont(.headline)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .foregroundStyle(palette.onInteractive)
+                .background(palette.interactive.opacity(enabled ? 1 : 0.45), in: Capsule())
+        }.buttonStyle(.plain).disabled(!enabled)
+    }
+
+    private func append(_ item: FeedbackMedia) {
+        guard FeedbackMedia.validate(media + [item], maximumBytes: maximumBytes) else {
+            importError = "limit_error"
+            return
+        }
+        media.append(item)
+        identity.contentChanged(); failed = false
+    }
+
+    private func stopPreview() {
+        player?.pause(); player = nil; preview = nil
+    }
+
+    private func releaseMedia() {
+        stopPreview()
+        media = []; images = []; videoSelection = nil
+        attachment.clear()
+    }
+
+    private func cancelUpload() {
+        uploadTask?.cancel()
+        uploadTask = nil
+        attempt = nil
+    }
+
+    private func submit() {
+        guard canSend, let endpoint, let scope = openedScope else { return }
+        subjectFocused = false
+        voice.stop(); stopPreview()
+        let requestID = identity.requestID
+        let installID = UUID(uuidString: installation) ?? UUID()
+        installation = installID.uuidString.lowercased()
+        let snapshot = media
+        let message = draft
+        let id = UUID()
+        attempt = id; uploadProgress = 0; failed = false
+        uploadTask = Task { @MainActor in
+            defer { if attempt == id { attempt = nil; uploadTask = nil } }
+            do {
+                let token = try await scope.token()
+                guard !Task.isCancelled, attempt == id, scope == currentScope else { return }
+                let worker = Task.detached(priority: .utility) {
+                    try FeedbackUpload.multipart(draft: message, media: snapshot, requestID: requestID,
+                                                 installID: installID, maximumBytes: endpoint.maximumBytes)
+                }
+                let body = try await withTaskCancellationHandler(operation: { try await worker.value },
+                                                                onCancel: { worker.cancel() })
+                guard !Task.isCancelled, attempt == id, scope == currentScope else { return }
+                let result = try await FeedbackUpload.send(body: body, endpoint: endpoint, token: token) { fraction in
+                    Task { @MainActor in
+                        if attempt == id { uploadProgress = fraction }
+                    }
+                }
+                guard !Task.isCancelled, attempt == id, scope == currentScope else { return }
+                receipt = result
+                releaseMedia()
+            } catch {
+                if !Task.isCancelled, attempt == id { failed = true }
+            }
+        }
     }
 }
 
 private struct FeedbackPhoto: Transferable {
-    let image: CGImage
+    let media: FeedbackMedia
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .image) { file in
-            let url = file.file
-            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 2048,
-                kCGImageSourceShouldCacheImmediately: true,
-            ]
-            guard let size, size > 0, size <= 20 * 1024 * 1024,
-                let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-            else { throw CocoaError(.fileReadCorruptFile) }
-            return FeedbackPhoto(image: image)
+            FeedbackPhoto(media: try FeedbackMediaProcessor.photo(file.file))
         }
     }
 }
 
-private struct FeedbackComposer: UIViewControllerRepresentable {
-    let bodyText: String
-    let screenshot: UIImage?
-    let close: () -> Void
+private struct FeedbackVideo: Transferable {
+    let media: FeedbackMedia
 
-    func makeCoordinator() -> Coordinator { Coordinator(close: close) }
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { file in
+            FeedbackVideo(media: try await FeedbackMediaProcessor.video(file.file))
+        }
+    }
+}
 
-    func makeUIViewController(context: Context) -> UIViewController {
-        guard MFMailComposeViewController.canSendMail() else {
-            var items: [Any] = [bodyText]
-            if let screenshot { items.append(screenshot) }
-            return UIActivityViewController(activityItems: items, applicationActivities: nil)
-        }
-        let mail = MFMailComposeViewController()
-        mail.mailComposeDelegate = context.coordinator
-        mail.setToRecipients([SettingsLinks.supportEmail])
-        mail.setSubject("Hadithly beta feedback")
-        mail.setMessageBody(bodyText, isHTML: false)
-        if let data = screenshot?.pngData() {
-            mail.addAttachmentData(data, mimeType: "image/png", fileName: "Hadithly.png")
-        }
-        return mail
+enum FeedbackMediaProcessor {
+    static func photo(_ url: URL) throws -> FeedbackMedia {
+        guard let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size > 0, size <= 32 * 1024 * 1024,
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 2048,
+                kCGImageSourceShouldCacheImmediately: true
+              ] as CFDictionary) else { throw FeedbackError.invalidMedia }
+        return try encodePhoto(image)
     }
 
-    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+    @MainActor static func screenshot(_ image: UIImage) throws -> FeedbackMedia {
+        guard let bitmap = image.cgImage else { throw FeedbackError.invalidMedia }
+        return try encodePhoto(bitmap)
+    }
 
-    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
-        let close: () -> Void
-        init(close: @escaping () -> Void) { self.close = close }
-        func mailComposeController(
-            _ controller: MFMailComposeViewController, didFinishWith result: MFMailComposeResult, error: Error?
-        ) {
-            close()
+    private static func encodePhoto(_ image: CGImage) throws -> FeedbackMedia {
+        let file = try FeedbackTemporaryFile(extension: "jpg")
+        for (pixels, quality) in [(2048, 0.86), (1536, 0.74), (1024, 0.62)] {
+            try Task.checkCancellation()
+            let scaled = try resize(image, maximum: pixels)
+            try? FileManager.default.removeItem(at: file.url)
+            guard let destination = CGImageDestinationCreateWithURL(file.url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+            else { throw FeedbackError.invalidMedia }
+            // New image, new JPEG container; no original EXIF/GPS metadata copied.
+            CGImageDestinationAddImage(destination, scaled, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+            guard CGImageDestinationFinalize(destination),
+                  let bytes = try file.url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { throw FeedbackError.invalidMedia }
+            if (1...FeedbackLimits.imageBytes).contains(bytes) {
+                return FeedbackMedia(kind: .image, mimeType: "image/jpeg", byteSize: bytes,
+                                     file: file, thumbnail: try thumbnail(scaled), duration: nil)
+            }
         }
+        throw FeedbackError.limits
+    }
+
+    private static func resize(_ image: CGImage, maximum: Int) throws -> CGImage {
+        let ratio = min(1, Double(maximum) / Double(max(image.width, image.height)))
+        let width = max(1, Int(Double(image.width) * ratio)), height = max(1, Int(Double(image.height) * ratio))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { throw FeedbackError.invalidMedia }
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let result = context.makeImage() else { throw FeedbackError.invalidMedia }
+        return result
+    }
+
+    private static func thumbnail(_ image: CGImage) throws -> Data {
+        let image = try resize(image, maximum: 320)
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
+        else { throw FeedbackError.invalidMedia }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.72] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { throw FeedbackError.invalidMedia }
+        return data as Data
+    }
+
+    private static func copyVideo(_ source: URL, to destination: URL, expected: Int) throws {
+        guard FileManager.default.createFile(atPath: destination.path, contents: nil) else { throw FeedbackError.invalidMedia }
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        let output = try FileHandle(forWritingTo: destination)
+        defer { try? output.close() }
+        var total = 0
+        while let bytes = try input.read(upToCount: 64 * 1024), !bytes.isEmpty {
+            try Task.checkCancellation()
+            total += bytes.count
+            guard total <= expected, total <= FeedbackLimits.videoBytes else { throw FeedbackError.limits }
+            try output.write(contentsOf: bytes)
+        }
+        guard total == expected else { throw FeedbackError.invalidMedia }
+    }
+
+    static func video(_ url: URL) async throws -> FeedbackMedia {
+        guard let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              (1...FeedbackLimits.videoBytes).contains(size) else { throw FeedbackError.limits }
+        let suffix = url.pathExtension.lowercased()
+        guard ["mp4", "mov", "m4v"].contains(suffix) else { throw FeedbackError.invalidMedia }
+        let input = try FeedbackTemporaryFile(extension: suffix)
+        try copyVideo(url, to: input.url, expected: size)
+        let asset = AVURLAsset(url: input.url)
+        let duration = try await asset.load(.duration).seconds
+        guard duration.isFinite, duration > 0, duration <= FeedbackLimits.maximumDuration,
+              !(try await asset.loadTracks(withMediaType: .video)).isEmpty else { throw FeedbackError.invalidMedia }
+        let output = try FeedbackTemporaryFile(extension: "mp4")
+        guard let exporter = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset1280x720),
+              exporter.supportedFileTypes.contains(.mp4) else { throw FeedbackError.invalidMedia }
+        exporter.metadata = []
+        exporter.metadataItemFilter = AVMetadataItemFilter.forSharing()
+        try await withTaskCancellationHandler(operation: {
+            if #available(iOS 18.0, *) {
+                try await exporter.export(to: output.url, as: .mp4)
+            } else {
+                exporter.outputURL = output.url
+                exporter.outputFileType = .mp4
+                await withCheckedContinuation { continuation in
+                    exporter.exportAsynchronously { continuation.resume() }
+                }
+                guard exporter.status == .completed else { throw FeedbackError.invalidMedia }
+            }
+        }, onCancel: { exporter.cancelExport() })
+        try Task.checkCancellation()
+        guard let bytes = try output.url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              (1...FeedbackLimits.videoBytes).contains(bytes) else { throw FeedbackError.limits }
+        let exported = AVURLAsset(url: output.url)
+        let exportedDuration = try await exported.load(.duration).seconds
+        guard exportedDuration.isFinite, exportedDuration > 0, exportedDuration <= FeedbackLimits.maximumDuration,
+              !(try await exported.loadTracks(withMediaType: .video)).isEmpty else { throw FeedbackError.invalidMedia }
+        let generator = AVAssetImageGenerator(asset: exported)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 320, height: 320)
+        let preview = try? await generator.image(at: .zero).image
+        return FeedbackMedia(kind: .video, mimeType: "video/mp4", byteSize: bytes, file: output,
+                             thumbnail: preview.flatMap { try? thumbnail($0) }, duration: exportedDuration)
     }
 }
 
@@ -374,6 +733,12 @@ private final class FeedbackDictation: ObservableObject {
 
     func start(locale: Locale, update: @escaping (String) -> Void) async {
         guard !active else { return }
+        guard BetaFeedbackDraft.canDictate(
+            in: Bundle.main.infoDictionary, functionalLocalPreview: AppMode.isFunctionalLocalPreview
+        ) else {
+            unavailable = true
+            return
+        }
         unavailable = false
         guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.supportsOnDeviceRecognition,
             recognizer.isAvailable

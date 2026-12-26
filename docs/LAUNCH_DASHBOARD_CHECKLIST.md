@@ -475,6 +475,23 @@ Status on 2026-09-07:
   account values, legal declarations, and store-artifact submission remain
   user handoffs as specified.
 
+### Hadithly+ display-name follow-up (2026-12-26)
+
+- [ ] Rename only customer-facing subscription group/product display names to
+  Hadithly+ in App Store Connect, Google Play when available, and applicable
+  RevenueCat offering display metadata. Preserve the existing monthly/annual
+  product IDs, base-plan IDs, offering/package IDs, and the active `pro`
+  entitlement; do not reactivate the old “Hadithly Pro” entitlement.
+- [ ] Verify localized storefront names, actual prices and billing periods,
+  purchase, Restore, and entitlement reconciliation; publish updated legal and
+  listing text only during the approved release cutover. No dashboard or
+  production changes were made for this display-name code change.
+- [ ] Verify the Hadithly+ reading trend comparison and Gold/Teal widget
+  accents with a signed, entitled test account; verify an unentitled account
+  keeps all existing reading, offline access, goals, regularity, and neutral
+  widgets, and that loss of entitlement removes paid presentation. These
+  features share the existing entitlement; no new product IDs are needed.
+
 ### Domain and public pages
 
 - [x] Prove control of `hadithly.app`.

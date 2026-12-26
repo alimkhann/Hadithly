@@ -1,6 +1,10 @@
 package com.hadithly.app
 
 import com.hadithly.app.core.data.HadithRef
+import com.hadithly.app.core.data.CollectionProgressSummary
+import com.hadithly.app.core.data.UserLibraryModel.LoadState
+import com.hadithly.app.features.library.GuestLibraryPosition
+import com.hadithly.app.features.library.summaryFor
 import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.offline.OfflineStore.LayeredLibraryAvailability
@@ -18,6 +22,75 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LibraryEditionsTest {
+    @Test
+    fun progressFallbackUsesOnlyExactReadyPositionAndKeepsAuthoritativeNumbers() {
+        val slug = "samt-bukhari"
+        val other = "fawaz-ara-bukhari"
+        val entry = ProgressEntry(
+            slug, HadithRef("row", slug, "Collection", "2", "9", "", "", ""),
+            ReadingPosition.legacy(slug, "9", "2", 1000.0), 1000.0
+        )
+        assertEquals(null, summaryFor(slug, null, emptyList(), LoadState.Loading))
+        assertEquals(null, summaryFor(slug, null, emptyList(), LoadState.Failed))
+        assertEquals("unopened", summaryFor(slug, null, emptyList(), LoadState.Ready)?.state)
+        assertEquals("unopened", summaryFor(other, null, listOf(entry), LoadState.Ready)?.state)
+        assertEquals(CollectionProgressSummary(slug, "in_progress"), summaryFor(slug, null, listOf(entry), LoadState.Ready))
+        assertEquals("stale", summaryFor(slug, null, listOf(entry.copy(hadith = null)), LoadState.Ready)?.state)
+        assertEquals("in_progress", summaryFor(slug, null, emptyList(), LoadState.Ready, GuestLibraryPosition(true, 2000))?.state)
+        assertEquals("stale", summaryFor(slug, null, emptyList(), LoadState.Ready, GuestLibraryPosition(false, 2000))?.state)
+        val legacyUnavailable = CollectionProgressSummary(slug, "unavailable")
+        assertEquals("in_progress", summaryFor(slug, legacyUnavailable, listOf(entry), LoadState.Ready)?.state)
+        assertEquals("unopened", summaryFor(slug, legacyUnavailable, emptyList(), LoadState.Ready)?.state)
+        assertEquals(legacyUnavailable, summaryFor(slug, legacyUnavailable, emptyList(), LoadState.Failed))
+        val authoritative = CollectionProgressSummary(slug, "completed", 40.0, 40.0)
+        assertEquals(authoritative, summaryFor(slug, authoritative, emptyList(), LoadState.Failed))
+    }
+
+    @Test
+    fun authoritativeCatalogNeverInventsUnavailableStandardRoutesAndMatchesCanonicalArtwork() {
+        val admitted = listOf("fawaz-ara-abudawud", "fawaz-ara-muslim", "bukhari", "fawaz-ara-bukhari")
+            .map { it to it }
+        val rows = com.hadithly.app.features.library.readerCatalogRows(admitted, true)
+        assertEquals(listOf("bukhari", "fawaz-ara-bukhari", "fawaz-ara-muslim", "fawaz-ara-abudawud"),
+            rows.map { it.first })
+        val groups = libraryWorkCards(rows)
+        assertEquals(listOf("bukhari", "muslim", "abu-dawood"), groups.map { it.tag })
+        val muslim = groups.single { it.tag == "muslim" }
+        assertEquals("fawaz-ara-muslim", muslim.defaultEdition.slug)
+        assertEquals(2, com.hadithly.app.features.library.libraryCoverPosition(muslim.defaultEdition.slug))
+        assertTrue(groups.flatMap { it.editions }.none { it.slug == "muslim" || it.slug == "mishkat-al-masabih" })
+        assertEquals(listOf("fawaz-ara-bukhari", "fawaz-ara-muslim", "fawaz-ara-abudawud"),
+            com.hadithly.app.features.today.availableHomeStartCollections(rows).map { it.second })
+        assertTrue(com.hadithly.app.features.library.readerCatalogRows(emptyList(), true).isEmpty())
+        assertEquals(7, com.hadithly.app.features.library.readerCatalogRows(emptyList(), false).size)
+    }
+
+    @Test
+    fun authoredCoverAliasesShareTheSameFrontAndNeverUseCatalogPosition() {
+        val fixture = generateSequence(File(".").canonicalFile) { it.parentFile }
+            .map { File(it, "shared/book-jackets/catalog.json") }.first { it.isFile }
+        val catalog = com.hadithly.app.features.library.CatalogBookArtwork.parse(fixture.readText())
+        val malik = requireNotNull(catalog["samt-muwatta-malik"])
+        assertEquals("muwatta-malik", malik.key)
+        assertEquals(malik, catalog["fawaz-ara-malik"])
+        assertTrue(File(fixture.parentFile, requireNotNull(malik.coverPath)).isFile)
+        assertTrue(File(fixture.parentFile, requireNotNull(malik.texturePath)).isFile)
+        assertEquals("muslim", catalog["fawaz-ara-muslim"]?.key)
+        assertEquals(false, catalog["fawaz-ara-muslim"]?.generated)
+        assertEquals(null, catalog["unknown-unmapped-book"])
+    }
+
+    @Test
+    fun captionShowsOnlyVerifiedLanguageAndDoesNotMistakePreferenceForAvailability() {
+        assertEquals("ar", LayeredLibraryAvailability("ru", 5758, null, false).displayLocale)
+        assertEquals("ar", LayeredLibraryAvailability("ru", null, null, false).displayLocale)
+        assertEquals("ar", LayeredLibraryAvailability("kk", 42, 0, false).displayLocale)
+        assertEquals("ar", LayeredLibraryAvailability("kk", 42, 43, false).displayLocale)
+        assertEquals("ru", LayeredLibraryAvailability("ru", 7565, 7477, true).displayLocale)
+        assertEquals("kk", LayeredLibraryAvailability("kk", 42, 41, false).displayLocale)
+        assertEquals("ar", LayeredLibraryAvailability("ar", 42, null, true).displayLocale)
+    }
+
     @Test
     fun freshTapUsesTheBestVerifiedFractionAndIgnoresUnrelatedEditions() {
         val stock = "bukhari"
@@ -75,6 +148,67 @@ class LibraryEditionsTest {
             )
         )
         assertEquals(fawaz, selected?.slug)
+    }
+
+    @Test
+    fun exactEnglishDisplayTitlesPreservePublisherNamesAndRoutes() {
+        val fixture = generateSequence(File(".").canonicalFile) { it.parentFile }
+            .map { it.resolve("testdata/collection-display-titles.json") }
+            .first { it.isFile }
+        val titles = Json.parseToJsonElement(fixture.readText()).jsonObject
+        val original = "اسم المجموعة"
+        for ((title, aliases) in titles) {
+            for (alias in aliases.jsonArray) {
+                val slug = alias.jsonPrimitive.content
+                val card = libraryWorkCards(listOf(slug to original)).single()
+                assertEquals(title, card.title)
+                assertEquals(slug, card.editions.single().slug)
+                assertEquals(original, card.editions.single().name)
+            }
+        }
+        assertEquals(original, libraryWorkCards(listOf("samt-nasaikubra-future" to original)).single().title)
+        val cards = libraryWorkCards(listOf("samt-nasai" to original, "samt-nasaikubra" to original,
+            "samt-bayhaqi" to original))
+        assertEquals(3, cards.size)
+        assertEquals(3, cards.map { it.title }.distinct().size)
+    }
+
+    @Test
+    fun englishDisplayReferenceOnlyReplacesAnExactCollectionTitle() {
+        val original = "صحيح البخاري"
+        fun display(slug: String, reference: String) =
+            com.hadithly.app.features.library.collectionDisplayReference(slug, original, reference)
+        assertEquals("Sahih al-Bukhari · 73", display("fawaz-ara-bukhari", original + " · 73"))
+        assertEquals("Sahih al-Bukhari", display("fawaz-ara-bukhari", original))
+        assertEquals("Sahih al-Bukhari", display("fawaz-ara-bukhari", ""))
+        assertEquals(original + " note", display("fawaz-ara-bukhari", original + " note"))
+        assertEquals("Edition citation: 73", display("fawaz-ara-bukhari", "Edition citation: 73"))
+        assertEquals(original + " · 73", display("unknown", original + " · 73"))
+    }
+
+    @Test
+    fun officialSunnahComEditionCollapsesOnlyAtWorkLevelAndNeverOverwritesItsProviderRoute() {
+        val admitted = listOf(
+            "bukhari", "sunnah-com-bukhari", "fawaz-ara-bukhari",
+            "sunnah-com-nasai", "samt-nasaikubra", "sunnah-com-forty",
+            "sunnah-com-nawawi40", "fawaz-ara-nawawi", "sunnah-com-qudsi40", "fawaz-ara-qudsi",
+            "sunnah-com-riyadussalihin", "sunnah-com-unknown"
+        ).map { it to it }
+        val cards = libraryWorkCards(admitted)
+        val bukhari = cards.single { it.tag == "bukhari" }
+        assertEquals(setOf("bukhari", "sunnah-com-bukhari", "fawaz-ara-bukhari"), bukhari.editions.map { it.slug }.toSet())
+        assertEquals(LibraryEditionSource.SUNNAH_COM, bukhari.editions.single { it.slug == "sunnah-com-bukhari" }.source)
+        assertEquals(LibraryEditionSource.STANDARD, bukhari.editions.single { it.slug == "bukhari" }.source)
+        assertEquals("fawaz-ara-bukhari", bukhari.defaultEdition.slug)
+        assertEquals("sunnah-com-bukhari", bukhari.readingEdition("ru", "sunnah-com-bukhari", null) { false }.slug)
+        assertEquals("sunnah-com-nasai", cards.single { it.tag == "sunan-nasai" }.editions.single().slug)
+        assertEquals("samt-nasaikubra", cards.single { it.tag == "samt-nasaikubra" }.editions.single().slug)
+        assertEquals(2, cards.single { it.tag == "fawaz-ara-nawawi" }.editions.size)
+        assertEquals(1, cards.single { it.tag == "sunnah-com-forty" }.editions.size)
+        assertEquals(1, cards.single { it.tag == "sunnah-com-qudsi40" }.editions.size)
+        assertEquals("Riyad as-Salihin", cards.single { it.tag == "sunnah-com-riyadussalihin" }.title)
+        assertEquals(null, cards.single { it.tag == "sunnah-com-unknown" }.editions.single().source)
+        assertTrue(com.hadithly.app.features.library.readerCatalogRows(emptyList(), true).isEmpty())
     }
 
     @Test

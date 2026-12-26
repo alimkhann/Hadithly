@@ -238,6 +238,36 @@ final class LayeredSearchTests: XCTestCase {
         XCTAssertNil(denied)
     }
 
+    func testMeaningReceiptIsMandatoryAndCannotArriveThroughLexicalDecoder() async throws {
+        let digest = String(repeating: "a", count: 64)
+        let value = String(repeating: "b", count: 64)
+        let expiry = Date.now.addingTimeInterval(60).timeIntervalSince1970 * 1000
+        let raw: [String: Any] = [
+            "manifestSHA256": digest, "canonicalId": "synthetic-passage", "number": 1, "expiresAt": expiry
+        ]
+        XCTAssertThrowsError(try JSONDecoder().decode(LayeredContentClient.MeaningHit.self,
+            from: JSONSerialization.data(withJSONObject: raw)))
+        var signed = raw
+        signed["meaningReceipt"] = value
+        let hit = try JSONDecoder().decode(LayeredContentClient.MeaningHit.self,
+            from: JSONSerialization.data(withJSONObject: signed))
+        let receipt = MeaningSearchReceipt(locale: "en", value: hit.meaningReceipt)
+        XCTAssertTrue(receipt.isValid)
+        XCTAssertFalse(MeaningSearchReceipt(locale: "", value: value).isValid)
+        XCTAssertFalse(MeaningSearchReceipt(locale: "en", value: "invalid").isValid)
+        let lexical = try JSONDecoder().decode(EnglishSearchResult.self,
+            from: JSONSerialization.data(withJSONObject: signed))
+        XCTAssertNil(lexical.meaningReceipt)
+
+        let guest = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:18754")))
+        let valid = LayeredAccess(manifestSHA256: digest, expiresAt: expiry)
+        let protected = LayeredAccess(manifestSHA256: digest, expiresAt: expiry, protectedAccountSubject: "other")
+        let denied = try await guest.validateMeaningAccess(access: protected, receipt: receipt)
+        let malformed = try await guest.validateMeaningAccess(access: valid, receipt: .init(locale: "en", value: "invalid"))
+        XCTAssertFalse(denied)
+        XCTAssertFalse(malformed)
+    }
+
     func testNawawiMeaningRequiresLiveAccessOnOpen() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD70_MEANING"] == "1")
         let client = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:18770")))
@@ -251,6 +281,13 @@ final class LayeredSearchTests: XCTestCase {
         let query = "what advice about anger did the Prophet keep giving?"
         let candidate = try await reader.meaning(query, locale: "en")
         let hit = try XCTUnwrap(candidate)
+        let receipt = try XCTUnwrap(hit.meaningReceipt)
+        XCTAssertEqual(receipt.locale, "en")
+        XCTAssertTrue(receipt.isValid)
+        XCTAssertNil(exact.first?.meaningReceipt)
+        let rejected = try await client.validateMeaningAccess(
+            access: edition.arabic.access, receipt: .init(locale: "en", value: String(repeating: "0", count: 64)))
+        XCTAssertFalse(rejected)
         _ = try await reader.search("absent phrase", locale: "ar", limit: 5)
         let tracked = await reader.visibleSearchDigests("ar")
         XCTAssertEqual(tracked, [edition.arabic.access.manifestSHA256])

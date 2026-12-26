@@ -1,0 +1,17 @@
+<resources>
+    <string name="widget_reading_consistency">انتظام القراءة</string>
+    <string name="widget_reading_goal_description">هدف القراءة وتقدم اليوم.</string>
+    <string name="widget_reading_consistency_description">أيام القراءة هذا الشهر.</string>
+    <string name="widget_reading_open">افتح Hadithly لعرض نشاط القراءة.</string>
+    <string name="widget_goal_minutes">%1$s / %2$s د</string>
+    <string name="widget_reading_minutes">%1$s د</string>
+    <string name="widget_days_read">أيام القراءة: %1$s</string>
+    <string name="widget_appearance">المظهر</string>
+    <string name="widget_appearance_system">النظام</string>
+    <string name="widget_appearance_gold">ذهبي</string>
+    <string name="widget_appearance_teal">فيروزي</string>
+    <string name="widget_weekly_goal">الهدف الأسبوعي</string>
+    <string name="widget_weekly_description">اطّلع على هدف القراءة لهذا الأسبوع.</string>
+    <string name="widget_weekly_days">%1$s / %2$s أيام</string>
+    <string name="widget_requires_plus">متاح مع Hadithly+</string>
+</resources>

@@ -611,6 +611,7 @@ struct ReaderSpeechDock: View {
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.vertical, Theme.Spacing.md)
         }
+        .sheetTopEdgeBlur()
         .buttonStyle(.plain)
         .foregroundStyle(palette.textPrimary)
     }

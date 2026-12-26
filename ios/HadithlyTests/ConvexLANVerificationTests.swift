@@ -22,6 +22,17 @@ final class ConvexLANVerificationTests: XCTestCase {
         }
     }
 
+    func testLanguageRequestHostedClientRequiresExplicitTrustedOrigin() {
+        let valid = "https://deployment.convex.cloud"
+        XCTAssertTrue(LanguageRequestTransport.hostedAvailable(configured: valid, enabled: true))
+        XCTAssertFalse(LanguageRequestTransport.hostedAvailable(configured: valid, enabled: false))
+        for invalid in [nil, "", "http://deployment.convex.cloud", "https://deployment.convex.cloud.evil.example",
+                        "https://example.invalid", "https://deployment.convex.cloud:443", "https://deployment.convex.cloud/path",
+                        "https://user@deployment.convex.cloud", "https://deployment.convex.cloud?x=1"] {
+            XCTAssertFalse(LanguageRequestTransport.hostedAvailable(configured: invalid, enabled: true))
+        }
+    }
+
     func testPhysicalDebugBuildReadsFromPrivateLAN() async throws {
         #if targetEnvironment(simulator)
         throw XCTSkip("Requires an iPhone connected to the Mac's local network")

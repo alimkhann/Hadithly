@@ -89,6 +89,59 @@ class GuestLayeredContinueTest {
     }
 
     @Test
+    fun recentReceiptsMigrateLegacyKeepNewestPerCollectionAndBoundDiskHistory() {
+        val root = files.newFolder()
+        val store = GuestLayeredContinueStore(root, "current-backend")
+        assertTrue(store.record(position)) // Legacy single-record representation.
+        val legacy = root.listFiles()!!.single()
+        assertTrue(legacy.readText().trimStart().startsWith("{"))
+        val muslim = position.copy(collectionId = "muslim", canonicalId = "muslim-1", updatedAt = 124)
+        assertTrue(store.record(muslim))
+        assertEquals(listOf(muslim, position), GuestLayeredContinueStore(root, "current-backend").readRecent())
+        val newerBukhari = position.copy(normalizedOffset = .8, updatedAt = 125)
+        assertTrue(store.record(newerBukhari))
+        assertEquals(listOf(newerBukhari, muslim), store.readRecent())
+        repeat(8) { index ->
+            assertTrue(store.record(position.copy(collectionId = "work-$index", updatedAt = 126L + index)))
+        }
+        assertEquals(8, store.readRecent().size)
+        assertEquals("work-7", store.read()?.collectionId)
+        assertTrue(GuestLayeredContinueStore(root, "another-backend").readRecent().isEmpty())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun olderDistinctReceiptRemainsResumableOnlyWithinItsConfirmedGuestEpoch() = runTest {
+        var guest = true
+        val store = GuestLayeredContinueStore(files.newFolder(), "current-backend")
+        val access = GuestContinueAccess(store, this, { guest }, StandardTestDispatcher(testScheduler))
+        access.authChanged()
+        assertFalse(access.recentReady.value)
+        runCurrent()
+        assertTrue(access.recentReady.value)
+        assertTrue(access.recentEntries.value.isEmpty())
+        val epoch = checkNotNull(access.confirmedEpoch())
+        access.save(checkNotNull(access.beginCapture(epoch)), position)
+        advanceUntilIdle()
+        val old = checkNotNull(access.entry.value)
+        val muslim = position.copy(collectionId = "muslim", canonicalId = "muslim-1", updatedAt = 124)
+        access.save(checkNotNull(access.beginCapture(epoch)), muslim)
+        advanceUntilIdle()
+        assertEquals(listOf(muslim, position), access.recentEntries.value.map { it.position })
+        assertEquals(position, access.targetFor(old))
+        guest = false
+        access.authChanged()
+        assertTrue(access.recentEntries.value.isEmpty())
+        assertFalse(access.recentReady.value)
+        assertNull(access.targetFor(old))
+        guest = true
+        access.authChanged()
+        advanceUntilIdle()
+        assertEquals(listOf(muslim, position), access.recentEntries.value.map { it.position })
+        assertNull(access.targetFor(old))
+    }
+
+    @Test
     fun resumeRequiresExactCurrentGuestEditionAndPassage() {
         val receipt = LayeredAccess(position.manifestSHA256, 300.0)
         val location = LayeredPassageLocation(

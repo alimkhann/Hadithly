@@ -64,6 +64,7 @@ struct PrivateTranslationSheet: View {
                 .listRowBackground(ReaderSheetRow())
             }
             .scrollContentBackground(.hidden)
+            .sheetTopEdgeBlur()
             .navigationTitle(sharedTitle ?? "Private AI translation")
             .appBarTypography()
             .navigationBarTitleDisplayMode(.inline)

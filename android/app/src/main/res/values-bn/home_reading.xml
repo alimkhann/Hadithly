@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_start_reading">পড়া শুরু করুন</string>
+    <string name="home_reading_goals">পড়ার লক্ষ্য</string>
+    <string name="home_keep_reading">পড়া চালিয়ে যান</string>
+    <string name="home_goal_of">আপনার %1$s লক্ষ্যের মধ্যে</string>
+    <string name="home_activity_unavailable">পড়ার কার্যকলাপ এখন উপলব্ধ নয়।</string>
+    <string name="home_activity_local">পড়ার কার্যকলাপ শুধু এই ডিভাইসে থাকে।</string>
+</resources>

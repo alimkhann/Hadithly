@@ -23,7 +23,7 @@
     <string name="la2_usage" formatted="false">Partager des statistiques d’utilisation privées</string>
     <string name="la2_usage_explanation">Partage des résultats regroupés via Convex avec PostHog EU. Aucun texte de lecture, cible, compte ou identité d’appareil. Désactiver efface les statistiques en attente. Les totaux publiés ne permettent pas de vous identifier.</string>
     <string name="la2_more_translations">Plus de traductions par IA</string>
-    <string name="la2_allowance">5 nouvelles traductions gratuites ou 100 avec Pro sur 7 jours glissants. Les traductions approuvées et en cache restent gratuites.</string>
+    <string name="la2_allowance">5 nouvelles traductions gratuites ou 100 avec Hadithly+ sur 7 jours glissants. Les traductions approuvées et en cache restent gratuites.</string>
     <string name="la2_monthly">Mensuel</string>
     <string name="la2_annual">Annuel</string>
     <string name="la2_subscribe_monthly">S’abonner mensuellement</string>
@@ -35,8 +35,10 @@
     <string name="la2_privacy">Confidentialité</string>
     <string name="la2_terms">Conditions</string>
     <string name="la2_renewal">Les abonnements se renouvellent automatiquement. Gérez ou annulez votre abonnement dans votre compte de boutique.</string>
-    <string name="la2_checking">Vérification de l’accès Pro…</string>
+    <string name="la2_checking">Vérification de l’accès Hadithly+…</string>
     <string name="la2_cancelled">Achat annulé. Vous pouvez continuer à lire.</string>
-    <string name="la2_pending">Paiement en attente. Pro sera débloqué après confirmation de la boutique.</string>
+    <string name="la2_pending">Paiement en attente. Hadithly+ sera débloqué après confirmation de la boutique.</string>
     <!-- UI-polish locale entries are generated drafts; native review pending. -->
+    <string name="paywall_free_cached">Les traductions existantes et mises en cache restent gratuites.</string>
+    <string name="paywall_own_devices">Vos appareils</string>
 </resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_launcher_home">होम स्क्रीन</string>
+    <string name="widget_premium_preview">Hadithly+ स्वरूप का पूर्वावलोकन</string>
+    <string name="widget_see_plus">Hadithly+ देखें</string>
+    <string name="widget_add_standard">मानक विजेट जोड़ें</string>
+    <string name="widget_apply_appearance">स्वरूप लागू करें</string>
+    <string name="widget_resize_launcher">जोड़ने के बाद होम स्क्रीन पर विजेट का आकार बदलें।</string>
+    <string name="profile_widget_large">बड़ा</string>
+    <string name="widget_example">उदाहरण</string>
+</resources>

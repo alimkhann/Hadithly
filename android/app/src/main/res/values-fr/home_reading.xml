@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_start_reading">Commencer la lecture</string>
+    <string name="home_reading_goals">Objectifs de lecture</string>
+    <string name="home_keep_reading">Continuer la lecture</string>
+    <string name="home_goal_of">sur votre objectif de %1$s</string>
+    <string name="home_activity_unavailable">L’activité de lecture est momentanément indisponible.</string>
+    <string name="home_activity_local">L’activité de lecture reste sur cet appareil.</string>
+</resources>

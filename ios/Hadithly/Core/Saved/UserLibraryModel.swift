@@ -91,6 +91,17 @@ struct LibraryReadTransport {
     let positions: () -> AnyPublisher<SyncPositionsSnapshot, Error>
 }
 
+/// Ephemeral bridge from exact rendered reading content to the matching widget position.
+struct ContinueWidgetExcerptBinding: Equatable {
+    enum Target: Equatable {
+        case library(ReadingPositionAnchor, contentVersion: String)
+        case guest(collection: String, canonicalID: String, manifestDigest: String)
+    }
+    let target: Target
+    let updatedAt: Double
+    let excerpt: WidgetContinueExcerpt
+}
+
 /// Single facade over the user's personal data — bookmarks, favorites, notes,
 /// reading progress — for both auth states. Signed in, everything is realtime
 /// through Convex subscriptions; guests read and write the SwiftData store,
@@ -100,6 +111,9 @@ struct LibraryReadTransport {
 final class UserLibraryModel {
     enum LoadState { case loading, ready, failed }
     private(set) var loadState: LoadState = .loading
+    private(set) var positionsLoadState: LoadState = .loading
+    /// A projected local position alone does not prove the rest of history is empty.
+    private(set) var positionsComplete = false
     private(set) var savedItems: [SavedItemEntry] = []
     private(set) var folders: [SavedFolder] = []
     private(set) var lastFolderDeletion: SavedFolderDeletion?
@@ -125,11 +139,27 @@ final class UserLibraryModel {
     private var scopedOwner: LibrarySyncOwner?
     private var scopedSession: LibrarySyncSession?
     private var epoch = UUID()
+    private(set) var continueWidgetExcerpt: ContinueWidgetExcerptBinding?
+
+    func captureContinueWidgetExcerpt(_ binding: ContinueWidgetExcerptBinding, scope: UUID?) {
+        guard isActionCurrent(scope), binding.updatedAt.isFinite,
+              binding.updatedAt >= (continueWidgetExcerpt?.updatedAt ?? 0) else { return }
+        continueWidgetExcerpt = binding
+    }
+
     private var cancellables: Set<AnyCancellable> = []
     private var subscriptionsActive = false
+    private enum ReadKind: Hashable { case saved, positions }
+    private let initialReadTimeout: Duration
+    @ObservationIgnored private var initialReadDeadlines: [ReadKind: Task<Void, Never>] = [:]
+    @ObservationIgnored private var initialReadUnavailable: Set<ReadKind> = []
     private enum DeferredSnapshot {
         case saved(SyncSavedSnapshot)
         case positions(SyncPositionsSnapshot)
+
+        var kind: ReadKind {
+            switch self { case .saved: .saved; case .positions: .positions }
+        }
 
         var version: Double {
             switch self { case .saved(let value): value.version; case .positions(let value): value.version }
@@ -156,10 +186,13 @@ final class UserLibraryModel {
 
     init(guestData: GuestDataStore) {
         self.guestData = guestData; self.reads = nil; self.sync = nil; self.currentSession = { nil }
+        self.initialReadTimeout = .seconds(12)
     }
 
-    init(reads: LibraryReadTransport, guestData: GuestDataStore, sync: LibrarySync, currentSession: @escaping () -> LibrarySyncSession?) {
+    init(reads: LibraryReadTransport, guestData: GuestDataStore, sync: LibrarySync,
+         currentSession: @escaping () -> LibrarySyncSession?, initialReadTimeout: Duration = .seconds(12)) {
         self.reads = reads; self.guestData = guestData; self.sync = sync; self.currentSession = currentSession
+        self.initialReadTimeout = initialReadTimeout
     }
 
     convenience init(convex: ConvexClientWithAuth<String>, guestData: GuestDataStore, sync: LibrarySync, currentSession: @escaping () -> LibrarySyncSession?) {
@@ -207,7 +240,11 @@ final class UserLibraryModel {
             subscriptionRetriesLeft = 5
         }
         guard let session else { loadGuestData(); return }
-        guard let owner else { loadState = .loading; return }
+        guard let owner else {
+            awaitInitialRead(.saved, session: session, owner: nil)
+            awaitInitialRead(.positions, session: session, owner: nil)
+            return
+        }
         reloadAccount(owner)
         guard !subscriptionsActive, reads != nil else { return }
         subscriptionsActive = true
@@ -226,13 +263,63 @@ final class UserLibraryModel {
         do {
             let value = try guestData.libraryProjection(owner)
             positionsSnapshotVersion = value.positionsSnapshotVersion
+            positionsComplete = value.hasPositionsBase
             savedItems = value.items; folders = value.folders; progress = value.progress
             unavailableTargets = value.unavailableTargets
             bookmarks = value.items.compactMap { item in item.bookmarkCreatedAt.map { .init(rowId: item.hadithId, createdAt: $0, hadith: item.hadith) } }
             favorites = value.items.compactMap { item in item.favoriteCreatedAt.map { .init(rowId: item.hadithId, createdAt: $0, hadith: item.hadith) } }
             notes = value.items.compactMap { item in item.noteContent.map { .init(rowId: item.hadithId, createdAt: item.noteCreatedAt ?? item.createdAt, updatedAt: item.noteUpdatedAt ?? item.updatedAt, noteContent: $0, hadith: item.hadith) } }
-            loadState = value.hasSavedBase || !value.items.isEmpty ? .ready : .loading
-        } catch { loadState = .failed }
+            if value.hasSavedBase || !value.items.isEmpty {
+                resolveInitialRead(.saved)
+            } else if let session = scopedSession {
+                awaitInitialRead(.saved, session: session, owner: owner)
+            }
+            if value.hasPositionsBase || !value.progress.isEmpty || !value.unavailableTargets.isEmpty {
+                resolveInitialRead(.positions)
+            } else if let session = scopedSession {
+                awaitInitialRead(.positions, session: session, owner: owner)
+            }
+        } catch {
+            loadState = .failed
+            positionsLoadState = .failed
+        }
+    }
+
+    private func state(for kind: ReadKind) -> LoadState {
+        switch kind { case .saved: loadState; case .positions: positionsLoadState }
+    }
+
+    private func setReadState(_ state: LoadState, for kind: ReadKind) {
+        switch kind {
+        case .saved: loadState = state
+        case .positions: positionsLoadState = state
+        }
+    }
+
+    private func resolveInitialRead(_ kind: ReadKind) {
+        initialReadUnavailable.remove(kind)
+        initialReadDeadlines.removeValue(forKey: kind)?.cancel()
+        setReadState(.ready, for: kind)
+    }
+
+    private func awaitInitialRead(_ kind: ReadKind, session: LibrarySyncSession, owner: LibrarySyncOwner?) {
+        setReadState(initialReadUnavailable.contains(kind) ? .failed : .loading, for: kind)
+        guard !initialReadUnavailable.contains(kind), initialReadDeadlines[kind] == nil else { return }
+        let capturedEpoch = epoch
+        let timeout = initialReadTimeout
+        initialReadDeadlines[kind] = Task { [weak self] in
+            do { try await Task.sleep(for: timeout) } catch { return }
+            guard let self, !Task.isCancelled, epoch == capturedEpoch, scopedSession == session,
+                  scopedOwner == owner, currentSession() == session else { return }
+            initialReadDeadlines.removeValue(forKey: kind)
+            if state(for: kind) != .ready { markInitialReadUnavailable(kind) }
+        }
+    }
+
+    private func markInitialReadUnavailable(_ kind: ReadKind) {
+        initialReadUnavailable.insert(kind)
+        initialReadDeadlines.removeValue(forKey: kind)?.cancel()
+        setReadState(.failed, for: kind)
     }
 
     private func folderReference(_ id: String?) -> SyncFolderReference {
@@ -507,13 +594,13 @@ final class UserLibraryModel {
     private func subscribeAll(owner: LibrarySyncOwner, session: LibrarySyncSession, epoch: UUID) {
         guard let reads else { return }
         reads.saved().receive(on: DispatchQueue.main).sink(receiveCompletion: { [weak self] completion in
-            if case .failure = completion { self?.subscriptionFailed(owner: owner, session: session, epoch: epoch) }
+            if case .failure = completion { self?.subscriptionFailed(.saved, owner: owner, session: session, epoch: epoch) }
         }, receiveValue: { [weak self] snapshot in
             guard let self, matches(owner, session: session, epoch: epoch), snapshot.ownerKey == owner.key else { return }
             receiveSnapshot(.saved(snapshot), owner: owner, session: session, epoch: epoch)
         }).store(in: &cancellables)
         reads.positions().receive(on: DispatchQueue.main).sink(receiveCompletion: { [weak self] completion in
-            if case .failure = completion { self?.subscriptionFailed(owner: owner, session: session, epoch: epoch) }
+            if case .failure = completion { self?.subscriptionFailed(.positions, owner: owner, session: session, epoch: epoch) }
         }, receiveValue: { [weak self] snapshot in
             guard let self, matches(owner, session: session, epoch: epoch), snapshot.ownerKey == owner.key else { return }
             receiveSnapshot(.positions(snapshot), owner: owner, session: session, epoch: epoch)
@@ -522,7 +609,7 @@ final class UserLibraryModel {
 
     private func receiveSnapshot(_ snapshot: DeferredSnapshot, owner: LibrarySyncOwner, session: LibrarySyncSession, epoch: UUID) {
         guard snapshot.version.isFinite, snapshot.version >= 0, snapshot.version.rounded(.down) == snapshot.version else {
-            loadState = .failed
+            markInitialReadUnavailable(snapshot.kind)
             return
         }
         if readerMotion.isQuiet, deferredSnapshots.isEmpty, deferredSnapshotsTask == nil {
@@ -559,12 +646,12 @@ final class UserLibraryModel {
                 try guestData.cachePositionsSnapshot(value, owner: owner)
                 reloadAccount(owner)
             }
-        } catch { loadState = .failed }
+        } catch { markInitialReadUnavailable(snapshot.kind) }
     }
 
-    private func subscriptionFailed(owner: LibrarySyncOwner, session: LibrarySyncSession, epoch: UUID) {
+    private func subscriptionFailed(_ kind: ReadKind, owner: LibrarySyncOwner, session: LibrarySyncSession, epoch: UUID) {
         guard matches(owner, session: session, epoch: epoch) else { return }
-        if savedItems.isEmpty { loadState = .failed }
+        if state(for: kind) != .ready { markInitialReadUnavailable(kind) }
         cancellables.removeAll(); subscriptionsActive = false
         guard subscriptionRetriesLeft > 0 else { return }
         subscriptionRetriesLeft -= 1
@@ -578,11 +665,15 @@ final class UserLibraryModel {
 
     private func unsubscribe() {
         guestReaderMotion.reset()
+        initialReadDeadlines.values.forEach { $0.cancel() }
+        initialReadDeadlines.removeAll()
+        initialReadUnavailable.removeAll()
         deferredSnapshotsTask?.cancel(); deferredSnapshotsTask = nil
         deferredSnapshots.removeAll()
         positionsSnapshotVersion = -1
         guestData.discardDecodedPartitions()
         epoch = UUID(); retryTask?.cancel(); retryTask = nil
+        continueWidgetExcerpt = nil
         cancellables.removeAll(); subscriptionsActive = false
         savedItems = []
         folders = []
@@ -591,6 +682,7 @@ final class UserLibraryModel {
         notes = []
         progress = []
         unavailableTargets = []
+        positionsComplete = false
         undoActions = [:]; folderUndo = nil; guestFolderDeletion = nil; lastFolderDeletion = nil
     }
 
@@ -598,7 +690,12 @@ final class UserLibraryModel {
 
     private func loadGuestData() {
         guard !isSignedIn() else { return }
-        defer { lastWriteFailed = guestData.lastWriteFailed; loadState = guestData.lastWriteFailed ? .failed : .ready }
+        defer {
+            lastWriteFailed = guestData.lastWriteFailed
+            loadState = lastWriteFailed ? .failed : .ready
+            positionsLoadState = loadState
+            positionsComplete = !lastWriteFailed
+        }
         bookmarks = guestData.bookmarkDrafts().map { draft in
             SavedEntry(
                 rowId: "guest-bookmark-\(draft.hadithId)",
@@ -731,6 +828,7 @@ extension LibraryLocalSource {
 @MainActor
 struct LibraryProjection {
     let hasSavedBase: Bool
+    let hasPositionsBase: Bool
     let positionsSnapshotVersion: Double
     let items: [SavedItemEntry]
     let folders: [SavedFolder]
@@ -740,6 +838,7 @@ struct LibraryProjection {
     init(_ state: LibraryPartitionState, owner: LibrarySyncOwner, observed: LibrarySavedObservation) throws {
         positionsSnapshotVersion = state.positionsSnapshot?.version ?? -1
         hasSavedBase = state.savedSnapshot != nil
+        hasPositionsBase = state.positionsSnapshot != nil
         func date(_ value: Double) -> Date { Date(timeIntervalSince1970: value / 1_000) }
         func reference(_ value: SyncHadithSummary) -> HadithRef {
             .init(

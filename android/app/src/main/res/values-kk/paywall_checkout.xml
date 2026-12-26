@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paywall_welcome">Hadithly+ қызметіне қош келдіңіз</string>
+    <string name="paywall_thanks">Hadithly қолданбасын қолдағаныңызға рақмет.</string>
+    <string name="paywall_preview_no_change">Тек алдын ала қарау. Жазылым өзгерген жоқ.</string>
+    <string name="paywall_preview_no_payment">Тек алдын ала қарау. Төлем алынбайды.</string>
+    <string name="paywall_confirming">Жазылым расталуда…</string>
+    <string name="paywall_connecting_play">Google Play қызметіне қосылуда…</string>
+    <string name="paywall_continue">Жалғастыру</string>
+    <string name="paywall_preview_success">Сәтті сатып алуды көру</string>
+    <string name="paywall_back_to_plans">Тарифтерге оралу</string>
+    <string name="paywall_preview_purchase">Сатып алуды көру</string>
+    <string name="paywall_local_preview">Жазылымды жергілікті алдын ала қарау. Бағалар мен сатып алулар Google Play жинағында қолжетімді.</string>
+</resources>

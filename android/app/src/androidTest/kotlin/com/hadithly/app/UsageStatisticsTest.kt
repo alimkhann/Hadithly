@@ -54,6 +54,118 @@ class UsageStatisticsTest {
             store.setSharing(false); assertFalse(prefs.contains("analytics.counts.v1"))
         } finally { scope.cancel(); prefs.edit().clear().commit() }
     }
+    @Test fun readingActivationAndExactDayReturnSurviveRestartWithoutIdentity() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("la2-test-" + UUID.randomUUID(), 0)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val day = 86_400_000L
+        var now = day * 100 + 100_000
+        val cohortKey = "analytics.readingCohort.v1"
+        fun counts() = JSONObject(prefs.getString("analytics.counts.v1", "{}")!!).optJSONObject("counts") ?: JSONObject()
+        try {
+            val store = UsageStatistics(prefs, "invalid", scope, now = { now })
+            store.firstReaderSucceeded()
+            assertFalse(prefs.contains(cohortKey))
+            store.startOnboarding()
+            now += 60_000
+            store.completeOnboarding(AnalyticsMetric.onboardingCompletedGuest)
+            repeat(2) { store.firstReaderSucceeded() }
+            assertEquals(1, counts().getInt("onboarding_completed.activation_under_5m"))
+            assertEquals("active:100:0", prefs.getString(cohortKey, null))
+            now += day
+            val restarted = UsageStatistics(prefs, "invalid", scope, now = { now })
+            repeat(2) { restarted.firstReaderSucceeded() }
+            assertEquals(1, counts().getInt("onboarding_completed.reading_return_d1"))
+            now += day * 2
+            restarted.firstReaderSucceeded()
+            assertFalse(counts().has("onboarding_completed.reading_return_d7"))
+            now += day * 4
+            repeat(2) { restarted.firstReaderSucceeded() }
+            assertEquals(1, counts().getInt("onboarding_completed.reading_return_d7"))
+            assertEquals("done", prefs.getString(cohortKey, null))
+            restarted.setSharing(false)
+            assertFalse(prefs.contains(cohortKey))
+            assertFalse(prefs.contains("analytics.counts.v1"))
+        } finally { scope.cancel(); prefs.edit().clear().commit() }
+    }
+
+    @Test fun onboardingReplayCountsOnlyAVisiblePostCompletionReader() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("la2-test-" + UUID.randomUUID(), 0)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = UsageStatistics(prefs, "invalid", scope)
+            fun counts() = JSONObject(prefs.getString("analytics.counts.v1", "{}")!!).getJSONObject("counts")
+            repeat(2) {
+                store.record(AnalyticsMetric.onboardingStepWelcomeViewed)
+                store.startOnboarding()
+                store.record(AnalyticsMetric.onboardingStepLanguageViewed)
+            }
+            store.record(AnalyticsMetric.onboardingStepDemoViewed)
+            store.record(AnalyticsMetric.onboardingStepDemoUsed)
+            store.record(AnalyticsMetric.onboardingStepLanguageViewed)
+            store.record(AnalyticsMetric.onboardingStepDemoViewed)
+            store.firstReaderSucceeded()
+            val previewOnly = counts()
+            assertEquals(1, previewOnly.getInt("onboarding_step.ordered_started"))
+            assertEquals(1, previewOnly.getInt("onboarding_step.ordered_language"))
+            assertEquals(1, previewOnly.getInt("onboarding_step.ordered_demo"))
+            assertEquals(1, previewOnly.getInt("onboarding_step.demo_used"))
+            assertFalse(previewOnly.has("onboarding_step.ordered_completed"))
+            assertFalse(previewOnly.has("onboarding_step.ordered_first_reader"))
+            assertFalse(previewOnly.has("onboarding_completed.first_reader_success"))
+
+            store.record(AnalyticsMetric.onboardingStepEntryViewed)
+            store.completeOnboarding(AnalyticsMetric.onboardingCompletedGuest)
+            assertEquals(1, counts().getInt("onboarding_step.ordered_completed"))
+            assertFalse(counts().has("onboarding_step.ordered_first_reader"))
+            val measurement = ReaderMeasurement()
+            measurement.begin(guest = true, restoration = false, notification = false).forEach(store::record)
+            assertFalse(counts().has("onboarding_step.ordered_first_reader"))
+            measurement.visible(offline = false).forEach(store::record)
+            assertTrue(measurement.rendered)
+            repeat(2) { store.firstReaderSucceeded() }
+            assertEquals(1, counts().getInt("onboarding_step.ordered_first_reader"))
+            assertEquals(1, counts().getInt("onboarding_completed.first_reader_success"))
+        } finally { scope.cancel(); prefs.edit().clear().commit() }
+    }
+
+    @Test fun additionalOnboardingStagesAreBoundedAnonymousReachCounts() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("la2-test-" + UUID.randomUUID(), 0)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var now = 3_600_000_000L
+        try {
+            val store = UsageStatistics(prefs, "invalid", scope, now = { now })
+            store.record(AnalyticsMetric.onboardingStepOrderedIntent)
+            store.record(AnalyticsMetric.onboardingStepWelcomeViewed)
+            repeat(2) {
+                store.record(AnalyticsMetric.onboardingStepOrderedIntent)
+                store.record(AnalyticsMetric.onboardingStepOrderedSource)
+                store.record(AnalyticsMetric.onboardingStepOrderedAppearance)
+                store.record(AnalyticsMetric.onboardingStepOrderedDailyGoal)
+                store.record(AnalyticsMetric.onboardingStepOrderedWeeklyGoal)
+            }
+            now += 1_801_000
+            store.record(AnalyticsMetric.onboardingStepOrderedReminder)
+            val counts = JSONObject(prefs.getString("analytics.counts.v1", "{}")!!).getJSONObject("counts")
+            assertEquals(6, counts.length())
+            listOf("started", "intent", "source", "appearance", "daily_goal", "weekly_goal").forEach {
+                assertEquals(1, counts.getInt("onboarding_step.ordered_" + it))
+            }
+            store.setSharing(false)
+            assertFalse(prefs.contains("analytics.counts.v1"))
+            prefs.edit().putString("analytics.counts.v1", "existing counters").putBoolean("analytics.sharing", true).commit()
+            val disabled = UsageStatistics(prefs, "https://fixture.convex.cloud", scope, collectionAllowed = false)
+            disabled.setSharing(true)
+            disabled.record(AnalyticsMetric.onboardingStepWelcomeViewed)
+            disabled.flush()
+            disabled.clearPending()
+            assertFalse(disabled.sharing.value)
+            assertTrue(prefs.getBoolean("analytics.sharing", false))
+            assertEquals("existing counters", prefs.getString("analytics.counts.v1", null))
+        } finally { scope.cancel(); prefs.edit().clear().commit() }
+    }
     @Test fun paywallSequenceRejectsOutOfOrderAndRepeatedStages() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("la2-test-" + UUID.randomUUID(), 0)
@@ -75,7 +187,7 @@ class UsageStatisticsTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         org.junit.Assume.assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:3210")
         val app = instrumentation.targetContext.applicationContext as HadithlyApplication
-        val prefs = app.getSharedPreferences("usageStatistics", 0)
+        val prefs = app.getSharedPreferences("usageStatisticsFixture", 0)
         val first = com.hadithly.app.core.data.LibrarySyncSession("a", "H38_PRIVATE_first")
         val refresh = first.copy(id = "a2")
         val second = first.copy(id = "b", subject = "H38_PRIVATE_second")

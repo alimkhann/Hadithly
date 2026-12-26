@@ -1,5 +1,8 @@
 package com.hadithly.app.features.settings
 
+import android.content.Context
+import com.hadithly.app.R
+import com.hadithly.app.core.data.LibrarySyncSession
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -16,15 +19,15 @@ enum class SettingsDestination(
     val title: String,
     val subtitle: String,
 ) {
-    PROFILE("profile", "Profile", "Picture, name, username"),
     APPEARANCE("appearance", "Appearance", "System, Light, Paper, Dark"),
     APP_LANGUAGE("appLanguage", "App language", "Interface language"),
     HADITH_TRANSLATION("hadithTranslation", "Hadith translation", "Translation language"),
     READING_AND_TYPE("readingAndType", "Reading & type", "Direction, visibility, Arabic type"),
-    ACTIVITY("activity", "Reading activity", "Private reading goals and minutes"),
+    ACCESSIBILITY("accessibility", "Accessibility", "Device accessibility preferences"),
+    ACTIVITY("activity", "Statistics", "Reading time and trends"),
     OFFLINE_STORAGE("offlineStorage", "Offline storage", "Collections, updates, usage"),
     NOTIFICATIONS("notifications", "Notifications", "Daily hadith reminder"),
-    SUBSCRIPTION("subscription", "Subscription", "Free or Pro"),
+    SUBSCRIPTION("subscription", "Subscription", "Free or Hadithly+"),
     PRIVACY_AND_DATA("privacyAndData", "Privacy & data", "Export, policies, deletion"),
     HELP_AND_SUPPORT("helpAndSupport", "Help & support", "Contact, FAQ, share"),
     ABOUT_AND_LEGAL("aboutAndLegal", "About & legal", "Version, licenses, terms"),
@@ -42,6 +45,8 @@ object SettingsLinks {
     const val PLAY_SUBSCRIPTIONS = "https://play.google.com/store/account/subscriptions"
     const val SUPPORT_EMAIL = "support@hadithly.app"
     const val SHARE_URL = "https://hadithly.app"
+    fun shareMessage(context: Context): String =
+        context.getString(R.string.profile_share_copy) + "\n" + SHARE_URL
 }
 
 /**
@@ -83,9 +88,13 @@ object SettingsExport {
 
 /** Subscription display derived from the `users:getCurrentUser` row. */
 object SettingsSubscription {
+    /** Unknown and already-paid accounts use subscription management instead of an offer. */
+    fun canOpenOffer(tier: String?, session: LibrarySyncSession?, hasStoreEntitlement: Boolean): Boolean =
+        tier == "free" && session != null && !hasStoreEntitlement
+
     fun displayName(tier: String?): String = when (tier) {
-        "pro" -> "Hadithly Pro"
-        "trial" -> "Pro trial"
+        "pro" -> "Hadithly+"
+        "trial" -> "Hadithly+ trial"
         else -> "Free"
     }
 

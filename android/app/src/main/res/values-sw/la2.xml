@@ -23,7 +23,7 @@
     <string name="la2_usage" formatted="false">Shiriki takwimu za matumizi binafsi</string>
     <string name="la2_usage_explanation">Hushiriki matokeo yaliyokusanywa kupitia Convex na PostHog EU. Hakuna maandishi ya kusoma, lengwa, au utambulisho wa akaunti au kifaa unaotumwa. Kuzima hufuta takwimu zinazosubiri. Jumla zilizochapishwa haziwezi kukutambulisha.</string>
     <string name="la2_more_translations">Tafsiri zaidi za AI</string>
-    <string name="la2_allowance">Tafsiri mpya 5 bila malipo au 100 ukiwa na Pro ndani ya siku 7 zinazosogea. Tafsiri zilizoidhinishwa na zilizohifadhiwa hubaki bila malipo.</string>
+    <string name="la2_allowance">Tafsiri mpya 5 bila malipo au 100 ukiwa na Hadithly+ ndani ya siku 7 zinazosogea. Tafsiri zilizoidhinishwa na zilizohifadhiwa hubaki bila malipo.</string>
     <string name="la2_monthly">Kila mwezi</string>
     <string name="la2_annual">Kila mwaka</string>
     <string name="la2_subscribe_monthly">Jisajili kila mwezi</string>
@@ -35,8 +35,10 @@
     <string name="la2_privacy">Faragha</string>
     <string name="la2_terms">Masharti</string>
     <string name="la2_renewal">Usajili hujisasisha kiotomatiki. Dhibiti au ughairi katika akaunti yako ya duka.</string>
-    <string name="la2_checking">Inakagua ufikiaji wa Pro…</string>
+    <string name="la2_checking">Inakagua ufikiaji wa Hadithly+…</string>
     <string name="la2_cancelled">Ununuzi umeghairiwa. Unaweza kuendelea kusoma.</string>
-    <string name="la2_pending">Malipo yanasubiri. Pro itafunguliwa baada ya duka kuthibitisha.</string>
+    <string name="la2_pending">Malipo yanasubiri. Hadithly+ itafunguliwa baada ya duka kuthibitisha.</string>
     <!-- UI-polish locale entries are generated drafts; native review pending. -->
+    <string name="paywall_free_cached">Tafsiri zilizopo na zilizohifadhiwa bado ni bure.</string>
+    <string name="paywall_own_devices">Vifaa vyako</string>
 </resources>

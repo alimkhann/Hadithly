@@ -72,6 +72,15 @@ final class ReaderR4Tests: XCTestCase {
 
     // MARK: Themes
 
+    func testSheetGlassTintTracksEnabledSceneryAndDimming() {
+        XCTAssertEqual(SheetGlassPolicy.sceneTintStrength(visible: true, dim: 0, dark: true), 0.15)
+        XCTAssertEqual(SheetGlassPolicy.sceneTintStrength(visible: true, dim: 0.5, dark: true), 0.075)
+        XCTAssertEqual(SheetGlassPolicy.sceneTintStrength(visible: true, dim: 0, dark: false), 0.09)
+        XCTAssertEqual(SheetGlassPolicy.sceneTintStrength(visible: false, dim: 0, dark: true), 0)
+        XCTAssertEqual(SheetGlassPolicy.sceneTintStrength(visible: true, dim: 1, dark: true), 0)
+        XCTAssertEqual(SheetGlassPolicy.sceneTintStrength(visible: true, dim: .nan, dark: true), 0)
+    }
+
     func testResolvedPalettesPerTheme() {
         XCTAssertEqual(ReaderPalette.resolved(.dark, systemDark: false), .dark)
         XCTAssertEqual(ReaderPalette.resolved(.dark, systemDark: true), .dark)

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_start_reading">مطالعہ شروع کریں</string>
+    <string name="home_reading_goals">مطالعے کے اہداف</string>
+    <string name="home_keep_reading">مطالعہ جاری رکھیں</string>
+    <string name="home_goal_of">آپ کے %1$s کے ہدف میں سے</string>
+    <string name="home_activity_unavailable">مطالعے کی سرگرمی ابھی دستیاب نہیں ہے۔</string>
+    <string name="home_activity_local">مطالعے کی سرگرمی صرف اسی آلے پر رہتی ہے۔</string>
+</resources>

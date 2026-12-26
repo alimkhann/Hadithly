@@ -4,6 +4,7 @@ import com.clerk.api.network.model.error.ClerkErrorResponse
 import com.clerk.api.network.model.error.Error
 import com.clerk.api.network.serialization.ClerkResult
 import com.hadithly.app.core.data.SubscriptionStatusResult
+import com.hadithly.app.features.settings.ProfileAvatarStyle
 import com.hadithly.app.features.settings.ProfileNotice
 import com.hadithly.app.features.settings.profileUsernameFailure
 import com.hadithly.app.features.settings.SettingsDeletionCopy
@@ -25,6 +26,16 @@ import org.junit.Test
  * Mirrors iOS SettingsS1Tests.
  */
 class SettingsS1Test {
+    @Test fun profileAvatarUrlsRequireClerkOrVerifiedGoogleHost() {
+        assertTrue(ProfileAvatarStyle.safeUrl("https://img.clerk.com/a") != null)
+        assertNull(ProfileAvatarStyle.safeUrl("https://lh3.googleusercontent.com/a"))
+        assertTrue(ProfileAvatarStyle.safeUrl("https://lh3.googleusercontent.com/a", true) != null)
+        listOf("http://img.clerk.com/a", "https://img.clerk.com.evil.example/a", "https://user@img.clerk.com/a").forEach {
+            assertNull(ProfileAvatarStyle.safeUrl(it, true))
+        }
+        assertEquals(ProfileAvatarStyle.PERSON, ProfileAvatarStyle.current(null))
+    }
+
     @Test fun profileFailuresUseCodesAndBoundUnknownDetails() {
         for (code in listOf("form_username_in_use", "form_identifier_exists", "unknown_provider_code")) {
             val failure = ClerkResult.Failure(error = ClerkErrorResponse(errors = listOf(
@@ -51,7 +62,7 @@ class SettingsS1Test {
     fun requiredS1DestinationsExist() {
         val ids = SettingsDestination.entries.map { it.id }.toSet()
         listOf(
-            "profile", "appearance", "appLanguage", "hadithTranslation",
+            "appearance", "appLanguage", "hadithTranslation",
             "offlineStorage", "notifications", "subscription",
             "privacyAndData", "helpAndSupport", "aboutAndLegal",
             "readingAndType",
@@ -116,9 +127,28 @@ class SettingsS1Test {
     }
 
     @Test
+    fun onlyVerifiedFreeAccountsOpenTheGeneralOffer() {
+        val owner = com.hadithly.app.core.data.LibrarySyncSession("session-a", "account-a")
+        val anotherSession = owner.copy(id = "session-b")
+        val otherAccount = owner.copy(subject = "account-b")
+        assertTrue(SettingsSubscription.canOpenOffer("free", owner, false))
+        assertFalse(SettingsSubscription.canOpenOffer("free", null, false))
+        assertFalse(SettingsSubscription.canOpenOffer(null, owner, false))
+        assertFalse(SettingsSubscription.canOpenOffer("pro", owner, false))
+        assertFalse(SettingsSubscription.canOpenOffer("trial", owner, false))
+        assertFalse(SettingsSubscription.canOpenOffer("free", owner, true))
+        val general = com.hadithly.app.features.purchases.PaywallEntry.General(owner)
+        assertTrue(general.permits(owner))
+        assertFalse(general.permits(null))
+        assertFalse(general.permits(anotherSession))
+        assertFalse(general.permits(otherAccount))
+        assertTrue(com.hadithly.app.features.purchases.PaywallEntry.Quota.permits(null))
+    }
+
+    @Test
     fun subscriptionDisplayNames() {
-        assertEquals("Hadithly Pro", SettingsSubscription.displayName("pro"))
-        assertEquals("Pro trial", SettingsSubscription.displayName("trial"))
+        assertEquals("Hadithly+", SettingsSubscription.displayName("pro"))
+        assertEquals("Hadithly+ trial", SettingsSubscription.displayName("trial"))
         assertEquals("Free", SettingsSubscription.displayName("free"))
         assertEquals("Free", SettingsSubscription.displayName(null))
     }

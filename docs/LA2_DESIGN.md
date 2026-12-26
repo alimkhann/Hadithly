@@ -20,6 +20,26 @@ batch UUID. It expires within 24 hours, including during retry backoff. A UUID i
 used for one summary's at-most-three attempts and never exported. No stable
 installation or journey identifier exists. In-memory first-reading completion is
 bounded to thirty minutes after onboarding and does not survive process death.
+Expanded onboarding counts reach of intent, discovery source, appearance,
+daily goal, weekly goal and reminder screens once within the same start-hour
+cohort. These are optional screen reach counters, not the choices made within
+them or evidence of a fixed path. The original ordered activation milestones
+remain distinct.
+A separate bounded local cohort starts with observed onboarding and counts the
+first actual Reader render after completion once. In-process activation time
+is categorized as less than five minutes, less than thirty minutes, or later
+or resumed; no exact timestamp leaves the device. A coarse UTC day and a
+single progress marker expire after seven days (on next app use), leaving a
+non-identifying completion marker. Exact UTC D1 and D7 return counts require
+a successful Reader render, not merely opening the app. Opt-out, sign-out and
+account replacement clear cohort state. Fresh onboarding can enroll again.
+Counts refer to observed device-local flows, not unique installs or people.
+Caps, suppressed small buckets, delivery failure, account changes, and incomplete
+windows prevent treating ratios as complete retention; do not use PostHog
+person-based retention charts or infer DAU/MAU.
+ Debug/automation/functional previews do not transmit telemetry;
+designated synthetic local counter fixtures use a separate storage namespace.
+
 
 The HTTP ingress rejects credentials/cookies/browser origins, unknown fields,
 unknown versions/metrics, fractions, oversized counts and expired or future hours.

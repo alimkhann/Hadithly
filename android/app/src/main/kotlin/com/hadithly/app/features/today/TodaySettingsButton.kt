@@ -1,6 +1,12 @@
 package com.hadithly.app.features.today
 
 import android.graphics.BitmapFactory
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import com.hadithly.app.features.settings.ProfileAvatarStyle
+import com.hadithly.app.features.reader.ReaderEntryOrigin
+import com.hadithly.app.features.reader.rememberReaderCardOrigin
+import com.hadithly.app.features.settings.ProfileAvatarContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -17,6 +23,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -42,45 +50,32 @@ private val avatarClient by lazy {
 }
 
 @Composable
-internal fun TodaySettingsButton(onClick: () -> Unit) {
+internal fun TodaySettingsButton(
+    onClick: () -> Unit, onOrigin: ((ReaderEntryOrigin?) -> Unit)? = null,
+    onReturnOrigin: ((ReaderEntryOrigin?) -> Unit)? = null
+) {
+    val avatarOrigin = rememberReaderCardOrigin(24.dp)
     val session by Clerk.sessionFlow.collectAsStateWithLifecycle()
     val user = session?.takeIf { it.status == Session.SessionStatus.ACTIVE }?.user
-    val imageUrl = user?.imageUrl
-    val colors = LocalHadithlyColors.current
-    val label = stringResource(R.string.app_settings)
-    key(user?.id, imageUrl) {
-        val avatar by produceState<ImageBitmap?>(null, imageUrl) {
-            value = imageUrl?.let { withContext(Dispatchers.IO) { loadAvatar(it) } }
-        }
-        IconButton(
-            onClick = onClick,
-            modifier = Modifier.size(48.dp).wadiGlass(CircleShape, strength = .74f)
-                .testTag("today.settings")
-        ) {
-            val photo = avatar
-            if (photo == null) {
-                Icon(
-                    Icons.Filled.Person,
-                    label,
-                    tint = colors.textPrimary,
-                    modifier = Modifier.size(24.dp)
-                )
-            } else {
-                Image(
-                    photo,
-                    label,
-                    modifier = Modifier.size(36.dp).clip(CircleShape),
-                    contentScale = ContentScale.Crop
-                )
-            }
-        }
+    val owner = com.hadithly.app.core.session.currentLibrarySession()
+    val verified = user?.takeIf { owner?.subject == it.id && owner?.id == session?.id }
+    val label = stringResource(R.string.settings_profile)
+    IconButton(onClick = {
+        onOrigin?.invoke(avatarOrigin.capture())
+        onClick()
+    }, modifier = Modifier.size(48.dp).then(avatarOrigin.modifier)
+        .onGloballyPositioned { coordinates ->
+            onReturnOrigin?.invoke(coordinates.boundsInRoot().takeUnless { it.isEmpty }?.let { ReaderEntryOrigin(it, 24.dp) })
+        }.wadiGlass(CircleShape, strength = .74f)
+        .testTag("today.settings").semantics { contentDescription = label }) {
+        ProfileAvatarContent(verified, ProfileAvatarStyle.current(verified), 36.dp)
     }
 }
 
-private fun loadAvatar(raw: String): ImageBitmap? {
+internal fun loadAvatar(raw: String, allowGoogle: Boolean = false): ImageBitmap? {
     val url = raw.toHttpUrlOrNull()
         ?.takeIf {
-            it.isHttps && it.host in AvatarHosts && it.username.isEmpty() &&
+            it.isHttps && (it.host in AvatarHosts || allowGoogle && it.host == "lh3.googleusercontent.com") && it.username.isEmpty() &&
                 it.password.isEmpty()
         }
         ?: return null

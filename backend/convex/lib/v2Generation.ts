@@ -4,15 +4,27 @@ import { isLocalContentBackend } from "./developmentContent";
 import { comparisonProvenance, translationTextDigest } from "./v2Translation";
 
 export const V2_GENERATION_ENABLED = () => process.env.AI_ENABLE_V2_GENERATION === "true";
+// Legacy automatic means an isolated, synthetic test fixture only. Never let
+// shipping clients interpret that value as a real provider request.
 export const automaticRequest = { automatic: v.optional(v.literal(true)) };
+export const backgroundRequest = { background: v.optional(v.literal(true)) };
+export const backgroundGenerationEnabled = () =>
+  V2_GENERATION_ENABLED() && process.env.AI_ENABLE_V2_BACKGROUND_GENERATION === "true" && !!process.env.GEMINI_API_KEY;
+
+export function generationModeAllowed(target: V2GenerationTarget, automatic?: true, background?: true) {
+  if (!automatic && !background) return true;
+  if (automatic && background || !("schemaVersion" in target) || target.profile !== "arabic-direct-v1") return false;
+  return automatic ? localAutomaticFixture() : backgroundGenerationEnabled();
+}
 
 export function localAutomaticFixture() {
   return isLocalContentBackend(process.env.CONVEX_CLOUD_URL) &&
     process.env.AI_LAYERED_AUTOMATIC_FIXTURE === "true" && process.env.AI_ALLOW_UNATTESTED_DEV === "true";
 }
 
-export function challengeKey(key: string, automatic?: true) {
-  return automatic ? translationTextDigest(JSON.stringify(["local-fixture", key])) : key;
+export function challengeKey(key: string, automatic?: true, background?: true) {
+  const mode = automatic ? "local-fixture" : background ? "attested-background-v1" : null;
+  return mode ? translationTextDigest(JSON.stringify([mode, key])) : key;
 }
 
 export function supportsV2GenerationLocale(locale: string) {
@@ -66,7 +78,7 @@ const generationJobFields = {
 };
 export const v2GenerationJob = v.union(
   v.object({ ...legacyGenerationTarget.fields, ...generationJobFields }),
-  v.object({ ...layeredGenerationTarget.fields, ...generationJobFields, ...automaticRequest, accountDigest: v.optional(v.string()) }),
+  v.object({ ...layeredGenerationTarget.fields, ...generationJobFields, ...automaticRequest, ...backgroundRequest, accountDigest: v.optional(v.string()) }),
 );
 
 export async function v2GenerationKey(originalKey: string, locale: string, grantId: string, comparisonSHA256?: string, layeredProfile?: LayeredGenerationTarget["profile"]) {

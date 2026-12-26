@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_launcher_home">Басты экран</string>
+    <string name="widget_premium_preview">Hadithly+ көрінісін алдын ала қарау</string>
+    <string name="widget_see_plus">Hadithly+ көру</string>
+    <string name="widget_add_standard">Стандартты виджетті қосу</string>
+    <string name="widget_apply_appearance">Көріністі қолдану</string>
+    <string name="widget_resize_launcher">Қосқаннан кейін басты экранда виджет өлшемін өзгертіңіз.</string>
+    <string name="profile_widget_large">Үлкен</string>
+    <string name="widget_example">Мысал</string>
+</resources>

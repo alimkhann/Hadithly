@@ -1,8 +1,58 @@
 import XCTest
+import AppIntents
 
 @testable import Hadithly
 
 final class ContinueWidgetRouteTests: XCTestCase {
+    @MainActor func testShortcutInboxWaitsForVerifiedForegroundAndConsumesOnlyOnce() {
+        let inbox = ReadingShortcutInbox()
+        inbox.enqueue(.daily)
+        XCTAssertNil(inbox.take(active: false, verified: true))
+        XCTAssertNil(inbox.take(active: true, verified: false))
+        XCTAssertEqual(inbox.take(active: true, verified: true), .daily)
+        XCTAssertNil(inbox.take(active: true, verified: true))
+        inbox.enqueue(.daily)
+        inbox.enqueue(.resume)
+        XCTAssertEqual(inbox.take(active: true, verified: true), .resume)
+        XCTAssertNil(inbox.take(active: true, verified: true))
+    }
+
+    @MainActor func testNavigationOnlyShortcutsUseExistingTabsAndNoTargetData() async throws {
+        let inbox = ReadingShortcutInbox.shared
+        _ = try await OpenHadithLibraryIntent().perform()
+        XCTAssertNil(inbox.take(active: false, verified: true))
+        XCTAssertEqual(inbox.take(active: true, verified: true), .library)
+        XCTAssertEqual(ReadingShortcut.library.tab, 1)
+        _ = try await OpenSavedHadithsIntent().perform()
+        XCTAssertEqual(inbox.take(active: true, verified: true), .saved)
+        XCTAssertEqual(ReadingShortcut.saved.tab, 2)
+        _ = try await ShowReadingGoalIntent().perform()
+        XCTAssertNil(inbox.take(active: true, verified: false))
+        XCTAssertEqual(inbox.take(active: true, verified: true), .goal)
+        XCTAssertEqual(ReadingShortcut.goal.tab, 0)
+        XCTAssertNil(inbox.take(active: true, verified: true))
+    }
+
+    @MainActor func testContinueShortcutUsesExistingRouteWithoutTargetData() {
+        let router = LinkRouter()
+        router.requestContinue()
+        XCTAssertNil(router.pendingLink)
+        XCTAssertTrue(router.consumeContinueRequest())
+        XCTAssertFalse(router.consumeContinueRequest())
+    }
+
+    func testProfileDismissalDoesNotResumeUnderAnotherVerifiedAccount() {
+        let a = ReadingActivityScope.localAccount(.init(id: "session-a", subject: "reader-a"))
+        let renewed = ReadingActivityScope.localAccount(.init(id: "session-a2", subject: "reader-a"))
+        let b = ReadingActivityScope.localAccount(.init(id: "session-b", subject: "reader-b"))
+        XCTAssertTrue(ProfileReadingRequestGate.permits(captured: a, current: a))
+        XCTAssertFalse(ProfileReadingRequestGate.permits(captured: a, current: renewed))
+        XCTAssertFalse(ProfileReadingRequestGate.permits(captured: a, current: b))
+        XCTAssertFalse(ProfileReadingRequestGate.permits(captured: a, current: .guest))
+        XCTAssertFalse(ProfileReadingRequestGate.permits(captured: .guest, current: a))
+        XCTAssertTrue(ProfileReadingRequestGate.permits(captured: nil, current: a))
+    }
+
     func testGenericWidgetRequestUsesCurrentLibraryPosition() {
         let position = ReadingPosition.legacy(
             collectionSlug: "bukhari", providerHadithId: "57", volumeId: "2", updatedAt: 1_000
@@ -19,6 +69,64 @@ final class ContinueWidgetRouteTests: XCTestCase {
         XCTAssertEqual(target?.source, .continueReading)
         XCTAssertEqual(target?.position?.anchor.providerHadithId, "57")
         XCTAssertEqual(target?.position?.normalizedOffset, position.normalizedOffset)
+    }
+
+    @MainActor func testWidgetProgressRequiresExactSupportedAnchorAndCount() throws {
+        func destination(provider: String, ordinal: String, printed: String) -> ContinueWidgetRoute.Destination {
+            let position = ReadingPosition.legacy(
+                provider: provider, collectionSlug: "bukhari", providerHadithId: ordinal,
+                volumeId: "2", updatedAt: 1_000)!
+            let hadith = HadithRef(hadithId: "exact", collectionSlug: "bukhari", collectionName: "Bukhari",
+                                   volumeId: "2", hadithNumber: printed, arabicText: "", englishText: nil,
+                                   referenceDisplay: "Bukhari \(printed)", provider: provider)
+            return .library(.init(collectionSlug: "bukhari", hadith: hadith, position: position,
+                                  updatedAt: Date(timeIntervalSince1970: 1)), hadith)
+        }
+        let summaries = ["bukhari": LibraryModel.ProgressSummary(collectionSlug: "bukhari", state: "in_progress",
+                                                                   totalHadiths: 100, readOrdinal: 57)]
+        let good = try XCTUnwrap(ContinueWidgetRoute.snapshot(
+            for: destination(provider: "sunnah_now", ordinal: "57", printed: "812"), locale: "en", summaries: summaries))
+        XCTAssertEqual(good.progressOrdinal, 57)
+        XCTAssertEqual(good.progressTotal, 100)
+        XCTAssertEqual(good.progressFraction, 0.57)
+        for destination in [
+            destination(provider: "sunnah-com", ordinal: "57", printed: "57"),
+            destination(provider: "sunnah_now", ordinal: "101", printed: "1"),
+            destination(provider: "sunnah_now", ordinal: "57.1", printed: "57"),
+        ] {
+            let held = try XCTUnwrap(ContinueWidgetRoute.snapshot(for: destination, locale: "en", summaries: summaries))
+            XCTAssertNil(held.progressOrdinal)
+            XCTAssertNil(held.progressTotal)
+            XCTAssertNil(held.progressFraction)
+        }
+        XCTAssertNil(ContinueWidgetRoute.snapshot(for: destination(provider: "sunnah_now", ordinal: "57", printed: "57"),
+                                                  locale: "en", summaries: [:])?.progressFraction)
+    }
+
+    func testContinueExcerptRequiresExactPositionRevisionLanguageAndExpiry() throws {
+        let position = try XCTUnwrap(ReadingPosition.legacy(collectionSlug: "bukhari",
+            providerHadithId: "57", volumeId: "2", updatedAt: 1_000))
+        let hadith = HadithRef(hadithId: "test", collectionSlug: "bukhari", collectionName: "Bukhari",
+            volumeId: "2", hadithNumber: "57", arabicText: "", englishText: nil, referenceDisplay: "Bukhari 57")
+        let entry = ProgressEntry(collectionSlug: "bukhari", hadith: hadith, position: position, updatedAt: Date(timeIntervalSince1970: 1))
+        let expiry = Date.now.addingTimeInterval(60)
+        let excerpt = try XCTUnwrap(WidgetContinueExcerpt(text: String(repeating: "a", count: 1_000),
+            language: "en", isAI: true, authenticityMark: "unknown", expiresAt: expiry))
+        XCTAssertEqual(excerpt.text.count, 801)
+        XCTAssertNil(excerpt.authenticityMark)
+        let binding = ContinueWidgetExcerptBinding(target: .library(position.anchor, contentVersion: position.contentVersion),
+            updatedAt: position.updatedAt, excerpt: excerpt)
+        func snapshot(_ candidate: ContinueWidgetExcerptBinding, language: String? = "en", showsTranslation: Bool = true) -> WidgetContinueSnapshot? {
+            ContinueWidgetRoute.snapshot(for: .library(entry, hadith), locale: "en", summaries: [:],
+                renderedExcerpt: candidate, readingLanguage: language, showsTranslation: showsTranslation)
+        }
+        let visible = try XCTUnwrap(snapshot(binding))
+        XCTAssertEqual(visible.visibleExcerpt(at: .now), excerpt)
+        XCTAssertNil(visible.visibleExcerpt(at: expiry))
+        XCTAssertNil(snapshot(binding, language: "ru")?.excerpt)
+        XCTAssertNil(snapshot(binding, showsTranslation: false)?.excerpt)
+        XCTAssertNil(snapshot(.init(target: binding.target, updatedAt: binding.updatedAt + 1, excerpt: excerpt))?.excerpt)
+        XCTAssertNil(snapshot(.init(target: .library(position.anchor, contentVersion: "different"), updatedAt: binding.updatedAt, excerpt: excerpt))?.excerpt)
     }
 
     func testGenericWidgetRequestPrefersTheNewestSyncedPosition() {

@@ -1,0 +1,17 @@
+<resources>
+    <string name="widget_reading_consistency">Régularité de lecture</string>
+    <string name="widget_reading_goal_description">Objectif de lecture et progression du jour.</string>
+    <string name="widget_reading_consistency_description">Vos jours de lecture ce mois-ci.</string>
+    <string name="widget_reading_open">Ouvrez Hadithly pour voir votre activité de lecture.</string>
+    <string name="widget_goal_minutes">%1$s / %2$s min</string>
+    <string name="widget_reading_minutes">%1$s min</string>
+    <string name="widget_days_read">Jours de lecture : %1$s</string>
+    <string name="widget_appearance">Apparence</string>
+    <string name="widget_appearance_system">Système</string>
+    <string name="widget_appearance_gold">Or</string>
+    <string name="widget_appearance_teal">Sarcelle</string>
+    <string name="widget_weekly_goal">Objectif hebdomadaire</string>
+    <string name="widget_weekly_description">Consultez votre objectif de lecture de la semaine.</string>
+    <string name="widget_weekly_days">%1$s / %2$s jours</string>
+    <string name="widget_requires_plus">Disponible avec Hadithly+</string>
+</resources>

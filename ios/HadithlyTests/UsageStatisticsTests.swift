@@ -59,6 +59,104 @@ import XCTest
         let data = try XCTUnwrap(defaults.data(forKey: "analytics.counts.v1"))
         XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("onboarding_step.ordered_first_reader"))
     }
+    func testReadingActivationAndExactDayReturnSurviveRestartWithoutIdentity() throws {
+        let day = 86_400.0
+        var now = Date(timeIntervalSince1970: day * 100 + 100)
+        let cohortKey = "analytics.readingCohort.v1"
+        func counters() throws -> [String: Int] {
+            let data = try XCTUnwrap(defaults.data(forKey: "analytics.counts.v1"))
+            let state = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            return try XCTUnwrap(state["counts"] as? [String: Int])
+        }
+        let store = UsageStatistics(cloudURL: "invalid", defaults: defaults, now: { now })
+        store.firstReaderSucceeded()
+        XCTAssertNil(defaults.string(forKey: cohortKey))
+        store.startOnboarding()
+        now.addTimeInterval(60)
+        store.completeOnboarding(.onboardingCompletedGuest)
+        store.firstReaderSucceeded(); store.firstReaderSucceeded()
+        XCTAssertEqual(try counters()["onboarding_completed.activation_under_5m"], 1)
+        XCTAssertEqual(defaults.string(forKey: cohortKey), "active:100:0")
+        now.addTimeInterval(day)
+        let restarted = UsageStatistics(cloudURL: "invalid", defaults: defaults, now: { now })
+        restarted.firstReaderSucceeded(); restarted.firstReaderSucceeded()
+        XCTAssertEqual(try counters()["onboarding_completed.reading_return_d1"], 1)
+        now.addTimeInterval(day * 2)
+        restarted.firstReaderSucceeded()
+        XCTAssertNil(try counters()["onboarding_completed.reading_return_d7"])
+        now.addTimeInterval(day * 4)
+        restarted.firstReaderSucceeded(); restarted.firstReaderSucceeded()
+        XCTAssertEqual(try counters()["onboarding_completed.reading_return_d7"], 1)
+        XCTAssertEqual(defaults.string(forKey: cohortKey), "done")
+        restarted.setSharing(false)
+        XCTAssertNil(defaults.object(forKey: cohortKey))
+        XCTAssertNil(defaults.object(forKey: "analytics.counts.v1"))
+    }
+
+    func testOnboardingReplayCountsOnlyAVisiblePostCompletionReader() throws {
+        let store = UsageStatistics(cloudURL: "invalid", defaults: defaults)
+        func counts() throws -> [String: Int] {
+            let data = try XCTUnwrap(defaults.data(forKey: "analytics.counts.v1"))
+            let state = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            return try XCTUnwrap(state["counts"] as? [String: Int])
+        }
+        for _ in 0..<2 {
+            store.record(.onboardingStepWelcomeViewed)
+            store.startOnboarding()
+            store.record(.onboardingStepLanguageViewed)
+        }
+        store.record(.onboardingStepDemoViewed)
+        store.record(.onboardingStepDemoUsed)
+        store.record(.onboardingStepLanguageViewed)
+        store.record(.onboardingStepDemoViewed)
+        store.firstReaderSucceeded() // An actual reader opened during the demo is still pre-completion.
+        let previewOnly = try counts()
+        XCTAssertEqual(previewOnly["onboarding_step.ordered_started"], 1)
+        XCTAssertEqual(previewOnly["onboarding_step.ordered_language"], 1)
+        XCTAssertEqual(previewOnly["onboarding_step.ordered_demo"], 1)
+        XCTAssertEqual(previewOnly["onboarding_step.demo_used"], 1)
+        XCTAssertNil(previewOnly["onboarding_step.ordered_completed"])
+        XCTAssertNil(previewOnly["onboarding_step.ordered_first_reader"])
+        XCTAssertNil(previewOnly["onboarding_completed.first_reader_success"])
+
+        store.record(.onboardingStepEntryViewed)
+        store.completeOnboarding(.onboardingCompletedGuest)
+        XCTAssertEqual(try counts()["onboarding_step.ordered_completed"], 1)
+        XCTAssertNil(try counts()["onboarding_step.ordered_first_reader"]) // Home is not Reader.
+        var measurement = ReaderMeasurement()
+        measurement.begin(guest: true, restoration: false, notification: false).forEach(store.record)
+        XCTAssertNil(try counts()["onboarding_step.ordered_first_reader"]) // Loading is not visible text.
+        measurement.visible(offline: false).forEach(store.record)
+        XCTAssertTrue(measurement.rendered)
+        store.firstReaderSucceeded()
+        store.firstReaderSucceeded()
+        XCTAssertEqual(try counts()["onboarding_step.ordered_first_reader"], 1)
+        XCTAssertEqual(try counts()["onboarding_completed.first_reader_success"], 1)
+    }
+
+    func testAdditionalOnboardingStagesAreBoundedAnonymousReachCounts() throws {
+        var now = Date(timeIntervalSince1970: 86_400 * 100 + 100)
+        let store = UsageStatistics(cloudURL: "invalid", defaults: defaults, now: { now })
+        store.record(.onboardingStepOrderedIntent)
+        store.record(.onboardingStepWelcomeViewed)
+        for _ in 0..<2 {
+            store.record(.onboardingStepOrderedIntent)
+            store.record(.onboardingStepOrderedSource)
+            store.record(.onboardingStepOrderedAppearance)
+            store.record(.onboardingStepOrderedDailyGoal)
+            store.record(.onboardingStepOrderedWeeklyGoal)
+        }
+        now.addTimeInterval(1801)
+        store.record(.onboardingStepOrderedReminder)
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(defaults.data(forKey: "analytics.counts.v1"))) as? [String: Any])
+        XCTAssertEqual(raw["counts"] as? [String: Int], [
+            "onboarding_step.ordered_started": 1, "onboarding_step.ordered_intent": 1,
+            "onboarding_step.ordered_source": 1, "onboarding_step.ordered_appearance": 1,
+            "onboarding_step.ordered_daily_goal": 1, "onboarding_step.ordered_weekly_goal": 1,
+        ])
+        store.setSharing(false)
+        XCTAssertNil(defaults.data(forKey: "analytics.counts.v1"))
+    }
     func testPaywallSequenceRejectsOutOfOrderAndRepeatedStages() throws {
         let store = UsageStatistics(cloudURL: "invalid", defaults: defaults)
         store.record(.paywallResultConfirmed)
@@ -231,6 +329,7 @@ import XCTest
         try XCTSkipUnless(app.config.convexURL == "https://example.invalid")
         try XCTSkipUnless(app.config.clerkPublishableKey == fixture)
         try XCTSkipUnless(currentLibrarySession() == nil)
+        let fixtureDefaults = UserDefaults(suiteName: "hadithly.analytics.fixture")!
         let first = "H38_PRIVATE_first"
         let second = "H38_PRIVATE_second"
         let key = "analytics.counts.v1"
@@ -238,31 +337,31 @@ import XCTest
         defer { app.analytics.setSharing(sharing) }
         app.analytics.setSharing(true)
         app.analytics.record(.translationResultFailed)
-        let beforeFirstObservation = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
+        let beforeFirstObservation = try XCTUnwrap(fixtureDefaults.data(forKey: key))
         app.accountSessionChanged(from: nil, to: first)
-        XCTAssertEqual(UserDefaults.standard.data(forKey: key), beforeFirstObservation)
+        XCTAssertEqual(fixtureDefaults.data(forKey: key), beforeFirstObservation)
         app.accountSessionChanged(from: first, to: first)
-        let retained = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
+        let retained = try XCTUnwrap(fixtureDefaults.data(forKey: key))
         let retainedState = String(decoding: retained, as: UTF8.self)
         XCTAssertTrue(retainedState.contains(AnalyticsMetric.translationResultFailed.rawValue))
         app.accountSessionChanged(from: first, to: second)
-        XCTAssertNil(UserDefaults.standard.data(forKey: key))
+        XCTAssertNil(fixtureDefaults.data(forKey: key))
         app.analytics.record(.translationResultCache)
         app.accountSessionChanged(from: second, to: second)
-        let data = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
+        let data = try XCTUnwrap(fixtureDefaults.data(forKey: key))
         let state = String(decoding: data, as: UTF8.self)
         XCTAssertTrue(state.contains(AnalyticsMetric.translationResultCache.rawValue))
         XCTAssertFalse(state.contains("translation_recovered"))
         XCTAssertFalse(state.contains(AnalyticsMetric.translationResultFailed.rawValue))
         XCTAssertFalse(state.contains("H38_PRIVATE_"))
         app.handleSignOut()
-        XCTAssertNil(UserDefaults.standard.data(forKey: key))
+        XCTAssertNil(fixtureDefaults.data(forKey: key))
         app.analytics.setSharing(false)
         app.accountSessionChanged(from: nil, to: first)
         app.accountSessionChanged(from: first, to: second)
         app.analytics.record(.translationResultCache)
         XCTAssertFalse(app.analytics.sharing)
-        XCTAssertNil(UserDefaults.standard.data(forKey: key))
+        XCTAssertNil(fixtureDefaults.data(forKey: key))
     }
     #endif
 

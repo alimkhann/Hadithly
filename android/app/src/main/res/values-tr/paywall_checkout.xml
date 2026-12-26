@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paywall_welcome">Hadithly+ uygulamasına hoş geldiniz</string>
+    <string name="paywall_thanks">Hadithly’yi desteklediğiniz için teşekkür ederiz.</string>
+    <string name="paywall_preview_no_change">Yalnızca önizleme. Abonelik değiştirilmedi.</string>
+    <string name="paywall_preview_no_payment">Yalnızca önizleme. Ödeme yapılmayacak.</string>
+    <string name="paywall_confirming">Aboneliğiniz doğrulanıyor…</string>
+    <string name="paywall_connecting_play">Google Play’e bağlanılıyor…</string>
+    <string name="paywall_continue">Devam et</string>
+    <string name="paywall_preview_success">Başarılı satın almayı göster</string>
+    <string name="paywall_back_to_plans">Planlara dön</string>
+    <string name="paywall_preview_purchase">Satın almayı önizle</string>
+    <string name="paywall_local_preview">Yerel abonelik önizlemesi. Fiyatlar ve satın alımlar Google Play sürümünü gerektirir.</string>
+</resources>

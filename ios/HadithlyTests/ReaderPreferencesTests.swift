@@ -3,6 +3,60 @@ import UIKit
 @testable import Hadithly
 
 final class ReaderPreferencesTests: XCTestCase {
+    func testIconStudioOfferWaitsForCompletedPopAndIsConsumedOnce() throws {
+        var navigation = IconStudioNavigationState()
+        let owner = ReadingActivityScope.localAccount(.init(id: "session-a", subject: "account"))
+        navigation.start(scope: owner, verifiedPlanExpiry: 1234)
+        let route = try XCTUnwrap(navigation.route)
+        XCTAssertEqual(route.verifiedPlanExpiry, 1234)
+        navigation.queueOffer(for: route.id, scope: owner, canOffer: true)
+        navigation.queueOffer(for: route.id, scope: owner, canOffer: true)
+        XCTAssertFalse(navigation.finishPop(visible: false, scope: owner, canOffer: true))
+        navigation.markPopped(route.id)
+        XCTAssertFalse(navigation.finishPop(visible: true, scope: owner, canOffer: true))
+        XCTAssertTrue(navigation.finishPop(visible: false, scope: owner, canOffer: true))
+        XCTAssertFalse(navigation.finishPop(visible: false, scope: owner, canOffer: true))
+    }
+
+    func testIconStudioOfferCannotSurviveAnotherRouteOrAccountSession() throws {
+        var navigation = IconStudioNavigationState()
+        let owner = ReadingActivityScope.localAccount(.init(id: "session-a", subject: "account"))
+        let next = ReadingActivityScope.localAccount(.init(id: "session-b", subject: "account"))
+        navigation.start(scope: owner, verifiedPlanExpiry: 1234)
+        let old = try XCTUnwrap(navigation.route)
+        navigation.queueOffer(for: old.id, scope: owner, canOffer: true)
+        navigation.start(scope: owner, verifiedPlanExpiry: 5678)
+        let replacement = try XCTUnwrap(navigation.route)
+        navigation.markPopped(old.id)
+        XCTAssertFalse(navigation.finishPop(visible: false, scope: owner, canOffer: true))
+        navigation.queueOffer(for: replacement.id, scope: owner, canOffer: true)
+        navigation.markPopped(replacement.id)
+        XCTAssertFalse(navigation.finishPop(visible: false, scope: next, canOffer: true))
+        XCTAssertNil(navigation.route)
+    }
+
+    func testReaderAppearanceSampleRequiresExactFirstHadithAndLocaleProvenance() throws {
+        let source = #"{"canonicalId":"fawaz-fc6ca3ef2fb5a723054895cc3fad084a6ab4cffff26cf392963648c6c4ae088b","collectionSlug":"fawaz-ara-bukhari","hadithNumber":1,"arabic":"synthetic fixture","source":{"publisher":"Fawaz Hadith API","edition":"pin","url":"https://example.invalid/source","licenseScope":"owner-local"},"translations":{"en":{"text":"synthetic source","kind":"source","publisher":"Exact publisher","url":"https://example.invalid/translation"},"kk":{"text":"synthetic AI","kind":"ai"},"ru":{"text":"unattributed","kind":"source"}}}"#
+        let sample = try XCTUnwrap(ReaderAppearanceSample.decode(Data(source.utf8)))
+        XCTAssertEqual(sample.translation(locale: "en")?.credit, "Exact publisher")
+        XCTAssertEqual(sample.translation(locale: "kk")?.credit, "Hadithly AI")
+        XCTAssertNil(sample.translation(locale: "ru"))
+        XCTAssertNil(sample.translation(locale: "en-US"))
+        let literal = ReaderAppearanceSample.Translation(text: "one\\ntwo", kind: .source,
+            publisher: "Fawaz Hadith API", url: "https://example.invalid/source")
+        XCTAssertEqual(literal.displayText(locale: "ru"), "one\ntwo")
+        XCTAssertEqual(literal.displayText(locale: "en"), literal.text)
+        XCTAssertEqual(literal.text, "one\\ntwo")
+        XCTAssertNil(ReaderAppearanceSample.decode(Data(source.replacingOccurrences(of: "\"hadithNumber\":1", with: "\"hadithNumber\":2").utf8)))
+    }
+
+    func testOnlyDefaultAppIconCanBeAppliedWithoutVerifiedPlus() {
+        for preset in ReaderPreset.allCases {
+            XCTAssertEqual(preset.canApplyIcon(verifiedPlus: false), preset == .original)
+            XCTAssertTrue(preset.canApplyIcon(verifiedPlus: true))
+        }
+    }
+
     @MainActor
     func testAutomaticTranslationFollowsVerifiedSubjectAndNeverSyncs() throws {
         let suite = UUID().uuidString
@@ -18,7 +72,7 @@ final class ReaderPreferencesTests: XCTestCase {
         XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
         audience = .guest
         XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
-        XCTAssertTrue(try XCTUnwrap(store.translationDisclosure()).enabled)
+        XCTAssertFalse(try XCTUnwrap(store.translationDisclosure()).enabled)
         XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
         store.setAutomaticTranslation(true, for: .guest)
         audience = a
@@ -63,7 +117,7 @@ final class ReaderPreferencesTests: XCTestCase {
         var audience = AutomaticTranslationAudience.guest
         store.translationAudience = { audience }
         var draft = try XCTUnwrap(store.translationDisclosure())
-        XCTAssertTrue(draft.enabled)
+        XCTAssertFalse(draft.enabled)
         XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
         store.acceptTranslationDisclosure(draft, for: account)
         audience = account
@@ -78,8 +132,9 @@ final class ReaderPreferencesTests: XCTestCase {
         audience = other
         store.acceptTranslationDisclosure(draft, for: other)
         XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
-        let newChoice = try XCTUnwrap(store.translationDisclosure())
-        XCTAssertTrue(newChoice.enabled)
+        var newChoice = try XCTUnwrap(store.translationDisclosure())
+        XCTAssertFalse(newChoice.enabled)
+        newChoice.enabled = true
         store.acceptTranslationDisclosure(newChoice, for: other)
         XCTAssertEqual(store.readerSnapshot.automaticTranslationChoice, true)
         audience = .guest

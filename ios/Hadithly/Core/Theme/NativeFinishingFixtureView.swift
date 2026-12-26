@@ -4,13 +4,31 @@ import SwiftUI
 struct NativeFinishingFixtureView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var configured = false
+    @State private var languageSuggestions: [String]?
     @State private var finished = false
     @State private var showingSignIn = false
     @State private var savedPreview: UserLibraryModel?
     private let values = ProcessInfo.processInfo.environment
-    private var screen: String { values["FINISH_SCREEN"] ?? "install" }
+    private var screen: String { AutomationContext.finishingScreen ?? "install" }
     @Environment(\.colorScheme) private var colorScheme
-    private var locale: String { screen == "fresh-install" ? PreferencesStore.suggestedLanguage(Locale.preferredLanguages) : values["FINISH_LOCALE"] ?? "en" }
+    private var walkthrough: Bool {
+        ["welcome", "intent", "source", "reading-language", "daily-goal", "weekly-goal", "reading-demo", "onboarding-notifications", "onboarding-account"].contains(screen)
+    }
+
+    private var locale: String {
+        if screen == "fresh-install" { return PreferencesStore.suggestedLanguage(Locale.preferredLanguages) }
+        if let explicit = values["FINISH_LOCALE"] {
+            return walkthrough ? SupportedLanguages.websitePreferredCode([explicit]) ?? explicit : explicit
+        }
+        return walkthrough ? (languageSuggestions ?? SupportedLanguages.websiteSuggestions()).first ?? "en" : "en"
+    }
+
+    private var initialReadingLocale: String {
+        if let explicit = values["FINISH_TRANSLATION_LOCALE"] {
+            return walkthrough ? SupportedLanguages.websitePreferredCode([explicit]) ?? explicit : explicit
+        }
+        return (walkthrough || screen == "fresh-install") ? locale : "en"
+    }
     private var theme: ReaderTheme { screen == "fresh-install" ? .system : ReaderTheme(rawValue: values["FINISH_THEME"] ?? "dark") ?? .dark }
     private var palette: ReaderPalette { ReaderPalette.resolved(theme, systemDark: colorScheme == .dark) }
 
@@ -18,6 +36,14 @@ struct NativeFinishingFixtureView: View {
         guard AutomationContext.allows("-WadiFirstReadingDelay") else { return nil }
         return { locale in
             AsyncThrowingStream { continuation in
+                let extended = ["welcome", "intent", "source", "reading-language", "daily-goal", "weekly-goal", "reading-demo", "onboarding-notifications", "onboarding-account"].contains(screen)
+                // The design walkthrough must not pass off synthetic test
+                // placeholders as real hadiths or a real translation.
+                if extended && locale != "en" {
+                    continuation.yield(.unavailable)
+                    continuation.finish()
+                    return
+                }
                 let name = locale == "en" ? "wadi-en" : "starter-ru"
                 if case .result(let result) = FirstReadingFixtureView.load(name) {
                     continuation.yield(result)
@@ -31,7 +57,7 @@ struct NativeFinishingFixtureView: View {
 
     static var readerScreen: String? {
         guard AutomationContext.allows("-NativeFinishingFixture"),
-            let screen = ProcessInfo.processInfo.environment["FINISH_SCREEN"],
+            let screen = AutomationContext.finishingScreen,
             screen == "wadi-reader" || screen.hasPrefix("reader-")
         else { return nil }
         return screen
@@ -63,10 +89,14 @@ struct NativeFinishingFixtureView: View {
                 } else {
                     switch screen {
                     case "fresh-install", "install", "welcome", "language", "demo", "account", "appearance", "reminder",
-                        "goal":
+                        "goal", "intent", "source", "reading-language", "daily-goal", "weekly-goal", "reading-demo", "onboarding-notifications", "onboarding-account":
                         if finished { Text("Reading is ready").accessibilityIdentifier("finishing.complete") }
                         else { OnboardingFlowView(firstReadingSource: wadiReadingSource) { finished = true } }
-                    case "paywall", "paywall-total": FinishingPaywallOptions(showTotal: screen == "paywall-total")
+                    case "paywall-opening":
+                        FinishingPaywallOpeningPreview()
+                    case "paywall", "paywall-total", "paywall-middle", "paywall-bottom", "paywall-details", "paywall-switch", "paywall-checkout-preview":
+                        FinishingPaywallOptions(scrollAnchor: screen == "paywall-bottom" ? .bottom : ["paywall-middle", "paywall-details"].contains(screen) ? .center : .top,
+                                                showDetails: screen == "paywall-details", autoSwitch: screen == "paywall-switch", checkoutPreview: screen == "paywall-checkout-preview")
                     case "wadi-saved-populated":
                         if let savedPreview {
                             MainTabsView(showSignIn: $showingSignIn).environment(savedPreview)
@@ -88,6 +118,7 @@ struct NativeFinishingFixtureView: View {
         }
         .environment(\.readerPalette, palette)
         .environment(\.readerTheme, theme)
+        .environment(\.previewLanguageSuggestions, languageSuggestions)
         .environment(\.locale, Locale(identifier: environment.preferences.preferences.uiLocale))
         .environment(
             \.layoutDirection,
@@ -95,14 +126,22 @@ struct NativeFinishingFixtureView: View {
         )
         .preferredColorScheme(ReaderPalette.preferredColorScheme(for: theme))
         .task {
+            if walkthrough, values["FINISH_LOCALE"] == nil {
+                let network = await WebsiteLanguageLookup.recommendation()?.supportedSuggestions() ?? []
+                guard !Task.isCancelled else { return }
+                languageSuggestions = network.isEmpty ? SupportedLanguages.websiteSuggestions() : network
+            }
             environment.preferences.setTheme(theme)
             environment.preferences.setSeparateReaderTheme(false)
             environment.preferences.setUILocale(locale)
-            environment.preferences.setTranslationLocale(
-                values["FINISH_TRANSLATION_LOCALE"] ?? (screen == "fresh-install" ? locale : "en"))
+            environment.preferences.setTranslationLocale(initialReadingLocale)
+            if walkthrough {
+                environment.preferences.setReadingTextMode(initialReadingLocale == "ar" ? .arabic : .both)
+            }
             environment.preferences.setReadingDirection(.ltr)
             UserDefaults.standard.set(
-                ["language": 1, "demo": 2, "account": 3, "appearance": 4, "reminder": 5, "goal": 6][screen] ?? 0,
+                ["language": 1, "reading-language": 1, "demo": 2, "account": 3, "appearance": 4,
+                 "reminder": 5, "goal": 6, "weekly-goal": 6, "intent": 7, "source": 8, "daily-goal": 9, "reading-demo": 2, "onboarding-notifications": 5, "onboarding-account": 3][screen] ?? 0,
                 forKey: "onboarding.la2.step")
             if screen == "wadi-saved-populated" { savedPreview = Self.previewLibrary() }
             configured = true
@@ -295,22 +334,66 @@ private struct FinishingSavedTabs: View {
         }
     }
 }
-struct FinishingPaywallOptions: View {
-    let showTotal: Bool
-    @State private var annual = true
-    @Environment(\.readerPalette) private var palette
+// Delay this debug-only fixture until the cold-launch cover is gone, so
+// screen recordings show the real Paywall entrance instead of its settled state.
+private struct FinishingPaywallOpeningPreview: View {
+    @State private var visible = false
+
     var body: some View {
-        ScrollView { VStack(spacing: 20) {
+        Group {
+            if visible { FinishingPaywallOptions(autoSwitch: true) }
+            else { Color.black.ignoresSafeArea() }
+        }
+        .task {
+            do { try await Task.sleep(for: .seconds(11)) } catch { return }
+            visible = true
+        }
+    }
+}
+
+struct FinishingPaywallOptions: View {
+    @State private var annual = true
+    var scrollAnchor: UnitPoint = .top
+    var showDetails = false
+    var autoSwitch = false
+    var checkoutPreview = false
+    @State private var checkoutStage: PaywallCheckoutStage = .plans
+
+    var body: some View {
+        PlusPaywallLayout(onClose: {}, initialScrollAnchor: scrollAnchor,
+                          checkoutStage: checkoutStage,
+                          onPreviewSuccess: { checkoutStage = .previewWelcome },
+                          onPreviewCancel: { checkoutStage = .plans }) {
             PaywallHeading()
+        } content: {
+            PaywallPlanSelectionGroup(selectedID: annual ? "annual" : "monthly") {
                 PaywallPlanOption(
                     annual: true, isSelected: annual, price: "$2.08", savingsPercent: 30,
-                    annualTotal: showTotal ? "$24.99" : nil
+                    annualTotal: "$24.99"
                 ) { annual = true }
-            PaywallPlanOption(annual: false, isSelected: !annual, price: "$2.99", savingsPercent: nil) { annual = false }
-            OnboardingPrimaryButton(annual ? "la2.subscribe_annual" : "la2.subscribe_monthly") {}.disabled(true)
+                PaywallPlanOption(annual: false, isSelected: !annual, price: "$2.99", savingsPercent: nil) { annual = false }
+            }
+            PaywallFeatures(initiallyExpanded: showDetails)
             PaywallRenewalNotice()
-        }.padding(24).foregroundStyle(palette.textPrimary) }
-            .frame(maxWidth: .infinity, maxHeight: .infinity).background { EntryArtworkBackdrop() }
+            PaywallLegalActions(terms: URL(string: "https://hadithly.app/terms"),
+                                privacy: URL(string: "https://hadithly.app/privacy"), restore: {})
+        } footer: {
+            PlusPaywallCTA(title: checkoutPreview ? "Preview purchase" : (annual ? "la2.subscribe_annual" : "la2.subscribe_monthly"), action: {
+                if checkoutPreview { checkoutStage = .previewStore }
+            })
+                .disabled(!checkoutPreview)
+                .accessibilityIdentifier("paywall.subscribe")
+            Label("paywall.app_store_billing", systemImage: "checkmark.shield.fill")
+                .appFont(.caption)
+                .foregroundStyle(ReaderPalette.dark.textSecondary)
+        }
+        .task(id: autoSwitch) {
+            guard autoSwitch else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1.6)) } catch { return }
+                annual.toggle()
+            }
+        }
     }
 }
 

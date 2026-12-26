@@ -1,13 +1,24 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "trend_title": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Reading trends"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Динамика чтения"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Оқу динамикасы"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "اتجاهات القراءة"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Окуу динамикасы"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "O‘qish dinamikasi"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Okuma eğilimleri"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Tren membaca"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "مطالعے کے رجحانات"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Tendances de lecture"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Tendencias de lectura"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Tendências de leitura"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Mwenendo wa kusoma"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "पढ़ने का रुझान"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "পড়ার প্রবণতা"}}}},
+    "trend_7_days": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "7 days"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "7 дней"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "7 күн"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "7 أيام"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "7 күн"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "7 kun"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "7 gün"}}, "id": {"stringUnit": {"state": "needs_review", "value": "7 hari"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "7 دن"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "7 jours"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "7 días"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "7 dias"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Siku 7"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "7 दिन"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "৭ দিন"}}}},
+    "trend_30_days": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "30 days"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "30 дней"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "30 күн"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "30 يومًا"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "30 күн"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "30 kun"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "30 gün"}}, "id": {"stringUnit": {"state": "needs_review", "value": "30 hari"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "30 دن"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "30 jours"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "30 días"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "30 dias"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Siku 30"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "30 दिन"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "৩০ দিন"}}}},
+    "trend_period": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Comparison period"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Период сравнения"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Салыстыру кезеңі"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "مدة المقارنة"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Салыштыруу мезгили"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Taqqoslash davri"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Karşılaştırma dönemi"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Periode perbandingan"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "موازنے کی مدت"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Période de comparaison"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Período de comparación"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Período de comparação"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Kipindi cha kulinganisha"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "तुलना की अवधि"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "তুলনার সময়কাল"}}}},
+    "trend_last_7": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Last 7 days"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Последние 7 дней"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Соңғы 7 күн"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "آخر 7 أيام"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Акыркы 7 күн"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Oxirgi 7 kun"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Son 7 gün"}}, "id": {"stringUnit": {"state": "needs_review", "value": "7 hari terakhir"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "گزشتہ 7 دن"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "7 derniers jours"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Últimos 7 días"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Últimos 7 dias"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Siku 7 zilizopita"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "पिछले 7 दिन"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "শেষ ৭ দিন"}}}},
+    "trend_previous_7": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Previous 7 days"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Предыдущие 7 дней"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Алдыңғы 7 күн"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "الأيام السبعة السابقة"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Мурунку 7 күн"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Oldingi 7 kun"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Önceki 7 gün"}}, "id": {"stringUnit": {"state": "needs_review", "value": "7 hari sebelumnya"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "اس سے پہلے کے 7 دن"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "7 jours précédents"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "7 días anteriores"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "7 dias anteriores"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Siku 7 za awali"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "उससे पहले के 7 दिन"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "আগের ৭ দিন"}}}},
+    "trend_last_30": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Last 30 days"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Последние 30 дней"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Соңғы 30 күн"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "آخر 30 يومًا"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Акыркы 30 күн"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Oxirgi 30 kun"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Son 30 gün"}}, "id": {"stringUnit": {"state": "needs_review", "value": "30 hari terakhir"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "گزشتہ 30 دن"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "30 derniers jours"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Últimos 30 días"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Últimos 30 dias"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Siku 30 zilizopita"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "पिछले 30 दिन"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "শেষ ৩০ দিন"}}}},
+    "trend_previous_30": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Previous 30 days"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Предыдущие 30 дней"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Алдыңғы 30 күн"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "الثلاثون يومًا السابقة"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Мурунку 30 күн"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Oldingi 30 kun"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Önceki 30 gün"}}, "id": {"stringUnit": {"state": "needs_review", "value": "30 hari sebelumnya"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "اس سے پہلے کے 30 دن"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "30 jours précédents"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "30 días anteriores"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "30 dias anteriores"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Siku 30 za awali"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "उससे पहले के 30 दिन"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "আগের ৩০ দিন"}}}},
+    "trend_unlock": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Compare with Hadithly+"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Сравнить с Hadithly+"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Hadithly+ арқылы салыстыру"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "قارن مع Hadithly+"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Hadithly+ менен салыштыруу"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Hadithly+ bilan taqqoslang"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Hadithly+ ile karşılaştır"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Bandingkan dengan Hadithly+"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "Hadithly+ کے ساتھ موازنہ"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Comparer avec Hadithly+"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Comparar con Hadithly+"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Compare com Hadithly+"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Linganisha kwa Hadithly+"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "Hadithly+ से तुलना करें"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "Hadithly+ দিয়ে তুলনা"}}}},
+    "trend_compare": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Compare your reading activity across periods."}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Сравнивайте активность чтения за разные периоды."}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Әртүрлі кезеңдегі оқу белсенділігін салыстырыңыз."}}, "ar": {"stringUnit": {"state": "needs_review", "value": "قارن نشاط قراءتك بين الفترات."}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Ар башка мезгилдеги окуу активдүүлүгүн салыштырыңыз."}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Turli davrlardagi o‘qish faolligingizni taqqoslang."}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Farklı dönemlerdeki okuma etkinliğini karşılaştır."}}, "id": {"stringUnit": {"state": "needs_review", "value": "Bandingkan aktivitas membaca antarperiode."}}, "ur": {"stringUnit": {"state": "needs_review", "value": "مختلف مدتوں میں اپنے مطالعے کا موازنہ کریں۔"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Comparez votre activité de lecture entre les périodes."}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Compara tu actividad de lectura entre períodos."}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Compare sua atividade de leitura entre períodos."}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Linganisha shughuli zako za kusoma katika vipindi tofauti."}}, "hi": {"stringUnit": {"state": "needs_review", "value": "अलग-अलग अवधियों में अपनी पढ़ने की गतिविधि की तुलना करें।"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "বিভিন্ন সময়ের পড়ার কার্যকলাপ তুলনা করুন।"}}}},
+    "trend_local": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Recorded on this device. Today is excluded."}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Учтено чтение на этом устройстве. Сегодняшний день не включён."}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Осы құрылғыда тіркелген. Бүгінгі күн кірмейді."}}, "ar": {"stringUnit": {"state": "needs_review", "value": "مسجل على هذا الجهاز. اليوم غير مشمول."}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Бул түзмөктө катталган. Бүгүнкү күн кирбейт."}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Shu qurilmada qayd etilgan. Bugungi kun kiritilmagan."}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Bu cihazda kaydedildi. Bugün hariç."}}, "id": {"stringUnit": {"state": "needs_review", "value": "Tercatat di perangkat ini. Hari ini tidak disertakan."}}, "ur": {"stringUnit": {"state": "needs_review", "value": "اس آلے پر ریکارڈ شدہ۔ آج شامل نہیں ہے۔"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Enregistré sur cet appareil. Aujourd’hui est exclu."}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Registrado en este dispositivo. Hoy no se incluye."}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Registrado neste dispositivo. Hoje não está incluído."}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Imerekodiwa kwenye kifaa hiki. Leo haijajumuishwa."}}, "hi": {"stringUnit": {"state": "needs_review", "value": "इस डिवाइस पर दर्ज। आज शामिल नहीं है।"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "এই ডিভাইসে রেকর্ড করা। আজ অন্তর্ভুক্ত নয়।"}}}},
     "activity": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reading activity"
+            "value": "Reading statistics"
           }
         },
         "ru": {
@@ -1527,91 +1538,91 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Count active time in the Reader. Time away and long pauses don’t count."
+            "value": "Reading time counts only while the Reader is visible. It pauses after 90 seconds without interaction, or when you close the Reader, lock the phone or switch apps."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Учитывается время активного чтения. Долгие паузы и время вне читалки не учитываются."
+            "value": "Время чтения учитывается только на открытом экране чтения. Отсчёт приостанавливается после 90 секунд без действий, при закрытии читалки, блокировке телефона или смене приложения."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "يُحسب وقت القراءة الفعلي فقط، دون فترات التوقف الطويلة أو الوقت خارج القارئ."
+            "value": "يُحسب وقت القراءة فقط عندما تكون صفحة القراءة ظاهرة. يتوقف العد بعد 90 ثانية دون تفاعل، أو عند إغلاق القارئ أو قفل الهاتف أو الانتقال إلى تطبيق آخر."
           }
         },
         "kk": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Тек белсенді оқу уақыты есептеледі. Ұзақ үзілістер мен оқу экранынан тыс уақыт есептелмейді."
+            "value": "Оқу уақыты оқу экраны ашық болғанда ғана есептеледі. 90 секунд әрекет болмаса, оқу экраны жабылса, телефон құлыпталса немесе басқа қолданбаға өтсеңіз, есептеу тоқтайды."
           }
         },
         "ky": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Окурманда жигердүү окуган убакыт гана эсептелет. Узак тыныгуулар эсептелбейт."
+            "value": "Окуу убактысы окуу экраны ачык турганда гана эсептелет. 90 секунд аракет болбосо, окуу экранын жапсаңыз, телефонду кулпулап же башка колдонмого өтсөңүз, эсептөө токтойт."
           }
         },
         "uz": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Faqat o‘qish ekranidagi faol vaqt hisoblanadi. Uzoq tanaffuslar hisoblanmaydi."
+            "value": "O‘qish vaqti faqat o‘qish ekrani ochiq bo‘lganda hisoblanadi. 90 soniya davomida hech qanday harakat bo‘lmasa, ekranni yopsangiz, telefonni qulflasangiz yoki boshqa ilovaga o‘tsangiz, hisoblash to‘xtaydi."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Yalnızca okuma ekranındaki etkin süre sayılır. Uzun aralar sayılmaz."
+            "value": "Okuma süresi yalnızca okuma ekranı açıkken sayılır. 90 saniye etkileşim olmazsa, ekranı kapatırsanız, telefonu kilitlerseniz veya başka bir uygulamaya geçerseniz sayaç duraklar."
           }
         },
         "id": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Hanya waktu aktif di layar baca yang dihitung. Jeda lama tidak dihitung."
+            "value": "Waktu membaca hanya dihitung saat layar baca terlihat. Penghitungan dijeda setelah 90 detik tanpa interaksi, saat layar baca ditutup, ponsel dikunci, atau berpindah aplikasi."
           }
         },
         "ur": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "صرف ریڈر میں فعال مطالعے کا وقت شمار ہوتا ہے۔ طویل وقفے شمار نہیں ہوتے۔"
+            "value": "مطالعے کا وقت صرف اس وقت شمار ہوتا ہے جب ریڈر کھلا ہو۔ 90 سیکنڈ تک کوئی عمل نہ ہو، ریڈر بند کریں، فون لاک کریں یا دوسری ایپ کھولیں تو گنتی رک جاتی ہے۔"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Seul le temps actif dans le lecteur est compté, sans les longues pauses."
+            "value": "Le temps compte uniquement quand le lecteur est visible. Le décompte se met en pause après 90 secondes sans interaction, quand vous fermez le lecteur, verrouillez le téléphone ou changez d’application."
           }
         },
         "es-419": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Solo se cuenta el tiempo activo en el lector, sin pausas largas."
+            "value": "El tiempo de lectura cuenta solo cuando el lector está visible. Se pausa después de 90 segundos sin interacción, al cerrar el lector, bloquear el teléfono o cambiar de app."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Só conta o tempo ativo no leitor, sem pausas longas."
+            "value": "O tempo de leitura só conta enquanto o leitor está visível. A contagem pausa após 90 segundos sem interação, ao fechar o leitor, bloquear o celular ou trocar de app."
           }
         },
         "sw": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Ni muda wa kusoma tu unaohesabiwa. Mapumziko marefu hayahesabiwi."
+            "value": "Muda wa kusoma huhesabiwa tu skrini ya kusoma inapokuwa wazi. Hesabu husimama baada ya sekunde 90 bila mwingiliano, ukifunga skrini, ukifunga simu au ukibadilisha programu."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "रीडर में सक्रिय होकर पढ़ने का समय ही गिना जाता है। लंबे विराम नहीं गिने जाते।"
+            "value": "पढ़ने का समय तभी गिना जाता है जब रीडर स्क्रीन खुली हो। 90 सेकंड तक कोई गतिविधि न होने पर, रीडर बंद करने, फ़ोन लॉक करने या दूसरा ऐप खोलने पर गिनती रुक जाती है।"
           }
         },
         "bn": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "রিডারে সক্রিয়ভাবে পড়ার সময়ই গণনা করা হয়। দীর্ঘ বিরতি গণনা করা হয় না।"
+            "value": "রিডার স্ক্রিন খোলা থাকলেই পড়ার সময় গণনা করা হয়। ৯০ সেকেন্ড কোনো কাজ না করলে, রিডার বন্ধ করলে, ফোন লক করলে বা অন্য অ্যাপে গেলে গণনা থেমে যায়।"
           }
         }
       }
@@ -2374,7 +2385,961 @@
           }
         }
       }
-    }
+    },
+    "home_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading goals"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Цели чтения"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "أهداف القراءة"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Оқу мақсаттары"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Окуу максаттары"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "O‘qish maqsadlari"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Okuma hedefleri"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Target membaca"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "مطالعے کے اہداف"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Objectifs de lecture"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Metas de lectura"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Metas de leitura"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Malengo ya kusoma"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "पढ़ने के लक्ष्य"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "পড়ার লক্ষ্য"
+          }
+        }
+      }
+    },
+    "keep_reading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep reading"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Продолжить чтение"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "واصل القراءة"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Оқуды жалғастыру"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Окууну улантуу"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "O‘qishni davom ettirish"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Okumaya devam et"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Lanjut membaca"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "مطالعہ جاری رکھیں"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Continuer la lecture"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Seguir leyendo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Continuar lendo"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Endelea kusoma"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "पढ़ना जारी रखें"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "পড়া চালিয়ে যান"
+          }
+        }
+      }
+    },
+    "record": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Рекорд"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "الرقم القياسي"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Рекорд"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Рекорд"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Rekord"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Rekor"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Rekor"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ریکارڈ"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Record"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Récord"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Recorde"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Rekodi"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "रिकॉर्ड"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "রেকর্ড"
+          }
+        }
+      }
+    },
+    "local_account": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading activity stays on this device."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Статистика чтения хранится на этом устройстве."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "يبقى نشاط القراءة على هذا الجهاز."
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Оқу статистикасы осы құрылғыда сақталады."
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Окуу статистикасы бул түзмөктө сакталат."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "O‘qish statistikasi shu qurilmada saqlanadi."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Okuma etkinliği bu cihazda kalır."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Aktivitas membaca tetap di perangkat ini."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "مطالعے کی سرگرمی اسی ڈیوائس پر رہتی ہے۔"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "L’activité de lecture reste sur cet appareil."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "La actividad de lectura se queda en este dispositivo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "A atividade de leitura fica neste dispositivo."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Shughuli za kusoma hubaki kwenye kifaa hiki."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "पढ़ने की गतिविधि इसी डिवाइस पर रहती है।"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "পড়ার কার্যকলাপ এই ডিভাইসেই থাকে।"
+          }
+        }
+      }
+    },
+    "calendar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading calendar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Календарь чтения"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تقويم القراءة"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оқу күнтізбесі"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Окуу календары"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O‘qish taqvimi"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Okuma takvimi"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalender membaca"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مطالعے کا کیلنڈر"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendrier de lecture"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendario de lectura"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendário de leitura"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalenda ya kusoma"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पढ़ने का कैलेंडर"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "পড়ার ক্যালেন্ডার"
+          }
+        }
+      }
+    },
+    "previous_month": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous month"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Предыдущий месяц"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الشهر السابق"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Алдыңғы ай"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мурунку ай"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oldingi oy"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önceki ay"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bulan sebelumnya"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پچھلا مہینہ"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mois précédent"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mes anterior"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mês anterior"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mwezi uliopita"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पिछला महीना"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আগের মাস"
+          }
+        }
+      }
+    },
+    "next_month": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next month"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Следующий месяц"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الشهر التالي"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Келесі ай"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Кийинки ай"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyingi oy"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonraki ay"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bulan berikutnya"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اگلا مہینہ"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mois suivant"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mes siguiente"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próximo mês"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mwezi unaofuata"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अगला महीना"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "পরের মাস"
+          }
+        }
+      }
+    },
+    "future_date": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Future date"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Будущая дата"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تاريخ مستقبلي"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Алдағы күн"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Келечектеги күн"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kelgusi sana"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelecek tarih"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tanggal mendatang"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آئندہ تاریخ"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date à venir"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fecha futura"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data futura"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarehe ya baadaye"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आने वाली तारीख"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ভবিষ্যতের তারিখ"
+          }
+        }
+      }
+    },
+    "no_reading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No reading recorded"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтение не записано"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا توجد قراءة مسجلة"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оқу тіркелмеген"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Окуу катталган жок"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O‘qish qayd etilmagan"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Okuma kaydedilmedi"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum ada catatan membaca"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مطالعہ ریکارڈ نہیں ہوا"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune lecture enregistrée"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay lectura registrada"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma leitura registrada"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hakuna usomaji uliorekodiwa"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पढ़ने का कोई रिकॉर्ड नहीं"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "পড়ার রেকর্ড নেই"
+          }
+        }
+      }
+    },
+    "reading_time": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading time"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Время чтения"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "وقت القراءة"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оқу уақыты"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Окуу убактысы"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O‘qish vaqti"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Okuma süresi"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waktu membaca"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مطالعے کا وقت"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temps de lecture"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiempo de lectura"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tempo de leitura"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muda wa kusoma"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पढ़ने का समय"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "পড়ার সময়"
+          }
+        }
+      }
+    },
+    "consistency": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Consistency"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Регулярность"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "الانتظام"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Тұрақтылық"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Туруктуулук"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Muntazamlik"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Düzenlilik"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Konsistensi"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "تسلسل"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Régularité"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Constancia"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Regularidade"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Uthabiti"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "नियमितता"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "নিয়মিততা"}}}},
+    "joined_hadithly": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Joined Hadithly"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Присоединились к Hadithly"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "انضممت إلى Hadithly"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Hadithly-ге қосылдыңыз"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Hadithly колдонмосуна кошулдуңуз"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Hadithly’ga qo‘shildingiz"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Hadithly’ye katıldın"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Bergabung dengan Hadithly"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "Hadithly میں شامل ہوئے"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Inscription à Hadithly"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Te uniste a Hadithly"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Entrou no Hadithly"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Ulijiunga na Hadithly"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "Hadithly से जुड़े"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "Hadithly-তে যোগ দিয়েছেন"}}}},
+    "activity_began": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Reading activity began"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Начало отслеживания чтения"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "بدء تسجيل القراءة"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Оқу белсенділігі басталды"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Окуу активдүүлүгү башталды"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "O‘qish faolligi boshlandi"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Okuma etkinliği başladı"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Aktivitas membaca dimulai"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "مطالعے کی سرگرمی شروع ہوئی"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Début du suivi de lecture"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Comenzó la actividad de lectura"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Início da atividade de leitura"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Shughuli ya kusoma ilianza"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "पढ़ने की गतिविधि शुरू हुई"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "পড়ার কার্যকলাপ শুরু হয়েছে"}}}},
+    "before_activity": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Before you joined"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "До регистрации"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "قبل انضمامك"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Қосылғанға дейін"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Кошулганга чейин"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Qo‘shilishdan oldin"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Katılmadan önce"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Sebelum bergabung"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "شامل ہونے سے پہلے"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Avant votre inscription"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Antes de unirte"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Antes de entrar"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Kabla ya kujiunga"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "जुड़ने से पहले"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "যোগ দেওয়ার আগে"}}}}
   },
   "version": "1.0"
 }

@@ -24,3 +24,73 @@ final class FirstLaunchPreferencesTests: XCTestCase {
         XCTAssertEqual(reopened.preferences.uiLocale, "kk")
     }
 }
+
+@MainActor
+final class WordmarkLaunchPolicyTests: XCTestCase {
+    func testOnlyFreshWelcomeGetsFullColdLaunchSequence() {
+        XCTAssertTrue(WordmarkLaunchPolicy.isFirstWelcome(completed: false, step: 0, visited: 0))
+        XCTAssertFalse(WordmarkLaunchPolicy.isFirstWelcome(completed: false, step: 0, visited: 1))
+        XCTAssertFalse(WordmarkLaunchPolicy.isFirstWelcome(completed: false, step: 1, visited: 0))
+        XCTAssertFalse(WordmarkLaunchPolicy.isFirstWelcome(completed: true, step: 0, visited: 0))
+
+        XCTAssertEqual(WordmarkLaunchPolicy.mode(enabled: true, coldProcess: true,
+            explicitReplay: false, firstWelcome: true, accessibility: false), .firstWelcome)
+        XCTAssertEqual(WordmarkLaunchPolicy.mode(enabled: true, coldProcess: true,
+            explicitReplay: false, firstWelcome: false, accessibility: false), .responsive)
+    }
+
+    func testForegroundAndViewRecreationDoNotReplayUnlessExplicit() {
+        XCTAssertEqual(WordmarkLaunchPolicy.mode(enabled: true, coldProcess: false,
+            explicitReplay: false, firstWelcome: true, accessibility: false), .none)
+        XCTAssertEqual(WordmarkLaunchPolicy.mode(enabled: true, coldProcess: false,
+            explicitReplay: true, firstWelcome: false, accessibility: false), .firstWelcome)
+        XCTAssertEqual(WordmarkLaunchPolicy.mode(enabled: false, coldProcess: true,
+            explicitReplay: false, firstWelcome: true, accessibility: false), .none)
+    }
+
+    func testAccessibleAndOrdinaryColdLaunchNeverWaitForCinematic() {
+        XCTAssertEqual(WordmarkLaunchPolicy.mode(enabled: true, coldProcess: true,
+            explicitReplay: false, firstWelcome: true, accessibility: true), .responsive)
+        XCTAssertTrue(WordmarkLaunchPolicy.mayExit(.responsive, elapsed: 0,
+            layoutReady: true, waitsForCinematic: true, cinematicReady: false))
+        XCTAssertFalse(WordmarkLaunchPolicy.mayExit(.responsive, elapsed: 0.2,
+            layoutReady: false, waitsForCinematic: true, cinematicReady: false))
+        XCTAssertTrue(WordmarkLaunchPolicy.mayExit(.responsive,
+            elapsed: WordmarkLaunchPolicy.responsiveLimit,
+            layoutReady: false, waitsForCinematic: true, cinematicReady: false))
+    }
+
+    func testWelcomeHoldsItsExistingSequenceWithBoundedSceneWarmup() {
+        XCTAssertFalse(WordmarkLaunchPolicy.mayExit(.firstWelcome, elapsed: 1,
+            layoutReady: true, waitsForCinematic: true, cinematicReady: true))
+        XCTAssertFalse(WordmarkLaunchPolicy.mayExit(.firstWelcome,
+            elapsed: WordmarkLaunchPolicy.welcomeHold,
+            layoutReady: true, waitsForCinematic: true, cinematicReady: false))
+        XCTAssertTrue(WordmarkLaunchPolicy.mayExit(.firstWelcome,
+            elapsed: WordmarkLaunchPolicy.welcomeHold,
+            layoutReady: true, waitsForCinematic: true, cinematicReady: true))
+        XCTAssertTrue(WordmarkLaunchPolicy.mayExit(.firstWelcome,
+            elapsed: WordmarkLaunchPolicy.welcomeHold,
+            layoutReady: true, waitsForCinematic: false, cinematicReady: false))
+        XCTAssertTrue(WordmarkLaunchPolicy.mayExit(.firstWelcome,
+            elapsed: WordmarkLaunchPolicy.cinematicDeadline,
+            layoutReady: false, waitsForCinematic: true, cinematicReady: false))
+    }
+}
+
+@MainActor
+final class OnboardingMediaTests: XCTestCase {
+    func testEverySceneHasExactlyOnePackagedLoop() {
+        let names = ReaderPreset.allCases.map(OnboardingMediaResource.movieName(for:))
+        XCTAssertEqual(Set(names), Set(["WadiRum", "ErgChebbi", "AlAhsa", "Petra", "Sinai", "Musandam"]))
+        XCTAssertEqual(Set(names).count, names.count)
+        for name in names {
+            XCTAssertNotNil(Bundle.main.url(forResource: name, withExtension: "mp4", subdirectory: "onboarding-media"), name)
+        }
+    }
+
+    func testAmbientTrackIsPackagedAndMissingResourceDoesNotEscapeBundle() {
+        XCTAssertNotNil(Bundle.main.url(forResource: "hadithly-ambiment", withExtension: "m4a"))
+        XCTAssertNil(OnboardingMediaResource.url(name: "missing-onboarding-\(UUID())", extension: "mp4", subdirectory: "onboarding-media"))
+    }
+}

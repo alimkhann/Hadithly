@@ -1,6 +1,6 @@
 import { internal } from "../_generated/api";
 import { httpAction } from "../_generated/server";
-import { LAYERED_ARTIFACT_PATH } from "./layeredRelease";
+import { LAYERED_ARTIFACT_PATH, LAYERED_EDGE_ACCESS_PATH, layeredHostedAccountOnly } from "./layeredRelease";
 import { layeredR2Available, readLayeredR2 } from "./layeredR2";
 
 export const deliverLayeredArtifact = httpAction(async (ctx, request) => {
@@ -47,4 +47,30 @@ export const deliverLayeredArtifact = httpAction(async (ctx, request) => {
   }
   headers.set("Content-Length", String(blob.size));
   return new Response(blob, { status: 200, headers });
+});
+
+// A private edge request still uses the current account grant, not a cached or
+// transferable capability. This route never reads the underlying object body.
+export const authorizeLayeredEdgeArtifact = httpAction(async (ctx, request) => {
+  const headers = { "Cache-Control": "private, no-store", "Vary": "Authorization" };
+  const denied = () => new Response(null, { status: 404, headers });
+  if (process.env.HADITHLY_LAYERED_EDGE_ENABLED !== "true" || !layeredHostedAccountOnly() ||
+      process.env.CONVEX_CLOUD_URL !== "https://festive-cobra-664.eu-west-1.convex.cloud" ||
+      process.env.HADITHLY_LAYERED_R2_ENABLED !== "true" || request.headers.has("X-Hadithly-Local-QA")) return denied();
+  const url = new URL(request.url);
+  const match = /^([0-9a-f]{64})\/([0-9a-f]{64})\/([0-9a-f]{64})$/.exec(
+    url.pathname.slice(LAYERED_EDGE_ACCESS_PATH.length));
+  if (!match || url.search || !await ctx.auth.getUserIdentity()) return denied();
+  const [, arabicManifestSHA256, layerManifestSHA256, sha256] = match;
+  const artifact = await ctx.runQuery(internal.layeredContent.authorizeLayeredArtifact, {
+    arabicManifestSHA256, layerManifestSHA256, sha256,
+  });
+  if (!artifact || !("storage" in artifact) || artifact.storage !== "r2" ||
+      artifact.sha256 !== sha256 || artifact.authorizedUntil <= Date.now()) return denied();
+  return new Response(null, { status: 204, headers: {
+    ...headers, "X-Hadithly-Artifact-SHA256": artifact.sha256,
+    "X-Hadithly-Artifact-Bytes": String(artifact.byteSize),
+    "X-Hadithly-Artifact-Until": String(artifact.authorizedUntil),
+    "X-Hadithly-Artifact-Type": artifact.binary ? "application/octet-stream" : "application/json",
+  } });
 });

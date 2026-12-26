@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paywall_welcome">Hadithly+ میں خوش آمدید</string>
+    <string name="paywall_thanks">Hadithly کی حمایت کا شکریہ۔</string>
+    <string name="paywall_preview_no_change">صرف پیش نظارہ۔ سبسکرپشن تبدیل نہیں ہوئی۔</string>
+    <string name="paywall_preview_no_payment">صرف پیش نظارہ۔ کوئی ادائیگی نہیں ہوگی۔</string>
+    <string name="paywall_confirming">آپ کی سبسکرپشن کی تصدیق ہو رہی ہے…</string>
+    <string name="paywall_connecting_play">Google Play سے رابطہ ہو رہا ہے…</string>
+    <string name="paywall_continue">جاری رکھیں</string>
+    <string name="paywall_preview_success">کامیاب خریداری کا پیش نظارہ</string>
+    <string name="paywall_back_to_plans">پلانز پر واپس جائیں</string>
+    <string name="paywall_preview_purchase">خریداری کا پیش نظارہ</string>
+    <string name="paywall_local_preview">مقامی سبسکرپشن کا پیش نظارہ۔ قیمتوں اور خریداری کے لیے Google Play بلڈ درکار ہے۔</string>
+</resources>

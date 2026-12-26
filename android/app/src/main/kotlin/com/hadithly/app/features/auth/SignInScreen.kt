@@ -10,6 +10,8 @@ import androidx.compose.ui.res.stringResource
 import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.onboarding.AccountBooks
 import com.hadithly.app.features.onboarding.IntroHeading
+import com.hadithly.app.features.onboarding.PreviewOnboardingCopy
+import com.hadithly.app.features.main.rememberApp
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -256,6 +258,8 @@ private fun MethodsScreen(
     onGoogle: () -> Unit,
 ) {
     val colors = LocalHadithlyColors.current
+    val lastUsed = rememberLastUsedAuthProvider() == AuthProviderIdentity.GOOGLE
+    val preferences by rememberApp().preferences.preferences.collectAsStateWithLifecycle()
     Column(
         modifier.fillMaxWidth().padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -273,6 +277,8 @@ private fun MethodsScreen(
             content = colors.textPrimary,
             busy = state.isBusy,
             googleMark = true,
+            lastUsed = lastUsed,
+            locale = preferences.uiLocale,
             onClick = onGoogle
         )
         state.errorMessage?.let { AuthErrorBanner(it, Modifier.padding(top = Spacing.lg)) }
@@ -660,15 +666,20 @@ private fun ResetPasswordScreen(
  * Policy are tappable links that open the public policy pages.
  */
 @Composable
-private fun LegalLine(modifier: Modifier = Modifier) {
+internal fun LegalLine(
+    modifier: Modifier = Modifier,
+    templateOverride: String? = null,
+    termsOverride: String? = null,
+    privacyOverride: String? = null,
+) {
     val colors = LocalHadithlyColors.current
     val termsUrl = BuildConfig.TERMS_OF_USE_URL
     val privacyUrl = BuildConfig.PRIVACY_POLICY_URL
 
     val templateResource = androidx.compose.ui.platform.LocalResources.current
-    val template = templateResource.getString(com.hadithly.app.R.string.native_legal_placeholder, "\uE000", "\uE001")
-    val termsLabel = nativeText("Terms of Use")
-    val privacyLabel = nativeText("Privacy Policy")
+    val template = templateOverride ?: templateResource.getString(com.hadithly.app.R.string.native_legal_placeholder, "\uE000", "\uE001")
+    val termsLabel = termsOverride ?: nativeText("Terms of Use")
+    val privacyLabel = privacyOverride ?: nativeText("Privacy Policy")
     val annotated = remember(template, termsLabel, privacyLabel, termsUrl, privacyUrl, colors) {
         buildAnnotatedString {
             for (character in template) {
@@ -738,32 +749,39 @@ private fun AuthTextField(
 }
 
 @Composable
-private fun ProviderButton(
+internal fun ProviderButton(
     title: String,
     container: Color,
     content: Color,
     busy: Boolean,
     googleMark: Boolean = false,
+    lastUsed: Boolean = false,
+    locale: String = "en",
     onClick: () -> Unit,
 ) {
-    Button(
-        onClick = onClick,
-        enabled = !busy,
-        shape = ChromeShapes.pill,
-        colors = authButtonColors(container, content, busy),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).wadiGlass(ChromeShapes.pill)
-    ) {
-        if (busy) {
-            CircularProgressIndicator(color = content, strokeWidth = 2.dp)
-        } else {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                if (googleMark) GoogleMark()
-                Text(nativeText(title), style = ChromeType.body, fontWeight = FontWeight.SemiBold)
+    Box(Modifier.fillMaxWidth()) {
+        Button(
+            onClick = onClick,
+            enabled = !busy,
+            shape = ChromeShapes.pill,
+            colors = authButtonColors(container, content, busy),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).wadiGlass(ChromeShapes.pill)
+                .testTag("auth.provider.google")
+                .lastUsedProviderSemantics(if (lastUsed) PreviewOnboardingCopy.get("Last used", locale) else null)
+        ) {
+            if (busy) {
+                CircularProgressIndicator(color = content, strokeWidth = 2.dp)
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+                ) {
+                    if (googleMark) GoogleMark()
+                    Text(nativeText(title), style = ChromeType.body, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
+        if (lastUsed) LastUsedAuthBadge(locale, onboarding = false, modifier = Modifier.align(Alignment.TopEnd))
     }
 }
 

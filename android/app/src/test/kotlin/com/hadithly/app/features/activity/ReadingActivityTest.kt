@@ -3,10 +3,13 @@ package com.hadithly.app.features.activity
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import java.time.ZoneId
+import java.time.YearMonth
+import java.util.Locale
 import java.time.ZoneOffset
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -14,6 +17,53 @@ import org.junit.rules.TemporaryFolder
 
 class ReadingActivityTest {
     @get:Rule val folder = TemporaryFolder()
+
+    @Test fun readingTrendsCompareEqualCompletedDaysAndDeduplicatedLedgerTotals() {
+        val today = 20_000L
+        val ledger = ReadingLedger()
+        fun record(offset: Long, duration: Long, start: Long = 0) {
+            val day = today + offset
+            val wall = day * 86_400_000L + start
+            ledger.include(ReadingInterval(day, wall, wall + duration))
+        }
+        record(-61, 1_000_000); record(-60, 300_000); record(-31, 90_000)
+        record(-30, 240_000); record(-14, 180_000)
+        val changedClock = (today - 8) * 86_400_000L
+        ledger.recordMeasured(ReadingInterval(today - 8, changedClock, changedClock + 30_000), true)
+        record(-7, 60_000); record(-1, 120_000); record(-1, 120_000, 60_000)
+        record(0, 600_000); record(1, 900_000)
+        val trends = checkNotNull(ledger.progress(today).trends)
+        assertEquals(ReadingPeriodSummary(240_000L, 2), trends.week.recent)
+        assertEquals(ReadingPeriodSummary(210_000L, 2), trends.week.previous)
+        assertEquals(ReadingPeriodSummary(690_000L, 5), trends.month.recent)
+        assertEquals(ReadingPeriodSummary(390_000L, 2), trends.month.previous)
+        val empty = ReadingTrends.from(emptyMap(), today)
+        assertEquals(ReadingPeriodSummary(0, 0), empty.week.recent)
+        assertEquals(ReadingPeriodSummary(0, 0), empty.month.previous)
+    }
+
+    @Test fun calendarShowsExactHistoricalGoalsAndNeverCountsFutureRecords() {
+        val month = YearMonth.of(2024, 2)
+        val first = month.atDay(1).toEpochDay()
+        val ledger = ReadingLedger()
+        ledger.changeGoal(ReadingGoal(5, 127), first + 1)
+        ledger.include(ReadingInterval(first + 1, 1_000, 121_000))
+        ledger.changeGoal(ReadingGoal(2, 127), first + 3)
+        ledger.include(ReadingInterval(first + 4, 200_000, 320_000))
+        ledger.include(ReadingInterval(first + 20, 400_000, 800_000))
+        val history = ledger.calendarMonth(month, first + 5)
+        assertEquals(29, history.days.size)
+        assertEquals(2, history.daysRead)
+        assertEquals(240_000L, history.totalMillis)
+        assertEquals(5, history.days[1].targetMinutes)
+        assertFalse(history.days[1].completed)
+        assertTrue(history.days[4].completed)
+        assertEquals(0L, history.days[20].millis)
+        assertEquals(0, history.days[20].targetMinutes)
+        assertEquals("2024-02-02", ledger.progress(first + 5).historyStartDay)
+        assertEquals(4, history.leadingDays(Locale.US))
+        assertEquals(3, history.leadingDays(Locale.forLanguageTag("ru-RU")))
+    }
 
     @Test fun onlyOptedInVisibleActiveTimePersistsAndResetIsScoped() {
         var now = ReadingMoment(1_704_067_200_000, 0, ZoneOffset.UTC)
@@ -63,6 +113,24 @@ class ReadingActivityTest {
         reopened.bind("A")
         assertEquals(0L, reopened.progress.totalMillis)
         assertFalse(reopened.progress.trackingEnabled)
+    }
+
+    @Test fun clearingTheScheduleKeepsActualMeasuredReadingHistory() {
+        var now = ReadingMoment(0, 0, ZoneOffset.UTC)
+        val reader = ReadingActivity(folder.root) { now }
+        reader.bind(null)
+        reader.setGoal(ReadingGoal(5, 127))
+        reader.readerVisible(true)
+        now = now.advance(75_000)
+        reader.readerVisible(false)
+        reader.setGoal(null)
+        assertNull(reader.progress.goal)
+        assertEquals(75_000L, reader.progress.totalMillis)
+        assertTrue(reader.progress.trackingEnabled)
+        reader.unbind()
+        reader.bind(null)
+        assertNull(reader.progress.goal)
+        assertEquals(75_000L, reader.progress.totalMillis)
     }
 
     @Test fun unresolvedAccountCannotActAsGuestAndLateDeletionPreservesCurrentScope() {

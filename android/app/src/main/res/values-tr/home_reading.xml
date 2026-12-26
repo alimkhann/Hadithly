@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_start_reading">Okumaya başla</string>
+    <string name="home_reading_goals">Okuma hedefleri</string>
+    <string name="home_keep_reading">Okumaya devam et</string>
+    <string name="home_goal_of">%1$s hedefinizin</string>
+    <string name="home_activity_unavailable">Okuma etkinliği şu anda kullanılamıyor.</string>
+    <string name="home_activity_local">Okuma etkinliği yalnızca bu cihazda kalır.</string>
+</resources>

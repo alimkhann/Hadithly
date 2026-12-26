@@ -580,6 +580,26 @@ final class ReaderSettingsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["settings.readerTheme.original"].isSelected)
     }
 
+    func testAppearanceHandsetIsDisplayOnlyAndBackgroundControlStillWorks() {
+        let app = launch(context: "global", theme: "dark", isolated: true)
+        app.buttons["settings.row.appearance"].tap()
+        let target = app.segmentedControls["settings.appearance.target"]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["today.settings"].exists)
+        XCTAssertFalse(app.buttons["today.plus"].exists)
+        screenshot("appearance-live-home-preview")
+        let image = app.switches["settings.appearance.image"]
+        for _ in 0..<3 where !image.isHittable { app.swipeUp() }
+        XCTAssertTrue(image.isHittable)
+        let original = image.value as? String
+        image.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertNotEqual(image.value as? String, original)
+        XCTAssertEqual(app.sliders["settings.appearance.dim"].exists, image.value as? String == "1")
+        screenshot("appearance-preview-background-toggled")
+        image.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(image.value as? String, original)
+    }
+
     func testAppearanceReopensCenteredOnSelectedAppScene() {
         let app = launch(context: "global", theme: "dark", isolated: true)
         let appearance = app.buttons["settings.row.appearance"]
@@ -701,6 +721,7 @@ final class ReaderSettingsUITests: XCTestCase {
 
         XCTAssertTrue(app.buttons["today.settings"].waitForExistence(timeout: 10))
         app.buttons["today.settings"].tap()
+        app.enterSettingsFromProfile()
         setInterface("en")
         openTranslation()
         let fonts = app.buttons["settings.translationFonts"]
@@ -730,6 +751,7 @@ final class ReaderSettingsUITests: XCTestCase {
         let settings = app.buttons["today.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
+        app.enterSettingsFromProfile()
         openTranslation()
         XCTAssertTrue(fonts.label.contains("خط أحادي المسافة"))
         XCTAssertTrue(languages.label.contains("اردو"))

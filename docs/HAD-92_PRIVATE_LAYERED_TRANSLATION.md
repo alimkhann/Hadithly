@@ -90,3 +90,24 @@ changed source/publisher also invalidates the previous policy binding. Existing
 manual grants remain separate; the policy does not override an account's
 revoked grant. Policy issuance never generates content, enables a locale,
 modifies publisher text or changes hosted delivery audience.
+
+## Invited hosted readers
+
+A hosted reading invitation is not an AI processor approval. An invited
+reader needs a separately reviewed `layeredTranslation:approveProcessing`
+grant for the exact account, passage, target locale, field and processor.
+The original anchor's `signed_in_readers` policy is not inherited. New AI
+grants pin the effective delivery-grant ID; invitation withdrawal, expiry,
+approval revocation or reinvitation invalidates private generation and
+cache reuse, including queued requests. Existing invitations without the
+account-digest index can be idempotently reissued by the operator at their
+existing expiry; that backfills the index without extending access.
+
+A physical debug-signed Apple device can use genuine development App Attest
+with `AI_ALLOW_LOCAL_DEVELOPMENT_APP_ATTEST=true` on a loopback-only local
+deployment. Default is off. Apple certificate-chain, app ID, nonce, key
+and assertion-counter verification remain mandatory. The separate
+unattested-development exception is not enabled. Verified development
+credentials are tagged and fail again when this opt-in is removed; production
+credentials retain the normal path. This does not configure a provider,
+authorize source processing, grant a budget or enable generation.

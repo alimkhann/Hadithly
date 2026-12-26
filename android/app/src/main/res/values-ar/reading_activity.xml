@@ -1,5 +1,5 @@
 <resources>
-    <string name="activity_activity">نشاط القراءة</string>
+    <string name="activity_activity">الإحصائيات</string>
     <string name="activity_goal">هدف القراءة</string>
     <string name="activity_today">قراءة اليوم</string>
     <string name="activity_goal_met">تحقق الهدف</string>
@@ -15,7 +15,7 @@
     <string name="activity_remove">إزالة الهدف</string>
     <string name="activity_reset">تصفير النشاط</string>
     <string name="activity_reset_detail">سيُحذف وقت القراءة والهدف. ستبقى المحفوظات ومواضع القراءة.</string>
-    <string name="activity_purpose">يُحسب وقت القراءة الفعلي فقط، دون فترات التوقف الطويلة أو الوقت خارج القارئ.</string>
+    <string name="activity_purpose">يُحتسب الوقت أثناء فتح شاشة القراءة فقط. يتوقف المؤقت بعد 90 ثانية دون تفاعل أو عند انتقال التطبيق إلى الخلفية أو قفل الشاشة.</string>
     <string name="activity_guest">يبقى نشاط الضيف على هذا الجهاز فقط.</string>
     <string name="activity_skip">ليس الآن</string>
     <string name="activity_minutes">دقائق يوميًا</string>
@@ -24,4 +24,24 @@
     <string name="activity_decrease">تقليل الدقائق</string>
     <string name="activity_storage_error">تعذّرت قراءة النشاط أو حفظه على هذا الجهاز.</string>
     <string name="activity_opt_out_pending">تتبّع القراءة متوقف مؤقتًا. تعذّر حفظ إيقافه. أعد المحاولة قبل إغلاق التطبيق.</string>
+    <string name="activity_calendar">تقويم القراءة</string>
+    <string name="activity_previous_month">الشهر السابق</string>
+    <string name="activity_next_month">الشهر التالي</string>
+    <string name="activity_future_date">تاريخ مستقبلي</string>
+    <string name="activity_no_reading">لا توجد قراءة مسجلة</string>
+    <string name="activity_reading_time">وقت القراءة</string>
+    <string name="activity_trend_title">اتجاهات القراءة</string>
+    <string name="activity_trend_7_days">7 أيام</string>
+    <string name="activity_trend_30_days">30 يومًا</string>
+    <string name="activity_trend_period">مدة المقارنة</string>
+    <string name="activity_trend_last_7">آخر 7 أيام</string>
+    <string name="activity_trend_previous_7">الأيام السبعة السابقة</string>
+    <string name="activity_trend_last_30">آخر 30 يومًا</string>
+    <string name="activity_trend_previous_30">الثلاثون يومًا السابقة</string>
+    <string name="activity_trend_unlock">قارن مع Hadithly+</string>
+    <string name="activity_trend_compare">قارن نشاط قراءتك بين الفترات.</string>
+    <string name="activity_trend_local">مسجل على هذا الجهاز. اليوم غير مشمول.</string>
+    <string name="activity_joined_hadithly">انضممت إلى Hadithly</string>
+    <string name="activity_began">بدء نشاط القراءة</string>
+    <string name="activity_before_join">قبل الانضمام إلى Hadithly</string>
 </resources>

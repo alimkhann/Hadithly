@@ -19,6 +19,7 @@ import com.hadithly.app.core.data.latestContinueEntry
 import com.hadithly.app.features.widgets.continueWidgetTarget
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,6 +48,22 @@ class UnavailableContinueTest {
             """{"ownerKey":"owner","version":1.0,"rows":[]}"""
         )
         assertTrue(snapshot.unavailableTargets.orEmpty().isEmpty())
+    }
+
+    @Test
+    fun emptyPositionsSnapshotIsKnownIndependentlyOfSavedSnapshot() {
+        val missing = LibraryProjection(
+            LibraryPartitionState(), owner, LibrarySavedObservation.unavailable(owner)
+        )
+        assertFalse(missing.hasPositionsBase)
+        assertFalse(missing.hasSavedBase)
+        val knownEmpty = LibraryProjection(
+            LibraryPartitionState(positionsSnapshot = SyncPositionsSnapshot(owner.key, 1.0, emptyList())),
+            owner, LibrarySavedObservation.unavailable(owner)
+        )
+        assertTrue(knownEmpty.hasPositionsBase)
+        assertTrue(knownEmpty.progress.isEmpty())
+        assertFalse(knownEmpty.hasSavedBase)
     }
 
     @Test

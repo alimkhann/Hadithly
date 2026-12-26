@@ -17,6 +17,7 @@ final class OfflineReaderUITests: XCTestCase {
         // 1. Download Bukhari through the real online pipeline.
         XCTAssertTrue(app.buttons["today.settings"].waitForExistence(timeout: timeout))
         app.buttons["today.settings"].tap()
+        app.enterSettingsFromProfile()
         var offlineRow = app.buttons["settings.row.offlineStorage"]
         var found = offlineRow.waitForExistence(timeout: 5)
         for _ in 0 ..< 10 where !found {

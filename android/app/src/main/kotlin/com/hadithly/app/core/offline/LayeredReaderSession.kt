@@ -2,6 +2,7 @@ package com.hadithly.app.core.offline
 
 import com.hadithly.app.core.data.AuthenticityClaim
 import com.hadithly.app.core.data.CollectionOutlineResult
+import com.hadithly.app.core.data.MeaningSearchReceipt
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
@@ -606,7 +607,8 @@ internal class LayeredReaderSession(
             !installedTopic && recent == null
         ) {
             try {
-                client.meaningLocales(referenceDigest)
+                requireArabicAccess()
+                client.meaningLocales(selection.arabic.access).also { requireArabicAccess() }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -754,7 +756,7 @@ internal class LayeredReaderSession(
             return null
         }
         requireArabicAccess()
-        val hit = client.meaning(query, locale, referenceDigest) ?: return null
+        val hit = client.meaning(query, locale, selection.arabic.access) ?: return null
         if (hit.manifestSHA256 != referenceDigest ||
             hit.number !in 1..selection.arabic.manifest.passageCount
         ) {
@@ -791,7 +793,8 @@ internal class LayeredReaderSession(
             searchLocale = "ar",
             topicCaptions = ReadingTopics.captions(referenceDigest, row.canonicalId),
             searchDigest = referenceDigest,
-            searchDeadline = meaningDeadline
+            searchDeadline = meaningDeadline,
+            meaningReceipt = MeaningSearchReceipt(locale, hit.meaningReceipt)
         )
     }
 
@@ -803,6 +806,29 @@ internal class LayeredReaderSession(
             return null
         }
         if (runCatching(::requireArabicAccess).isFailure) return null
+        val meaning = hit.meaningReceipt
+        if (meaning != null) {
+            if (!supportsMeaning || installedTopic || recent != null || !meaning.isValid ||
+                hit.layeredLocation != null || digest != referenceDigest ||
+                hit.collectionSlug != selection.arabic.manifest.collectionId
+            ) return null
+            return try {
+                if (hostedSearchIndexes("ar").none { it.access.manifestSHA256 == digest }) return null
+                val exact = location(mapOf("canonicalId" to hit.canonicalId)) ?: return null
+                if (exact.canonicalId != hit.canonicalId ||
+                    !client.validateMeaningAccess(selection.arabic.access, meaning)
+                ) return null
+                requireArabicAccess()
+                currentCoroutineContext().ensureActive()
+                exact.takeIf {
+                    !installation.isDenied(digest) && (hit.searchDeadline ?: 0.0) > System.currentTimeMillis()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }
         val target = hit.layeredLocation
         if (target == null) {
             return try {

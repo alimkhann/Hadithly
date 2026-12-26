@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paywall_welcome">Karibu Hadithly+</string>
+    <string name="paywall_thanks">Asante kwa kuunga mkono Hadithly.</string>
+    <string name="paywall_preview_no_change">Onyesho la awali pekee. Usajili haujabadilishwa.</string>
+    <string name="paywall_preview_no_payment">Onyesho la awali pekee. Hakuna malipo yatakayofanywa.</string>
+    <string name="paywall_confirming">Tunathibitisha usajili wako…</string>
+    <string name="paywall_connecting_play">Tunaunganisha na Google Play…</string>
+    <string name="paywall_continue">Endelea</string>
+    <string name="paywall_preview_success">Onyesha ununuzi uliofanikiwa</string>
+    <string name="paywall_back_to_plans">Rudi kwenye mipango</string>
+    <string name="paywall_preview_purchase">Onyesho la awali la ununuzi</string>
+    <string name="paywall_local_preview">Onyesho la awali la usajili. Bei na ununuzi zinahitaji toleo la Google Play.</string>
+</resources>

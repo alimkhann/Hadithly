@@ -22,7 +22,8 @@ class LanguageSwitchTest {
                 app.settings.setOnboardingCompleted(true)
                 app.preferences.setUILocale("en")
             }
-            compose.onNode(hasText("Settings") and hasClickAction()).performClick()
+            compose.onNodeWithTag("today.settings").performClick()
+            compose.onNodeWithTag("profile.settings").performScrollTo().performClick()
             compose.onNodeWithTag("settings.row.hadithTranslation").performClick()
             compose.onNodeWithTag("settings.language.search").performTextInput("zzz")
             compose.onNodeWithTag("settings.language.search.empty").assertIsDisplayed()
@@ -42,33 +43,23 @@ class LanguageSwitchTest {
                 "selected locale: ${app.preferences.preferences.value.uiLocale}",
                 app.preferences.preferences.value.uiLocale == "ar"
             )
-            compose.onNodeWithText("الرئيسية").assertExists()
-            val home = compose.onNodeWithText("الرئيسية").fetchSemanticsNode().boundsInRoot
-            val settings = compose.onNode(
-                hasText("الإعدادات") and hasClickAction()
-            ).fetchSemanticsNode().boundsInRoot
-            assertTrue(home.center.x > settings.center.x)
+            val arabicBack = compose.onNodeWithTag("settings.destination.back").fetchSemanticsNode().boundsInRoot
+            assertTrue(arabicBack.center.x > compose.onRoot().fetchSemanticsNode().boundsInRoot.center.x)
             compose.onNodeWithText("لغة التطبيق").assertIsDisplayed()
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.onNodeWithTag("settings.row.appLanguage").assertExists().performClick()
             compose.onNodeWithTag("settings.uiLanguage.en").performClick()
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.onNodeWithTag("settings.row.appLanguage").assertExists()
-            compose.onNodeWithText("Home").assertExists()
-            val englishHome = compose.onNodeWithText("Home").fetchSemanticsNode().boundsInRoot
-            val englishSettings = compose.onNode(
-                hasText("Settings") and hasClickAction()
-            ).fetchSemanticsNode().boundsInRoot
-            assertTrue(englishHome.center.x < englishSettings.center.x)
+            val englishBack = compose.onNodeWithTag("profile.settings.back").fetchSemanticsNode().boundsInRoot
+            assertTrue(englishBack.center.x < compose.onRoot().fetchSemanticsNode().boundsInRoot.center.x)
             capture("english-return")
             compose.activityRule.scenario.recreate()
-            compose.onNode(hasText("Settings") and hasClickAction()).performClick()
+            compose.onNodeWithTag("today.settings").performClick()
+            compose.onNodeWithTag("profile.settings").performScrollTo().performClick()
             compose.onNodeWithTag("settings.row.appLanguage").assertExists()
-            val restartedHome = compose.onNodeWithText("Home").fetchSemanticsNode().boundsInRoot
-            val restartedSettings = compose.onNode(
-                hasText("Settings") and hasClickAction()
-            ).fetchSemanticsNode().boundsInRoot
-            assertTrue(restartedHome.center.x < restartedSettings.center.x)
+            val restartedBack = compose.onNodeWithTag("profile.settings.back").fetchSemanticsNode().boundsInRoot
+            assertTrue(restartedBack.center.x < compose.onRoot().fetchSemanticsNode().boundsInRoot.center.x)
             capture("english-recreated")
             assertTrue(app.preferences.preferences.value.translationLocale == original.translationLocale)
         } finally {

@@ -94,10 +94,10 @@ import kotlinx.coroutines.launch
 private enum class Chapter(val metric: AnalyticsMetric? = null) {
     Welcome(AnalyticsMetric.onboardingStepWelcomeViewed),
     Language(AnalyticsMetric.onboardingStepLanguageViewed),
-    Theme,
+    Theme(AnalyticsMetric.onboardingStepOrderedAppearance),
     Reading(AnalyticsMetric.onboardingStepDemoViewed),
-    Goal,
-    Reminder,
+    Goal(AnalyticsMetric.onboardingStepOrderedWeeklyGoal),
+    Reminder(AnalyticsMetric.onboardingStepOrderedReminder),
     Account(AnalyticsMetric.onboardingStepEntryViewed)
 }
 
@@ -107,6 +107,12 @@ fun OnboardingFlow(
     onSelectLanguage: (String) -> Unit,
     onComplete: () -> Unit
 ) {
+    // Automation retains the historical LA2 fixture surface; shipping and owner builds share the modern route.
+    if (!com.hadithly.app.BuildConfig.AUTOMATION) {
+        PreviewOnboardingFlow(selectedLanguage, onSelectLanguage, onComplete,
+            ownerPreview = com.hadithly.app.BuildConfig.DEBUG)
+        return
+    }
     val context = LocalContext.current
     val app = context.applicationContext as HadithlyApplication
     val prefs = remember { app.getSharedPreferences("onboarding", 0) }
@@ -131,9 +137,6 @@ fun OnboardingFlow(
         step = value
     }
     fun finish(metric: AnalyticsMetric) {
-        if (app.preferences.preferences.value.automaticTranslationChoice == null) {
-            app.preferences.setAutomaticTranslation(true)
-        }
         app.analytics.completeOnboarding(metric)
         prefs.edit().clear().apply()
         onComplete()
@@ -343,7 +346,7 @@ fun OnboardingFlow(
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         AutomaticTranslationControl(
-                                            preferences.automaticTranslationChoice ?: true,
+                                            preferences.automaticTranslationChoice ?: false,
                                             "onboarding",
                                             app.preferences::setAutomaticTranslation
                                         )

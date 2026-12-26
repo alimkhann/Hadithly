@@ -9,7 +9,7 @@ import { optionalIdentity } from "../lib/identity";
 import { injectionSuspected } from "../lib/evidenceReviewPolicy";
 import { untrustedProviderDataBlock } from "../lib/grounding";
 import { LEASE_MS, generationFailureReason, generationUsage } from "../lib/generationPolicy";
-import { automaticRequest, challengeKey, localAutomaticFixture, v2GenerationTarget } from "../lib/v2Generation";
+import { automaticRequest, backgroundRequest, challengeKey, generationModeAllowed, v2GenerationTarget } from "../lib/v2Generation";
 import { translationComparison, translationTextDigest } from "../lib/v2Translation";
 import { generationReferenceBlock } from "../lib/generationReferences";
 import { verifyGenerationProof } from "./generationIntegrity";
@@ -20,19 +20,19 @@ const startResult = v.union(v.object({ kind: v.literal("cached") }),
 type StartResult = Infer<typeof startResult>;
 
 export const start = action({
-  args: { ...automaticRequest, target: v2GenerationTarget, expectedSubject: v.optional(v.string()), challengeId: v.optional(v.id("generationChallenges")), proof: v.optional(integrityProof) },
+  args: { ...automaticRequest, ...backgroundRequest, target: v2GenerationTarget, expectedSubject: v.optional(v.string()), challengeId: v.optional(v.id("generationChallenges")), proof: v.optional(integrityProof) },
   returns: startResult,
-  handler: async (ctx, { target, expectedSubject, challengeId, proof, automatic }): Promise<StartResult> => {
+  handler: async (ctx, { target, expectedSubject, challengeId, proof, automatic, background }): Promise<StartResult> => {
     const identity = await optionalIdentity(ctx);
     if (!identity) throw new ConvexError({ code: "UNAUTHENTICATED" });
     if ("schemaVersion" in target && identity.clerkId !== expectedSubject) {
       throw new ConvexError({ code: "AI_ACCOUNT_CHANGED" });
     }
-    if (automatic && (!("schemaVersion" in target) || target.profile !== "arabic-direct-v1" || !localAutomaticFixture() || proof && proof.kind !== "unavailable")) {
+    if (!generationModeAllowed(target, automatic, background) || automatic && proof && proof.kind !== "unavailable") {
       throw new ConvexError({ code: "AI_SERVICE_UNAVAILABLE" });
     }
     const accountDigest = "schemaVersion" in target ? await translationTextDigest(identity.tokenIdentifier) : undefined;
-    const context = await ctx.runQuery(internal.v2TranslationJobs.requestContext, { target, accountDigest });
+    const context = await ctx.runQuery(internal.v2TranslationJobs.requestContext, { target, accountDigest, background });
     if (context.state === "cached") return { kind: "cached" };
     if (context.state !== "ready" && context.state !== "existing") throw new ConvexError({ code: "AI_SOURCE_UNAVAILABLE" });
     if (context.state === "existing" && !challengeId && !proof) return { kind: "job", jobId: context.jobId };
@@ -41,11 +41,11 @@ export const start = action({
     }
     const verified = await verifyGenerationProof(ctx, {
       clerkId: identity.clerkId, language: target.locale, challengeId, proof, automatic,
-      generationKey: await challengeKey(context.generationKey, automatic),
+      generationKey: await challengeKey(context.generationKey, automatic, background),
     });
     if (context.state === "existing") return { kind: "job", jobId: context.jobId };
     const admission = await ctx.runMutation(internal.v2TranslationJobs.enqueue, {
-      target, clerkId: identity.clerkId, accountDigest, automatic, ...verified,
+      target, clerkId: identity.clerkId, accountDigest, automatic, background, ...verified,
     });
     if (admission.kind === "rejected") throw new ConvexError({ code: admission.code, retryAt: admission.retryAt });
     return admission;
@@ -65,7 +65,8 @@ export const run = internalAction({
     let usedComparison = false;
     try {
       const apiKey = claim.automatic ? undefined : process.env.GEMINI_API_KEY;
-      if (claim.automatic ? !localAutomaticFixture() : !apiKey) throw new Error("AI_SERVICE_UNAVAILABLE");
+      if (!generationModeAllowed(claim.target, claim.automatic, claim.background) ||
+        !claim.automatic && !apiKey) throw new Error("AI_SERVICE_UNAVAILABLE");
       const inputs: { arabicText: string; comparison?: Infer<typeof translationComparison> } = "schemaVersion" in claim.target
         ? await ctx.runAction(internal.layeredTranslation.readForProcessing, {
           target: claim.target, accountDigest: claim.accountDigest ?? "", grantId: claim.grantId,

@@ -188,12 +188,21 @@ class SessionManager(
             if (currentLibrarySession() != captured) throw LibrarySyncFailure.SessionChanged
             val user = Clerk.session?.user ?: throw LibrarySyncFailure.SessionChanged
             if (user.id != captured.subject) throw LibrarySyncFailure.SessionChanged
+            val readingAccountKey = com.hadithly.app.features.activity.accountReadingStorageKey(
+                repository.namespace, Clerk.publishableKey ?: throw LibrarySyncFailure.SessionChanged, captured.subject
+            )
             val flow = LibraryAccountDeletion(guestData, repository.namespace, ::currentLibrarySession,
                 invalidate = {
                     (context.applicationContext as com.hadithly.app.HadithlyApplication).analytics.setSharing(false)
+                    com.hadithly.app.features.activity.blockAccountReadingActivity(readingAccountKey)
                     sync.deactivate(); library.refresh()
                 }, prepare = repository::prepareAccountDeletion, erase = repository::deleteCurrentUser,
-                cleanup = { subject -> EvidenceLocalDrafts.clearForAccount(context, subject) },
+                cleanup = { subject ->
+                    check(com.hadithly.app.features.activity.deleteAccountReadingActivity(context, readingAccountKey)) {
+                        "Could not erase local reading activity"
+                    }
+                    EvidenceLocalDrafts.clearForAccount(context, subject)
+                },
                 deleteIdentity = { expected ->
                     if (currentLibrarySession() != expected) throw LibrarySyncFailure.SessionChanged
                     when (val result = user.delete()) {

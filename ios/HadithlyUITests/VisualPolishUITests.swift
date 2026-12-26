@@ -63,7 +63,7 @@ final class VisualPolishUITests: XCTestCase {
         XCTAssertTrue(app.buttons["library.collection.bukhari"].waitForExistence(timeout: 5))
     }
 
-    func testFreshGuestHomeOmitsContinueReading() {
+    func testFreshGuestHomeShowsRealStartRecommendationsInsteadOfContinueReading() {
         let app = XCUIApplication()
         app.launchArguments = ["-NativePolishFixture", "-IsolatedReaderFixture"]
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "POLISH_SCREEN": "today-ready", "POLISH_LOCALE": "en"]
@@ -75,18 +75,63 @@ final class VisualPolishUITests: XCTestCase {
             app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "today.continueCard.")).firstMatch
                 .exists)
         XCTAssertFalse(app.staticTexts["today.continueUnavailable"].exists)
+        XCTAssertTrue(app.staticTexts["Start reading"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons.matching(identifier: "today.startCard.bukhari").firstMatch.waitForExistence(timeout: 10))
+        let starts = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "today.startCard."))
+        let centered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            starts.allElementsBoundByIndex.filter { $0.isHittable }
+                .min { abs($0.frame.midX - app.frame.midX) < abs($1.frame.midX - app.frame.midX) }?
+                .identifier == "today.startCard.bukhari"
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [centered], timeout: 5), .completed)
+        XCTAssertFalse(app.buttons["today.library.bukhari"].exists)
     }
 
-    func testHomeGreetingDoesNotShowDate() {
+    func testExtendedReadingActivityScreen() {
+        let app = launchPolish("reading-activity-audit", theme: "dark", locale: "ru")
+        let edit = app.buttons["activity.editGoal"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 15))
+        capture("reading-activity-summary", app)
+        app.swipeUp()
+        capture("reading-activity-details", app)
+        XCTAssertTrue(app.buttons["activity.reset"].exists)
+    }
+
+    func testAuthProviderBadgeAndLinkedMarks() {
+        for (strategy, provider) in [("oauth_google", "google"), ("oauth_token_apple", "apple"), ("password", "")] {
+            let app = launchPolish("auth-provider-audit", theme: "dark", authStrategy: strategy)
+            let apple = app.buttons["authAudit.provider.apple"]
+            let google = app.buttons["authAudit.provider.google"]
+            XCTAssertTrue(apple.waitForExistence(timeout: 10))
+            XCTAssertTrue(google.exists)
+            XCTAssertEqual(apple.value as? String == "Last used", provider == "apple")
+            XCTAssertEqual(google.value as? String == "Last used", provider == "google")
+            let linked = element("settings.connectedProviders", app)
+            XCTAssertTrue(linked.exists)
+            XCTAssertTrue((linked.value as? String ?? "").contains("Apple"))
+            XCTAssertTrue((linked.value as? String ?? "").contains("Google"))
+            capture("auth-provider-\(strategy)", app)
+            app.terminate()
+        }
+        let rtl = launchPolish("auth-provider-audit", theme: "dark", locale: "ar", large: true,
+                               authStrategy: "oauth_google")
+        XCTAssertTrue(rtl.buttons["authAudit.provider.google"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element("settings.connectedProviders", rtl).exists)
+        capture("auth-provider-rtl-accessibility", rtl)
+        rtl.terminate()
+    }
+
+    func testHomeHeaderShowsLocalizedDateWithoutGreeting() {
         for (locale, large) in [("en", false), ("ar", true)] {
             let app = launchPolish("today-ready", theme: "light", locale: locale, large: large)
             let greeting = app.staticTexts["today.greeting"]
-            let legacyDate = Date.now.formatted(
-                .dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(Locale(identifier: locale)))
-            XCTAssertTrue(greeting.waitForExistence(timeout: 10))
-            XCTAssertTrue(greeting.isHittable)
-            XCTAssertFalse(greeting.label.contains(legacyDate))
-            XCTAssertFalse(app.staticTexts[legacyDate].exists)
+            let date = app.staticTexts["today.date"]
+            let expected = Date.now.formatted(
+                .dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: locale)))
+            XCTAssertTrue(element("today.homeHeading", app).waitForExistence(timeout: 10))
+            XCTAssertFalse(greeting.exists)
+            XCTAssertTrue(date.waitForExistence(timeout: 10))
+            XCTAssertEqual(withoutDirectionalMarks(date.label), withoutDirectionalMarks(expected))
             app.terminate()
         }
     }
@@ -208,7 +253,14 @@ final class VisualPolishUITests: XCTestCase {
         let settingsTab = app.buttons["today.settings"]
         XCTAssertTrue(settingsTab.waitForExistence(timeout: 10))
         settingsTab.tap()
-        verifySettingsTitle(in: app, locale: "en", large: false)
+        let appearance = app.buttons["settings.row.appearance"]
+        XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+        appearance.tap()
+        XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        app.enterSettingsFromProfile()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        capture("settings-actual-profile-child", app)
     }
 
     private func verifySettingsTitle(locale: String, large: Bool) {
@@ -802,9 +854,12 @@ final class VisualPolishUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", values[0])).firstMatch.waitForExistence(timeout: 5))
             let message = app.staticTexts.matching(NSPredicate(format: "label == %@", values[1] + "\n\n" + values[2])).firstMatch
             XCTAssertTrue(message.exists, values[1])
-            let confirm = app.buttons[try XCTUnwrap(labels["confirm"])].firstMatch
-            let cancel = app.buttons[try XCTUnwrap(labels["cancel"])].firstMatch
+            let confirm = app.buttons["settings.confirmDeletion"].firstMatch
+            let cancel = app.buttons["settings.cancelDeletion"].firstMatch
             XCTAssertTrue(confirm.exists)
+            XCTAssertEqual(confirm.label, try XCTUnwrap(labels["confirm"]))
+            XCTAssertTrue(cancel.exists)
+            XCTAssertEqual(cancel.label, try XCTUnwrap(labels["cancel"]))
             if cancel.exists { XCTAssertGreaterThanOrEqual(cancel.frame.height, 44) }
             capture("deletion-confirmation-" + locale + (large ? "-large" : ""), app)
             if large {
@@ -1192,12 +1247,25 @@ final class VisualPolishUITests: XCTestCase {
             XCTAssertTrue(crashSwitch.exists)
             let usageBefore = usageSwitch.value as? String
             let crashBefore = crashSwitch.value as? String
-            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", analytics)).firstMatch.exists)
-            for message in [crash, download, policies] {
+            let analyticsText = app.staticTexts.matching(NSPredicate(format: "label == %@", analytics)).firstMatch
+            XCTAssertFalse(analyticsText.exists, "Secondary text should start collapsed")
+            let diagnostics = element("settings.privacy.diagnosticsDetails", app)
+            for _ in 0..<6 where !diagnostics.isHittable { app.swipeUp() }
+            XCTAssertTrue(diagnostics.isHittable)
+            diagnostics.tap()
+            XCTAssertTrue(analyticsText.waitForExistence(timeout: 5))
+            let crashText = app.staticTexts.matching(NSPredicate(format: "label == %@", crash)).firstMatch
+            for _ in 0..<6 where !crashText.exists { app.swipeUp() }
+            XCTAssertTrue(crashText.exists, crash)
+            capture("privacy-disclosures-" + locale, app)
+            let exportDetails = element("settings.privacy.exportDetails", app)
+            for _ in 0..<6 where !exportDetails.isHittable { app.swipeUp() }
+            XCTAssertTrue(exportDetails.isHittable)
+            exportDetails.tap()
+            for message in [download, policies] {
                 let text = app.staticTexts.matching(NSPredicate(format: "label == %@", message)).firstMatch
                 for _ in 0..<6 where !text.exists { app.swipeUp() }
                 XCTAssertTrue(text.exists, message)
-                if message == crash { capture("privacy-disclosures-" + locale, app) }
             }
             for title in [privacy, terms, deletion] {
                 let link = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
@@ -1439,6 +1507,27 @@ final class VisualPolishUITests: XCTestCase {
         }
     }
 
+    func testDashboardSkeletonsMatchReadingModeAndStartAtTop() {
+        var heights: [String: CGFloat] = [:]
+        for mode in ["arabic", "translation", "both"] {
+            let app = launchPolish("today-loading", theme: "dark", locale: "en",
+                                   translationLocale: "ar", textMode: mode)
+            let skeleton = element("today.dailyLoading", app)
+            XCTAssertTrue(skeleton.waitForExistence(timeout: 10))
+            heights[mode] = skeleton.frame.height
+            capture("daily-loading-\(mode)", app)
+            app.terminate()
+        }
+        XCTAssertGreaterThan(heights["both"] ?? 0, heights["arabic"] ?? 0)
+        XCTAssertGreaterThan(heights["both"] ?? 0, heights["translation"] ?? 0)
+        let saved = launchPolish("saved-loading", theme: "dark")
+        let rows = element("loading.skeleton", saved)
+        XCTAssertTrue(rows.waitForExistence(timeout: 10))
+        XCTAssertLessThan(rows.frame.minY, saved.frame.height * 0.30)
+        capture("saved-loading-top", saved)
+        saved.terminate()
+    }
+
     func testTodayRefreshAndOnboardingLoadsDailyHadith() {
         let today = launchPolish("today-loading", theme: "light")
         XCTAssertTrue(element("today.dailyLoading", today).waitForExistence(timeout: 10))
@@ -1557,7 +1646,7 @@ final class VisualPolishUITests: XCTestCase {
         return original
     }
 
-    private func launchPolish(_ screen: String, theme: String = "light", reduced: Bool = false, locale: String = "en", large: Bool = false, translationLocale: String? = nil, readingDirection: String? = nil, arabicOnly: Bool = false, production: Bool = false) -> XCUIApplication {
+    private func launchPolish(_ screen: String, theme: String = "light", reduced: Bool = false, locale: String = "en", large: Bool = false, translationLocale: String? = nil, readingDirection: String? = nil, arabicOnly: Bool = false, production: Bool = false, textMode: String? = nil, authStrategy: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-NativePolishFixture"]
         if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
@@ -1565,6 +1654,8 @@ final class VisualPolishUITests: XCTestCase {
             "POLISH_LOCALE": locale, "POLISH_REDUCE_MOTION": reduced ? "1" : "0", "Q1_STATE": "loading", "Q1_LANGUAGE": "ru",
             "POLISH_INTERACTIVE": "1", "R6A_LOADING_FIXTURE": screen == "reader-loading" ? "true" : "false"]
         if let translationLocale { app.launchEnvironment["POLISH_TRANSLATION_LOCALE"] = translationLocale }
+        if let textMode { app.launchEnvironment["POLISH_TEXT_MODE"] = textMode }
+        if let authStrategy { app.launchEnvironment["POLISH_AUTH_STRATEGY"] = authStrategy }
         if let readingDirection { app.launchEnvironment["R6A_PAGE_DIRECTION"] = readingDirection }
         if arabicOnly { app.launchEnvironment["R6A_TRANSLATION_VISIBLE"] = "false" }
         if production { app.launchEnvironment["PAGING_RENDER"] = "interactive" }

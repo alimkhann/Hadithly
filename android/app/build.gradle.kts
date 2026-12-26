@@ -2,6 +2,8 @@ import com.android.build.api.variant.BuildConfigField
 import groovy.json.JsonSlurper
 import java.net.URI
 import java.nio.file.Files
+import java.security.KeyStore
+import java.security.cert.X509Certificate
 import java.util.Properties
 
 // Secrets live in android/secrets.properties (gitignored). Copy
@@ -28,12 +30,52 @@ fun productionSecret(key: String): String =
         ?: System.getenv("PRODUCTION_${key.replace(".", "_").uppercase()}")
         ?: "PLACEHOLDER_production.$key")
 
+// Local QA must opt into a debug-signed APK. Ordinary release compilation
+// and unit tests do not require a keystore; packaging a publishable artifact does.
+val qaReleaseProperty = providers.gradleProperty("hadithlyQaRelease").orNull
+require(qaReleaseProperty == null || qaReleaseProperty in setOf("true", "false")) {
+    "hadithlyQaRelease must be true or false"
+}
+val qaRelease = qaReleaseProperty == "true"
+fun releaseSigningSecret(key: String, environment: String): String? =
+    (productionSecrets.getProperty(key) ?: System.getenv(environment))
+        ?.takeIf { it.isNotBlank() && !it.startsWith("PLACEHOLDER_") }
+
+val releaseStoreFile = releaseSigningSecret("signing.storeFile", "PRODUCTION_SIGNING_STORE_FILE")?.let { rootProject.file(it) }
+val releaseStorePassword = releaseSigningSecret("signing.storePassword", "PRODUCTION_SIGNING_STORE_PASSWORD")
+val releaseKeyAlias = releaseSigningSecret("signing.keyAlias", "PRODUCTION_SIGNING_KEY_ALIAS")
+val releaseKeyPassword = releaseSigningSecret("signing.keyPassword", "PRODUCTION_SIGNING_KEY_PASSWORD")
+val hasPublishableSigning =
+    releaseStoreFile?.isFile == true && releaseStorePassword != null &&
+        releaseKeyAlias != null && releaseKeyPassword != null
+
+fun verifyPublishableSigning() {
+    check(hasPublishableSigning) {
+        "Publishable Android release requires the production signing keystore, alias and passwords. " +
+            "For local emulator APK only, use -PhadithlyQaRelease=true."
+    }
+    // Do not accidentally accept a copied standard Android debug certificate.
+    // No certificate subject, path, password or private key is printed.
+    val certificate = runCatching {
+        val store = KeyStore.getInstance(requireNotNull(releaseStoreFile), requireNotNull(releaseStorePassword).toCharArray())
+        store.getCertificate(requireNotNull(releaseKeyAlias)) as? X509Certificate
+    }.getOrNull()
+    check(certificate != null &&
+        !certificate.subjectX500Principal.name.contains("CN=Android Debug", ignoreCase = true) &&
+        !releaseKeyAlias.equals("androiddebugkey", ignoreCase = true)) {
+        "Publishable release requires a valid non-debug Android signing certificate."
+    }
+}
+
 val developmentConvexUrl = providers.exec {
     commandLine("python3", rootProject.file("../scripts/local_convex.py"), "android")
 }.standardOutput.asText.map { it.trim() }
 
 val useLocalProfile = System.getenv("CONVEX_URL").isNullOrEmpty()
 val isolatedConvexUrl = "http://127.0.0.1:3210"
+val layeredEdgeDevSite = providers.gradleProperty("hadithlyLayeredEdgeDevSite").orElse("").get()
+require(layeredEdgeDevSite.isEmpty() || layeredEdgeDevSite == "https://festive-cobra-664.eu-west-1.convex.site")
+
 
 abstract class DevelopmentNetwork : DefaultTask() {
     @get:Input abstract val endpoint: Property<String>
@@ -91,6 +133,15 @@ if (hasGoogleServices) {
 }
 
 android {
+    // The same final authored scenery package is shared with iOS. Only this
+    // directory and the already credited site audio are shipped; no owner preview directory.
+    sourceSets.getByName("main").assets.srcDirs(
+        rootProject.file("../shared/onboarding-media"),
+        rootProject.file("../shared/book-jackets"),
+        rootProject.file("../shared/paywall-hero"),
+        rootProject.file("../site/assets/audio"),
+    )
+    androidResources.noCompress.addAll(listOf("mp4", "m4a"))
     namespace = "com.hadithly.app"
     compileSdk { version = release(36) }
 
@@ -103,6 +154,7 @@ android {
         versionName = "0.1.1"
 
         buildConfigField("String", "LOCAL_QA_KEY", "\"\"")
+        buildConfigField("String", "LAYERED_EDGE_DEV_SITE", "\"$layeredEdgeDevSite\"")
         buildConfigField("String", "CONVEX_URL", "\"$isolatedConvexUrl\"")
         buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"${secret("clerk.publishableKey")}\"")
         buildConfigField("String", "REVENUECAT_API_KEY", "\"${secret("revenuecat.apiKey")}\"")
@@ -112,6 +164,12 @@ android {
         buildConfigField("boolean", "AUTOMATION", "false")
         val betaFeedback = providers.gradleProperty("hadithlyChannel").orNull == "external-beta"
         buildConfigField("boolean", "BETA_FEEDBACK", betaFeedback.toString())
+        // Opt-in shipping capability; server LANGUAGE_REQUESTS_ENABLED is independently required.
+        val languageRequests = providers.gradleProperty("hadithlyLanguageRequests").orNull == "true"
+        buildConfigField("boolean", "LANGUAGE_REQUESTS_ENABLED", languageRequests.toString())
+        val feedbackOrigin = providers.gradleProperty("hadithlyFeedbackOrigin").orElse("").get()
+        require(feedbackOrigin.isEmpty() || feedbackOrigin == "https://feedback.hadithly.app")
+        buildConfigField("String", "FEEDBACK_ORIGIN", "\"$feedbackOrigin\"")
         buildConfigField(
             "boolean",
             "PROTECTED_CORPUS_ENABLED",
@@ -128,6 +186,14 @@ android {
         buildConfigField("String", "DIAGNOSTICS_ENVIRONMENT", "\"development\"")
     }
 
+    if (hasPublishableSigning) {
+        signingConfigs.create("publishableRelease") {
+            storeFile = releaseStoreFile
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
+        }
+    }
     buildTypes {
         create("automation") {
             initWith(getByName("debug"))
@@ -137,10 +203,9 @@ android {
         release {
             buildConfigField("String", "DIAGNOSTICS_DSN", "\"${productionSecrets.getProperty("diagnostics.dsn", "")}\"")
             buildConfigField("String", "DIAGNOSTICS_ENVIRONMENT", "\"production\"")
-            // Local release evidence runs on the emulator, which requires a
-            // signed APK; signing with the debug key matches the SHA-1
-            // registered with Google for local release testing.
-            signingConfig = signingConfigs.getByName("debug")
+            // The debug certificate is never the normal release signing configuration.
+            signingConfig = if (qaRelease) signingConfigs.getByName("debug")
+                else signingConfigs.findByName("publishableRelease")
             buildConfigField("String", "CONVEX_URL", "\"https://giddy-ox-648.eu-west-1.convex.cloud\"")
             buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"${productionSecret("clerk.publishableKey")}\"")
             buildConfigField("String", "REVENUECAT_API_KEY", "\"${productionSecret("revenuecat.apiKey")}\"")
@@ -151,6 +216,8 @@ android {
         }
         create("diagnosticsVerification") {
             initWith(getByName("release"))
+            // Explicitly non-publishable diagnostics/automation variant.
+            signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
             buildConfigField("boolean", "AUTOMATION", "true")
             buildConfigField("String", "CONVEX_URL", "\"$isolatedConvexUrl\"")
@@ -159,6 +226,14 @@ android {
             buildConfigField("String", "DIAGNOSTICS_DSN", "\"${secrets.getProperty("diagnostics.dsn", "")}\"")
             buildConfigField("String", "DIAGNOSTICS_ENVIRONMENT", "\"development\"")
         }
+    }
+    // Owner-only sample implementation exists only in src/debug. All other
+    // variants compile the same fail-closed stub, never the pin or fetcher.
+    listOf("release", "automation", "diagnosticsVerification").forEach { name ->
+        sourceSets.getByName(name).kotlin.srcDir("src/nonOwner/kotlin")
+    }
+    listOf("debug", "release", "diagnosticsVerification").forEach { name ->
+        sourceSets.getByName(name).kotlin.srcDir("src/nonAutomation/kotlin")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -173,7 +248,29 @@ android {
     }
 }
 
+// Fail only when packaging the real release APK/AAB, not when compiling or
+// running release unit tests. A QA artifact must never be an uploadable AAB.
+val verifyReleaseApkSigning = tasks.register("verifyReleaseApkSigning") {
+    doLast { if (!qaRelease) verifyPublishableSigning() }
+}
+val verifyReleaseBundleSigning = tasks.register("verifyReleaseBundleSigning") {
+    doLast {
+        check(!qaRelease) { "QA release is an emulator APK only; remove hadithlyQaRelease to package a publishable AAB." }
+        verifyPublishableSigning()
+    }
+}
+// A prerequisite with no outputs runs even when a previous package task is up-to-date.
+tasks.configureEach {
+    when (name) {
+        "assembleRelease", "packageRelease" -> dependsOn(verifyReleaseApkSigning)
+        "bundleRelease", "packageReleaseBundle", "signReleaseBundle" -> dependsOn(verifyReleaseBundleSigning)
+    }
+}
+
 androidComponents.onVariants { variant ->
+    if (variant.buildType == "release" && qaRelease) {
+        variant.outputs.forEach { output -> output.outputFileName.set("hadithly-qa-release.apk") }
+    }
     val debug = variant.buildType == "debug"
     if (variant.buildType == "release" || (!debug && useLocalProfile)) return@onVariants
 

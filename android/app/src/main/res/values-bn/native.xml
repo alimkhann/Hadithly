@@ -22,7 +22,7 @@
     <string name="native_3740fd6cbdff">এই সংগ্রহ খোলা যায়নি</string>
     <string name="native_3ea7835d6d78">এই ডিভাইসে আজকের হাদিস পেতে সাইন ইন করুন।</string>
     <string name="native_48f0d3d397d4">সাইন আউট করুন</string>
-    <string name="native_4f543e452064">Hadithly Pro সক্রিয়</string>
+    <string name="native_4f543e452064">Hadithly+ সক্রিয়</string>
     <string name="native_50deba1f29ea">আপনার সাবস্ক্রিপশন দেখতে সাইন ইন করুন। সব ডিভাইসে কেনাকাটা আপনার Hadithly অ্যাকাউন্টের সঙ্গে যুক্ত থাকে।</string>
     <string name="native_5457393ebfcc">এখনও ইংরেজি অনুবাদ পাওয়া যায়নি।</string>
     <string name="native_58d330f27985">সাতটি প্রধান হাদিস সংগ্রহের জন্য শান্ত পাঠক। আরবি লেখা উৎস থেকে লাইসেন্সপ্রাপ্ত; AI অনুবাদে সবসময় লেবেল থাকে।</string>
@@ -245,7 +245,7 @@
     <string name="native_24987507acda" formatted="false">এই সংকলনে খুঁজুন</string>
     <string name="native_e1b6f1196ef1" formatted="false">পৃষ্ঠার শুরু</string>
     <string name="native_df2cdb48632f" formatted="false">অ্যাপের সেটিংস খুলুন</string>
-    <string name="native_34afebd0f332" formatted="false">এই অ্যাকাউন্টে Pro সক্রিয়</string>
+    <string name="native_34afebd0f332" formatted="false">এই অ্যাকাউন্টে Hadithly+ সক্রিয়</string>
     <string name="native_a8103c04d748" formatted="false">রপ্তানি করা ফাইল শেয়ার করুন</string>
     <string name="native_4787eaf7c938" formatted="false">আইনি তথ্য</string>
     <string name="native_33c8e8de41c3" formatted="false">যাচাই করা হয়নি</string>
@@ -369,7 +369,7 @@
     <string name="native_22c5a063d631" formatted="false">এখন কোনো সাবস্ক্রিপশন প্ল্যান পাওয়া যাচ্ছে না।</string>
     <string name="native_c8496fa28c59" formatted="false">কেনাকাটা সম্পূর্ণ করা যায়নি। আবার চেষ্টা করুন।</string>
     <string name="native_92fdb74afecf" formatted="false">পুনরুদ্ধার ব্যর্থ হয়েছে। মূল Hadithly ও স্টোর অ্যাকাউন্ট দিয়ে আবার চেষ্টা করুন।</string>
-    <string name="native_11825b8342af" formatted="false">এই Hadithly অ্যাকাউন্টে সক্রিয় Pro কেনাকাটা পাওয়া যায়নি। Pro কেনা অ্যাকাউন্টটি ব্যবহার করুন।</string>
+    <string name="native_11825b8342af" formatted="false">এই Hadithly অ্যাকাউন্টে সক্রিয় Hadithly+ কেনাকাটা পাওয়া যায়নি। Hadithly+ কেনা অ্যাকাউন্টটি ব্যবহার করুন।</string>
     <string name="native_76d71b7e58ff" formatted="false">আপনার সাবস্ক্রিপশন পরীক্ষা করা যায়নি। কিছুক্ষণ পর কেনাকাটা পুনরুদ্ধারের চেষ্টা করুন।</string>
     <string name="native_ccc99c31e5d2" formatted="false">কেনাকাটার অবস্থা পড়া যায়নি। সহায়তার সঙ্গে যোগাযোগ করুন; পড়া চালু আছে।</string>
     <string name="native_8f225162c5a6" formatted="false">এই বিল্ডে সাবস্ক্রিপশন কনফিগার করা হয়নি।</string>
@@ -408,7 +408,7 @@
     <string name="native_94ea9b1d33a0" formatted="false">কম দেখান</string>
     <string name="native_83b794145c0c" formatted="false">আরও পড়ুন</string>
     <string name="native_f411a1fb6275" formatted="false">বিনামূল্যে</string>
-    <string name="native_4324e45c8fce" formatted="false">Pro ট্রায়াল</string>
+    <string name="native_4324e45c8fce" formatted="false">Hadithly+ ট্রায়াল</string>
     <string name="native_7e1b0d5641f2" formatted="false">অ্যাকাউন্ট</string>
     <string name="native_babf2e231130" formatted="false">ডেটা এক্সপোর্ট করার আগে আপনার পরিচয় নিশ্চিত করুন।</string>
     <string name="native_8feb4f467a2d" formatted="false">এই বিল্ডে বিজ্ঞপ্তি কনফিগার করা হয়নি।</string>
@@ -462,4 +462,10 @@
     <string name="native_7dd48750a7fe" formatted="false">ডাউনলোড করা পাঠ্যে খুঁজুন</string>
     <string name="native_7e706061399a" formatted="false">পাঠ্যে খুঁজতে এই সংকলনটি ডাউনলোড করুন।</string>
     <string name="native_72a68ca0d46f" formatted="false">কোনো শব্দ, বাক্যাংশ বা মুদ্রিত নম্বর খুঁজুন।</string>
+    <string name="native_79ffdedd4cc0" formatted="false">কোনো সংগ্রহ উপলব্ধ নেই</string>
+    <string name="profile_avatar_title" formatted="false">প্রোফাইল ছবি</string>
+    <string name="profile_avatar_initials" formatted="false">নামের আদ্যক্ষর</string>
+    <string name="profile_avatar_default" formatted="false">ডিফল্ট আইকন</string>
+    <string name="profile_avatar_choose" formatted="false">ছবি বেছে নিন</string>
+    <string name="profile_avatar_google" formatted="false">Google ছবি</string>
 </resources>

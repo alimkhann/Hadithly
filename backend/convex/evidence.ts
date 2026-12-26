@@ -451,6 +451,11 @@ export const sweepStorageOrphans = internalMutation({
     let deleted = 0;
     for (const file of page.page) {
       if (now - file._creationTime < 2 * 60 * 60 * 1000) continue;
+      if (file.contentType === "application/x-hadithly-feedback-media") {
+        const reference = await ctx.db.query("feedbackLocalMedia").withIndex("by_storage", q => q.eq("storageId", file._id)).first();
+        if (!reference) { await ctx.storage.delete(file._id); deleted++; }
+        continue;
+      }
       if (file.contentType === "application/x-hadithly-evidence-source") {
         const reference = await ctx.db.query("evidenceExtractions").withIndex("by_source_storage", q => q.eq("sourceStorageId", file._id)).first();
         if (!reference) { await ctx.storage.delete(file._id); deleted++; }

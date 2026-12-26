@@ -18,6 +18,6 @@ English source translations are shown when available. For supported languages, s
 COMMUNITY CORRECTIONS
 Suggest a translation from the hadith itself. Automated review checks the proposal before it enters the private review process. There are no votes, leaderboards, public scores, or streaks.
 
-Hadithly Pro adds more AI translation requests. The paywall appears only after the free AI allowance is used. Reading, saved items, and existing translations remain available without a subscription.
+Hadithly+ adds more AI translation requests. The paywall appears only after the free AI allowance is used. Reading, saved items, and existing translations remain available without a subscription.
 
 Hadith translations and authenticity information can contain scholarly differences. Consult qualified scholars and primary sources for religious guidance.

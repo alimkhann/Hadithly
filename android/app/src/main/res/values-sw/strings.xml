@@ -94,10 +94,10 @@
     <string name="settings_privacy_data" formatted="false">Faragha na data</string>
     <string name="settings_help_support" formatted="false">Msaada na huduma</string>
     <string name="settings_about_legal" formatted="false">Kuhusu na maelezo ya kisheria</string>
-    <string name="q2_quota" formatted="false">Mpango wa bure unajumuisha tafsiri mpya 5 za AI ndani ya siku 7; Pro inajumuisha 100. Tafsiri za kache hazitumii kiwango. Kusoma na vilivyohifadhiwa hubaki bila malipo. Tafsiri mpya za AI zinaweza kutopatikana kwa muda.</string>
-    <string name="q2_devices" formatted="false">Tumia Pro kwenye vifaa vyako vya iOS na Android kwa akaunti ileile ya Hadithly. Family Sharing imezimwa.</string>
-    <string name="q2_manage" formatted="false">Dhibiti malipo kwenye duka ulilonunulia. Rejesha kwa akaunti yako ya awali ya Hadithly. Pro hufanya kazi kwenye vifaa vyako vya iOS na Android; Family Sharing imezimwa.</string>
-    <string name="q2_wait" formatted="false">Kiwango chako cha Pro hurudi tafsiri za awali zinapotoka kwenye dirisha la siku 7. Tafsiri za kache na kusoma vinaendelea kupatikana.</string>
+    <string name="q2_quota" formatted="false">Mpango wa bure unajumuisha tafsiri mpya 5 za AI ndani ya siku 7; Hadithly+ inajumuisha 100. Tafsiri za kache hazitumii kiwango. Kusoma na vilivyohifadhiwa hubaki bila malipo. Tafsiri mpya za AI zinaweza kutopatikana kwa muda.</string>
+    <string name="q2_devices" formatted="false">Tumia Hadithly+ kwenye vifaa vyako vya iOS na Android kwa akaunti ileile ya Hadithly. Family Sharing imezimwa.</string>
+    <string name="q2_manage" formatted="false">Dhibiti malipo kwenye duka ulilonunulia. Rejesha kwa akaunti yako ya awali ya Hadithly. Hadithly+ hufanya kazi kwenye vifaa vyako vya iOS na Android; Family Sharing imezimwa.</string>
+    <string name="q2_wait" formatted="false">Kiwango chako cha Hadithly+ hurudi tafsiri za awali zinapotoka kwenye dirisha la siku 7. Tafsiri za kache na kusoma vinaendelea kupatikana.</string>
     <string name="diagnostics_consent" formatted="false">Tuma ripoti za hitilafu</string>
     <string name="diagnostics_privacy" formatted="false">Si lazima. Hutuma hitilafu zilizofichwa na maelezo ya ujenzi kwa Sentry. Hakuna maandishi ya kusoma au maelezo ya akaunti. Ripoti huisha baada ya siku 30. Kuzima hufuta ripoti zinazosubiri kwenye kifaa hiki.</string>
     <plurals name="settings_languages_available">
@@ -160,6 +160,14 @@
     <string name="unified_multiple_assessments">Multiple assessments</string>
     <string name="unified_no_assessment">No assessment supplied</string>
     <string name="library_choose_edition">Choose an edition</string>
+    <string name="settings_haptics_enabled">Mwitikio wa mguso</string>
+    <string name="settings_show_tab_labels">Onyesha majina ya vichupo</string>
     <string name="library_standard_edition">Standard edition</string>
     <string name="library_fawaz_arabic_edition">Fawaz · Arabic edition %1$d</string>
+    <string name="profile_acknowledgements">Shukrani</string>
+    <string name="profile_model_modified">Mwanga, mpangilio wa picha na nyenzo zimebadilishwa.</string>
+    <string name="profile_details">Maelezo</string>
+    <string name="profile_background_image">Picha ya mandharinyuma</string>
+    <string name="profile_dimming">Kufifisha</string>
+    <string name="profile_guest">Mgeni</string>
 </resources>

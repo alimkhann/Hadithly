@@ -1,0 +1,200 @@
+{
+  "Sahih al-Bukhari": [
+    "bukhari",
+    "samt-bukhari",
+    "mhashim6-bukhari",
+    "fawaz-ara-bukhari",
+    "fawaz-ara-bukhari1",
+    "sunnah-com-bukhari"
+  ],
+  "Sahih Muslim": [
+    "muslim",
+    "sahih-muslim",
+    "samt-muslim",
+    "mhashim6-muslim",
+    "fawaz-ara-muslim",
+    "fawaz-ara-muslim1",
+    "sunnah-com-muslim"
+  ],
+  "Sunan an-Nasa'i": [
+    "nasai",
+    "sunan-nasai",
+    "samt-nasai",
+    "samt-sunan-nasai",
+    "mhashim6-nasai",
+    "fawaz-ara-nasai",
+    "fawaz-ara-nasai1",
+    "sunnah-com-nasai"
+  ],
+  "Sunan Abu Dawud": [
+    "abudawud",
+    "abu-dawood",
+    "samt-abudawud",
+    "samt-abu-dawood",
+    "mhashim6-abu-dawud",
+    "fawaz-ara-abudawud",
+    "fawaz-ara-abudawud1",
+    "sunnah-com-abudawud"
+  ],
+  "Jami` at-Tirmidhi": [
+    "tirmidhi",
+    "samt-tirmidhi",
+    "mhashim6-tirmidhi",
+    "fawaz-ara-tirmidhi",
+    "fawaz-ara-tirmidhi1",
+    "sunnah-com-tirmidhi"
+  ],
+  "Sunan Ibn Majah": [
+    "ibnmajah",
+    "ibn-majah",
+    "samt-ibnmajah",
+    "samt-ibn-majah",
+    "mhashim6-ibn-majah",
+    "fawaz-ara-ibnmajah",
+    "fawaz-ara-ibnmajah1",
+    "sunnah-com-ibnmajah"
+  ],
+  "Muwatta Malik": [
+    "malik",
+    "muwatta-malik",
+    "samt-malik",
+    "samt-muwatta-malik",
+    "mhashim6-muwatta",
+    "fawaz-ara-malik",
+    "fawaz-ara-malik1",
+    "sunnah-com-malik"
+  ],
+  "Sunan al-Darimi": [
+    "darimi",
+    "samt-darimi",
+    "mhashim6-darimi"
+  ],
+  "Musnad Ahmad": [
+    "ahmad",
+    "musnad-ahmad",
+    "samt-ahmad",
+    "mhashim6-musnad-ahmad",
+    "sunnah-com-ahmad"
+  ],
+  "Forty Hadith of Shah Waliullah Dehlawi": [
+    "fawaz-ara-dehlawi",
+    "fawaz-ara-dehlawi1",
+    "sunnah-com-shahwaliullah40"
+  ],
+  "Forty Hadith of an-Nawawi": [
+    "nawawi40",
+    "fawaz-ara-nawawi",
+    "fawaz-ara-nawawi1",
+    "sunnah-com-nawawi40"
+  ],
+  "Forty Hadith Qudsi": [
+    "qudsi40",
+    "fawaz-ara-qudsi",
+    "fawaz-ara-qudsi1",
+    "sunnah-com-qudsi40"
+  ],
+  "Mishkat al-Masabih": [
+    "mishkat",
+    "mishkat-al-masabih",
+    "sunnah-com-mishkat"
+  ],
+  "Musannaf Abd al-Razzaq": [
+    "abdurrazzaq",
+    "samt-abdurrazzaq"
+  ],
+  "Musnad Abu Ya'la": [
+    "samt-abuyala"
+  ],
+  "Al-Adab al-Mufrad": [
+    "adab",
+    "samt-adabmufrad",
+    "sunnah-com-adab"
+  ],
+  "Al-Sunan al-Kubra (al-Bayhaqi)": [
+    "bayhaqi",
+    "samt-bayhaqi"
+  ],
+  "Musnad al-Bazzar": [
+    "samt-bazzar"
+  ],
+  "Sunan al-Daraqutni": [
+    "daraqutni",
+    "samt-daraqutni"
+  ],
+  "Al-Mustadrak (al-Hakim)": [
+    "hakim",
+    "samt-hakim"
+  ],
+  "Musnad al-Humaydi": [
+    "samt-humaydi"
+  ],
+  "Musannaf Ibn Abi Shaybah": [
+    "ibnabishayba",
+    "samt-ibnabishaybah"
+  ],
+  "Sahih Ibn Hibban": [
+    "ibnhibban",
+    "samt-ibnhibban"
+  ],
+  "Al-Muntaqa (Ibn al-Jarud)": [
+    "samt-ibnjarud"
+  ],
+  "Sahih Ibn Khuzaymah": [
+    "ibnkhuzayma",
+    "samt-ibnkhuzaymah"
+  ],
+  "Al-Sunan al-Kubra (an-Nasa'i)": [
+    "nasaikubra",
+    "samt-nasaikubra"
+  ],
+  "Al-Mu'jam al-Awsat (at-Tabarani)": [
+    "samt-tabaraniawsat"
+  ],
+  "Al-Mu'jam al-Kabir (at-Tabarani)": [
+    "samt-tabaranikabir"
+  ],
+  "Al-Mu'jam al-Saghir (at-Tabarani)": [
+    "samt-tabaranisaghir"
+  ],
+  "Sharh Ma'ani al-Athar (at-Tahawi)": [
+    "samt-tahawi"
+  ],
+  "Musnad al-Tayalisi": [
+    "samt-tayalisi"
+  ],
+  "Ash-Shama'il al-Muhammadiyah": [
+    "shamail",
+    "sunnah-com-shamail"
+  ],
+  "Riyad as-Salihin": [
+    "riyadussalihin",
+    "riyadh-jaguar16-v1",
+    "sunnah-com-riyadussalihin"
+  ],
+  "Bulugh al-Maram": [
+    "bulugh",
+    "sunnah-com-bulugh"
+  ],
+  "Collections of Forty": [
+    "forty",
+    "sunnah-com-forty"
+  ],
+  "Hisn al-Muslim": [
+    "hisn",
+    "sunnah-com-hisn"
+  ],
+  "Special Virtues of the Qur'an's Chapters and Verses": [
+    "virtues",
+    "sunnah-com-virtues"
+  ],
+  "Encyclopedia of Prophetic Hadiths": [
+    "hadeethenc",
+    "hadeethenc-pilot"
+  ],
+  "Forty Hadith Appendix (Ibn Rajab)": [
+    "rowad-nawawi-appendix"
+  ],
+  "Three-Narrator Ahadith": [
+    "sunnah-com-thulathiyyat"
+  ]
+}

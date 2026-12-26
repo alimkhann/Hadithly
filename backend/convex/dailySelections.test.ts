@@ -269,7 +269,7 @@ describe("persisted daily selection", () => {
     const payload = await t.action(widget, arabicOnly);
     expect(payload).toMatchObject({
       reference, text: "", arabicText: "نص", locale: "ur-PK", arabicVisible: true, translationVisible: false,
-      isAI: false, timezone: "Asia/Almaty", sourceScope: `Sahih collection scope · ${today?.authenticity.sourceName}`,
+      isAI: false, authenticityMark: "sahih", timezone: "Asia/Almaty", sourceScope: `Sahih collection scope · ${today?.authenticity.sourceName}`,
       readerTarget: { canonicalId: "sunnah_now:bukhari:81", reference: {
         kind: "provider", provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId: "81",
       } },
@@ -311,7 +311,7 @@ describe("persisted daily selection", () => {
       text: "N1 محفوظ متن", readerTarget: { canonicalId: "sunnah_now:bukhari:81", reference: {
         kind: "provider", provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId: "81",
       } },
-      locale: "ur", isAI: true, sourceScope: "Sahih collection scope · Sunnah.now",
+      locale: "ur", isAI: true, authenticityMark: "sahih", sourceScope: "Sahih collection scope · Sunnah.now",
     });
     await expect(t.action(api.actions.daily.getDailyHadith, {
       timezone: "Asia/Almaty", translationLocale: "ur",

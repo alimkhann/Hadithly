@@ -37,6 +37,21 @@ class HomeContinueTest {
         assertEquals(unavailable, lastHomeReadingEntry(listOf(older, unavailable, tied)))
     }
 
+    @Test fun historyGroupsEditionsByActualWorkAndKeepsOnlyThreeMostRecent() {
+        val cards = listOf(
+            HomeReadingCard("bukhari", "Bukhari", "bukhari", updatedAt = 8.0),
+            HomeReadingCard("fawaz-ara-bukhari", "Bukhari", "fawaz", updatedAt = 12.0),
+            HomeReadingCard("muslim", "Muslim", "muslim", updatedAt = 11.0),
+            HomeReadingCard("abu-dawood", "Abu Dawud", "abu", updatedAt = 10.0),
+            HomeReadingCard("tirmidhi", "Tirmidhi", "tirmidhi", updatedAt = 9.0)
+        )
+        assertEquals(listOf("fawaz-ara-bukhari", "muslim", "abu-dawood"),
+            recentHomeReadingCards(cards).map { it.slug })
+        val unavailable = cards.first().copy(updatedAt = 12.0, unavailable = true)
+        assertEquals(unavailable, recentHomeReadingCards(cards + unavailable).first())
+        assertEquals(listOf("bukhari", "muslim", "abu-dawood"), homeStartCollections.map { it.first })
+    }
+
     @Test fun progressOnlyRendersWhenTheSummaryMatchesTheActualReadingAnchor() {
         val saved = entry("5", 8.0).copy(
             position = ReadingPosition.legacy("bukhari", "6", "volume", 8.0)

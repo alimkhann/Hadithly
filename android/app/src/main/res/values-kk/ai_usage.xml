@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_usage_title">ЖИ пайдалану</string>
+    <string name="ai_usage_guest">ЖИ аудармаларының лимитін көру үшін кіріңіз.</string>
+    <string name="ai_usage_preview">Жергілікті алдын ала қарау. Бұл нақты шығын емес.</string>
+    <string name="ai_usage_remaining">Қалды</string>
+    <string name="ai_usage_limit">Лимит</string>
+    <string name="ai_usage_used">Пайдаланылды</string>
+    <string name="ai_usage_pending">Орындалуда</string>
+    <string name="ai_usage_rolling">Соңғы %1$d күн</string>
+    <string name="ai_usage_available_again">Қайта қолжетімді</string>
+    <string name="ai_usage_next_credit">Келесі аударма қолжетімді</string>
+    <string name="ai_usage_time_unknown">Қалпына келу уақыты белгісіз.</string>
+    <string name="ai_usage_cached">Дайын аудармалар лимитті жұмсамайды.</string>
+    <string name="ai_usage_loading">Жүктелуде…</string>
+    <string name="ai_usage_unavailable">Лимитті жүктеу мүмкін болмады.</string>
+    <string name="ai_usage_sign_in">Кіру</string>
+    <string name="ai_usage_upgrade">Hadithly+ туралы</string>
+    <string name="ai_usage_retry">Қайталау</string>
+</resources>

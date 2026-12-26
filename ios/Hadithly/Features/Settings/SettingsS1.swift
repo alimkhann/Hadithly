@@ -1,11 +1,17 @@
 import Foundation
 
+enum SettingsLanguageDisplay {
+    static func name(for code: String) -> String {
+        SupportedLanguages.websiteAll.first(where: { $0.code == code })?.name
+            ?? SupportedLanguages.language(for: code).name
+    }
+}
+
 /// S1 Settings information architecture. Every row in the Settings root maps
 /// to exactly one destination or one immediate action — no dead placeholders.
 /// The enum drives both the UI and the navigation unit tests so a row without
 /// a finished destination fails the gate instead of shipping silently.
 enum SettingsDestination: String, CaseIterable, Identifiable {
-    case profile
     case appearance
     case appLanguage
     case hadithTranslation
@@ -21,7 +27,6 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .profile: "Profile"
         case .appearance: "Appearance"
         case .appLanguage: "App language"
         case .hadithTranslation: "Hadith translation"
@@ -37,14 +42,13 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .profile: "Picture and name"
         case .appearance: "Landscapes and color"
         case .appLanguage: "Interface language"
         case .hadithTranslation: "Translation language"
         case .readingAndType: "Direction, visibility, Arabic type"
         case .offlineStorage: "Collections, updates, usage"
         case .notifications: "Daily hadith reminder"
-        case .subscription: "Free or Pro"
+        case .subscription: "Free or Hadithly+"
         case .privacyAndData: "Export and policies"
         case .helpAndSupport: "Contact, FAQ, share"
         case .aboutAndLegal: "Version, licenses, terms"
@@ -53,7 +57,6 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .profile: "person.crop.circle"
         case .appearance: "photo.on.rectangle.angled"
         case .appLanguage: "globe"
         case .hadithTranslation: "book.closed"
@@ -79,6 +82,12 @@ enum SettingsLinks {
     static let deleteAccountInfo = URL(string: "https://hadithly.app/delete-account")!
     static let appleSubscriptions = URL(string: "https://apps.apple.com/account/subscriptions")!
     static let supportEmail = "support@hadithly.app"
+    static let shareURL = "https://hadithly.app"
+
+    static func shareMessage(locale: Locale) -> String {
+        AppLocalization.string("Hadithly helps me read hadiths every day. Give it a try.", locale: locale)
+            + "\n" + shareURL
+    }
 
     static var appVersion: String {
         let info = Bundle.main.infoDictionary
@@ -126,11 +135,32 @@ enum SettingsExport {
 }
 
 /// Subscription display derived from the `users:getCurrentUser` row.
+enum ProfilePlusEntryPolicy {
+    /// Only an explicit guest offer request can continue after authentication.
+    /// The session captured before asynchronous completion must still match.
+    static func authenticatedOwner(
+        requested: UUID?, pending: UUID?, captured: LibrarySyncSession?,
+        current: ReadingActivityScope?, signInVisible: Bool
+    ) -> LibrarySyncSession? {
+        guard signInVisible, let requested, requested == pending, let captured,
+              current == .localAccount(captured) else { return nil }
+        return captured
+    }
+}
+
 enum SettingsSubscription {
+    /// The general offer may only open for a verified account whose current
+    /// backend phase is free, never a conflict, unknown or already-paid account.
+    static func canOpenOffer(plan: SettingsPlan, session: LibrarySyncSession?, hasStoreEntitlement: Bool) -> Bool {
+        guard let session, !hasStoreEntitlement, let status = plan.visible(in: session),
+              status.accountId == session.subject else { return false }
+        return status.subscriptionTier == "free" && status.phase == "free"
+    }
+
     static func displayName(tier: String?) -> String {
         switch tier {
-        case "pro": "Hadithly Pro"
-        case "trial": "Pro trial"
+        case "pro": "Hadithly+"
+        case "trial": "Hadithly+ trial"
         default: "Free"
         }
     }

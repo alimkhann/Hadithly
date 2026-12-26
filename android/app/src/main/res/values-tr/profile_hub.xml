@@ -1,0 +1,24 @@
+<resources>
+    <string name="profile_member_since">%1$s tarihinden beri üye</string>
+    <string name="profile_widgets">Widget’lar</string>
+    <string name="profile_plus_detail">Daha fazla yapay zekâ çevirisi ve Hadithly desteği</string>
+    <string name="profile_add_widget">Widget ekle</string>
+    <string name="profile_widget_instruction">Widget eklemek için ana ekrana basılı tutun.</string>
+    <string name="profile_general">Genel</string>
+    <string name="profile_personalization">Kişiselleştirme</string>
+    <string name="profile_support_legal">Destek ve yasal bilgiler</string>
+    <string name="profile_accessibility">Erişilebilirlik</string>
+    <string name="profile_signout_title">Hadithly’den çıkılsın mı?</string>
+    <string name="profile_signout_message">Hesabınız kalır. Tekrar giriş yapabilirsiniz.</string>
+    <string name="profile_change_avatar">Fotoğrafı değiştir</string>
+    <string name="profile_avatar_updated">Fotoğraf güncellendi</string>
+    <string name="profile_avatar_failed">Fotoğraf güncellenemedi. Tekrar deneyin.</string>
+    <string name="profile_reduce_motion">Hareketi azalt</string>
+    <string name="profile_increase_contrast">Kontrastı artır</string>
+    <string name="profile_system_accessibility">Hadithly cihazınızın erişilebilirlik ayarlarını kullanır.</string>
+    <string name="profile_open_system_accessibility">Android ayarlarını aç</string>
+    <string name="profile_translation_details">Çeviri ayrıntıları</string>
+    <string name="profile_widget_small">Küçük</string>
+    <string name="profile_widget_medium">Orta</string>
+    <string name="profile_notifications_unavailable">Bu sürümde bildirimler kullanılamıyor.</string>
+</resources>

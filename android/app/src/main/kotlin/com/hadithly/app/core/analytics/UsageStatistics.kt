@@ -21,13 +21,16 @@ import java.util.UUID
 
 class UsageStatistics(private val prefs: SharedPreferences, cloudURL: String, private val scope: CoroutineScope,
                       private val now: () -> Long = System::currentTimeMillis,
-                      private val transport: ((String, ByteArray) -> Int)? = null) {
-    private val _sharing = MutableStateFlow(runCatching { prefs.getBoolean("analytics.sharing", true) }.getOrDefault(false))
+                      private val transport: ((String, ByteArray) -> Int)? = null,
+                      private val collectionAllowed: Boolean = true) {
+    private val _sharing = MutableStateFlow(collectionAllowed && runCatching { prefs.getBoolean("analytics.sharing", true) }.getOrDefault(false))
     val sharing: StateFlow<Boolean> = _sharing
-    private val endpoint = cloudURL.trimEnd('/').takeIf { it.startsWith("https://") && it.endsWith(".convex.cloud") }
+    private val endpoint = cloudURL.takeIf { collectionAllowed }?.trimEnd('/')?.takeIf { it.startsWith("https://") && it.endsWith(".convex.cloud") }
         ?.removeSuffix(".convex.cloud")?.plus(".convex.site/analytics/summary")
     private var job: Job? = null
     private var revision = 0
+    private val cohortKey = "analytics.readingCohort.v1"
+    private var activationStart: Long? = null
     private var onboarding = false
     private var firstReader = false
     private var firstReaderDeadline = 0L
@@ -35,13 +38,14 @@ class UsageStatistics(private val prefs: SharedPreferences, cloudURL: String, pr
     private var paywallStage = -1
     private var paywallHour = 0L
     private var paywallDeadline = 0L
+    private val reachedOnboardingSteps = mutableSetOf<AnalyticsMetric>()
     private var funnelStage = -1
     private var funnelHour = 0L
     private var funnelDeadline = 0L
     private var activeCall: Call? = null
     private val client = OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).callTimeout(3, TimeUnit.SECONDS).build()
-    private var state = runCatching {
+    private var state = if (!collectionAllowed) JSONObject() else runCatching {
         val raw = prefs.getString("analytics.counts.v1", "{}") ?: "{}"
         require(raw.toByteArray().size <= 16_384)
         JSONObject(raw).also { restored ->
@@ -63,17 +67,34 @@ class UsageStatistics(private val prefs: SharedPreferences, cloudURL: String, pr
     var clipped = 0; private set
     init { expire() }
     @Synchronized fun setSharing(enabled: Boolean) {
+        if (!collectionAllowed) return
         _sharing.value = enabled; clearPending()
         prefs.edit().putBoolean("analytics.sharing", enabled).remove("analytics.counts.v1").commit()
     }
     @Synchronized fun clearPending() {
+        if (!collectionAllowed) return
         revision++; job?.cancel(); activeCall?.cancel(); activeCall = null
         job = null; onboarding = false; firstReader = false
-        funnelStage = -1; paywallStage = -1; recoveryDeadlines.clear()
-        state.remove("counts"); state.remove("queue"); prefs.edit().remove("analytics.counts.v1").apply()
+        reachedOnboardingSteps.clear(); funnelStage = -1; paywallStage = -1; recoveryDeadlines.clear()
+        activationStart = null
+        state.remove("counts"); state.remove("queue"); prefs.edit().remove(cohortKey).remove("analytics.counts.v1").apply()
     }
     @Synchronized fun record(metric: AnalyticsMetric) {
         if (!_sharing.value) return
+        when (metric) {
+            AnalyticsMetric.onboardingStepOrderedIntent, AnalyticsMetric.onboardingStepOrderedSource,
+            AnalyticsMetric.onboardingStepOrderedAppearance, AnalyticsMetric.onboardingStepOrderedDailyGoal,
+            AnalyticsMetric.onboardingStepOrderedWeeklyGoal, AnalyticsMetric.onboardingStepOrderedReminder -> {
+                if (funnelStage in 0..2 && now() <= funnelDeadline && reachedOnboardingSteps.add(metric)) {
+                    add(metric, funnelHour)
+                }
+                return
+            }
+            AnalyticsMetric.onboardingCompletedActivationUnder5m, AnalyticsMetric.onboardingCompletedActivationUnder30m,
+            AnalyticsMetric.onboardingCompletedActivationLaterOrResumed, AnalyticsMetric.onboardingCompletedReadingReturnD1,
+            AnalyticsMetric.onboardingCompletedReadingReturnD7 -> return
+            else -> Unit
+        }
         data class Recovery(val failure: AnalyticsMetric, val error: AnalyticsMetric, val successes: Set<AnalyticsMetric>, val recovered: AnalyticsMetric)
         val recoveries = listOf(
             Recovery(AnalyticsMetric.offlineActivationResultFailed, AnalyticsMetric.recoverableErrorOffline, setOf(AnalyticsMetric.offlineActivationResultActivated, AnalyticsMetric.offlineActivationResultUpdated), AnalyticsMetric.recoverableErrorOfflineRecovered),
@@ -119,8 +140,8 @@ class UsageStatistics(private val prefs: SharedPreferences, cloudURL: String, pr
             metric == AnalyticsMetric.onboardingCompletedFirstReaderSuccess && funnelStage == 4 -> { funnelStage = 5; add(AnalyticsMetric.onboardingStepOrderedFirstReader, funnelHour) }
         }
     }
-    private fun add(metric: AnalyticsMetric, hour: Long) {
-        if (!_sharing.value) return
+    private fun add(metric: AnalyticsMetric, hour: Long): Boolean {
+        if (!_sharing.value) return false
         expire()
         val admitted = state.optInt("admitted")
         if (admitted >= 39) {
@@ -132,22 +153,79 @@ class UsageStatistics(private val prefs: SharedPreferences, cloudURL: String, pr
                 counts.put(AnalyticsMetric.recoverableErrorMeasurementClipped.wire, counts.optInt(AnalyticsMetric.recoverableErrorMeasurementClipped.wire) + 1)
                 state.put("counts", counts); persist()
             }
-            return
+            return false
         }
         if ((state.optJSONObject("counts")?.length() ?: 0) > 0 && state.optLong("hour") != hour) {
             freezeCounters()
-            if ((state.optJSONObject("counts")?.length() ?: 0) > 0) { clipped++; return }
+            if ((state.optJSONObject("counts")?.length() ?: 0) > 0) { clipped++; return false }
         }
         state.put("admitted", admitted + 1)
         val counts = state.optJSONObject("counts") ?: JSONObject()
         if (counts.length() == 0) state.put("hour", hour)
         counts.put(metric.wire, counts.optInt(metric.wire) + 1); state.put("counts", counts); persist()
+        return true
     }
-    @Synchronized fun startOnboarding() { if (_sharing.value) onboarding = true }
-    @Synchronized fun completeOnboarding(metric: AnalyticsMetric) { record(metric); firstReader = onboarding; firstReaderDeadline = now() + 1_800_000; onboarding = false; flush() }
+    private data class ReadingCohort(val phase: String, val day: Long, val marker: Int)
+    private val cohortDay: Long get() = now() / 86_400_000
+    private fun cohort(): ReadingCohort? {
+        if (!_sharing.value) return null
+        val raw = runCatching { prefs.getString(cohortKey, null) }.getOrNull() ?: return null
+        if (raw == "done") return null
+        val parts = raw.split(':')
+        val day = parts.getOrNull(1)?.toLongOrNull()
+        val marker = parts.getOrNull(2)?.toIntOrNull()
+        if (parts.size != 3 || day == null || day !in 0..cohortDay || cohortDay - day > 7 ||
+            marker == null || marker !in 0..1 || parts[0] !in listOf("start", "active")) {
+            prefs.edit().putString(cohortKey, "done").apply()
+            activationStart = null
+            return null
+        }
+        return ReadingCohort(parts[0], day, marker)
+    }
+    @Synchronized fun startOnboarding() {
+        if (!_sharing.value) return
+        onboarding = true
+        cohort()
+        if (!prefs.contains(cohortKey)) {
+            prefs.edit().putString(cohortKey, "start:$cohortDay:0").apply()
+            activationStart = now()
+        }
+    }
+    @Synchronized fun completeOnboarding(metric: AnalyticsMetric) {
+        record(metric); firstReader = onboarding; firstReaderDeadline = now() + 1_800_000; onboarding = false
+        cohort()?.takeIf { it.phase == "start" }?.let {
+            prefs.edit().putString(cohortKey, "start:${it.day}:1").apply()
+        }
+        flush()
+    }
     @Synchronized fun firstReaderSucceeded() {
         if (firstReader && now() <= firstReaderDeadline) record(AnalyticsMetric.onboardingCompletedFirstReaderSuccess)
         firstReader = false
+        cohort()?.let {
+            val hour = now() / 3_600_000
+            if (it.phase == "start" && it.marker == 1) {
+                val elapsed = activationStart?.let { start -> now() - start }
+                val metric = when {
+                    elapsed != null && elapsed in 0L until 300_000L -> AnalyticsMetric.onboardingCompletedActivationUnder5m
+                    elapsed != null && elapsed in 300_000L until 1_800_000L -> AnalyticsMetric.onboardingCompletedActivationUnder30m
+                    else -> AnalyticsMetric.onboardingCompletedActivationLaterOrResumed
+                }
+                prefs.edit().putString(cohortKey, "done").apply()
+                if (add(metric, hour)) prefs.edit().putString(cohortKey, "active:$cohortDay:0").apply()
+                activationStart = null
+            } else if (it.phase == "active") {
+                when (cohortDay - it.day) {
+                    1L -> if (it.marker == 0) {
+                        prefs.edit().putString(cohortKey, "active:${it.day}:1").apply()
+                        add(AnalyticsMetric.onboardingCompletedReadingReturnD1, hour)
+                    }
+                    7L -> {
+                        prefs.edit().putString(cohortKey, "done").apply()
+                        add(AnalyticsMetric.onboardingCompletedReadingReturnD7, hour)
+                    }
+                }
+            }
+        }
         flush()
     }
     @Synchronized fun flush() {
@@ -205,6 +283,8 @@ class UsageStatistics(private val prefs: SharedPreferences, cloudURL: String, pr
         }
     }
     private fun expire() {
+        if (!collectionAllowed) return
+        cohort()
         val hour = now() / 3_600_000; val day = hour / 24
         if (state.optLong("hour") + 24 <= hour || state.optLong("hour") > hour) state.remove("counts")
         val queue = state.optJSONArray("queue")

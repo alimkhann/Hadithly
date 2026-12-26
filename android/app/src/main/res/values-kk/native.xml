@@ -22,7 +22,7 @@
     <string name="native_3740fd6cbdff">Бұл жинақты ашу мүмкін болмады</string>
     <string name="native_3ea7835d6d78">Осы құрылғыда күнделікті хадисті алу үшін кіріңіз</string>
     <string name="native_48f0d3d397d4">Шығу</string>
-    <string name="native_4f543e452064">Hadithly Pro белсенді</string>
+    <string name="native_4f543e452064">Hadithly+ белсенді</string>
     <string name="native_50deba1f29ea">Жазылымыңызды көру үшін кіріңіз. Сатып алулар барлық құрылғыларыңызда Hadithly аккаунтыңызға байланып қалады.</string>
     <string name="native_5457393ebfcc">Ағылшын аудармасы әзірге қолжетімді емес.</string>
     <string name="native_58d330f27985">Жеті негізгі хадис жинағына арналған тыныш оқырман. Араб мәтіні дереккөздерінен лицензияланған; AI аудармалары әрдайым белгіленеді.</string>
@@ -245,7 +245,7 @@
     <string name="native_24987507acda" formatted="false">Осы жинақтан іздеу</string>
     <string name="native_e1b6f1196ef1" formatted="false">Беттің басы</string>
     <string name="native_df2cdb48632f" formatted="false">Қолданба параметрлерін ашу</string>
-    <string name="native_34afebd0f332" formatted="false">Бұл тіркелгі үшін Pro белсенді</string>
+    <string name="native_34afebd0f332" formatted="false">Бұл тіркелгі үшін Hadithly+ белсенді</string>
     <string name="native_a8103c04d748" formatted="false">Экспорт файлын бөлісу</string>
     <string name="native_4787eaf7c938" formatted="false">Құқықтық ақпарат</string>
     <string name="native_33c8e8de41c3" formatted="false">Тексерілмеген</string>
@@ -369,7 +369,7 @@
     <string name="native_22c5a063d631" formatted="false">Қазір жазылым жоспарлары қолжетімсіз.</string>
     <string name="native_c8496fa28c59" formatted="false">Сатып алуды аяқтау мүмкін болмады. Қайталап көріңіз.</string>
     <string name="native_92fdb74afecf" formatted="false">Қалпына келтіру сәтсіз аяқталды. Бастапқы Hadithly және дүкен аккаунттарын қолданып, қайталап көріңіз.</string>
-    <string name="native_11825b8342af" formatted="false">Бұл Hadithly аккаунты үшін белсенді Pro сатып алуы табылмады. Pro сатып алған аккаунтты қолданыңыз.</string>
+    <string name="native_11825b8342af" formatted="false">Бұл Hadithly аккаунты үшін белсенді Hadithly+ сатып алуы табылмады. Hadithly+ сатып алған аккаунтты қолданыңыз.</string>
     <string name="native_76d71b7e58ff" formatted="false">Жазылымыңызды тексеру мүмкін болмады. Сатып алуларды қалпына келтіруді сәлден соң қайталаңыз.</string>
     <string name="native_ccc99c31e5d2" formatted="false">Сатып алу күйін оқу мүмкін болмады. Қолдау қызметіне жүгініңіз; оқу қолжетімді.</string>
     <string name="native_8f225162c5a6" formatted="false">Бұл құрастыруда жазылымдар бапталмаған.</string>
@@ -408,7 +408,7 @@
     <string name="native_94ea9b1d33a0" formatted="false">Аз көрсету</string>
     <string name="native_83b794145c0c" formatted="false">Толығырақ оқу</string>
     <string name="native_f411a1fb6275" formatted="false">Тегін</string>
-    <string name="native_4324e45c8fce" formatted="false">Pro сынағы</string>
+    <string name="native_4324e45c8fce" formatted="false">Hadithly+ сынағы</string>
     <string name="native_7e1b0d5641f2" formatted="false">Аккаунт</string>
     <string name="native_babf2e231130" formatted="false">Деректерді экспорттау алдында өзіңіз екеніңізді растаңыз.</string>
     <string name="native_8feb4f467a2d" formatted="false">Бұл құрастыруда хабарландырулар бапталмаған.</string>
@@ -462,4 +462,10 @@
     <string name="native_7dd48750a7fe" formatted="false">Жүктеп алынған мәтіннен іздеу</string>
     <string name="native_7e706061399a" formatted="false">Мәтіннен іздеу үшін осы жинақты жүктеп алыңыз.</string>
     <string name="native_72a68ca0d46f" formatted="false">Сөзді, сөз тіркесін немесе басылым нөмірін іздеңіз.</string>
+    <string name="native_79ffdedd4cc0" formatted="false">Қолжетімді жинақтар жоқ</string>
+    <string name="profile_avatar_title" formatted="false">Профиль суреті</string>
+    <string name="profile_avatar_initials" formatted="false">Инициалдар</string>
+    <string name="profile_avatar_default" formatted="false">Әдепкі белгіше</string>
+    <string name="profile_avatar_choose" formatted="false">Сурет таңдау</string>
+    <string name="profile_avatar_google" formatted="false">Google суреті</string>
 </resources>

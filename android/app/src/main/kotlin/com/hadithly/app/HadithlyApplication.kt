@@ -35,6 +35,7 @@ import com.hadithly.app.core.session.currentLibrarySession
 import com.hadithly.app.core.settings.AppSettings
 import com.hadithly.app.core.widgets.DailyWidgetRefresh
 import com.hadithly.app.core.widgets.WidgetSnapshotStore
+import com.hadithly.app.core.widgets.continueWidgetKey
 import com.hadithly.app.features.widgets.guestContinueWidgetTarget
 import com.hadithly.app.features.widgets.refreshContinueWidgets
 import com.hadithly.app.features.widgets.refreshDailyWidgets
@@ -176,7 +177,14 @@ class HadithlyApplication : Application() {
 
         settings = AppSettings(this)
         val sharedPreferences = getSharedPreferences("hadithly", MODE_PRIVATE)
-        analytics = com.hadithly.app.core.analytics.UsageStatistics(getSharedPreferences("usageStatistics", MODE_PRIVATE), BuildConfig.CONVEX_URL, appScope)
+        val analyticsFixture = (BuildConfig.DEBUG || BuildConfig.AUTOMATION) &&
+            BuildConfig.CONVEX_URL == "http://127.0.0.1:3210"
+        analytics = com.hadithly.app.core.analytics.UsageStatistics(
+            getSharedPreferences(if (analyticsFixture) "usageStatisticsFixture" else "usageStatistics", MODE_PRIVATE),
+            BuildConfig.CONVEX_URL,
+            appScope,
+            collectionAllowed = analyticsFixture || (!BuildConfig.DEBUG && !BuildConfig.AUTOMATION)
+        )
         purchases.analytics = analytics
         preferences = PreferencesStore(sharedPreferences, resources.configuration.locales.let { locales -> (0 until locales.size()).map { locales[it].toLanguageTag() } })
         savedSafety = SavedSafetyPreferences(sharedPreferences)
@@ -206,6 +214,8 @@ class HadithlyApplication : Application() {
         library = UserLibraryModel(repository, guestData, appScope, librarySync, ::currentLibrarySession)
         librarySync.onOwnerChange = { library.refresh() }
         librarySync.onPartitionChange = library::partitionChanged
+        appScope.launch { com.hadithly.app.features.widgets.observePremiumWidgetAppearance(this@HadithlyApplication) }
+        appScope.launch { com.hadithly.app.features.widgets.observePaidWidgetGrant(this@HadithlyApplication) }
         // W2: widgets receive a bounded display snapshot only. The private
         // R1 position stays in the library and is resolved after a generic tap.
         appScope.launch {
@@ -399,6 +409,18 @@ class HadithlyApplication : Application() {
         )
         session.start()
         push.start()
+        appScope.launch {
+            combine(offline.revision, preferences.readingProfileRevision) { _, _ -> Unit }.collect {
+                refreshContinueWidgets(this@HadithlyApplication)
+            }
+        }
+        appScope.launch {
+            WidgetSnapshotStore(this@HadithlyApplication).observeContinueExcerpt().collectLatest { excerpt ->
+                val deadline = excerpt?.expiresAt ?: return@collectLatest
+                if (deadline > System.currentTimeMillis()) delay((deadline - System.currentTimeMillis()).coerceAtLeast(0))
+                refreshContinueWidgets(this@HadithlyApplication)
+            }
+        }
         appScope.launch { updateContinueWidgetSnapshot() }
         if (BuildConfig.PROTECTED_CORPUS_ENABLED) {
             appScope.launch {
@@ -447,10 +469,14 @@ class HadithlyApplication : Application() {
         val guest = guestContinueWidgetTarget(guestContinue.entry.value)
         val measuredAt = guest?.guestPosition?.updatedAt
         val store = WidgetSnapshotStore(this@HadithlyApplication)
+        val widgetScope = com.hadithly.app.features.activity.currentReadingWidgetScope(this@HadithlyApplication)
+        // Never expose a previous session; wait for positively known scope before pruning.
+        if (widgetScope != null && store.continueExcerpt()?.scope?.let { it != widgetScope } == true) store.saveContinueExcerpt(null)
         if (guest != null && measuredAt != null &&
             measuredAt.toDouble() > (entry?.updatedAt ?: 0.0)
         ) {
-            store.saveGuestContinue(guest.name, locale, measuredAt)
+            store.saveGuestContinue(com.hadithly.app.features.library.collectionDisplayTitle(guest.guestPosition?.collectionId.orEmpty(), guest.name), locale, measuredAt, widgetScope,
+                guest.guestPosition?.continueWidgetKey(), guest.guestPosition?.collectionId)
         } else {
             val ordinal = entry?.hadith?.hadithNumber?.toDoubleOrNull()
             val total = entry?.let { widgetProgressSummaries[it.collectionSlug]?.totalHadiths }
@@ -463,9 +489,10 @@ class HadithlyApplication : Application() {
                     null
                 },
                 ordinal?.toInt(),
-                total?.toInt()
+                total?.toInt(), widgetScope
             )
         }
+        com.hadithly.app.features.widgets.scheduleContinueExcerptExpiry(this@HadithlyApplication, store.continueExcerpt()?.expiresAt)
         refreshContinueWidgets(this@HadithlyApplication)
     }
 

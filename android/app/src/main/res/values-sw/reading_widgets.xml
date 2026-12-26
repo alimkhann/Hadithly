@@ -1,0 +1,17 @@
+<resources>
+    <string name="widget_reading_consistency">Uthabiti wa usomaji</string>
+    <string name="widget_reading_goal_description">Lengo na maendeleo ya kusoma leo.</string>
+    <string name="widget_reading_consistency_description">Siku ulizosoma mwezi huu.</string>
+    <string name="widget_reading_open">Fungua Hadithly ili kuona shughuli za kusoma.</string>
+    <string name="widget_goal_minutes">%1$s / %2$s dk</string>
+    <string name="widget_reading_minutes">%1$s dk</string>
+    <string name="widget_days_read">Siku za kusoma: %1$s</string>
+    <string name="widget_appearance">Mwonekano</string>
+    <string name="widget_appearance_system">Mfumo</string>
+    <string name="widget_appearance_gold">Dhahabu</string>
+    <string name="widget_appearance_teal">Samawati kijani</string>
+    <string name="widget_weekly_goal">Lengo la wiki</string>
+    <string name="widget_weekly_description">Tazama lengo lako la kusoma wiki hii.</string>
+    <string name="widget_weekly_days">%1$s / %2$s siku</string>
+    <string name="widget_requires_plus">Inapatikana na Hadithly+</string>
+</resources>

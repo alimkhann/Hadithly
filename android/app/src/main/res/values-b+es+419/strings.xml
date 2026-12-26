@@ -94,10 +94,10 @@
     <string name="settings_privacy_data" formatted="false">Privacidad y datos</string>
     <string name="settings_help_support" formatted="false">Ayuda y soporte</string>
     <string name="settings_about_legal" formatted="false">Acerca de y aspectos legales</string>
-    <string name="q2_quota" formatted="false">El plan gratis incluye 5 traducciones nuevas con IA cada 7 días; Pro incluye 100. Las traducciones en caché no consumen el límite. La lectura y lo guardado siguen siendo gratis. Las traducciones nuevas con IA pueden no estar disponibles temporalmente.</string>
-    <string name="q2_devices" formatted="false">Usa Pro en tus propios dispositivos iOS y Android con la misma cuenta de Hadithly. El uso compartido en familia está desactivado.</string>
-    <string name="q2_manage" formatted="false">Administra la facturación en la tienda donde compraste. Restaura con tu cuenta original de Hadithly. Pro funciona en tus dispositivos iOS y Android; el uso compartido en familia está desactivado.</string>
-    <string name="q2_wait" formatted="false">Tu cuota de Pro vuelve cuando las traducciones anteriores salen de la ventana de 7 días. Las traducciones en caché y la lectura siguen disponibles.</string>
+    <string name="q2_quota" formatted="false">El plan gratis incluye 5 traducciones nuevas con IA cada 7 días; Hadithly+ incluye 100. Las traducciones en caché no consumen el límite. La lectura y lo guardado siguen siendo gratis. Las traducciones nuevas con IA pueden no estar disponibles temporalmente.</string>
+    <string name="q2_devices" formatted="false">Usa Hadithly+ en tus propios dispositivos iOS y Android con la misma cuenta de Hadithly. El uso compartido en familia está desactivado.</string>
+    <string name="q2_manage" formatted="false">Administra la facturación en la tienda donde compraste. Restaura con tu cuenta original de Hadithly. Hadithly+ funciona en tus dispositivos iOS y Android; el uso compartido en familia está desactivado.</string>
+    <string name="q2_wait" formatted="false">Tu cuota de Hadithly+ vuelve cuando las traducciones anteriores salen de la ventana de 7 días. Las traducciones en caché y la lectura siguen disponibles.</string>
     <string name="diagnostics_consent" formatted="false">Enviar informes de fallos</string>
     <string name="diagnostics_privacy" formatted="false">Opcional. Envía a Sentry fallos y datos de compilación redactados. No incluye texto de lectura ni datos de la cuenta. Los informes vencen después de 30 días. Al desactivarlo se borran los informes pendientes de este dispositivo.</string>
     <plurals name="settings_languages_available">
@@ -160,6 +160,14 @@
     <string name="unified_multiple_assessments">Multiple assessments</string>
     <string name="unified_no_assessment">No assessment supplied</string>
     <string name="library_choose_edition">Choose an edition</string>
+    <string name="settings_haptics_enabled">Respuesta háptica</string>
+    <string name="settings_show_tab_labels">Mostrar nombres de pestañas</string>
     <string name="library_standard_edition">Standard edition</string>
     <string name="library_fawaz_arabic_edition">Fawaz · Arabic edition %1$d</string>
+    <string name="profile_acknowledgements">Agradecimientos</string>
+    <string name="profile_model_modified">Iluminación, encuadre y materiales adaptados.</string>
+    <string name="profile_details">Detalles</string>
+    <string name="profile_background_image">Imagen de fondo</string>
+    <string name="profile_dimming">Oscurecer</string>
+    <string name="profile_guest">Invitado</string>
 </resources>

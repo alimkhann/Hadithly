@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paywall_welcome">Welcome to Hadithly+</string>
+    <string name="paywall_thanks">Thank you for supporting Hadithly.</string>
+    <string name="paywall_preview_no_change">Preview only. No subscription was changed.</string>
+    <string name="paywall_preview_no_payment">Preview only. No payment will be made.</string>
+    <string name="paywall_confirming">Confirming your subscription…</string>
+    <string name="paywall_connecting_play">Connecting to Google Play…</string>
+    <string name="paywall_continue">Continue</string>
+    <string name="paywall_preview_success">Preview success</string>
+    <string name="paywall_back_to_plans">Back to plans</string>
+    <string name="paywall_preview_purchase">Preview purchase</string>
+    <string name="paywall_local_preview">Local subscription preview. Prices and purchases require a Google Play build.</string>
+</resources>

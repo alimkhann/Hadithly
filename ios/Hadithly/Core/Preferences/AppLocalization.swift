@@ -70,7 +70,7 @@ enum RuntimeCopy {
         "No subscription plans are available right now.",
         "Purchase could not be completed. Try again.",
         "Restore failed. Use the original Hadithly account and store account, then try again.",
-        "No active Pro purchase was found for this Hadithly account. Use the account that purchased Pro.",
+        "No active Hadithly+ purchase was found for this Hadithly account. Use the account that purchased Hadithly+.",
         "Your subscription could not be checked. Try Restore purchases again shortly.",
         "Purchase state could not be read. Contact support; reading remains available.",
         "Subscriptions are not configured for this build.",
@@ -109,7 +109,7 @@ enum RuntimeCopy {
         "Show less",
         "Read more",
         "Free",
-        "Pro trial",
+        "Hadithly+ trial",
         "Account",
         "Confirm it is you before exporting your data.",
         "Notifications are not configured for this build."
@@ -217,7 +217,7 @@ struct FinalWrapperCopyAuditFixture: View {
         "Remove bookmark for positioned hadith", "Expand chapters in %@", "Collapse chapters in %@",
         "Volumes and chapters", "Your private saved reading", "Type, appearance, and text", "This page",
         "Positioned hadith", "Close reader", "Close reader menu", "Open reader menu", "Sahih", "Hasan", "Daif",
-        "Reading", "Library", "Support", "Account", "Saved items could not load", "Free", "Pro trial", "Off",
+        "Reading", "Library", "Support", "Account", "Saved items could not load", "Free", "Hadithly+ trial", "Off",
         "Contents", "Bookmarks & Notes", "Settings", "Search", "Back", "Show Library list", "Show Library grid",
         "Bookmarked", "Favorited", "Has note", "Unverified",
     ]
@@ -269,13 +269,149 @@ struct ReadingLanguage: Identifiable, Hashable {
         case "fr": "🇫🇷"
         case "es-419": "🌎"
         case "pt-BR": "🇧🇷"
+        case "pt-PT": "🇵🇹"
         case "sw": "🇰🇪"
         case "hi": "🇮🇳"
         case "bn": "🇧🇩"
+        case "de": "🇩🇪"
+        case "es": "🇪🇸"
+        case "it": "🇮🇹"
+        case "ja": "🇯🇵"
+        case "ko": "🇰🇷"
+        case "ms": "🇲🇾"
+        case "nl": "🇳🇱"
+        case "uk": "🇺🇦"
+        case "yue-Hant": "🇭🇰"
+        case "zh-Hans": "🇨🇳"
+        case "tg": "🇹🇯"
+        case "tk": "🇹🇲"
         default: "🌐"
         }
     }
 }
+
+struct WebsiteLanguageRecommendation: Decodable, Sendable {
+    let language: String?
+    let suggestions: [String]
+    let countryFirst: Bool
+    let country: String?
+
+    init(language: String?, suggestions: [String], countryFirst: Bool, country: String? = nil) {
+        self.language = language
+        self.suggestions = suggestions
+        self.countryFirst = countryFirst
+        self.country = country
+    }
+
+    func supportedSuggestions(
+        preferredLanguages: [String] = Locale.preferredLanguages,
+        available: [ReadingLanguage] = SupportedLanguages.websiteAll,
+        regionFallback: String? = Locale.current.region?.identifier
+    ) -> [String] {
+        if let country, SupportedLanguages.isCountryCode(country) {
+            return SupportedLanguages.websiteSuggestions(in: available, preferredLanguages: preferredLanguages, region: country)
+        }
+        guard let language else { return [] }
+        if countryFirst, language == "ru", let regionFallback,
+           ["KG", "UZ", "TJ", "TM"].contains(regionFallback.uppercased()) {
+            return SupportedLanguages.websiteSuggestions(in: available, preferredLanguages: preferredLanguages, region: regionFallback)
+        }
+        let preferred = SupportedLanguages.websitePreferredCode(preferredLanguages, in: available)
+        let automatic = countryFirst ? language : preferred ?? language
+        let candidates = [automatic] + suggestions + [preferred, language, "en"].compactMap { $0 }
+        var result: [String] = []
+        for tag in candidates {
+            guard let code = SupportedLanguages.websitePreferredCode([tag], in: available),
+                  !result.contains(code) else { continue }
+            result.append(code)
+            if result.count == 3 { break }
+        }
+        return result
+    }
+}
+
+private struct PreviewLanguageSuggestionsKey: EnvironmentKey {
+    static let defaultValue: [String]? = nil
+}
+
+extension EnvironmentValues {
+    var previewLanguageSuggestions: [String]? {
+        get { self[PreviewLanguageSuggestionsKey.self] }
+        set { self[PreviewLanguageSuggestionsKey.self] = newValue }
+    }
+}
+
+#if DEBUG
+private final class WebsiteLanguageSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+enum WebsiteLanguageLookup {
+    static func country(fromTrace trace: String) -> String? {
+        trace.split(whereSeparator: \.isNewline)
+            .first { $0.hasPrefix("loc=") }
+            .map { String($0.dropFirst(4)) }
+            .flatMap { SupportedLanguages.isCountryCode($0) ? $0 : nil }
+    }
+
+    static func recommendation(
+        preferredLanguages: [String] = Locale.preferredLanguages
+    ) async -> WebsiteLanguageRecommendation? {
+        let deadline = Duration.milliseconds(1600)
+        return await withTaskGroup(of: WebsiteLanguageRecommendation?.self) { tasks in
+            tasks.addTask {
+                let configuration = URLSessionConfiguration.ephemeral
+                configuration.timeoutIntervalForRequest = 1.6
+                configuration.timeoutIntervalForResource = 1.6
+                configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+                configuration.httpShouldSetCookies = false
+                configuration.urlCredentialStorage = nil
+                let session = URLSession(
+                    configuration: configuration, delegate: WebsiteLanguageSessionDelegate(), delegateQueue: nil)
+                defer { session.invalidateAndCancel() }
+                if let traceURL = URL(string: "https://assets.hadithly.app/cdn-cgi/trace") {
+                    var traceRequest = URLRequest(url: traceURL, timeoutInterval: 0.9)
+                    traceRequest.setValue("text/plain", forHTTPHeaderField: "Accept")
+                    if let (data, response) = try? await session.data(for: traceRequest),
+                       (response as? HTTPURLResponse)?.statusCode == 200,
+                       data.count <= 4096, let trace = String(data: data, encoding: .utf8),
+                       let country = country(fromTrace: trace) {
+                        let hints = SupportedLanguages.websiteSuggestions(preferredLanguages: preferredLanguages, region: country)
+                        return WebsiteLanguageRecommendation(
+                            language: hints.first, suggestions: hints,
+                            countryFirst: SupportedLanguages.websiteCountryFirst.contains(country), country: country
+                        )
+                    }
+                }
+                guard !Task.isCancelled, let url = URL(string: "https://hadithly.app/api/site-language") else { return nil }
+                var request = URLRequest(url: url)
+                let languages = preferredLanguages.compactMap(LocaleFallback.canonicalizeLocaleTag)
+                let header = languages.prefix(5).enumerated().map { index, tag in
+                    index == 0 ? tag : "\(tag);q=0.\(10 - index)"
+                }.joined(separator: ",")
+                request.setValue(header, forHTTPHeaderField: "Accept-Language")
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+                guard let (data, response) = try? await session.data(for: request),
+                      (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 4096,
+                      let decoded = try? JSONDecoder().decode(WebsiteLanguageRecommendation.self, from: data),
+                      decoded.language != nil else { return nil }
+                return decoded
+            }
+            tasks.addTask {
+                try? await Task.sleep(for: deadline)
+                return nil
+            }
+            let first = await tasks.next() ?? nil
+            tasks.cancelAll()
+            return first
+        }
+    }
+}
+#endif
 
 enum SupportedLanguages {
     static let all: [ReadingLanguage] = [
@@ -295,6 +431,77 @@ enum SupportedLanguages {
         ReadingLanguage(code: "hi", name: "हिन्दी"),
         ReadingLanguage(code: "bn", name: "বাংলা"),
     ]
+
+    static let websiteAll: [ReadingLanguage] = [
+        ReadingLanguage(code: "en", name: "English"),
+        ReadingLanguage(code: "ar", name: "العربية"),
+        ReadingLanguage(code: "bn", name: "বাংলা"),
+        ReadingLanguage(code: "de", name: "Deutsch"),
+        ReadingLanguage(code: "es", name: "Español"),
+        ReadingLanguage(code: "es-419", name: "Español (Latinoamérica)"),
+        ReadingLanguage(code: "fr", name: "Français"),
+        ReadingLanguage(code: "hi", name: "हिन्दी"),
+        ReadingLanguage(code: "id", name: "Bahasa Indonesia"),
+        ReadingLanguage(code: "it", name: "Italiano"),
+        ReadingLanguage(code: "ja", name: "日本語"),
+        ReadingLanguage(code: "kk", name: "Қазақша"),
+        ReadingLanguage(code: "ko", name: "한국어"),
+        ReadingLanguage(code: "ky", name: "Кыргызча"),
+        ReadingLanguage(code: "ms", name: "Bahasa Melayu"),
+        ReadingLanguage(code: "nl", name: "Nederlands"),
+        ReadingLanguage(code: "pt-PT", name: "Português"),
+        ReadingLanguage(code: "pt-BR", name: "Português (Brasil)"),
+        ReadingLanguage(code: "ru", name: "Русский"),
+        ReadingLanguage(code: "sw", name: "Kiswahili"),
+        ReadingLanguage(code: "tg", name: "Тоҷикӣ"),
+        ReadingLanguage(code: "tk", name: "Türkmençe"),
+        ReadingLanguage(code: "tr", name: "Türkçe"),
+        ReadingLanguage(code: "uk", name: "Українська"),
+        ReadingLanguage(code: "ur", name: "اردو"),
+        ReadingLanguage(code: "uz", name: "O‘zbekcha"),
+        ReadingLanguage(code: "yue-Hant", name: "廣東話（繁體）"),
+        ReadingLanguage(code: "zh-Hans", name: "简体中文"),
+    ]
+
+    static func websitePreferredCode(
+        _ preferences: [String], in languages: [ReadingLanguage] = websiteAll
+    ) -> String? {
+        let supported = Set(languages.map(\.code))
+        for preference in preferences {
+            guard let canonical = LocaleFallback.canonicalizeLocaleTag(preference) else { continue }
+            let tag = canonical.lowercased()
+            let base = LocaleFallback.baseLanguage(of: canonical)
+            let code: String
+            if base == "yue" || tag.range(of: #"^zh-(hant-)?(hk|mo)(-|$)"#, options: .regularExpression) != nil {
+                code = "yue-Hant"
+            } else if tag == "es" || tag == "es-es" {
+                code = "es"
+            } else if base == "es" {
+                code = "es-419"
+            } else if base == "pt" {
+                code = tag == "pt-br" || tag.hasPrefix("pt-br-") ? "pt-BR" : "pt-PT"
+            } else if tag.range(of: #"^zh($|-(hans|cn|sg)(-|$))"#, options: .regularExpression) != nil {
+                code = "zh-Hans"
+            } else {
+                code = base
+            }
+            if supported.contains(code) { return code }
+        }
+        return nil
+    }
+
+    static func websiteMatching(_ query: String, in languages: [ReadingLanguage], locale: Locale) -> [ReadingLanguage] {
+        let term = searchKey(query)
+        guard !term.isEmpty else { return languages }
+        return languages.filter { language in
+            var terms = [language.name, language.code]
+            for namingLocale in [locale, Locale(identifier: "en")] {
+                if let name = namingLocale.localizedString(forIdentifier: language.code) { terms.append(name) }
+            }
+            if language.code == "yue-Hant" { terms += ["Cantonese", "粵語", "香港", "澳門"] }
+            return terms.contains { searchKey($0).contains(term) }
+        }
+    }
 
     private static let regionalLanguages: [String: Set<String>] = {
         var result = [String: Set<String>]()
@@ -363,6 +570,99 @@ enum SupportedLanguages {
         return results
     }
 
+    private static let websiteFixedSuggestions: [String: [String]] = [
+        "KZ": ["kk", "ru", "en"], "KG": ["ky", "ru", "en"], "UZ": ["uz", "ru", "en"],
+        "TJ": ["tg", "ru", "en"], "TM": ["tk", "ru", "en"],
+    ]
+    static let websiteCountryFirst = Set(websiteFixedSuggestions.keys)
+
+    static func isCountryCode(_ code: String) -> Bool {
+        code != "XX" && code.range(of: #"^[A-Z]{2}$"#, options: .regularExpression) != nil
+    }
+    private static let websiteRegionalLanguages: [String: String] = {
+        let groups = [
+            ("ar", "AE BH DZ EG IQ JO KW LB LY MA MR OM PS QA SA SD SO SY TN YE"),
+            ("bn", "BD"), ("de", "AT DE LI"), ("es", "ES"),
+            ("es-419", "AR BO CL CO CR CU DO EC GT HN MX NI PA PE PR PY SV UY VE"),
+            ("fr", "BJ BF CD CF CG CI FR GA GN MC ML NE SN TG"), ("hi", "IN"), ("id", "ID"),
+            ("it", "IT SM"), ("ja", "JP"), ("kk", "KZ"), ("ko", "KR"), ("ms", "BN MY"),
+            ("nl", "NL"), ("pt-BR", "BR"), ("pt-PT", "PT AO CV GW MZ ST TL"), ("ru", "RU"), ("ky", "KG"), ("uz", "UZ"), ("tg", "TJ"), ("tk", "TM"), ("uk", "UA"),
+            ("sw", "KE TZ"), ("tr", "TR"), ("ur", "PK"), ("yue-Hant", "HK MO"), ("zh-Hans", "CN"),
+        ]
+        return Dictionary(uniqueKeysWithValues: groups.flatMap { language, countries in
+            countries.split(separator: " ").map { (String($0), language) }
+        })
+    }()
+
+    private static let websiteRegionalCandidates: [String: [String]] = [
+        "BE": ["nl", "fr", "de", "en"], "CA": ["en", "fr"], "CH": ["de", "fr", "en"],
+        "IN": ["hi", "bn", "ur", "en"], "KE": ["sw", "en"], "LU": ["fr", "de", "en"],
+        "MY": ["ms", "en", "zh-Hans"], "PK": ["ur", "en"], "SG": ["en", "ms", "zh-Hans"],
+        "TZ": ["sw", "en"], "US": ["en", "es-419"],
+    ]
+
+    private static let websiteSupplementalLanguages: [String: [String]] = {
+        let groups = [
+            ("AM AZ BY GE RU", "ru en"),
+            ("MD", "ru uk en"), ("UA", "uk ru en"),
+            ("HK", "yue-Hant en zh-Hans"), ("MO", "yue-Hant zh-Hans en"), ("CN", "zh-Hans en yue-Hant"),
+            ("MY SG BN", "ms en zh-Hans"), ("IN", "hi en bn ur"), ("BD", "bn en"),
+            ("PK", "ur en hi"), ("ID", "id en ms"), ("DZ MA TN", "ar fr en"),
+            ("AE BH KW OM QA SA", "ar en ur"), ("LB", "ar fr en"), ("BE", "nl fr de en"),
+            ("CH", "de fr it en"), ("LU", "fr de en"), ("CA", "en fr"), ("US", "en es-419"),
+            ("MC", "fr it en"), ("BR", "pt-BR es-419 en"), ("PT AO CV GW MZ ST TL", "pt-PT en"), ("ES", "es en fr"), ("KE TZ", "sw en"),
+        ]
+        return Dictionary(uniqueKeysWithValues: groups.flatMap { countries, languages in
+            let tags = languages.split(separator: " ").map(String.init)
+            return countries.split(separator: " ").map { (String($0), tags) }
+        })
+    }()
+
+    static func websiteSuggestions(
+        in languages: [ReadingLanguage] = websiteAll,
+        preferredLanguages: [String] = Locale.preferredLanguages,
+        region: String? = Locale.current.region?.identifier
+    ) -> [String] {
+        let country = region?.uppercased() ?? ""
+        let primary = websitePreferredCode(preferredLanguages, in: languages)
+        let regional = websiteRegionalCandidates[country]?.first
+            ?? websiteRegionalLanguages[country]
+            ?? "en"
+        let candidates = websiteFixedSuggestions[country]
+            ?? ([primary, regional].compactMap { $0 } + (websiteSupplementalLanguages[country] ?? []) + ["en"])
+        var result: [String] = []
+        for tag in candidates {
+            guard let code = websitePreferredCode([tag], in: languages), !result.contains(code) else { continue }
+            result.append(code)
+            if result.count == 3 { break }
+        }
+        return result
+    }
+
+    static func websiteOrdered(
+        available: [String]? = nil,
+        preferredLanguages: [String] = Locale.preferredLanguages,
+        region: String? = Locale.current.region?.identifier,
+        resolvedSuggestions: [String]? = nil
+    ) -> [ReadingLanguage] {
+        let options = available.map { codes in
+            Set(codes).map { code in websiteAll.first { $0.code == code } ?? language(for: code) }
+        } ?? websiteAll
+        let suggestions = resolvedSuggestions.map { hints in
+            hints.compactMap { websitePreferredCode([$0], in: options) }.reduce(into: [String]()) {
+                if !$0.contains($1) { $0.append($1) }
+            }
+        } ?? websiteSuggestions(in: options, preferredLanguages: preferredLanguages, region: region)
+        let collationCode = suggestions.first ?? "en"
+        let collation = Locale(identifier: collationCode == "yue-Hant" ? "en" : collationCode)
+        let pinned = suggestions.compactMap { code in options.first { $0.code == code } }
+        let tail = options.filter { !suggestions.contains($0.code) }.sorted {
+            let result = $0.name.compare($1.name, options: [.caseInsensitive, .diacriticInsensitive], locale: collation)
+            return result == .orderedSame ? $0.code < $1.code : result == .orderedAscending
+        }
+        return pinned + tail
+    }
+
     static func ordered(
         available: [String]? = nil,
         preferredLanguages: [String] = Locale.preferredLanguages,
@@ -392,5 +692,77 @@ enum SupportedLanguages {
         suggest("en")
         return suggestions.compactMap { code in alphabetic.first { $0.code == code } }
             + alphabetic.filter { !suggestions.contains($0.code) }
+    }
+}
+
+
+struct LanguageRequestOption: Identifiable, Hashable {
+    let code: String
+    let name: String
+    let englishName: String
+    var id: String { code }
+}
+
+enum LanguageRequestCatalog {
+    private static let canonicalCodes = """
+        aa ab ace ach ada ady ae aeb af afh agq ain ak akk akz ale aln alt am an ang anp ar arc
+        arn aro arp arq ars arw ary arz as asa ase ast av avk awa ay az ba bal ban bar bas bax bbc
+        bbj be bej bem bew bez bfd bfq bg bgc bgn bho bi bik bin bjn bkm bla blo bm bn bo bpy bqi
+        br bra brh brx bs bss bua bug bum byn byv ca cad car cay cch ccp ce ceb cgg ch chb chg chk
+        chm chn cho chp chr chy cic ckb co cop cps cr crh crj crk crl crm cs csb csw cu cv cy da
+        dak dar dav de del den dgr din dje doi dsb dtp dua dum dv dyo dyu dz dzg ebu ee efi egl egy
+        eka el elx en enm eo es esu et eu ewo ext fa fan ff fi fil fit fj fo fon fr frc frm
+        fro frp frr frs fur fy ga gaa gag gan gay gba gbz gd gez gil gl glk gmh gn goh gon gor got
+        grb grc gsw gu guc gur guz gv gwi ha hai hak haw he hi hif hil hit hmn ho hr hsb hsn ht
+        hu hup hy hz ia iba ibb id ie ig ii ik ilo inh io is it iu izh ja jam jbo jgo jmc
+        jpr jrb jut jv ka kaa kab kac kaj kam kaw kbd kbl kcg kde kea ken kfo kg kgp kha kho khq khw
+        ki kiu kj kk kkj kl kln km kmb kn ko koi kok kos kpe kr krc kri krj krl kru ks ksb ksf
+        ksh ku kum kut kv kw kxv ky la lad lag lah lam lb lez lfn lg li lij liv lkt lmo ln lo
+        lol loz lrc lt ltg lu lua lui lun luo lus luy lv lzh lzz mad maf mag mai mak man mas mde mdf
+        mdr men mer mfe mg mga mgh mgo mh mi mic min mk ml mn mnc mni moh mos mr mrj ms mt mua
+        mus mwl mwr mwv my mye myv mzn na nan nap naq nb nd nds ne new ng nia niu njo nl nmg nn
+        nnh no nog non nov nqo nr nso nus nv nwc ny nym nyn nyo nzi oc oj om or os osa ota pa
+        pag pal pam pap pau pcd pcm pdc pdt peo pfl phn pi pl pms pnt pon pqm prg pro ps pt qu quc
+        qug raj rap rar rgn rhg rif rm rn ro rof rom rtm ru rue rug rup rw rwk sa sad sah sam saq
+        sas sat saz sba sbp sc scn sco sd sdc sdh se see seh sei sel ses sg sga sgs shi shn shu si
+        sid sk sl sli sly sm sma smj smn sms sn snk so sog sq sr srn srr ss ssy st stq su suk
+        sus sux sv sw swb syc syr szl ta tcy te tem teo ter tet tg th ti tig tiv tk tkl tkr tlh
+        tli tly tmh tn to tog tok tpi tr tru trv ts tsd tsi tt ttt tum tvl tw twq ty tyv tzm udm
+        ug uga uk umb ur uz vai ve vec vep vi vls vmf vmw vo vot vro vun wa wae wal war was wbp
+        wo wuu xal xh xmf xnr xog yao yap yav ybb yi yo yrl yue za zap zbl zea zen zgh zh zu zun
+        zza
+        """
+
+    static let codes = Set(canonicalCodes.split(whereSeparator: \.isWhitespace).map(String.init))
+
+    static let options: [LanguageRequestOption] = {
+        let excluded = Set(SupportedLanguages.websiteAll.map { LocaleFallback.baseLanguage(of: $0.code) })
+        let english = Locale(identifier: "en")
+        return codes.sorted().compactMap { code in
+            guard !excluded.contains(code),
+                  let englishName = english.localizedString(forIdentifier: code),
+                  englishName != code else { return nil }
+            let native = Locale(identifier: code).localizedString(forIdentifier: code)
+            return LanguageRequestOption(code: code, name: native == code ? englishName : native ?? englishName, englishName: englishName)
+        }
+    }()
+
+    static func matching(_ query: String, locale: Locale) -> [LanguageRequestOption] {
+        func key(_ value: String) -> String {
+            value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: locale)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let term = key(query)
+        let candidates = options.compactMap { language -> (LanguageRequestOption, String)? in
+            let localName = locale.localizedString(forIdentifier: language.code) ?? language.englishName
+            guard term.isEmpty || [language.code, language.name, language.englishName, localName]
+                .contains(where: { key($0).contains(term) }) else { return nil }
+            return (language, localName)
+        }
+        return candidates.sorted { lhs, rhs in
+            if !term.isEmpty, (lhs.0.code == term) != (rhs.0.code == term) { return lhs.0.code == term }
+            let ordered = lhs.1.compare(rhs.1, options: [.caseInsensitive, .diacriticInsensitive], locale: locale)
+            return ordered == .orderedSame ? lhs.0.code < rhs.0.code : ordered == .orderedAscending
+        }.map(\.0)
     }
 }

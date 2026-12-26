@@ -1,5 +1,5 @@
 <resources>
-    <string name="activity_activity">Atividade de leitura</string>
+    <string name="activity_activity">Estatísticas</string>
     <string name="activity_goal">Meta de leitura</string>
     <string name="activity_today">Leitura de hoje</string>
     <string name="activity_goal_met">Meta atingida</string>
@@ -15,7 +15,7 @@
     <string name="activity_remove">Remover meta</string>
     <string name="activity_reset">Redefinir atividade</string>
     <string name="activity_reset_detail">O tempo de leitura e a meta serão apagados. Os itens salvos e as posições de leitura serão mantidos.</string>
-    <string name="activity_purpose">Só conta o tempo ativo no leitor, sem pausas longas.</string>
+    <string name="activity_purpose">Só conta o tempo com o leitor aberto. O cronômetro pausa após 90 segundos sem interação, quando o app fica em segundo plano ou a tela é bloqueada.</string>
     <string name="activity_guest">A atividade de visitante fica apenas neste dispositivo.</string>
     <string name="activity_skip">Agora não</string>
     <string name="activity_minutes">Minutos por dia</string>
@@ -24,4 +24,24 @@
     <string name="activity_decrease">Diminuir minutos</string>
     <string name="activity_storage_error">Não foi possível ler ou salvar a atividade neste dispositivo.</string>
     <string name="activity_opt_out_pending">O acompanhamento da leitura está pausado. Não foi possível salvar a desativação. Tente novamente antes de fechar o app.</string>
+    <string name="activity_calendar">Calendário de leitura</string>
+    <string name="activity_previous_month">Mês anterior</string>
+    <string name="activity_next_month">Próximo mês</string>
+    <string name="activity_future_date">Data futura</string>
+    <string name="activity_no_reading">Nenhuma leitura registrada</string>
+    <string name="activity_reading_time">Tempo de leitura</string>
+    <string name="activity_trend_title">Tendências de leitura</string>
+    <string name="activity_trend_7_days">7 dias</string>
+    <string name="activity_trend_30_days">30 dias</string>
+    <string name="activity_trend_period">Período de comparação</string>
+    <string name="activity_trend_last_7">Últimos 7 dias</string>
+    <string name="activity_trend_previous_7">7 dias anteriores</string>
+    <string name="activity_trend_last_30">Últimos 30 dias</string>
+    <string name="activity_trend_previous_30">30 dias anteriores</string>
+    <string name="activity_trend_unlock">Compare com Hadithly+</string>
+    <string name="activity_trend_compare">Compare sua atividade de leitura entre períodos.</string>
+    <string name="activity_trend_local">Registrado neste dispositivo. Hoje não está incluído.</string>
+    <string name="activity_joined_hadithly">Você entrou no Hadithly</string>
+    <string name="activity_began">Início da atividade de leitura</string>
+    <string name="activity_before_join">Antes de entrar no Hadithly</string>
 </resources>

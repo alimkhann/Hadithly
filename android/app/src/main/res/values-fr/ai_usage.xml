@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_usage_title">Utilisation de l’IA</string>
+    <string name="ai_usage_guest">Connectez-vous pour consulter votre quota de traductions IA.</string>
+    <string name="ai_usage_preview">Aperçu local uniquement. Ce ne sont pas vos données réelles.</string>
+    <string name="ai_usage_remaining">Restant</string>
+    <string name="ai_usage_limit">Limite</string>
+    <string name="ai_usage_used">Utilisé</string>
+    <string name="ai_usage_pending">En cours</string>
+    <string name="ai_usage_rolling">%1$d jours glissants</string>
+    <string name="ai_usage_available_again">De nouveau disponible</string>
+    <string name="ai_usage_next_credit">Prochain crédit rétabli</string>
+    <string name="ai_usage_time_unknown">Heure de rétablissement indisponible.</string>
+    <string name="ai_usage_cached">Les traductions en cache ne consomment pas de crédits.</string>
+    <string name="ai_usage_loading">Chargement…</string>
+    <string name="ai_usage_unavailable">Impossible de charger votre quota.</string>
+    <string name="ai_usage_sign_in">Se connecter</string>
+    <string name="ai_usage_upgrade">Découvrir Hadithly+</string>
+    <string name="ai_usage_retry">Réessayer</string>
+</resources>

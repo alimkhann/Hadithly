@@ -615,14 +615,29 @@ final class ReaderR6Round3Tests: XCTestCase {
             let locale = Locale(identifier: language)
             let formatter = RelativeDateTimeFormatter()
             formatter.locale = locale
-            formatter.unitsStyle = .full
-            for (elapsed, components) in samples {
-                formatter.dateTimeStyle = components.second == 0 ? .named : .numeric
-                let expected = formatter.localizedString(from: components)
-                XCTAssertFalse(expected.isEmpty)
-                XCTAssertEqual(SavedRelativeTime.string(since: now.addingTimeInterval(-elapsed), now: now, locale: locale), expected, "\(language): \(elapsed)")
+            for unitsStyle: RelativeDateTimeFormatter.UnitsStyle in [.full, .abbreviated] {
+                formatter.unitsStyle = unitsStyle
+                for (elapsed, components) in samples {
+                    formatter.dateTimeStyle = components.second == 0 ? .named : .numeric
+                    let expected = formatter.localizedString(from: components)
+                    XCTAssertFalse(expected.isEmpty)
+                    XCTAssertEqual(SavedRelativeTime.string(since: now.addingTimeInterval(-elapsed), now: now,
+                                                            locale: locale, unitsStyle: unitsStyle), expected, "\(language): \(elapsed)")
+                }
             }
         }
+    }
+
+    func testNotificationAgeUsesIndependentArrivalInstants() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let locale = Locale(identifier: "en")
+        let goal = now.addingTimeInterval(-61)
+        let daily = goal.addingTimeInterval(3.6)
+        XCTAssertNotEqual(
+            SavedRelativeTime.string(since: goal, now: now, locale: locale, unitsStyle: .abbreviated),
+            SavedRelativeTime.string(since: daily, now: now, locale: locale, unitsStyle: .abbreviated)
+        )
+        XCTAssertEqual(SavedRelativeTime.string(since: daily, now: now, locale: locale, unitsStyle: .abbreviated), "now")
     }
 
     func testRelativeTimeBuckets() {

@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import com.clerk.api.Clerk
 import com.hadithly.app.core.analytics.AnalyticsMetric
+import com.hadithly.app.core.data.LibrarySyncSession
+import com.hadithly.app.core.session.currentLibrarySession
 import com.revenuecat.purchases.LogLevel
 import com.revenuecat.purchases.Package
 import com.revenuecat.purchases.PackageType
@@ -39,6 +41,12 @@ class PurchaseManager(context: Context, apiKey: String, private val scope: Corou
     private var verificationRevision = 0
     private val gate = PurchaseAccountGate()
     val operationRevision: Int get() = gate.revision
+
+    /** Premium local UI never inherits a previous account's transient state. */
+    internal fun hasVerifiedProFor(session: LibrarySyncSession): Boolean =
+        session == currentLibrarySession() && gate.accountId == session.subject &&
+            accepts(gate.revision) && _state.value.hasProEntitlement
+
     private val operations = PurchaseOperationQueue()
     private val pendingStore = PendingPurchaseStore(context.getSharedPreferences("purchaseIntent", Context.MODE_PRIVATE))
 
@@ -133,6 +141,10 @@ class PurchaseManager(context: Context, apiKey: String, private val scope: Corou
     }
 
     private fun accepts(revision: Int) = gate.accepts(revision, Clerk.user?.id)
+
+    // Do not trust a published Boolean from a previous account while Clerk is switching.
+    internal fun hasVerifiedProEntitlement(subject: String): Boolean =
+        currentLibrarySession()?.takeIf { it.subject == subject }?.let(::hasVerifiedProFor) == true
 
     fun loadOffering() {
         val revision = gate.revision

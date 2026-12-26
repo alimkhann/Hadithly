@@ -1,15 +1,84 @@
 import SwiftUI
+import ClerkKit
 
-struct ScenicLaunch: ViewModifier {
-    let scene: ReaderPreset
+private struct WelcomeLaunchCovered: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var welcomeLaunchCovered: Bool {
+        get { self[WelcomeLaunchCovered.self] }
+        set { self[WelcomeLaunchCovered.self] = newValue }
+    }
+}
+
+/// The app never waits for authentication, sync or content downloads to show Home.
+/// A full wordmark sequence belongs to the first Welcome or an explicit developer
+/// replay; a normal cold launch is merely a bridge until the first local layout.
+enum WordmarkLaunchPolicy {
+    enum Mode: Equatable { case none, responsive, firstWelcome }
+    static let responsiveLimit: TimeInterval = 0.70
+    static let welcomeHold: TimeInterval = 1.78
+    static let welcomeExit: TimeInterval = 0.68
+    static let cinematicDeadline: TimeInterval = 6
+
+    static func isFirstWelcome(completed: Bool, step: Int, visited: Int) -> Bool {
+        !completed && step == OnboardingStep.welcome.rawValue && visited == 0
+    }
+
+    static func mode(
+        enabled: Bool, coldProcess: Bool, explicitReplay: Bool,
+        firstWelcome: Bool, accessibility: Bool
+    ) -> Mode {
+        guard enabled, coldProcess || explicitReplay else { return .none }
+        return (firstWelcome || explicitReplay) && !accessibility ? .firstWelcome : .responsive
+    }
+
+    static func mayExit(
+        _ mode: Mode, elapsed: TimeInterval, layoutReady: Bool,
+        waitsForCinematic: Bool, cinematicReady: Bool
+    ) -> Bool {
+        switch mode {
+        case .none: true
+        case .responsive: layoutReady || elapsed >= responsiveLimit
+        case .firstWelcome:
+            elapsed >= welcomeHold && (!waitsForCinematic || cinematicReady || elapsed >= cinematicDeadline)
+        }
+    }
+}
+
+@MainActor private enum WordmarkLaunchProcess {
+    private static var claimed = false
+    static func claim() -> Bool {
+        guard !claimed else { return false }
+        claimed = true
+        return true
+    }
+}
+
+struct WordmarkLaunch: ViewModifier {
+    var explicitReplay = false
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @AppStorage("onboarding.completed") private var onboardingCompleted = false
+    @AppStorage("onboarding.la2.step") private var storedStep = 0
+    // Snapshot before the child records its first appearance. SwiftUI may
+    // invoke the welcome's onAppear before this modifier's onAppear.
+    @State private var firstWelcomeAtMount = WordmarkLaunchPolicy.isFirstWelcome(
+        completed: UserDefaults.standard.bool(forKey: "onboarding.completed"),
+        step: UserDefaults.standard.integer(forKey: "onboarding.la2.step"),
+        visited: UserDefaults.standard.integer(forKey: "onboarding.la2.visited")
+    )
+
     @State private var visible = enabled
-    @State private var returned = false
+    @State private var configured = false
+    @State private var launchMode: WordmarkLaunchPolicy.Mode = .none
+    @State private var layoutReady = false
     @State private var started: Date?
+    @State private var cinematicReady = false
+    @State private var exiting = false
 
     private static let enabled = !AutomationContext.isActive || AutomationContext.allows("-WadiLaunchSplash")
-    private static let testScene = argument("-WadiSplashScene").flatMap(ReaderPreset.init(rawValue:))
     private static let still = argument("-WadiSplashFrame").flatMap(Double.init).map { min(1, max(0, $0)) }
 
     private static func argument(_ option: String) -> String? {
@@ -19,20 +88,50 @@ struct ScenicLaunch: ViewModifier {
         return args[index + 1]
     }
 
-    private static let opening: TimeInterval = 2.65
-    private var duration: TimeInterval { reduceMotion ? 0.22 : (returned ? 0.8 : Self.opening) }
+    private var automationReplay: Bool {
+        AutomationContext.allows("-NativeFinishingFixture")
+            && AutomationContext.finishingScreen == "welcome"
+            && AutomationContext.allows("-WadiLaunchSplash")
+    }
+    private var accessibility: Bool { reduceMotion || voiceOver || typeSize.isAccessibilitySize }
+    private var waitsForCinematic: Bool {
+        if #available(iOS 18.0, *) {
+            return widthClass != .regular && !accessibility && !ProcessInfo.processInfo.isLowPowerModeEnabled
+                && (automationReplay || (!AutomationContext.isActive && !onboardingCompleted
+                && storedStep == OnboardingStep.welcome.rawValue))
+        }
+        return false
+    }
+    private var activeMode: WordmarkLaunchPolicy.Mode {
+        visible && phase == .active ? launchMode : .none
+    }
 
     func body(content: Content) -> some View {
         content
+            .onGeometryChange(for: Bool.self) { geometry in
+                geometry.size.width > 0 && geometry.size.height > 0
+            } action: { ready in
+                if ready { layoutReady = true }
+            }
+            .allowsHitTesting(!visible)
+            .accessibilityHidden(visible)
+            .environment(\.welcomeLaunchCovered, visible)
             .overlay {
                 if visible {
-                    TimelineView(
-                        .animation(minimumInterval: 1 / 60, paused: started == nil || reduceMotion || Self.still != nil)
-                    ) { clock in
-                        let elapsed = started.map { clock.date.timeIntervalSince($0) } ?? 0
-                        let remaining = max(0, duration - max(0, elapsed))
-                        let progress = Self.still ?? (1 - remaining / Self.opening)
-                        LaunchArtwork(scene: Self.testScene ?? scene, progress: reduceMotion ? 0.66 : progress)
+                    GeometryReader { geometry in
+                        TimelineView(.animation(minimumInterval: 1 / 60,
+                                               paused: started == nil || accessibility || Self.still != nil)) { clock in
+                            let elapsed = max(0, started.map { clock.date.timeIntervalSince($0) } ?? 0)
+                            let time = launchMode == .responsive
+                                ? elapsed * 2.65 / WordmarkLaunchPolicy.responsiveLimit
+                                : min(elapsed, WordmarkLaunchPolicy.welcomeHold)
+                            WebsiteWordmarkPreloader(
+                                progress: Self.still ?? min(1, time / 2.65),
+                                reduceMotion: accessibility,
+                                size: geometry.size,
+                                explicitExit: Self.still == nil ? exiting : nil
+                            )
+                        }
                     }
                     .environment(\.layoutDirection, .leftToRight)
                     .ignoresSafeArea()
@@ -42,137 +141,106 @@ struct ScenicLaunch: ViewModifier {
                     .transition(.opacity)
                 }
             }
-            .onChange(of: phase) { _, next in
-                guard Self.enabled, next == .background else { return }
-                returned = true
-                started = nil
-                visible = true
+            .onAppear {
+                guard !configured else { return }
+                configured = true
+                launchMode = WordmarkLaunchPolicy.mode(
+                    enabled: Self.enabled, coldProcess: WordmarkLaunchProcess.claim(),
+                    explicitReplay: explicitReplay || automationReplay,
+                    firstWelcome: firstWelcomeAtMount, accessibility: accessibility
+                )
+                if launchMode == .none { visible = false }
             }
-            .task(id: visible && phase == .active) {
-                guard visible, phase == .active, Self.still == nil else { return }
+            .onChange(of: phase) { _, next in
+                // The app is already running on foreground return. Never replay
+                // a full-screen cover over an existing reader, tab or modal.
+                if next == .background { visible = false }
+            }
+            .onChange(of: accessibility) { _, enabled in
+                if enabled && visible { dismiss() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .init("HadithlyWelcomeSceneReady"))) { _ in
+                cinematicReady = true
+            }
+            .task(id: activeMode) {
+                guard activeMode != .none, Self.still == nil else { return }
+                let mode = activeMode
                 let start = started ?? Date.now
                 started = start
-                let remaining = max(0, duration + start.timeIntervalSinceNow)
-                do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
-                visible = false
+                do {
+                    while !WordmarkLaunchPolicy.mayExit(
+                        mode, elapsed: Date.now.timeIntervalSince(start),
+                        layoutReady: layoutReady, waitsForCinematic: waitsForCinematic,
+                        cinematicReady: cinematicReady
+                    ) {
+                        try await Task.sleep(for: .milliseconds(mode == .firstWelcome ? 50 : 16))
+                    }
+                    guard !Task.isCancelled else { return }
+                    if mode == .firstWelcome {
+                        exiting = true
+                        try await Task.sleep(for: .seconds(WordmarkLaunchPolicy.welcomeExit))
+                        guard !Task.isCancelled else { return }
+                        visible = false
+                    } else {
+                        // A fast cold start never waits for its logo animation.
+                        if Date.now.timeIntervalSince(start) < 0.10 || accessibility { visible = false }
+                        else { dismiss() }
+                    }
+                } catch { return }
             }
     }
 
     private func dismiss() {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { visible = false }
+        withAnimation(accessibility ? nil : .easeOut(duration: 0.14)) { visible = false }
     }
 }
 
-private struct LaunchArtwork: View {
-    let scene: ReaderPreset
+/// One wordmark, one black canvas, no progress bar. All cold-launch modes
+/// share the same left-to-right, fade/blur/move-up choreography.
+struct WebsiteWordmarkPreloader: View {
+    #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+    @ObservedObject private var livePreview = LivePreviewObserver.shared
+    #endif
     let progress: Double
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @AppStorage("scenery.app.image") private var useImage = true
-
-    private var palette: ReaderPalette { .resolved(scene, dark: true) }
-    private var artwork: String {
-        switch scene {
-        case .original: "RedEarthLaunch"
-        case .paper: "SplashErgChebbi"
-        case .quiet: "SplashAlAhsa"
-        case .classic: "SplashPetra"
-        case .bold: "SplashSinai"
-        case .serene: "SplashMusandam"
-        }
-    }
-
-    private var breeze: Double { progress + 0.055 * sin(progress * 2 * .pi) }
-    private var sway: Double { sin(progress * 4.1 - 0.4) }
-
-    private func ramp(_ start: Double, _ end: Double) -> Double {
-        let t = max(0, min(1, (progress - start) / (end - start)))
-        return t * t * (3 - 2 * t)
-    }
+    let reduceMotion: Bool
+    let size: CGSize
+    var explicitExit: Bool? = nil
 
     var body: some View {
-        GeometryReader { frame in
-            let size = frame.size
-            ZStack {
-                palette.background
-                if useImage && !reduceTransparency {
-                    Image(artwork)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: size.width, height: size.height)
-                    if !reduceMotion { atmosphere(size) }
-                    LinearGradient(
-                        colors: [.black.opacity(0.06), .black.opacity(0.31), .black.opacity(0.10)],
-                        startPoint: .top, endPoint: .bottom)
+        let enter = reduceMotion ? 1 : ramp(0, 0.64)
+        let sweep = reduceMotion ? 1 : ramp(0, 1.28)
+        let exit = reduceMotion ? 0 : explicitExit.map { $0 ? 1.0 : 0.0 } ?? ramp(1.84, 2.42)
+        let edge = 1.18 * sweep
+        let softness = max(0, 1 - enter + exit)
+        ZStack {
+            Color.black
+                .opacity(explicitExit == true ? 0 : 1)
+                .animation(explicitExit == nil ? nil : .timingCurve(0.24, 0.58, 0.40, 1, duration: 0.64), value: explicitExit)
+            Image("HadithlyWordmark")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(.white)
+                .frame(width: min(size.width * 0.52, 225))
+                .mask {
+                    LinearGradient(colors: [.white, .clear],
+                                   startPoint: UnitPoint(x: edge - 0.18, y: 0.5),
+                                   endPoint: UnitPoint(x: edge, y: 0.5))
                 }
-                Image("HadithlyWordmark")
-                    .resizable()
-                    .scaledToFit()
-                    .foregroundStyle(palette.textPrimary)
-                    .frame(width: min(min(size.width * 0.62, size.height * 0.68), 320))
-                    .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
-                    .mask {
-                        let edge = 2.2 * ramp(0.095, 0.455)
-                        LinearGradient(
-                            colors: [.white, .clear],
-                            startPoint: .init(x: edge - 1.2, y: 0.5),
-                            endPoint: .init(x: edge, y: 0.5)
-                        )
-                    }
-            }
-            .frame(width: size.width, height: size.height)
-            .clipped()
-            .compositingGroup()
-            .opacity(1 - ramp(0.85, 1))
+                .opacity(enter * (1 - exit))
+                .blur(radius: 9 * softness)
+                .offset(y: 5 * softness)
+                .animation(explicitExit == nil ? nil : .timingCurve(0.21, 0.70, 0.32, 1, duration: 0.49), value: explicitExit)
         }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+        .compositingGroup()
+        .opacity(reduceMotion || explicitExit != nil ? 1 : 1 - ramp(2.16, 2.65))
     }
 
-    @ViewBuilder
-    private func atmosphere(_ size: CGSize) -> some View {
-        switch scene {
-        case .original, .paper:
-            let earth = scene == .original
-            let slope = earth ? 19.0 : -12.0
-            drift(size, y: earth ? 0.09 : 0.33, height: 0.14, degrees: slope, distance: 0.29, alpha: 0.49)
-            drift(size, y: earth ? 0.17 : 0.40, height: 0.29, degrees: slope - 5, distance: 0.16, alpha: 0.29)
-            drift(size, y: 0.73, height: 0.17, degrees: -13, distance: 0.23, alpha: 0.24)
-        case .quiet:
-            shade(at: 0.25 + 0.06 * sway, spread: 0.13, angle: 0.34, alpha: 0.22)
-            shade(at: 0.62 + 0.08 * sway, spread: 0.21, angle: 0.42, alpha: 0.30)
-        case .classic, .bold:
-            shade(at: 0.17 + 0.34 * breeze, spread: 0.45, angle: scene == .classic ? 0.38 : -0.24, alpha: 0.25)
-            drift(size, y: 0.28, height: 0.36, degrees: -23, distance: 0.11, alpha: 0.19)
-        case .serene:
-            ForEach(0..<4, id: \.self) { index in
-                let wave = sin(progress * 5 + Double(index) * 1.9)
-                drift(
-                    size, y: 0.20 + 0.19 * Double(index) + 0.012 * wave, height: 0.13,
-                    degrees: 3 + wave * 2, distance: index.isMultiple(of: 2) ? 0.14 : -0.09, alpha: 0.44)
-            }
-        }
-    }
-
-    private func shade(at center: Double, spread: Double, angle: Double, alpha: Double) -> some View {
-        LinearGradient(
-            colors: [.clear, .black.opacity(alpha), .clear],
-            startPoint: .init(x: center - spread, y: 0.5 - spread * angle),
-            endPoint: .init(x: center + spread, y: 0.5 + spread * angle)
-        )
-    }
-
-    private func drift(
-        _ size: CGSize, y: Double, height: Double, degrees: Double,
-        distance: Double, alpha: Double
-    ) -> some View {
-        let aspect = min(size.height, size.width * 1.7)
-        return Image("ScenicDrift")
-            .resizable()
-            .foregroundStyle(palette.textPrimary)
-            .frame(width: size.width * (1.48 + abs(distance)), height: aspect * height)
-            .offset(x: size.width * (breeze - 0.5) * distance)
-            .rotationEffect(.degrees(degrees))
-            .position(x: size.width / 2, y: size.height * y)
-            .opacity(alpha * (0.79 + 0.21 * sway))
+    func ramp(_ start: Double, _ end: Double) -> Double {
+        let t = min(1, max(0, (progress * 2.65 - start) / (end - start)))
+        return t * t * (3 - 2 * t)
     }
 }
 
@@ -182,6 +250,12 @@ extension ReaderPreset {
 }
 
 struct ScenicIconPicker: View {
+    var compactRow = false
+    var canOffer = false
+    var verifiedPlanExpiry: Double? = nil
+    var onSeePlus: () -> Void = {}
+    @Environment(Clerk.self) private var clerk
+    @State private var navigation = IconStudioNavigationState()
     @Environment(\.scenePhase) private var phase
     @State private var current = ReaderPreset.installedIcon
     @State private var presented = false
@@ -189,33 +263,163 @@ struct ScenicIconPicker: View {
     var body: some View {
         if UIApplication.shared.supportsAlternateIcons {
             Button {
+                guard !presented else { return }
                 current = .installedIcon
+                navigation.start(scope: currentReadingActivityScope(clerk), verifiedPlanExpiry: verifiedPlanExpiry)
                 presented = true
             } label: {
-                HStack(spacing: Theme.Spacing.md) {
-                    iconImage(current, width: 44)
-                    Text("App icon")
-                    Spacer()
-                    Text(current.sceneName).foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    if compactRow {
+                        Image(systemName: "app.badge").font(.system(size: 17, weight: .semibold))
+                            .frame(width: 24).accessibilityHidden(true)
+                    } else { iconImage(current, width: 44) }
+                    Text("App icon").appFont(compactRow ? .callout : .body)
+                    Spacer(minLength: 8)
+                    Text(LocalizedStringKey(current.sceneName)).appFont(.subheadline).foregroundStyle(.secondary)
                     Image(systemName: "chevron.forward")
                         .font(.caption.bold()).foregroundStyle(.tertiary)
                 }
-                .padding(Theme.Spacing.lg)
+                .padding(.horizontal, compactRow ? 16 : Theme.Spacing.lg)
+                .padding(.vertical, compactRow ? 13 : Theme.Spacing.lg)
+                .frame(minHeight: compactRow ? 60 : 54)
                 .contentShape(Rectangle())
-                .background { DashboardGlass() }
+                .background {
+                    if !compactRow { DashboardGlass() }
+                }
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, Theme.Spacing.xl)
+            .padding(.horizontal, compactRow ? 0 : Theme.Spacing.xl)
             .accessibilityIdentifier("settings.appearance.icon")
             .onChange(of: phase) { _, next in
                 if next == .active { current = .installedIcon }
             }
-            .sheet(isPresented: $presented) {
-                IconStudio(current: $current)
-                    .presentationDetents([.height(456), .large])
-                    .presentationDragIndicator(.visible)
-                    .presentationBackground(.regularMaterial)
+            .navigationDestination(isPresented: $presented) {
+                if let route = navigation.route {
+                    IconStudio(current: $current, scope: route.scope, canOffer: canOffer,
+                               verifiedPlanExpiry: verifiedPlanExpiry == route.verifiedPlanExpiry ? route.verifiedPlanExpiry : nil) {
+                        guard presented else { return }
+                        navigation.queueOffer(for: route.id, scope: currentReadingActivityScope(clerk), canOffer: canOffer)
+                    }
+                    .toolbar(.hidden, for: .navigationBar)
+                    .background {
+                        IconStudioPopObserver {
+                            Task { @MainActor in
+                                navigation.markPopped(route.id)
+                                finishPop()
+                            }
+                        }
+                        .frame(width: 0, height: 0)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
             }
+            .onChange(of: presented) { _, visible in
+                if !visible { finishPop() }
+            }
+        }
+    }
+
+    private func finishPop() {
+        if navigation.finishPop(visible: presented, scope: currentReadingActivityScope(clerk), canOffer: canOffer) {
+            onSeePlus()
+        }
+    }
+}
+
+struct IconStudioNavigationState {
+    struct Route {
+        let id = UUID()
+        let scope: ReadingActivityScope?
+        let verifiedPlanExpiry: Double?
+    }
+
+    private(set) var route: Route?
+    private var queuedOffer: UUID?
+    private var completedPop: UUID?
+
+    mutating func start(scope: ReadingActivityScope?, verifiedPlanExpiry: Double?) {
+        route = Route(scope: scope, verifiedPlanExpiry: verifiedPlanExpiry)
+        queuedOffer = nil
+        completedPop = nil
+    }
+
+    mutating func queueOffer(for id: UUID, scope: ReadingActivityScope?, canOffer: Bool) {
+        guard let route, route.id == id, queuedOffer == nil, canOffer,
+              let owner = route.scope, owner == scope else { return }
+        queuedOffer = id
+    }
+
+    mutating func markPopped(_ id: UUID) {
+        if route?.id == id { completedPop = id }
+    }
+
+    mutating func finishPop(visible: Bool, scope: ReadingActivityScope?, canOffer: Bool) -> Bool {
+        guard !visible, let route, completedPop == route.id else { return false }
+        let request = queuedOffer
+        self.route = nil
+        completedPop = nil
+        queuedOffer = nil
+        guard request == route.id, canOffer, let owner = route.scope else { return false }
+        return owner == scope
+    }
+}
+
+private struct IconStudioPopObserver: UIViewControllerRepresentable {
+    let onPop: () -> Void
+
+    func makeUIViewController(context: Context) -> Controller { Controller(onPop: onPop) }
+    func updateUIViewController(_ controller: Controller, context: Context) { controller.onPop = onPop }
+
+    final class Controller: UIViewController {
+        var onPop: () -> Void
+        private weak var navigationHost: UIViewController?
+        private weak var hostNavigation: UINavigationController?
+        private var notified = false
+
+        init(onPop: @escaping () -> Void) {
+            self.onPop = onPop
+            super.init(nibName: nil, bundle: nil)
+        }
+        required init?(coder: NSCoder) { nil }
+
+        override func loadView() {
+            view = UIView(frame: .zero)
+            view.isUserInteractionEnabled = false
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let navigationController else { return }
+            var host: UIViewController = self
+            while let parent = host.parent, parent !== navigationController { host = parent }
+            guard host.parent === navigationController else { return }
+            navigationHost = host
+            hostNavigation = navigationController
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            guard let navigation = hostNavigation, let host = navigationHost,
+                  let transition = navigation.transitionCoordinator,
+                  transition.viewController(forKey: .from) === host else { return }
+            transition.animate(alongsideTransition: nil) { context in
+                guard !context.isCancelled else { return }
+                self.notifyIfPopped(host: host, navigation: navigation)
+            }
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            guard let navigation = hostNavigation, let host = navigationHost else { return }
+            notifyIfPopped(host: host, navigation: navigation)
+        }
+
+        private func notifyIfPopped(host: UIViewController, navigation: UINavigationController) {
+            guard !notified, navigation.viewIfLoaded?.window != nil,
+                  !navigation.viewControllers.contains(where: { $0 === host }) else { return }
+            notified = true
+            onPop()
         }
     }
 }
@@ -239,111 +443,251 @@ private func iconImage(_ scene: ReaderPreset, width: CGFloat) -> some View {
 
 private struct IconStudio: View {
     @Binding var current: ReaderPreset
+    let scope: ReadingActivityScope?
+    let canOffer: Bool
+    let verifiedPlanExpiry: Double?
+    let onSeePlus: () -> Void
+    @Environment(Clerk.self) private var clerk
+    @Environment(AppEnvironment.self) private var environment
     @State private var centered: ReaderPreset?
     @State private var changing = false
     @State private var failed = false
+    @State private var arrived = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.readerPalette) private var palette
 
-    init(current: Binding<ReaderPreset>) {
+    init(current: Binding<ReaderPreset>, scope: ReadingActivityScope?,
+         canOffer: Bool, verifiedPlanExpiry: Double?, onSeePlus: @escaping () -> Void) {
         _current = current
+        self.scope = scope
+        self.canOffer = canOffer
+        self.verifiedPlanExpiry = verifiedPlanExpiry
+        self.onSeePlus = onSeePlus
         _centered = State(initialValue: current.wrappedValue)
     }
 
     private var candidate: ReaderPreset { centered ?? current }
+    private var sameOwner: Bool { scope != nil && scope == currentReadingActivityScope(clerk) }
+    private var verifiedPlus: Bool {
+        sameOwner && environment.canCustomizeReadingWidgets &&
+            (verifiedPlanExpiry.map { $0.isFinite && $0 > Date.now.timeIntervalSince1970 * 1000 } ?? false)
+    }
+    private var canApply: Bool { candidate.canApplyIcon(verifiedPlus: verifiedPlus) }
 
     var body: some View {
-        NavigationStack {
+        GeometryReader { viewport in
+            let stageWidth = min(viewport.size.width, 480)
+            let stageHeight = max(210, min(stageWidth * 1.38, viewport.size.height * 0.69))
+            let fullHeight = viewport.size.height + viewport.safeAreaInsets.top + viewport.safeAreaInsets.bottom
+            let iconCenterY = fullHeight * 0.3425 - viewport.safeAreaInsets.top
             ScrollView {
-                VStack(spacing: Theme.Spacing.md) {
-                    carousel
-                    Text(candidate.sceneName)
-                        .appFont(.title2, weight: .semibold)
-                        .contentTransition(.opacity)
-                        .animation(reducedMotion ? nil : .easeOut(duration: 0.16), value: candidate)
-                    HStack(spacing: Theme.Spacing.sm) {
-                        ForEach(ReaderPreset.allCases, id: \.self) { scene in
-                            Capsule()
-                                .frame(width: candidate == scene ? 15 : 6, height: 6)
-                                .opacity(candidate == scene ? 1 : 0.30)
-                        }
+                VStack(spacing: Theme.Spacing.lg) {
+                    stage(width: stageWidth, height: stageHeight, iconCenterY: iconCenterY)
+                    VStack(spacing: Theme.Spacing.md) {
+                        pageIndicator
+                        Text(LocalizedStringKey(candidate.sceneName))
+                            .appFont(.largeTitle, weight: .bold)
+                            .contentTransition(.opacity)
+                            .animation(reducedMotion ? nil : .easeOut(duration: 0.16), value: candidate)
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Current icon")
+                            .appFont(.caption, weight: .semibold)
+                            .padding(.horizontal, Theme.Spacing.md)
+                            .padding(.vertical, Theme.Spacing.xs)
+                            .background(palette.surface, in: Capsule())
+                            .opacity(candidate == current ? 1 : 0)
+                            .accessibilityHidden(candidate != current)
                     }
-                    .animation(reducedMotion ? nil : .snappy(duration: 0.24), value: candidate)
-                    .accessibilityHidden(true)
                 }
-                .padding(.vertical, Theme.Spacing.lg)
+                .padding(.bottom, Theme.Spacing.lg)
+                .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .safeAreaInset(edge: .bottom) {
-                OnboardingPrimaryButton(candidate == current ? "Current icon" : "Apply", action: apply)
-                    .disabled(candidate == current || centered == nil || changing)
-                    .accessibilityIdentifier("settings.appearance.icon.apply")
-                    .padding(.horizontal, Theme.Spacing.xl)
-                    .padding(.vertical, Theme.Spacing.md)
-            }
-            .background { if opaque { Theme.background.ignoresSafeArea() } }
-            .navigationTitle("App icon")
-            .appBarTypography()
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }.disabled(changing)
-                }
-            }
-            .alert("Couldn’t change the app icon", isPresented: $failed) {
-                Button("OK", role: .cancel) {}
-            }
-        }
-        .interactiveDismissDisabled(changing)
-    }
-
-    private var carousel: some View {
-        GeometryReader { viewport in
-            let width = min(150, viewport.size.width * 0.40)
-            ScrollView(.horizontal) {
-                HStack(spacing: Theme.Spacing.xl) {
-                    ForEach(ReaderPreset.allCases, id: \.self) { scene in
-                        Button {
-                            withAnimation(reducedMotion ? nil : .snappy(duration: 0.3)) { centered = scene }
-                        } label: {
-                            iconImage(scene, width: width)
-                                .shadow(color: .black.opacity(0.24), radius: 9, y: 6)
-                        }
-                        .id(scene)
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(scene.sceneName)
-                        .accessibilityAddTraits(candidate == scene ? .isSelected : [])
-                        .accessibilityIdentifier("settings.appearance.icon." + scene.rawValue)
-                        .scrollTransition(.interactive, axis: .horizontal) { [reducedMotion] view, phase in
-                            view.scaleEffect(reducedMotion || phase.isIdentity ? 1 : 0.74)
-                                .opacity(phase.isIdentity ? 1 : 0.56)
-                        }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                OnboardingPrimaryButton(canApply ? "Apply" : "See Hadithly+") {
+                    if canApply { apply() }
+                    else if sameOwner && canOffer {
+                        onSeePlus()
+                        dismiss()
                     }
                 }
-                .scrollTargetLayout()
-                .frame(height: viewport.size.height)
+                    .disabled(candidate == current || centered == nil || changing || (!canApply && (!sameOwner || !canOffer)))
+                    .opacity(candidate == current ? 0 : 1)
+                    .accessibilityHidden(candidate == current)
+                    .accessibilityIdentifier(canApply ? "settings.appearance.icon.apply" : "settings.appearance.icon.upgrade")
+                    .padding(.horizontal, Theme.Spacing.xl)
+                    .padding(.vertical, Theme.Spacing.md)
+                    .frame(maxWidth: 480)
+                    .frame(maxWidth: .infinity)
+                    .background(palette.background)
             }
-            .contentMargins(.horizontal, (viewport.size.width - width) / 2, for: .scrollContent)
-            .scrollIndicators(.hidden)
-            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
-            .scrollPosition(id: $centered, anchor: .center)
-            .disabled(changing)
-            .background {
-                RoundedRectangle(cornerRadius: width * 0.225 + 7, style: .continuous)
-                    .strokeBorder(.white.opacity(0.24), lineWidth: 1)
-                    .frame(width: width + 14, height: width + 14)
-                    .accessibilityHidden(true)
+            .overlay(alignment: .topLeading) {
+                Button {
+                    AppHaptics.selection()
+                    dismiss()
+                } label: {
+                    Image(systemName: "chevron.backward")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .background(palette.surface, in: Circle())
+                }
+                .buttonStyle(QuietPressStyle())
+                .accessibilityLabel("Back")
+                .disabled(changing)
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.xs)
             }
         }
-        .frame(height: 184)
+        .foregroundStyle(palette.textPrimary)
+        .background(palette.background.ignoresSafeArea())
+        .interactiveDismissDisabled(changing)
+        .onAppear { arrived = true }
+        .onChange(of: centered) { old, new in
+            if old != nil, new != nil, old != new { AppHaptics.selection() }
+        }
+        .alert("Couldn’t change the app icon", isPresented: $failed) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private var pageIndicator: some View {
+        HStack(spacing: 6) {
+            ForEach(ReaderPreset.allCases, id: \.self) { scene in
+                Capsule()
+                    .fill(palette.textPrimary)
+                    .frame(width: candidate == scene ? 15 : 6, height: 6)
+                    .opacity(candidate == scene ? 1 : 0.28)
+            }
+        }
+        .frame(height: 28)
+        .animation(reducedMotion ? nil : .snappy(duration: 0.24), value: candidate)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("App icon")
+        .accessibilityValue(Text(LocalizedStringKey(candidate.sceneName)))
+        .accessibilityAdjustableAction { direction in
+            guard !changing, let index = ReaderPreset.allCases.firstIndex(of: candidate) else { return }
+            let next: Int
+            switch direction {
+            case .increment: next = min(ReaderPreset.allCases.count - 1, index + 1)
+            case .decrement: next = max(0, index - 1)
+            @unknown default: return
+            }
+            withAnimation(reducedMotion ? nil : .snappy(duration: 0.28)) { centered = ReaderPreset.allCases[next] }
+        }
+    }
+
+    private func stage(width: CGFloat, height: CGFloat, iconCenterY: CGFloat) -> some View {
+        let iconWidth = min(104, width * 0.235)
+        let carouselHeight = iconWidth + 48
+        let carouselCenterY = min(height - carouselHeight / 2, max(carouselHeight / 2, iconCenterY + 12))
+        return ZStack(alignment: .top) {
+            ZStack(alignment: .top) {
+                Image("IconStudioPhone")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: width, height: height, alignment: .top)
+                    .clipped()
+                    .offset(x: width * 0.035, y: -height * 0.04)
+                    .accessibilityHidden(true)
+                ZStack {
+                    carousel(viewportWidth: width, width: iconWidth)
+                        .frame(width: width, height: carouselHeight)
+                        .transformEffect(iconDisplayTransform(width: width, height: carouselHeight))
+                        .position(x: width / 2, y: carouselCenterY)
+                }
+                .frame(width: width, height: height)
+                .mask {
+                    Image("IconStudioDisplayMask")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: width, height: height, alignment: .top)
+                        .clipped()
+                        .offset(x: width * 0.035, y: -height * 0.04)
+                }
+            }
+            .frame(width: width, height: height)
+            .scaleEffect(reducedMotion || arrived ? 1 : 0.87, anchor: .bottomTrailing)
+            .offset(x: reducedMotion || arrived ? 0 : width * 0.17,
+                    y: reducedMotion || arrived ? 0 : height * 0.38)
+            .blur(radius: reducedMotion || arrived ? 0 : 10)
+            .opacity(reducedMotion || arrived ? 1 : 0)
+            .allowsHitTesting(reducedMotion || arrived)
+            .animation(reducedMotion ? nil : .timingCurve(0.20, 0.76, 0.24, 1, duration: 0.52).delay(0.22), value: arrived)
+
+            LinearGradient(colors: [.clear, palette.background],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: height * 0.29)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .allowsHitTesting(false)
+        }
+        .frame(width: width, height: height)
+        .clipped()
+    }
+
+    // Local Jacobian of the rendered display plane at the icon row.
+    // Apply to the entire row about its center, not each icon in isolation.
+    // The left rail remains vertical while the screen's horizontal axis
+    // descends by ~7.7° here (the upper casing edge is ~9.1°).
+    private func iconDisplayTransform(width: CGFloat, height: CGFloat) -> CGAffineTransform {
+        let centerX = width / 2
+        let centerY = height / 2
+        let a: CGFloat = 1, b: CGFloat = 0.135, c: CGFloat = 0.025, d: CGFloat = 0.927
+        return CGAffineTransform(a: a, b: b, c: c, d: d,
+                                 tx: centerX - a * centerX - c * centerY,
+                                 ty: centerY - b * centerX - d * centerY)
+    }
+
+    private func carousel(viewportWidth: CGFloat, width: CGFloat) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: viewportWidth * 0.10) {
+                ForEach(ReaderPreset.allCases, id: \.self) { scene in
+                    Button {
+                        withAnimation(reducedMotion ? nil : .snappy(duration: 0.28)) { centered = scene }
+                    } label: {
+                        VStack(spacing: Theme.Spacing.sm) {
+                            iconImage(scene, width: width)
+                                .shadow(color: .black.opacity(0.14), radius: 2, y: 1)
+                            Text(verbatim: "Hadithly")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(.white)
+                        }
+                        .frame(width: width)
+                    }
+                    .id(scene)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(LocalizedStringKey(scene.sceneName)))
+                    .accessibilityAddTraits(candidate == scene ? .isSelected : [])
+                    .accessibilityIdentifier("settings.appearance.icon." + scene.rawValue)
+                    .visualEffect { [reducedMotion] view, proxy in
+                        let center = proxy.frame(in: .named("iconStudioViewport")).midX
+                        let offset = max(-1, min(1, (center - viewportWidth / 2) / (width + viewportWidth * 0.10)))
+                        let distance = abs(offset)
+                        let scale: CGFloat = reducedMotion ? 1 : 1 - distance * 0.12
+                        let blur: CGFloat = reducedMotion ? 0 : distance * 5.5
+                        return view.scaleEffect(scale)
+                            .blur(radius: blur)
+                            .opacity(reducedMotion ? 1 : 1 - Double(distance) * 0.22)
+                    }
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .contentMargins(.horizontal, (viewportWidth - width) / 2, for: .scrollContent)
+        .coordinateSpace(name: "iconStudioViewport")
+        .scrollIndicators(.hidden)
+        .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+        .scrollPosition(id: $centered, anchor: .center)
+        .disabled(changing)
     }
 
     private func apply() {
-        guard let centered, centered != current, !changing else { return }
+        guard let centered, centered != current, !changing,
+              centered.canApplyIcon(verifiedPlus: verifiedPlus) else { return }
         changing = true
         Task { @MainActor in
             defer { changing = false }
+            guard centered.canApplyIcon(verifiedPlus: verifiedPlus) else { return }
             do {
                 try await UIApplication.shared.setAlternateIconName(centered.alternateIcon)
                 current = .installedIcon

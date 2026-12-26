@@ -1,5 +1,9 @@
 import SwiftUI
+import Observation
+import PhotosUI
 import ClerkKit
+import StoreKit
+import UIKit
 
 /// S1 Settings root, native style: grouped list sections with short headers,
 /// value-trailing rows, and monochrome symbols. Hierarchy comes from
@@ -9,6 +13,7 @@ import ClerkKit
 struct SettingsView: View {
     @Environment(\.locale) private var locale
     @Binding var showSignIn: Bool
+    var embeddedInProfile = false
 
     @Environment(AppEnvironment.self) private var environment
     @Environment(Clerk.self) private var clerk
@@ -16,14 +21,29 @@ struct SettingsView: View {
     @Environment(\.readerPalette) private var palette
     @AppStorage("betaFeedback.shake") private var shakeFeedback = true
     @Environment(\.openBetaFeedback) private var openBetaFeedback
+    @Environment(\.openGeneralFeedback) private var openGeneralFeedback
 
     @Environment(ReadingActivity.self) private var guestActivity: ReadingActivity?
     @State private var showingReadingActivity = false
     @State private var plan = SettingsPlan()
+    @AppStorage(AppInterfacePreferences.showTabLabelsKey) private var showTabLabels = false
+    @AppStorage(AppInterfacePreferences.hapticsKey) private var hapticsEnabled = true
+    @State private var signOutOwner: LibrarySyncSession?
+    @State private var signingOut = false
+    @State private var deletingAccount = false
+    @State private var signOutFailed = false
+    @AppStorage("notifications.dailyEnabled") private var dailyNotificationEnabled = false
 
-    private var canEditGuestActivity: Bool {
-        guestActivity?.isBound == true && clerk.isLoaded && clerk.session == nil && clerk.user == nil && !showSignIn
+    private var activityRevision: Int? {
+        guard !showSignIn, let scope = currentReadingActivityScope(clerk),
+            let activity = guestActivity, activity.isBound(to: scope) else { return nil }
+        return activity.bindingRevision
     }
+    private var supportsTrackingSheetFit: Bool {
+        if #available(iOS 18, *) { return true }
+        return false
+    }
+    private var canEditGuestActivity: Bool { activityRevision != nil }
     #if DEBUG
     @AppStorage(DebugPlan.key) private var debugPlan = DebugPlan.account
     #endif
@@ -40,26 +60,14 @@ struct SettingsView: View {
         let subscriptionTier = plan.visible(in: session)?.subscriptionTier
         List {
             Group {
-            if clerk.session != nil {
+            if !embeddedInProfile, let session, let user = clerk.session?.user,
+               clerk.session?.status == .active, clerk.session?.id == session.id, user.id == session.subject {
                 Section {
-                    NavigationLink(value: SettingsDestination.profile) {
-                            HStack(spacing: Theme.Spacing.md) {
-                            profileBadge
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(accountName)
-                                        .appFont(.headline)
-                                    .foregroundStyle(Theme.textPrimary)
-                                if let email = clerk.user?.primaryEmailAddress?.emailAddress {
-                                    Text(email)
-                                            .appFont(.caption)
-                                        .foregroundStyle(Theme.textSecondary)
-                                }
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier(SettingsDestination.profile.accessibilityID)
+                    ProfileIdentityHeader(account: user, owner: session, confirmedGuest: false, onSignIn: {})
+                        .id(session.id)
+                        .listRowBackground(Color.clear)
                 }
-            } else {
+            } else if !embeddedInProfile {
                 Section {
                     Button { showSignIn = true } label: {
                             HStack(spacing: Theme.Spacing.md) {
@@ -88,66 +96,106 @@ struct SettingsView: View {
             }
 
                 Section {
-                    SettingsLinkRow(
-                        destination: .appearance,
-                        value: environment.preferences.preferences.appScenery(systemDark: palette.isDark).sceneName)
-                SettingsLinkRow(
-                    destination: .appLanguage,
-                    value: languageName(for: environment.preferences.preferences.uiLocale)
-                )
-                SettingsLinkRow(
-                    destination: .hadithTranslation,
-                    value: languageName(for: environment.preferences.preferences.translationLocale)
-                )
-                SettingsLinkRow(destination: .readingAndType)
+                    SettingsLinkRow(destination: .notifications,
+                                    value: session == nil ? nil : AppLocalization.string(dailyNotificationEnabled ? "On" : "Off", locale: locale))
+                    SettingsLinkRow(destination: .offlineStorage)
+                    if !embeddedInProfile {
+                        SettingsLinkRow(destination: .subscription, value: planName(for: subscriptionTier))
+                    }
+                } header: { sectionHeading("General") }
+
+                Section {
+                    SettingsLinkRow(destination: .appLanguage, value: languageName(for: environment.preferences.preferences.uiLocale))
+                    SettingsLinkRow(destination: .hadithTranslation, value: languageName(for: environment.preferences.preferences.translationLocale))
+                    SettingsLinkRow(destination: .readingAndType)
                     if canEditGuestActivity {
                         Button {
-                            showingReadingActivity = true
+                            var transaction = Transaction(animation: nil)
+                            transaction.disablesAnimations = true
+                            withTransaction(transaction) { showingReadingActivity = true }
                         } label: {
-                            Label {
-                                Text("activity", tableName: "ReadingActivity")
-                            } icon: {
-                                Image(systemName: "calendar")
-                            }
-                            .foregroundStyle(palette.textPrimary)
-                            .frame(minHeight: 44)
+                            Label { Text("track", tableName: "ReadingActivity") } icon: { Image(systemName: "clock") }
+                                .foregroundStyle(palette.textPrimary).frame(minHeight: 44)
                         }
-                        .accessibilityIdentifier("settings.row.activity")
+                        .accessibilityIdentifier("settings.row.readingTracking")
                     }
-                } header: {
-                    sectionHeading("Reading")
-                }
+                } header: { sectionHeading("Reading") }
 
                 Section {
-                    SettingsLinkRow(destination: .offlineStorage)
-                    SettingsLinkRow(destination: .notifications)
-                    SettingsLinkRow(destination: .subscription, value: planName(for: subscriptionTier))
-                } header: {
-                    sectionHeading("Library")
-                }
+                    if !embeddedInProfile {
+                        SettingsLinkRow(destination: .appearance,
+                                        value: environment.preferences.preferences.appScenery(systemDark: palette.isDark).sceneName)
+                    }
+                    NavigationLink { ProfileSystemAccessibilityView() } label: {
+                        Label("Accessibility", systemImage: "accessibility").frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("settings.row.accessibility")
+                    NavigationLink { ReadingShortcutsSettingsView() } label: {
+                        Label("Siri & Shortcuts", systemImage: "square.on.square").frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("settings.row.shortcuts")
+                    Toggle(isOn: $hapticsEnabled) { Label("Haptic feedback", systemImage: "waveform.path") }
+                        .accessibilityIdentifier("settings.appearance.haptics")
+                    Toggle(isOn: $showTabLabels) { Label("Show tab labels", systemImage: "rectangle.bottomthird.inset.filled") }
+                        .accessibilityIdentifier("settings.appearance.showTabLabels")
+                } header: { sectionHeading("Personalization") }
 
                 Section {
-                SettingsLinkRow(destination: .privacyAndData)
-                SettingsLinkRow(destination: .helpAndSupport)
+                    if let openGeneralFeedback {
+                        Button(action: openGeneralFeedback) {
+                            Label { Text("feedback", tableName: "BetaFeedback") } icon: { Image(systemName: "bubble.left") }
+                                .foregroundStyle(palette.textPrimary).frame(minHeight: 44)
+                        }
+                        .accessibilityIdentifier("settings.row.feedback")
+                    }
                     if let openBetaFeedback {
-                        Toggle(isOn: $shakeFeedback) { Text("shake", tableName: "BetaFeedback") }
-                            .tint(.blue)
                         Button(action: openBetaFeedback) {
-                            Label {
-                                Text("send", tableName: "BetaFeedback")
-                            } icon: {
-                                Image(systemName: "bubble.left")
-                            }
-                            .foregroundStyle(palette.textPrimary)
-                            .frame(minHeight: 44)
+                            Label { Text("send", tableName: "BetaFeedback") } icon: { Image(systemName: "bubble.left") }
+                                .foregroundStyle(palette.textPrimary).frame(minHeight: 44)
                         }
                         .accessibilityIdentifier("settings.row.betaFeedback")
+                        Toggle(isOn: $shakeFeedback) {
+                            Label { Text("shake", tableName: "BetaFeedback") } icon: { Image(systemName: "iphone.radiowaves.left.and.right") }
+                        }
+                        .accessibilityIdentifier("settings.row.shakeFeedback")
                     }
-                SettingsLinkRow(destination: .aboutAndLegal)
-                } header: {
-                    sectionHeading("Support")
-                }
+                    SettingsLinkRow(destination: .helpAndSupport)
+                    SettingsLinkRow(destination: .aboutAndLegal)
+                    SettingsLinkRow(destination: .privacyAndData)
+                } header: { sectionHeading("Support & legal") }
 
+                if let session {
+                    Section {
+                        Button(role: .destructive) {
+                            if currentLibrarySession() == session {
+                                var transaction = Transaction(animation: nil)
+                                transaction.disablesAnimations = true
+                                withTransaction(transaction) { signOutOwner = session }
+                            }
+                        } label: {
+                            if signingOut { ProgressView().frame(maxWidth: .infinity) }
+                            else {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text("Sign out").foregroundStyle(palette.textPrimary)
+                                        if clerk.session?.id == session.id,
+                                           let user = clerk.session?.user, user.id == session.subject,
+                                           let email = user.primaryEmailAddress?.emailAddress {
+                                            Text(email).appFont(.caption).foregroundStyle(palette.textSecondary)
+                                                .lineLimit(2).truncationMode(.middle)
+                                        }
+                                    }
+                                } icon: {
+                                    Image(systemName: "rectangle.portrait.and.arrow.right")
+                                }
+                                .frame(minHeight: 44)
+                            }
+                        }
+                        .accessibilityIdentifier("settings.signout")
+                        .disabled(signingOut || deletingAccount)
+                    }
+                    AccountDeletionSection(isDeleting: $deletingAccount, isBusy: signingOut)
+                }
                 #if DEBUG
                 Section {
                     NavigationLink {
@@ -165,15 +213,15 @@ struct SettingsView: View {
             .scenicSettingsRows()
 
         }
-        .onChange(of: canEditGuestActivity) { _, allowed in
-            if !allowed { showingReadingActivity = false }
+        .onChange(of: activityRevision) { _, _ in
+            showingReadingActivity = false
         }
-        .sheet(isPresented: $showingReadingActivity) {
-            if let guestActivity, canEditGuestActivity {
+        .floatingSheet(isPresented: $showingReadingActivity, fraction: 0.58, fitContent: supportsTrackingSheetFit) { close in
+            if let guestActivity, let revision = activityRevision {
                 ReadingActivitySheet(
                     activity: guestActivity,
-                    canEdit: { canEditGuestActivity },
-                    onDismiss: { showingReadingActivity = false }
+                    canEdit: { activityRevision == revision },
+                    onDismiss: { close() }, mode: .tracking, floatingClose: close
                 )
                 .onAppear { guestActivity.checkpoint() }
             }
@@ -182,10 +230,10 @@ struct SettingsView: View {
         // Keep the navigation owner stable while replacing that native list.
         .id(LocaleFallback.isRTL(locale.identifier))
         .listStyle(.insetGrouped)
+        .toggleStyle(SettingsToggleStyle())
         .scenicSettingsList()
         .navigationDestination(for: SettingsDestination.self) { destination in
             switch destination {
-            case .profile: ProfileView()
             case .appearance: AppearanceView()
             case .appLanguage: AppLanguageView()
             case .hadithTranslation: TranslationLanguageView()
@@ -211,48 +259,43 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(.large)
         .toolbar(.visible, for: .navigationBar)
         .task { library.refresh() }
-        .modifier(ObserveSettingsPlan(plan: $plan, session: session))
+        .modifier(ObserveSettingsPlan(plan: $plan, session: embeddedInProfile ? nil : session))
+        .onChange(of: session) { _, _ in signOutOwner = nil; signOutFailed = false }
+        .floatingSheet(isPresented: Binding(get: { signOutOwner != nil }, set: { if !$0 { signOutOwner = nil } }), fraction: 0.33, fitContent: true) { close in
+            SettingsConfirmationSheet(
+                title: "Sign out", message: nil, symbol: "rectangle.portrait.and.arrow.right",
+                actionTitle: "Sign out", destructive: false, confirmIdentifier: "settings.confirmSignOut", close: close
+            ) {
+                guard let captured = signOutOwner, captured == currentLibrarySession() else { return }
+                signingOut = true
+                close.finish {
+                    Task {
+                        defer { signingOut = false }
+                        guard currentLibrarySession() == captured else { return }
+                        do {
+                            try await clerk.auth.signOut(sessionId: captured.id)
+                            if clerk.session == nil { environment.handleSignOut() }
+                        } catch {
+                            if currentLibrarySession() == captured { signOutFailed = true }
+                        }
+                    }
+                }
+            }
+        }
+        .alert("Sign out", isPresented: $signOutFailed) {
+            Button("OK") {}
+        } message: { Text("Please try again.") }
     }
 
     private func sectionHeading(_ title: LocalizedStringKey) -> some View {
         Text(title)
-            .foregroundStyle(palette.textPrimary)
-            .appFont(.subheadline, weight: .semibold)
-    }
-
-    private var accountName: String {
-        let full = [clerk.user?.firstName, clerk.user?.lastName]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-        return full.isEmpty ? AppLocalization.string("Account", locale: locale) : full
-    }
-
-    @ViewBuilder
-    private var profileBadge: some View {
-        if let urlString = clerk.user?.imageUrl, let url = URL(string: urlString) {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().scaledToFill()
-                default:
-                    Image(systemName: "person.crop.circle.fill")
-                        .font(.title)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
-            .frame(width: 44, height: 44)
-            .clipShape(Circle())
-        } else {
-            Image(systemName: "person.crop.circle.fill")
-                .font(.title)
-                .foregroundStyle(Theme.textSecondary)
-                .frame(width: 44, height: 44)
-        }
+            .foregroundStyle(palette.textSecondary)
+            .appFont(.caption, weight: .medium)
+            .textCase(nil)
     }
 
     private func languageName(for code: String) -> String? {
-        SupportedLanguages.all.first(where: { $0.code == code })?.name
+        SettingsLanguageDisplay.name(for: code)
     }
 }
 
@@ -260,27 +303,878 @@ struct SettingsView: View {
 private struct SettingsLinkRow: View {
     let destination: SettingsDestination
     var value: String? = nil
+    @Environment(\.readerPalette) private var palette
 
     var body: some View {
         NavigationLink(value: destination) {
             HStack(spacing: Theme.Spacing.md) {
                 Image(systemName: destination.systemImage)
                     .font(.body)
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 26)
+                    .foregroundStyle(palette.textPrimary)
+                    .frame(width: 24)
                     .accessibilityHidden(true)
                 Text(LocalizedStringKey(destination.title))
-                    .foregroundStyle(Theme.textPrimary)
-                Spacer()
+                    .appFont(.body)
+                    .foregroundStyle(palette.textPrimary)
+                    .layoutPriority(1)
+                Spacer(minLength: 6)
                 if let value {
                     Text(value)
                         .appFont(.subheadline)
-                        .foregroundStyle(Theme.textPrimary.opacity(0.84))
+                        .foregroundStyle(palette.textSecondary)
+                        .multilineTextAlignment(.trailing)
                 }
             }
             .frame(minHeight: 44)
         }
         .accessibilityIdentifier(destination.accessibilityID)
+    }
+}
+
+/// Same verified general-offer policy as the Profile card. The existing
+/// subscription-status observer starts only when someone taps the Home button;
+/// nothing is fetched or polled from the idle header.
+struct HomePlusEntryDestination: View {
+    let owner: LibrarySyncSession
+    var onUnlocked: () -> Void = {}
+    @Environment(\.dismiss) private var dismiss
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(Clerk.self) private var clerk
+    @State private var plan = SettingsPlan()
+    private enum Destination { case offer, manage }
+    @State private var destination: Destination?
+
+    private var current: LibrarySyncSession? {
+        guard clerk.session?.id == owner.id, clerk.user?.id == owner.subject else { return nil }
+        return currentLibrarySession()
+    }
+    private var checked: Bool { plan.session == owner && (plan.status != nil || plan.failed) }
+    private var mayOffer: Bool {
+        SettingsSubscription.canOpenOffer(plan: plan, session: current,
+                                          hasStoreEntitlement: environment.purchases.hasProEntitlement)
+    }
+
+    var body: some View {
+        Group {
+            if current != owner {
+                Color.clear.task { dismiss() }
+            } else if let destination {
+                if destination == .offer {
+                    QuotaPaywallView(isReaderSheet: false, onUnlocked: onUnlocked)
+                } else {
+                    NavigationStack {
+                        SubscriptionView()
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button("la2.close") { dismiss() }
+                                }
+                            }
+                    }
+                }
+            } else {
+                ZStack(alignment: .topTrailing) {
+                    Color.black.ignoresSafeArea()
+                    ProgressView()
+                        .tint(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark").font(.body.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .foregroundStyle(.white)
+                            .background(.white.opacity(0.12), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(16)
+                    .accessibilityLabel(Text("Close"))
+                }
+            }
+        }
+        .modifier(ObserveSettingsPlan(plan: $plan, session: current == owner && destination == nil ? owner : nil))
+        .task(id: checked) {
+            if checked, destination == nil, current == owner {
+                // Latch the initial authorization decision. A successful
+                // purchase is handled by the paywall's own completion logic.
+                destination = mayOffer ? .offer : .manage
+            }
+        }
+        .onChange(of: current) { _, next in if next != owner { dismiss() } }
+    }
+}
+
+// MARK: - Profile hub
+
+/// Navigation remains separate from the Settings stack; the Home tab and its
+/// scroll position stay mounted while the profile is presented.
+private struct ProfileWidgetPresentation: Identifiable {
+    let id = UUID()
+    let scope: ReadingActivityScope?
+}
+
+private struct ProfileOfferPresentation: Identifiable {
+    let id = UUID()
+    let owner: LibrarySyncSession
+}
+
+private struct ProfileAIUsagePresentation: Identifiable {
+    let id = UUID()
+    let scope: ReadingActivityScope
+}
+private struct ProfileAIUsageSummary {
+    let scope: ReadingActivityScope
+    let allowance: ProfileAIAllowance
+    let preview: Bool
+}
+private enum ProfileAIUsageAction {
+    case signIn(ReadingActivityScope)
+    case seePlans(ReadingActivityScope)
+}
+
+struct ProfileHubView: View {
+    @Environment(\.openGeneralFeedback) private var openGeneralFeedback
+    @Binding var showSignIn: Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.requestReview) private var requestReview
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(Clerk.self) private var clerk
+    @State private var plan = SettingsPlan()
+    @State private var planRetry = 0
+    @State private var offerPresentation: ProfileOfferPresentation?
+    @State private var pendingGuestOffer: UUID?
+    @State private var widgetPresentation: ProfileWidgetPresentation?
+    @State private var queuedWidgetOfferScope: ReadingActivityScope?
+    @State private var aiUsagePresentation: ProfileAIUsagePresentation?
+    @State private var aiUsageSummary: ProfileAIUsageSummary?
+    @State private var queuedAIUsageAction: ProfileAIUsageAction?
+    @State private var sceneryScroll = ProfileSceneryScroll()
+    #if DEBUG
+    @AppStorage(DebugPlan.key) private var aiDebugPlan = DebugPlan.account
+    #endif
+
+    private enum Route: Hashable { case appearance, settings, support }
+
+    private var current: LibrarySyncSession? { currentLibrarySession() }
+    private var account: ClerkKit.User? {
+        guard let current, let session = clerk.session, session.id == current.id,
+              session.status == .active, session.user?.id == current.subject else { return nil }
+        return session.user
+    }
+    private var verifiedGuest: Bool {
+        (clerk.isLoaded || AutomationContext.allows("-NativeFinishingFixture"))
+            && clerk.session == nil && clerk.user == nil
+    }
+    private var canOffer: Bool {
+        SettingsSubscription.canOpenOffer(plan: plan, session: current, hasStoreEntitlement: environment.purchases.hasProEntitlement)
+    }
+    @State private var path = NavigationPath()
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                VStack(spacing: 20) {
+                    ProfileIdentityHeader(account: account, owner: current, confirmedGuest: verifiedGuest, onSignIn: { showSignIn = true })
+                        .id(current?.id)
+                    VStack(spacing: 0) {
+                        if let scope = currentReadingActivityScope(clerk) {
+                            Button {
+                                var transaction = Transaction(animation: nil)
+                                transaction.disablesAnimations = true
+                                withTransaction(transaction) { aiUsagePresentation = ProfileAIUsagePresentation(scope: scope) }
+                            } label: {
+                                ProfileHubRow(title: "AI usage", symbol: "character.book.closed",
+                                              value: aiUsageRowValue(scope: scope))
+                            }
+                            .buttonStyle(ProfilePressStyle())
+                            .accessibilityIdentifier("profile.aiUsage")
+                            separator
+                        }
+                        NavigationLink(value: Route.appearance) {
+                            ProfileHubRow(title: "Appearance", symbol: "photo.on.rectangle.angled",
+                                          value: environment.preferences.preferences.appScenery(systemDark: palette.isDark).sceneName)
+                        }.buttonStyle(ProfilePressStyle()).accessibilityIdentifier(SettingsDestination.appearance.accessibilityID)
+                        separator
+                        if UIApplication.shared.supportsAlternateIcons && !AppMode.isPrivatePreview {
+                            ScenicIconPicker(compactRow: true, canOffer: canOffer || verifiedGuest, verifiedPlanExpiry: plan.verifiedCosmeticDeadline(in: current), onSeePlus: openPlus)
+                            separator
+                        }
+                        Button {
+                            var transaction = Transaction(animation: nil)
+                            transaction.disablesAnimations = true
+                            withTransaction(transaction) {
+                                widgetPresentation = ProfileWidgetPresentation(scope: currentReadingActivityScope(clerk))
+                            }
+                        } label: {
+                            ProfileHubRow(title: "Widgets", symbol: "rectangle.3.group")
+                        }.buttonStyle(ProfilePressStyle()).accessibilityIdentifier("profile.widgets")
+                        separator
+                        NavigationLink(value: Route.settings) {
+                            ProfileHubRow(title: "Settings", symbol: "gearshape")
+                        }.buttonStyle(ProfilePressStyle()).accessibilityIdentifier("profile.settings")
+                    }
+                    .background(palette.surface, in: Theme.Shape.panel)
+                    plusCard
+                    VStack(alignment: .leading, spacing: 8) {
+                        ProfileSectionCaption("Support")
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 10) { contactActions }
+                            VStack(spacing: 10) { contactActions }
+                        }
+                        if let openGeneralFeedback {
+                            Button(action: openGeneralFeedback) {
+                                ProfileHubRow(title: "feedback", symbol: "bubble.left", tableName: "BetaFeedback")
+                            }
+                            .buttonStyle(ProfilePressStyle())
+                            .background(palette.surface, in: Theme.Shape.panel)
+                            .accessibilityIdentifier("profile.feedback")
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        ProfileSectionCaption("Love the app?")
+                        VStack(spacing: 0) {
+                            ShareLink(item: SettingsLinks.shareMessage(locale: locale)) {
+                                ProfileHubRow(title: "Share with friends", symbol: "square.and.arrow.up", external: true)
+                            }.buttonStyle(ProfilePressStyle()).accessibilityIdentifier("profile.share")
+                            // The StoreKit review request is real; Apple does not show
+                            // its review prompt for TestFlight builds.
+                            if !environment.config.isExternalTestFlight && !AppMode.isPrivatePreview {
+                                separator
+                                Button { requestReview() } label: {
+                                    ProfileHubRow(title: "Rate Hadithly", symbol: "star", external: true)
+                                }.buttonStyle(ProfilePressStyle()).accessibilityIdentifier("profile.rate")
+                            }
+                        }
+                        .background(palette.surface, in: Theme.Shape.panel)
+                    }
+                    HStack {
+                        Image("HadithlyWordmark").renderingMode(.template).resizable().scaledToFit()
+                            .frame(width: 91).accessibilityLabel("Hadithly")
+                        Spacer()
+                        Text(SettingsLinks.appVersion).appFont(.caption)
+                            .foregroundStyle(palette.textSecondary)
+                    }
+                    .padding(.horizontal, 4)
+                    HStack(spacing: 5) {
+                        Text("Made in Kazakhstan")
+                        Image(systemName: "heart.fill").font(.caption2).accessibilityHidden(true)
+                    }
+                    .appFont(.footnote).foregroundStyle(palette.textSecondary)
+                    .frame(maxWidth: .infinity)
+                }
+                .frame(maxWidth: 520)
+                .padding(.horizontal, 20)
+                .padding(.bottom, Theme.Spacing.xl)
+                .frame(maxWidth: .infinity)
+                // The backdrop is outside scroll clipping, so it reaches
+                // behind the status/navigation area. Only its own pose
+                // changes while the profile content scrolls.
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    let top = proxy.frame(in: .scrollView(axis: .vertical)).minY
+                    return max(-450, min(0, (top / 2).rounded() * 2))
+                } action: { sceneryScroll.offset = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .background { ProfileSceneryBackdrop(scroll: sceneryScroll) }
+            .foregroundStyle(palette.textPrimary)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { dismiss() } label: { Image(systemName: "xmark").font(.body.weight(.semibold)) }
+                        .accessibilityLabel("Close").accessibilityIdentifier("profile.close")
+                }
+            }
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .appearance: AppearanceView()
+                case .settings: SettingsView(showSignIn: $showSignIn, embeddedInProfile: true)
+                case .support: HelpSupportView()
+                }
+            }
+            .navigationDestination(isPresented: $showSignIn) {
+                SignInView(
+                    onAuthenticated: {
+                        let request = pendingGuestOffer
+                        let authenticated = currentLibrarySession()
+                        await environment.completeSignIn()
+                        let next = ProfilePlusEntryPolicy.authenticatedOwner(
+                            requested: request, pending: pendingGuestOffer,
+                            captured: authenticated, current: currentReadingActivityScope(clerk),
+                            signInVisible: showSignIn)
+                        pendingGuestOffer = nil
+                        showSignIn = false
+                        if let next { offerPresentation = ProfileOfferPresentation(owner: next) }
+                    },
+                    onDismiss: { pendingGuestOffer = nil; showSignIn = false }, embeddedInNavigation: true
+                )
+            }
+        }
+        .modifier(ObserveSettingsPlan(plan: $plan, session: current, retry: planRetry))
+        .floatingSheet(item: $widgetPresentation, fraction: 0.78, onDismiss: {
+            guard let captured = queuedWidgetOfferScope else { return }
+            queuedWidgetOfferScope = nil
+            guard captured == currentReadingActivityScope(clerk) else { return }
+            openPlus()
+        }) { ticket, close in
+            ProfileWidgetGallery(owner: ticket.scope, canOffer: canOffer || verifiedGuest, verifiedPlanExpiry: plan.verifiedCosmeticDeadline(in: current), close: close) {
+                guard let captured = ticket.scope, captured == currentReadingActivityScope(clerk) else { return }
+                queuedWidgetOfferScope = captured
+                close()
+            }
+        }
+        .floatingSheet(item: $aiUsagePresentation, fraction: aiUsageSheetFraction, fitContent: true, onDismiss: {
+            guard let action = queuedAIUsageAction else { return }
+            queuedAIUsageAction = nil
+            switch action {
+            case .signIn(let captured):
+                guard captured == currentReadingActivityScope(clerk), captured == .guest else { return }
+                showSignIn = true
+            case .seePlans(let captured):
+                guard captured == currentReadingActivityScope(clerk), canOffer else { return }
+                openPlus()
+            }
+        }) { ticket, close in
+            ProfileAIUsageSheet(scope: ticket.scope, close: close, canUpgrade: canOffer, onSummary: { summary in
+                guard summary.scope == currentReadingActivityScope(clerk) else { return }
+                aiUsageSummary = summary
+            }, onSignIn: {
+                guard ticket.scope == currentReadingActivityScope(clerk), ticket.scope == .guest else { return }
+                queuedAIUsageAction = .signIn(ticket.scope)
+                close()
+            }, onUpgrade: {
+                guard ticket.scope == currentReadingActivityScope(clerk), canOffer else { return }
+                queuedAIUsageAction = .seePlans(ticket.scope)
+                close()
+            })
+        }
+        .fullScreenCover(item: $offerPresentation) { ticket in
+            HomePlusEntryDestination(owner: ticket.owner, onUnlocked: {
+                if ticket.owner == currentLibrarySession() { planRetry += 1 }
+            })
+        }
+        .onChange(of: current) { _, next in
+            if offerPresentation?.owner != next { offerPresentation = nil }
+            queuedWidgetOfferScope = nil
+            queuedAIUsageAction = nil
+            aiUsagePresentation = nil
+            aiUsageSummary = nil
+            widgetPresentation = nil
+        }
+        .onChange(of: showSignIn) { _, visible in
+            if !visible { pendingGuestOffer = nil }
+        }
+    }
+
+    private var separator: some View {
+        Rectangle().fill(palette.textPrimary.opacity(0.055)).frame(height: 0.5).padding(.leading, 52)
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var contactActions: some View {
+        Link(destination: URL(string: "mailto:\(SettingsLinks.supportEmail)?subject=Hadithly%20support")!) {
+            ProfileContactPill(title: "Contact support", symbol: "envelope.fill")
+        }
+        .buttonStyle(ProfilePressStyle())
+        NavigationLink(value: Route.support) {
+            ProfileContactPill(title: "Help & support", symbol: "questionmark.circle")
+        }
+        .buttonStyle(ProfilePressStyle())
+        .accessibilityIdentifier(SettingsDestination.helpAndSupport.accessibilityID)
+    }
+
+    private var aiUsageSheetFraction: CGFloat {
+        #if DEBUG
+        if AppMode.isFunctionalLocalPreview, aiDebugPlan != .account { return 0.53 }
+        #endif
+        return verifiedGuest ? 0.33 : 0.65
+    }
+
+    private func aiUsageRowValue(scope: ReadingActivityScope) -> String? {
+        #if DEBUG
+        if AppMode.isFunctionalLocalPreview, aiDebugPlan != .account {
+            return AppLocalization.string("Preview", locale: locale)
+        }
+        #endif
+        guard let summary = aiUsageSummary, summary.scope == scope,
+              !summary.preview, summary.allowance.isValid else { return nil }
+        return "\(Int(summary.allowance.remaining).formatted(.number.locale(locale))) / \(Int(summary.allowance.limit).formatted(.number.locale(locale)))"
+    }
+
+    private func openPlus() {
+        guard let owner = current, owner == currentLibrarySession() else {
+            if verifiedGuest {
+                pendingGuestOffer = currentReadingActivityScope(clerk) == .guest ? UUID() : nil
+                showSignIn = true
+            }
+            return
+        }
+        // Reuse the same owner-checked offer/management decision as the
+        // Home entry. A loading or stale profile status is not a free plan.
+        offerPresentation = ProfileOfferPresentation(owner: owner)
+    }
+
+    private var plusCard: some View {
+        let scene = environment.preferences.preferences.appScenery(systemDark: palette.isDark)
+        let subscribed = environment.purchases.hasProEntitlement || plan.visible(in: current)?.subscriptionTier == "pro"
+        return Button(action: openPlus) {
+            ProfilePlusBanner(scene: scene, subscribed: subscribed)
+        }
+        .buttonStyle(ProfilePressStyle())
+        .disabled(current == nil && !verifiedGuest)
+        .accessibilityIdentifier("profile.hadithlyPlus")
+    }
+
+}
+
+private struct ProfileAIUsageSheet: View {
+    let scope: ReadingActivityScope
+    let close: FloatingSheetClose
+    let canUpgrade: Bool
+    let onSummary: (ProfileAIUsageSummary) -> Void
+    let onSignIn: () -> Void
+    let onUpgrade: () -> Void
+
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(Clerk.self) private var clerk: Clerk?
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var scenePhase
+    #if DEBUG
+    @AppStorage(DebugPlan.key) private var debugPlan = DebugPlan.account
+    @AppStorage("debug.simulatedTranslations") private var debugUsed = 0
+    #endif
+    @State private var allowance: ProfileAIAllowance?
+    @State private var failed = false
+    @State private var refresh = 0
+    @State private var isPreview = false
+
+    private var current: ReadingActivityScope? { currentReadingActivityScope(clerk) }
+    private var preview: ProfileAIAllowance? {
+        #if DEBUG
+        if AppMode.isFunctionalLocalPreview { return ProfileAIAllowance.preview(plan: debugPlan, consumed: debugUsed) }
+        #endif
+        return nil
+    }
+    private var usageRequest: String {
+        #if DEBUG
+        return "\(refresh)|\(debugPlan.rawValue)|\(debugUsed)|\(environment.purchases.operationRevision)"
+        #else
+        return "\(refresh)|\(environment.purchases.operationRevision)"
+        #endif
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            FloatingSheetHeader(title: Text("AI usage"), close: close, closeID: "profile.aiUsage.close")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if current != scope {
+                        Color.clear.task { close() }
+                    } else if let value = allowance {
+                        overview(value)
+                        info(value)
+                    } else if scope == .guest && preview == nil {
+                        Text("Sign in to view your AI usage.")
+                            .appFont(.body).foregroundStyle(palette.textSecondary)
+                    } else if failed {
+                        Text("AI usage could not load.").foregroundStyle(palette.textSecondary)
+                        Button("Try again") { refresh += 1 }.buttonStyle(.bordered)
+                    } else {
+                        ContentSkeleton(kind: .compact, label: "Loading AI usage")
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .floatingSheetHeightContribution()
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .sheetTopEdgeBlur()
+            if current == scope {
+                if scope == .guest && preview == nil {
+                    primary("Sign in", action: onSignIn)
+                } else if !isPreview, !failed, canUpgrade, allowance?.limit == 5 {
+                    primary("See plans", action: onUpgrade)
+                }
+            }
+        }
+        .foregroundStyle(palette.textPrimary)
+        .task(id: usageRequest) { await load() }
+        .task(id: allowance?.nextDate) {
+            guard !isPreview, let next = allowance?.nextDate, next > Date() else { return }
+            do { try await Task.sleep(for: .seconds(next.timeIntervalSinceNow + 0.5)) }
+            catch { return }
+            guard !Task.isCancelled, current == scope else { return }
+            refresh += 1
+        }
+        .onChange(of: scenePhase) { _, value in if value == .active, current == scope { refresh += 1 } }
+        .onChange(of: current) { _, next in if next != scope { allowance = nil; close() } }
+    }
+
+    private func overview(_ value: ProfileAIAllowance) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(value.limit > 5 ? "Hadithly+" : "Free").appFont(.subheadline, weight: .medium)
+                Spacer()
+                if isPreview { Text("Preview").appFont(.caption).foregroundStyle(palette.textSecondary) }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(Int(value.remaining), format: .number.locale(locale))
+                        .appFont(.largeTitle, scaledSize: 48, weight: .semibold, monospacedDigits: true)
+                    Text("/ \(Int(value.limit).formatted(.number.locale(locale)))")
+                        .appFont(.title3).foregroundStyle(palette.textSecondary)
+                }
+                Text("Translations remaining").appFont(.subheadline).foregroundStyle(palette.textSecondary)
+            }
+            GeometryReader { proxy in
+                Capsule().fill(palette.interactiveSoft)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(palette.interactive)
+                            .frame(width: proxy.size.width * CGFloat(value.remainingFraction))
+                    }
+            }
+            .frame(height: 8)
+            .accessibilityHidden(true)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { DashboardGlass() }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("profile.aiUsage.remaining")
+    }
+
+    private func info(_ value: ProfileAIAllowance) -> some View {
+        VStack(alignment: .leading, spacing: 13) {
+            if let used = value.used {
+                LabeledContent("Used", value: Int(used).formatted(.number.locale(locale)))
+            }
+            if let reserved = value.reserved, reserved > 0 {
+                LabeledContent("In progress", value: Int(reserved).formatted(.number.locale(locale)))
+            }
+            if let next = value.nextDate {
+                LabeledContent(value.remaining == 0 ? "Next availability" : "Next credit returns") {
+                    Text(next, format: .dateTime.month(.abbreviated).day().hour().minute().locale(locale))
+                        .multilineTextAlignment(.trailing)
+                }
+                .accessibilityIdentifier("profile.aiUsage.nextDate")
+            } else if !isPreview {
+                if value.used == 0 && (value.reserved ?? 0) == 0 {
+                    Text("No upcoming credit return").foregroundStyle(palette.textSecondary)
+                } else { Text("Next date unavailable").foregroundStyle(palette.textSecondary) }
+            }
+            if isPreview {
+                Text("Local preview only. Not your actual usage.")
+                    .appFont(.footnote).foregroundStyle(palette.textSecondary)
+            }
+            Divider()
+            Text("Each completed AI translation counts for 7 days. Existing translations are free to read.")
+                .appFont(.footnote)
+                .foregroundStyle(palette.textSecondary)
+        }
+        .appFont(.subheadline)
+    }
+
+    private func primary(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).appFont(.headline)
+                .foregroundStyle(palette.onInteractive)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(palette.interactive, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 22)
+        .padding(.vertical, 14)
+        .accessibilityIdentifier("profile.aiUsage.action")
+        .floatingSheetHeightContribution()
+    }
+
+    @MainActor private func load() async {
+        guard current == scope else { return }
+        failed = false
+        if let preview {
+            isPreview = true
+            allowance = preview
+            onSummary(.init(scope: scope, allowance: preview, preview: true))
+            return
+        }
+        if isPreview { allowance = nil }
+        isPreview = false
+        guard case .localAccount(let owner) = scope, currentLibrarySession() == owner else {
+            allowance = nil
+            return
+        }
+        do {
+            let value: ProfileAIAllowance = try await environment.convex.mutation(
+                "quotas:readTranslationAllowance", with: ["expectedAccountId": owner.subject])
+            guard !Task.isCancelled, current == scope, currentLibrarySession() == owner else { return }
+            guard value.isValid else { allowance = nil; failed = true; return }
+            allowance = value
+            onSummary(.init(scope: scope, allowance: value, preview: false))
+        } catch {
+            guard !Task.isCancelled, current == scope, currentLibrarySession() == owner else { return }
+            allowance = nil
+            failed = true
+        }
+    }
+}
+
+/// The reference ribbon is a continuous moving strip; neither text nor
+/// geometry of the actual card moves. A soft reflection breathes under it.
+private struct ProfilePlusBanner: View {
+    let scene: ReaderPreset
+    let subscribed: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.layoutDirection) private var direction
+    @State private var visible = true
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+
+    private let gold = Color(hex: "F5C968")
+    private let ink = Color(hex: "30200D")
+    private var animated: Bool { visible && phase == .active && !reduced && !lowPower }
+
+    var body: some View {
+        let shape = Theme.Shape.panel
+        ZStack(alignment: .leading) {
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animated)) { timeline in
+                let t = animated ? timeline.date.timeIntervalSinceReferenceDate : 0
+                let breath = (sin(t * .pi / 2.8) + 1) / 2
+                GeometryReader { proxy in
+                    let w = proxy.size.width, h = proxy.size.height
+                    ZStack {
+                        shape.fill(LinearGradient(colors: [Color(hex: "F8E1A5"), gold, Color(hex: "C98B35")],
+                                                  startPoint: .topLeading, endPoint: .bottomTrailing))
+                        if #available(iOS 26, *), !opaque {
+                            Color.clear.glassEffect(.regular.tint(gold.opacity(0.72)).interactive(), in: shape)
+                        }
+                        if !opaque {
+                            shape.fill(RadialGradient(colors: [.white.opacity(0.20 + 0.20 * breath), .clear],
+                                                      center: UnitPoint(x: 0.32 + 0.21 * breath, y: 0.3),
+                                                      startRadius: 0, endRadius: max(w, h) * 0.68))
+                        }
+                        shape.strokeBorder(.white.opacity(0.40), lineWidth: 1)
+                        if !typeSize.isAccessibilitySize && w >= 250 {
+                            ribbon(time: t, width: w * 0.72 + 28)
+                                .rotationEffect(.degrees(direction == .rightToLeft ? -29 : 29))
+                                .position(x: w * (direction == .rightToLeft ? 0.18 : 0.82), y: h * 0.48)
+                        }
+                    }
+                    .clipShape(shape)
+                }
+            }
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 3) {
+                    Image("HadithlyWordmark").renderingMode(.template).resizable().scaledToFit()
+                        .frame(width: 114)
+                    Image(systemName: "plus").font(.system(size: 15, weight: .heavy))
+                }
+                .foregroundStyle(ink)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: "Hadithly+"))
+                if subscribed {
+                    Text("Manage subscription").appFont(.subheadline, weight: .medium)
+                } else {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("la2.more_translations")
+                        Text("paywall.custom_appearance")
+                    }.appFont(.caption, weight: .medium)
+                }
+            }
+            .foregroundStyle(ink)
+            .padding(.leading, 19)
+            .padding(.trailing, typeSize.isAccessibilitySize ? 48 : 126)
+            .padding(.vertical, 15)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack {
+                HStack {
+                    Spacer()
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(gold)
+                        .frame(width: 28, height: 28)
+                        .background(ink, in: Circle())
+                }
+                Spacer()
+            }
+            .padding(11)
+            .accessibilityHidden(true)
+        }
+        .frame(minHeight: 104)
+        .clipShape(shape)
+        .contentShape(shape)
+        .onGeometryChange(for: Bool.self) { geometry in
+            let frame = geometry.frame(in: .scrollView(axis: .vertical))
+            return frame.maxY > 0 && frame.minY < UIScreen.main.bounds.height
+        } action: { visible = $0 }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
+    }
+
+    private func ribbon(time: TimeInterval, width: CGFloat) -> some View {
+        let tint = PaywallAccent.color(for: scene)
+        return Canvas { context, size in
+            let rect = CGRect(origin: .zero, size: size)
+            context.fill(Path(rect), with: .linearGradient(
+                Gradient(colors: [tint, tint.opacity(0.86), tint]),
+                startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+            let text = context.resolve(Text(verbatim: "Hadithly+")
+                .font(.system(size: 10, weight: .bold)).foregroundColor(.white))
+            let textWidth = text.measure(in: CGSize(width: 200, height: size.height)).width
+            let stride = max(1, textWidth + 15)
+            let travel = (time * 32).truncatingRemainder(dividingBy: stride)
+            let rtl = direction == .rightToLeft
+            let offset = rtl ? travel - stride : -travel
+            var x = offset
+            while x <= size.width {
+                context.draw(text, at: CGPoint(x: x, y: size.height / 2), anchor: .leading)
+                x += stride
+            }
+            context.stroke(Path(CGRect(x: 0, y: 0.5, width: size.width, height: size.height - 1)),
+                           with: .color(.white.opacity(0.18)), lineWidth: 1)
+        }
+        .frame(width: width, height: 23)
+        .clipped()
+        .accessibilityHidden(true)
+    }
+}
+
+@Observable private final class ProfileSceneryScroll {
+    var offset: CGFloat = 0
+}
+
+private struct ProfileSceneryBackdrop: View {
+    let scroll: ProfileSceneryScroll
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            palette.background
+            if !opaque {
+                let height: CGFloat = 350
+                WadiRumBackdrop(unshaded: true)
+                    .frame(height: height)
+                    .overlay {
+                        LinearGradient(stops: [
+                            .init(color: palette.background.opacity(0.38), location: 0),
+                            .init(color: palette.background.opacity(0.52), location: 0.32),
+                            .init(color: palette.background.opacity(0.90), location: 0.76),
+                            .init(color: palette.background, location: 1)
+                        ], startPoint: .top, endPoint: .bottom)
+                    }
+                    .clipped()
+                    .offset(y: reducedMotion ? 0 : scroll.offset)
+                    .opacity(reducedMotion ? max(0, 1 + Double(scroll.offset / height)) : 1)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct ProfileHubRow: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    var value: String? = nil
+    var tableName: String? = nil
+    var external = false
+    @Environment(\.readerPalette) private var palette
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
+                .frame(width: 24).accessibilityHidden(true)
+            Text(title, tableName: tableName).appFont(.callout)
+            Spacer(minLength: 8)
+            if let value {
+                Text(value).appFont(.subheadline).foregroundStyle(palette.textSecondary)
+                    .multilineTextAlignment(.trailing)
+            }
+            Image(systemName: external ? "arrow.up.right" : "chevron.forward")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(palette.textSecondary).accessibilityHidden(true)
+        }
+        .foregroundStyle(palette.textPrimary)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+        .frame(minHeight: 60)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct ProfileSectionCaption: View {
+    let title: LocalizedStringKey
+    @Environment(\.readerPalette) private var palette
+    init(_ title: LocalizedStringKey) { self.title = title }
+    var body: some View {
+        Text(title).appFont(.caption, weight: .medium)
+            .foregroundStyle(palette.textSecondary)
+            .padding(.horizontal, 3)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct ProfilePressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reducedMotion ? 0.985 : 1)
+            .opacity(configuration.isPressed ? 0.82 : 1)
+            .animation(reducedMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
+private struct ProfileContactPill: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    @Environment(\.readerPalette) private var palette
+    var body: some View {
+        Label(title, systemImage: symbol)
+            .appFont(.footnote, weight: .medium)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(palette.textPrimary)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(palette.surface, in: Capsule())
+            .contentShape(Capsule())
+    }
+}
+
+private struct ProfileSystemAccessibilityView: View {
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.legibilityWeight) private var legibility
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.locale) private var locale
+    @Environment(\.openURL) private var openURL
+    private func status(_ value: Bool) -> String { AppLocalization.string(value ? "On" : "Off", locale: locale) }
+
+    var body: some View {
+        SettingsList("Accessibility") {
+            Section {
+                LabeledContent { Text(LocalizedStringKey(textSize == .large ? "Default" : textSize.isAccessibilitySize ? "Accessibility" : "Custom")) }
+                    label: { Text("Text size") }.frame(minHeight: 44)
+                LabeledContent { Text(status(legibility == .bold)) } label: { Text("Bold text") }.frame(minHeight: 44)
+                LabeledContent { Text(status(reduceMotion)) } label: { Text("Reduce motion") }.frame(minHeight: 44)
+                LabeledContent { Text(status(reduceTransparency)) } label: { Text("Reduce transparency") }.frame(minHeight: 44)
+                LabeledContent { Text(status(contrast == .increased)) } label: { Text("Increase contrast") }.frame(minHeight: 44)
+            } footer: {
+                Text("Accessibility settings follow your device preferences.")
+            }
+            Section {
+                Button {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                } label: { Text("Open iPhone Settings") }
+            }
+        }
     }
 }
 

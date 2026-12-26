@@ -1,7 +1,164 @@
 import XCTest
+import WidgetKit
 @testable import Hadithly
 
 final class WidgetSnapshotTests: XCTestCase {
+    func testWidgetGallerySurfaceSwitchCannotKeepAnOutOfRangePage() {
+        var selection = WidgetGallerySelection(lockScreen: false, page: 9)
+        selection.setLockScreen(true)
+        XCTAssertTrue(selection.lockScreen)
+        XCTAssertEqual(selection.page, 0)
+        selection.page = 5
+        selection.setLockScreen(true)
+        XCTAssertEqual(selection.page, 5)
+        selection.setLockScreen(false)
+        XCTAssertFalse(selection.lockScreen)
+        XCTAssertEqual(selection.page, 0)
+    }
+
+    func testContinueGalleryUsesFreshDailyExampleWithoutInventingReadingProgress() throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-07-01T12:00:00Z"))
+        let daily = WidgetDailySnapshot(collectionSlug: "fixture", providerHadithId: "1", reference: "Fixture · 1",
+            text: "Synthetic translation", arabicText: "Fixture Arabic", locale: "en",
+            arabicVisible: true, translationVisible: true, isAI: true, sourceScope: "Synthetic source",
+            localDate: "2026-07-01", timezone: "GMT", isOffline: false, updatedAt: now,
+            readerTarget: .legacy(collectionSlug: "fixture", providerHadithId: "1"), authenticityMark: "hasan")
+        let projection = DailyWidgetProjection(locale: "en", timezone: "GMT", arabicVisible: true, translationVisible: true)
+        let example = try XCTUnwrap(WidgetGalleryResumeExample.snapshot(daily: daily, resume: nil, projection: projection, now: now))
+        XCTAssertEqual(example.reference, daily.reference)
+        XCTAssertEqual(example.excerpt?.text, daily.text)
+        XCTAssertEqual(example.excerpt?.authenticityMark, "hasan")
+        XCTAssertEqual(example.excerpt?.isAI, true)
+        XCTAssertNil(example.progressFraction)
+        XCTAssertNil(example.progressOrdinal)
+        XCTAssertNil(example.progressTotal)
+        XCTAssertNil(WidgetGalleryResumeExample.snapshot(daily: daily, resume: example, projection: projection, now: now))
+        XCTAssertNil(WidgetGalleryResumeExample.snapshot(daily: nil, resume: nil, projection: projection, now: now))
+        XCTAssertNil(WidgetGalleryResumeExample.snapshot(daily: daily, resume: nil,
+            projection: .init(locale: "ru", timezone: "GMT", arabicVisible: true, translationVisible: true), now: now))
+        XCTAssertNil(WidgetGalleryResumeExample.snapshot(daily: daily, resume: nil, projection: projection, now: now.addingTimeInterval(86_400)))
+        var unknown = daily
+        unknown.readerTarget = nil
+        XCTAssertNil(WidgetGalleryResumeExample.snapshot(daily: unknown, resume: nil, projection: projection, now: now))
+    }
+
+    func testOnlyDailyHadithWidgetIsFreeInGallery() {
+        for kind in HadithlyWidgetKind.allCases {
+            XCTAssertEqual(WidgetGallerySelection.showsUpgrade(kind, entitled: false), kind != .daily)
+            XCTAssertFalse(WidgetGallerySelection.showsUpgrade(kind, entitled: true))
+        }
+    }
+
+    func testGalleryUsesExactlyTheSupportedNativeWidgetFamilies() {
+        let phoneHome = HadithlyWidgetKind.galleryPages(lockScreen: false, tablet: false)
+        let tabletHome = HadithlyWidgetKind.galleryPages(lockScreen: false, tablet: true)
+        let lock = HadithlyWidgetKind.galleryPages(lockScreen: true, tablet: false)
+        XCTAssertEqual(phoneHome.count, 12)
+        XCTAssertEqual(tabletHome.count, 12)
+        XCTAssertEqual(lock.count, 12)
+        XCTAssertTrue(lock.contains(.init(kind: .consistency, family: .accessoryCircular)))
+        XCTAssertEqual(Set(phoneHome).count, phoneHome.count)
+        XCTAssertEqual(Set(lock).count, lock.count)
+        for kind in HadithlyWidgetKind.allCases {
+            XCTAssertEqual(Set((tabletHome + lock).filter { $0.kind == kind }.map(\.family)),
+                           Set(kind.supportedFamilies))
+        }
+        XCTAssertFalse(phoneHome.contains { $0.family == .systemExtraLarge })
+    }
+
+
+    func testPremiumWidgetAppearanceDefaultsNeutralWithoutVerifiedEntitlement() throws {
+        XCTAssertEqual(ReadingWidgetAppearance.effective(.gold, verifiedEntitlement: false), .neutral)
+        XCTAssertEqual(ReadingWidgetAppearance.effective(.teal, verifiedEntitlement: false), .neutral)
+        XCTAssertEqual(ReadingWidgetAppearance.effective(.teal, verifiedEntitlement: true), .teal)
+        XCTAssertEqual(ReadingWidgetAppearance.effective(.neutral, verifiedEntitlement: false), .neutral)
+        // Snapshots written before this feature remain valid and neutral.
+        let data = Data(#"{"locale":"en","today":1,"month":23640,"goalMinutes":5,"weekdays":127,"days":[]}"#.utf8)
+        let old = try JSONDecoder().decode(WidgetReadingSnapshot.self, from: data)
+        XCTAssertNil(old.appearance)
+        XCTAssertEqual(old.appearance ?? .neutral, .neutral)
+    }
+
+    func testPremiumWidgetAccessExpiresIndependentlyFromAppearance() throws {
+        let deadline = Date(timeIntervalSince1970: 1_800_000_000)
+        let grant = WidgetPremiumGrant(expiresAt: deadline)
+        XCTAssertTrue(grant.isActive(at: deadline.addingTimeInterval(-1)))
+        XCTAssertFalse(grant.isActive(at: deadline))
+        XCTAssertFalse(grant.isActive(at: deadline.addingTimeInterval(1)))
+        for theme in ReadingWidgetAppearance.allCases {
+            let style = WidgetStylePreference(appearance: theme, showsScenery: true)
+            let restored = try JSONDecoder().decode(WidgetStylePreference.self, from: JSONEncoder().encode(style))
+            XCTAssertEqual(restored, style)
+            XCTAssertFalse(grant.isActive(at: deadline), "A theme cannot grant premium access")
+        }
+        XCTAssertEqual(ReadingWidgetAppearance.gold.canonical, .ergChebbi)
+        XCTAssertEqual(ReadingWidgetAppearance.teal.canonical, .musandam)
+    }
+
+    func testReadingWidgetRollsAtLocalMidnightWithoutCarryingYesterday() throws {
+        let date = Date(timeIntervalSince1970: 1_709_251_200)
+        let zone = try XCTUnwrap(TimeZone(identifier: "Asia/Almaty"))
+        let day = WidgetReadingSnapshot.localDay(date, timezone: zone)
+        let snapshot = WidgetReadingSnapshot(locale: "kk", today: day, month: WidgetReadingSnapshot.monthIndex(day),
+            goalMinutes: 5, weekdays: 127,
+            days: [.init(epochDay: day, minutes: 6, didRead: true, targetMinutes: 5, completed: true)])
+        XCTAssertEqual(snapshot.current(at: date, timezone: zone)?.minutes, 6)
+        let midnight = WidgetReadingSnapshot.nextMidnight(after: date, timezone: zone)
+        XCTAssertEqual(snapshot.current(at: midnight, timezone: zone)?.minutes, 0)
+        XCTAssertEqual(snapshot.current(at: midnight, timezone: zone)?.targetMinutes, 5)
+        XCTAssertEqual(snapshot.current(at: midnight, timezone: zone)?.completed, false)
+        XCTAssertNotEqual(ReadingWidgetCopy.text(.goal, locale: "kk"), ReadingWidgetCopy.text(.goal, locale: "en"))
+        XCTAssertNil(snapshot.current(at: date.addingTimeInterval(-86_400), timezone: zone))
+    }
+
+    func testWeeklyGoalRetainsPreviousMonthAndRespectsPlannedDays() throws {
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-07-01T12:00:00Z"))
+        let zone = TimeZone.gmt
+        let today = WidgetReadingSnapshot.localDay(date, timezone: zone)
+        let snapshot = WidgetReadingSnapshot(locale: "en", today: today, month: WidgetReadingSnapshot.monthIndex(today),
+            goalMinutes: 10, weekdays: 21, days: [
+                .init(epochDay: today - 2, minutes: 6, didRead: true, targetMinutes: 5, completed: true),
+                .init(epochDay: today - 1, minutes: 20, didRead: true, targetMinutes: 0, completed: false),
+                .init(epochDay: today, minutes: 8, didRead: true, targetMinutes: 10, completed: false),
+                .init(epochDay: today + 2, minutes: 0, didRead: false, targetMinutes: 0, completed: false),
+            ])
+        let week = snapshot.weekDays(at: date, timezone: zone)
+        XCTAssertEqual(week.count, 7)
+        XCTAssertEqual(week.first?.epochDay, today - 2)
+        XCTAssertEqual(week.filter { $0.targetMinutes > 0 }.count, 3)
+        XCTAssertEqual(week.filter { $0.targetMinutes > 0 && $0.completed }.count, 1)
+        XCTAssertEqual(snapshot.weekDays(at: date.addingTimeInterval(2 * 86_400), timezone: zone)[4].targetMinutes, 10)
+        XCTAssertTrue(snapshot.weekDays(at: date.addingTimeInterval(-86_400), timezone: zone).isEmpty)
+        XCTAssertEqual(HadithlyWidgetKind.weeklyGoal.activityDestination, .goal)
+        XCTAssertTrue(HadithlyWidgetKind.resume.supportedFamilies.contains(.systemLarge))
+        XCTAssertFalse(HadithlyWidgetKind.resume.supportedFamilies.contains(.systemExtraLarge))
+    }
+
+    @MainActor func testPremiumWidgetRoutesOnlyExactPaywallLink() {
+        let router = LinkRouter()
+        XCTAssertTrue(router.handle(URL(string: "com.hadithly.app://plus")!))
+        XCTAssertNotNil(router.pendingPlusWidget)
+        router.consumePlusWidget()
+        XCTAssertNil(router.pendingPlusWidget)
+        for link in ["com.hadithly.app://plus/something", "com.hadithly.app://plus?owner=other", "https://hadithly.app/plus", "com.hadithly.app://plus#account"] {
+            XCTAssertFalse(router.handle(URL(string: link)!))
+            XCTAssertNil(router.pendingPlusWidget)
+        }
+    }
+
+    @MainActor func testReadingWidgetsRouteOnlyExactLocalDestinations() {
+        let router = LinkRouter()
+        for destination in [ReadingWidgetDestination.goal, .consistency] {
+            XCTAssertTrue(router.handle(destination.url))
+            XCTAssertEqual(router.consumeActivityWidget(), destination)
+            XCTAssertNil(router.consumeActivityWidget())
+            XCTAssertNil(router.pendingLink)
+        }
+        for url in ["com.hadithly.app://consistency?account=other", "https://hadithly.app/reading-goal", "com.hadithly.app://reading-goal/path"] {
+            XCTAssertFalse(router.handle(URL(string: url)!))
+        }
+    }
+
     func testAllWidgetLocalesHaveNativeCopyAndPreserveReferences() {
         for (locale, title, empty, continueEmpty, locked, offline) in [
             ("en", "Daily Hadith", "Open Hadithly to prepare today’s hadith.", "Read a hadith to continue here.", "Unlock your device to resume reading.", "Saved offline copy"),

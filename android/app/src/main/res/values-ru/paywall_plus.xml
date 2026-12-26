@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paywall_widget_colors">Виджеты чтения</string>
+    <string name="paywall_widget_colors_detail">Добавьте продолжение чтения, дневную и недельную цели и регулярность на главный экран.</string>
+    <string name="paywall_features">Возможности Hadithly+</string>
+    <string name="paywall_support_development">Поддержите разработку Hadithly</string>
+    <string name="paywall_reading_free">Чтение остаётся бесплатным.</string>
+    <string name="paywall_details_expanded">Развёрнуто</string>
+    <string name="paywall_details_collapsed">Свёрнуто</string>
+    <string name="paywall_translation_scope">Для доступных текстов хадисов и существующих комментариев издателей. Готовые переводы не расходуют лимит. Новые переводы могут быть недоступны.</string>
+    <string name="paywall_app_icons">Другие значки приложения</string>
+    <string name="paywall_app_icons_detail">Выберите значок под вашу тему.</string>
+</resources>

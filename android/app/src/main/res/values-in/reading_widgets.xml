@@ -1,0 +1,17 @@
+<resources>
+    <string name="widget_reading_consistency">Konsistensi membaca</string>
+    <string name="widget_reading_goal_description">Target dan progres membaca hari ini.</string>
+    <string name="widget_reading_consistency_description">Hari membaca Anda bulan ini.</string>
+    <string name="widget_reading_open">Buka Hadithly untuk melihat aktivitas membaca.</string>
+    <string name="widget_goal_minutes">%1$s / %2$s mnt</string>
+    <string name="widget_reading_minutes">%1$s mnt</string>
+    <string name="widget_days_read">Hari membaca: %1$s</string>
+    <string name="widget_appearance">Tampilan</string>
+    <string name="widget_appearance_system">Sistem</string>
+    <string name="widget_appearance_gold">Emas</string>
+    <string name="widget_appearance_teal">Hijau kebiruan</string>
+    <string name="widget_weekly_goal">Target mingguan</string>
+    <string name="widget_weekly_description">Lihat target membaca minggu ini.</string>
+    <string name="widget_weekly_days">%1$s / %2$s hari</string>
+    <string name="widget_requires_plus">Tersedia dengan Hadithly+</string>
+</resources>

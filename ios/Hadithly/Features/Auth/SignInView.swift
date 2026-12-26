@@ -77,6 +77,164 @@ struct PasswordRecovery {
     }
 }
 
+struct ExistingSessionContinuation {
+    let expected: LibrarySyncSession
+
+    @MainActor
+    func complete(current: () -> LibrarySyncSession?, action: () async -> Void) async throws {
+        try Task.checkCancellation()
+        guard current() == expected else { throw AuthFailureMessage.session }
+        await action()
+    }
+}
+
+/// Only one provider task may own Clerk's web/native authentication session.
+@MainActor
+final class ProviderAttemptLease: ObservableObject {
+    static let shared = ProviderAttemptLease()
+    @Published private(set) var owner: UUID?
+
+    func begin(_ id: UUID) -> Bool {
+        guard owner == nil else { return false }
+        owner = id
+        return true
+    }
+
+    func finish(_ id: UUID) {
+        guard owner == id else { return }
+        owner = nil
+    }
+}
+
+/// Auth history is separate from connected accounts: the former comes from
+/// Clerk's last authentication strategy, the latter from verified connections.
+enum AuthProviderBrand: String, CaseIterable, Hashable {
+    case apple, google
+
+    init?(strategy: FactorStrategy) {
+        switch strategy {
+        case .oauth(.apple), .idToken(.apple): self = .apple
+        case .oauth(.google): self = .google
+        default: return nil
+        }
+    }
+
+    static func lastUsed(strategy: FactorStrategy?, locallyProven: String) -> Self? {
+        // Never let an older local receipt override an authoritative non-social
+        // sign-in. Only use the local receipt when Clerk has no strategy.
+        if let strategy { return Self(strategy: strategy) }
+        return Self(rawValue: locallyProven)
+    }
+
+    static func connected(from accounts: [ExternalAccount]) -> [Self] {
+        let verified = accounts.filter { $0.verification?.status == .verified }
+        return allCases.filter { brand in
+            verified.contains { $0.provider == brand.rawValue || $0.provider == "oauth_" + brand.rawValue }
+        }
+    }
+
+    var brandName: String { self == .apple ? "Apple" : "Google" }
+
+    @ViewBuilder var mark: some View {
+        switch self {
+        case .apple: Image(systemName: "apple.logo").accessibilityHidden(true)
+        case .google: GoogleBrandMark()
+        }
+    }
+}
+
+/// The current active Clerk session's verified provider marks, never inferred
+/// from the email domain, avatar, or the last-used hint.
+struct ConnectedSignInProviders: View {
+    let accounts: [ExternalAccount]
+    @Environment(\.readerPalette) private var palette
+    @ScaledMetric(relativeTo: .caption) private var markSize = 15.0
+
+    var body: some View {
+        let providers = AuthProviderBrand.connected(from: accounts)
+        if !providers.isEmpty {
+            HStack(spacing: Theme.Spacing.xs) {
+                ForEach(providers, id: \.self) { provider in
+                    provider.mark
+                        .font(.system(size: markSize, weight: .medium))
+                        .foregroundStyle(palette.textPrimary)
+                        .frame(width: markSize, height: markSize)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("Connected sign-in methods"))
+            .accessibilityValue(Text(verbatim: providers.map(\.brandName).joined(separator: ", ")))
+            .accessibilityIdentifier("settings.connectedProviders")
+        }
+    }
+}
+
+private struct AuthProviderButtonLabel: View {
+    let provider: AuthProviderBrand
+    let title: LocalizedStringKey
+    var busy = false
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            provider.mark.frame(width: 20, height: 20)
+            Text(title).multilineTextAlignment(.center)
+        }
+        .appFont(.headline)
+        .opacity(busy ? 0 : 1)
+        .frame(maxWidth: .infinity, minHeight: 38)
+        .overlay { if busy { ProgressView() } }
+    }
+}
+
+private struct LastUsedProviderPill: View {
+    @Environment(\.accessibilityReduceTransparency) private var reducedTransparency
+
+    private var label: some View {
+        Text("Last used")
+            .appFont(.caption2, weight: .semibold)
+            .foregroundStyle(.white)
+            .padding(.horizontal, Theme.Spacing.sm)
+            .padding(.vertical, 4)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    var body: some View {
+        Group {
+            if #available(iOS 26.0, *), !reducedTransparency {
+                label.glassEffect(.regular.tint(.black.opacity(0.72)), in: Capsule())
+            } else {
+                label.background(.black.opacity(0.88), in: Capsule())
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct LastUsedProviderBadge: ViewModifier {
+    let visible: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if visible {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .trailing, spacing: 2) {
+                    LastUsedProviderPill()
+                    content.accessibilityValue(Text("Last used"))
+                }
+            } else {
+                content.accessibilityValue(Text("Last used")).overlay(alignment: .topTrailing) {
+                    LastUsedProviderPill()
+                        .padding(.trailing, Theme.Spacing.md)
+                        .offset(y: -9)
+                }
+            }
+        } else { content }
+    }
+}
+
 struct SignInView: View {
     @Environment(\.readerPalette) private var palette
     var onAuthenticated: () async -> Void
@@ -100,10 +258,11 @@ struct SignInView: View {
         #endif
     }
 
-    private enum Provider { case apple, google }
+    private typealias Provider = AuthProviderBrand
 
     private let embeddedInNavigation: Bool
     private let providersOnly: Bool
+    private let onboardingMorphNamespace: Namespace.ID?
     @State private var mode: Mode
     @State private var email = ""
     @State private var recovery: PasswordRecovery?
@@ -111,6 +270,15 @@ struct SignInView: View {
     @State private var code = ""
     @State private var isBusy = false
     @State private var activeProvider: Provider?
+    @AppStorage("auth.lastSuccessfulProvider") private var lastSuccessfulProvider = ""
+    @State private var lastUsedProvider: Provider?
+    @State private var attemptedProvider = false
+    @ObservedObject private var providerLease = ProviderAttemptLease.shared
+    @State private var providerAttempt: UUID?
+    @State private var providerCancelled = false
+    @State private var providerWork: Task<Void, Never>?
+    @State private var providerWatchdog: Task<Void, Never>?
+    @State private var pendingExistingSession: LibrarySyncSession?
     @State private var errorMessage: String?
     #if DEBUG
     @State private var password = ""
@@ -124,10 +292,12 @@ struct SignInView: View {
         onAuthenticationFailure: (() -> Void)? = nil,
         embeddedInNavigation: Bool = false,
         providersOnly: Bool = false,
-        recoveringAccount: Bool = false
+        recoveringAccount: Bool = false,
+        onboardingMorphNamespace: Namespace.ID? = nil
     ) {
         self.embeddedInNavigation = embeddedInNavigation
         self.providersOnly = providersOnly
+        self.onboardingMorphNamespace = onboardingMorphNamespace
         self.onAuthenticated = onAuthenticated
         self.onDismiss = onDismiss
         self.onCreationResult = onCreationResult
@@ -189,10 +359,13 @@ struct SignInView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Close", systemImage: "xmark", action: onDismiss)
-                    .labelStyle(.iconOnly)
-                    .accessibilityIdentifier("signin.close")
-                    .disabled(isBusy)
+                Button("Close", systemImage: "xmark") {
+                    cancelProvider()
+                    onDismiss()
+                }
+                .labelStyle(.iconOnly)
+                .accessibilityIdentifier("signin.close")
+                .disabled(isBusy && providerAttempt == nil)
             }
         }
     }
@@ -267,74 +440,195 @@ struct SignInView: View {
 
     private var providerChoices: some View {
         VStack(spacing: Theme.Spacing.md) {
-            providerButton(.apple, title: "Continue with Apple")
-                .accessibilityIdentifier("signin.apple")
-            providerButton(.google, title: "Continue with Google")
-                .accessibilityIdentifier("signin.google")
+            if activeProvider == nil, let session = currentLibrarySession() {
+                if let email = Clerk.shared.session?.user?.primaryEmailAddress?.emailAddress, !email.isEmpty {
+                    Text(verbatim: email)
+                        .appFont(.subheadline)
+                        .foregroundStyle(palette.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
+                Button {
+                    guard !isBusy, providerLease.owner == nil else { return }
+                    isBusy = true
+                    errorMessage = nil
+                    pendingExistingSession = session
+                } label: {
+                    authActionLabel("la2.continue")
+                }
+                .modifier(AuthPrimaryGlass())
+                .modifier(OnboardingProviderMorph(namespace: reducedMotion ? nil : onboardingMorphNamespace, primary: true))
+                .accessibilityIdentifier("signin.existingSession")
+                .disabled(isBusy || providerLease.owner != nil)
+            } else {
+                providerButton(.apple, title: "Continue with Apple")
+                    .accessibilityIdentifier("signin.apple")
+                providerButton(.google, title: "Continue with Google")
+                    .accessibilityIdentifier("signin.google")
+            }
+            if activeProvider != nil {
+                Button("Cancel") { cancelProvider() }
+                    .appFont(.body, weight: .medium)
+                    .foregroundStyle(palette.textPrimary)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityIdentifier("signin.cancelProvider")
+            }
             if let errorMessage { AuthErrorBanner(message: errorMessage) }
             LegalText(
                 termsURL: environment.config.termsOfUseURL ?? SettingsLinks.terms,
-                privacyURL: environment.config.privacyPolicyURL ?? SettingsLinks.privacy
+                privacyURL: environment.config.privacyPolicyURL ?? SettingsLinks.privacy,
+                onboardingCopy: providersOnly
             )
             .padding(.top, Theme.Spacing.xs)
         }
-        .task(id: activeProvider) {
-            if let activeProvider { await authenticate(activeProvider) }
+        .onChange(of: Clerk.shared.client?.lastAuthenticationStrategy, initial: true) { _, strategy in
+            // Clerk provides the authentic history used by its own native UI.
+            // Freeze the hint while a provider is attempted; failure/cancel
+            // must never move the badge to the tapped button.
+            guard !attemptedProvider else { return }
+            lastUsedProvider = Provider.lastUsed(strategy: strategy, locallyProven: lastSuccessfulProvider)
+        }
+        .onDisappear { cancelProvider() }
+        .task(id: pendingExistingSession) {
+            if let pendingExistingSession { await continueExisting(pendingExistingSession) }
+        }
+    }
+
+    private func continueExisting(_ session: LibrarySyncSession) async {
+        traceLocalAuth("continuing existing session")
+        defer {
+            pendingExistingSession = nil
+            isBusy = false
+        }
+        do {
+            try await ExistingSessionContinuation(expected: session).complete(current: currentLibrarySession) {
+                traceLocalAuth("existing session verified; starting handoff")
+                await finishAuthentication(sessionID: session.id, created: false)
+                traceLocalAuth("existing session handoff returned")
+            }
+        } catch {
+            if !Task.isCancelled && !error.isCancellation {
+                onAuthenticationFailure?()
+                errorMessage = AuthFailureMessage.session.rawValue
+            }
         }
     }
 
     private func providerButton(_ provider: Provider, title: LocalizedStringKey) -> some View {
         Button {
-            guard !isBusy else { return }
-            isBusy = true
-            activeProvider = provider
-            errorMessage = nil
+            startProvider(provider)
         } label: {
-            HStack(spacing: Theme.Spacing.sm) {
-                if provider == .apple {
-                    Image(systemName: "apple.logo").accessibilityHidden(true)
-                } else {
-                    GoogleBrandMark().frame(width: 20, height: 20)
-                }
-                Text(title)
-                    .multilineTextAlignment(.center)
-            }
-            .appFont(.headline)
-            .opacity(activeProvider == provider ? 0 : 1)
-            .frame(maxWidth: .infinity, minHeight: 38)
-            .overlay {
-                if activeProvider == provider { ProgressView() }
-            }
+            AuthProviderButtonLabel(provider: provider, title: title, busy: activeProvider == provider)
         }
         .modifier(ProviderButtonStyle(isApple: provider == .apple))
-        .disabled(isBusy)
+        .modifier(OnboardingProviderMorph(namespace: reducedMotion ? nil : onboardingMorphNamespace, primary: provider == .apple))
+        .modifier(LastUsedProviderBadge(visible: lastUsedProvider == provider))
+        .disabled(isBusy || providerLease.owner != nil)
     }
 
-    private func authenticate(_ provider: Provider) async {
+    private func startProvider(_ provider: Provider) {
+        guard !isBusy, providerAttempt == nil else { return }
+        let attempt = UUID()
+        guard providerLease.begin(attempt) else { return }
+        providerAttempt = attempt
+        attemptedProvider = true
+        providerCancelled = false
+        errorMessage = nil
+        isBusy = true
+        activeProvider = provider
+
+        providerWork = Task { @MainActor in
+            await authenticate(provider, attempt: attempt)
+        }
+        // Includes preparation, system authentication, callback, and local
+        // account setup. Cancellation propagates into Clerk's native web session.
+        providerWatchdog = Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            guard providerAttempt == attempt, !providerCancelled else { return }
+            traceLocalAuth("provider timed out")
+            cancelProvider(timeout: true)
+        }
+    }
+
+    private func cancelProvider(timeout: Bool = false) {
+        guard providerAttempt != nil, !providerCancelled else { return }
+        providerCancelled = true
+        providerWork?.cancel()
+        providerWatchdog?.cancel()
+        activeProvider = nil
+        isBusy = false
+        if timeout {
+            onAuthenticationFailure?()
+            errorMessage = AuthFailureMessage.connection.rawValue
+        }
+        // Do not release the lease until Clerk has acknowledged cancellation.
+        // A late provider callback cannot authorize or finish a second attempt.
+        traceLocalAuth("provider cancellation requested")
+    }
+
+    private func authenticate(_ provider: Provider, attempt: UUID) async {
         defer {
-            activeProvider = nil
-            isBusy = false
+            providerLease.finish(attempt)
+            if providerAttempt == attempt {
+                providerWatchdog?.cancel()
+                providerWatchdog = nil
+                providerWork = nil
+                providerAttempt = nil
+                activeProvider = nil
+                isBusy = false
+                providerCancelled = false
+            }
+            traceLocalAuth("provider attempt ended")
         }
         do {
+            try Task.checkCancellation()
+            guard currentLibrarySession() == nil else {
+                traceLocalAuth("existing session appeared; keeping current account")
+                return
+            }
+            guard Clerk.shared.isLoaded else { throw AuthFailureMessage.connection }
+            let result: TransferFlowResult
             switch provider {
             case .apple:
-                let result = try await Clerk.shared.auth.signInWithApple(transferable: true)
-                switch result {
-                case .signIn(let attempt) where attempt.status == .complete:
-                    await finishAuthentication(sessionID: attempt.createdSessionId, created: false)
-                case .signUp(let attempt) where attempt.status == .complete:
-                    await finishAuthentication(sessionID: attempt.createdSessionId, created: true)
-                default:
-                    onAuthenticationFailure?()
-                    errorMessage = AuthFailureMessage.step.rawValue
-                }
+                traceLocalAuth("starting native Apple")
+                result = try await Clerk.shared.auth.signInWithApple(transferable: true)
             case .google:
-                let session = try await Clerk.shared.auth.startHostedAuth()
-                await finishAuthentication(sessionID: session.id)
+                traceLocalAuth("starting direct Google OAuth")
+                result = try await Clerk.shared.auth.signInWithOAuth(provider: .google, transferable: true)
+            }
+            try Task.checkCancellation()
+            guard providerAttempt == attempt, !providerCancelled else { return }
+            switch result {
+            case .signIn(let attempt) where attempt.status == .complete:
+                traceLocalAuth("provider sign-in completed; starting local account handoff")
+                await finishAuthentication(sessionID: attempt.createdSessionId, created: false, provider: provider)
+            case .signUp(let attempt) where attempt.status == .complete:
+                traceLocalAuth("provider sign-up completed; starting local account handoff")
+                await finishAuthentication(sessionID: attempt.createdSessionId, created: true, provider: provider)
+            default:
+                traceLocalAuth("provider requires another step")
+                onAuthenticationFailure?()
+                errorMessage = AuthFailureMessage.step.rawValue
             }
         } catch {
-            if !Task.isCancelled && !error.isCancellation { present(error) }
+            guard !Task.isCancelled, !providerCancelled, providerAttempt == attempt, !error.isCancellation else { return }
+            if currentLibrarySession() != nil {
+                traceLocalAuth("existing session available after provider")
+                return
+            }
+            traceLocalAuth("provider did not complete: \((error as? AuthFailureMessage ?? AuthFailureMessage.from(error)).rawValue)")
+            if let failure = error as? AuthFailureMessage {
+                onAuthenticationFailure?()
+                errorMessage = failure.rawValue
+            } else {
+                present(error)
+            }
         }
+    }
+
+    private func traceLocalAuth(_ stage: String) {
+        #if DEBUG
+        if AppMode.isFunctionalLocalPreview { print("Functional preview auth: \(stage)") }
+        #endif
     }
 
     #if DEBUG
@@ -742,7 +1036,7 @@ struct SignInView: View {
                 password: password
             )
             if signIn.status == .complete {
-                await finishAuthentication(sessionID: signIn.createdSessionId, created: false)
+                await finishAuthentication(sessionID: signIn.createdSessionId, created: false, credentialSuccess: true)
             } else {
                 errorMessage = "Sign-in needs another step. Please try again."
             }
@@ -830,7 +1124,7 @@ struct SignInView: View {
                 }
                 let updated = try await signUp.verifyEmailCode(code)
                 if updated.status == .complete {
-                    await finishAuthentication(sessionID: updated.createdSessionId, created: true)
+                    await finishAuthentication(sessionID: updated.createdSessionId, created: true, credentialSuccess: true)
                 } else {
                     errorMessage = "Sign-up could not be completed. Please try again."
                 }
@@ -841,7 +1135,7 @@ struct SignInView: View {
                 }
                 let updated = try await signIn.verifyCode(code)
                 if updated.status == .complete {
-                    await finishAuthentication(sessionID: updated.createdSessionId, created: false)
+                    await finishAuthentication(sessionID: updated.createdSessionId, created: false, credentialSuccess: true)
                 } else {
                     errorMessage = AuthFailureMessage.step.rawValue
                 }
@@ -855,9 +1149,9 @@ struct SignInView: View {
 
     private func handleAlreadyVerified(isSignUp: Bool) async {
         if isSignUp, let signUp = Clerk.shared.auth.currentSignUp, signUp.status == .complete {
-            await finishAuthentication(sessionID: signUp.createdSessionId, created: true)
+            await finishAuthentication(sessionID: signUp.createdSessionId, created: true, credentialSuccess: true)
         } else if !isSignUp, let signIn = Clerk.shared.auth.currentSignIn, signIn.status == .complete {
-            await finishAuthentication(sessionID: signIn.createdSessionId, created: false)
+            await finishAuthentication(sessionID: signIn.createdSessionId, created: false, credentialSuccess: true)
         } else {
             errorMessage = "This code was already used. Please request a new one."
         }
@@ -891,7 +1185,7 @@ struct SignInView: View {
                 reset: { try await $0.resetPassword(newPassword: newPassword) }
             )
             guard reset.status == .complete else { throw AuthFailureMessage.step }
-            await finishAuthentication(sessionID: reset.createdSessionId, created: false)
+            await finishAuthentication(sessionID: reset.createdSessionId, created: false, credentialSuccess: true)
         } catch let failure as AuthFailureMessage {
             errorMessage = failure.rawValue
         } catch {
@@ -931,12 +1225,21 @@ struct SignInView: View {
         email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    private func finishAuthentication(sessionID: String?, created: Bool? = nil) async {
+    private func finishAuthentication(sessionID: String?, created: Bool? = nil, provider: Provider? = nil, credentialSuccess: Bool = false) async {
         guard !Task.isCancelled else { return }
         guard let sessionID, currentLibrarySession()?.id == sessionID else {
             onAuthenticationFailure?()
             errorMessage = AuthFailureMessage.session.rawValue
             return
+        }
+        if let provider {
+            // A successful provider response must match the actual current
+            // session before a local receipt can be written.
+            lastSuccessfulProvider = provider.rawValue
+            lastUsedProvider = provider
+        } else if credentialSuccess {
+            lastSuccessfulProvider = ""
+            lastUsedProvider = nil
         }
         onCreationResult?(created)
         await onAuthenticated()
@@ -950,6 +1253,46 @@ struct SignInView: View {
 }
 
 #if DEBUG
+struct AuthProviderBadgeAuditFixture: View {
+    private let values = ProcessInfo.processInfo.environment
+
+    var body: some View {
+        let strategy = FactorStrategy(rawValue: values["POLISH_AUTH_STRATEGY"] ?? "oauth_google")
+        let last = AuthProviderBrand.lastUsed(strategy: strategy, locallyProven: "")
+        let linked = AuthProviderBrand.allCases.map { provider in
+            ExternalAccount(
+                id: provider.rawValue, identificationId: provider.rawValue, provider: "oauth_" + provider.rawValue,
+                providerUserId: "fixture", emailAddress: "reader@example.invalid", approvedScopes: "",
+                publicMetadata: .object([:]), verification: .init(status: .verified))
+        }
+        ScrollView {
+            VStack(spacing: Theme.Spacing.md) {
+                ForEach(AuthProviderBrand.allCases, id: \.self) { provider in
+                    Button {} label: {
+                        AuthProviderButtonLabel(provider: provider,
+                            title: provider == .apple ? "Continue with Apple" : "Continue with Google")
+                    }
+                    .modifier(ProviderButtonStyle(isApple: provider == .apple))
+                    .modifier(LastUsedProviderBadge(visible: last == provider))
+                    .accessibilityIdentifier("authAudit.provider." + provider.rawValue)
+                }
+                HStack {
+                    Image(systemName: "person.crop.circle.fill").font(.largeTitle)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Account").appFont(.headline)
+                        ConnectedSignInProviders(accounts: linked)
+                    }
+                    Spacer()
+                }
+                .padding(Theme.Spacing.lg)
+                .background(.regularMaterial, in: Theme.Shape.control)
+            }
+            .padding(Theme.Spacing.xl)
+        }
+        .background { DashboardBackdrop() }
+    }
+}
+
 struct AuthFailureCopyAuditFixture: View {
     var body: some View {
         ScrollView {
@@ -967,6 +1310,19 @@ struct AuthFailureCopyAuditFixture: View {
     }
 }
 #endif
+
+private struct OnboardingProviderMorph: ViewModifier {
+    let namespace: Namespace.ID?
+    let primary: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let namespace, primary {
+            content.matchedGeometryEffect(id: "onboarding.auth.primary", in: namespace)
+        } else {
+            content
+        }
+    }
+}
 
 private struct ProviderButtonStyle: ViewModifier {
     @Environment(\.readerPalette) private var palette
@@ -1060,6 +1416,7 @@ private struct LegalText: View {
     @Environment(\.locale) private var locale
     let termsURL: URL?
     let privacyURL: URL?
+    var onboardingCopy = false
 
     var body: some View {
         if let terms = termsURL, let privacy = privacyURL {
@@ -1068,7 +1425,8 @@ private struct LegalText: View {
     }
 
     private func legalLine(terms: URL, privacy: URL) -> some View {
-        let template = String(format: AppLocalization.string("By continuing, you agree to our %1$@. Read our %2$@.", locale: locale), locale: locale, "\u{E000}", "\u{E001}")
+        let key = onboardingCopy ? "By continuing, you agree to our %1$@ and %2$@." : "By continuing, you agree to our %1$@. Read our %2$@."
+        let template = String(format: AppLocalization.string(key, locale: locale), locale: locale, "\u{E000}", "\u{E001}")
         var text = AttributedString()
         for character in template {
             let isTerms = character == "\u{E000}"

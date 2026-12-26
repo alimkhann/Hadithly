@@ -1,9 +1,40 @@
 import ClerkConvex
 import ConvexMobile
 import XCTest
+import SwiftUI
 @testable import Hadithly
 
 final class ReaderModelsTests: XCTestCase {
+    @MainActor
+    func testLibraryProgressFallbackDoesNotInventCountsOrUnknownHistory() {
+        typealias Summary = LibraryModel.ProgressSummary
+        let slug = "samt-bukhari"
+        XCTAssertNil(Summary.resolved(slug: slug, summary: nil, position: .absent, ready: false))
+        XCTAssertEqual(Summary.resolved(slug: slug, summary: nil, position: .absent, ready: true)?.state, "unopened")
+        let local = Summary.resolved(slug: slug, summary: nil, position: .exact, ready: true)
+        XCTAssertEqual(local?.state, "in_progress")
+        XCTAssertNil(local?.readOrdinal)
+        XCTAssertNil(local?.totalHadiths)
+        XCTAssertEqual(Summary.resolved(slug: slug, summary: nil, position: .stale, ready: true)?.state, "stale")
+        let unavailable = Summary(collectionSlug: slug, state: "unavailable", totalHadiths: nil, readOrdinal: nil)
+        XCTAssertEqual(Summary.resolved(slug: slug, summary: unavailable, position: .exact, ready: true)?.state, "in_progress")
+        XCTAssertEqual(Summary.resolved(slug: slug, summary: unavailable, position: .absent, ready: true)?.state, "unopened")
+        XCTAssertEqual(Summary.resolved(slug: slug, summary: unavailable, position: .absent, ready: false), unavailable)
+        let authoritative = Summary(collectionSlug: slug, state: "completed", totalHadiths: 40, readOrdinal: 40)
+        XCTAssertEqual(Summary.resolved(slug: slug, summary: authoritative, position: .absent, ready: false), authoritative)
+        XCTAssertEqual(Summary.resolved(slug: "fawaz-ara-bukhari", summary: authoritative, position: .absent, ready: true)?.state, "unopened")
+    }
+
+    func testLibraryCaptionFeatherRespectsTitleDirectionAndWidth() {
+        XCTAssertEqual(LibraryTitleFade.direction(for: "Sahih Muslim", fallback: .rightToLeft), .leftToRight)
+        XCTAssertEqual(LibraryTitleFade.direction(for: "صحيح مسلم", fallback: .leftToRight), .rightToLeft)
+        XCTAssertEqual(LibraryTitleFade.direction(for: " ٩٤ صحيح البخاري", fallback: .leftToRight), .rightToLeft)
+        XCTAssertEqual(LibraryTitleFade.direction(for: "123", fallback: .rightToLeft), .rightToLeft)
+        XCTAssertEqual(LibraryTitleFade.opaqueFraction(width: 176), 0.875, accuracy: 0.001)
+        XCTAssertEqual(LibraryTitleFade.opaqueFraction(width: 40), 0.75, accuracy: 0.001)
+        XCTAssertEqual(LibraryTitleFade.opaqueFraction(width: 0), 1)
+    }
+
     func testNawawiSavedEntryRetainsTheReviewedIdentifier() {
         let ref = HadithRef(
             hadithId: "reviewed-nawawi40-saved", collectionSlug: "sunnah-com-nawawi40", collectionName: "Nawawi 40",
@@ -11,6 +42,57 @@ final class ReaderModelsTests: XCTestCase {
         let target = ReaderOpenTarget.saved(ref, origin: nil)
         XCTAssertEqual(target.hadithNumber, "1500010")
         XCTAssertEqual(target.savedHadithId, ref.hadithId)
+    }
+
+    func testAuthoritativeCatalogNeverInventsUnavailableStandardRoutesAndUsesCanonicalArtwork() throws {
+        let admitted = [("fawaz-ara-abudawud", "Abu Dawud"), ("fawaz-ara-muslim", "Muslim"),
+                        ("bukhari", "Bukhari"), ("fawaz-ara-bukhari", "Bukhari RU")]
+        let rows = LibraryEditionGroup.readerRows(admitted: admitted, authoritativeCatalog: true)
+        XCTAssertEqual(rows.map(\.slug), ["bukhari", "fawaz-ara-bukhari", "fawaz-ara-muslim", "fawaz-ara-abudawud"])
+        let groups = LibraryEditionGroup.visible(rows)
+        XCTAssertEqual(groups.map(\.id), ["bukhari", "muslim", "abu-dawood"])
+        let muslim = try XCTUnwrap(groups.first { $0.id == "muslim" })
+        XCTAssertEqual(muslim.readingEdition.slug, "fawaz-ara-muslim")
+        XCTAssertEqual(ShelfBook.match(muslim)?.position, 2)
+        XCTAssertNil(LibraryEditionGroup.selection(of: "muslim", in: groups))
+        XCTAssertNil(LibraryEditionGroup.selection(of: "mishkat-al-masabih", in: groups))
+        XCTAssertTrue(LibraryEditionGroup.readerRows(admitted: [], authoritativeCatalog: true).isEmpty)
+        XCTAssertEqual(LibraryEditionGroup.readerRows(admitted: [], authoritativeCatalog: false).count, 7)
+    }
+
+    @MainActor
+    func testCatalogArtworkUsesExactWorkAliasesAndSharesAuthoredFrontWithShelf() throws {
+        XCTAssertEqual(CatalogBookArtwork.legacyPosition(for: "fawaz-ara-muslim"), 2)
+        XCTAssertEqual(CatalogBookArtwork.legacyPosition(for: "samt-bukhari"), 1)
+        XCTAssertFalse(CatalogBookArtwork.hasCover(for: "unknown-unmapped-book"))
+        let authored = try XCTUnwrap(CatalogBookArtwork.entry(for: "samt-muwatta-malik"))
+        XCTAssertEqual(authored.key, "muwatta-malik")
+        XCTAssertEqual(CatalogBookArtwork.entry(for: "fawaz-ara-malik")?.key, authored.key)
+        XCTAssertNotNil(CatalogBookArtwork.assetURL(for: authored))
+        XCTAssertNotNil(CatalogBookArtwork.assetURL(for: authored, texture: true))
+        let group = try XCTUnwrap(LibraryEditionGroup.visible([("samt-muwatta-malik", "Muwatta")]).first)
+        XCTAssertEqual(ShelfBook.match(group)?.artworkKey, authored.key)
+        let legacyBoard = CollectionCover.catalog(slug: "bukhari", boardOnly: true)
+        let newBoard = CollectionCover.catalog(slug: "samt-muwatta-malik", boardOnly: true)
+        XCTAssertEqual(legacyBoard.aspectRatio, newBoard.aspectRatio)
+        XCTAssertEqual(legacyBoard.aspectRatio, 720.0 / 1024.0, accuracy: 0.0001)
+        XCTAssertEqual(CollectionCover.catalog(slug: "bukhari").aspectRatio, 0.66, accuracy: 0.0001)
+    }
+
+    @MainActor
+    func testLibraryCaptionShowsOnlyVerifiedLanguageNotReadingPreference() {
+        XCTAssertEqual(OfflineStore.ReaderCoverage(translated: nil, total: 5758, downloaded: false)
+            .displayLocale(requested: "ru"), "ar")
+        XCTAssertEqual(OfflineStore.ReaderCoverage(translated: 0, total: 42, downloaded: false)
+            .displayLocale(requested: "kk"), "ar")
+        XCTAssertEqual(OfflineStore.ReaderCoverage(translated: 43, total: 42, downloaded: false)
+            .displayLocale(requested: "kk"), "ar")
+        XCTAssertEqual(OfflineStore.ReaderCoverage(translated: 7477, total: 7565, downloaded: true)
+            .displayLocale(requested: "ru"), "ru")
+        XCTAssertEqual(OfflineStore.ReaderCoverage(translated: 41, total: 42, downloaded: false)
+            .displayLocale(requested: "kk"), "kk")
+        XCTAssertEqual(OfflineStore.ReaderCoverage(translated: 42, total: 42, downloaded: true)
+            .displayLocale(requested: "ar"), "ar")
     }
 
     @MainActor
@@ -423,6 +505,42 @@ final class ReaderModelsTests: XCTestCase {
         XCTAssertTrue(SavedOrder.collection.rows([], locale: locale).isEmpty)
     }
 
+    func testEnglishDisplayTitlesPreserveExactSourceIdentity() throws {
+        let original = "اسم المجموعة"
+        let entries = [
+            ("samt-nasai", "Sunan an-Nasa'i"),
+            ("samt-nasaikubra", "Al-Sunan al-Kubra (an-Nasa'i)"),
+            ("samt-bayhaqi", "Al-Sunan al-Kubra (al-Bayhaqi)"),
+            ("samt-tahawi", "Sharh Ma'ani al-Athar (at-Tahawi)"),
+            ("fawaz-ara-bukhari1", "Sahih al-Bukhari"),
+            ("mishkat-al-masabih", "Mishkat al-Masabih"),
+            ("hadeethenc-pilot", "Encyclopedia of Prophetic Hadiths"),
+            ("samt-nasaikubra-future", original)
+        ]
+        for (slug, title) in entries {
+            let card = try XCTUnwrap(LibraryEditionGroup.visible([(slug, original)]).first)
+            XCTAssertEqual(card.title, title)
+            XCTAssertEqual(card.editions.first?.slug, slug)
+            XCTAssertEqual(card.editions.first?.name, original)
+        }
+        let distinct = LibraryEditionGroup.visible(entries.prefix(3).map { ($0.0, original) })
+        XCTAssertEqual(distinct.count, 3)
+        XCTAssertEqual(Set(distinct.map(\.title)).count, 3)
+    }
+
+    func testEnglishDisplayReferenceOnlyChangesExactCollectionPrefix() {
+        let original = "صحيح البخاري"
+        func display(_ slug: String, _ reference: String) -> String {
+            LibraryEditionGroup.collectionDisplayReference(for: slug, original: original, reference: reference)
+        }
+        XCTAssertEqual(display("fawaz-ara-bukhari", original + " · 73"), "Sahih al-Bukhari · 73")
+        XCTAssertEqual(display("fawaz-ara-bukhari", original), "Sahih al-Bukhari")
+        XCTAssertEqual(display("fawaz-ara-bukhari", ""), "Sahih al-Bukhari")
+        XCTAssertEqual(display("fawaz-ara-bukhari", original + " note"), original + " note")
+        XCTAssertEqual(display("fawaz-ara-bukhari", "Edition citation: 73"), "Edition citation: 73")
+        XCTAssertEqual(display("unknown", original + " · 73"), original + " · 73")
+    }
+
     func testLibraryGroupsVerifiedWorksWithoutChangingEditionRoutes() throws {
         let groups = LibraryEditionGroup.visible([
             ("bukhari", "Sahih al-Bukhari"),
@@ -444,6 +562,28 @@ final class ReaderModelsTests: XCTestCase {
         XCTAssertTrue(plain.edition.isUnvocalizedFawaz)
         XCTAssertFalse(original.edition.isUnvocalizedFawaz)
         XCTAssertNotEqual(plain.edition.slug, original.edition.slug)
+    }
+
+    func testOfficialSunnahComEditionSharesOnlyTheWorkAndKeepsItsExactRoute() throws {
+        let slugs = ["bukhari", "sunnah-com-bukhari", "fawaz-ara-bukhari", "sunnah-com-nasai",
+                     "samt-nasaikubra", "sunnah-com-forty", "sunnah-com-nawawi40", "fawaz-ara-nawawi",
+                     "sunnah-com-qudsi40", "fawaz-ara-qudsi", "sunnah-com-riyadussalihin", "sunnah-com-unknown"]
+        let groups = LibraryEditionGroup.visible(slugs.map { ($0, $0) })
+        let bukhari = try XCTUnwrap(groups.first { $0.id == "bukhari" })
+        XCTAssertEqual(Set(bukhari.routeSlugs), Set(["bukhari", "sunnah-com-bukhari", "fawaz-ara-bukhari"]))
+        XCTAssertEqual(bukhari.editions.first { $0.slug == "sunnah-com-bukhari" }?.source, "Sunnah.com")
+        XCTAssertEqual(bukhari.editions.first { $0.slug == "bukhari" }?.source, "Sunnah.now")
+        XCTAssertEqual(bukhari.readingEdition.slug, "fawaz-ara-bukhari")
+        XCTAssertEqual(bukhari.readingEdition(language: "ru", preferred: "sunnah-com-bukhari", recent: nil) { _ in false }.slug, "sunnah-com-bukhari")
+        XCTAssertEqual(LibraryEditionGroup.selection(of: "sunnah-com-nasai", in: groups)?.edition.slug, "sunnah-com-nasai")
+        XCTAssertEqual(LibraryEditionGroup.workID(for: "sunnah-com-nasai"), "sunan-nasai")
+        XCTAssertEqual(LibraryEditionGroup.workID(for: "samt-nasaikubra"), "samt-nasaikubra")
+        XCTAssertEqual(groups.first { $0.id == "fawaz-ara-nawawi" }?.routeSlugs.count, 2)
+        XCTAssertEqual(groups.first { $0.id == "sunnah-com-forty" }?.routeSlugs, ["sunnah-com-forty"])
+        XCTAssertEqual(groups.first { $0.id == "sunnah-com-qudsi40" }?.routeSlugs, ["sunnah-com-qudsi40"])
+        XCTAssertEqual(groups.first { $0.id == "sunnah-com-riyadussalihin" }?.title, "Riyad as-Salihin")
+        XCTAssertEqual(groups.first { $0.id == "sunnah-com-unknown" }?.primary.source, "sunnah-com-unknown")
+        XCTAssertTrue(LibraryEditionGroup.readerRows(admitted: [], authoritativeCatalog: true).isEmpty)
     }
 
     func testLibraryDefaultUsesOnlyVisibleOriginalFawazWithoutChangingOtherRoutes() throws {

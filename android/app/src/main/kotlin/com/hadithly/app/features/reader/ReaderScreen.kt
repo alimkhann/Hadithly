@@ -2,6 +2,8 @@
 
 package com.hadithly.app.features.reader
 
+import com.hadithly.app.features.library.collectionDisplayReference
+import com.hadithly.app.features.library.collectionDisplayTitle
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ClipData
 import android.content.Intent
@@ -83,7 +85,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.automirrored.filled.Note
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -243,10 +244,12 @@ import com.hadithly.app.core.theme.ChromeOpacity
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.LocalScenery
+import com.hadithly.app.core.theme.sheetGlassSurface
+import com.hadithly.app.core.theme.rememberStrongGlassContrast
 import com.hadithly.app.core.theme.LocalReaderSheetBackdrop
 import com.hadithly.app.core.theme.SemanticInk
 import com.hadithly.app.core.theme.Spacing
-import com.hadithly.app.core.theme.readerSheetSurface
 import com.hadithly.app.core.theme.rememberMotionAllowed
 import com.hadithly.app.core.theme.rememberReaderSheetBackdrop
 import com.hadithly.app.core.theme.rememberReaderSheetSurface
@@ -461,13 +464,13 @@ fun ReaderScreen(
                         is ReaderViewModel.Phase.LoadingOutline,
                         is ReaderViewModel.Phase.Failed -> ReaderOpeningView(
                             collectionSlug,
-                            collectionName,
+                            collectionDisplayTitle(collectionSlug, collectionName),
                             (phase as? ReaderViewModel.Phase.Failed)?.failure,
                             viewModel::retryOpening,
                             ::closeReader
                         )
                         is ReaderViewModel.Phase.Reading -> ReadingView(
-                            collectionName = collectionName,
+                            collectionName = collectionDisplayTitle(collectionSlug, collectionName),
                             viewModel = viewModel,
                             state = state,
                             arabicFontSize = preferences.arabicFontSize,
@@ -527,7 +530,7 @@ fun ReaderScreen(
                                 null
                             },
                             selectedVolumeId = state.selectedVolumeId,
-                            collectionName = collectionName,
+                            collectionName = collectionDisplayTitle(collectionSlug, collectionName),
                             arabicVisible = preferences.arabicVisible,
                             readingLocale = if (preferences.translationVisible) {
                                 preferences.translationLocale
@@ -724,8 +727,6 @@ private fun ReaderOpeningView(
     onClose: () -> Unit
 ) {
     val colors = LocalHadithlyColors.current
-    val cover =
-        com.hadithly.app.core.data.Collections.all.indexOfFirst { it.first == collectionSlug } + 1
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.md, Alignment.CenterVertically),
@@ -736,16 +737,7 @@ private fun ReaderOpeningView(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = Spacing.xxl, vertical = Spacing.lg)
     ) {
-        if (cover > 0) {
-            com.hadithly.app.features.library.CollectionCover(cover, Modifier.size(62.dp, 94.dp))
-        } else {
-            Icon(
-                Icons.AutoMirrored.Filled.MenuBook,
-                contentDescription = null,
-                modifier = Modifier.size(44.dp),
-                tint = colors.interactive
-            )
-        }
+        com.hadithly.app.features.library.CollectionCover(collectionSlug, Modifier.size(62.dp, 94.dp))
         Text(
             collectionName,
             style = MaterialTheme.typography.headlineSmall,
@@ -2039,7 +2031,8 @@ internal fun ReaderMenuStack(
     BoxWithConstraints(modifier) {
         Surface(
             shape = ChromeShapes.panel,
-            color = colors.readerSheetSurface(blurred = LocalReaderSheetBackdrop.current != null),
+            color = colors.sheetGlassSurface(LocalScenery.current, blurred = LocalReaderSheetBackdrop.current != null,
+                highContrast = rememberStrongGlassContrast()),
             contentColor = colors.textPrimary,
             shadowElevation = 0.dp,
             border = androidx.compose.foundation.BorderStroke(
@@ -2048,7 +2041,7 @@ internal fun ReaderMenuStack(
             ),
             modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth().heightIn(
                 max = minOf(maxHeight, LocalConfiguration.current.screenHeightDp.dp)
-            ).wadiGlass(strength = 1.28f).testTag("reader.menu")
+            ).testTag("reader.menu")
         ) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(Spacing.xs),
@@ -4381,7 +4374,7 @@ internal fun HadithHeader(
     val colors = LocalHadithlyColors.current
     val claim = hadith.authenticity
     val heading = if (hadith.provider == "layered") {
-        hadith.readingReference
+        collectionDisplayReference(hadith.collectionSlug, hadith.collectionName, hadith.readingReference)
     } else {
         hadithHeaderText(hadith.collectionSlug, hadith.collectionName, hadith.providerHadithId)
     }

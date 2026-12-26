@@ -101,6 +101,8 @@ enum ReaderAppearance: String, Codable, CaseIterable {
 enum ReaderPreset: String, Codable, CaseIterable {
     case original, paper, quiet, classic, bold, serene
 
+    func canApplyIcon(verifiedPlus: Bool) -> Bool { self == .original || verifiedPlus }
+
     var fonts: (arabic: ArabicFont, translation: TranslationFont) {
         switch self {
         case .original: (.system, .system)

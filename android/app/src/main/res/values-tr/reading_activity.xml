@@ -1,5 +1,5 @@
 <resources>
-    <string name="activity_activity">Okuma etkinliği</string>
+    <string name="activity_activity">İstatistikler</string>
     <string name="activity_goal">Okuma hedefi</string>
     <string name="activity_today">Bugünkü okuma</string>
     <string name="activity_goal_met">Hedefe ulaştınız</string>
@@ -15,7 +15,7 @@
     <string name="activity_remove">Hedefi kaldır</string>
     <string name="activity_reset">Etkinliği sıfırla</string>
     <string name="activity_reset_detail">Okuma süresi ve hedef silinir. Kaydedilenler ve okuma konumları korunur.</string>
-    <string name="activity_purpose">Yalnızca okuma ekranındaki etkin süre sayılır. Uzun aralar sayılmaz.</string>
+    <string name="activity_purpose">Yalnızca okuma ekranı açıkken geçen süre sayılır. 90 saniye işlem yapılmazsa, uygulama arka plana geçerse veya ekran kilitlenirse sayaç duraklar.</string>
     <string name="activity_guest">Misafir etkinliği yalnızca bu cihazda kalır.</string>
     <string name="activity_skip">Şimdi değil</string>
     <string name="activity_minutes">Günlük dakika</string>
@@ -24,4 +24,24 @@
     <string name="activity_decrease">Dakikayı azalt</string>
     <string name="activity_storage_error">Bu cihazdaki okuma etkinliği okunamadı veya kaydedilemedi.</string>
     <string name="activity_opt_out_pending">Okuma takibi duraklatıldı. Takibi kapatma işlemi kaydedilemedi. Uygulamayı kapatmadan önce yeniden deneyin.</string>
+    <string name="activity_calendar">Okuma takvimi</string>
+    <string name="activity_previous_month">Önceki ay</string>
+    <string name="activity_next_month">Sonraki ay</string>
+    <string name="activity_future_date">Gelecek tarih</string>
+    <string name="activity_no_reading">Okuma kaydedilmedi</string>
+    <string name="activity_reading_time">Okuma süresi</string>
+    <string name="activity_trend_title">Okuma eğilimleri</string>
+    <string name="activity_trend_7_days">7 gün</string>
+    <string name="activity_trend_30_days">30 gün</string>
+    <string name="activity_trend_period">Karşılaştırma dönemi</string>
+    <string name="activity_trend_last_7">Son 7 gün</string>
+    <string name="activity_trend_previous_7">Önceki 7 gün</string>
+    <string name="activity_trend_last_30">Son 30 gün</string>
+    <string name="activity_trend_previous_30">Önceki 30 gün</string>
+    <string name="activity_trend_unlock">Hadithly+ ile karşılaştır</string>
+    <string name="activity_trend_compare">Farklı dönemlerdeki okuma etkinliğini karşılaştır.</string>
+    <string name="activity_trend_local">Bu cihazda kaydedildi. Bugün hariç.</string>
+    <string name="activity_joined_hadithly">Hadithly’ye katıldınız</string>
+    <string name="activity_began">Okuma etkinliği başladı</string>
+    <string name="activity_before_join">Hadithly’ye katılmadan önce</string>
 </resources>

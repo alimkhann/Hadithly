@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.res.Resources
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -30,6 +31,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -145,23 +148,26 @@ fun WelcomeScreen() {
 }
 
 @Composable
-private fun WelcomeShelf(modifier: Modifier) {
-    val books = remember { listOf(1, 3, 4, 5, 6, 7, 2) }
-    val pager = rememberPagerState(initialPage = books.size * 500) { books.size * 1001 }
+internal fun WelcomeShelf(modifier: Modifier, clearEdges: Boolean = false, sideReveal: () -> Float = { 1f }) {
+    val books = remember(clearEdges) { if (clearEdges) listOf(6, 5, 2, 1, 3, 4, 7) else listOf(1, 3, 4, 5, 6, 7, 2) }
+    val initialPage = books.size * 500 + (if (clearEdges) 3 else 0)
+    val pager = rememberPagerState(initialPage = initialPage) { books.size * 1001 }
     val touch = LocalContext.current.getSystemService(AccessibilityManager::class.java)
     val moving = rememberMotionAllowed() && touch?.isTouchExplorationEnabled != true
     val dragged by pager.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(moving, dragged) {
         if (!moving || dragged) return@LaunchedEffect
+        var first = true
         while (true) {
-            delay(3500)
+            delay(if (clearEdges) (if (first) 2800L else 3200L) else 3500L)
             if (pager.isScrollInProgress) continue
             if (pager.currentPage < books.size ||
                 pager.currentPage >= pager.pageCount - books.size
             ) {
                 pager.scrollToPage(books.size * 500 + pager.currentPage % books.size)
             }
-            pager.animateScrollToPage(pager.currentPage + 1, animationSpec = tween(740))
+            pager.animateScrollToPage(pager.currentPage + 1, animationSpec = if (clearEdges) tween(1000, easing = CubicBezierEasing(.42f, 0f, .58f, 1f)) else tween(740))
+            first = false
         }
     }
     BoxWithConstraints(
@@ -183,7 +189,7 @@ private fun WelcomeShelf(modifier: Modifier) {
             }
         }
     ) {
-        val width = minOf(maxWidth * .424f, maxHeight * .55f)
+        val width = if (clearEdges) minOf(maxWidth * .43f, maxHeight * .65f) else minOf(maxWidth * .424f, maxHeight * .55f)
         val fade = remember {
             Brush.horizontalGradient(
                 0f to Color.Black.copy(alpha = .16f),
@@ -195,8 +201,9 @@ private fun WelcomeShelf(modifier: Modifier) {
         HorizontalPager(
             pager,
             contentPadding = PaddingValues(horizontal = (maxWidth - width) / 2),
-            pageSpacing = 18.dp,
-            modifier = Modifier.fillMaxSize().graphicsLayer {
+            pageSpacing = if (clearEdges) 12.dp else 18.dp,
+            flingBehavior = PagerDefaults.flingBehavior(state = pager, pagerSnapDistance = PagerSnapDistance.atMost(if (clearEdges) 7 else 1)),
+            modifier = if (clearEdges) Modifier.fillMaxSize() else Modifier.fillMaxSize().graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen
             }.drawWithContent {
                 drawContent()
@@ -209,7 +216,18 @@ private fun WelcomeShelf(modifier: Modifier) {
                     val delta = abs(
                         page - pager.currentPage - pager.currentPageOffsetFraction
                     ).coerceAtMost(1f)
-                    alpha = 1f - .27f * delta
+                    val sideVisibility = if (clearEdges && delta > .1f) sideReveal().coerceIn(0f, 1f) else 1f
+                    alpha = if (clearEdges) sideVisibility else 1f - .27f * delta
+                    if (clearEdges) {
+                        translationY = (1f - sideVisibility) * 12.dp.toPx()
+                        if (android.os.Build.VERSION.SDK_INT >= 31 && sideVisibility < .95f) {
+                            val blur = (1f - sideVisibility) * 5.dp.toPx()
+                            renderEffect = BlurEffect(blur, blur, TileMode.Decal)
+                        } else renderEffect = null
+                        val coverScale = 1.075f * (1f - .12f * delta * delta * (3f - 2f * delta))
+                        scaleX = coverScale
+                        scaleY = coverScale
+                    }
                 }
             )
         }

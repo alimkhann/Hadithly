@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_launcher_home">Layar utama</string>
+    <string name="widget_premium_preview">Pratinjau tampilan Hadithly+</string>
+    <string name="widget_see_plus">Lihat Hadithly+</string>
+    <string name="widget_add_standard">Tambah widget standar</string>
+    <string name="widget_apply_appearance">Terapkan tampilan</string>
+    <string name="widget_resize_launcher">Ubah ukuran widget di layar utama setelah menambahkannya.</string>
+    <string name="profile_widget_large">Besar</string>
+    <string name="widget_example">Contoh</string>
+</resources>

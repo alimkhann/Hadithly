@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_launcher_home">হোম স্ক্রিন</string>
+    <string name="widget_premium_preview">Hadithly+ চেহারার প্রিভিউ</string>
+    <string name="widget_see_plus">Hadithly+ দেখুন</string>
+    <string name="widget_add_standard">সাধারণ উইজেট যোগ করুন</string>
+    <string name="widget_apply_appearance">চেহারা প্রয়োগ করুন</string>
+    <string name="widget_resize_launcher">যোগ করার পরে হোম স্ক্রিনে উইজেটের আকার পরিবর্তন করুন।</string>
+    <string name="profile_widget_large">বড়</string>
+    <string name="widget_example">উদাহরণ</string>
+</resources>

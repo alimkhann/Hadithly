@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -56,8 +57,16 @@ internal fun WadiShelf(
     if (selectedIndex == books.lastIndex) catalogContinuation()
     val selectedBook = books[selectedIndex]
     val titles = remember(books) { books.map { it.title }.toTypedArray() }
-    val covers =
-        remember(books.size) { IntArray(books.size) { collectionCoverResource(it + 1) ?: 0 } }
+    val context = LocalContext.current.applicationContext
+    val covers = remember(books, context) {
+        IntArray(books.size) { collectionCoverResource(CatalogBookArtwork.position(context, books[it].tag)) ?: 0 }
+    }
+    val textures = remember(books, context) {
+        Array(books.size) { CatalogBookArtwork.entry(context, books[it].tag)?.texturePath }
+    }
+    val cloth = remember(books, context) {
+        IntArray(books.size) { CatalogBookArtwork.cloth(context, books[it].tag) }
+    }
     val latest by rememberUpdatedState(books)
     val openBook by rememberUpdatedState(open)
     val closeShelf by rememberUpdatedState(unavailable)
@@ -95,7 +104,7 @@ internal fun WadiShelf(
             },
             update = { view ->
                 view.contentDescription = selectedBook.title
-                view.bind(titles, covers, selectedIndex, rtl, motion, spineTypeface)
+                view.bind(titles, covers, textures, cloth, selectedIndex, rtl, motion, spineTypeface)
             }
         )
         Row(

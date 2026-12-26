@@ -7,7 +7,7 @@ import schema from "./schema";
 import { normalizeHadith } from "./lib/sunnahNow";
 import { generationIdentity, generationLanguage, LEASE_MS, rollingAllowance, tokenCostMicroUsd, WINDOW_MS } from "./lib/generationPolicy";
 import { validPlayIntegrity } from "./lib/playIntegrity";
-import { allowUnattestedDevelopment } from "./generationIntegrity";
+import { allowDevelopmentAppAttest, allowUnattestedDevelopment } from "./generationIntegrity";
 import { textDigest } from "./lib/evidenceReviewPolicy";
 
 const provider = vi.hoisted(() => vi.fn());
@@ -76,7 +76,14 @@ describe("Q1 rolling allowance", () => {
   test("the exact seven-day boundary expires; future events cannot count", () => {
     const now = Date.now();
     expect(rollingAllowance({ now, limit: 5, successes: [now - WINDOW_MS, now - WINDOW_MS + 1, now, now + 1], reservations: [now, now + 1] }))
-      .toMatchObject({ used: 2, reserved: 1, remaining: 2, retryAt: null });
+      .toMatchObject({ used: 2, reserved: 1, remaining: 2, retryAt: null, nextCreditAt: now + 1 });
+  });
+  test("the next credit date is a successful translation, not a pending reservation", () => {
+    const now = Date.now();
+    expect(rollingAllowance({ now, limit: 5, successes: [], reservations: [now + 1000] }))
+      .toMatchObject({ used: 0, remaining: 4, nextCreditAt: null, retryAt: null });
+    expect(rollingAllowance({ now, limit: 5, successes: [now - WINDOW_MS + 5000], reservations: [now + 1000] }))
+      .toMatchObject({ used: 1, remaining: 3, nextCreditAt: now + 5000, retryAt: null });
   });
   test("fresh allowance reads reject a stale identity and release the first eligible charge", async () => {
     const f = await fixture();
@@ -86,9 +93,9 @@ describe("Q1 rolling allowance", () => {
     const args = { expectedAccountId: "q1-owner" };
     await expect(f.t.mutation(read, args)).rejects.toThrow("Unauthenticated");
     await expect(f.owner.mutation(read, { expectedAccountId: "other" })).rejects.toThrow("SUBSCRIPTION_ACCOUNT_CHANGED");
-    expect(await f.owner.mutation(read, args)).toMatchObject({ remaining: 0, retryAt: now + 1 });
+    expect(await f.owner.mutation(read, args)).toMatchObject({ remaining: 0, retryAt: now + 1, nextCreditAt: now + 1 });
     vi.setSystemTime(now + 1);
-    expect(await f.owner.mutation(read, args)).toMatchObject({ remaining: 1, retryAt: null });
+    expect(await f.owner.mutation(read, args)).toMatchObject({ remaining: 1, retryAt: null, nextCreditAt: now + WINDOW_MS });
   });
   test("window boundary executes the indexed query", async () => {
     const f = await fixture(); const now = Date.now();
@@ -244,6 +251,50 @@ describe("Q1 generation and abuse boundary", () => {
     vi.stubEnv("AI_ALLOW_UNATTESTED_DEV", "true"); vi.stubEnv("CONVEX_CLOUD_URL", "https://giddy-ox-648.eu-west-1.convex.cloud");
     expect(allowUnattestedDevelopment()).toBe(false);
     vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.eu-west-1.convex.cloud"); expect(allowUnattestedDevelopment()).toBe(true);
+  });
+  test("real development App Attest opt-in is local-only, off by default and never allows unavailable proof", () => {
+    vi.stubEnv("AI_ALLOW_LOCAL_DEVELOPMENT_APP_ATTEST", "false");
+    vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "false");
+    vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+    expect(allowDevelopmentAppAttest()).toBe(false);
+    vi.stubEnv("AI_ALLOW_LOCAL_DEVELOPMENT_APP_ATTEST", "true");
+    vi.stubEnv("AI_ALLOW_UNATTESTED_DEV", "true");
+    expect(allowDevelopmentAppAttest()).toBe(true);
+    expect(allowUnattestedDevelopment()).toBe(false);
+    for (const origin of ["https://giddy-ox-648.convex.cloud", "https://another.convex.cloud",
+      "http://127.0.0.1.evil.invalid:3210", "http://192.168.1.20:3210", "http://127.0.0.1:3210/path"]) {
+      vi.stubEnv("CONVEX_CLOUD_URL", origin);
+      expect(allowDevelopmentAppAttest()).toBe(false);
+    }
+    vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+    vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "true");
+    expect(allowDevelopmentAppAttest()).toBe(false);
+  });
+  test("turning off local development attestation rejects registered development assertions but not production keys", async () => {
+    const f = await fixture();
+    const input = { hadithInternalId: "sunnah_now:bukhari:1", targetLanguage: "ru" };
+    vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+    vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "false");
+    const start = () => f.owner.mutation(api.generationIntegrity.beginChallenge, input);
+    const dev = { keyId: "dev-key", publicKey: "fixture-public-key", signCount: 0, environment: "development" as const };
+    vi.stubEnv("AI_ALLOW_LOCAL_DEVELOPMENT_APP_ATTEST", "false");
+    const denied = await start();
+    await expect(f.t.mutation(internal.generationIntegrity.consumeVerified, { challengeId: denied.challengeId, credential: dev }))
+      .rejects.toThrow("AI_INTEGRITY_REJECTED");
+    // Internal commit tests simulate a previously cryptographically verified proof; no provider call.
+    vi.stubEnv("AI_ALLOW_LOCAL_DEVELOPMENT_APP_ATTEST", "true");
+    await f.t.mutation(internal.generationIntegrity.consumeVerified, { challengeId: denied.challengeId, credential: dev });
+    vi.stubEnv("AI_ALLOW_LOCAL_DEVELOPMENT_APP_ATTEST", "false");
+    const assertion = await start();
+    await expect(f.t.mutation(internal.generationIntegrity.consumeVerified, { challengeId: assertion.challengeId,
+      credential: { keyId: dev.keyId, publicKey: dev.publicKey, signCount: 1, previousCount: 0 } })).rejects.toThrow("AI_INTEGRITY_REJECTED");
+    const prod = { keyId: "prod-key", publicKey: "fixture-prod-key", signCount: 0, environment: "production" as const };
+    const production = await start();
+    await f.t.mutation(internal.generationIntegrity.consumeVerified, { challengeId: production.challengeId, credential: prod });
+    const prodAssertion = await start();
+    await f.t.mutation(internal.generationIntegrity.consumeVerified, { challengeId: prodAssertion.challengeId,
+      credential: { keyId: prod.keyId, publicKey: prod.publicKey, signCount: 1, previousCount: 0 } });
+    expect(provider).not.toHaveBeenCalled();
   });
   test("challenge binds user/hadith/locale/source, expires and cannot replay", async () => {
     const f = await fixture(); const input = { hadithInternalId: "sunnah_now:bukhari:1", targetLanguage: "ru" };

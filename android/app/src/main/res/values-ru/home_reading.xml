@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_start_reading">Начать чтение</string>
+    <string name="home_reading_goals">Цели чтения</string>
+    <string name="home_keep_reading">Продолжить чтение</string>
+    <string name="home_goal_of">из вашей цели в %1$s</string>
+    <string name="home_activity_unavailable">Статистика чтения сейчас недоступна.</string>
+    <string name="home_activity_local">Статистика чтения хранится только на этом устройстве.</string>
+</resources>

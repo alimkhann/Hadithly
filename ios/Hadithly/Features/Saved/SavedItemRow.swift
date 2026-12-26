@@ -120,7 +120,7 @@ struct SharedSavedItemRow: View {
                 HStack(spacing: Theme.Spacing.sm) {
                     Button { onOpen(ref) } label: {
                         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                            Text(ref.referenceDisplay.isEmpty ? ref.collectionName : ref.referenceDisplay)
+                            Text(LibraryEditionGroup.collectionDisplayReference(for: ref.collectionSlug, original: ref.collectionName, reference: ref.referenceDisplay))
                                 .appFont(.headline)
                                 .foregroundStyle(palette.textPrimary)
                                 .fixedSize(horizontal: false, vertical: true)

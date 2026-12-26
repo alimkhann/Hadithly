@@ -44,10 +44,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -56,19 +63,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hadithly.app.R
 import com.hadithly.app.core.data.CollectionProgressSummary
 import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ReaderPrefetch
+import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.data.UserLibraryModel.LoadState
 import com.hadithly.app.core.offline.InstalledPublisherTopics
 import com.hadithly.app.core.offline.OfflineStore
-import com.hadithly.app.core.offline.OfflineStore.LayeredLibraryAvailability
 import com.hadithly.app.core.offline.ReviewedTopicLanding
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.ChromeShapes
@@ -81,10 +89,13 @@ import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.reader.ReaderEntryOrigin
 import com.hadithly.app.features.reader.ReaderOpenTarget
+import com.hadithly.app.features.reader.matchesReaderDisplay
+import kotlinx.coroutines.CancellationException
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 internal enum class LibraryLayout {
     GRID,
@@ -110,10 +121,12 @@ internal fun LibraryScreen(
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
     val app = rememberApp()
-    val viewModel: LibraryViewModel = viewModel()
     val progress by app.library.progress.collectAsStateWithLifecycle()
-    val summaries by viewModel.summaries.collectAsStateWithLifecycle()
-    val loading by viewModel.loading.collectAsStateWithLifecycle()
+    val positionsState by app.library.progressLoadState.collectAsStateWithLifecycle()
+    val positionsComplete by app.library.positionsComplete.collectAsStateWithLifecycle()
+    val guestEntries by app.guestContinue.recentEntries.collectAsStateWithLifecycle()
+    val guestReady by app.guestContinue.recentReady.collectAsStateWithLifecycle()
+    val authReady by com.clerk.api.Clerk.isInitialized.collectAsStateWithLifecycle()
 
     val offlineRevision by app.offline.revision.collectAsStateWithLifecycle()
     val curated = remember(offlineRevision) { app.offline.curatedCollections() }
@@ -122,8 +135,33 @@ internal fun LibraryScreen(
     val subject =
         remember(session) { com.hadithly.app.core.session.currentLibrarySession()?.subject }
     val libraryOwner = app.library.actionScope
+    val confirmedGuest = authReady && session == null && com.clerk.api.Clerk.user == null
+    val currentScope = (confirmedGuest || subject != null) && app.library.isActionCurrent(libraryOwner)
+    val summaryOwner = libraryOwner.takeIf { currentScope && subject != null }
+    val scopedSummaries by produceState<Pair<String?, Map<String, CollectionProgressSummary>>>(null to emptyMap(), summaryOwner) {
+        value = null to emptyMap()
+        if (summaryOwner == null) return@produceState
+        try {
+            app.repository.subscribe<List<CollectionProgressSummary>>("library:listCollectionProgressSummaries")
+                .collect { values ->
+                    if (app.library.isActionCurrent(summaryOwner)) value = summaryOwner to values.associateBy { it.collectionSlug }
+                }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Keep the last confirmed snapshot for this scope. */ }
+    }
+    val summaries = scopedSummaries.second.takeIf { summaryOwner != null && scopedSummaries.first == summaryOwner }.orEmpty()
+    val effectiveProgress = if (currentScope) progress else emptyList()
+    val waitingForScope = !currentScope || confirmedGuest && !guestReady
+    var scopeTimedOut by remember(waitingForScope, libraryOwner) { mutableStateOf(false) }
+    LaunchedEffect(waitingForScope, libraryOwner) {
+        if (waitingForScope) { delay(18_000); scopeTimedOut = true }
+    }
+    val state = if (waitingForScope) {
+        if (scopeTimedOut) LoadState.Failed else LoadState.Loading
+    } else if (positionsState == LoadState.Ready && !positionsComplete) LoadState.Failed else positionsState
     val readerPreferences by app.preferences.preferences.collectAsStateWithLifecycle()
-    val works = remember(curated) { libraryWorkCards(Collections.all + curated) }
+    val rows = remember(curated) { readerCatalogRows(curated, app.offline.usesAuthoritativeReaderCatalog) }
+    val works = remember(rows) { libraryWorkCards(rows) }
     val profiles = remember(works, profileRevision, subject) {
         works.associate { work ->
             work.tag to app.preferences.readingProfile(work.tag, subject)
@@ -137,8 +175,8 @@ internal fun LibraryScreen(
         }
     }
     val availability =
-        remember(curated, offlineRevision, profiles, languages) {
-            (Collections.all + curated).mapNotNull { (slug, _) ->
+        remember(rows, offlineRevision, profiles, languages) {
+            rows.mapNotNull { (slug, _) ->
                 val profile = profiles[libraryWorkIdentity(slug)]?.forReference(slug)
                 val language = languages.getValue(libraryWorkIdentity(slug))
                 val preferred = profile?.preferredSource?.takeIf {
@@ -151,6 +189,15 @@ internal fun LibraryScreen(
                 )?.let { slug to it }
             }.toMap()
         }
+    val guestPositions = if (currentScope && confirmedGuest) guestEntries.mapNotNull { entry ->
+        app.guestContinue.targetFor(entry)
+    }.associate { receipt ->
+        val profile = profiles[libraryWorkIdentity(receipt.collectionId)]?.forReference(receipt.collectionId)
+        val valid = profile != null && receipt.matchesReaderDisplay(
+            readerPreferences.translationLocale, profile, readerPreferences
+        ) && app.offline.guestLibraryPositionCurrent(receipt)
+        receipt.collectionId to GuestLibraryPosition(valid, receipt.updatedAt)
+    } else emptyMap()
     LaunchedEffect(Unit) {
         app.offline.refreshContentCatalog()
         withContext(Dispatchers.IO) {
@@ -211,38 +258,35 @@ internal fun LibraryScreen(
     }
 
     LibraryContent(
-        progress,
+        effectiveProgress,
         summaries,
-        loading,
+        state == LoadState.Loading,
         layout,
         onLayoutChange,
+        positionsState = state,
+        guestPositions = guestPositions,
         curatedCollections = curated,
+        readerRows = rows,
+        retryCatalog = if (app.offline.usesAuthoritativeReaderCatalog) app.offline::refreshContentCatalog else null,
         preferredEditions = works.associate { work ->
             val profile = profiles.getValue(work.tag)
             val language = languages.getValue(work.tag)
-            val edition = app.libraryFallback(
+            val latestGuest = work.editions.filter { guestPositions[it.slug]?.valid == true }
+                .maxByOrNull { guestPositions.getValue(it.slug).updatedAt }
+            val latestProgress = effectiveProgress.filter { it.collectionSlug in work.editions.map { edition -> edition.slug } && it.position != null }
+                .maxOfOrNull { it.updatedAt } ?: 0.0
+            val edition = latestGuest?.takeIf {
+                profile.referenceEdition == null && profile.sourceReferenceEdition == null && guestPositions.getValue(it.slug).updatedAt.toDouble() > latestProgress
+            } ?: app.libraryFallback(
                 work,
                 profile,
                 language,
                 readerPreferences,
-                progress
+                effectiveProgress
             ) {
                 availability[it]?.availableOffline == true
             }
             work.tag to edition.slug
-        },
-        availability = availability.mapValues { (slug, status) ->
-            val work = works.first { group -> group.editions.any { it.slug == slug } }
-            val profile = profiles.getValue(work.tag)
-            if (app.offline.permitsLocalLayeredDiscovery && status.locale != "ar" &&
-                profile.referenceEdition == null && profile.preferredFor(status.locale) == null &&
-                (work.editions.size > 1 || work.mayHaveUnloadedEditions) &&
-                !(status.availableOffline && status.translatedCount == status.arabicCount)
-            ) {
-                LayeredLibraryAvailability(status.locale, null, null, false)
-            } else {
-                status
-            }
         },
         onRememberEdition = { work, slug ->
             if (app.library.isActionCurrent(libraryOwner)) {
@@ -286,9 +330,12 @@ internal fun LibraryContent(
     loading: Boolean,
     layout: LibraryLayout,
     onLayoutChange: (LibraryLayout) -> Unit,
+    positionsState: LoadState = if (loading) LoadState.Loading else LoadState.Failed,
+    guestPositions: Map<String, GuestLibraryPosition> = emptyMap(),
     curatedCollections: List<Pair<String, String>> = emptyList(),
+    readerRows: List<Pair<String, String>> = Collections.all + curatedCollections,
+    retryCatalog: (suspend () -> Unit)? = null,
     preferredEditions: Map<String, String> = emptyMap(),
-    availability: Map<String, LayeredLibraryAvailability> = emptyMap(),
     onRememberEdition: (String, String) -> Unit = { _, _ -> },
     publishedCursor: String? = null,
     onPublishedContinuation: suspend (String) -> Unit = {},
@@ -300,7 +347,7 @@ internal fun LibraryContent(
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
     val collections =
-        remember(curatedCollections) { libraryWorkCards(Collections.all + curatedCollections) }
+        remember(readerRows) { libraryWorkCards(readerRows) }
     var chooser by remember { mutableStateOf<String?>(null) }
     fun chooseEdition(key: String) {
         onChoosingEdition()
@@ -336,7 +383,14 @@ internal fun LibraryContent(
     val density = LocalDensity.current
     val largeText = density.fontScale >= 1.3f
     Box(Modifier.fillMaxSize()) {
-        if (layout == LibraryLayout.SHELF) {
+        if (collections.isEmpty() && retryCatalog != null) {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            Column(Modifier.fillMaxSize().padding(listPadding), verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+                LibraryHeading()
+                Text(nativeText("No collections available"), color = colors.textSecondary)
+                TextButton(onClick = { scope.launch { retryCatalog() } }) { Text(nativeText("Try again")) }
+            }
+        } else if (layout == LibraryLayout.SHELF) {
             Column(
                 Modifier.fillMaxSize().padding(
                     mainTabContentPadding()
@@ -380,9 +434,10 @@ internal fun LibraryContent(
                     .coerceAtLeast(0.dp)
                 val headingLineHeight = ChromeType.rootHeading.lineHeight
                 val titleHeight = with(density) { headingLineHeight.toDp() }.coerceAtLeast(48.dp)
-                val artRoom = maxHeight - dockReserve - captionRoom - titleHeight - Spacing.lg * 2
+                val safeTop = (listPadding.calculateTopPadding() - Spacing.lg).coerceAtLeast(0.dp)
+                val artRoom = maxHeight - safeTop - dockReserve - captionRoom - titleHeight - Spacing.lg * 2
                 val coverWidth = if (wide) {
-                    (artRoom * LIBRARY_COVER_ASPECT).coerceIn(48.dp, coverLimit)
+                    (artRoom * LIBRARY_BOARD_ASPECT).coerceIn(48.dp, coverLimit)
                 } else {
                     coverLimit
                 }
@@ -419,9 +474,8 @@ internal fun LibraryContent(
                                 summary = summaryFor(
                                     edition.slug,
                                     summaries[edition.slug],
-                                    progress
+                                    progress, positionsState, guestPositions[edition.slug]
                                 ),
-                                availability = availability[edition.slug],
                                 onChooseEdition = if (collection.editions.size >
                                     1
                                 ) {
@@ -465,8 +519,7 @@ internal fun LibraryContent(
                         position = index + 1,
                         name = collection.title,
                         loading = loading,
-                        summary = summaryFor(edition.slug, summaries[edition.slug], progress),
-                        availability = availability[edition.slug],
+                        summary = summaryFor(edition.slug, summaries[edition.slug], progress, positionsState, guestPositions[edition.slug]),
                         onChooseEdition = if (collection.editions.size >
                             1
                         ) {
@@ -491,7 +544,7 @@ internal fun LibraryContent(
         LibraryEditionChooser(
             work = selectedWork,
             loading = loading,
-            summary = { slug -> summaryFor(slug, summaries[slug], progress) },
+            summary = { slug -> summaryFor(slug, summaries[slug], progress, positionsState, guestPositions[slug]) },
             onDismiss = { chooser = null },
             onOpen = { edition ->
                 chooser = null
@@ -674,9 +727,8 @@ private fun LibraryEditionChooser(
                         verticalArrangement = Arrangement.spacedBy(Spacing.xs)
                     ) {
                         val label = when (edition.source) {
-                            LibraryEditionSource.STANDARD -> stringResource(
-                                R.string.library_standard_edition
-                            )
+                            LibraryEditionSource.STANDARD -> "Sunnah.now"
+                            LibraryEditionSource.SUNNAH_COM -> "Sunnah.com"
                             LibraryEditionSource.SAMT -> "Samt"
                             LibraryEditionSource.MHASHIM -> "mhashim6"
                             LibraryEditionSource.FAWAZ -> stringResource(
@@ -744,10 +796,25 @@ private fun LibraryLayoutToggle(next: LibraryLayout, onClick: () -> Unit) {
     }
 }
 
-private fun summaryFor(slug: String, summary: CollectionProgressSummary?, progress: List<com.hadithly.app.core.data.ProgressEntry>): CollectionProgressSummary? {
-    val local = progress.firstOrNull { it.collectionSlug == slug } ?: return summary
-    if (summary?.state != "unopened") return summary
-    return summary.copy(state = "in_progress", readOrdinal = local.hadith?.hadithNumber?.toDoubleOrNull())
+internal data class GuestLibraryPosition(val valid: Boolean, val updatedAt: Long)
+
+/** Only exact edition positions supplement legacy summaries; no ordinal is inferred. */
+internal fun summaryFor(
+    slug: String, summary: CollectionProgressSummary?, progress: List<ProgressEntry>,
+    state: LoadState, guest: GuestLibraryPosition? = null
+): CollectionProgressSummary? {
+    val authoritative = summary?.takeIf { it.collectionSlug == slug }
+    if (authoritative?.state in setOf("in_progress", "completed", "stale")) return authoritative
+    val local = progress.filter { it.collectionSlug == slug }.maxByOrNull { it.updatedAt }
+    val localState = local?.let {
+        if (it.hadith?.collectionSlug == slug && it.position?.anchor?.collectionSlug == slug) "in_progress" else "stale"
+    }
+    val confirmed = if (guest != null && guest.updatedAt > (local?.updatedAt ?: 0.0)) {
+        if (guest.valid) "in_progress" else "stale"
+    } else localState
+    if (confirmed != null) return CollectionProgressSummary(slug, confirmed)
+    if (authoritative?.state == "unopened") return authoritative
+    return if (state == LoadState.Ready) CollectionProgressSummary(slug, "unopened") else authoritative
 }
 
 @Composable
@@ -756,7 +823,6 @@ private fun GridCollection(
     name: String,
     loading: Boolean,
     summary: CollectionProgressSummary?,
-    availability: LayeredLibraryAvailability?,
     onChooseEdition: (() -> Unit)?,
     collectionTag: String,
     coverWidth: Dp,
@@ -767,19 +833,19 @@ private fun GridCollection(
     val origin = rememberReaderCardOrigin(5.dp)
     Column(
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-        modifier = modifier.fillMaxWidth().clickable { onClick(origin.capture()) }.semantics { contentDescription = "$position. $name" },
+        modifier = modifier.fillMaxWidth().clickable { onClick(origin.capture()) }.semantics { contentDescription = name },
     ) {
         CollectionCover(
-            position,
+            collectionTag,
             Modifier.align(if (alignCoverToStart) Alignment.Start else Alignment.CenterHorizontally)
                 .widthIn(max = coverWidth)
                 .fillMaxWidth()
-                .aspectRatio(LIBRARY_COVER_ASPECT)
+                .aspectRatio(LIBRARY_BOARD_ASPECT)
                 .testTag("library.cover.$position")
-                .then(origin.modifier)
+                .then(origin.modifier),
+            boardOnly = true
         )
-        CollectionTitle(position, name)
-        CollectionAvailability(availability)
+        CollectionTitle(position, name, showPosition = false)
         CollectionProgressAndEditions(summary, loading, collectionTag, onChooseEdition)
     }
 }
@@ -790,7 +856,6 @@ private fun ListCollection(
     name: String,
     loading: Boolean,
     summary: CollectionProgressSummary?,
-    availability: LayeredLibraryAvailability?,
     onChooseEdition: (() -> Unit)?,
     collectionTag: String,
     onClick: (ReaderEntryOrigin?) -> Unit,
@@ -805,46 +870,16 @@ private fun ListCollection(
         ).wadiGlass(ChromeShapes.control).clickable {
             onClick(origin.capture())
         }.padding(Spacing.md).semantics {
-            contentDescription =
-                "$position. $name"
+            contentDescription = name
         }
     ) {
-        CollectionCover(position, Modifier.width(56.dp).height(82.dp))
+        CollectionCover(collectionTag, Modifier.width(56.dp).height(82.dp), boardOnly = true)
         Spacer(Modifier.size(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            CollectionTitle(position, name)
-            CollectionAvailability(availability)
+            CollectionTitle(position, name, showPosition = false)
             CollectionProgressAndEditions(summary, loading, collectionTag, onChooseEdition)
         }
     }
-}
-
-@Composable
-private fun CollectionAvailability(availability: LayeredLibraryAvailability?) {
-    if (availability == null) return
-    val number = java.text.NumberFormat.getIntegerInstance()
-    val locale = java.util.Locale.forLanguageTag(availability.locale)
-    val language = locale.getDisplayName(locale).ifBlank { availability.locale }
-    val baseCount = availability.arabicCount
-    val translatedCount = availability.translatedCount
-    val scope = when {
-        availability.locale == "ar" && baseCount != null -> number.format(baseCount)
-        translatedCount != null && baseCount != null -> "${number.format(
-            translatedCount
-        )}/${number.format(baseCount)}"
-        else -> null
-    }
-    val details = listOfNotNull(
-        language,
-        scope,
-        nativeText("Downloaded").takeIf { availability.availableOffline }
-    )
-    Text(
-        details.joinToString(" · "),
-        style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
-        color = LocalHadithlyColors.current.textSecondary,
-        modifier = Modifier.testTag("library.availability")
-    )
 }
 
 @Composable
@@ -900,22 +935,22 @@ internal fun ProgressSlot(
         else -> nativeText("Progress unavailable")
     }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Box(
-            Modifier.fillMaxWidth().height(
-                3.dp
-            ).background(colors.surfaceElevated, ChromeShapes.pill)
-        ) {
-            val fraction = summary?.takeIf { it.state == "in_progress" && (it.totalHadiths ?: 0.0) > 0.0 }
-                ?.let { (it.readOrdinal ?: 0.0) / (it.totalHadiths ?: 1.0) }?.coerceIn(0.0, 1.0)
-            if (fraction !=
-                null
-            ) {
-                Box(
-                    Modifier.fillMaxWidth(
-                        fraction.toFloat()
-                    ).height(3.dp).background(colors.accent, ChromeShapes.pill)
-                )
+        val fraction = when (summary?.state) {
+            "unopened" -> 0.0
+            "completed" -> 1.0
+            "in_progress" -> {
+                val read = summary.readOrdinal
+                val total = summary.totalHadiths
+                if (read != null && total != null && total > 0) (read / total).coerceIn(0.0, 1.0) else null
             }
+            else -> null
+        }
+        if (fraction != null) {
+            Box(Modifier.fillMaxWidth().height(3.dp).background(colors.surfaceElevated, ChromeShapes.pill)) {
+                Box(Modifier.fillMaxWidth(fraction.toFloat()).height(3.dp).background(colors.accent, ChromeShapes.pill))
+            }
+        } else {
+            Spacer(Modifier.height(3.dp))
         }
         Text(label, style = ChromeType.caption, color = colors.textSecondary)
     }
@@ -924,6 +959,19 @@ internal fun ProgressSlot(
 private val CollectionNumberGap = Spacing.sm
 
 private fun collectionTitleMaxLines(fontScale: Float) = if (fontScale >= 1.3f) Int.MAX_VALUE else 2
+
+internal enum class CollectionTitleFadeEdge { LEFT, RIGHT }
+
+internal fun collectionTitleFadeEdge(
+    libraryCaption: Boolean,
+    fontScale: Float,
+    overflows: Boolean,
+    rightToLeft: Boolean
+): CollectionTitleFadeEdge? = when {
+    !libraryCaption || fontScale >= 1.3f || !overflows -> null
+    rightToLeft -> CollectionTitleFadeEdge.LEFT
+    else -> CollectionTitleFadeEdge.RIGHT
+}
 
 /** Measure just the labels, not the lazy shelf's images or offscreen items. */
 @Composable
@@ -953,15 +1001,20 @@ fun CollectionTitle(
     position: Int,
     name: String,
     modifier: Modifier = Modifier,
-    minLines: Int = 1
+    minLines: Int = 1,
+    showPosition: Boolean = true
 ) {
     val colors = LocalHadithlyColors.current
-    val maxLines = collectionTitleMaxLines(LocalDensity.current.fontScale)
+    val fontScale = LocalDensity.current.fontScale
+    val libraryCaption = !showPosition
+    val compact = libraryCaption && fontScale < 1.3f
+    val maxLines = if (compact) 1 else collectionTitleMaxLines(fontScale)
+    val fadeEdge = remember(name, compact) { mutableStateOf<CollectionTitleFadeEdge?>(null) }
     Row(
         modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(CollectionNumberGap)
     ) {
-        Text(
+        if (showPosition) Text(
             position.toString(),
             style = ChromeType.caption,
             color = colors.textSecondary,
@@ -974,8 +1027,35 @@ fun CollectionTitle(
             color = colors.textPrimary,
             minLines = minLines.coerceAtMost(maxLines),
             maxLines = maxLines,
-            overflow = TextOverflow.Ellipsis,
+            softWrap = !compact,
+            overflow = if (libraryCaption) TextOverflow.Clip else TextOverflow.Ellipsis,
+            onTextLayout = { layout ->
+                fadeEdge.value = collectionTitleFadeEdge(
+                    libraryCaption, fontScale, layout.didOverflowWidth,
+                    name.isNotEmpty() && layout.getParagraphDirection(0) == ResolvedTextDirection.Rtl
+                )
+            },
             modifier = Modifier.weight(1f).alignByBaseline().testTag("collection.name.$position")
+                .then(if (!compact) Modifier else Modifier.graphicsLayer {
+                    compositingStrategy = if (fadeEdge.value == null) CompositingStrategy.Auto else CompositingStrategy.Offscreen
+                }.drawWithContent {
+                    drawContent()
+                    val edge = fadeEdge.value ?: return@drawWithContent
+                    val feather = minOf(22.dp.toPx(), size.width * 0.25f)
+                    if (feather <= 0f) return@drawWithContent
+                    val opaque = Color.Black
+                    val clear = Color.Transparent
+                    val left = edge == CollectionTitleFadeEdge.LEFT
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0f to (if (left) clear else opaque),
+                            (if (left) feather / size.width else 1f - feather / size.width) to opaque,
+                            1f to (if (left) opaque else clear),
+                            startX = 0f, endX = size.width
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                })
         )
     }
 }

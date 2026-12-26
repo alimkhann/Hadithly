@@ -1,0 +1,24 @@
+<resources>
+    <string name="profile_member_since">Hadithlyде %1$s бери</string>
+    <string name="profile_widgets">Виджеттер</string>
+    <string name="profile_plus_detail">Көбүрөөк AI котормосу жана Hadithly колдоосу</string>
+    <string name="profile_add_widget">Виджет кошуу</string>
+    <string name="profile_widget_instruction">Виджет кошуу үчүн башкы экранды басып туруңуз.</string>
+    <string name="profile_general">Жалпы</string>
+    <string name="profile_personalization">Жекелештирүү</string>
+    <string name="profile_support_legal">Колдоо жана укуктук маалымат</string>
+    <string name="profile_accessibility">Атайын мүмкүнчүлүктөр</string>
+    <string name="profile_signout_title">Hadithlyден чыгасызбы?</string>
+    <string name="profile_signout_message">Каттоо эсебиңиз сакталат. Кайра кире аласыз.</string>
+    <string name="profile_change_avatar">Сүрөттү өзгөртүү</string>
+    <string name="profile_avatar_updated">Сүрөт жаңыртылды</string>
+    <string name="profile_avatar_failed">Сүрөттү жаңыртуу мүмкүн болгон жок. Кайра аракет кылыңыз.</string>
+    <string name="profile_reduce_motion">Кыймылды азайтуу</string>
+    <string name="profile_increase_contrast">Контрастты күчөтүү</string>
+    <string name="profile_system_accessibility">Hadithly түзмөгүңүздүн атайын мүмкүнчүлүктөр жөндөөлөрүн колдонот.</string>
+    <string name="profile_open_system_accessibility">Android жөндөөлөрүн ачуу</string>
+    <string name="profile_translation_details">Котормо маалыматы</string>
+    <string name="profile_widget_small">Чакан</string>
+    <string name="profile_widget_medium">Орточо</string>
+    <string name="profile_notifications_unavailable">Бул версияда билдирмелер жеткиликсиз.</string>
+</resources>

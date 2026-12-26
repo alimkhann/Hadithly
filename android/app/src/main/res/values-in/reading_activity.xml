@@ -1,5 +1,5 @@
 <resources>
-    <string name="activity_activity">Aktivitas membaca</string>
+    <string name="activity_activity">Statistik</string>
     <string name="activity_goal">Target membaca</string>
     <string name="activity_today">Bacaan hari ini</string>
     <string name="activity_goal_met">Target tercapai</string>
@@ -15,7 +15,7 @@
     <string name="activity_remove">Hapus target</string>
     <string name="activity_reset">Atur ulang aktivitas</string>
     <string name="activity_reset_detail">Waktu membaca dan target akan dihapus. Item tersimpan dan posisi bacaan tetap ada.</string>
-    <string name="activity_purpose">Hanya waktu aktif di layar baca yang dihitung. Jeda lama tidak dihitung.</string>
+    <string name="activity_purpose">Hanya waktu saat layar baca terbuka yang dihitung. Penghitung waktu berhenti setelah 90 detik tanpa interaksi, saat aplikasi di latar belakang, atau layar terkunci.</string>
     <string name="activity_guest">Aktivitas tamu hanya disimpan di perangkat ini.</string>
     <string name="activity_skip">Nanti saja</string>
     <string name="activity_minutes">Menit per hari</string>
@@ -24,4 +24,24 @@
     <string name="activity_decrease">Kurangi menit</string>
     <string name="activity_storage_error">Aktivitas di perangkat ini tidak dapat dibaca atau disimpan.</string>
     <string name="activity_opt_out_pending">Pelacakan membaca dijeda. Perubahan untuk menonaktifkannya tidak tersimpan. Coba lagi sebelum menutup aplikasi.</string>
+    <string name="activity_calendar">Kalender membaca</string>
+    <string name="activity_previous_month">Bulan sebelumnya</string>
+    <string name="activity_next_month">Bulan berikutnya</string>
+    <string name="activity_future_date">Tanggal mendatang</string>
+    <string name="activity_no_reading">Belum ada catatan membaca</string>
+    <string name="activity_reading_time">Waktu membaca</string>
+    <string name="activity_trend_title">Tren membaca</string>
+    <string name="activity_trend_7_days">7 hari</string>
+    <string name="activity_trend_30_days">30 hari</string>
+    <string name="activity_trend_period">Periode perbandingan</string>
+    <string name="activity_trend_last_7">7 hari terakhir</string>
+    <string name="activity_trend_previous_7">7 hari sebelumnya</string>
+    <string name="activity_trend_last_30">30 hari terakhir</string>
+    <string name="activity_trend_previous_30">30 hari sebelumnya</string>
+    <string name="activity_trend_unlock">Bandingkan dengan Hadithly+</string>
+    <string name="activity_trend_compare">Bandingkan aktivitas membaca antarperiode.</string>
+    <string name="activity_trend_local">Tercatat di perangkat ini. Hari ini tidak disertakan.</string>
+    <string name="activity_joined_hadithly">Bergabung dengan Hadithly</string>
+    <string name="activity_began">Aktivitas membaca dimulai</string>
+    <string name="activity_before_join">Sebelum bergabung dengan Hadithly</string>
 </resources>

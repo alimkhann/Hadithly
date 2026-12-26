@@ -106,6 +106,52 @@ final class AppTypographyTests: XCTestCase {
         XCTAssertNil(bar.scrollEdgeAppearance)
     }
 
+    func testHapticPreferenceDefaultsOnAndDisablesActualFeedbackDispatch() throws {
+        let suite = "haptic-preference-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(AppHaptics.isEnabled(defaults: defaults))
+        var dispatchCount = 0
+        AppHaptics.performIfEnabled(defaults: defaults) { dispatchCount += 1 }
+        defaults.set(false, forKey: AppInterfacePreferences.hapticsKey)
+        XCTAssertFalse(AppHaptics.isEnabled(defaults: defaults))
+        AppHaptics.performIfEnabled(defaults: defaults) { dispatchCount += 1 }
+        XCTAssertEqual(dispatchCount, 1)
+        defaults.set(true, forKey: AppInterfacePreferences.hapticsKey)
+        AppHaptics.performIfEnabled(defaults: defaults) { dispatchCount += 1 }
+        XCTAssertEqual(dispatchCount, 2)
+    }
+
+    @MainActor
+    func testTabLabelsPreferenceOnlyChangesCompactPhonePresentation() {
+        XCTAssertTrue(CompactMainTabBar.shouldUseCompact(isPhone: true, isCompactWidth: true, showLabels: false))
+        XCTAssertFalse(CompactMainTabBar.shouldUseCompact(isPhone: true, isCompactWidth: true, showLabels: true))
+        XCTAssertFalse(CompactMainTabBar.shouldUseCompact(isPhone: true, isCompactWidth: false, showLabels: false))
+        XCTAssertFalse(CompactMainTabBar.shouldUseCompact(isPhone: false, isCompactWidth: true, showLabels: false))
+    }
+
+    @MainActor
+    func testCompactMainTabBarKeepsLocalizedAccessibilityAndRestoresNativeTitles() throws {
+        let bar = UITabBar()
+        let items = ["Home", "Library", "Saved"].enumerated().map {
+            UITabBarItem(title: $0.element, image: UIImage(systemName: "house"), tag: $0.offset)
+        }
+        bar.setItems(items, animated: false)
+        let locale = Locale(identifier: "ar")
+        CompactMainTabBar.apply(to: bar, compact: true, locale: locale)
+        XCTAssertEqual(bar.itemPositioning, .centered)
+        XCTAssertEqual(bar.itemWidth, 56)
+        XCTAssertEqual(bar.itemSpacing, 6)
+        XCTAssertTrue(items.allSatisfy { $0.title == nil })
+        XCTAssertEqual(items.map(\.accessibilityLabel),
+                       ["Home", "Library", "Saved"].map { Optional(AppLocalization.string($0, locale: locale)) })
+        CompactMainTabBar.apply(to: bar, compact: false, locale: locale)
+        XCTAssertEqual(bar.itemPositioning, .automatic)
+        XCTAssertEqual(bar.itemWidth, 0)
+        XCTAssertEqual(items.map(\.title),
+                       ["Home", "Library", "Saved"].map { Optional(AppLocalization.string($0, locale: locale)) })
+    }
+
     @MainActor
     func testSwiftUIPlatformTabAndNavigationLabelsRenderInSora() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -118,20 +164,27 @@ final class AppTypographyTests: XCTestCase {
             previousKey?.makeKeyAndVisible()
         }
 
+        let expected = Set(["Home", "Library", "Saved", "Settings"])
         func labels(in view: UIView) -> [UILabel] {
-            if let label = view as? UILabel, !label.isHidden, label.alpha > 0.1 { return [label] }
+            guard !view.isHidden, view.alpha > 0.1 else { return [] }
+            if let label = view as? UILabel, label.bounds.width > 0, label.bounds.height > 0,
+               label.convert(label.bounds, to: window).intersects(window.bounds) { return [label] }
             return view.subviews.flatMap(labels)
         }
         var found: [UILabel] = []
-        for _ in 0..<30 {
-            try await Task.sleep(for: .milliseconds(100))
+        var seen = Set<String>()
+        var initialFallbacks = Set<String>()
+        for _ in 0..<180 {
+            try await Task.sleep(for: .milliseconds(8))
             found = labels(in: window)
-            if ["Home", "Library", "Saved", "Settings"].allSatisfy({ title in
-                found.contains(where: { $0.text == title && $0.font.familyName == "Sora" })
-            }) {
-                break
+            for label in found {
+                guard let title = label.text, expected.contains(title) else { continue }
+                seen.insert(title)
+                if label.font.familyName != "Sora" { initialFallbacks.insert("\(title): \(label.font.familyName)") }
             }
+            if seen == expected { break }
         }
+        XCTAssertTrue(initialFallbacks.isEmpty, "Visible chrome changed font after appearing: \(initialFallbacks.sorted())")
         let visibleLabels = found.map { "\($0.text ?? "<empty>"): \($0.font.familyName)" }.joined(separator: ", ")
         for title in ["Home", "Library", "Saved", "Settings"] {
             XCTAssertTrue(found.contains(where: { $0.text == title && $0.font.familyName == "Sora" }), visibleLabels)

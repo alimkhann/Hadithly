@@ -1,5 +1,5 @@
 <resources>
-    <string name="activity_activity">पढ़ने की गतिविधि</string>
+    <string name="activity_activity">आँकड़े</string>
     <string name="activity_goal">पढ़ने का लक्ष्य</string>
     <string name="activity_today">आज का पठन</string>
     <string name="activity_goal_met">लक्ष्य पूरा हुआ</string>
@@ -15,7 +15,7 @@
     <string name="activity_remove">लक्ष्य हटाएँ</string>
     <string name="activity_reset">गतिविधि मिटाएँ</string>
     <string name="activity_reset_detail">पढ़ने का समय और लक्ष्य मिट जाएँगे। सहेजी गई सामग्री और पढ़ने की जगह बनी रहेंगी।</string>
-    <string name="activity_purpose">रीडर में सक्रिय होकर पढ़ने का समय ही गिना जाता है। लंबे विराम नहीं गिने जाते।</string>
+    <string name="activity_purpose">केवल खुले रीडर में बिताया समय गिना जाता है। 90 सेकंड तक कोई गतिविधि न होने, ऐप के बैकग्राउंड में जाने या स्क्रीन लॉक होने पर टाइमर रुक जाता है।</string>
     <string name="activity_guest">अतिथि की गतिविधि केवल इस डिवाइस पर रहती है।</string>
     <string name="activity_skip">अभी नहीं</string>
     <string name="activity_minutes">हर दिन मिनट</string>
@@ -24,4 +24,24 @@
     <string name="activity_decrease">मिनट घटाएँ</string>
     <string name="activity_storage_error">इस डिवाइस पर पढ़ने की गतिविधि खोली या सेव नहीं की जा सकी।</string>
     <string name="activity_opt_out_pending">पढ़ने का समय दर्ज करना रुका हुआ है। इसे बंद करने का बदलाव सहेजा नहीं जा सका। ऐप बंद करने से पहले फिर कोशिश करें।</string>
+    <string name="activity_calendar">पढ़ने का कैलेंडर</string>
+    <string name="activity_previous_month">पिछला महीना</string>
+    <string name="activity_next_month">अगला महीना</string>
+    <string name="activity_future_date">आने वाली तारीख</string>
+    <string name="activity_no_reading">पढ़ने का कोई रिकॉर्ड नहीं</string>
+    <string name="activity_reading_time">पढ़ने का समय</string>
+    <string name="activity_trend_title">पढ़ने का रुझान</string>
+    <string name="activity_trend_7_days">7 दिन</string>
+    <string name="activity_trend_30_days">30 दिन</string>
+    <string name="activity_trend_period">तुलना की अवधि</string>
+    <string name="activity_trend_last_7">पिछले 7 दिन</string>
+    <string name="activity_trend_previous_7">उससे पहले के 7 दिन</string>
+    <string name="activity_trend_last_30">पिछले 30 दिन</string>
+    <string name="activity_trend_previous_30">उससे पहले के 30 दिन</string>
+    <string name="activity_trend_unlock">Hadithly+ से तुलना करें</string>
+    <string name="activity_trend_compare">अलग-अलग अवधियों में अपनी पढ़ने की गतिविधि की तुलना करें।</string>
+    <string name="activity_trend_local">इस डिवाइस पर दर्ज। आज शामिल नहीं है।</string>
+    <string name="activity_joined_hadithly">Hadithly में शामिल हुए</string>
+    <string name="activity_began">पढ़ने की गतिविधि शुरू हुई</string>
+    <string name="activity_before_join">Hadithly में शामिल होने से पहले</string>
 </resources>

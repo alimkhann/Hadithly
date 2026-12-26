@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from local_convex import CLOUD_DEVELOPMENT, PRODUCTION
+from local_convex import CLOUD_DEVELOPMENT, LAYERED_EDGE_DEV_SITE, PRODUCTION
 
 ROOT = Path(__file__).resolve().parents[1]
 URL = "http://192.168.10.11:3798"
@@ -46,7 +46,7 @@ class LocalConvexTests(unittest.TestCase):
         return result.stdout.strip()
 
     def test_only_closed_beta_debug_builds_request_feedback_permissions(self):
-        for channel in ("", "external-beta-preview", "external-beta"):
+        for channel in ("", "external-beta-preview", "external-beta", "testflight-beta"):
             with self.subTest(channel=channel), patch.dict(os.environ, HADITHLY_RELEASE_CHANNEL=channel):
                 self.command("ios", override=CLOUD_DEVELOPMENT)
                 info = plistlib.loads(self.output.read_bytes())
@@ -54,12 +54,13 @@ class LocalConvexTests(unittest.TestCase):
                 self.assertEqual(info.get("HadithlyReleaseChannel"), channel if enabled else None)
                 self.assertEqual("NSMicrophoneUsageDescription" in info, enabled)
                 self.assertEqual("NSSpeechRecognitionUsageDescription" in info, enabled)
-        with patch.dict(os.environ, HADITHLY_RELEASE_CHANNEL="external-beta"):
-            self.command("ios", configuration="Release", override=PRODUCTION)
-            info = plistlib.loads(self.output.read_bytes())
-            self.assertNotIn("HadithlyReleaseChannel", info)
-            self.assertNotIn("NSMicrophoneUsageDescription", info)
-            self.assertNotIn("NSSpeechRecognitionUsageDescription", info)
+        for channel in ("external-beta", "testflight-beta"):
+            with self.subTest(release_channel=channel), patch.dict(os.environ, HADITHLY_RELEASE_CHANNEL=channel):
+                self.command("ios", configuration="Release", override=PRODUCTION)
+                info = plistlib.loads(self.output.read_bytes())
+                self.assertNotIn("HadithlyReleaseChannel", info)
+                self.assertNotIn("NSMicrophoneUsageDescription", info)
+                self.assertNotIn("NSSpeechRecognitionUsageDescription", info)
 
     def test_shared_profile_and_isolated_overrides(self):
         self.assertEqual(self.command("android"), "http://127.0.0.1:3210")
@@ -120,10 +121,34 @@ class LocalConvexTests(unittest.TestCase):
         info = plistlib.loads(self.output.read_bytes())
         self.assertEqual(info["ConvexURL"], CLOUD_DEVELOPMENT)
         self.assertEqual(info["HadithlyReleaseChannel"], "testflight-beta")
+        self.assertEqual(info["ProtectedCorpusEnabled"], "NO")
         self.assertNotIn("LocalQaKey", info)
         self.assertNotIn("NSAppTransportSecurity", info)
-        self.assertNotIn("NSMicrophoneUsageDescription", info)
-        self.assertNotIn("NSSpeechRecognitionUsageDescription", info)
+        self.assertEqual(info["NSMicrophoneUsageDescription"], "Dictate feedback into a draft. Audio is not attached.")
+        self.assertEqual(info["NSSpeechRecognitionUsageDescription"], "Convert your feedback to editable text on this device.")
+        cohort = "a1" * 32
+        self.command("ios", configuration="TestFlightBeta", override=CLOUD_DEVELOPMENT,
+                     settings={**flags, "HADITHLY_PROTECTED_CORPUS_ENABLED": "YES",
+                               "HADITHLY_TESTFLIGHT_COHORT_APPROVAL": cohort})
+        approved = plistlib.loads(self.output.read_bytes())
+        self.assertEqual(approved["ProtectedCorpusEnabled"], "YES")
+        self.assertNotIn(cohort.encode(), self.output.read_bytes())
+        self.assertNotIn("LayeredEdgeConvexSiteOrigin", approved)
+        edge_flags = {**flags, "HADITHLY_PROTECTED_CORPUS_ENABLED": "YES",
+                      "HADITHLY_TESTFLIGHT_COHORT_APPROVAL": cohort,
+                      "HADITHLY_LAYERED_EDGE_CONVEX_SITE_ORIGIN": LAYERED_EDGE_DEV_SITE}
+        self.command("ios", configuration="TestFlightBeta", override=CLOUD_DEVELOPMENT, settings=edge_flags)
+        self.assertEqual(plistlib.loads(self.output.read_bytes())["LayeredEdgeConvexSiteOrigin"], LAYERED_EDGE_DEV_SITE)
+        self.command("ios", configuration="TestFlightBeta", override=CLOUD_DEVELOPMENT,
+                     settings={**edge_flags, "HADITHLY_LAYERED_EDGE_CONVEX_SITE_ORIGIN": "https://unrelated.convex.site"}, success=False)
+        self.command("ios", configuration="TestFlightBeta", override=CLOUD_DEVELOPMENT,
+                     settings={**flags, "HADITHLY_LAYERED_EDGE_CONVEX_SITE_ORIGIN": LAYERED_EDGE_DEV_SITE}, success=False)
+
+        self.command("ios", configuration="TestFlightBeta", override=CLOUD_DEVELOPMENT,
+                     settings={**flags, "HADITHLY_PROTECTED_CORPUS_ENABLED": "YES",
+                               "HADITHLY_TESTFLIGHT_COHORT_APPROVAL": "invalid"}, success=False)
+        self.command("ios", configuration="TestFlightBeta", override=CLOUD_DEVELOPMENT,
+                     settings={**flags, "HADITHLY_TESTFLIGHT_COHORT_APPROVAL": cohort}, success=False)
         for origin in (URL, PRODUCTION):
             self.command("ios", configuration="TestFlightBeta", override=origin, settings=flags, success=False)
         for key, value in (

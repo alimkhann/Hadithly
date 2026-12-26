@@ -254,6 +254,8 @@ struct AutomaticTranslationControl: View {
     let store: PreferencesStore
     let prefix: String
     var draft: Binding<Bool>? = nil
+    var compact = false
+    @Environment(\.readerPalette) private var palette
 
     var body: some View {
         let audience = store.translationAudience()
@@ -270,10 +272,20 @@ struct AutomaticTranslationControl: View {
             )
             .disabled(audience == nil)
             .accessibilityIdentifier("\(prefix).automaticTranslation")
-            Text("Translate missing text automatically, within your allowance. Turn off to translate on request.")
-                .appFont(.footnote)
-            Text("AI translations are labeled and may contain errors. Source details appear when available.")
-                .appFont(.footnote)
+            if compact {
+                Text("AI translations may contain errors.")
+                    .appFont(.caption)
+                    .foregroundStyle(palette.textSecondary)
+                SettingsDisclosure("About AI translations", identifier: "\(prefix).automaticTranslation.details") {
+                    Text("Translate missing text automatically, within your allowance. Turn off to translate on request.")
+                    Text("AI translations are labeled and may contain errors. Source details appear when available.")
+                }
+            } else {
+                Text("Translate missing text automatically, within your allowance. Turn off to translate on request.")
+                    .appFont(.footnote)
+                Text("AI translations are labeled and may contain errors. Source details appear when available.")
+                    .appFont(.footnote)
+            }
         }
     }
 }
@@ -336,7 +348,7 @@ struct ReaderPreferenceSections: View {
             }
             if prefix == "settings" {
                 Section {
-                    AutomaticTranslationControl(store: store, prefix: prefix)
+                    AutomaticTranslationControl(store: store, prefix: prefix, compact: true)
                 }
             }
             Section {

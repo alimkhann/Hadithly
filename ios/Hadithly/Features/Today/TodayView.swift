@@ -52,6 +52,29 @@ enum TodayContentPolicy {
     }
 }
 
+/// Daily reading is a public action and doesn't depend on the account socket.
+private enum DailyHadithTransport {
+    private struct Reply: Decodable {
+        let status: String
+        let value: DailyHadith?
+    }
+
+    static func fetch(endpoint: URL, locale: String, timezone: String) async throws -> DailyHadith? {
+        var request = URLRequest(url: endpoint.appendingPathComponent("api/action"), timeoutInterval: 6)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "path": "actions/daily:getDailyHadith",
+            "format": "json",
+            "args": ["timezone": timezone, "translationLocale": locale],
+        ])
+        let bytes = try await URLSessionOfflineTransport.fetchBounded(request, limit: 512 * 1024, exactLength: false)
+        let reply = try JSONDecoder().decode(Reply.self, from: bytes)
+        guard reply.status == "success" else { throw URLError(.badServerResponse) }
+        return reply.value
+    }
+}
+
 private struct CachedDailyHadith: Codable { let hadith: DailyHadith }
 private enum DailyHadithCache {
     private static func key(locale: String, timezone: String) -> String {
@@ -70,9 +93,21 @@ private enum DailyHadithCache {
 }
 
 struct TodayGreetingText: View {
+    #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+    @ObservedObject private var livePreview = LivePreviewObserver.shared
+    #endif
     let name: String?
     @Environment(\.locale) private var locale
     var body: some View {
+        #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+        return AnyView(greetingContent)
+        #else
+        return greetingContent
+        #endif
+    }
+
+    @ViewBuilder
+    var greetingContent: some View {
         if let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Text(AppLocalization.format("As-salamu alaykum, %@", locale: locale, name.trimmingCharacters(in: .whitespacesAndNewlines)))
         } else {
@@ -121,9 +156,629 @@ private struct TodayColumns: Layout {
     }
 }
 
+enum HomeReadingRecord: Equatable {
+    case library(ProgressEntry, HadithRef)
+    case guest(GuestLayeredReadingPosition)
+
+    var slug: String {
+        switch self {
+        case .library(let entry, _): entry.collectionSlug
+        case .guest(let receipt): receipt.collection
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .library(_, let hadith): LibraryEditionGroup.collectionDisplayTitle(for: hadith.collectionSlug, original: hadith.collectionName)
+        case .guest(let receipt): LibraryEditionGroup.collectionDisplayTitle(for: receipt.collection, original: receipt.collectionName)
+        }
+    }
+
+    var updatedAt: Date {
+        switch self {
+        case .library(let entry, _): entry.updatedAt
+        case .guest(let receipt): Date(timeIntervalSince1970: receipt.updatedAt / 1_000)
+        }
+    }
+
+    var reference: String {
+        switch self {
+        case .library(_, let hadith): hadith.referenceDisplay
+        case .guest(let receipt): receipt.reference
+        }
+    }
+
+    var target: ReaderOpenTarget {
+        let source = ReaderEntrySource.continueReading(slug)
+        switch self {
+        case .library(let entry, let hadith): return .resume(entry, hadith: hadith, entrySource: source)
+        case .guest(let receipt): return .resumeGuest(receipt, entrySource: source)
+        }
+    }
+}
+
+enum HomeReadingHistory {
+    static let recommendations = ["bukhari", "muslim", "abu-dawood"]
+
+    static func workID(for slug: String) -> String {
+        switch slug {
+        case "fawaz-bukhari": "bukhari"
+        case "fawaz-muslim": "muslim"
+        case "fawaz-abudawud": "abu-dawood"
+        default: LibraryEditionGroup.workID(for: slug)
+        }
+    }
+
+    static func coverPosition(for slug: String) -> Int {
+        ReaderModels.collections.firstIndex { $0.slug == workID(for: slug) }.map { $0 + 1 } ?? 0
+    }
+
+    static func recent(entries: [ProgressEntry], guest: [GuestLayeredReadingPosition]) -> [HomeReadingRecord] {
+        let account = ContinueWidgetRoute.exactLibraryEntries(from: entries).compactMap { entry in
+            entry.hadith.map { HomeReadingRecord.library(entry, $0) }
+        }
+        let candidates = account + guest.filter(\.isValid).map(HomeReadingRecord.guest)
+        var seen = Set<String>()
+        return Array(candidates.sorted {
+            if $0.updatedAt != $1.updatedAt { return $0.updatedAt > $1.updatedAt }
+            if $0.slug != $1.slug { return $0.slug < $1.slug }
+            if case .library = $0, case .guest = $1 { return true }
+            return false
+        }.filter { seen.insert(workID(for: $0.slug)).inserted }.prefix(3))
+    }
+}
+
+private struct HomeBookCard: Identifiable {
+    let id: String
+    let slug: String
+    let name: String
+    var reference: String?
+    var progress: ContinueReadingProgress?
+    var progressPending = false
+    var record: HomeReadingRecord?
+
+    var coverPosition: Int {
+        HomeReadingHistory.coverPosition(for: slug)
+    }
+}
+
+private struct HomeBookCenter: Equatable, Sendable {
+    let slot: Int
+    let distance: CGFloat
+}
+
+private struct HomeBookCenterKey: PreferenceKey {
+    static let defaultValue: HomeBookCenter? = nil
+
+    static func reduce(value: inout HomeBookCenter?, nextValue: () -> HomeBookCenter?) {
+        guard let next = nextValue() else { return }
+        if let value, next.distance >= value.distance { return }
+        value = next
+    }
+}
+
+private struct HomeBookCarousel: View {
+    let cards: [HomeBookCard]
+    let looping: Bool
+    let namespace: Namespace.ID
+    let open: (HomeBookCard, ReaderEntrySource) -> Void
+    @State private var position: Int?
+    @State private var actualCenter: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.locale) private var locale
+
+    init(cards: [HomeBookCard], looping: Bool, namespace: Namespace.ID,
+         open: @escaping (HomeBookCard, ReaderEntrySource) -> Void) {
+        self.cards = cards
+        self.looping = looping
+        self.namespace = namespace
+        self.open = open
+        _position = State(initialValue: looping ? cards.count * 50 : 0)
+    }
+
+    private var loops: Bool { looping && !voiceOver && cards.count > 1 }
+    private var count: Int { cards.count * (loops ? 101 : 1) }
+    private var centered: Int { loops ? cards.count * 50 : 0 }
+    private var selected: HomeBookCard? {
+        guard !cards.isEmpty else { return nil }
+        return cards[max(0, actualCenter ?? position ?? centered) % cards.count]
+    }
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            GeometryReader { viewport in
+                let width = min(viewport.size.width * 0.43, viewport.size.height * 0.65)
+                let center = viewport.frame(in: .global).midX
+                let stride = width + Theme.Spacing.md
+                let reduced = reduceMotion || voiceOver
+                ScrollViewReader { scroll in
+                    ScrollView(.horizontal) {
+                        LazyHStack(spacing: Theme.Spacing.md) {
+                            ForEach(0..<count, id: \.self) { slot in
+                                let card = cards[slot % cards.count]
+                                let source: ReaderEntrySource = looping
+                                    ? .homeRecommendation(card.slug, slot: slot) : .continueReading(card.slug)
+                                Button {
+                                    open(card, source)
+                                } label: {
+                                    CollectionCover.catalog(slug: card.slug)
+                                        .readerEntrySource(source, in: namespace)
+                                        .frame(width: width, height: viewport.size.height)
+                                        .visualEffect { cover, frame in
+                                            let offset = frame.frame(in: .global).midX - center
+                                            return cover.scaleEffect(WelcomeStrip.scale(offset: offset, stride: stride,
+                                                                                        reduced: reduced))
+                                        }
+                                }
+                                .buttonStyle(QuietPressStyle())
+                                .accessibilityLabel(Text(verbatim: card.name))
+                                .accessibilityValue(Text(verbatim: card.progress?.label(locale: locale) ?? card.reference ?? ""))
+                                .accessibilityIdentifier((looping ? "today.startCard." : "today.continueCard.") + card.slug)
+                                .background {
+                                    GeometryReader { frame in
+                                        Color.clear.preference(key: HomeBookCenterKey.self,
+                                            value: .init(slot: slot, distance: abs(frame.frame(in: .global).midX - center)))
+                                    }
+                                }
+                                .id(slot)
+                            }
+                        }
+                        .scrollTargetLayout()
+                    }
+                    .scrollPosition(id: $position, anchor: .center)
+                    .contentMargins(.horizontal, max(0, (viewport.size.width - width) / 2), for: .scrollContent)
+                    .scrollIndicators(.hidden)
+                    .modifier(WelcomeSnap(enabled: true))
+                    .modifier(HomeBookLoopRebase(position: $position, count: cards.count, looping: loops))
+                    .onPreferenceChange(HomeBookCenterKey.self) { center in
+                        if actualCenter != center?.slot { actualCenter = center?.slot }
+                    }
+                    .task(id: centered) {
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        var transaction = Transaction(animation: nil)
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) {
+                            position = centered
+                            scroll.scrollTo(centered, anchor: .center)
+                        }
+                    }
+                }
+            }
+            .frame(height: typeSize.isAccessibilitySize ? 240 : 222)
+            .padding(.horizontal, -Theme.Spacing.lg)
+            if let selected {
+                if let progress = selected.progress {
+                    ProgressView(value: progress.fraction)
+                        .tint(Theme.accent)
+                        .frame(maxWidth: 190)
+                        .accessibilityHidden(true)
+                } else if selected.progressPending {
+                    ContentSkeleton(kind: .progressLine, label: "Loading reading progress")
+                }
+                Text(verbatim: selected.name)
+                    .appFont(.subheadline, weight: .semibold)
+                    .foregroundStyle(Theme.textPrimary)
+                    .multilineTextAlignment(.center)
+                if let reference = selected.progress?.label(locale: locale) ?? selected.reference {
+                    Text(verbatim: reference)
+                        .appFont(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+        }
+        .onChange(of: cards.map(\.id)) { _, _ in position = centered }
+        .onChange(of: voiceOver) { _, _ in position = centered }
+    }
+}
+
+private struct HomeBookLoopRebase: ViewModifier {
+    @Binding var position: Int?
+    let count: Int
+    let looping: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollPhaseChange { _, phase in
+                guard phase == .idle, looping, count > 1, let current = position,
+                      current < count * 2 || current >= count * 99
+                else { return }
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { position = count * 50 + current % count }
+            }
+        } else { content }
+    }
+}
+
+private struct HomeGoalRing: View {
+    let progress: ReadingProgress
+    let palette: ReaderPalette
+    let action: () -> Void
+    @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var minutes: Int64 { max(0, progress.todayMillis / 60_000) }
+    private var target: Int { max(0, progress.targetMinutes) }
+    private var fraction: CGFloat {
+        target > 0 ? min(1, max(0, CGFloat(progress.todayMillis) / (CGFloat(target) * 60_000))) : 0
+    }
+
+    var body: some View {
+        let button = Button(action: action) {
+            ZStack(alignment: .bottom) {
+                Circle()
+                    .trim(from: 0, to: 0.75)
+                    .stroke(palette.interactiveSoft, style: .init(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(135))
+                Circle()
+                    .trim(from: 0, to: 0.75 * fraction)
+                    .stroke(palette.interactive, style: .init(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(135))
+                    .opacity(fraction > 0 ? 1 : 0)
+                VStack(spacing: 0) {
+                    Text(verbatim: minutes.formatted(.number.locale(locale)))
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .contentTransition(.numericText())
+                    Text(verbatim: target.formatted(.number.locale(locale)))
+                        .font(.system(size: 8, weight: .medium).monospacedDigit())
+                        .foregroundStyle(palette.textSecondary)
+                }
+                .foregroundStyle(palette.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.42)
+                .frame(width: 22)
+                .padding(.bottom, 2)
+            }
+            .frame(width: 31, height: 31)
+            .frame(width: 36, height: 36)
+            .padding(Theme.Spacing.xs)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("home_title", tableName: "ReadingActivity"))
+        .accessibilityValue(Text(verbatim: [
+            String(localized: "today", table: "ReadingActivity", locale: locale) + ": " + duration(minutes),
+            String(localized: "goal", table: "ReadingActivity", locale: locale) + ": " + duration(Int64(target))
+        ].joined(separator: ", ")))
+        .accessibilityIdentifier("today.readingGoalRing")
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: fraction)
+
+        if #available(iOS 26.0, *) {
+            button.glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            button.background(.regularMaterial, in: Circle())
+        }
+    }
+
+    private func duration(_ minutes: Int64) -> String {
+        Duration.seconds(minutes * 60).formatted(.units(allowed: [.minutes], width: .wide).locale(locale))
+    }
+}
+
+private struct HomeReadingGoalsScroll: ViewModifier {
+    let request: Int
+    let offset: CGFloat?
+    let spread: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.modifier(HomeReadingGoalsScrollPosition(request: request, offset: offset, spread: spread))
+        } else {
+            content
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct HomeReadingGoalsScrollPosition: ViewModifier {
+    let request: Int
+    let offset: CGFloat?
+    let spread: Bool
+    @State private var position = ScrollPosition(edge: .top)
+    @State private var handledRequest = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onChange(of: request) { _, _ in scrollIfRequested() }
+            .onChange(of: offset) { _, _ in scrollIfRequested() }
+    }
+
+    private func scrollIfRequested() {
+        guard handledRequest != request, let offset, offset.isFinite else { return }
+        handledRequest = request
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
+            position.scrollTo(y: max(0, offset))
+        }
+    }
+}
+
+private struct ActivityWidgetRequestKey: EnvironmentKey { static let defaultValue: Binding<ReadingWidgetDestination?>? = nil }
+extension EnvironmentValues {
+    var activityWidgetRequest: Binding<ReadingWidgetDestination?>? {
+        get { self[ActivityWidgetRequestKey.self] }
+        set { self[ActivityWidgetRequestKey.self] = newValue }
+    }
+}
+
+private struct DailyShortcutRequestKey: EnvironmentKey { static let defaultValue: Binding<UUID?>? = nil }
+extension EnvironmentValues {
+    var dailyShortcutRequest: Binding<UUID?>? {
+        get { self[DailyShortcutRequestKey.self] }
+        set { self[DailyShortcutRequestKey.self] = newValue }
+    }
+}
+
+/// A single short acknowledgement precedes the existing offer route. The
+/// account captured at touch-down is revalidated before performing the action.
+enum HomePlusMotionPolicy {
+    static let tapDuration: Double = 0.30
+    static let revealHold: Double = 0.10
+
+    // The template image is 420 × 55, with 51 visible rows.
+    static let visibleWordmarkRatio: CGFloat = 51 / 420
+    static let idleSweepDuration: Double = 0.65
+    static let idleRest: Double = 8
+
+    static func isVisible(scope: ReadingActivityScope?, confirmedPlus: Bool, privatePreview: Bool) -> Bool {
+        scope != nil && !confirmedPlus && !privatePreview
+    }
+
+    static func permits(requested: ReadingActivityScope, current: ReadingActivityScope?,
+                        confirmedPlus: Bool, homeVisible: Bool) -> Bool {
+        requested == current && !confirmedPlus && homeVisible
+    }
+
+    static func allowsMotion(reduced: Bool, lowPower: Bool, homeVisible: Bool) -> Bool {
+        !reduced && !lowPower && homeVisible
+    }
+}
+
+private struct HomePlusWordmark: View {
+    let wordmarkWidth: CGFloat
+    let scene: ReaderPreset
+    let sceneDark: Bool
+    let scope: ReadingActivityScope?
+    let homeVisible: Bool
+    let member: Bool
+    let onOpen: (ReadingActivityScope) -> Bool
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.layoutDirection) private var direction
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @State private var reveal: CGFloat = 0
+    @State private var ripple: CGFloat = 0
+    @State private var idleShine: CGFloat = -1.5
+    @State private var idleScale: CGFloat = 1
+    @State private var tapping = false
+    @State private var pressScale: CGFloat = 1
+    @State private var requestedOpen = false
+    @State private var headerOnscreen = true
+    @State private var measuredMarkWidth: CGFloat?
+    @State private var tapTask: Task<Void, Never>?
+
+    private var pigment: Color { PaywallAccent.pigment(for: scene, dark: sceneDark) }
+    private var highlight: Color { pigment.opacity(0.90) }
+    private var plusHeight: CGFloat {
+        (measuredMarkWidth ?? wordmarkWidth) * HomePlusMotionPolicy.visibleWordmarkRatio
+    }
+    private var motionAllowed: Bool {
+        HomePlusMotionPolicy.allowsMotion(reduced: reduced, lowPower: lowPower, homeVisible: homeVisible)
+    }
+    private var idleAllowed: Bool { motionAllowed && headerOnscreen && scope != nil && !member && !tapping && !requestedOpen && !opaque }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            mark
+                .frame(maxWidth: wordmarkWidth)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measuredMarkWidth = $0 }
+                .layoutPriority(1)
+                .accessibilityLabel(Text("Home"))
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("today.homeHeading")
+            if scope != nil { plusButton }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .onGeometryChange(for: Bool.self) { proxy in
+            proxy.frame(in: .scrollView(axis: .vertical)).maxY > 0
+        } action: { headerOnscreen = $0 }
+        .task(id: idleAllowed) { await idleLoop() }
+        .onChange(of: headerOnscreen) { _, visible in if !visible && !requestedOpen { resetTap() } }
+        .onChange(of: homeVisible) { _, visible in
+            if visible && requestedOpen { resetTap() }
+            else if !visible && !requestedOpen { resetTap() }
+        }
+        .onChange(of: scope) { _, _ in resetTap() }
+        .onChange(of: reduced) { _, value in if value && tapping { resetTap() } }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+            if lowPower && tapping { resetTap() }
+        }
+        .onDisappear { resetTap() }
+    }
+
+    private var glyph: some View {
+        Image("HadithlyWordmark")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+    }
+
+    private var mark: some View {
+        glyph.foregroundStyle(Theme.textPrimary)
+            .overlay {
+                    GeometryReader { proxy in
+                        let width = proxy.size.width
+                        let isRTL = direction == .rightToLeft
+                        // First the nearest letters become pigment, then the far
+                        // edge. All pigment is masked to the real wordmark.
+                        let sweepDirection: CGFloat = isRTL ? -1 : 1
+                        glyph
+                            .foregroundStyle(
+                                LinearGradient(colors: [highlight, pigment, highlight, pigment],
+                                               startPoint: .top, endPoint: .bottom)
+                            )
+                            .mask {
+                                LinearGradient(
+                                    stops: [.init(color: .clear, location: 0),
+                                            .init(color: .white, location: 0.15),
+                                            .init(color: .white, location: 1)],
+                                    startPoint: isRTL ? .trailing : .leading,
+                                    endPoint: isRTL ? .leading : .trailing
+                                )
+                                .frame(width: width * 1.5)
+                                .frame(maxWidth: .infinity)
+                                .offset(x: sweepDirection * width * 1.3 * (1 - reveal))
+                            }
+                    }
+                    .opacity(min(1, Double(reveal * 4)))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+    }
+
+    private var plusGlyph: some View {
+        // A rounded, substantial cross, matching the visible cap-height of
+        // the artwork itself (not its transparent image bounds).
+        let thickness = plusHeight * 0.28
+        return Path { path in
+            let inset = thickness / 2
+            let center = plusHeight / 2
+            path.move(to: CGPoint(x: center, y: inset))
+            path.addLine(to: CGPoint(x: center, y: plusHeight - inset))
+            path.move(to: CGPoint(x: inset, y: center))
+            path.addLine(to: CGPoint(x: plusHeight - inset, y: center))
+        }
+        .stroke(style: StrokeStyle(lineWidth: thickness, lineCap: .round, lineJoin: .round))
+        .frame(width: plusHeight, height: plusHeight)
+    }
+
+    private var plusButton: some View {
+        Button(action: press) {
+            ZStack {
+                // The tap echo expands from the cross itself; no enclosing
+                // badge or visible circular background.
+                plusGlyph
+                    .foregroundStyle(highlight)
+                    .scaleEffect(1 + 0.9 * ripple)
+                    .opacity(tapping || requestedOpen ? Double(1 - ripple) * 0.44 : 0)
+                    .allowsHitTesting(false)
+
+                ZStack {
+                    if opaque {
+                        plusGlyph.foregroundStyle(pigment)
+                    } else {
+                        LinearGradient(
+                            stops: [.init(color: highlight, location: 0),
+                                    .init(color: pigment, location: 0.44),
+                                    .init(color: highlight, location: 0.62),
+                                    .init(color: pigment, location: 1)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing
+                        )
+                        .overlay {
+                            Rectangle()
+                                .fill(LinearGradient(colors: [.clear, .white.opacity(0.8), .clear],
+                                                     startPoint: .leading, endPoint: .trailing))
+                                .frame(width: plusHeight * 0.65, height: plusHeight * 1.7)
+                                .rotationEffect(.degrees(17))
+                                .offset(x: plusHeight * idleShine)
+                        }
+                        .frame(width: plusHeight, height: plusHeight)
+                        .mask { plusGlyph }
+                    }
+                }
+                .scaleEffect(idleScale * pressScale)
+            }
+            .padding(.leading, 3)
+            .frame(width: max(44, plusHeight + 6), height: max(44, plusHeight + 6), alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(homeVisible && !tapping && !requestedOpen)
+        .accessibilityLabel(Text(verbatim: "Hadithly+"))
+        .accessibilityHint(member ? Text("Manage subscription") : Text("See plans"))
+        .accessibilityIdentifier("today.plus")
+    }
+
+    @MainActor private func press() {
+        guard !tapping, !requestedOpen, homeVisible, let scope else { return }
+        AppHaptics.impact(.soft)
+        if !motionAllowed {
+            _ = onOpen(scope)
+            return
+        }
+        tapping = true
+        withAnimation(.easeOut(duration: 0.10)) { pressScale = 0.94 }
+        ripple = 0
+        reveal = 0
+        tapTask?.cancel()
+        tapTask = Task { @MainActor in
+            // One display interval establishes the initial cross before its
+            // scale/fade begins; the wordmark stays anchored throughout.
+            do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: HomePlusMotionPolicy.tapDuration)) {
+                reveal = 1
+                ripple = 1
+                pressScale = 1
+            }
+            do { try await Task.sleep(for: .seconds(HomePlusMotionPolicy.tapDuration + HomePlusMotionPolicy.revealHold)) }
+            catch { return }
+            guard !Task.isCancelled, self.scope == scope, homeVisible else { resetTap(); return }
+            requestedOpen = true
+            tapping = false
+            if !onOpen(scope) { resetTap() }
+        }
+    }
+
+    @MainActor private func resetTap() {
+        tapTask?.cancel()
+        tapTask = nil
+        tapping = false
+        requestedOpen = false
+        pressScale = 1
+        reveal = 0
+        ripple = 0
+    }
+
+    @MainActor private func idleLoop() async {
+        defer { idleShine = -1.5; idleScale = 1 }
+        guard idleAllowed else { return }
+        do {
+            try await Task.sleep(for: .seconds(1.5))
+            while !Task.isCancelled {
+                idleShine = -1.5
+                withAnimation(.easeInOut(duration: HomePlusMotionPolicy.idleSweepDuration)) { idleShine = 1.5 }
+                withAnimation(.easeOut(duration: 0.25)) { idleScale = 1.025 }
+                try await Task.sleep(for: .seconds(0.28))
+                withAnimation(.easeOut(duration: 0.37)) { idleScale = 1 }
+                try await Task.sleep(for: .seconds(HomePlusMotionPolicy.idleRest))
+            }
+        } catch { return }
+    }
+}
+
 struct TodayView: View {
+    #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+    @ObservedObject private var livePreview = LivePreviewObserver.shared
+    #endif
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.homeHandoffLayoutReady) private var homeHandoffLayoutReady
+    @Environment(ReadingActivity.self) private var readingActivity: ReadingActivity?
+    private enum HomeAnchor { case readingGoals, daily, consistency, content, bottom }
+    @Environment(\.dailyShortcutRequest) private var dailyShortcutRequest
+    @Environment(\.activityWidgetRequest) private var activityWidgetRequest
+    @State private var readingGoalsOffset: CGFloat?
+    @State private var readingGoalsScrollRequest = 0
     @State private var fold: ClosedRange<CGFloat>?
     @ScaledMetric(relativeTo: .body) private var minimumReadingWidth: CGFloat = 250
 
@@ -135,37 +790,89 @@ struct TodayView: View {
             division: viewport.verticalReadingDivision)
         let portrait = regular && !spread
         let measure = ReadingStage.column - 2 * Theme.Spacing.xl
-        let width = min(measure, max(0, viewport.size.width - 2 * Theme.Spacing.lg))
-        let tileWidth = portrait ? max(142, (width - 2 * Theme.Spacing.md) / 3) : 142
         let layout =
             spread
             ? AnyLayout(TodayColumns(fold: fold, minimumReadingWidth: minimumReadingWidth))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: portrait ? Theme.Spacing.xxl : Theme.Spacing.xl))
-        return ScrollView {
-            VStack(alignment: .leading, spacing: portrait ? Theme.Spacing.xl : TabHeading.contentGap) {
-                header
-                continueReadingSection
-                layout {
-                    dailySection.layoutValue(key: DailyPassageColumn.self, value: true)
-                    libraryShelf(tileWidth: tileWidth)
+        return ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: portrait ? Theme.Spacing.xl : TabHeading.contentGap) {
+                    header {
+                        if #available(iOS 18.0, *) {
+                            readingGoalsScrollRequest += 1
+                        } else {
+                            withAnimation(reducedMotion ? nil : .easeInOut(duration: 0.35)) {
+                                scroll.scrollTo(HomeAnchor.readingGoals, anchor: .top)
+                            }
+                        }
+                    }.modifier(HomeHandoffBeat(index: 0))
+                    continueReadingSection
+                    layout {
+                        dailySection
+                            .id(HomeAnchor.daily)
+                            .modifier(HomeHandoffBeat(index: 2))
+                            .layoutValue(key: DailyPassageColumn.self, value: true)
+                        HomeReadingGoalsCard(onKeepReading: keepReading)
+                            .modifier(HomeHandoffBeat(index: 3))
+                            .id(HomeAnchor.readingGoals)
+                            .onGeometryChange(for: CGFloat.self) {
+                                $0.frame(in: .named(HomeAnchor.content)).minY
+                            } action: { offset in
+                                readingGoalsOffset = offset
+                            }
+                    }
+                    .onGeometryChange(for: ClosedRange<CGFloat>?.self) { proxy in
+                        proxy.verticalReadingDivision
+                    } action: {
+                        fold = $0
+                    }
+                    HomeReadingCalendarCard()
+                        .id(HomeAnchor.consistency)
+                        .modifier(HomeHandoffBeat(index: 4))
+                    Color.clear.frame(height: 0).id(HomeAnchor.bottom).accessibilityHidden(true)
                 }
-                .onGeometryChange(for: ClosedRange<CGFloat>?.self) { proxy in
-                    proxy.verticalReadingDivision
-                } action: {
-                    fold = $0
+                .frame(maxWidth: portrait ? measure : 1_160)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.bottom, Theme.Spacing.lg)
+                .coordinateSpace(name: HomeAnchor.content)
+            }
+            .modifier(HomeReadingGoalsScroll(request: readingGoalsScrollRequest, offset: readingGoalsOffset, spread: spread))
+            .contentMargins(.top, portrait ? Theme.Spacing.xl : TabHeading.topInset, for: .scrollContent)
+            .scenicHeader()
+            .task(id: activityWidgetRequest?.wrappedValue) {
+                guard let binding = activityWidgetRequest, let destination = binding.wrappedValue else { return }
+                await Task.yield()
+                guard !Task.isCancelled, binding.wrappedValue == destination else { return }
+                binding.wrappedValue = nil
+                withAnimation(reducedMotion ? nil : .easeInOut(duration: 0.35)) {
+                    scroll.scrollTo(destination == .goal ? HomeAnchor.readingGoals : HomeAnchor.consistency, anchor: .top)
                 }
             }
-            .frame(maxWidth: portrait ? measure : 1_160)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.bottom, Theme.Spacing.lg)
+            .task(id: dailyShortcutRequest?.wrappedValue) {
+                guard let binding = dailyShortcutRequest, let request = binding.wrappedValue else { return }
+                await Task.yield()
+                guard !Task.isCancelled, binding.wrappedValue == request else { return }
+                binding.wrappedValue = nil
+                withAnimation(reducedMotion ? nil : .easeInOut(duration: 0.35)) {
+                    scroll.scrollTo(HomeAnchor.daily, anchor: .top)
+                }
+            }
         }
-        .contentMargins(.top, portrait ? Theme.Spacing.xl : TabHeading.topInset, for: .scrollContent)
-        .scenicHeader()
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            if size.width > 0, size.height > 0, let readiness = homeHandoffLayoutReady,
+               !readiness.wrappedValue {
+                readiness.wrappedValue = true
+            }
+        }
     }
 
     let readerEntry: ReaderEntryPresentation
     let openSettings: () -> Void
+    var homePlusScope: ReadingActivityScope? = nil
+    var homePlusVisible = false
+    var appearancePreviewOnly = false
+    var openPlus: (ReadingActivityScope) -> Bool = { _ in false }
     @Environment(\.locale) private var locale
     @Environment(AppEnvironment.self) private var environment
     @Environment(Clerk.self) private var clerk: Clerk?
@@ -178,20 +885,29 @@ struct TodayView: View {
     @State private var undoNotice: SavedUndoNotice?
     @State private var dailyHadith: DailyHadith?
     @State private var isLoadingDaily = true
+    @State private var dailyRequest = UUID()
     @State private var loadFailed = false
     @State private var isOffline = false
     @State private var noteTarget: DailyHadith?
     @State private var showingDailySource = false
     @ScaledMetric(relativeTo: .title2) private var wordmarkWidth: CGFloat = 142
     @State private var readingRouteTask: Task<Void, Never>?
+    @State private var showReadingRouteUnavailable = false
 
 #if DEBUG
     private var previewState: String?
     @State private var previewRequests = 0
-    init(readerEntry: ReaderEntryPresentation, openSettings: @escaping () -> Void = {}, previewState: String? = nil) {
+    init(readerEntry: ReaderEntryPresentation, openSettings: @escaping () -> Void = {}, previewState: String? = nil,
+         homePlusScope: ReadingActivityScope? = nil, homePlusVisible: Bool = false,
+         appearancePreviewOnly: Bool = false,
+         openPlus: @escaping (ReadingActivityScope) -> Bool = { _ in false }) {
         self.readerEntry = readerEntry
         self.openSettings = openSettings
         self.previewState = previewState
+        self.homePlusScope = homePlusScope
+        self.homePlusVisible = homePlusVisible
+        self.appearancePreviewOnly = appearancePreviewOnly
+        self.openPlus = openPlus
     }
 #endif
 
@@ -200,33 +916,84 @@ struct TodayView: View {
         ReaderPalette.resolvedApp(preferences, systemDark: systemColorScheme == .dark)
     }
 
-    private var guestContinue: GuestLayeredReadingPosition? {
-        guard clerk?.session == nil else { return nil }
-        return GuestReaderEntry.position(in: environment)
+    private var guestContinues: [GuestLayeredReadingPosition] {
+        guard clerk?.session == nil else { return [] }
+        return GuestReaderEntry.positions(in: environment)
     }
 
-    private var continueEntries: [ProgressEntry] {
+    private var recentReading: [HomeReadingRecord] {
         #if DEBUG
         if previewState == "wadi" {
             let sample = NativeFinishingFixtureView.wadiDaily
-            return [ProgressEntry(collectionSlug: sample.collectionSlug, hadith: sample.ref, updatedAt: .now)]
+            let entry = ProgressEntry(collectionSlug: sample.collectionSlug, hadith: sample.ref,
+                                      updatedAt: Date(timeIntervalSince1970: 0))
+            return [.library(entry, sample.ref)]
         }
         #endif
-        let exactEntries = ContinueWidgetRoute.exactLibraryEntries(from: library.progress)
-        guard let local = guestContinue else { return exactEntries }
-        let date = Date(timeIntervalSince1970: local.updatedAt / 1000)
-        if exactEntries.contains(where: { $0.collectionSlug == local.collection && $0.updatedAt >= date }) {
-            return exactEntries
+        guard !AppMode.isPrivatePreview, environment.offline.usesAuthoritativeReaderCatalog else {
+            return HomeReadingHistory.recent(entries: library.progress, guest: guestContinues)
         }
-        let ref = HadithRef(
-            hadithId: local.canonicalID, collectionSlug: local.collection, collectionName: local.collectionName,
-            volumeId: local.volumeID, hadithNumber: nil, arabicText: "", englishText: nil,
-            referenceDisplay: local.reference)
-        return exactEntries.filter { $0.collectionSlug != local.collection }
-            + [ProgressEntry(collectionSlug: local.collection, hadith: ref, updatedAt: date)]
+        let admitted = Set(shelfCollections.map(\.slug))
+        return HomeReadingHistory.recent(
+            entries: library.progress.filter { admitted.contains($0.collectionSlug) },
+            guest: guestContinues.filter { admitted.contains($0.collection) })
+
+    }
+
+    private var recommendations: [HomeBookCard] {
+        let visible = LibraryEditionGroup.visible(shelfCollections)
+        return HomeReadingHistory.recommendations.compactMap { slug in
+            guard AppMode.isPrivatePreview || !environment.offline.usesAuthoritativeReaderCatalog ||
+                    visible.contains(where: { $0.id == slug }) else { return nil }
+            return ReaderModels.collections.first { $0.slug == slug }.map {
+                HomeBookCard(id: slug, slug: slug, name: slug == "abu-dawood" ? "Sunan Abu Dawud" : $0.name)
+            }
+        }
+    }
+
+    private var recentCards: [HomeBookCard] {
+        recentReading.map { record in
+            let progress: ContinueReadingProgress?
+            let progressPending: Bool
+            switch record {
+            case .library(let entry, let hadith):
+                progress = continueProgress(entry, hadith: hadith)
+                progressPending = progress == nil && hadith.provider == "sunnah_now" && environment.widgetProgress.isLoading
+            case .guest:
+                progress = nil
+                progressPending = false
+            }
+            return HomeBookCard(id: HomeReadingHistory.workID(for: record.slug), slug: record.slug,
+                                name: record.name, reference: record.reference, progress: progress,
+                                progressPending: progressPending, record: record)
+        }
     }
 
     var body: some View {
+        #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+        return AnyView(renderedContent)
+        #else
+        return renderedContent
+        #endif
+    }
+
+    @ViewBuilder private var renderedContent: some View {
+        if appearancePreviewOnly {
+            VStack(alignment: .leading, spacing: TabHeading.contentGap) {
+                header(onReadingGoals: {})
+                continueReadingSection
+            }
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.top, TabHeading.topInset)
+            .padding(.bottom, Theme.Spacing.sm)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        } else {
+            todayContent
+        }
+    }
+
+    var todayContent: some View {
         GeometryReader { viewport in
             dashboard(in: viewport)
         }
@@ -253,7 +1020,13 @@ struct TodayView: View {
             await loadDailyHadith()
         }
         .onDisappear { readingRouteTask?.cancel() }
-        .refreshable { await loadDailyHadith() }
+        .refreshable {
+            if environment.offline.usesAuthoritativeReaderCatalog { await environment.offline.refreshContentCatalog() }
+            await loadDailyHadith()
+        }
+        .alert("Could not open this collection", isPresented: $showReadingRouteUnavailable) {
+            Button("OK", role: .cancel) {}
+        }
         .sheet(item: $noteTarget) { hadith in
             TodayNoteEditor(
                 initialContent: library.notes.first(where: { $0.hadith?.hadithId == hadith._id })?.noteContent,
@@ -271,25 +1044,26 @@ struct TodayView: View {
         }
     }
 
-    private var header: some View {
+    private func header(onReadingGoals: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             HStack(spacing: Theme.Spacing.md) {
-                Image("HadithlyWordmark")
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(maxWidth: wordmarkWidth)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .accessibilityLabel(Text("Home"))
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("today.homeHeading")
-                profileButton
+                HomePlusWordmark(wordmarkWidth: wordmarkWidth,
+                                 scene: preferences.appScenery(systemDark: systemColorScheme == .dark), sceneDark: readerPalette.isDark,
+                                 scope: homePlusScope, homeVisible: homePlusVisible, member: environment.purchases.hasProEntitlement, onOpen: openPlus)
+                HStack(spacing: Theme.Spacing.sm) {
+                    if let activity = readingActivity, let scope = currentReadingActivityScope(clerk),
+                       activity.isBound(to: scope), !activity.storageUnavailable {
+                        HomeGoalRing(progress: activity.progress, palette: readerPalette, action: onReadingGoals)
+                    }
+                    profileButton
+                }
             }
-            greeting
-                .appFont(.subheadline)
-                .foregroundStyle(Theme.textPrimary.opacity(0.92))
-                .accessibilityIdentifier("today.greeting")
+            TimelineView(.everyMinute) { context in
+                Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide).locale(locale))
+                    .appFont(.subheadline)
+                    .foregroundStyle(Theme.textPrimary.opacity(0.92))
+                    .accessibilityIdentifier("today.date")
+            }
         }
         .shadow(color: Theme.background.opacity(0.40), radius: 4, y: 1)
     }
@@ -299,73 +1073,120 @@ struct TodayView: View {
             readingRouteTask?.cancel()
             openSettings()
         } label: {
-            Group {
-                if let imageURL = clerk?.user?.imageUrl, let url = URL(string: imageURL) {
-                    AsyncImage(url: url) { phase in
-                        if let image = phase.image {
-                            image.resizable().scaledToFill()
-                        } else {
-                            profilePlaceholder
-                        }
-                    }
-                } else {
-                    profilePlaceholder
-                }
-            }
-            .frame(width: 36, height: 36)
-            .clipShape(Circle())
+            let owner = currentLibrarySession()
+            let user = clerk?.session?.status == .active && clerk?.session?.id == owner?.id && clerk?.session?.user?.id == owner?.subject ? clerk?.session?.user : nil
+            ProfileAvatarContent(user: user, style: ProfileAvatarStyle.current(user), diameter: 36)
             .padding(Theme.Spacing.xs)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text("Settings"))
+        .accessibilityLabel(Text("Profile"))
         .accessibilityIdentifier("today.settings")
 
-        if #available(iOS 26.0, *) {
-            button.glassEffect(.regular.interactive(), in: Circle())
+        let avatar = Group {
+            if #available(iOS 26.0, *) {
+                button.glassEffect(.regular.interactive(), in: Circle())
+            } else {
+                button.background(.regularMaterial, in: Circle())
+            }
+        }
+        if #available(iOS 18, *), !reducedMotion {
+            avatar.matchedTransitionSource(id: ProfileEntrySource.avatar, in: readerEntry.namespace) { source in
+                source.clipShape(RoundedRectangle(cornerRadius: 22))
+            }
         } else {
-            button.background(.regularMaterial, in: Circle())
+            avatar
         }
     }
 
-    private var profilePlaceholder: some View {
-        Image(systemName: "person.fill")
-            .font(.title3)
-            .foregroundStyle(readerPalette.textPrimary)
-    }
-
-    private var greeting: some View {
-        TodayGreetingText(name: clerk?.user?.firstName)
-    }
-
     @ViewBuilder private var continueReadingSection: some View {
-        let renderedGuest = guestContinue
-        if case .unavailable = ContinueWidgetRoute.destination(
-            from: library.progress, guest: renderedGuest, unavailable: library.unavailableTargets)
-        {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        let scope = library.actionScope
+        let records = recentCards
+        let unavailable = ContinueWidgetRoute.destination(
+            from: library.progress, guest: guestContinues.first, unavailable: library.unavailableTargets)
+        VStack(spacing: Theme.Spacing.sm) {
+            if case .unavailable = unavailable {
                 sectionTitle("Continue reading")
                 homeShell {
                     Text(WidgetContinueSnapshot.unavailableMessage(locale: preferences.uiLocale))
                         .foregroundStyle(readerPalette.textSecondary)
                         .accessibilityIdentifier("today.continueUnavailable")
                 }
-            }
-        } else if let entry = ContinueReadingHero.newest(in: continueEntries), let hadith = entry.hadith {
-            ContinueReadingHero(
-                entry: entry, hadith: hadith, progress: continueProgress(entry, hadith: hadith),
-                readerEntry: readerEntry.namespace
-            ) {
-                readingRouteTask?.cancel()
-                if let local = renderedGuest, local.collection == entry.collectionSlug, local.canonicalID == hadith.id,
-                    entry.position == nil
-                {
-                    readerEntry.open(.resumeGuest(local, entrySource: .continueReading(entry.collectionSlug)))
-                } else {
-                    readerEntry.open(
-                        .resume(entry, hadith: hadith, entrySource: .continueReading(entry.collectionSlug)))
+            } else if !records.isEmpty {
+                sectionTitle("Continue reading")
+                HomeBookCarousel(cards: records, looping: false, namespace: readerEntry.namespace) { card, _ in
+                    guard library.isActionCurrent(scope), let record = card.record,
+                          let current = recentReading.first(where: { $0.slug == record.slug }) else { return }
+                    readingRouteTask?.cancel()
+                    readerEntry.open(current.target)
+                }
+            } else if !AppMode.isPrivatePreview && library.positionsLoadState == .loading {
+                ContentSkeleton(kind: .homeReading, label: "Loading reading progress")
+                    .accessibilityIdentifier("today.continueLoading")
+            } else if !AppMode.isPrivatePreview && (library.positionsLoadState == .failed || hasUnreadableGuestHistory || !library.progress.isEmpty) {
+                sectionTitle("Continue reading")
+                homeShell {
+                    Text(WidgetContinueSnapshot.unavailableMessage(locale: preferences.uiLocale))
+                        .foregroundStyle(readerPalette.textSecondary)
+                        .accessibilityIdentifier("today.continueUnavailable")
+                }
+            } else if !recommendations.isEmpty {
+                sectionTitle("Start reading")
+                HomeBookCarousel(cards: recommendations, looping: true, namespace: readerEntry.namespace) { card, source in
+                    guard library.isActionCurrent(scope) else { return }
+                    openRecommendation(card.slug, source: source)
+                }
+            } else if environment.offline.usesAuthoritativeReaderCatalog && shelfCollections.isEmpty {
+                homeShell {
+                    VStack(spacing: Theme.Spacing.sm) {
+                        Text("No collections available").foregroundStyle(Theme.textSecondary)
+                        Button("Try again") { Task { await environment.offline.refreshContentCatalog() } }
+                    }
                 }
             }
+        }
+        .frame(maxWidth: .infinity)
+        .modifier(HomeHandoffBeat(index: 1))
+    }
+
+    private var hasUnreadableGuestHistory: Bool {
+        clerk?.session == nil && currentLibrarySession() == nil && !environment.offline.guestLayeredPositions.isEmpty
+    }
+
+    private func keepReading() {
+        let scope = library.actionScope
+        guard library.isActionCurrent(scope) else { return }
+        if let record = recentReading.first {
+            readingRouteTask?.cancel()
+            readerEntry.open(record.target)
+        } else if !library.unavailableTargets.isEmpty || hasUnreadableGuestHistory || !library.progress.isEmpty
+                    || (!AppMode.isPrivatePreview && library.positionsLoadState != .ready) {
+            showReadingRouteUnavailable = true
+        } else if let recommendation = recommendations.first {
+            openRecommendation(recommendation.slug)
+        } else {
+            showReadingRouteUnavailable = true
+        }
+    }
+
+    private func openRecommendation(_ work: String, source: ReaderEntrySource? = nil) {
+        readingRouteTask?.cancel()
+        let scope = library.actionScope
+        readingRouteTask = Task {
+            @MainActor func group() -> LibraryEditionGroup? {
+                #if FAWAZ_PREVIEW
+                let aliases = ["bukhari": "fawaz-bukhari", "muslim": "fawaz-muslim", "abu-dawood": "fawaz-abudawud"]
+                let groups = LibraryEditionGroup.visible(shelfCollections, groupEditions: false)
+                return groups.first { $0.id == aliases[work] }
+                #else
+                let groups = LibraryEditionGroup.visible(shelfCollections)
+                return groups.first { $0.id == work || $0.routeSlugs.contains(work) }
+                #endif
+            }
+            let edition = await LibraryFreshOpen.resolve(group: group, environment: environment, library: library)
+            guard !Task.isCancelled, library.isActionCurrent(scope) else { return }
+            guard let edition else { showReadingRouteUnavailable = true; return }
+            readerEntry.open(ReaderOpenTarget(slug: edition.slug, name: edition.name, entrySource: source))
         }
     }
 
@@ -407,16 +1228,23 @@ struct TodayView: View {
                 .accessibilityIdentifier("today.dailyCard")
                 .transition(.opacity)
             } else if isLoadingDaily {
-                homeShell { ContentSkeleton(kind: .daily, label: "Bringing today's hadith…").accessibilityIdentifier("today.dailyLoading") }
+                homeShell {
+                    ContentSkeleton(kind: .daily, label: "Bringing today's hadith…",
+                                    arabicVisible: preferences.arabicVisible,
+                                    translationVisible: preferences.translationVisible,
+                                    translationRTL: LocaleFallback.isRTL(preferences.translationLocale))
+                        .accessibilityIdentifier("today.dailyLoading")
+                }
             } else if loadFailed {
                 homeShell {
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                         Text("Today's hadith could not load").appFont(.subheadline, weight: .medium)
-                        Text("Pull down to try again.").appFont(.caption).foregroundStyle(Theme.textSecondary)
+                        Button("Try again") { Task { await loadDailyHadith() } }
+                            .appFont(.caption).foregroundStyle(Theme.textSecondary)
                     }
                 }
             } else {
-                homeShell { QuietEmptyState(title: "Your daily reading", message: "Today’s hadith is not available yet. Choose a collection below to keep reading.", symbol: "book") }
+                homeShell { QuietEmptyState(title: "Your daily reading", message: "Today’s hadith is not available yet.", symbol: "book") }
             }
         }
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.reveal), value: dailyHadith?.id)
@@ -427,91 +1255,10 @@ struct TodayView: View {
         #if FAWAZ_PREVIEW
         preview.collections
         #else
-        ReaderModels.collections
+        LibraryEditionGroup.readerRows(
+            admitted: environment.offline.curatedCollections,
+            authoritativeCatalog: environment.offline.usesAuthoritativeReaderCatalog)
         #endif
-    }
-
-    private func openShelfCollection(_ collection: (slug: String, name: String)) {
-        readingRouteTask?.cancel()
-        readingRouteTask = Task {
-            @MainActor func group() -> LibraryEditionGroup? {
-                #if FAWAZ_PREVIEW
-                let groups = LibraryEditionGroup.visible(shelfCollections, groupEditions: false)
-                #else
-                let groups = LibraryEditionGroup.visible(shelfCollections + environment.offline.curatedCollections)
-                #endif
-                return groups.first { $0.routeSlugs.contains(collection.slug) }
-            }
-            let edition = await LibraryFreshOpen.resolve(group: group, environment: environment, library: library)
-            guard !Task.isCancelled, let edition else { return }
-            readerEntry.open(
-                .collection(
-                    slug: edition.slug, name: edition.name, progress: library.progress(for: edition.slug),
-                    origin: .todayCollection(collection.slug), guestPosition: guestContinue))
-        }
-    }
-
-    private func libraryShelf(tileWidth: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            sectionTitle("Library")
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Theme.Spacing.md) {
-                    ForEach(Array(shelfCollections.enumerated()), id: \.element.slug) { index, collection in
-                        Button {
-                            openShelfCollection(collection)
-                        } label: {
-                            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                                Group {
-                                    if let position = ReaderModels.collections.firstIndex(where: {
-                                        $0.slug == collection.slug
-                                    }) {
-                                        WadiShelfBook(position: position + 1)
-                                    } else {
-                                        CollectionCover.catalog(slug: collection.slug, position: index + 1)
-                                    }
-                                }
-                                .frame(width: tileWidth * 126 / 142, height: tileWidth * 164 / 142)
-                                    .readerEntrySource(.todayCollection(collection.slug), in: readerEntry.namespace)
-                                CollectionTitle(number: index + 1, name: collection.name)
-                                if !AppMode.isPrivatePreview { homeProgress(for: collection.slug) }
-                            }
-                            .frame(width: tileWidth, alignment: .leading)
-                        }
-                        .buttonStyle(QuietPressStyle()).accessibilityIdentifier("today.library.\(collection.slug)")
-                    }
-                }
-                .padding(.horizontal, Theme.Spacing.lg)
-            }
-            .padding(.horizontal, -16)
-        }
-    }
-
-    private func collectionPosition(_ slug: String) -> Int {
-        (ReaderModels.collections.firstIndex(where: { $0.slug == slug }) ?? 0) + 1
-    }
-
-    private func homeProgress(for slug: String) -> some View {
-        let summary = environment.widgetProgress.progressSummaries[slug]
-        let localOrdinal = Double(library.progress(for: slug)?.hadith?.hadithNumber ?? "")
-        let read = summary?.readOrdinal ?? localOrdinal
-        let total = summary?.totalHadiths
-        let fraction = (read != nil && total != nil && total! > 0) ? min(1, max(0, read! / total!)) : nil
-        return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            if summary == nil && environment.widgetProgress.isLoading {
-                ContentSkeleton(kind: .compact, label: "Loading reading progress")
-            } else {
-            GeometryReader { proxy in
-                Capsule().fill(Theme.surfaceElevated)
-                if let fraction { Capsule().fill(Theme.accent).frame(width: proxy.size.width * fraction) }
-            }.frame(height: 3)
-            Group {
-                if fraction != nil, let read, let total {
-                    Text(String(format: AppLocalization.string("Hadith %1$@ of %2$@", locale: locale), locale: locale,
-                                Int(read).formatted(.number.locale(locale)), Int(total).formatted(.number.locale(locale))))
-                } else { Text("Not started") }
-                }.appFont(.caption2).foregroundStyle(Theme.textSecondary).lineLimit(1)
-            }
-        }
     }
 
     private func sectionTitle(_ title: LocalizedStringKey) -> some View {
@@ -562,28 +1309,49 @@ struct TodayView: View {
             return
         }
 #endif
+        let request = UUID()
+        dailyRequest = request
+        let translationLocale = preferences.translationLocale
+        let timezone = TimeZone.current.identifier
         let widgetObservation = environment.observeDailyWidgetProjection()
-        isLoadingDaily = dailyHadith == nil
-        defer { isLoadingDaily = false }
+        let cached = DailyHadithCache.load(locale: translationLocale, timezone: timezone)
+        dailyHadith = cached
+        isOffline = cached != nil
+        loadFailed = false
+        isLoadingDaily = cached == nil
+
+        // A stalled SDK action must not hold the Home UI in its loading state.
+        // The request identity also fences late results after a locale change/retry.
+        let watchdog = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(12))
+            guard !Task.isCancelled, dailyRequest == request else { return }
+            dailyRequest = UUID()
+            isLoadingDaily = false
+            loadFailed = dailyHadith == nil
+        }
+        defer {
+            watchdog.cancel()
+            if dailyRequest == request { isLoadingDaily = false }
+        }
         do {
-            guard environment.hasConfiguredBackend else { throw URLError(.unsupportedURL) }
-            let result: DailyHadith? = try await environment.convex.action(
-                "actions/daily:getDailyHadith",
-                with: ["timezone": TimeZone.current.identifier, "translationLocale": preferences.translationLocale]
-            )
+            guard environment.hasConfiguredBackend,
+                  let endpoint = URL(string: environment.config.convexURL) else { throw URLError(.notConnectedToInternet) }
+            let result = try await DailyHadithTransport.fetch(endpoint: endpoint, locale: translationLocale, timezone: timezone)
+            guard !Task.isCancelled, dailyRequest == request else { return }
             dailyHadith = result
             if let result {
-                DailyHadithCache.save(result, locale: preferences.translationLocale, timezone: TimeZone.current.identifier)
+                DailyHadithCache.save(result, locale: translationLocale, timezone: timezone)
             }
-            await environment.startDailyWidgetRefresh(after: widgetObservation)?.value
             loadFailed = false; isOffline = false
+            isLoadingDaily = false
+            environment.startDailyWidgetRefresh(after: widgetObservation)
         } catch {
-            if let cached = DailyHadithCache.load(locale: preferences.translationLocale, timezone: TimeZone.current.identifier) {
-                dailyHadith = cached
+            guard !Task.isCancelled, dailyRequest == request else { return }
+            if cached != nil {
                 environment.markDailyWidgetOffline(after: widgetObservation)
-                isOffline = true; loadFailed = false
+            } else {
+                loadFailed = true
             }
-            else { loadFailed = true }
         }
     }
 }
@@ -636,7 +1404,7 @@ private struct DailyHadithCard: View {
                         )
                         .frame(width: 8, height: 8)
                         .accessibilityHidden(true)
-                    Text(hadith.readingReference ?? hadith.collectionName).appFont(.caption, weight: .semibold)
+                    Text(LibraryEditionGroup.collectionDisplayReference(for: hadith.collectionSlug, original: hadith.collectionName, reference: hadith.readingReference ?? "")).appFont(.caption, weight: .semibold)
                         .foregroundStyle(palette.textPrimary)
                     Spacer(minLength: 0)
                     if offline {

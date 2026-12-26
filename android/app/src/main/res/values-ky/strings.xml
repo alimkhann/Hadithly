@@ -94,10 +94,10 @@
     <string name="settings_privacy_data" formatted="false">Купуялуулук жана маалыматтар</string>
     <string name="settings_help_support" formatted="false">Жардам жана колдоо</string>
     <string name="settings_about_legal" formatted="false">Тиркеме тууралуу жана укуктук маалымат</string>
-    <string name="q2_quota" formatted="false">Акысыз план каалаган 7 күндө 5 жаңы AI котормосун, ал эми Pro 100 котормону камтыйт. Кэштелген котормолор лимитти коротпойт. Окуу жана сакталган элементтер акысыз бойдон калат. Жаңы AI котормолору убактылуу жеткиликсиз болушу мүмкүн.</string>
-    <string name="q2_devices" formatted="false">Pro кызматын өзүңүздүн iOS жана Android түзмөктөрүңүздө бир Hadithly аккаунту менен колдонуңуз. Үй-бүлө менен бөлүшүү өчүрүлгөн.</string>
-    <string name="q2_manage" formatted="false">Төлөмдү сатып алган дүкөнүңүздө башкарыңыз. Баштапкы Hadithly аккаунтуңуз менен калыбына келтириңиз. Pro өзүңүздүн iOS жана Android түзмөктөрүңүздө иштейт; үй-бүлө менен бөлүшүү өчүрүлгөн.</string>
-    <string name="q2_wait" formatted="false">Мурунку котормолор 7 күндүк терезеден чыкканда Pro лимитиңиз кайра жеткиликтүү болот. Кэштелген котормолор жана окуу жеткиликтүү бойдон калат.</string>
+    <string name="q2_quota" formatted="false">Акысыз план каалаган 7 күндө 5 жаңы AI котормосун, ал эми Hadithly+ 100 котормону камтыйт. Кэштелген котормолор лимитти коротпойт. Окуу жана сакталган элементтер акысыз бойдон калат. Жаңы AI котормолору убактылуу жеткиликсиз болушу мүмкүн.</string>
+    <string name="q2_devices" formatted="false">Hadithly+ кызматын өзүңүздүн iOS жана Android түзмөктөрүңүздө бир Hadithly аккаунту менен колдонуңуз. Үй-бүлө менен бөлүшүү өчүрүлгөн.</string>
+    <string name="q2_manage" formatted="false">Төлөмдү сатып алган дүкөнүңүздө башкарыңыз. Баштапкы Hadithly аккаунтуңуз менен калыбына келтириңиз. Hadithly+ өзүңүздүн iOS жана Android түзмөктөрүңүздө иштейт; үй-бүлө менен бөлүшүү өчүрүлгөн.</string>
+    <string name="q2_wait" formatted="false">Мурунку котормолор 7 күндүк терезеден чыкканда Hadithly+ лимитиңиз кайра жеткиликтүү болот. Кэштелген котормолор жана окуу жеткиликтүү бойдон калат.</string>
     <string name="diagnostics_consent" formatted="false">Ката тууралуу отчетторду жөнөтүү</string>
     <string name="diagnostics_privacy" formatted="false">Ыктыярдуу. Жашырылган ката жана түзүлүш маалыматын Sentry’ге жөнөтөт. Окуу тексти же аккаунт маалыматы жок. Отчеттор 30 күндөн кийин бүтөт. Өчүрүү бул түзмөктөгү күтүлүп жаткан отчетторду тазалайт.</string>
     <plurals name="settings_languages_available">
@@ -160,6 +160,14 @@
     <string name="unified_multiple_assessments">Multiple assessments</string>
     <string name="unified_no_assessment">No assessment supplied</string>
     <string name="library_choose_edition">Choose an edition</string>
+    <string name="settings_haptics_enabled">Тактилдик жооп</string>
+    <string name="settings_show_tab_labels">Өтмөк аттарын көрсөтүү</string>
     <string name="library_standard_edition">Standard edition</string>
     <string name="library_fawaz_arabic_edition">Fawaz · Arabic edition %1$d</string>
+    <string name="profile_acknowledgements">Ыраазычылык</string>
+    <string name="profile_model_modified">Жарык, кадр жана материалдар ылайыкташтырылган.</string>
+    <string name="profile_details">Кененирээк</string>
+    <string name="profile_background_image">Фон сүрөтү</string>
+    <string name="profile_dimming">Күңүрттөө</string>
+    <string name="profile_guest">Конок</string>
 </resources>

@@ -14,6 +14,7 @@ from pathlib import Path
 PROFILE = Path.home() / ".config/hadithly/local-convex.json"
 CLOUD_DEVELOPMENT = "https://festive-cobra-664.eu-west-1.convex.cloud"
 PRODUCTION = "https://giddy-ox-648.eu-west-1.convex.cloud"
+LAYERED_EDGE_DEV_SITE = "https://festive-cobra-664.eu-west-1.convex.site"
 PRIVATE = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 
 
@@ -62,10 +63,16 @@ def debug_profile(override):
 def configure_testflight_beta(settings, endpoint, env):
     if endpoint != CLOUD_DEVELOPMENT:
         raise ValueError("TestFlightBeta requires the named Cloud Development endpoint.")
-    private_flags = ("HADITHLY_PROTECTED_CORPUS_ENABLED", "LOCAL_QA_KEY", "DIAGNOSTICS_DSN")
+    protected = env.get("HADITHLY_PROTECTED_CORPUS_ENABLED", "") or "NO"
+    cohort = env.get("HADITHLY_TESTFLIGHT_COHORT_APPROVAL", "")
+    if protected not in ("NO", "YES") or (
+        protected == "YES" and not re.fullmatch(r"[0-9a-f]{64}", cohort)
+    ) or (protected == "NO" and cohort):
+        raise ValueError("Protected TestFlight requires an explicit reviewed cohort fingerprint.")
+    # The fingerprint is a build review marker, not a credential or entitlement.
+    # The hosted server independently checks the authenticated account's live grant.
     if (
-        env.get(private_flags[0], "") not in ("", "NO")
-        or any(env.get(key) for key in private_flags[1:])
+        any(env.get(key) for key in ("LOCAL_QA_KEY", "DIAGNOSTICS_DSN"))
         or any(key in settings for key in ("LocalQaKey", "NSAppTransportSecurity", "NSLocalNetworkUsageDescription"))
         or {"DEBUG", "FAWAZ_PREVIEW", "DIAGNOSTICS_VERIFICATION"} & set(
             env.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "").split()
@@ -94,6 +101,12 @@ def configure_testflight_beta(settings, endpoint, env):
         raise ValueError("TestFlightBeta needs its approved iOS RevenueCat public SDK key.")
     settings["ConvexURL"] = endpoint
     settings["HadithlyReleaseChannel"] = "testflight-beta"
+    settings["ProtectedCorpusEnabled"] = protected
+    edge = env.get("HADITHLY_LAYERED_EDGE_CONVEX_SITE_ORIGIN", "")
+    if edge:
+        if edge != LAYERED_EDGE_DEV_SITE or protected != "YES":
+            raise ValueError("TestFlightBeta edge delivery requires the named Dev site and reviewed protected cohort.")
+        settings["LayeredEdgeConvexSiteOrigin"] = edge
 
 
 def ios():
@@ -101,20 +114,31 @@ def ios():
     target = Path(os.environ["SCRIPT_OUTPUT_FILE_0"])
     settings = plistlib.loads(source.read_bytes())
     override = os.environ.get("CONVEX_URL", "")
-    if os.environ["CONFIGURATION"] == "Debug":
+    configuration = os.environ["CONFIGURATION"]
+    settings.pop("LayeredEdgeConvexSiteOrigin", None)
+    if configuration == "Debug":
         if os.environ.get("HADITHLY_RELEASE_CHANNEL") == "external-beta":
             settings["HadithlyReleaseChannel"] = "external-beta"
         url, key = debug_profile(override)
         settings["ConvexURL"] = url
+        edge = os.environ.get("HADITHLY_LAYERED_EDGE_CONVEX_SITE_ORIGIN", "")
+        if edge:
+            if (edge != LAYERED_EDGE_DEV_SITE or url != CLOUD_DEVELOPMENT or
+                    not os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_test_")):
+                raise ValueError("Invalid private Dev edge build configuration.")
+            settings["LayeredEdgeConvexSiteOrigin"] = edge
         if key:
             settings["LocalQaKey"] = key
         settings["NSAppTransportSecurity"] = {"NSAllowsLocalNetworking": True}
         settings["NSLocalNetworkUsageDescription"] = "Connect to the local Hadithly development server."
-    elif os.environ["CONFIGURATION"] == "TestFlightBeta":
+    elif configuration == "TestFlightBeta":
         configure_testflight_beta(settings, override, os.environ)
     elif override != PRODUCTION:
         raise ValueError
-    if settings.get("HadithlyReleaseChannel") == "external-beta":
+    if (
+        configuration == "TestFlightBeta"
+        or (configuration == "Debug" and settings.get("HadithlyReleaseChannel") == "external-beta")
+    ):
         settings["NSMicrophoneUsageDescription"] = "Dictate feedback into a draft. Audio is not attached."
         settings["NSSpeechRecognitionUsageDescription"] = "Convert your feedback to editable text on this device."
     target.write_bytes(plistlib.dumps(settings, sort_keys=False))

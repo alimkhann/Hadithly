@@ -357,6 +357,15 @@ enum ReaderBookmarkTarget {
 // Note: the backend deploys this query after the client task, so every
 // field decodes defensively: a row missing `snippet` (or any optional
 // shape detail) still maps instead of dropping the whole result page.
+struct MeaningSearchReceipt: Equatable, Sendable {
+    let locale: String
+    let value: String
+
+    var isValid: Bool {
+        !locale.isEmpty && locale.utf8.count <= 35 && LayeredContent.isDigest(value)
+    }
+}
+
 struct EnglishSearchResult: Decodable, Identifiable, Equatable, Sendable {
     let hadithId: String
     let canonicalId: String
@@ -370,6 +379,7 @@ struct EnglishSearchResult: Decodable, Identifiable, Equatable, Sendable {
     let arabicSearchDigest: String?
     let searchDigest: String?
     let searchDeadline: Double?
+    let meaningReceipt: MeaningSearchReceipt?
 
     var id: String { hadithId }
 
@@ -388,7 +398,8 @@ struct EnglishSearchResult: Decodable, Identifiable, Equatable, Sendable {
         searchSource: String? = nil,
         arabicSearchDigest: String? = nil,
         searchDigest: String? = nil,
-        searchDeadline: Double? = nil
+        searchDeadline: Double? = nil,
+        meaningReceipt: MeaningSearchReceipt? = nil
     ) {
         self.hadithId = hadithId
         self.canonicalId = canonicalId
@@ -401,6 +412,7 @@ struct EnglishSearchResult: Decodable, Identifiable, Equatable, Sendable {
         self.arabicSearchDigest = arabicSearchDigest
         self.searchDigest = searchDigest
         self.searchDeadline = searchDeadline
+        self.meaningReceipt = meaningReceipt
     }
 
     init(from decoder: Decoder) throws {
@@ -409,6 +421,7 @@ struct EnglishSearchResult: Decodable, Identifiable, Equatable, Sendable {
         arabicSearchDigest = nil
         searchDigest = nil
         searchDeadline = nil
+        meaningReceipt = nil
         let container = try decoder.container(keyedBy: CodingKeys.self)
         hadithId = try container.decodeIfPresent(String.self, forKey: .hadithId) ?? ""
         canonicalId = try container.decodeIfPresent(String.self, forKey: .canonicalId) ?? ""
@@ -573,11 +586,13 @@ enum ReaderProgressBars {
 // MARK: - 10. Relative-time rows
 
 enum SavedRelativeTime {
-    static func string(since date: Date, now: Date = Date(), locale: Locale) -> String {
+    static func string(
+        since date: Date, now: Date = Date(), locale: Locale, unitsStyle: RelativeDateTimeFormatter.UnitsStyle = .full
+    ) -> String {
         let seconds = max(0, Int(now.timeIntervalSince(date)))
         let formatter = RelativeDateTimeFormatter()
         formatter.locale = locale
-        formatter.unitsStyle = .full
+        formatter.unitsStyle = unitsStyle
         formatter.dateTimeStyle = seconds < 60 ? .named : .numeric
         let components: DateComponents
         switch seconds {

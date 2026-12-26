@@ -32,6 +32,7 @@ class SettingsScrollRestorationTest {
         compose.onNodeWithTag("tabs.settings").assertDoesNotExist()
         compose.onNodeWithTag("today.settings").assertIsDisplayed().performClick()
         compose.onNodeWithTag("tabs.today").assertDoesNotExist()
+        compose.onNodeWithTag("profile.settings").performScrollTo().performClick()
         val viewport = compose.onNode(hasScrollAction())
         viewport.performTouchInput {
             swipe(
@@ -51,7 +52,8 @@ class SettingsScrollRestorationTest {
         capture("settings-after-back")
         val returned = row.fetchSemanticsNode().boundsInRoot
         assertTrue("Privacy row moved from y=$y to y=${returned.top}", abs(returned.top - y) <= 3f)
-        compose.onNodeWithTag("settings.root.back").performScrollTo().performClick()
+        compose.onNodeWithTag("profile.settings.back").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("settings.root.back").assertIsDisplayed().performClick()
         compose.onNodeWithTag("today.settings").assertIsDisplayed()
         assertFalse(app.isSignedIn())
     }

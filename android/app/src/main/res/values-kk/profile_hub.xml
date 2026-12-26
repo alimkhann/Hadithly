@@ -1,0 +1,24 @@
+<resources>
+    <string name="profile_member_since">Hadithly-де %1$s бастап</string>
+    <string name="profile_widgets">Виджеттер</string>
+    <string name="profile_plus_detail">Көбірек AI аудармасы және Hadithly қолдауы</string>
+    <string name="profile_add_widget">Виджет қосу</string>
+    <string name="profile_widget_instruction">Виджет қосу үшін басты экранды басып тұрыңыз.</string>
+    <string name="profile_general">Жалпы</string>
+    <string name="profile_personalization">Жекелендіру</string>
+    <string name="profile_support_legal">Қолдау және құқықтық ақпарат</string>
+    <string name="profile_accessibility">Арнайы мүмкіндіктер</string>
+    <string name="profile_signout_title">Hadithly-ден шығу керек пе?</string>
+    <string name="profile_signout_message">Тіркелгіңіз сақталады. Қайта кіре аласыз.</string>
+    <string name="profile_change_avatar">Фотосуретті өзгерту</string>
+    <string name="profile_avatar_updated">Фотосурет жаңартылды</string>
+    <string name="profile_avatar_failed">Фотосуретті жаңарту мүмкін болмады. Қайталап көріңіз.</string>
+    <string name="profile_reduce_motion">Қозғалысты азайту</string>
+    <string name="profile_increase_contrast">Контрастты арттыру</string>
+    <string name="profile_system_accessibility">Hadithly құрылғыңыздың арнайы мүмкіндіктер параметрлерін қолданады.</string>
+    <string name="profile_open_system_accessibility">Android параметрлерін ашу</string>
+    <string name="profile_translation_details">Аударма мәліметтері</string>
+    <string name="profile_widget_small">Шағын</string>
+    <string name="profile_widget_medium">Орташа</string>
+    <string name="profile_notifications_unavailable">Бұл нұсқада хабарландырулар қолжетімсіз.</string>
+</resources>

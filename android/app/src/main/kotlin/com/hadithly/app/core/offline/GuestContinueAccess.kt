@@ -21,6 +21,10 @@ internal class GuestContinueAccess(
 
     private val state = MutableStateFlow<Entry?>(null)
     val entry = state.asStateFlow()
+    private val recentState = MutableStateFlow<List<Entry>>(emptyList())
+    val recentEntries = recentState.asStateFlow()
+    private val recentReadyState = MutableStateFlow(false)
+    val recentReady = recentReadyState.asStateFlow()
     private val writes = Mutex()
     private val fence = Any()
     private var guest = false
@@ -34,14 +38,16 @@ internal class GuestContinueAccess(
             guest = confirmed
             epoch++
             state.value = null
+            recentState.value = emptyList()
+            recentReadyState.value = false
             if (!confirmed) return
             epoch
         }
         scope.launch(io) {
             writes.withLock {
-                val saved = store.read()
+                val saved = store.readRecent()
                 synchronized(fence) {
-                    if (permits(currentEpoch)) state.value = saved?.let { Entry(it, currentEpoch) }
+                    if (permits(currentEpoch)) publish(saved, currentEpoch)
                 }
             }
         }
@@ -50,7 +56,7 @@ internal class GuestContinueAccess(
     fun confirmedEpoch(): Long? = synchronized(fence) { epoch.takeIf(::permits) }
 
     fun targetFor(entry: Entry): GuestLayeredContinue? = synchronized(fence) {
-        entry.position.takeIf { permits(entry.epoch) && state.value == entry }
+        entry.position.takeIf { permits(entry.epoch) && entry in recentState.value }
     }
 
     fun beginCapture(expectedEpoch: Long): Capture? = synchronized(fence) {
@@ -93,12 +99,20 @@ internal class GuestContinueAccess(
                     false
                 }
                 if (written) {
+                    val saved = store.readRecent()
                     synchronized(fence) {
-                        if (permits(capture.epoch)) state.value = Entry(latest, capture.epoch)
+                        if (permits(capture.epoch)) publish(saved, capture.epoch)
                     }
                 }
             }
         }
+    }
+
+    private fun publish(positions: List<GuestLayeredContinue>, epoch: Long) {
+        val entries = positions.map { Entry(it, epoch) }
+        recentState.value = entries
+        state.value = entries.firstOrNull()
+        recentReadyState.value = true
     }
 
     private fun permits(expectedEpoch: Long): Boolean =

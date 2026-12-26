@@ -71,6 +71,8 @@ final class UsageStatistics {
     private var state = State()
     private var task: Task<Void, Never>?
     private var revision = 0
+    private static let cohortKey = "analytics.readingCohort.v1"
+    private var activationStart: Date?
     private var onboardingInProgress = false
     private var awaitingFirstReader = false
     private var firstReaderDeadline: Date?
@@ -78,6 +80,7 @@ final class UsageStatistics {
     private var paywallStage = -1
     private var paywallHour = 0
     private var paywallDeadline = Date.distantPast
+    private var reachedOnboardingSteps = Set<AnalyticsMetric>()
     private var funnelStage = -1
     private var funnelHour = 0
     private var funnelDeadline = Date.distantPast
@@ -133,11 +136,25 @@ final class UsageStatistics {
         state.counts = [:]; state.pending = []
         onboardingInProgress = false; awaitingFirstReader = false
         firstReaderDeadline = nil
-        funnelStage = -1; paywallStage = -1; recoveryDeadlines = [:]
+        reachedOnboardingSteps.removeAll(); funnelStage = -1; paywallStage = -1; recoveryDeadlines = [:]
+        activationStart = nil
+        defaults.removeObject(forKey: Self.cohortKey)
         defaults.removeObject(forKey: "analytics.counts.v1")
     }
     func record(_ metric: AnalyticsMetric) {
         guard sharing else { return }
+        switch metric {
+        case .onboardingStepOrderedIntent, .onboardingStepOrderedSource, .onboardingStepOrderedAppearance,
+             .onboardingStepOrderedDailyGoal, .onboardingStepOrderedWeeklyGoal, .onboardingStepOrderedReminder:
+            if (0...2).contains(funnelStage), now() <= funnelDeadline, reachedOnboardingSteps.insert(metric).inserted {
+                add(metric, hour: funnelHour)
+            }
+            return
+        case .onboardingCompletedActivationUnder5m, .onboardingCompletedActivationUnder30m,
+             .onboardingCompletedActivationLaterOrResumed, .onboardingCompletedReadingReturnD1, .onboardingCompletedReadingReturnD7:
+            return
+        default: break
+        }
         let recoveryPairs: [(AnalyticsMetric, AnalyticsMetric, Set<AnalyticsMetric>, AnalyticsMetric)] = [
             (.offlineActivationResultFailed, .recoverableErrorOffline, [.offlineActivationResultActivated, .offlineActivationResultUpdated], .recoverableErrorOfflineRecovered),
             (.translationResultFailed, .recoverableErrorTranslation, [.translationResultCache, .translationResultGenerated], .recoverableErrorTranslationRecovered),
@@ -188,8 +205,8 @@ final class UsageStatistics {
         default: break
         }
     }
-    private func add(_ metric: AnalyticsMetric, hour: Int) {
-        guard sharing else { return }; expire()
+    @discardableResult private func add(_ metric: AnalyticsMetric, hour: Int) -> Bool {
+        guard sharing else { return false }; expire()
         guard state.admitted < 39 else {
             clipped += 1; funnelStage = -2; paywallStage = -2; recoveryDeadlines = [:]
             if state.admitted == 39 {
@@ -197,19 +214,45 @@ final class UsageStatistics {
                 if state.counts.isEmpty { state.hour = hour }
                 state.counts[AnalyticsMetric.recoverableErrorMeasurementClipped.rawValue, default: 0] += 1; persist()
             }
-            return
+            return false
         }
         if !state.counts.isEmpty, state.hour != hour {
             freezeCounters()
-            if !state.counts.isEmpty { clipped += 1; return }
+            if !state.counts.isEmpty { clipped += 1; return false }
         }
         state.admitted += 1
         if state.counts.isEmpty { state.hour = hour }
         state.counts[metric.rawValue, default: 0] += 1; persist()
+        return true
     }
-    func startOnboarding() { if sharing { onboardingInProgress = true } }
+    private var cohortDay: Int { Int(now().timeIntervalSince1970 / 86_400) }
+    private func cohort() -> (phase: String, day: Int, marker: Int)? {
+        guard sharing, let raw = defaults.string(forKey: Self.cohortKey), raw != "done" else { return nil }
+        let parts = raw.split(separator: ":")
+        guard parts.count == 3, let day = Int(parts[1]), let marker = Int(parts[2]),
+              day >= 0, day <= cohortDay, cohortDay - day <= 7,
+              (parts[0] == "start" && (0...1).contains(marker)) ||
+              (parts[0] == "active" && (0...1).contains(marker)) else {
+            defaults.set("done", forKey: Self.cohortKey)
+            activationStart = nil
+            return nil
+        }
+        return (String(parts[0]), day, marker)
+    }
+    func startOnboarding() {
+        guard sharing else { return }
+        onboardingInProgress = true
+        _ = cohort()
+        if defaults.object(forKey: Self.cohortKey) == nil {
+            defaults.set("start:\(cohortDay):0", forKey: Self.cohortKey)
+            activationStart = now()
+        }
+    }
     func completeOnboarding(_ metric: AnalyticsMetric) {
         record(metric); awaitingFirstReader = onboardingInProgress; onboardingInProgress = false
+        if let state = cohort(), state.phase == "start" {
+            defaults.set("start:\(state.day):1", forKey: Self.cohortKey)
+        }
         firstReaderDeadline = now().addingTimeInterval(1800); flush()
     }
     func firstReaderSucceeded() {
@@ -217,6 +260,31 @@ final class UsageStatistics {
             record(.onboardingCompletedFirstReaderSuccess)
         }
         awaitingFirstReader = false
+        if let state = cohort() {
+            let hour = Int(now().timeIntervalSince1970 / 3600)
+            if state.phase == "start", state.marker == 1 {
+                let elapsed = activationStart.map { now().timeIntervalSince($0) }
+                let metric: AnalyticsMetric
+                switch elapsed {
+                case let seconds? where (0..<300).contains(seconds): metric = .onboardingCompletedActivationUnder5m
+                case let seconds? where (300..<1800).contains(seconds): metric = .onboardingCompletedActivationUnder30m
+                default: metric = .onboardingCompletedActivationLaterOrResumed
+                }
+                defaults.set("done", forKey: Self.cohortKey)
+                if add(metric, hour: hour) { defaults.set("active:\(cohortDay):0", forKey: Self.cohortKey) }
+                activationStart = nil
+            } else if state.phase == "active" {
+                switch cohortDay - state.day {
+                case 1 where state.marker == 0:
+                    defaults.set("active:\(state.day):1", forKey: Self.cohortKey)
+                    add(.onboardingCompletedReadingReturnD1, hour: hour)
+                case 7:
+                    defaults.set("done", forKey: Self.cohortKey)
+                    add(.onboardingCompletedReadingReturnD7, hour: hour)
+                default: break
+                }
+            }
+        }
         flush()
     }
     func flush() {
@@ -267,6 +335,7 @@ final class UsageStatistics {
     }
     private func expire() {
         guard collectionAllowed else { return }
+        _ = cohort()
         let hour = Int(now().timeIntervalSince1970 / 3600), day = hour / 24
         if state.hour + 24 <= hour || state.hour > hour { state.counts = [:] }
         state.pending.removeAll { $0.summary.hour + 24 <= hour || $0.summary.hour > hour || $0.attempts >= 3 && task == nil }

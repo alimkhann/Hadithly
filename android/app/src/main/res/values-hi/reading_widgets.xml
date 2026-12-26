@@ -1,0 +1,17 @@
+<resources>
+    <string name="widget_reading_consistency">पढ़ने की नियमितता</string>
+    <string name="widget_reading_goal_description">आज का पढ़ने का लक्ष्य और प्रगति।</string>
+    <string name="widget_reading_consistency_description">इस महीने आपके पढ़ने के दिन।</string>
+    <string name="widget_reading_open">पढ़ने की गतिविधि देखने के लिए Hadithly खोलें।</string>
+    <string name="widget_goal_minutes">%1$s / %2$s मि.</string>
+    <string name="widget_reading_minutes">%1$s मि.</string>
+    <string name="widget_days_read">पढ़ने के दिन: %1$s</string>
+    <string name="widget_appearance">रूप</string>
+    <string name="widget_appearance_system">सिस्टम</string>
+    <string name="widget_appearance_gold">सुनहरा</string>
+    <string name="widget_appearance_teal">फ़िरोज़ी</string>
+    <string name="widget_weekly_goal">साप्ताहिक लक्ष्य</string>
+    <string name="widget_weekly_description">इस सप्ताह का पठन लक्ष्य देखें।</string>
+    <string name="widget_weekly_days">%1$s / %2$s दिन</string>
+    <string name="widget_requires_plus">Hadithly+ के साथ उपलब्ध</string>
+</resources>

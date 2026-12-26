@@ -1,5 +1,7 @@
 import Foundation
 import XCTest
+import ImageIO
+import UniformTypeIdentifiers
 
 @testable import Hadithly
 
@@ -10,6 +12,8 @@ final class BetaFeedbackDraftTests: XCTestCase {
             captures += 1
             return "screen"
         }
+        let general = FeedbackAttachment(.feedback, capture: capture)
+        XCTAssertNil(general.image)
         let manual = FeedbackAttachment(.settings, capture: capture)
         XCTAssertNil(manual.image)
         XCTAssertEqual(captures, 0)
@@ -20,51 +24,197 @@ final class BetaFeedbackDraftTests: XCTestCase {
         XCTAssertEqual(captures, 1)
     }
 
-    func testOnlyCurrentSelectionCanAttach() {
-        let first = FeedbackAttachment<String>(.settings) { nil }
-        let old = first.begin()
-        first.clear()
-        first.finish(old, image: "late")
-        XCTAssertNil(first.image)
-        let reopened = FeedbackAttachment<String>(.settings) { nil }
-        let current = reopened.begin()
-        reopened.finish(old, image: "previous draft")
-        XCTAssertNil(reopened.image)
-        reopened.finish(current, image: "chosen")
-        XCTAssertEqual(reopened.image, "chosen")
-        reopened.clear()
-        reopened.finish(current, image: "removed")
-        XCTAssertNil(reopened.image)
-        reopened.finish(reopened.begin(), image: nil)
-        XCTAssertTrue(reopened.failed)
-        reopened.clear()
-        XCTAssertFalse(reopened.failed)
+    func testRequestIdentityIsStableOnRetryAndChangesOnlyAfterEdit() {
+        var identity = FeedbackRequestIdentity()
+        let original = identity.requestID
+        XCTAssertEqual(identity.requestID, original)
+        identity.contentChanged()
+        XCTAssertNotEqual(identity.requestID, original)
+        let edited = identity.requestID
+        XCTAssertEqual(identity.requestID, edited)
     }
 
-    func testOnlyExternalBetaEnablesFeedback() {
-        XCTAssertTrue(BetaFeedbackDraft.isEnabled(in: ["HadithlyReleaseChannel": "external-beta"]))
-        XCTAssertFalse(BetaFeedbackDraft.isEnabled(in: ["HadithlyReleaseChannel": "production"]))
-        XCTAssertFalse(BetaFeedbackDraft.isEnabled(in: ["HadithlyReleaseChannel": "external-beta-preview"]))
+    func testOnlyExplicitBetaChannelsEnableFeedback() {
+        for channel in ["external-beta", "testflight-beta"] {
+            XCTAssertTrue(BetaFeedbackDraft.isEnabled(in: ["HadithlyReleaseChannel": channel]))
+        }
+        for channel in ["production", "external-beta-preview", "testflight-beta-preview", "", "TESTFLIGHT-BETA"] {
+            XCTAssertFalse(BetaFeedbackDraft.isEnabled(in: ["HadithlyReleaseChannel": channel]))
+        }
         XCTAssertFalse(BetaFeedbackDraft.isEnabled(in: nil))
     }
 
-    func testEmailDraftContainsOnlyMessageAndBuild() {
+    func testFunctionalLocalPreviewCanReportWithoutBetaChannel() {
+        var info: [String: Any] = ["CFBundleIdentifier": "com.hadithly.live-preview.functional"]
+        XCTAssertFalse(BetaFeedbackDraft.isEnabled(in: info))
+        XCTAssertTrue(BetaFeedbackDraft.isEnabled(in: info, functionalLocalPreview: true))
+        XCTAssertFalse(BetaFeedbackDraft.canDictate(in: info, functionalLocalPreview: true))
+        info["NSMicrophoneUsageDescription"] = "Record a draft"
+        info["NSSpeechRecognitionUsageDescription"] = "Transcribe on this device"
+        XCTAssertTrue(BetaFeedbackDraft.canDictate(in: info, functionalLocalPreview: true))
+        info["CFBundleIdentifier"] = "com.hadithly.app"
+        XCTAssertFalse(BetaFeedbackDraft.isEnabled(in: info, functionalLocalPreview: true))
+        XCTAssertFalse(BetaFeedbackDraft.canDictate(in: info, functionalLocalPreview: true))
+        XCTAssertFalse(BetaFeedbackDraft.isEnabled(in: nil, functionalLocalPreview: true))
+    }
+
+    func testDictationRequiresBothPrivacyDescriptionsWithoutDisablingFeedback() {
+        for channel in ["external-beta", "testflight-beta"] {
+            var info: [String: Any] = ["HadithlyReleaseChannel": channel]
+            XCTAssertTrue(BetaFeedbackDraft.isEnabled(in: info))
+            XCTAssertFalse(BetaFeedbackDraft.canDictate(in: info))
+            info["NSMicrophoneUsageDescription"] = "Record a draft"
+            XCTAssertFalse(BetaFeedbackDraft.canDictate(in: info))
+            info["NSSpeechRecognitionUsageDescription"] = "Transcribe on this device"
+            XCTAssertTrue(BetaFeedbackDraft.canDictate(in: info))
+            for malformed in ["  ", "$(UNRESOLVED)", "${UNRESOLVED}"] {
+                info["NSMicrophoneUsageDescription"] = malformed
+                XCTAssertFalse(BetaFeedbackDraft.canDictate(in: info))
+                XCTAssertTrue(BetaFeedbackDraft.isEnabled(in: info))
+            }
+            info["NSMicrophoneUsageDescription"] = 1
+            XCTAssertFalse(BetaFeedbackDraft.canDictate(in: info))
+            info["NSMicrophoneUsageDescription"] = "Record a draft"
+            info["HadithlyReleaseChannel"] = "production"
+            XCTAssertFalse(BetaFeedbackDraft.canDictate(in: info))
+        }
+    }
+
+    func testDraftContainsOnlyMessageAndAppVersion() {
         let message = "عربي & Русский + Kazakh? #1"
-        let draft = BetaFeedbackDraft(
-            text: "  \(message)\n",
-            info: [
-                "CFBundleShortVersionString": "0.1.1",
-                "CFBundleVersion": "39",
-                "ClerkPublishableKey": "unexpected-private-value",
-                "ConvexURL": "https://unexpected.example",
-            ])
-        XCTAssertEqual(draft.body, "\(message)\r\n\r\nHadithly 0.1.1 (39)")
-        XCTAssertTrue(draft.canOpen)
+        let draft = BetaFeedbackDraft(text: "  \(message)\n", info: [
+            "CFBundleShortVersionString": "0.1.1", "CFBundleVersion": "39",
+            "ClerkPublishableKey": "unexpected-private-value", "ConvexURL": "https://unexpected.example",
+        ])
+        XCTAssertEqual(draft.text, message)
+        XCTAssertEqual(draft.appVersion, "0.1.1 (39)")
+        XCTAssertTrue(draft.canSubmit)
     }
 
     func testWhitespaceAndOversizedDraftsStayBounded() {
-        XCTAssertFalse(BetaFeedbackDraft(text: " \n ", info: nil).canOpen)
-        let draft = BetaFeedbackDraft(text: String(repeating: "👨🏽‍💻", count: 1_050), info: nil)
-        XCTAssertEqual(draft.text.count, BetaFeedbackDraft.maximumCharacters)
+        XCTAssertFalse(BetaFeedbackDraft(text: " \n ", info: nil).canSubmit)
+        XCTAssertFalse(BetaFeedbackDraft(text: "hello\u{0000}", info: nil).canSubmit)
+        let draft = BetaFeedbackDraft(text: String(repeating: "👨🏽‍💻", count: 2_050), info: nil)
+        XCTAssertLessThanOrEqual(draft.text.unicodeScalars.count, BetaFeedbackDraft.maximumCharacters)
+        XCTAssertTrue(draft.text.hasSuffix("👨🏽‍💻"))
+    }
+
+    func testEndpointRefusesArbitraryOriginsAndNeverSendsLocalKeyToHosted() throws {
+        var info: [String: Any] = ["HadithlyReleaseChannel": "testflight-beta"]
+        XCTAssertNil(FeedbackEndpoint.configured(in: info, functionalLocalPreview: false))
+        for untrusted in ["https://evil.example", "https://feedback.hadithly.app.evil.example",
+                          "https://feedback.hadithly.app/redirect", "https://evil@feedback.hadithly.app",
+                          "http://feedback.hadithly.app", "https://feedback.hadithly.app:444"] {
+            info["FeedbackServiceURL"] = untrusted
+            XCTAssertNil(FeedbackEndpoint.configured(in: info, functionalLocalPreview: false))
+        }
+        info["FeedbackServiceURL"] = "https://feedback.hadithly.app"
+        info["LocalQaKey"] = String(repeating: "a", count: 64)
+        let hosted = try XCTUnwrap(FeedbackEndpoint.configured(in: info, functionalLocalPreview: false))
+        XCTAssertEqual(hosted.url.absoluteString, "https://feedback.hadithly.app/feedback/v1/report")
+        XCTAssertNil(hosted.localQAKey)
+        var local: [String: Any] = ["CFBundleIdentifier": "com.hadithly.live-preview.functional",
+                                    "ConvexURL": "http://192.168.1.25:3210", "LocalQaKey": String(repeating: "b", count: 64)]
+        let qa = try XCTUnwrap(FeedbackEndpoint.configured(in: local, functionalLocalPreview: true))
+        XCTAssertEqual(qa.url.absoluteString, "http://192.168.1.25:3211/feedback/v1/report")
+        XCTAssertEqual(qa.maximumBytes, FeedbackLimits.localBytes)
+        local["ConvexURL"] = "http://203.0.113.1:3210"
+        XCTAssertNil(FeedbackEndpoint.configured(in: local, functionalLocalPreview: true))
+    }
+
+    func testMultipartExactReplayAndGuestHeadersWithMockReceipt() throws {
+        let image = try media(.image, bytes: 64)
+        let id = UUID(), installation = UUID()
+        let draft = BetaFeedbackDraft(text: "Feedback sample", info: ["CFBundleShortVersionString": "1.0"])
+        let body = try FeedbackUpload.multipart(draft: draft, media: [image], requestID: id,
+                                                installID: installation, maximumBytes: FeedbackLimits.hostedBytes)
+        let raw = String(decoding: try Data(contentsOf: body.file.url), as: UTF8.self)
+        XCTAssertTrue(raw.contains(id.uuidString.lowercased()))
+        XCTAssertTrue(raw.contains(installation.uuidString.lowercased()))
+        XCTAssertTrue(raw.contains("name=\"metadata\""))
+        XCTAssertTrue(raw.contains("name=\"attachment0\""))
+        XCTAssertTrue(raw.contains("Content-Type: image/jpeg"))
+        XCTAssertFalse(raw.contains("email"))
+        let hosted = try XCTUnwrap(FeedbackEndpoint.configured(in: [
+            "HadithlyReleaseChannel": "external-beta", "FeedbackServiceURL": "https://feedback.hadithly.app"
+        ], functionalLocalPreview: false))
+        let guest = FeedbackUpload.makeRequest(body: body, endpoint: hosted, token: nil)
+        XCTAssertNil(guest.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertNil(guest.value(forHTTPHeaderField: "X-Hadithly-Local-QA"))
+        XCTAssertEqual(FeedbackUpload.makeRequest(body: body, endpoint: hosted, token: "fixture").value(forHTTPHeaderField: "Authorization"), "Bearer fixture")
+        let opaque = UUID().uuidString
+        let data = Data("{\"status\":\"accepted\",\"reportId\":\"\(opaque)\"}".utf8)
+        XCTAssertEqual(try FeedbackUpload.accepted(data, status: 201).reportId, opaque)
+        XCTAssertEqual(try FeedbackUpload.accepted(data, status: 200).reportId, opaque)
+        XCTAssertThrowsError(try FeedbackUpload.accepted(data, status: 503))
+        XCTAssertThrowsError(try FeedbackUpload.accepted(Data("{}".utf8), status: 200))
+    }
+
+    func testGeneralFeedbackRequiresSeparateBoundedFieldsAndNoAttachments() throws {
+        let draft = BetaFeedbackDraft(text: " Message ", subject: " Subject ", info: nil)
+        XCTAssertTrue(draft.canSubmit)
+        XCTAssertEqual(draft.subject, "Subject")
+        XCTAssertEqual(draft.text, "Message")
+        for invalid in ["", " ", "line\nbreak", "bad\u{0080}", String(repeating: "x", count: 121)] {
+            XCTAssertFalse(BetaFeedbackDraft(text: "Message", subject: invalid, info: nil).canSubmit)
+        }
+        XCTAssertFalse(BetaFeedbackDraft(text: " ", subject: "Subject", info: nil).canSubmit)
+        XCTAssertTrue(BetaFeedbackDraft(text: "line\r\nline", subject: "Subject", info: nil).canSubmit)
+        XCTAssertFalse(BetaFeedbackDraft(text: "line\r\nline", info: nil).canSubmit)
+        XCTAssertFalse(BetaFeedbackDraft(text: "line\u{000B}line", subject: "Subject", info: nil).canSubmit)
+        XCTAssertFalse(BetaFeedbackDraft(text: String(repeating: "x", count: 1998), subject: "A", info: nil).canSubmit)
+        XCTAssertTrue(BetaFeedbackDraft(text: String(repeating: "x", count: 1997), subject: "A", info: nil).canSubmit)
+        let body = try FeedbackUpload.multipart(draft: draft, media: [], requestID: UUID(),
+                                                installID: UUID(), maximumBytes: FeedbackLimits.hostedBytes)
+        let raw = String(decoding: try Data(contentsOf: body.file.url), as: UTF8.self)
+        XCTAssertTrue(raw.contains("\"kind\":\"general\""))
+        XCTAssertTrue(raw.contains("\"subject\":\"Subject\""))
+        XCTAssertTrue(raw.contains("\"text\":\"Message\""))
+        XCTAssertTrue(raw.contains("\"attachments\":[]"))
+        XCTAssertThrowsError(try FeedbackUpload.multipart(draft: draft, media: [media(.image, bytes: 64)],
+            requestID: UUID(), installID: UUID(), maximumBytes: FeedbackLimits.hostedBytes))
+    }
+
+    func testFloatingSheetFitCapsContentAndKeyboardAvailableHeight() {
+        XCTAssertEqual(FloatingSheetHeight.resolve(fullHeight: 800, available: 800, fraction: 0.62, measuredContent: 280), 280)
+        XCTAssertEqual(FloatingSheetHeight.resolve(fullHeight: 800, available: 800, fraction: 0.62, measuredContent: 1000), 752)
+        XCTAssertEqual(FloatingSheetHeight.resolve(fullHeight: 800, available: 340, fraction: 0.62, measuredContent: 440), 324)
+        XCTAssertEqual(FloatingSheetHeight.resolve(fullHeight: 800, available: 800, fraction: 0.62, measuredContent: 0), 496)
+    }
+
+    func testAttachmentLimitsAndLocalAggregate() throws {
+        let image = try media(.image, bytes: FeedbackLimits.imageBytes)
+        let video = try media(.video, bytes: FeedbackLimits.videoBytes, duration: 30)
+        XCTAssertTrue(FeedbackMedia.validate([image, image, video], maximumBytes: FeedbackLimits.hostedBytes))
+        XCTAssertFalse(FeedbackMedia.validate([image, image, video], maximumBytes: FeedbackLimits.localBytes))
+        XCTAssertFalse(FeedbackMedia.validate([image, image, image, image], maximumBytes: FeedbackLimits.hostedBytes))
+        XCTAssertFalse(FeedbackMedia.validate([video, video], maximumBytes: FeedbackLimits.hostedBytes))
+        XCTAssertFalse(FeedbackMedia.validate([try media(.video, bytes: 1, duration: 31)], maximumBytes: FeedbackLimits.hostedBytes))
+        XCTAssertFalse(FeedbackMedia.validate([try media(.image, bytes: FeedbackLimits.imageBytes + 1)], maximumBytes: FeedbackLimits.hostedBytes))
+    }
+
+    func testImageTranscodeDropsGPSMetadata() throws {
+        let source = try FeedbackTemporaryFile(extension: "jpg")
+        let bitmap = try XCTUnwrap(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage())
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(source.url as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, bitmap, [
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 51.0, kCGImagePropertyGPSLongitude: 71.0]
+        ] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let sanitized = try FeedbackMediaProcessor.photo(source.url)
+        let output = try XCTUnwrap(CGImageSourceCreateWithURL(sanitized.file.url as CFURL, nil))
+        let properties = CGImageSourceCopyPropertiesAtIndex(output, 0, nil) as? [CFString: Any]
+        XCTAssertNil(properties?[kCGImagePropertyGPSDictionary])
+        XCTAssertEqual(sanitized.mimeType, "image/jpeg")
+    }
+
+    private func media(_ kind: FeedbackMedia.Kind, bytes: Int, duration: Double? = nil) throws -> FeedbackMedia {
+        let file = try FeedbackTemporaryFile(extension: kind == .image ? "jpg" : "mp4")
+        XCTAssertTrue(FileManager.default.createFile(atPath: file.url.path, contents: nil))
+        let handle = try FileHandle(forWritingTo: file.url)
+        try handle.truncate(atOffset: UInt64(bytes)); try handle.close()
+        return FeedbackMedia(kind: kind, mimeType: kind == .image ? "image/jpeg" : "video/mp4",
+                             byteSize: bytes, file: file, thumbnail: nil, duration: duration)
     }
 }

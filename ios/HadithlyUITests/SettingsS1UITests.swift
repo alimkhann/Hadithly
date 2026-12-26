@@ -1,5 +1,27 @@
 import XCTest
 
+extension XCUIApplication {
+    func enterSettingsFromProfile(file: StaticString = #filePath, line: UInt = #line) {
+        if buttons["settings.row.appLanguage"].exists { return }
+        let row = buttons["profile.settings"]
+        for _ in 0..<6 where !row.isHittable { swipeUp() }
+        XCTAssertTrue(row.isHittable, file: file, line: line)
+        row.tap()
+        XCTAssertTrue(buttons["settings.row.appLanguage"].waitForExistence(timeout: 5), file: file, line: line)
+    }
+
+    func closeProfileHub(file: StaticString = #filePath, line: UInt = #line) {
+        let close = buttons["profile.close"]
+        for _ in 0..<5 where !close.isHittable {
+            let back = navigationBars.buttons.firstMatch
+            if back.isHittable { back.tap() }
+        }
+        XCTAssertTrue(close.isHittable, file: file, line: line)
+        close.tap()
+        XCTAssertTrue(buttons["today.settings"].waitForExistence(timeout: 5), file: file, line: line)
+    }
+}
+
 /// S1 gate: signed-out Settings shows every row, each row opens a finished
 /// destination (no dead placeholders), and the admin queue stays out of the
 /// consumer app. One pass walks all ten signed-out destinations.
@@ -10,41 +32,32 @@ final class SettingsS1UITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testTodaySettingsOpensRowsDirectlyAndBackPopsOneScreen() {
+    func testTodayProfileOpensAppearanceAndSeparateSettings() {
         let app = XCUIApplication()
         app.launchArguments += ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
         app.launch()
-
         let todayProfile = app.buttons["today.settings"]
         XCTAssertTrue(todayProfile.waitForExistence(timeout: timeout))
         XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
         todayProfile.tap()
-
-        let settings = app.navigationBars["Settings"]
+        let appearance = app.buttons["settings.row.appearance"]
+        scrollUntilHittable(appearance, in: app)
+        appearance.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["settings.appearance.target"].waitForExistence(timeout: timeout))
+        app.navigationBars.buttons.firstMatch.tap()
+        app.enterSettingsFromProfile()
+        let settings = app.buttons["settings.row.appLanguage"]
         XCTAssertTrue(settings.waitForExistence(timeout: timeout))
-        let rows = [
-            ("settings.row.appearance", "settings.appearance.target"),
-            ("settings.row.appLanguage", "settings.uiLanguage.search"),
-            ("settings.row.hadithTranslation", "settings.language.search"),
-        ]
-        for (id, target) in rows {
+        for (id, target) in [("settings.row.appLanguage", "settings.uiLanguage.search"),
+                             ("settings.row.hadithTranslation", "settings.language.search")] {
             let row = app.buttons[id]
-            XCTAssertTrue(row.waitForExistence(timeout: timeout), id)
             scrollUntilHittable(row, in: app)
             row.tap()
-
-            let destination = app.descendants(matching: .any)[target].firstMatch
-            XCTAssertTrue(destination.waitForExistence(timeout: timeout), id)
-            XCTAssertTrue(destination.isHittable, id)
-            XCTAssertFalse(settings.isHittable, id)
-
+            XCTAssertTrue(app.descendants(matching: .any)[target].waitForExistence(timeout: timeout))
             app.navigationBars.buttons.firstMatch.tap()
-            XCTAssertTrue(settings.waitForExistence(timeout: timeout), id)
-            XCTAssertTrue(row.isHittable, id)
+            XCTAssertTrue(settings.waitForExistence(timeout: timeout))
         }
-
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(todayProfile.waitForExistence(timeout: timeout))
+        app.closeProfileHub()
         XCTAssertTrue(todayProfile.isHittable)
     }
 
@@ -52,54 +65,50 @@ final class SettingsS1UITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
         app.launch()
-
-        let tabs = app.buttons["today.settings"]
-        XCTAssertTrue(tabs.waitForExistence(timeout: timeout))
-        takeScreenshot(named: "s1-today-after")
-        tabs.tap()
-
-        // Guest card offers sign-in; profile stays a signed-in destination.
+        let avatar = app.buttons["today.settings"]
+        XCTAssertTrue(avatar.waitForExistence(timeout: timeout))
+        avatar.tap()
         XCTAssertTrue(app.buttons["settings.signin"].waitForExistence(timeout: timeout))
         XCTAssertFalse(app.buttons["settings.row.profile"].exists)
-
-        let rows: [(row: String, probe: String)] = [
-            ("settings.row.appearance", "settings.appearance.target"),
+        let plus = app.buttons["profile.hadithlyPlus"]
+        scrollUntilHittable(plus, in: app)
+        plus.tap()
+        XCTAssertTrue(app.buttons["signin.close"].waitForExistence(timeout: timeout))
+        app.buttons["signin.close"].tap()
+        app.enterSettingsFromProfile()
+        let rows = [
             ("settings.row.appLanguage", "settings.uiLanguage.en"),
             ("settings.row.hadithTranslation", "settings.language.en"),
             ("settings.row.readingAndType", "settings.visibility.arabic"),
             ("settings.row.offlineStorage", "settings.offline.learnMore"),
             ("settings.row.notifications", "settings.notifications.signedOut"),
-            ("settings.row.subscription", "settings.subscription.signedOut"),
+            ("settings.row.accessibility", "Accessibility"),
             ("settings.row.privacyAndData", "settings.deletionInfo"),
             ("settings.row.helpAndSupport", "settings.help.contact"),
             ("settings.row.aboutAndLegal", "Privacy Policy"),
         ]
-
         for (row, probe) in rows {
-            // List rows virtualize: scroll until the row enters the hierarchy.
-            var rowButton = app.buttons[row]
-            var found = rowButton.waitForExistence(timeout: 2)
-            for _ in 0..<10 where !found {
-                app.swipeUp()
-                found = rowButton.waitForExistence(timeout: 2)
-            }
-            XCTAssertTrue(found, "missing row \(row)")
-            rowButton = app.buttons[row]
+            let rowButton = app.buttons[row]
             scrollUntilHittable(rowButton, in: app)
+            XCTAssertTrue(rowButton.isHittable, "missing row \(row)")
             rowButton.tap()
-            XCTAssertTrue(
-                app.descendants(matching: .any)[probe].waitForExistence(timeout: timeout),
-                "row \(row) opened no finished content (\(probe))"
-            )
-            app.navigationBars.buttons.element(boundBy: 0).tap()
-            XCTAssertTrue(
-                app.buttons[row].waitForExistence(timeout: timeout),
-                "back from \(row) did not return to Settings"
-            )
+            let destinationProbe = app.descendants(matching: .any)[probe]
+            XCTAssertTrue(destinationProbe.waitForExistence(timeout: timeout), row)
+            if row == "settings.row.appLanguage" {
+                // The simulator may retain an earlier locale test's app-level
+                // preference; AppleLanguages alone does not override it.
+                scrollUntilHittable(destinationProbe, in: app)
+                destinationProbe.tap()
+                XCTAssertTrue(app.navigationBars["App language"].waitForExistence(timeout: timeout))
+            }
+            if row == "settings.row.privacyAndData" {
+                XCTAssertFalse(app.buttons["settings.deleteAccount"].exists)
+            }
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(app.buttons["settings.row.appLanguage"].waitForExistence(timeout: timeout))
         }
-
-        // The admin queue must not ship in consumer Settings.
         XCTAssertFalse(app.buttons["settings.translationReview"].exists)
+        XCTAssertFalse(app.buttons["settings.deleteAccount"].exists)
         takeScreenshot(named: "s1-settings-after")
     }
 
@@ -160,7 +169,13 @@ final class ClerkDevelopmentAcceptanceUITests: XCTestCase {
             secret.tap()
             secret.typeText(password)
             app.buttons["signin.password.submit"].tap()
-            XCTAssertTrue(app.staticTexts[email].waitForExistence(timeout: 25))
+            let profile = app.buttons["settings.row.profile"]
+            XCTAssertTrue(profile.waitForExistence(timeout: 25))
+            XCTAssertEqual(profile.value as? String, email)
+            profile.tap()
+            let nameField = app.textFields["settings.profile.nameField"]
+            XCTAssertTrue(nameField.waitForExistence(timeout: 10))
+            nameField.typeText("\n")
         }
 
         func signUp(email: String, password: String) {
@@ -185,7 +200,25 @@ final class ClerkDevelopmentAcceptanceUITests: XCTestCase {
             code.tap()
             code.typeText("424242")
             app.buttons["signin.code.verify"].tap()
-            XCTAssertTrue(app.staticTexts[email].waitForExistence(timeout: 25))
+            let profile = app.buttons["settings.row.profile"]
+            XCTAssertTrue(profile.waitForExistence(timeout: 25))
+            XCTAssertEqual(profile.value as? String, email)
+            profile.tap()
+            let nameField = app.textFields["settings.profile.nameField"]
+            XCTAssertTrue(nameField.waitForExistence(timeout: 10))
+            nameField.typeText("\n")
+        }
+
+        func cancelDeletion() {
+            let delete = app.buttons["settings.deleteAccount"]
+            for _ in 0..<8 where !delete.isHittable { app.swipeUp() }
+            XCTAssertTrue(delete.isHittable)
+            delete.tap()
+            let confirm = app.buttons["settings.confirmDeletion"]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+            app.buttons["settings.cancelDeletion"].tap()
+            XCTAssertTrue(delete.waitForExistence(timeout: 5))
+            XCTAssertFalse(confirm.exists)
         }
 
         func signOut() {
@@ -193,13 +226,28 @@ final class ClerkDevelopmentAcceptanceUITests: XCTestCase {
             XCTAssertTrue(profile.waitForExistence(timeout: 10))
             XCTAssertFalse(app.buttons["settings.signout"].exists)
             profile.tap()
-            XCTAssertTrue(app.buttons["settings.profile.saveName"].waitForExistence(timeout: 10))
+            let nameField = app.textFields["settings.profile.nameField"]
+            XCTAssertTrue(nameField.waitForExistence(timeout: 10))
             XCTAssertFalse(app.buttons["settings.profile.saveUsername"].exists)
+            nameField.typeText("\n")
+            app.enterSettingsFromProfile()
+            cancelDeletion()
+            let privacy = app.buttons["settings.row.privacyAndData"]
+            for _ in 0..<8 where !privacy.isHittable { app.swipeUp() }
+            XCTAssertTrue(privacy.isHittable)
+            privacy.tap()
+            cancelDeletion()
+            XCTAssertTrue(app.buttons["settings.export"].exists)
+            app.navigationBars.buttons.firstMatch.tap()
             let button = app.buttons["settings.signout"]
             for _ in 0..<8 where !button.isHittable { app.swipeUp() }
             XCTAssertTrue(button.isHittable)
             XCTAssertTrue(app.buttons["settings.deleteAccount"].exists)
             button.tap()
+            let confirm = app.buttons["settings.confirmSignOut"]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+            confirm.tap()
+            app.navigationBars.buttons.firstMatch.tap()
             let guest = app.buttons["settings.signin"]
             for _ in 0..<8 where !guest.isHittable { app.swipeDown() }
             XCTAssertTrue(guest.waitForExistence(timeout: 20))

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_start_reading">Anza kusoma</string>
+    <string name="home_reading_goals">Malengo ya kusoma</string>
+    <string name="home_keep_reading">Endelea kusoma</string>
+    <string name="home_goal_of">kati ya lengo lako la %1$s</string>
+    <string name="home_activity_unavailable">Shughuli za kusoma hazipatikani kwa sasa.</string>
+    <string name="home_activity_local">Shughuli za kusoma hubaki kwenye kifaa hiki tu.</string>
+</resources>
