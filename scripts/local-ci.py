@@ -527,7 +527,18 @@ def main():
     action.add_argument("--verify-squash", nargs=2, metavar=("COMMIT_SHA", "REVIEWED_TREE"))
     parser.add_argument("--ios-simulator", help="iPhone 18 Pro simulator UDID for iOS checks")
     parser.add_argument("--full", action="store_true", help="Run the full quality suite")
-    parser.add_argument("--ios-derived-data", type=Path, help="Optional local Xcode build cache")
+    from quality import XCODE_BUILD
+
+    cache = parser.add_mutually_exclusive_group()
+    cache.add_argument(
+        "--ios-derived-data", type=Path,
+        default=Path.home() / "Library" / "Caches" / "Hadithly" / f"DerivedData-{XCODE_BUILD}",
+        help="Override the local CI cache for this Xcode build",
+    )
+    cache.add_argument(
+        "--ios-worktree-cache", dest="ios_derived_data", action="store_const", const=None,
+        help="Use Xcode's default per-project DerivedData location",
+    )
     args = parser.parse_args()
     try:
         if args.check_squash_message is not None:

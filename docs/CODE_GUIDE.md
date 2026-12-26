@@ -128,10 +128,11 @@ The runner selects checks from the committed diff against current main.
 
 Use Node 22 for backend and app checks. Pass `--ios-simulator <udid>` when the
 scope includes iOS. Native checks use placeholder configuration and a device
-lock. For repeated trusted PR runs on the same Mac, pass the same
-`--ios-derived-data "$HOME/Library/Caches/Hadithly/DerivedData-27B52"`
-to the publisher. This keeps Xcode from creating a new package checkout per
-worktree. Keep concurrent builds in separate directories and save required
+lock. For trusted PR runs on the same Mac, the publisher defaults to
+`$HOME/Library/Caches/Hadithly/DerivedData-27B52` under that lock.
+Use `--ios-derived-data <path>` for a separate cache or `--ios-worktree-cache`
+for Xcode's default location. Sharing the cache avoids one package checkout
+per worktree. Keep concurrent builds in separate directories and save required
 `.xcresult` bundles outside the cache. Each head still runs the selected tests.
 
 Android-only PRs can run on Linux. Set `JAVA_HOME` to JDK 21 and
