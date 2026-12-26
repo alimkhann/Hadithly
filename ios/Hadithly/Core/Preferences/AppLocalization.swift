@@ -43,31 +43,54 @@ private struct AppNavigationTitle: ViewModifier {
     }
 }
 
-private struct SettingsNavigationTitle: ViewModifier {
-    @Environment(\.locale) private var locale
+/// The title is regular scrolling content, not a navigation-bar principal
+/// view. Native back/close affordances keep their own safe-area position.
+struct SettingsContentHeading: View {
+    private let title: Text
+    @ScaledMetric(relativeTo: .largeTitle) private var headingSize: CGFloat = 42
     @Environment(\.readerPalette) private var palette
-    let key: String
-    var verbatim = false
+
+    init(key: String, verbatim: Bool = false) {
+        title = verbatim ? Text(verbatim: key) : Text(LocalizedStringKey(key))
+    }
+
+    init(title: LocalizedStringKey) {
+        self.title = Text(title)
+    }
+
+    var body: some View {
+        title
+            .appFont(.largeTitle, scaledSize: headingSize, weight: .bold)
+            .foregroundStyle(palette.textPrimary)
+            .accessibilityAddTraits(.isHeader)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 50, alignment: .topLeading)
+            .accessibilityIdentifier("settings.scrollTitle")
+    }
+}
+
+struct SettingsHeadingRow: View {
+    let title: String
+
+    var body: some View {
+        SettingsContentHeading(key: title)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+    }
+}
+
+private struct SettingsNavigationChrome: ViewModifier {
+    @Environment(\.readerPalette) private var palette
 
     func body(content: Content) -> some View {
-        let title = verbatim ? key : AppLocalization.string(key, locale: locale)
         content
             .foregroundStyle(palette.textPrimary)
             .tint(palette.interactive)
-            .settingsNoTopScrollCurtain()
-            .navigationTitle(title)
+            .settingsSoftTopScrollEdge()
+            .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text(verbatim: title)
-                        .appFont(.headline, weight: .bold)
-                        .foregroundStyle(palette.textPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("settings.staticTitle")
-                }
-            }
+            .toolbarBackground(.hidden, for: .navigationBar)
     }
 }
 
@@ -82,8 +105,17 @@ extension View {
         }
     }
 
-    func settingsNavigationTitle(_ key: String, verbatim: Bool = false) -> some View {
-        modifier(SettingsNavigationTitle(key: key, verbatim: verbatim))
+    @ViewBuilder func settingsSoftTopScrollEdge(enabled: Bool = true) -> some View {
+        if #available(iOS 26.0, *), enabled {
+            scrollEdgeEffectStyle(.soft, for: .top)
+                .scrollEdgeEffectHidden(false, for: .top)
+        } else {
+            self
+        }
+    }
+
+    func settingsNavigationChrome() -> some View {
+        modifier(SettingsNavigationChrome())
     }
 
     func appNavigationTitle(_ key: String) -> some View {

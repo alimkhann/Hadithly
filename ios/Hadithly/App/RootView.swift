@@ -13,6 +13,8 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("onboarding.completed") private var onboardingCompleted = false
     @AppStorage("scenery.app.image") private var widgetSceneryEnabled = true
+    @AppStorage(GoalReminderPreferences.storageKey) private var goalReminderData = Data()
+    @State private var reminderClockRevision = 0
 
     @State private var showSignIn = false
     @State private var hasSyncedLaunchSession = false
@@ -49,6 +51,26 @@ struct RootView: View {
     private var boundReadingActivity: ReadingActivity? {
         guard let scope = readingActivityScope, guestActivity.isBound(to: scope) else { return nil }
         return guestActivity
+    }
+
+    private struct ReminderUpdate: Equatable {
+        let plan: GoalReminderPlan?
+        let phase: ScenePhase
+        let clockRevision: Int
+    }
+
+    private var reminderUpdate: ReminderUpdate {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let readable = boundReadingActivity
+        let progress =
+            readable?.storageUnavailable == false && readable?.resetPending == false
+                && readable?.optOutPending == false ? readable?.progress : nil
+        let plan = GoalReminderPlan(
+            preferences: GoalReminderPreferences(data: goalReminderData),
+            progress: progress, locale: environment.preferences.preferences.uiLocale,
+            now: .now, calendar: calendar)
+        return .init(plan: plan, phase: scenePhase, clockRevision: reminderClockRevision)
     }
 
     @ViewBuilder
@@ -156,6 +178,19 @@ struct RootView: View {
                     guestActivity.checkpoint()
                     environment.updateReadingWidget(scope: readingActivityScope)
                 }
+            }
+            .task(id: reminderUpdate) {
+                guard !AppMode.isPrivatePreview, !AutomationContext.isActive else { return }
+                let update = reminderUpdate
+                await GoalReminderScheduler.shared.reconcile(update.plan, clockRevision: update.clockRevision)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: GoalReminderScheduler.permissionChanged)) { _ in
+                reminderClockRevision += 1
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) {
+                _ in
+                guestActivity.checkpoint()
+                reminderClockRevision += 1
             }
             .task { await observeAuthEvents() }
             .onOpenURL { url in environment.links.handle(url) }

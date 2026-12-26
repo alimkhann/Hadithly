@@ -126,7 +126,8 @@ struct HadithlyReadingShortcuts: AppShortcutsProvider {
 
 #endif
 
-/// The system-owned link opens the actual Shortcuts app at Hadithly's actions.
+/// Launches the system Shortcuts app. Registered intents remain discoverable
+/// there independently of this settings screen.
 struct ReadingShortcutsSettingsView: View {
     @Environment(\.locale) private var locale
     @Environment(\.readerPalette) private var palette
@@ -141,12 +142,19 @@ struct ReadingShortcutsSettingsView: View {
                 phrase("Reading goal", key: "Show reading goal in ${applicationName}", symbol: "target")
             }
             Section {
-                ShortcutsLink()
-                    .shortcutsLinkStyle(palette.isDark ? .dark : .light)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .accessibilityIdentifier("settings.shortcuts.open")
+                Link(destination: URL(string: "shortcuts://")!) {
+                    HStack {
+                        Label("Open Shortcuts", systemImage: "square.on.square")
+                            .appFont(.body)
+                            .foregroundStyle(palette.textPrimary)
+                        Spacer()
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.textSecondary)
+                    }
+                    .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("settings.shortcuts.open")
             }
         }
     }

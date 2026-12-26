@@ -1156,7 +1156,8 @@ actor LayeredReaderSession {
                 layeredPrimaryNumber: passage.primaryPrintedNumber,
                 layeredDisplayCredit: [attribution, edition.publisher].compactMap { $0 }.filter { !$0.isEmpty }.joined(
                     separator: " · "),
-                layeredLicenseLabel: layer.manifest.license.terms.licenseName
+                layeredLicenseLabel: layer.manifest.license.terms.licenseName,
+                layeredPublisher: edition.publisher
             )
         }
         return nil

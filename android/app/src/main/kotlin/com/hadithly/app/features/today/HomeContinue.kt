@@ -21,14 +21,18 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.key
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -36,6 +40,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.core.data.CollectionProgressSummary
 import com.hadithly.app.core.data.Collections
@@ -127,6 +133,130 @@ internal fun homeReadingProgress(
 }
 
 private val HomeCoverWidth = 212.dp
+private fun homeCoverWidth(available: Dp): Dp = minOf(available * .58f, HomeCoverWidth)
+
+@Composable
+private fun homeLabelLines(): Int = if (LocalDensity.current.fontScale >= 1.3f) 2 else 1
+
+@Composable
+private fun HomeReadingHeadline(label: String?, shimmer: State<Float>? = null) {
+    val colors = LocalHadithlyColors.current
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
+        contentAlignment = Alignment.Center
+    ) {
+        // Measure the real labels, not an approximate fixed-height rectangle.
+        for (placeholder in listOf(
+            stringResource(com.hadithly.app.R.string.home_start_reading),
+            nativeText("Continue reading")
+        )) {
+            Text(
+                placeholder,
+                style = ChromeType.section,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.alpha(0f).clearAndSetSemantics { }
+            )
+        }
+        if (label == null) {
+            SkeletonBlock(Modifier.fillMaxWidth(.36f).height(12.dp), shimmer)
+        } else {
+            Text(
+                label,
+                style = ChromeType.section,
+                color = colors.textPrimary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() }
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeReadingMetadata(
+    card: HomeReadingCard?,
+    loading: Boolean,
+    shimmer: State<Float>? = null
+) {
+    val colors = LocalHadithlyColors.current
+    val lines = homeLabelLines()
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+    ) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text(
+                card?.let { collectionDisplayTitle(it.slug, it.collectionName) } ?: "Collection",
+                style = ChromeType.section,
+                color = colors.textPrimary,
+                textAlign = TextAlign.Center,
+                minLines = lines,
+                maxLines = lines,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (card ==
+                    null
+                ) {
+                    Modifier.alpha(0f).clearAndSetSemantics { }
+                } else {
+                    Modifier
+                }
+            )
+            if (loading) SkeletonBlock(Modifier.fillMaxWidth(.46f).height(12.dp), shimmer)
+        }
+        Box(Modifier.width(HomeCoverWidth), contentAlignment = Alignment.BottomCenter) {
+            // Same measured progress track, gap and caption block for every state,
+            // including a new reader with no progress yet.
+            ProgressSlot(
+                null,
+                loading = false,
+                modifier = Modifier.fillMaxWidth()
+                    .alpha(0f).clearAndSetSemantics { },
+                labelLines = lines
+            )
+            when {
+                loading -> Column(
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                ) {
+                    SkeletonBlock(Modifier.fillMaxWidth().height(3.dp), shimmer)
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text(
+                            "Reference",
+                            style = ChromeType.caption,
+                            minLines = lines,
+                            maxLines = lines,
+                            modifier = Modifier.alpha(0f).clearAndSetSemantics { }
+                        )
+                        SkeletonBlock(Modifier.fillMaxWidth(.55f).height(9.dp), shimmer)
+                    }
+                }
+                card?.progress != null -> ProgressSlot(
+                    card.progress,
+                    loading = false,
+                    modifier = Modifier.fillMaxWidth(),
+                    labelLines = lines
+                )
+                card != null && !card.reference.isNullOrBlank() -> Text(
+                    card.reference,
+                    style = ChromeType.caption,
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
+                    minLines = lines,
+                    maxLines = lines,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (card.unavailable) {
+                        Modifier.testTag(
+                            "today.continueUnavailable"
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                else -> Unit
+            }
+        }
+    }
+}
 
 @Composable
 internal fun HomeReadingCarouselSkeleton(modifier: Modifier = Modifier) {
@@ -138,9 +268,9 @@ internal fun HomeReadingCarouselSkeleton(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
-        SkeletonBlock(Modifier.fillMaxWidth(.36f).height(20.dp), shimmer)
+        HomeReadingHeadline(null, shimmer)
         BoxWithConstraints(Modifier.fillMaxWidth().clipToBounds()) {
-            val width = minOf(maxWidth * .58f, HomeCoverWidth)
+            val width = homeCoverWidth(maxWidth)
             val height = width / LIBRARY_COVER_ASPECT
             Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
                 // Same measured cover width and side peeks as the real pager.
@@ -163,7 +293,7 @@ internal fun HomeReadingCarouselSkeleton(modifier: Modifier = Modifier) {
                 )
             }
         }
-        SkeletonBlock(Modifier.fillMaxWidth(.46f).height(20.dp), shimmer)
+        HomeReadingMetadata(card = null, loading = true, shimmer = shimmer)
     }
 }
 
@@ -174,7 +304,6 @@ internal fun HomeReadingCarousel(
     modifier: Modifier = Modifier
 ) {
     if (cards.isEmpty()) return
-    val colors = LocalHadithlyColors.current
     val identity = cards.map { it.slug }
     val finite = LocalContext.current.getSystemService(AccessibilityManager::class.java)
         ?.isTouchExplorationEnabled == true
@@ -198,15 +327,9 @@ internal fun HomeReadingCarousel(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
-            Text(
-                label,
-                style = ChromeType.section,
-                color = colors.textPrimary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading() }
-            )
+            HomeReadingHeadline(label)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val width = minOf(maxWidth * .58f, HomeCoverWidth)
+                val width = homeCoverWidth(maxWidth)
                 HorizontalPager(
                     pager,
                     contentPadding = PaddingValues(horizontal = (maxWidth - width) / 2),
@@ -268,39 +391,7 @@ internal fun HomeReadingCarousel(
                 // Only the centered book gets a title and reading detail, as in the welcome shelf.
             }
             val current = cards[pager.settledPage % count]
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-            ) {
-                Text(
-                    collectionDisplayTitle(current.slug, current.collectionName),
-                    style = ChromeType.section,
-                    color = colors.textPrimary,
-                    textAlign = TextAlign.Center
-                )
-                if (current.progress != null) {
-                    ProgressSlot(
-                        current.progress,
-                        loading = false,
-                        modifier = Modifier.width(HomeCoverWidth)
-                    )
-                } else if (!current.reference.isNullOrBlank()) {
-                    Text(
-                        current.reference,
-                        style = ChromeType.caption,
-                        color = colors.textSecondary,
-                        textAlign = TextAlign.Center,
-                        modifier = if (current.unavailable) {
-                            Modifier.testTag(
-                                "today.continueUnavailable"
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
-                }
-            }
+            HomeReadingMetadata(current, loading = false)
         }
     }
 }

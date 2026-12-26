@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hadithly.app.core.data.LibrarySyncSession
+import com.hadithly.app.core.data.SubscriptionStatusResult
 import com.hadithly.app.core.session.currentLibrarySession
 import com.hadithly.app.features.purchases.PaywallEntry
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
@@ -16,19 +17,20 @@ import com.hadithly.app.features.settings.SettingsSubscription
 import com.hadithly.app.features.settings.observeSettingsPlan
 import kotlinx.coroutines.delay
 
-internal enum class HomePlusRoute { Wait, Offer, Manage, Close }
+internal enum class HomePlusRoute { Wait, Offer, Member, Manage, Close }
 
 internal fun homePlusRoute(
     owner: LibrarySyncSession,
     current: LibrarySyncSession?,
-    tier: String?,
+    status: SubscriptionStatusResult?,
     entitlement: Boolean,
     failed: Boolean,
     timedOut: Boolean
 ): HomePlusRoute = when {
     owner != current -> HomePlusRoute.Close
-    SettingsSubscription.canOpenOffer(tier, owner, entitlement) -> HomePlusRoute.Offer
-    tier != null || entitlement || failed || timedOut -> HomePlusRoute.Manage
+    SettingsSubscription.showsMember(status, current, entitlement) -> HomePlusRoute.Member
+    SettingsSubscription.canOpenOffer(status, owner, entitlement) -> HomePlusRoute.Offer
+    status != null || entitlement || failed || timedOut -> HomePlusRoute.Manage
     else -> HomePlusRoute.Wait
 }
 
@@ -52,7 +54,7 @@ internal fun HomePlusOffer(owner: LibrarySyncSession, onDismiss: () -> Unit, onM
         homePlusRoute(
             owner,
             currentLibrarySession(),
-            plan.status?.subscriptionTier,
+            plan.status,
             purchaseState.hasProEntitlement && app.purchases.hasVerifiedProFor(owner),
             plan.failed,
             timedOut
@@ -67,12 +69,14 @@ internal fun HomePlusOffer(owner: LibrarySyncSession, onDismiss: () -> Unit, onM
             else -> Unit
         }
     }
-    if (route == HomePlusRoute.Offer) {
+    if (route == HomePlusRoute.Offer || route == HomePlusRoute.Member) {
         QuotaPaywallSheet(
             purchases = app.purchases,
             onDismiss = onDismiss,
             onUnlocked = {}, // Purchase success closes once through onDismiss.
-            entry = PaywallEntry.General(owner)
+            entry = PaywallEntry.General(owner),
+            memberManagement = route == HomePlusRoute.Member,
+            memberStatus = SettingsSubscription.verifiedMemberStatus(plan.status, owner)
         )
     }
 }

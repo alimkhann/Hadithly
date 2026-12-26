@@ -50,13 +50,14 @@ final class ShelfRenderer {
     private final Resources resources;
     private final SurfaceTexture target;
     private final Runnable fallback;
-    private final BookMesh mesh = new BookMesh();
+    private BookMesh mesh;
     private final LruCache<Integer, Integer> textures = new LruCache<Integer, Integer>(18) {
         @Override protected void entryRemoved(boolean evicted, Integer key, Integer id, Integer next) {
             glDeleteTextures(1, new int[]{id}, 0);
         }
     };
     private volatile boolean closed;
+    private volatile boolean visible = true;
     private volatile float cursor;
     private volatile boolean rtl;
     private volatile int width, height;
@@ -77,12 +78,19 @@ final class ShelfRenderer {
         thread.start();
         worker = new Handler(thread.getLooper());
         worker.post(() -> {
-            try { connect(); }
+            if (closed) return;
+            try {
+                mesh = new BookMesh();
+                connect();
+            }
             catch (RuntimeException e) { fail(e); }
         });
     }
 
-    void catalog(String[] titles, int[] covers, String[] authoredTextures, int[] clothColors, Typeface spineTypeface) {
+    void catalog(String[] titles, int[] covers, String[] authoredTextures, int[] clothColors, Typeface spineTypeface,
+                 float position, boolean isRtl) {
+        cursor = position;
+        rtl = isRtl;
         worker.post(() -> {
             if (closed) return;
             textures.evictAll();
@@ -107,11 +115,16 @@ final class ShelfRenderer {
         request();
     }
 
+    void setVisible(boolean visible) {
+        this.visible = visible;
+        if (visible) request();
+    }
+
     private void request() {
-        if (closed || !requested.compareAndSet(false, true)) return;
+        if (closed || !visible || !requested.compareAndSet(false, true)) return;
         worker.post(() -> {
             requested.set(false);
-            if (closed || titles.length == 0 || width == 0 || height == 0) return;
+            if (closed || !visible || titles.length == 0 || width == 0 || height == 0) return;
             try { draw(width, height, cursor, rtl); }
             catch (RuntimeException e) { fail(e); }
         });
@@ -226,7 +239,7 @@ final class ShelfRenderer {
         int center = Math.round(cursor);
         float half = width / (2f * size);
         int limit = Math.min(8, (int) Math.ceil(half / .26f) + 1);
-        for (int i = center - limit; i <= center + limit && !closed; i++) {
+        for (int i = center - limit; i <= center + limit && !closed && visible; i++) {
             float offset = ShelfPose.center(i, cursor);
             float distance = i - cursor;
             if (Math.abs(offset) > half + ShelfPose.span(distance) * .5f) continue;
@@ -240,6 +253,6 @@ final class ShelfRenderer {
             glUniform4f(pose, x, focus * .026f, (float) Math.sin(angle), (float) Math.cos(angle));
             glDrawElements(GL_TRIANGLES, mesh.indices.limit(), GL_UNSIGNED_SHORT, 0);
         }
-        if (!closed) require(eglSwapBuffers(display, surface), "EGL swap");
+        if (!closed && visible) require(eglSwapBuffers(display, surface), "EGL swap");
     }
 }

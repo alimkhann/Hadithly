@@ -1,5 +1,6 @@
 package com.hadithly.app.features.main
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -71,6 +73,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hadithly.app.R
+import com.hadithly.app.core.settings.performAppHapticFeedback
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.InterfaceMotion
 import com.hadithly.app.core.theme.LocalHadithlyColors
@@ -249,6 +252,15 @@ private fun HadithlyBottomNavigation(
     }
     val actualSelection by rememberUpdatedState(selected)
     val selectTab by rememberUpdatedState(onSelect)
+    val hapticView = LocalView.current
+    fun commitTab(index: Int) {
+        if (index !=
+            actualSelection
+        ) {
+            hapticView.performAppHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        selectTab(index)
+    }
     val hitTargets = remember { RootDockHitTargets(destinations.size) }
     var preview by remember { mutableStateOf<Int?>(null) }
     var pillX by remember { mutableFloatStateOf(0f) }
@@ -322,7 +334,7 @@ private fun HadithlyBottomNavigation(
                                         }
                                     }
                                 },
-                                onCommit = { selectTab(it) }
+                                onCommit = ::commitTab
                             )
                     }
                 ) {
@@ -368,7 +380,7 @@ private fun HadithlyBottomNavigation(
                                                 pillMoving = false
                                             }
                                         }
-                                        selectTab(index)
+                                        commitTab(index)
                                     },
                                     modifier = with(hitTargets) {
                                         Modifier.weight(1f).recordTab(index)

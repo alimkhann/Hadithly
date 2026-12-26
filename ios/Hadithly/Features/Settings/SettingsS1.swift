@@ -159,6 +159,27 @@ enum SettingsSubscription {
         return status.subscriptionTier == "free" && status.phase == "free"
     }
 
+    static func verifiedMemberStatus(
+        plan: SettingsPlan, session: LibrarySyncSession?, at now: Double = Date.now.timeIntervalSince1970 * 1000
+    ) -> SubscriptionStatus? {
+        guard let session, let status = plan.visible(in: session, at: now),
+            status.accountId == session.subject, status.subscriptionTier == "pro",
+            let expiry = status.entitlementExpiresAt, expiry.isFinite, expiry > now
+        else { return nil }
+        return status
+    }
+
+    static func showsMember(
+        plan: SettingsPlan, session: LibrarySyncSession?, hasStoreEntitlement: Bool,
+        at now: Double = Date.now.timeIntervalSince1970 * 1000
+    ) -> Bool {
+        guard session != nil else { return false }
+        if verifiedMemberStatus(plan: plan, session: session, at: now) != nil { return true }
+        // A verified current-account purchase may be known before the status
+        // subscription arrives; never use it to contradict explicit server denial.
+        return plan.visible(in: session, at: now) == nil && hasStoreEntitlement
+    }
+
     static func displayName(tier: String?) -> String {
         switch tier {
         case "pro": "Hadithly+"

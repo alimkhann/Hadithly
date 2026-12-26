@@ -51,7 +51,8 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
     private var idleAt = 0L
     var storageUnavailable by mutableStateOf(false)
         private set
-    var progress by mutableStateOf(ledger.progress(now().day))
+    private var habitCache: Triple<Long, String, Int?>? = null
+    var progress by mutableStateOf(snapshot(now()))
         private set
     private var pending: Future<*>? = null
 
@@ -70,7 +71,7 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
         account = null
         isBound = false
         ledger = ReadingLedger()
-        progress = ledger.progress(now().day)
+        progress = snapshot(now())
         storageUnavailable = false
         pending = null
     }
@@ -154,7 +155,7 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
         if (sample(stamp)) {
             persist(stamp)
         } else if (progress.today != LocalDate.ofEpochDay(stamp.day).toString()) {
-            progress = ledger.progress(stamp.day)
+            progress = snapshot(stamp)
         }
     }
 
@@ -166,7 +167,7 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
         pendingResets = if (erased) pendingResets - file else pendingResets + file
         storageUnavailable = !erased
         ledger = ReadingLedger()
-        progress = ledger.progress(now().day)
+        progress = snapshot(now())
         pending = null
         return !storageUnavailable
     }
@@ -198,6 +199,26 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
         }.get()
     }.isSuccess
 
+    private fun snapshot(stamp: ReadingMoment): ReadingProgress {
+        val next = ledger.progress(stamp.day)
+        if (!next.trackingEnabled || next.goal?.isValid != true) {
+            habitCache = null
+            return next
+        }
+        val cached = habitCache
+        val minute = if (cached != null && cached.first == stamp.day &&
+            cached.second == stamp.zone.id
+        ) {
+            cached.third
+        } else {
+            ledger.habitualReminderMinute(stamp.day, stamp.zone).also {
+                habitCache =
+                    Triple(stamp.day, stamp.zone.id, it)
+            }
+        }
+        return next.copy(smartReminderMinute = minute)
+    }
+
     private fun restart(stamp: ReadingMoment) {
         lastSample = stamp.takeIf { visible && ledger.trackingEnabled && !storageUnavailable }
         idleAt = stamp.uptime + 90_000
@@ -215,12 +236,13 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
     }
 
     private fun load() {
+        habitCache = null
         val source = file
         if (resetPending || optOutPending) {
             pending = null
             ledger = ReadingLedger()
             storageUnavailable = true
-            progress = ledger.progress(now().day)
+            progress = snapshot(now())
             return
         }
         val result = runCatching {
@@ -238,7 +260,7 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
         pending = null
         ledger = result.getOrDefault(ReadingLedger())
         storageUnavailable = result.isFailure
-        progress = ledger.progress(now().day)
+        progress = snapshot(now())
     }
 
     private enum class Change { CHECKPOINT, GOAL, CONSENT }
@@ -294,7 +316,7 @@ internal class ReadingActivity(private val root: File, private val now: () -> Re
         } else {
             pending = write
         }
-        progress = ledger.progress(stamp.day)
+        progress = snapshot(stamp)
     }
 
     private companion object {

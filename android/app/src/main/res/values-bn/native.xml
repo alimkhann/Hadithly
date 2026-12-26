@@ -468,4 +468,20 @@
     <string name="profile_avatar_default" formatted="false">ডিফল্ট আইকন</string>
     <string name="profile_avatar_choose" formatted="false">ছবি বেছে নিন</string>
     <string name="profile_avatar_google" formatted="false">Google ছবি</string>
+    <string name="notification_goal_reminders" formatted="false">লক্ষ্যের স্মরণবার্তা</string>
+    <string name="notification_smart_timing" formatted="false">স্মার্ট সময়</string>
+    <string name="notification_smart" formatted="false">স্মার্ট</string>
+    <string name="notification_goal_required" formatted="false">স্মরণবার্তা পেতে হোমে পড়ার লক্ষ্য সেট করুন।</string>
+    <string name="notification_smart_explanation" formatted="false">স্মার্ট সময় আপনার স্বাভাবিক পড়ার সময়ের ৩০ মিনিট আগে মনে করিয়ে দেয়। ততক্ষণ বেছে নেওয়া সময় ব্যবহার করে।</string>
+    <string name="notification_load_failed" formatted="false">বিজ্ঞপ্তির সেটিংস লোড করা যায়নি।</string>
+    <string name="native_3d73481973ad" formatted="false">অনুবাদের আওতা</string>
+    <string name="native_2ef42ec21d93" formatted="false">প্রকাশিত</string>
+    <string name="native_6be36ca49ee8" formatted="false">অনুবাদ নেই</string>
+    <string name="native_040f7884d3b5" formatted="false">পরিমাপ করা হয়নি</string>
+    <string name="native_ddd64032da29" formatted="false">শুধু ইনস্টল করা সংস্করণ</string>
+    <string name="native_616a1367be8c" formatted="false">AI অনুবাদ ও অনুপস্থিত অনুবাদের আওতা এখনো পরিমাপ করা হয়নি।</string>
+    <string name="native_0a02c301535c" formatted="false">আওতার তথ্য পাওয়া যাচ্ছে না</string>
+    <string name="native_06a9e89d2ef3" formatted="false">সংকলনের বিকল্প</string>
+    <string name="native_db077d9d40ed" formatted="false">ডাউনলোড পরিচালনা করুন</string>
+    <string name="native_a19be0d43434" formatted="false">আরবি পাঠ সরিয়ে দিলে এই সংস্করণের ডাউনলোড করা সব অনুবাদও সরিয়ে যাবে।</string>
 </resources>

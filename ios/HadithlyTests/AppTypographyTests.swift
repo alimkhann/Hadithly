@@ -106,6 +106,23 @@ final class AppTypographyTests: XCTestCase {
         XCTAssertNil(bar.scrollEdgeAppearance)
     }
 
+    func testCarouselHapticSelectionOnlyCommitsAtRestOrExplicitChoice() {
+        var selection = SettledHapticSelection("one")
+        XCTAssertFalse(selection.settle("two"))
+        selection.beginScroll()
+        XCTAssertTrue(selection.settle("three"))
+        XCTAssertFalse(selection.settle("three"))
+        selection.beginScroll()
+        XCTAssertFalse(selection.settle("three"))
+        selection.beginScroll()
+        XCTAssertTrue(selection.commit("two"))
+        XCTAssertFalse(selection.settle("two"))
+        XCTAssertFalse(selection.commit("two"))
+        selection.beginScroll()
+        XCTAssertFalse(selection.settle(nil))
+        XCTAssertEqual(selection.selected, "two")
+    }
+
     func testHapticPreferenceDefaultsOnAndDisablesActualFeedbackDispatch() throws {
         let suite = "haptic-preference-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

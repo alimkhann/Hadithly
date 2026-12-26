@@ -170,4 +170,8 @@
     <string name="profile_background_image">Image de fond</string>
     <string name="profile_dimming">Assombrissement</string>
     <string name="profile_guest">Invité</string>
+    <string name="subscription_member_active">Hadithly+ est actif</string>
+    <string name="subscription_access_until">Accès jusqu’au</string>
+    <string name="subscription_grace_ends">Fin du délai de grâce</string>
+    <string name="subscription_manage">Gérer l’abonnement</string>
 </resources>

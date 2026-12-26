@@ -1,6 +1,6 @@
 import AppIntents
-import XCTest
 import UIKit
+import XCTest
 
 final class NativeFinishingUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
@@ -739,7 +739,10 @@ final class NativeFinishingUITests: XCTestCase {
             var request = URLRequest(url: URL(string: "https://festive-cobra-664.eu-west-1.convex.cloud/api/query")!)
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONSerialization.data(withJSONObject: ["path": "firstReading:get", "args": ["translationLocale": locale, "timezone": TimeZone.current.identifier], "format": "json"])
+            request.httpBody = try JSONSerialization.data(withJSONObject: [
+                "path": "firstReading:get",
+                "args": ["translationLocale": locale, "timezone": TimeZone.current.identifier], "format": "json",
+            ])
             let (data, _) = try await URLSession.shared.data(for: request)
             let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
             let ready = try XCTUnwrap(envelope["value"] as? [String: Any])
@@ -773,7 +776,9 @@ final class NativeFinishingUITests: XCTestCase {
             XCTAssertTrue(open.waitForExistence(timeout: 5))
             open.tap()
             let name = slug == "bukhari" ? "Bukhari" : "Muslim"
-            let target = app.buttons.matching(identifier: "reader.hadithLabel").matching(NSPredicate(format: "label CONTAINS %@", "\(name) – \(number)")).firstMatch
+            let target = app.buttons.matching(identifier: "reader.hadithLabel").matching(
+                NSPredicate(format: "label CONTAINS %@", "\(name) – \(number)")
+            ).firstMatch
             XCTAssertTrue(target.waitForExistence(timeout: 30), "Reader opened exact target \(slug):\(number)")
             XCTAssertTrue(target.isHittable)
             capture("live-first-reading-target-\(locale)", app)
@@ -1051,21 +1056,31 @@ final class NativeFinishingUITests: XCTestCase {
         capture("review-storage-summary-actions", app)
     }
 
-    func testSettingsTitleStaysFixedWhenScrollingLongDestination() {
+    func testSettingsTitleScrollsWithContentWhileNativeBackStaysAvailable() {
         let app = launch("wadi-settings")
         let row = app.buttons["settings.row.readingAndType"]
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         row.tap()
         let bar = app.navigationBars.firstMatch
-        let title = bar.staticTexts["settings.staticTitle"]
+        let title = app.staticTexts["settings.scrollTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 8))
         XCTAssertEqual(title.label, "Reading & type")
         let initial = title.frame
-        XCTAssertGreaterThan(initial.width, 0)
+        XCTAssertGreaterThan(initial.height, 36)
+        XCTAssertFalse(bar.staticTexts["settings.scrollTitle"].exists)
+        capture("settings-edge-at-top", app)
         app.swipeUp()
-        XCTAssertTrue(title.exists)
-        XCTAssertEqual(title.frame.midY, initial.midY, accuracy: 2)
-        XCTAssertEqual(title.frame.height, initial.height, accuracy: 2)
+        XCTAssertTrue(
+            !title.exists || title.frame.midY < initial.midY - 20,
+            "The title must move with content, not remain a fixed toolbar label")
+        capture("settings-edge-scrolled", app)
+        for _ in 0..<4 where !title.exists || abs(title.frame.minY - initial.minY) > 3 {
+            app.swipeDown()
+        }
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.frame.minY, initial.minY, accuracy: 3)
+        capture("settings-edge-returned", app)
+        XCTAssertTrue(bar.buttons.firstMatch.isHittable)
         bar.buttons.firstMatch.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 8))
     }
@@ -1082,7 +1097,7 @@ final class NativeFinishingUITests: XCTestCase {
             ("offlineStorage", "settings.offline.learnMore"),
             ("notifications", "settings.notifications.signedOut"),
             ("subscription", "settings.subscription.signedOut"),
-            ("privacyAndData", "settings.deletionInfo"),
+            ("privacyAndData", "settings.privacy.exportDetails"),
             ("helpAndSupport", "settings.help.email"),
             ("aboutAndLegal", "Privacy Policy"),
         ]
@@ -1293,7 +1308,7 @@ final class NativeFinishingUITests: XCTestCase {
         for _ in 0..<4 where !settings.isHittable { app.swipeUp() }
         XCTAssertTrue(settings.isHittable)
         settings.tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["settings.scrollTitle"].waitForExistence(timeout: 5))
         let haptics = app.switches["settings.appearance.haptics"]
         for _ in 0..<6 where !haptics.isHittable { app.swipeUp() }
         XCTAssertTrue(haptics.isHittable)
@@ -1306,9 +1321,9 @@ final class NativeFinishingUITests: XCTestCase {
         widgets.tap()
         XCTAssertTrue(app.navigationBars["Widgets"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["profile.widgets.close"].exists)
-        let picker = element("profile.widgets.surface", app)
-        XCTAssertTrue(picker.exists)
-        app.buttons["profile.widgets.surface.lock"].tap()
+        let picker = app.segmentedControls["profile.widgets.surface"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.buttons["Lock Screen"].tap()
         XCTAssertTrue(app.buttons["profile.widgets.close"].exists)
         app.buttons["profile.widgets.close"].tap()
         XCTAssertTrue(app.buttons["profile.close"].waitForExistence(timeout: 5))
@@ -1410,15 +1425,27 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["profile.widgets.close"].exists)
         XCTAssertEqual(title.frame.minY - headerClose.frame.maxY, start, accuracy: 2)
         capture("widget-gallery-paid-preview", app)
-        let lock = app.buttons["profile.widgets.surface.lock"]
-        let home = app.buttons["profile.widgets.surface.home"]
+        let picker = app.segmentedControls["profile.widgets.surface"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        let lock = picker.buttons["Lock Screen"]
+        let home = picker.buttons["Home Screen"]
+        let gallery = element("profile.widgets.gallery", app)
         lock.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        let compact = NSPredicate { _, _ in gallery.frame.height > 0 && gallery.frame.height < stage.height / 2 }
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: compact, object: nil)], timeout: 5), .completed)
         XCTAssertTrue(lock.isSelected)
-        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.label.contains("Daily"))
         XCTAssertFalse(app.buttons["profile.widgets.seePlus"].exists)
+        capture("widget-gallery-lock-compact", app)
         home.tap()
-        XCTAssertTrue(home.isSelected)
         XCTAssertTrue(first.waitForExistence(timeout: 5))
+        let expanded = NSPredicate { _, _ in abs(gallery.frame.height - stage.height) < 2 }
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: expanded, object: nil)], timeout: 5), .completed)
+        XCTAssertTrue(home.isSelected)
+        XCTAssertTrue(title.label.contains("Daily"))
         XCTAssertFalse(app.buttons["profile.widgets.seePlus"].exists)
         XCTAssertFalse(app.buttons["profile.widgets.appearance.neutral"].exists)
         app.buttons["profile.widgets.close"].tap()
@@ -1524,9 +1551,14 @@ final class NativeFinishingUITests: XCTestCase {
             if screen == "search" {
                 let field = app.searchFields.firstMatch
                 XCTAssertTrue(field.waitForExistence(timeout: 5))
-                if app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Speed up your typing")).firstMatch.exists { app.buttons["Continue"].tap() }
+                if app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Speed up your typing"))
+                    .firstMatch.exists
+                {
+                    app.buttons["Continue"].tap()
+                }
                 capture("reader-search-ready", app)
-                field.tap(); field.typeText("zzz-no-match")
+                field.tap()
+                field.typeText("zzz-no-match")
                 XCTAssertTrue(element("reader.search.empty", app).waitForExistence(timeout: 5))
             }
             if screen == "saved-main" {
@@ -1537,7 +1569,9 @@ final class NativeFinishingUITests: XCTestCase {
                 notes.tap()
                 XCTAssertTrue(app.staticTexts["No notes yet"].waitForExistence(timeout: 5))
                 let canvas = pixel(app, at: CGPoint(x: 4, y: app.frame.midY))
-                XCTAssertGreaterThan(Int(canvas[0]) - Int(canvas[2]), 10, "Saved must retain the warm Paper canvas, not the system white background")
+                XCTAssertGreaterThan(
+                    Int(canvas[0]) - Int(canvas[2]), 10,
+                    "Saved must retain the warm Paper canvas, not the system white background")
             }
             capture("reader-" + screen, app)
             if screen == "reader" {
@@ -1567,22 +1601,29 @@ final class NativeFinishingUITests: XCTestCase {
         for mode in ["translation", "arabic", "both"] {
             let app = XCUIApplication()
             app.launchArguments = ["-NativeFinishingFixture"]
-            app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview",
+            app.launchEnvironment = [
+                "HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview",
                 "FINISH_THEME": "paper", "FINISH_LOCALE": "en", "FINISH_TRANSLATION_LOCALE": "ru",
-                "FINISH_SAVED_MODE": mode]
+                "FINISH_SAVED_MODE": mode,
+            ]
             app.launch()
             let preview = app.buttons["saved.preview.sunnah_now:bukhari:7"]
             XCTAssertTrue(preview.waitForExistence(timeout: 10))
             preview.tap()
             let arabic = app.staticTexts["reader.arabic"]
-            let translation = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "(?s).*[А-Яа-яЁё].*")).firstMatch
+            let translation = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "(?s).*[А-Яа-яЁё].*"))
+                .firstMatch
             if mode == "arabic" {
                 XCTAssertTrue(arabic.waitForExistence(timeout: 20), "A reference-only bookmark should load Arabic")
                 XCTAssertFalse(translation.exists)
             } else {
-                XCTAssertTrue(translation.waitForExistence(timeout: 20), "Saved should show the stored Russian translation")
-                if mode == "both" { XCTAssertTrue(arabic.waitForExistence(timeout: 20)) }
-                else { XCTAssertFalse(arabic.exists) }
+                XCTAssertTrue(
+                    translation.waitForExistence(timeout: 20), "Saved should show the stored Russian translation")
+                if mode == "both" {
+                    XCTAssertTrue(arabic.waitForExistence(timeout: 20))
+                } else {
+                    XCTAssertFalse(arabic.exists)
+                }
             }
             let canvas = pixel(app, at: CGPoint(x: 4, y: app.frame.midY))
             XCTAssertGreaterThan(Int(canvas[0]) - Int(canvas[2]), 10)
@@ -1596,9 +1637,11 @@ final class NativeFinishingUITests: XCTestCase {
         for margin in [0, 24] {
             let app = XCUIApplication()
             app.launchArguments = ["-NativeFinishingFixture"]
-            app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview",
+            app.launchEnvironment = [
+                "HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview",
                 "FINISH_THEME": "paper", "FINISH_LOCALE": "en", "FINISH_SAVED_MODE": "arabic",
-                "FINISH_ARABIC_MARGIN": String(margin)]
+                "FINISH_ARABIC_MARGIN": String(margin),
+            ]
             app.launch()
             let preview = app.buttons["saved.preview.sunnah_now:bukhari:7"]
             XCTAssertTrue(preview.waitForExistence(timeout: 10))
@@ -1616,9 +1659,11 @@ final class NativeFinishingUITests: XCTestCase {
         for justified in ["0", "1"] {
             let app = XCUIApplication()
             app.launchArguments = ["-NativeFinishingFixture"]
-            app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview",
+            app.launchEnvironment = [
+                "HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview",
                 "FINISH_THEME": "light", "FINISH_LOCALE": "en", "FINISH_SAVED_MODE": "arabic",
-                "FINISH_SAVED_PRESET": "paper-dark", "FINISH_ARABIC_JUSTIFY": justified]
+                "FINISH_SAVED_PRESET": "paper-dark", "FINISH_ARABIC_JUSTIFY": justified,
+            ]
             app.launch()
             let preview = app.buttons["saved.preview.sunnah_now:bukhari:7"]
             XCTAssertTrue(preview.waitForExistence(timeout: 10))
@@ -1636,9 +1681,11 @@ final class NativeFinishingUITests: XCTestCase {
         for justified in ["0", "1"] {
             let app = XCUIApplication()
             app.launchArguments = ["-NativeFinishingFixture"]
-            app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview",
+            app.launchEnvironment = [
+                "HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview",
                 "FINISH_THEME": "light", "FINISH_LOCALE": "en", "FINISH_TRANSLATION_LOCALE": "en",
-                "FINISH_SAVED_MODE": "translation", "FINISH_SAVED_PRESET": "paper-dark", "FINISH_JUSTIFY": justified]
+                "FINISH_SAVED_MODE": "translation", "FINISH_SAVED_PRESET": "paper-dark", "FINISH_JUSTIFY": justified,
+            ]
             app.launch()
             let preview = app.buttons["saved.preview.sunnah_now:bukhari:7"]
             XCTAssertTrue(preview.waitForExistence(timeout: 10))
@@ -1756,7 +1803,12 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         let original = toggle.value as? String == "1"
         if original != enabled { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap() }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", enabled ? "1" : "0"), object: toggle)], timeout: 5), .completed)
+        XCTAssertEqual(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "value == %@", enabled ? "1" : "0"), object: toggle)
+                ], timeout: 5), .completed)
         return original
     }
 
@@ -1798,7 +1850,8 @@ final class NativeFinishingUITests: XCTestCase {
         capture("reader-focused", app)
         readingText.tap()
         XCTAssertTrue(close.waitForExistence(timeout: 5))
-        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.statusBarWhiteFraction(app) > statusVisible * 0.7 }, object: nil)
+        let restored = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in self.statusBarWhiteFraction(app) > statusVisible * 0.7 }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 8), .completed)
         capture("reader-chrome-restored", app)
     }
@@ -1806,7 +1859,10 @@ final class NativeFinishingUITests: XCTestCase {
     func testReaderScrollingDoesNotRebuildThePageStrip() {
         let app = XCUIApplication()
         app.launchArguments = ["-NativeFinishingFixture"]
-        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "reader", "FINISH_THEME": "dark", "PAGING_RENDER": "interactive", "READER_PERFORMANCE_PROBE": "1"]
+        app.launchEnvironment = [
+            "HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "reader", "FINISH_THEME": "dark",
+            "PAGING_RENDER": "interactive", "READER_PERFORMANCE_PROBE": "1",
+        ]
         app.launch()
         let probe = app.staticTexts["reader.performance.root"]
         XCTAssertTrue(probe.waitForExistence(timeout: 10))
@@ -1816,7 +1872,10 @@ final class NativeFinishingUITests: XCTestCase {
         start.press(forDuration: 0.1, thenDragTo: finish)
         let final = Int(probe.label.split(separator: ":").first!)!
         let text = "Reader root evaluations during one vertical drag: \(final - initial)"
-        let report = XCTAttachment(string: text); report.name = "reader-render-count"; report.lifetime = .keepAlways; add(report)
+        let report = XCTAttachment(string: text)
+        report.name = "reader-render-count"
+        report.lifetime = .keepAlways
+        add(report)
         XCTAssertLessThanOrEqual(final - initial, 5, text)
     }
 
@@ -1840,7 +1899,12 @@ final class NativeFinishingUITests: XCTestCase {
         for locale in ["ar", "ur"] {
             for screen in ["welcome", "account", "reader", "contents", "saved"] {
                 let app = launch(screen, theme: "light", locale: locale)
-                let probe = screen == "welcome" ? app.buttons["onboarding.getStarted"] : screen == "account" ? app.buttons["onboarding.signIn"] : screen == "reader" ? element("reader.volumeHeader", app) : app.navigationBars.firstMatch
+                let probe =
+                    screen == "welcome"
+                    ? app.buttons["onboarding.getStarted"]
+                    : screen == "account"
+                        ? app.buttons["onboarding.signIn"]
+                        : screen == "reader" ? element("reader.volumeHeader", app) : app.navigationBars.firstMatch
                 XCTAssertTrue(probe.waitForExistence(timeout: 10))
                 capture("normal-\(locale)-\(screen)", app)
                 app.terminate()
@@ -1848,22 +1912,32 @@ final class NativeFinishingUITests: XCTestCase {
         }
     }
 
-    private func launch(_ screen: String, theme: String = "dark", large: Bool = false, locale: String = "en") -> XCUIApplication {
+    private func launch(_ screen: String, theme: String = "dark", large: Bool = false, locale: String = "en")
+        -> XCUIApplication
+    {
         let app = XCUIApplication()
         app.launchArguments = ["-NativeFinishingFixture"]
-        if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
-        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": screen, "FINISH_THEME": theme, "FINISH_LOCALE": locale, "POLISH_THEME": theme, "PAGING_RENDER": "interactive"]
+        if large {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
+        app.launchEnvironment = [
+            "HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": screen, "FINISH_THEME": theme, "FINISH_LOCALE": locale,
+            "POLISH_THEME": theme, "PAGING_RENDER": "interactive",
+        ]
         if screen == "reader-undo" { app.launchEnvironment["READER_UNDO_PROBE"] = "1" }
         app.launch()
         return app
     }
-    private func element(_ id: String, _ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+    private func element(_ id: String, _ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
     @discardableResult
     private func waitForOnboardingDailyResult(_ app: XCUIApplication) -> Bool {
         let text = element("onboarding.dailyText", app)
         let retry = app.buttons["onboarding.dailyRetry"]
         let unavailable = element("onboarding.readingUnavailable", app)
-        let result = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in text.exists || retry.exists || unavailable.exists }, object: nil)
+        let result = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in text.exists || retry.exists || unavailable.exists }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [result], timeout: 20), .completed)
         return text.exists || retry.exists || unavailable.exists
     }
@@ -1872,10 +1946,13 @@ final class NativeFinishingUITests: XCTestCase {
         let scale = CGFloat(original.width) / app.frame.width
         let image = original.cropping(to: CGRect(x: 45 * scale, y: 20 * scale, width: 70 * scale, height: 25 * scale))!
         var rgba = [UInt8](repeating: 0, count: image.width * image.height * 4)
-        let context = CGContext(data: &rgba, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+        let context = CGContext(
+            data: &rgba, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        let white = stride(from: 0, to: rgba.count, by: 4).filter { rgba[$0] > 180 && rgba[$0 + 1] > 180 && rgba[$0 + 2] > 180 }.count
+        let white = stride(from: 0, to: rgba.count, by: 4).filter {
+            rgba[$0] > 180 && rgba[$0 + 1] > 180 && rgba[$0 + 2] > 180
+        }.count
         return Double(white) / Double(image.width * image.height)
     }
 
@@ -1884,7 +1961,8 @@ final class NativeFinishingUITests: XCTestCase {
         let scale = CGFloat(image.width) / app.frame.width
         let sample = image.cropping(to: CGRect(x: point.x * scale, y: point.y * scale, width: 1, height: 1))!
         var rgba = [UInt8](repeating: 0, count: 4)
-        let context = CGContext(data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        let context = CGContext(
+            data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         return rgba
@@ -1892,6 +1970,8 @@ final class NativeFinishingUITests: XCTestCase {
 
     private func capture(_ name: String, _ app: XCUIApplication) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "finishing-" + name; attachment.lifetime = .keepAlways; add(attachment)
+        attachment.name = "finishing-" + name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 }

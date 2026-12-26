@@ -51,8 +51,11 @@ struct DebugSettingsView: View {
                             .appFont(.footnote)
                         if plan == .free {
                             NavigationLink("Preview paywall") {
-                                FinishingPaywallOptions()
-                                    .settingsNavigationTitle("Sample prices")
+                                VStack(spacing: Theme.Spacing.lg) {
+                                    SettingsContentHeading(key: "Sample prices").padding(.horizontal, Theme.Spacing.lg)
+                                    FinishingPaywallOptions()
+                                }
+                                .settingsNavigationChrome()
                             }
                             .accessibilityIdentifier("debug.paywall")
                         }

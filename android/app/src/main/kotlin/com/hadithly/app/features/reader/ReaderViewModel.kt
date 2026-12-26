@@ -2881,7 +2881,7 @@ class ReaderViewModel(
             it.isBlank() || it == "ar"
         } ?: "en"
         val account = currentLibrarySession()
-        val choice = app.preferences.preferences.value.automaticTranslationChoice
+        val choice = app.preferences.effectiveAutomaticTranslationChoice()
         if (!automatic) layeredAiPassage = passage
         val body = passage.layeredPublisherDetails?.explanation?.takeIf { it.isNotBlank() }
         val edition = session.referenceEdition
@@ -2945,7 +2945,7 @@ class ReaderViewModel(
             isCurrent = {
                 val now = _state.value
                 val stillVisible = openedTranslationVisible && settledPassage == passage &&
-                    app.preferences.preferences.value.automaticTranslationChoice == choice
+                    app.preferences.effectiveAutomaticTranslationChoice() == choice
                 layeredSession === session &&
                     isLiveLayeredSession() &&
                     currentLibrarySession() == account &&

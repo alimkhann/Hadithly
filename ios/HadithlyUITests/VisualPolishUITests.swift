@@ -176,7 +176,7 @@ final class VisualPolishUITests: XCTestCase {
             app.swipeUp()
             capture("header-\(screen)-scrolled", app)
             if screen == "settings" {
-                XCTAssertTrue(app.navigationBars["Settings"].exists)
+                XCTAssertFalse(app.staticTexts["Settings"].isHittable)
             }
             if screen == "today-ready" {
                 XCTAssertLessThan(homeHeading.frame.midY, initialHomeY - 8)
@@ -203,7 +203,8 @@ final class VisualPolishUITests: XCTestCase {
             }
             if screen == "settings" {
                 app.buttons["settings.row.appearance"].tap()
-                XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.staticTexts["settings.scrollTitle"].waitForExistence(timeout: 5))
+                XCTAssertEqual(app.staticTexts["settings.scrollTitle"].label, "Appearance")
                 XCTAssertTrue(app.navigationBars.buttons.firstMatch.isHittable)
                 capture("header-settings-child", app)
                 app.navigationBars.buttons.firstMatch.tap()
@@ -264,10 +265,12 @@ final class VisualPolishUITests: XCTestCase {
         let appearance = app.buttons["settings.row.appearance"]
         XCTAssertTrue(appearance.waitForExistence(timeout: 5))
         appearance.tap()
-        XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["settings.scrollTitle"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["settings.scrollTitle"].label, "Appearance")
         app.navigationBars.buttons.firstMatch.tap()
         app.enterSettingsFromProfile()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["settings.scrollTitle"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["settings.scrollTitle"].label, "Settings")
         capture("settings-actual-profile-child", app)
     }
 
@@ -283,15 +286,27 @@ final class VisualPolishUITests: XCTestCase {
         let title = app.staticTexts[titleLabel].firstMatch
         let appearance = app.buttons["settings.row.appearance"]
         let reading = app.buttons["settings.row.readingAndType"]
-        let appearanceBar = app.navigationBars[rtl ? "المظهر" : "Appearance"]
+        let appearanceBar = app.navigationBars.firstMatch
+        let appearanceTitle = app.staticTexts[rtl ? "المظهر" : "Appearance"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         XCTAssertTrue(title.isHittable)
         let expandedTitleY = title.frame.minY
         capture("settings-\(locale)-expanded", app)
 
+        // Accessibility XXXL may leave only the first row mounted. Navigate
+        // to the real row and preserve its actual scroll origin on return.
+        for _ in 0..<12 where !appearance.isHittable { app.swipeUp() }
+        XCTAssertTrue(appearance.isHittable)
+        let appearancePosition = appearance.frame.minY
+        let titleWasVisible = title.isHittable
         appearance.tap()
-        XCTAssertTrue(appearanceBar.waitForExistence(timeout: 5))
+        XCTAssertTrue(appearanceTitle.waitForExistence(timeout: 5))
         appearanceBar.buttons.firstMatch.tap()
+        XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+        XCTAssertTrue(appearance.isHittable)
+        XCTAssertEqual(appearance.frame.minY, appearancePosition, accuracy: 2)
+        XCTAssertEqual(title.isHittable, titleWasVisible)
+        for _ in 0..<12 where !title.isHittable { app.swipeDown() }
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertTrue(title.isHittable)
         XCTAssertEqual(title.frame.minY, expandedTitleY, accuracy: 2)
@@ -305,9 +320,11 @@ final class VisualPolishUITests: XCTestCase {
         capture("settings-\(locale)-short-drag-release", app)
         app.swipeUp()
         capture("settings-\(locale)-collapsed", app)
-        XCTAssertTrue(app.navigationBars[titleLabel].exists)
+        XCTAssertFalse(title.isHittable)
 
-        let destination = reading.isHittable ? reading : app.buttons["settings.row.aboutAndLegal"]
+        let about = app.buttons["settings.row.aboutAndLegal"]
+        for _ in 0..<12 where !reading.isHittable && !about.isHittable { app.swipeUp() }
+        let destination = reading.isHittable ? reading : about
         XCTAssertTrue(destination.isHittable)
         let position = destination.frame.minY
         destination.tap()
@@ -323,7 +340,7 @@ final class VisualPolishUITests: XCTestCase {
         XCTAssertTrue(destination.waitForExistence(timeout: 5) && destination.isHittable)
         capture("settings-\(locale)-after-edge-swipe", app)
         XCTAssertEqual(destination.frame.minY, position, accuracy: 2)
-        XCTAssertTrue(app.navigationBars[titleLabel].exists)
+        XCTAssertFalse(title.isHittable)
     }
 
     func testProductionQuotaStaysInlineUntilPlansAreRequested() {
@@ -1000,6 +1017,37 @@ final class VisualPolishUITests: XCTestCase {
         }
     }
 
+    func testDeletionConfirmationOpensOnFirstTapAndReopensWithoutDeleting() {
+        let app = launchPolish("deletion-audit", theme: "dark")
+        let open = app.buttons["deletionAudit.present"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        for _ in 0..<2 {
+            open.tap()
+            let confirm = app.buttons["settings.confirmDeletion"]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5), "Confirmation must open on the first tap")
+            XCTAssertTrue(app.buttons["settings.cancelDeletion"].exists)
+            app.buttons["settings.cancelDeletion"].tap()
+            XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(open.isHittable)
+            XCTAssertEqual(element("deletionAudit.requests", app).label, "0")
+        }
+        app.terminate()
+    }
+
+    func testPrivacySharingSheetNativeFixtureWithoutSendingDiagnostics() {
+        let app = launchPolish("privacy-sharing", theme: "dark")
+        let share = app.buttons["privacySharing.share"]
+        let decline = app.buttons["privacySharing.decline"]
+        XCTAssertTrue(share.waitForExistence(timeout: 10))
+        XCTAssertTrue(decline.exists)
+        XCTAssertTrue(element("privacySharing.usage", app).exists)
+        XCTAssertTrue(element("privacySharing.crash", app).exists)
+        capture("privacy-sharing-native-no-consent-write", app)
+        decline.tap()
+        XCTAssertTrue(share.waitForNonExistence(timeout: 5))
+        app.terminate()
+    }
+
     func testDeletionDisclosuresLocalizeAndCancelWithoutRequest() throws {
         struct Copy: Decodable {
             let locales: [String: [String]]
@@ -1663,7 +1711,9 @@ final class VisualPolishUITests: XCTestCase {
                 for _ in 0..<6 where !text.exists { app.swipeUp() }
                 XCTAssertTrue(text.exists, message)
             }
-            for title in [privacy, terms, deletion] {
+            XCTAssertFalse(app.descendants(matching: .any)["settings.deletionInfo"].exists)
+            XCTAssertFalse(app.staticTexts[deletion].exists)
+            for title in [privacy, terms] {
                 let link = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title))
                     .firstMatch
                 for _ in 0..<6 where !link.isHittable { app.swipeUp() }
@@ -1958,8 +2008,9 @@ final class VisualPolishUITests: XCTestCase {
             "HADITHLY_UI_TESTING": "1", "READER_SETTINGS_CONTEXT": "global", "READER_SETTINGS_THEME": "light",
         ]
         app.launch()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
-        let title = app.navigationBars["Settings"].staticTexts["Settings"]
+        let title = app.staticTexts["settings.scrollTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertEqual(title.label, "Settings")
         XCTAssertTrue(title.exists)
         XCTAssertGreaterThan(
             inkFraction(in: app, rect: title.frame), 0.02,
@@ -1989,6 +2040,28 @@ final class VisualPolishUITests: XCTestCase {
                 capture("\(screen)-\(theme)", app)
                 app.terminate()
             }
+        }
+    }
+
+    func testHomeReadingSkeletonKeepsDailyHeadingAnchoredInBothDirections() {
+        for locale in ["en", "ar"] {
+            let loading = launchPolish("today-reading-loading", theme: "dark", locale: locale)
+            XCTAssertTrue(element("today.continueLoading", loading).waitForExistence(timeout: 10))
+            let loadingHeading = element("today.dailyHeading", loading)
+            XCTAssertTrue(loadingHeading.waitForExistence(timeout: 10))
+            let before = loadingHeading.frame.minY
+            capture("home-reading-loading-" + locale, loading)
+            loading.terminate()
+
+            let ready = launchPolish("today-reading-ready", theme: "dark", locale: locale)
+            let startCard = ready.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "today.startCard."))
+                .firstMatch
+            XCTAssertTrue(startCard.waitForExistence(timeout: 10))
+            let readyHeading = element("today.dailyHeading", ready)
+            XCTAssertTrue(readyHeading.waitForExistence(timeout: 10))
+            capture("home-reading-ready-" + locale, ready)
+            XCTAssertEqual(readyHeading.frame.minY, before, accuracy: 2, "Home reading height changed in \(locale)")
+            ready.terminate()
         }
     }
 

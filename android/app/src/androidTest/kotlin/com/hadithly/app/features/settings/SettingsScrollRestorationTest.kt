@@ -61,7 +61,7 @@ class SettingsScrollRestorationTest {
     private fun prepareGuest(): HadithlyApplication {
         val app = compose.activity.application as HadithlyApplication
         assertFalse(app.isSignedIn())
-        compose.runOnIdle {
+        compose.runOnUiThread {
             app.settings.setOnboardingCompleted(true)
             app.preferences.setUILocale("en")
         }

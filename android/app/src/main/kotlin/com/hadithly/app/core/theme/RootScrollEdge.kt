@@ -177,3 +177,38 @@ internal fun Modifier.floatingSheetScrollEdge(
         }
     }
 }
+
+internal fun settingsScrollEdgeAlpha(
+    offsetPixels: Float,
+    featherPixels: Float,
+    motion: Boolean
+): Float {
+    if (!offsetPixels.isFinite() || !featherPixels.isFinite() || offsetPixels <= 0f ||
+        featherPixels <= 0f
+    ) {
+        return 0f
+    }
+    val progress = (offsetPixels / featherPixels).coerceIn(0f, 1f)
+    return .22f * if (motion) progress * progress * (3f - 2f * progress) else 1f
+}
+
+@Composable
+internal fun Modifier.settingsTopScrollEdge(offsetPixels: () -> Float): Modifier {
+    val tint = LocalHadithlyColors.current.background
+    val motion = rememberMotionAllowed()
+    return drawWithCache {
+        val band = 24.dp.toPx().coerceAtMost(size.height)
+        val brush = Brush.verticalGradient(
+            0f to tint,
+            .35f to tint.copy(alpha = .60f),
+            1f to Color.Transparent,
+            startY = 0f,
+            endY = band.coerceAtLeast(1f)
+        )
+        onDrawWithContent {
+            drawContent()
+            val alpha = settingsScrollEdgeAlpha(offsetPixels(), band, motion)
+            if (alpha > 0f) clipRect(bottom = band) { drawRect(brush, alpha = alpha) }
+        }
+    }
+}

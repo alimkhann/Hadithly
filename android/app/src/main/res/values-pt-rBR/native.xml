@@ -468,4 +468,20 @@
     <string name="profile_avatar_default" formatted="false">Ícone padrão</string>
     <string name="profile_avatar_choose" formatted="false">Escolher foto</string>
     <string name="profile_avatar_google" formatted="false">Foto do Google</string>
+    <string name="notification_goal_reminders" formatted="false">Lembretes de meta</string>
+    <string name="notification_smart_timing" formatted="false">Horário inteligente</string>
+    <string name="notification_smart" formatted="false">Inteligente</string>
+    <string name="notification_goal_required" formatted="false">Defina uma meta de leitura no Início para usar lembretes.</string>
+    <string name="notification_smart_explanation" formatted="false">O horário inteligente lembra você 30 minutos antes do horário habitual de leitura. Até lá, usa o horário escolhido.</string>
+    <string name="notification_load_failed" formatted="false">Não foi possível carregar as configurações de notificações.</string>
+    <string name="native_3d73481973ad" formatted="false">Cobertura de traduções</string>
+    <string name="native_2ef42ec21d93" formatted="false">Publicadas</string>
+    <string name="native_6be36ca49ee8" formatted="false">Ausentes</string>
+    <string name="native_040f7884d3b5" formatted="false">Não medida</string>
+    <string name="native_ddd64032da29" formatted="false">Somente edições instaladas</string>
+    <string name="native_616a1367be8c" formatted="false">A cobertura de traduções por IA e traduções ausentes ainda não foi medida.</string>
+    <string name="native_0a02c301535c" formatted="false">Cobertura indisponível</string>
+    <string name="native_06a9e89d2ef3" formatted="false">Ações da coleção</string>
+    <string name="native_db077d9d40ed" formatted="false">Gerenciar downloads</string>
+    <string name="native_a19be0d43434" formatted="false">Remover o texto árabe também remove todas as traduções baixadas desta edição.</string>
 </resources>

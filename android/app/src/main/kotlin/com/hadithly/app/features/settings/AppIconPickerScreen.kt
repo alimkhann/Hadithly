@@ -273,7 +273,12 @@ fun AppIconPickerScreen(
                                             null
                                         )
                                 ) {
-                                    onUpgrade?.invoke()
+                                    onUpgrade?.let {
+                                        haptics.performHapticFeedback(
+                                            HapticFeedbackType.TextHandleMove
+                                        )
+                                        it()
+                                    }
                                     return@Button
                                 }
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)

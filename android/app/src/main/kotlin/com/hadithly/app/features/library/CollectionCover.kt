@@ -102,32 +102,46 @@ private val authoredCoverCache = object : LruCache<String, ImageBitmap>(20 * 102
     override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
 }
 
+private val thumbnailCoverCache = object : LruCache<String, ImageBitmap>(12 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+}
+
 @Composable
 fun CollectionCover(
     slug: String,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Fit,
-    boardOnly: Boolean = false
+    boardOnly: Boolean = false,
+    thumbnail: Boolean = false
 ) {
     val context = LocalContext.current.applicationContext
     val entry = remember(context, slug) { CatalogBookArtwork.entry(context, slug) }
     val path = entry?.coverPath
     val resource = collectionCoverResource(CatalogBookArtwork.position(context, slug))
+    val sample = if (thumbnail && !boardOnly) 4 else 1
     if (path == null && (!boardOnly || resource == null)) {
-        CollectionCover(CatalogBookArtwork.position(context, slug), modifier, contentScale)
+        CollectionCover(CatalogBookArtwork.position(context, slug), modifier, contentScale, sample)
         return
     }
-    val artworkKey = "${path ?: resource}|$boardOnly"
+    val artworkKey = "${path ?: resource}|$boardOnly|$sample"
+    val cache = if (sample > 1) thumbnailCoverCache else authoredCoverCache
     key(artworkKey) {
-        val current by produceState(authoredCoverCache.get(artworkKey), context, artworkKey) {
-            value = authoredCoverCache.get(artworkKey) ?: withContext(Dispatchers.IO) {
+        val current by produceState(cache.get(artworkKey), context, artworkKey) {
+            value = cache.get(artworkKey) ?: withContext(Dispatchers.IO) {
                 runCatching {
+                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
                     val bitmap = if (path !=
                         null
                     ) {
-                        context.assets.open(path).use { BitmapFactory.decodeStream(it) }
+                        context.assets.open(path).use {
+                            BitmapFactory.decodeStream(it, null, options)
+                        }
                     } else {
-                        BitmapFactory.decodeResource(context.resources, checkNotNull(resource))
+                        BitmapFactory.decodeResource(
+                            context.resources,
+                            checkNotNull(resource),
+                            options
+                        )
                     }
                     bitmap?.let {
                         // The last 56 rows of every 720×1080 jacket contain the ribbon, not the board.
@@ -145,7 +159,7 @@ fun CollectionCover(
                             it.asImageBitmap()
                         }
                     }
-                }.getOrNull()?.also { authoredCoverCache.put(artworkKey, it) }
+                }.getOrNull()?.also { cache.put(artworkKey, it) }
             }
         }
         Box(modifier) {
@@ -159,12 +173,13 @@ fun CollectionCover(
 fun CollectionCover(
     position: Int,
     modifier: Modifier = Modifier,
-    contentScale: ContentScale = ContentScale.Fit
+    contentScale: ContentScale = ContentScale.Fit,
+    sample: Int = 1
 ) {
     val resource = collectionCoverResource(position)
     Box(modifier) {
         if (resource != null) {
-            SampledArtwork(resource, Modifier.fillMaxSize(), contentScale, sample = 1)
+            SampledArtwork(resource, Modifier.fillMaxSize(), contentScale, sample = sample)
         } else {
             NeutralBookCover()
         }

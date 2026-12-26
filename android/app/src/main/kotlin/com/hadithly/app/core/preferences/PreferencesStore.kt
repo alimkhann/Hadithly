@@ -18,9 +18,13 @@ private val storeJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
  * "reader.arabicFontSize") stay readable for the migration and keep being
  * written for backend compatibility. Mirrors the iOS PreferencesStore.
  */
-class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLanguages: List<String> = systemLanguages()) {
+class PreferencesStore(
+    sharedPrefs: SharedPreferences,
+    private val preferredLanguages: List<String> = systemLanguages()
+) {
 
     var translationFontSyncSession: com.hadithly.app.core.data.LibrarySyncSession? = null
+    internal var automaticTranslationAudienceKnown: () -> Boolean = { false }
 
     data class MigrationResult(
         val preferences: ReaderPreferences,
@@ -52,6 +56,11 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
             return "en"
         }
         private const val AUTOMATIC_KEY = "reader.automaticTranslation.v1"
+
+        internal fun effectiveAutomaticChoice(
+            audienceKnown: Boolean,
+            explicitChoice: Boolean?
+        ): Boolean? = if (audienceKnown) explicitChoice ?: true else null
         private const val PUBLISHER_EXPLANATIONS_KEY = "reader.publisherExplanations.local.v1"
         const val STORE_KEY = "reader.preferences.v1"
         const val TYPOGRAPHY_KEY = "reader.typography.v1"
@@ -122,9 +131,22 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
         update { it.copy(uiLocale = canonical) }
     }
 
+    internal fun effectiveAutomaticTranslationChoice(): Boolean? = effectiveAutomaticChoice(
+        automaticTranslationAudienceKnown(),
+        if (prefs.contains(AUTOMATIC_KEY)) prefs.getBoolean(AUTOMATIC_KEY, false) else null
+    )
+
+    internal fun refreshAutomaticTranslationAudience() {
+        _preferences.value =
+            _preferences.value.copy(
+                automaticTranslationChoice = effectiveAutomaticTranslationChoice()
+            )
+    }
+
     fun setAutomaticTranslation(enabled: Boolean) {
+        if (!automaticTranslationAudienceKnown()) return
         prefs.edit().putBoolean(AUTOMATIC_KEY, enabled).apply()
-        _preferences.value = _preferences.value.copy(automaticTranslationChoice = enabled)
+        refreshAutomaticTranslationAudience()
     }
 
     fun setShowPublisherExplanations(enabled: Boolean) {
@@ -295,38 +317,42 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
             null
         }
         val result = migrate(storedJson, legacyLanguage, legacySize)
-        val localTypography = (target.getString(TYPOGRAPHY_KEY, null)?.let {
-            runCatching { storeJson.decodeFromString(ReaderTypography.serializer(), it).normalized() }.getOrNull()
-        } ?: ReaderTypography()).copy(
+        val localTypography = (
+            target.getString(TYPOGRAPHY_KEY, null)?.let {
+                runCatching {
+                    storeJson.decodeFromString(ReaderTypography.serializer(), it).normalized()
+                }.getOrNull()
+            } ?: ReaderTypography()
+            ).copy(
             translationMargin = target.getInt(TRANSLATION_MARGIN_KEY, 0),
             translationTracking = target.getInt(TRANSLATION_TRACKING_KEY, 0),
             translationWordSpacing = target.getInt(TRANSLATION_WORD_SPACING_KEY, 0),
             translationJustified = target.getBoolean(TRANSLATION_JUSTIFIED_KEY, false),
             arabicJustified = target.getBoolean(ARABIC_JUSTIFIED_KEY, false),
             arabicWordSpacing = target.getInt(ARABIC_WORD_SPACING_KEY, 0),
-            arabicMargin = target.getInt(ARABIC_MARGIN_KEY, 0),
+            arabicMargin = target.getInt(ARABIC_MARGIN_KEY, 0)
         ).normalized()
         val localStyle = target.getString(READER_STYLE_KEY, null)?.let {
             runCatching { storeJson.decodeFromString(ReaderStyle.serializer(), it) }.getOrNull()
         }
-        val initial = (if (storedJson == null && legacyLanguage == null) {
-            val suggested = suggestedLanguage(preferredLanguages)
-            result.preferences.copy(
-                uiLocale = suggested,
-                translationLocale = suggested,
-                appTheme = ReaderTheme.DARK,
-                readerTheme = ReaderTheme.DARK
-            )
-        } else result.preferences).let { loaded ->
+        val initial = (
+            if (storedJson == null && legacyLanguage == null) {
+                val suggested = suggestedLanguage(preferredLanguages)
+                result.preferences.copy(
+                    uiLocale = suggested,
+                    translationLocale = suggested,
+                    appTheme = ReaderTheme.DARK,
+                    readerTheme = ReaderTheme.DARK
+                )
+            } else {
+                result.preferences
+            }
+            ).let { loaded ->
             val effectiveTheme = if (loaded.usesSeparateReaderTheme) loaded.readerTheme else loaded.appTheme
             loaded.copy(
-                automaticTranslationChoice = if (target.contains(AUTOMATIC_KEY)) {
-                    target.getBoolean(AUTOMATIC_KEY, false)
-                } else {
-                    null
-                },
+                automaticTranslationChoice = null,
                 typography = localTypography,
-                showPublisherExplanations = target.getBoolean(PUBLISHER_EXPLANATIONS_KEY, false),
+                showPublisherExplanations = target.getBoolean(PUBLISHER_EXPLANATIONS_KEY, true),
                 readerStyle = localStyle?.takeIf { it.projectedTheme == effectiveTheme }
             )
         }

@@ -85,7 +85,7 @@ final class SettingsS1UITests: XCTestCase {
             ("settings.row.offlineStorage", "settings.offline.learnMore"),
             ("settings.row.notifications", "settings.notifications.signedOut"),
             ("settings.row.accessibility", "Accessibility"),
-            ("settings.row.privacyAndData", "settings.deletionInfo"),
+            ("settings.row.privacyAndData", "settings.privacy.exportDetails"),
             ("settings.row.helpAndSupport", "settings.help.email"),
             ("settings.row.aboutAndLegal", "Privacy Policy"),
         ]
@@ -101,7 +101,7 @@ final class SettingsS1UITests: XCTestCase {
                 // preference; AppleLanguages alone does not override it.
                 scrollUntilHittable(destinationProbe, in: app)
                 destinationProbe.tap()
-                XCTAssertTrue(app.navigationBars["App language"].waitForExistence(timeout: timeout))
+                XCTAssertTrue(app.staticTexts["settings.scrollTitle"].waitForExistence(timeout: timeout))
             }
             if row == "settings.row.privacyAndData" {
                 XCTAssertFalse(app.buttons["settings.deleteAccount"].exists)

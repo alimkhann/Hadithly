@@ -468,4 +468,20 @@
     <string name="profile_avatar_default" formatted="false">Демейки белги</string>
     <string name="profile_avatar_choose" formatted="false">Сүрөт тандоо</string>
     <string name="profile_avatar_google" formatted="false">Google сүрөтү</string>
+    <string name="notification_goal_reminders" formatted="false">Максат эскертмелери</string>
+    <string name="notification_smart_timing" formatted="false">Акылдуу убакыт</string>
+    <string name="notification_smart" formatted="false">Акылдуу</string>
+    <string name="notification_goal_required" formatted="false">Эскертмелер үчүн башкы беттен окуу максатын коюңуз.</string>
+    <string name="notification_smart_explanation" formatted="false">Акылдуу убакыт адаттагы окуу убактыңыздан 30 мүнөт мурда эскертет. Ага чейин тандалган убакыт колдонулат.</string>
+    <string name="notification_load_failed" formatted="false">Билдирме жөндөөлөрүн жүктөө мүмкүн болгон жок.</string>
+    <string name="native_3d73481973ad" formatted="false">Котормолордун камтылышы</string>
+    <string name="native_2ef42ec21d93" formatted="false">Жарыяланган</string>
+    <string name="native_6be36ca49ee8" formatted="false">Котормо жок</string>
+    <string name="native_040f7884d3b5" formatted="false">Өлчөнгөн эмес</string>
+    <string name="native_ddd64032da29" formatted="false">Орнотулган басылмалар гана</string>
+    <string name="native_616a1367be8c" formatted="false">ЖИ котормолорунун жана которулбаган хадистердин камтылышы азырынча өлчөнө элек.</string>
+    <string name="native_0a02c301535c" formatted="false">Камтылышы тууралуу маалымат жеткиликсиз</string>
+    <string name="native_06a9e89d2ef3" formatted="false">Жыйнак аракеттери</string>
+    <string name="native_db077d9d40ed" formatted="false">Жүктөмөлөрдү башкаруу</string>
+    <string name="native_a19be0d43434" formatted="false">Арабча текстти өчүрүү бул басылманын бардык жүктөлгөн котормолорун да өчүрөт.</string>
 </resources>

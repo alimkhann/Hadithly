@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -39,6 +41,7 @@ import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.settingsTopScrollEdge
 import com.hadithly.app.core.theme.wadiGlass
 import java.util.Locale
 
@@ -47,6 +50,7 @@ internal fun SearchableLanguages(
     prefix: String,
     inset: Dp,
     onSelect: (String) -> Unit,
+    scrollingHeader: (@Composable () -> Unit)? = null,
     content: @Composable (List<Pair<String, String>>, Boolean, (String) -> Unit) -> Unit
 ) {
     val colors = LocalHadithlyColors.current
@@ -57,7 +61,19 @@ internal fun SearchableLanguages(
     val filtered = remember(index, query) { index.matching(query) }
     val focus = LocalFocusManager.current
     val label = nativeText("Search")
-    Column(Modifier.fillMaxSize().imePadding()) {
+    val scroll = rememberScrollState()
+    Column(
+        Modifier.fillMaxSize().imePadding().then(
+            if (scrollingHeader != null) {
+                Modifier.settingsTopScrollEdge {
+                    scroll.value.toFloat()
+                }.verticalScroll(scroll).testTag("settings.pageScroll")
+            } else {
+                Modifier
+            }
+        )
+    ) {
+        scrollingHeader?.invoke()
         TextField(
             value = query,
             onValueChange = { query = it },
@@ -91,7 +107,18 @@ internal fun SearchableLanguages(
             modifier = Modifier.fillMaxWidth().padding(horizontal = inset).padding(top = 12.dp)
                 .wadiGlass(ChromeShapes.pill).testTag("$prefix.search")
         )
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Box(
+            Modifier.then(
+                if (scrollingHeader ==
+                    null
+                ) {
+                    Modifier.weight(1f)
+                } else {
+                    Modifier
+                }
+            ).fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
+        ) {
             if (filtered.isEmpty()) {
                 Text(
                     nativeText("No results"),

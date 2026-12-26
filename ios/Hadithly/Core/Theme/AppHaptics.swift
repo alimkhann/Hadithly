@@ -32,6 +32,32 @@ enum AppHaptics {
     }
 }
 
+/// Coalesces a carousel's intermediate geometry positions into a single
+/// committed tactile selection. A tap may commit immediately; its ensuing
+/// programmatic scroll must not emit again.
+struct SettledHapticSelection<Value: Equatable> {
+    private(set) var selected: Value
+    private var userScrolling = false
+
+    init(_ selected: Value) { self.selected = selected }
+
+    mutating func beginScroll() { userScrolling = true }
+
+    mutating func settle(_ value: Value?) -> Bool {
+        guard userScrolling else { return false }
+        userScrolling = false
+        guard let value else { return false }
+        return commit(value)
+    }
+
+    mutating func commit(_ value: Value) -> Bool {
+        userScrolling = false
+        guard value != selected else { return false }
+        selected = value
+        return true
+    }
+}
+
 extension View {
     func appSelectionFeedback<Value: Equatable>(
         trigger: Value,

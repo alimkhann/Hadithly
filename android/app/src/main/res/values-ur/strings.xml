@@ -170,4 +170,8 @@
     <string name="profile_background_image">پس منظر کی تصویر</string>
     <string name="profile_dimming">مدھم کرنا</string>
     <string name="profile_guest">مہمان</string>
+    <string name="subscription_member_active">Hadithly+ فعال ہے</string>
+    <string name="subscription_access_until">رسائی کی آخری تاریخ</string>
+    <string name="subscription_grace_ends">مہلت ختم ہوگی</string>
+    <string name="subscription_manage">رکنیت کا نظم کریں</string>
 </resources>

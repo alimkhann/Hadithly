@@ -52,6 +52,13 @@ data class FolderDeletionResult(val name: String, val hadithIds: List<String>, v
 @kotlinx.serialization.Serializable
 data class InitialNotificationPreferences(val enabled: Boolean, val dailyTime: String, val initialized: Boolean)
 
+@kotlinx.serialization.Serializable
+data class CurrentDailyNotificationUser(
+    val clerkId: String,
+    val dailyNotificationEnabled: Boolean? = null,
+    val dailyNotificationTime: String? = null
+)
+
 /**
  * Single gateway to Convex. The app talks only to Convex; Sunnah.now and
  * Gemini live behind Convex actions with server-side keys.
@@ -173,6 +180,23 @@ class ConvexRepository internal constructor(
 
     suspend fun loadSavedPreview(ref: HadithRef): HadithRef {
         if (ref.arabicText.isNotBlank() && !ref.englishText.isNullOrBlank()) return ref
+        val hadith = resolveSavedPreviewSource(ref, exactOnly = false)
+        return ref.copy(arabicText = hadith.arabicText, englishText = hadith.englishText)
+    }
+
+    /** An explicit Source action requires an exact known provider, not a guess from numbering. */
+    suspend fun loadSavedSource(ref: HadithRef): ReaderHadith =
+        resolveSavedPreviewSource(ref, exactOnly = true)
+
+    private suspend fun resolveSavedPreviewSource(
+        ref: HadithRef,
+        exactOnly: Boolean
+    ): ReaderHadith {
+        if (exactOnly &&
+            ref.provider !in ReadingPositionAnchor.providers
+        ) {
+            error("Saved source is unavailable")
+        }
         val number = ref.hadithNumber ?: error("Saved reference is unavailable")
         val volume =
             ref.volumeId
@@ -187,7 +211,7 @@ class ConvexRepository internal constructor(
                 it.providerHadithId == number && it.collectionSlug == ref.collectionSlug &&
                     (expected == null || it.provider == ref.provider && it.canonicalId == expected)
             } ?: error("Saved hadith is unavailable")
-        return ref.copy(arabicText = hadith.arabicText, englishText = hadith.englishText)
+        return hadith
     }
 
     suspend fun storedReaderTranslation(hadith: ReaderHadith, language: String): ReaderTranslation? = withContext(Dispatchers.IO) {
@@ -816,27 +840,45 @@ class ConvexRepository internal constructor(
             ),
         )
 
-    suspend fun setDailyNotification(enabled: Boolean, dailyTime: String, profile: DevicePushProfile) =
+    suspend fun currentDailyNotificationUser(): CurrentDailyNotificationUser? =
         withContext(Dispatchers.IO) {
-            convex.mutation<Double>(
-                "library:setDailyNotification",
-                mapOf(
-                    "enabled" to enabled,
-                    "dailyTime" to dailyTime,
-                    "timezone" to profile.timezoneId,
-                    "uiLocale" to profile.uiLocale,
-                    "translationLocale" to profile.translationLocale,
-                    "tzOffsetMinutes" to PushNotificationManager.timezoneOffsetMinutes(),
-                ),
-            )
+            kotlinx.coroutines.withTimeout(8_000) {
+                subscribe<CurrentDailyNotificationUser?>("users:getCurrentUser").firstOrNull()
+            }
         }
 
-    suspend fun initializeDailyNotification(capability: String, profile: DevicePushProfile): InitialNotificationPreferences =
-        withContext(Dispatchers.IO) {
-            convex.mutation<InitialNotificationPreferences>("library:initializeDailyNotification", mapOf(
-                "capability" to capability, "timezone" to profile.timezoneId,
-                "uiLocale" to profile.uiLocale, "translationLocale" to profile.translationLocale,
-                "tzOffsetMinutes" to PushNotificationManager.timezoneOffsetMinutes(),
-            ))
-        }
+    suspend fun setDailyNotification(
+        enabled: Boolean,
+        dailyTime: String,
+        profile: DevicePushProfile,
+        capability: String? = null
+    ) = withContext(Dispatchers.IO) {
+        convex.mutation<Double>(
+            "library:setDailyNotification",
+            mapOf(
+                "enabled" to enabled,
+                "dailyTime" to dailyTime,
+                "timezone" to profile.timezoneId,
+                "uiLocale" to profile.uiLocale,
+                "translationLocale" to profile.translationLocale,
+                "tzOffsetMinutes" to PushNotificationManager.timezoneOffsetMinutes()
+            ) + (capability?.let { mapOf("capability" to it) } ?: emptyMap())
+        )
+    }
+
+    suspend fun initializeDailyNotification(
+        capability: String,
+        profile: DevicePushProfile
+    ): InitialNotificationPreferences = withContext(Dispatchers.IO) {
+        convex.mutation<InitialNotificationPreferences>(
+            "library:initializeDailyNotification",
+            mapOf(
+                "capability" to capability,
+                "timezone" to profile.timezoneId,
+                "uiLocale" to profile.uiLocale,
+                "translationLocale" to profile.translationLocale,
+                "tzOffsetMinutes" to PushNotificationManager.timezoneOffsetMinutes()
+            )
+        )
+    }
 }

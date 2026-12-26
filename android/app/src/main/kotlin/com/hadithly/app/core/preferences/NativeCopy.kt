@@ -29,6 +29,11 @@ internal fun android.content.res.Resources.nativeText(source: String, vararg arg
 }
 
 private fun nativeCopyResource(source: String): Int? = when (source) {
+    "Goal reminders" -> R.string.notification_goal_reminders
+    "Smart timing" -> R.string.notification_smart_timing
+    "Smart" -> R.string.notification_smart
+    "Set a reading goal on Home to use reminders." -> R.string.notification_goal_required
+    "Could not load notification settings." -> R.string.notification_load_failed
     "Profile photo" -> R.string.profile_avatar_title
     "Initials" -> R.string.profile_avatar_initials
     "Default icon" -> R.string.profile_avatar_default
@@ -617,6 +622,17 @@ private fun nativeCopyResource(source: String): Int? = when (source) {
     "Match surroundings" -> R.string.native_a81a9c171186
     "Customize" -> R.string.native_c5276e27afba
     "Show on page" -> R.string.native_333d83a46059
+    "Translation coverage" -> R.string.native_3d73481973ad
+    "Published" -> R.string.native_2ef42ec21d93
+    "Missing" -> R.string.native_6be36ca49ee8
+    "Not measured" -> R.string.native_040f7884d3b5
+    "Installed editions only" -> R.string.native_ddd64032da29
+    "AI and missing coverage are not measured yet." -> R.string.native_616a1367be8c
+    "Coverage unavailable" -> R.string.native_0a02c301535c
+    "Collection actions" -> R.string.native_06a9e89d2ef3
+    "Manage downloads" -> R.string.native_db077d9d40ed
+    "Removing Arabic also removes all downloaded translations for this edition." ->
+        R.string.native_a19be0d43434
     else -> null
 }
 

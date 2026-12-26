@@ -468,4 +468,20 @@
     <string name="profile_avatar_default" formatted="false">الأيقونة الافتراضية</string>
     <string name="profile_avatar_choose" formatted="false">اختيار صورة</string>
     <string name="profile_avatar_google" formatted="false">صورة Google</string>
+    <string name="notification_goal_reminders" formatted="false">تذكيرات هدف القراءة</string>
+    <string name="notification_smart_timing" formatted="false">التوقيت الذكي</string>
+    <string name="notification_smart" formatted="false">ذكي</string>
+    <string name="notification_goal_required" formatted="false">حدّد هدفًا للقراءة في الصفحة الرئيسية لاستخدام التذكيرات.</string>
+    <string name="notification_smart_explanation" formatted="false">يذكّرك التوقيت الذكي قبل موعد قراءتك المعتاد بـ30 دقيقة. وحتى يتعرّف على عادتك، يستخدم الوقت الذي اخترته.</string>
+    <string name="notification_load_failed" formatted="false">تعذّر تحميل إعدادات الإشعارات.</string>
+    <string name="native_3d73481973ad" formatted="false">تغطية الترجمة</string>
+    <string name="native_2ef42ec21d93" formatted="false">منشورة</string>
+    <string name="native_6be36ca49ee8" formatted="false">مفقودة</string>
+    <string name="native_040f7884d3b5" formatted="false">لم تُقَس</string>
+    <string name="native_ddd64032da29" formatted="false">الطبعات المثبتة فقط</string>
+    <string name="native_616a1367be8c" formatted="false">لم تُقَس بعد تغطية الترجمة بالذكاء الاصطناعي والترجمات المفقودة.</string>
+    <string name="native_0a02c301535c" formatted="false">بيانات التغطية غير متاحة</string>
+    <string name="native_06a9e89d2ef3" formatted="false">إجراءات المجموعة</string>
+    <string name="native_db077d9d40ed" formatted="false">إدارة التنزيلات</string>
+    <string name="native_a19be0d43434" formatted="false">إزالة النص العربي تزيل أيضًا جميع الترجمات المنزّلة لهذه الطبعة.</string>
 </resources>

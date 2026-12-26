@@ -66,6 +66,14 @@ final class WidgetSnapshotTests: XCTestCase {
             WidgetGalleryLayout.stageHeight(for: phone, width: 700, lockScreen: false, exampleHeight: 0), 394)
     }
 
+    func testWidgetGalleryCentersEntireLockScreenFaceAndExampleGroup() {
+        XCTAssertEqual(WidgetGalleryLayout.faceCenterY(stageHeight: 80, faceHeight: 72, labelHeight: 0), 40)
+        XCTAssertEqual(WidgetGalleryLayout.faceCenterY(stageHeight: 80, faceHeight: 27, labelHeight: 0), 40)
+        let center = WidgetGalleryLayout.faceCenterY(stageHeight: 104, faceHeight: 72, labelHeight: 24)
+        XCTAssertEqual(center - 36 - 24, 4)
+        XCTAssertEqual(104 - (center + 36), 4)
+    }
+
     func testOnlyDailyHadithWidgetIsFreeInGallery() {
         for kind in HadithlyWidgetKind.allCases {
             XCTAssertEqual(WidgetGallerySelection.showsUpgrade(kind, entitled: false), kind != .daily)

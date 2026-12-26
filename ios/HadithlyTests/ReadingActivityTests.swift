@@ -4,6 +4,63 @@ import XCTest
 @testable import Hadithly
 
 final class ReadingActivityTests: XCTestCase {
+    func testGoalReminderDefaultsOnWithoutOverwritingExplicitOff() {
+        let fresh = GoalReminderPreferences(data: Data())
+        XCTAssertTrue(fresh.enabled)
+        XCTAssertFalse(fresh.smart)
+        XCTAssertEqual(fresh.fallbackMinute, 1200)
+        let optedOut = GoalReminderPreferences(enabled: false, time: "18:15", smart: true)
+        XCTAssertEqual(GoalReminderPreferences(data: optedOut.data), optedOut)
+        XCTAssertFalse(GoalReminderPreferences(data: Data("invalid".utf8)).enabled)
+        XCTAssertNil(GoalReminderPlan(preferences: fresh, progress: nil, locale: "en", now: .now, calendar: .current))
+    }
+
+    func testGoalReminderUsesStableReadingPatternsAndManualFallback() {
+        XCTAssertNil(GoalReminderTiming.habitMinute(onsets: [1080, 1090, 1075]))
+        XCTAssertNil(GoalReminderTiming.habitMinute(onsets: [180, 420, 660, 900, 1140]))
+        XCTAssertEqual(GoalReminderTiming.habitMinute(onsets: [1080, 1085, 1075, 1090, 120]), 1055)
+        let fallback = GoalReminderPreferences(enabled: true, time: "19:15", smart: true)
+        XCTAssertEqual(GoalReminderPreferences(data: fallback.data), fallback)
+        XCTAssertEqual(fallback.fallbackMinute, 1155)
+        XCTAssertEqual(GoalReminderPreferences(time: "27:99").fallbackMinute, 1200)
+    }
+
+    func testGoalReminderSkipsCompletedAndConsumedDaysAndHandlesDST() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 3, day: 14, hour: 0)))
+        let today = Int(
+            floor((now.timeIntervalSince1970 + Double(calendar.timeZone.secondsFromGMT(for: now))) / 86_400))
+        var ledger = ReadingLedger()
+        ledger.changeGoal(ReadingGoal(minutes: 5, weekdays: 64), on: today)
+        var progress = ledger.progress(on: today)
+        let manual = GoalReminderPreferences(enabled: true, time: "02:30")
+        let plan = try XCTUnwrap(
+            GoalReminderPlan(preferences: manual, progress: progress, locale: "en", now: now, calendar: calendar))
+        let due = try XCTUnwrap(plan.dates(after: now, calendar: calendar, horizon: 8).first)
+        XCTAssertEqual(calendar.component(.hour, from: due), 3)
+        XCTAssertEqual(calendar.component(.minute, from: due), 30)
+        let consumed = plan.dates(after: now, calendar: calendar, consumedDay: plan.today, horizon: 8)
+        XCTAssertEqual(consumed.count, 1)
+        XCTAssertEqual(calendar.component(.day, from: consumed[0]), 21)
+        let start = Int64(now.timeIntervalSince1970 * 1000)
+        ledger.include(.init(day: today, start: start, end: start + 300_000))
+        progress = ledger.progress(on: today)
+        XCTAssertTrue(progress.completedToday)
+        let completed = try XCTUnwrap(
+            GoalReminderPlan(preferences: manual, progress: progress, locale: "en", now: now, calendar: calendar))
+        XCTAssertEqual(completed.dates(after: now, calendar: calendar, horizon: 8), consumed)
+        XCTAssertNil(
+            GoalReminderPlan(
+                preferences: .init(enabled: false), progress: progress, locale: "en", now: now, calendar: calendar))
+        progress.smartReminderMinute = 270
+        let smart = try XCTUnwrap(
+            GoalReminderPlan(
+                preferences: .init(enabled: true, time: "20:00", smart: true),
+                progress: progress, locale: "en", now: now, calendar: calendar))
+        XCTAssertEqual(smart.minute, 1200)
+    }
+
     func testReadingTrendsUseEqualCompletedDaysAndDeduplicatedLedgerTotals() throws {
         let today = 20_000
         var ledger = ReadingLedger()

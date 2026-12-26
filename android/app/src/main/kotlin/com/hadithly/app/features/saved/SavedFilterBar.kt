@@ -1,5 +1,6 @@
 package com.hadithly.app.features.saved
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +50,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -57,10 +59,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.hadithly.app.R
 import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.settings.performAppHapticFeedback
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
@@ -235,12 +238,27 @@ internal fun SavedFilterBar(
     val layoutDirection = LocalLayoutDirection.current
     val largeText = quietNavigationUsesTwoColumns(LocalDensity.current.fontScale)
     val columns = if (!dockAccessory && largeText) 2 else destinations.size
+    val hapticView = LocalView.current
     val currentOnSelect = rememberUpdatedState(onSelect)
     val currentSelected = rememberUpdatedState(selected)
-    val scrub = Modifier.pointerInput(destinations.size, columns, layoutDirection, dockAccessory) {
+    val tapSelect: (Int) -> Unit = { index ->
+        if (index !=
+            selected
+        ) {
+            hapticView.performAppHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        onSelect(index)
+    }
+    val scrub = Modifier.pointerInput(
+        destinations.size,
+        columns,
+        layoutDirection,
+        dockAccessory,
+        hapticView
+    ) {
         val edge = if (dockAccessory) 4.dp.roundToPx() else 0
-        fun selectAt(position: Offset) {
-            if (size.width <= edge * 2 || size.height <= 0) return
+        fun indexAt(position: Offset): Int? {
+            if (size.width <= edge * 2 || size.height <= 0) return null
             val rowCount = (destinations.size + columns - 1) / columns
             val rowFraction = (position.y / size.height).coerceIn(0f, 0.9999f)
             val first = (rowFraction * rowCount).toInt() * columns
@@ -252,31 +270,47 @@ internal fun SavedFilterBar(
             } else {
                 column
             }
-            if (index != currentSelected.value) currentOnSelect.value(index)
+            return index
         }
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val initial = currentSelected.value
+            var lastSelection = initial
+            var dragged = false
+            var singlePointer = true
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.any { it.id != down.id && it.pressed }) singlePointer = false
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) break
+                if (!change.pressed) {
+                    if (dragged && singlePointer && lastSelection != initial) {
+                        hapticView.performAppHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                    break
+                }
                 val delta = change.position - down.position
                 if (kotlin.math.abs(delta.x) > viewConfiguration.touchSlop &&
                     kotlin.math.abs(delta.x) > kotlin.math.abs(delta.y)
                 ) {
-                    selectAt(change.position)
+                    dragged = true
+                    indexAt(change.position)?.let { index ->
+                        if (lastSelection != index) {
+                            lastSelection = index
+                            currentOnSelect.value(index)
+                        }
+                    }
                     change.consume()
                 }
             }
         }
     }
     if (dockAccessory) {
-        SavedDockSegments(destinations, selected, onSelect, modifier.fillMaxWidth().then(scrub))
+        SavedDockSegments(destinations, selected, tapSelect, modifier.fillMaxWidth().then(scrub))
     } else {
         QuietNavigationBar(
             destinations = destinations,
             selected = selected,
-            onSelect = onSelect,
+            onSelect = tapSelect,
             modifier = modifier
                 .padding(horizontal = Spacing.sm)
                 .widthIn(max = 360.dp)

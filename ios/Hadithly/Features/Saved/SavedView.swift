@@ -279,7 +279,7 @@ struct SavedView: View {
                     library.assignFolder(hadithId: item.hadithId, folderId: $0, scope: scope)
                 }
             },
-            onSuggestTranslation: { open($0, entrySource: nil) }
+            actionScope: library.actionScope
         )
         .readerEntrySource(.saved(item.hadithId), in: readerEntry.namespace)
     }

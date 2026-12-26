@@ -20,15 +20,46 @@ enum ReaderGradeKind: String, Equatable {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
         {
-        case "sahih":
+        case "sahih", "ṣaḥīḥ", "صحيح":
             self = .sahih
-        case "hasan":
+        case "hasan", "ḥasan", "حسن":
             self = .hasan
-        case "daif", "dhaif", "daeef":
+        case "daif", "dhaif", "daeef", "da'if", "da’if", "ḍaʿīf", "ضعيف":
             self = .daif
         default:
             self = .unverified
         }
+    }
+
+    /// The publisher may retain `unknown` in its machine field while supplying
+    /// a literal attributed grade. Only exact, unambiguous labels are recognized;
+    /// a qualified or conflicting assessment never becomes a generic grade.
+    static func consensus(_ assessments: [LayeredPassage.Grade]) -> Self {
+        guard !assessments.isEmpty else { return .unverified }
+        let resolved = assessments.map { item -> Self in
+            guard !item.authority.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                LayeredContent.isSourceURL(item.sourceUrl)
+            else { return .unverified }
+            let normalized = Self(normalizedGrade: item.grade)
+            let literal = Self(normalizedGrade: item.label)
+            if normalized != .unverified {
+                return literal == .unverified || literal == normalized ? normalized : .unverified
+            }
+            guard item.grade.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "unknown" else {
+                return .unverified
+            }
+            return literal
+        }
+        guard let first = resolved.first, first != .unverified,
+            resolved.allSatisfy({ $0 == first })
+        else { return .unverified }
+        return first
+    }
+
+    static func forHadith(_ hadith: ReaderHadith) -> Self {
+        if let assessments = hadith.layeredGrades { return consensus(assessments) }
+        return Self(
+            normalizedGrade: hadith.authenticity.claimScope == "hadith" ? hadith.authenticity.normalizedGrade : nil)
     }
 
     var accessibilityName: String {
@@ -37,6 +68,29 @@ enum ReaderGradeKind: String, Equatable {
         case .hasan: "Hasan"
         case .daif: "Daif"
         case .unverified: "Unverified"
+        }
+    }
+}
+
+/// Display-only publisher mark. Never infers a source from language,
+/// collection title, or another edition's record.
+enum ReaderProvenance {
+    static func publisherMark(_ publisher: String) -> String {
+        let value = publisher.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch value.lowercased() {
+        case "fawaz", "fawaz hadith api", "isnad.link (via fawaz hadith api)": return "F"
+        case "sunnah.now": return "SN"
+        case "sunnah.com": return "SC"
+        case "samt", "samt.io", "samt-qa": return "ST"
+        case "hadeethenc", "hadeethenc.com": return "HE"
+        case "islamhouse", "islamhouse.com": return "IH"
+        case "rowad", "rowad translation center": return "RT"
+        case "mhashim6": return "MH"
+        default:
+            if value.hasPrefix("OpenITI / HadithHub (") { return "OI" }
+            let words = value.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            let initials = words.prefix(3).compactMap(\.first)
+            return initials.count > 1 ? String(initials).uppercased() : String(value.prefix(3)).uppercased()
         }
     }
 }

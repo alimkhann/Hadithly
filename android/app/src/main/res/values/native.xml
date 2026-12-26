@@ -466,4 +466,20 @@
     <string name="profile_avatar_default" formatted="false">Default icon</string>
     <string name="profile_avatar_choose" formatted="false">Choose photo</string>
     <string name="profile_avatar_google" formatted="false">Google photo</string>
+    <string name="notification_goal_reminders" formatted="false">Goal reminders</string>
+    <string name="notification_smart_timing" formatted="false">Smart timing</string>
+    <string name="notification_smart" formatted="false">Smart</string>
+    <string name="notification_goal_required" formatted="false">Set a reading goal on Home to use reminders.</string>
+    <string name="notification_smart_explanation" formatted="false">Smart timing reminds you 30 minutes before your usual reading time. Until then, it uses the chosen time.</string>
+    <string name="notification_load_failed" formatted="false">Could not load notification settings.</string>
+    <string name="native_3d73481973ad" formatted="false">Translation coverage</string>
+    <string name="native_2ef42ec21d93" formatted="false">Published</string>
+    <string name="native_6be36ca49ee8" formatted="false">Missing</string>
+    <string name="native_040f7884d3b5" formatted="false">Not measured</string>
+    <string name="native_ddd64032da29" formatted="false">Installed editions only</string>
+    <string name="native_616a1367be8c" formatted="false">AI and missing coverage are not measured yet.</string>
+    <string name="native_0a02c301535c" formatted="false">Coverage unavailable</string>
+    <string name="native_06a9e89d2ef3" formatted="false">Collection actions</string>
+    <string name="native_db077d9d40ed" formatted="false">Manage downloads</string>
+    <string name="native_a19be0d43434" formatted="false">Removing Arabic also removes all downloaded translations for this edition.</string>
 </resources>

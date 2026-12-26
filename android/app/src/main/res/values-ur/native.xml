@@ -468,4 +468,20 @@
     <string name="profile_avatar_default" formatted="false">ڈیفالٹ آئیکن</string>
     <string name="profile_avatar_choose" formatted="false">تصویر منتخب کریں</string>
     <string name="profile_avatar_google" formatted="false">Google تصویر</string>
+    <string name="notification_goal_reminders" formatted="false">مطالعے کے ہدف کی یاد دہانیاں</string>
+    <string name="notification_smart_timing" formatted="false">سمارٹ وقت</string>
+    <string name="notification_smart" formatted="false">سمارٹ</string>
+    <string name="notification_goal_required" formatted="false">یاد دہانیوں کے لیے ہوم پر مطالعے کا ہدف مقرر کریں۔</string>
+    <string name="notification_smart_explanation" formatted="false">سمارٹ وقت آپ کے معمول کے مطالعے سے 30 منٹ پہلے یاد دلاتا ہے۔ تب تک منتخب وقت استعمال ہوتا ہے۔</string>
+    <string name="notification_load_failed" formatted="false">اطلاعات کی ترتیبات لوڈ نہیں ہو سکیں۔</string>
+    <string name="native_3d73481973ad" formatted="false">ترجمے کی دستیابی</string>
+    <string name="native_2ef42ec21d93" formatted="false">شائع شدہ</string>
+    <string name="native_6be36ca49ee8" formatted="false">ترجمہ نہیں</string>
+    <string name="native_040f7884d3b5" formatted="false">ناپی نہیں گئی</string>
+    <string name="native_ddd64032da29" formatted="false">صرف نصب شدہ ایڈیشن</string>
+    <string name="native_616a1367be8c" formatted="false">اے آئی اور غیر دستیاب تراجم کی کوریج ابھی نہیں ناپی گئی۔</string>
+    <string name="native_0a02c301535c" formatted="false">کوریج کے اعداد دستیاب نہیں</string>
+    <string name="native_06a9e89d2ef3" formatted="false">مجموعے کے اقدامات</string>
+    <string name="native_db077d9d40ed" formatted="false">ڈاؤن لوڈز کا انتظام</string>
+    <string name="native_a19be0d43434" formatted="false">عربی متن ہٹانے سے اس ایڈیشن کے تمام ڈاؤن لوڈ شدہ تراجم بھی حذف ہو جائیں گے۔</string>
 </resources>

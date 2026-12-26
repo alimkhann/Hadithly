@@ -40,6 +40,16 @@ class ReaderPreferencesTest {
     }
 
     @Test
+    fun automaticTranslationDefaultsOnlyForKnownAudienceAndPreservesExplicitChoice() {
+        for (choice in listOf(null, false, true)) {
+            assertEquals(null, PreferencesStore.effectiveAutomaticChoice(false, choice))
+        }
+        assertEquals(true, PreferencesStore.effectiveAutomaticChoice(true, null))
+        assertEquals(true, PreferencesStore.effectiveAutomaticChoice(true, true))
+        assertEquals(false, PreferencesStore.effectiveAutomaticChoice(true, false))
+    }
+
+    @Test
     fun `defaults match the contract`() {
         val preferences = ReaderPreferences()
         assertEquals("en", preferences.uiLocale)

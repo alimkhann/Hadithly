@@ -90,10 +90,32 @@ object SettingsExport {
 object SettingsSubscription {
     /** Unknown and already-paid accounts use subscription management instead of an offer. */
     fun canOpenOffer(
-        tier: String?,
+        status: com.hadithly.app.core.data.SubscriptionStatusResult?,
         session: LibrarySyncSession?,
         hasStoreEntitlement: Boolean
-    ): Boolean = tier == "free" && session != null && !hasStoreEntitlement
+    ): Boolean = session != null && status != null && !hasStoreEntitlement &&
+        status.accountId == session.subject &&
+        status.subscriptionTier == "free" && status.phase == "free"
+
+    fun verifiedMemberStatus(
+        status: com.hadithly.app.core.data.SubscriptionStatusResult?,
+        session: LibrarySyncSession?,
+        now: Long = System.currentTimeMillis()
+    ): com.hadithly.app.core.data.SubscriptionStatusResult? = status?.takeIf {
+        session != null && it.accountId == session.subject &&
+            it.subscriptionTier == "pro" &&
+            it.entitlementExpiresAt?.let { expiry -> expiry.isFinite() && expiry > now } == true
+    }
+
+    fun showsMember(
+        status: com.hadithly.app.core.data.SubscriptionStatusResult?,
+        session: LibrarySyncSession?,
+        hasStoreEntitlement: Boolean,
+        now: Long = System.currentTimeMillis()
+    ): Boolean = session != null && (
+        verifiedMemberStatus(status, session, now) != null ||
+            (status == null && hasStoreEntitlement)
+        )
 
     fun displayName(tier: String?): String = when (tier) {
         "pro" -> "Hadithly+"

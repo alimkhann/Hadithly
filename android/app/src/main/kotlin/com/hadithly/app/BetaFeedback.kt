@@ -1150,10 +1150,10 @@ private fun FeedbackSheet(
                 Button(
                     onClick = {
                         focus.clearFocus(force = true)
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         if (accepted != null) {
                             dismiss()
                         } else {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             busy = true
                             failed = false
                             progress = 0f

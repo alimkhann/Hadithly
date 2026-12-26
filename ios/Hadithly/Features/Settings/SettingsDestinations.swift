@@ -32,7 +32,8 @@ extension View {
 
     func scenicSettingsList(reader: Bool = false) -> some View {
         scrollContentBackground(.hidden)
-            .settingsNoTopScrollCurtain()
+            .contentMargins(.top, 0, for: .scrollContent)
+            .settingsSoftTopScrollEdge()
             .background {
                 if reader { ReaderSheetScenery() } else { DashboardBackdrop() }
             }
@@ -52,12 +53,13 @@ struct SettingsList<Content: View>: View {
 
     var body: some View {
         List {
+            SettingsHeadingRow(title: title)
             content.scenicSettingsRows()
         }
         .listStyle(.insetGrouped)
         .toggleStyle(SettingsToggleStyle())
         .scenicSettingsList(reader: usesReaderSeparators)
-        .settingsNavigationTitle(title)
+        .settingsNavigationChrome()
     }
 }
 
@@ -990,6 +992,8 @@ struct AppearanceView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.xl) {
+                SettingsContentHeading(key: readerOnly ? "Reader appearance" : "Appearance")
+                    .padding(.horizontal, Theme.Spacing.lg)
                 if !readerOnly {
                     Picker("App appearance", selection: $editingReader) {
                         Text("App").tag(false)
@@ -1016,7 +1020,6 @@ struct AppearanceView: View {
                                         withAnimation(reduceMotion ? nil : .smooth(duration: 0.32)) {
                                             selection.wrappedValue = next
                                         }
-                                        AppHaptics.selection()
                                     }
                                 )
                                 .accessibilityHidden(true)
@@ -1063,7 +1066,8 @@ struct AppearanceView: View {
                 }
 
             }
-            .padding(.vertical, Theme.Spacing.lg)
+            .padding(.top, Theme.Spacing.xs)
+            .padding(.bottom, Theme.Spacing.lg)
         }
         .scrollBounceBehavior(.basedOnSize)
         .background {
@@ -1076,7 +1080,7 @@ struct AppearanceView: View {
         .foregroundStyle(display.textPrimary)
         .tint(display.interactive)
         .toggleStyle(SettingsToggleStyle())
-        .settingsNavigationTitle(readerOnly ? "Reader appearance" : "Appearance")
+        .settingsNavigationChrome()
         .scenicShelfEdgeBackOnly()
         .toolbarBackground(.hidden, for: .navigationBar)
     }
@@ -1189,20 +1193,7 @@ private struct AppearanceDevicePreview: View {
         .frame(width: Self.screenWidth, height: Self.screenHeight, alignment: .top)
         .background {
             if reader {
-                if preferences.usesSeparateReaderTheme {
-                    WadiRumBackdrop(unshaded: true, isReader: true)
-                        .overlay {
-                            LinearGradient(
-                                stops: [
-                                    .init(color: palette.background.opacity(0.48), location: 0),
-                                    .init(color: palette.background.opacity(0.68), location: 0.27),
-                                    .init(color: palette.background.opacity(0.62), location: 0.72),
-                                    .init(color: palette.background.opacity(0.52), location: 1),
-                                ], startPoint: .top, endPoint: .bottom)
-                        }
-                } else {
-                    palette.background
-                }
+                ReaderScenicBackground(offset: 0, stationary: true)
             } else {
                 let pose = TabSceneryPose.settled(.home)
                 ZStack(alignment: .top) {
@@ -1384,17 +1375,12 @@ private struct ReaderAppearancePagePreview: View {
                     .accessibilityLabel(Text("AI translation"))
             case .source:
                 if let publisher = translation.publisher {
-                    if publisher == "Fawaz Hadith API" || publisher == "Isnad.link (via Fawaz Hadith API)" {
-                        Text(verbatim: "F").appFont(.caption, weight: .medium)
-                            .accessibilityLabel(Text(verbatim: publisher))
-                    } else {
-                        Image(systemName: "globe").font(.caption.weight(.medium))
-                            .accessibilityLabel(Text(verbatim: publisher))
-                    }
+                    Text(verbatim: ReaderProvenance.publisherMark(publisher)).appFont(.caption, weight: .medium)
+                        .accessibilityLabel(Text(verbatim: publisher))
                 }
             }
         } else if preferences.arabicVisible {
-            Text(verbatim: "F").appFont(.caption, weight: .medium)
+            Text(verbatim: ReaderProvenance.publisherMark(sample.source.publisher)).appFont(.caption, weight: .medium)
                 .accessibilityLabel(Text(verbatim: sample.source.publisher))
         }
     }
@@ -1456,11 +1442,9 @@ private struct SceneImageControls: View {
     }
     private var dim: Binding<Double> {
         Binding(
-            get: { independent ? readerDim : appDim },
+            get: { ReaderSceneryMotion.displayDim(isReader: reader, appDim: appDim, readerDim: readerDim) },
             set: { value in
                 if reader {
-                    if !independent { readerImage = appImage }
-                    onChange()
                     readerDim = value
                 } else {
                     appDim = value
@@ -1505,10 +1489,10 @@ struct AppLanguageView: View {
                 get: { environment.preferences.preferences.uiLocale },
                 set: { environment.preferences.setUILocale($0) }
             ),
-            title: nil, identifierPrefix: "settings.uiLanguage", settingsContext: true
+            title: "App language", identifierPrefix: "settings.uiLanguage", settingsContext: true
         )
         .background { WadiRumBackdrop() }
-        .settingsNavigationTitle("App language")
+        .settingsNavigationChrome()
     }
 }
 
@@ -1522,10 +1506,11 @@ struct TranslationLanguageView: View {
                 get: { environment.preferences.preferences.translationLocale },
                 set: { environment.preferences.setTranslationLocale($0) }
             ),
-            available: availableLocales, title: nil, identifierPrefix: "settings.language", settingsContext: true
+            available: availableLocales, title: "Hadith translation", identifierPrefix: "settings.language",
+            settingsContext: true
         )
         .background { WadiRumBackdrop() }
-        .settingsNavigationTitle("Hadith translation")
+        .settingsNavigationChrome()
     }
 }
 
@@ -1547,9 +1532,9 @@ struct ReadingTypeView: View {
                         set: { environment.preferences.setReadingDirection($0) }
                     )
                 ) {
-                    Text("Automatic").tag(ReadingDirection.auto)
-                    Text("Right to left").tag(ReadingDirection.rtl)
-                    Text("Left to right").tag(ReadingDirection.ltr)
+                    Text("Automatic").foregroundStyle(palette.textPrimary).tag(ReadingDirection.auto)
+                    Text("Right to left").foregroundStyle(palette.textPrimary).tag(ReadingDirection.rtl)
+                    Text("Left to right").foregroundStyle(palette.textPrimary).tag(ReadingDirection.ltr)
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
@@ -1564,6 +1549,7 @@ struct OfflineStorageView: View {
     @Environment(\.readerPalette) private var palette
     @Environment(AppEnvironment.self) private var environment
     @State private var cacheSize: String = "…"
+    @State private var storageUsage: OfflineStore.StorageUsage?
     @State private var clearNotice: String?
     @State private var actionNotice: String?
     @State private var showLearnMore = false
@@ -1583,12 +1569,13 @@ struct OfflineStorageView: View {
 
     var body: some View {
         let collections = offlineCollections
+        let subject = currentLibrarySession()?.subject
         SettingsList("Offline storage") {
             Section {
-                usage("Downloads", icon: "arrow.down.circle", bytes: environment.offline.offlineBytes())
+                usage("Downloads", icon: "arrow.down.circle", bytes: storageUsage?.downloads)
                     .accessibilityIdentifier("settings.offline.downloadSize")
-                if let free = environment.offline.freeBytes() {
-                    usage("Free", icon: "internaldrive", bytes: free)
+                if storageUsage == nil || storageUsage?.free != nil {
+                    usage("Free", icon: "internaldrive", bytes: storageUsage?.free)
                         .accessibilityIdentifier("settings.offline.freeSpace")
                 }
                 Toggle(
@@ -1639,7 +1626,7 @@ struct OfflineStorageView: View {
                         onLoadSources: { sourceRequest += 1 },
                         onNotice: { actionNotice = $0 }
                     )
-                    .id("\(collection.id)|\(currentLibrarySession()?.subject ?? "")")
+                    .id("\(collection.id)|\(subject ?? "")")
                     .task(id: collection.routeSlugs) {
                         for slug in collection.routeSlugs {
                             await environment.offline.loadMoreContentCollections(after: slug)
@@ -1683,6 +1670,14 @@ struct OfflineStorageView: View {
             }
         }
         .task { await refreshSize() }
+        .task {
+            while !Task.isCancelled {
+                let next = await environment.offline.storageUsage()
+                guard !Task.isCancelled else { return }
+                if next != storageUsage { storageUsage = next }
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            }
+        }
         .task(id: sourceRequest) {
             loadingSources = true
             defer { if !Task.isCancelled { loadingSources = false } }
@@ -1705,9 +1700,9 @@ struct OfflineStorageView: View {
         }
     }
 
-    private func usage(_ title: LocalizedStringKey, icon: String, bytes: Int64) -> some View {
+    private func usage(_ title: LocalizedStringKey, icon: String, bytes: Int64?) -> some View {
         LabeledContent {
-            Text(bytes == 0 ? "0 KB" : OfflineModels.format(bytes: bytes))
+            Text(bytes.map { $0 == 0 ? "0 KB" : OfflineModels.format(bytes: $0) } ?? "…")
                 .appFont(.body, weight: .semibold)
                 .monospacedDigit()
                 .foregroundStyle(palette.textPrimary)
@@ -1763,21 +1758,14 @@ struct OfflineStorageView: View {
 /// One collection's download state and actions. Base and translation-pack
 /// rows share the same state machine; deleting either removes files only.
 struct OfflineCollectionRow: View {
-    @Environment(\.readerPalette) private var palette
-    @Environment(\.locale) private var uiLocale
     @Environment(AppEnvironment.self) private var environment
-    @Environment(\.dynamicTypeSize) private var typeSize
     let group: LibraryEditionGroup
     let locale: String
     let sourcesIncomplete: Bool
     let onLoadSources: () -> Void
     let onNotice: (String?) -> Void
+    var clarifyWholeDownloadRemoval = false
     @State private var selectedSlug: String?
-    @State private var displayedProgress = 0.0
-    @State private var syncingTranslation = false
-    @State private var removal: (() -> Void)?
-    @State private var confirmsRemoval = false
-
     private var edition: LibraryEditionGroup.Edition {
         if let selected = group.editions.first(where: { $0.slug == selectedSlug }) { return selected }
         let store = environment.offline
@@ -1792,6 +1780,32 @@ struct OfflineCollectionRow: View {
         }
     }
 
+    var body: some View {
+        OfflineCollectionEditionRow(
+            group: group, locale: locale, sourcesIncomplete: sourcesIncomplete,
+            onLoadSources: onLoadSources, onNotice: onNotice, edition: edition, selectedSlug: $selectedSlug,
+            clarifyWholeDownloadRemoval: clarifyWholeDownloadRemoval)
+    }
+}
+
+private struct OfflineCollectionEditionRow: View {
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.locale) private var uiLocale
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let group: LibraryEditionGroup
+    let locale: String
+    let sourcesIncomplete: Bool
+    let onLoadSources: () -> Void
+    let onNotice: (String?) -> Void
+    let edition: LibraryEditionGroup.Edition
+    @Binding var selectedSlug: String?
+    var clarifyWholeDownloadRemoval = false
+    @State private var displayedProgress = 0.0
+    @State private var syncingTranslation = false
+    @State private var removal: (() -> Void)?
+    @State private var confirmsRemoval = false
+
     private var slug: String { edition.slug }
     private var name: String { group.title }
 
@@ -1805,7 +1819,7 @@ struct OfflineCollectionRow: View {
             : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
         layout {
             HStack(spacing: Theme.Spacing.sm) {
-                CollectionCover.catalog(slug: slug).frame(width: 40, height: 58)
+                CollectionCover.catalog(slug: slug, thumbnail: true).frame(width: 40, height: 58)
                     .accessibilityHidden(true)
                 details(status, store: store, layered: layered)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1834,6 +1848,10 @@ struct OfflineCollectionRow: View {
                 perform?()
             }
             Button("Cancel", role: .cancel) { removal = nil }
+        } message: {
+            if clarifyWholeDownloadRemoval {
+                Text("Removing Arabic also removes all downloaded translations for this edition.")
+            }
         }
         .task(id: slug) {
             if layered { await store.updateLayeredInstallStatus(slug) }
@@ -2248,125 +2266,243 @@ struct DailyReminderCard: View {
     }
 }
 
+private struct DailyNotificationDraft: Equatable, Sendable {
+    var enabled = false
+    var time = "08:00"
+}
+
+private struct CurrentDailyNotificationUser: Decodable, Sendable {
+    let clerkId: String
+    let dailyNotificationEnabled: Bool?
+    let dailyNotificationTime: String?
+}
+
 struct NotificationsView: View {
     @Binding var showSignIn: Bool
     @Environment(Clerk.self) private var clerk
     @Environment(AppEnvironment.self) private var environment
     @Environment(PushNotificationManager.self) private var push
+    @Environment(ReadingActivity.self) private var activity: ReadingActivity?
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.readerPalette) private var palette
+    @Environment(\.locale) private var locale
 
-    @AppStorage("notifications.dailyEnabled") private var enabled = false
+    @AppStorage("notifications.dailyEnabled") private var dailyEnabled = false
     @AppStorage("notifications.dailyTime") private var dailyTime = "08:00"
-    @State private var isRegistering = false
+    @AppStorage(GoalReminderPreferences.storageKey) private var goalReminderData = Data()
+    @State private var draftGoal = GoalReminderPreferences(data: Data())
+    @State private var draftDaily = DailyNotificationDraft()
+    @State private var savedDaily: DailyNotificationDraft?
+    @State private var dailyLoadFailed = false
+    @State private var saving = false
     @State private var statusLine: String?
-    @State private var denied = false
-    @State private var resumeAfterSettings = false
+    @State private var authorization: UNAuthorizationStatus?
+    @State private var requestingGoalPermission = false
+
+    private var denied: Bool { authorization == .denied }
+    private var canRequestGoalPermission: Bool {
+        scopeReady && goalReady && savedGoal.enabled && draftGoal.enabled && authorization == .notDetermined
+    }
+
+    private var owner: LibrarySyncSession? { currentLibrarySession() }
+    private var verifiedGuest: Bool { clerk.isLoaded && clerk.session == nil && clerk.user == nil && owner == nil }
+    private var scopeReady: Bool { owner != nil || verifiedGuest }
+    private var goalReady: Bool {
+        guard let scope = currentReadingActivityScope(clerk), let activity,
+            activity.isBound(to: scope), !activity.storageUnavailable
+        else { return false }
+        return activity.progress.trackingEnabled && activity.progress.goal?.isValid == true
+    }
+    private var selectedReadingDays: String {
+        guard let goal = activity?.progress.goal, goal.isValid else { return "" }
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        let symbols = formatter.shortWeekdaySymbols ?? []
+        guard symbols.count == 7 else { return "" }
+        return (0..<7).filter { goal.weekdays & (1 << $0) != 0 }
+            .map { symbols[($0 + 1) % 7] }.joined(separator: ", ")
+    }
+    private var savedGoal: GoalReminderPreferences { GoalReminderPreferences(data: goalReminderData) }
+    private var goalDirty: Bool { draftGoal != savedGoal }
+    private var dailyDirty: Bool { savedDaily.map { draftDaily != $0 } ?? false }
+    private var dirty: Bool { goalDirty || dailyDirty }
 
     var body: some View {
         SettingsList("Notifications") {
-            if clerk.session != nil {
+            if scopeReady {
                 Section {
-                    reminderControls
-                }
-                if denied {
-                    Section {
-                        Button {
-                            guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
-                            resumeAfterSettings = true
-                            openURL(url)
-                        } label: {
-                            Label("Open Settings", systemImage: "gearshape")
-                        }
-                    } footer: {
-                        Text("Notifications are not allowed in system settings.")
+                    Toggle(isOn: $draftGoal.enabled) {
+                        Label("Goal reminders", systemImage: "bell.fill").frame(minHeight: 44)
                     }
+                    .disabled(saving || (!goalReady && !draftGoal.enabled))
+                    .accessibilityIdentifier("settings.notifications.goal")
+                    if draftGoal.enabled {
+                        Toggle(isOn: $draftGoal.smart) {
+                            Label("Smart timing", systemImage: "clock.arrow.circlepath").frame(minHeight: 44)
+                        }
+                        .disabled(saving)
+                        .accessibilityIdentifier("settings.notifications.smart")
+                        timeRow($draftGoal.time, fallback: "20:00", id: "settings.notifications.goalTime")
+                            .disabled(saving)
+                    }
+                } footer: {
+                    if !goalReady {
+                        Text("Set a reading goal on Home to use reminders.")
+                    } else if draftGoal.enabled {
+                        if !selectedReadingDays.isEmpty {
+                            Label(selectedReadingDays, systemImage: "calendar")
+                        }
+                        Text(
+                            "Smart timing reminds you 30 minutes before your usual reading time. Until then, it uses the chosen time."
+                        )
+                    }
+                }
+            }
+            if let owner {
+                Section {
+                    if savedDaily != nil {
+                        Toggle(isOn: $draftDaily.enabled) {
+                            Label("Daily hadith", systemImage: "book.closed").frame(minHeight: 44)
+                        }
+                        .disabled(saving)
+                        .accessibilityIdentifier("settings.notificationsToggle")
+                        if draftDaily.enabled {
+                            timeRow($draftDaily.time, fallback: "08:00", id: "settings.notificationsTime")
+                                .disabled(saving)
+                        }
+                    } else if dailyLoadFailed {
+                        Button("Retry") { Task { await loadDaily(for: owner) } }
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity)
+                    }
+                } footer: {
+                    if dailyLoadFailed { Text("Could not load notification settings.") }
                 }
                 if environment.notificationSyncFailed {
                     Section {
-                        RuntimeStatusNotice(
-                            source: "Could not save notification settings. Please try again.",
-                            fallback: "Could not save notification settings. Please try again.")
-                        Button("Retry") { Task { await environment.completeSignIn() } }
+                        Text("Could not save notification settings. Please try again.")
+                        Button("Retry") {
+                            Task {
+                                await environment.completeSignIn()
+                                await loadDaily(for: owner)
+                            }
+                        }
                     }
                 }
-            } else {
+            } else if clerk.session == nil {
                 Section {
                     Button {
                         showSignIn = true
                     } label: {
-                        Label("Sign in", systemImage: "person.crop.circle")
-                            .frame(minHeight: 44)
+                        Label("Sign in", systemImage: "person.crop.circle").frame(minHeight: 44)
                     }
                 } footer: {
                     Text("Sign in to receive the daily hadith on this device.")
                         .accessibilityIdentifier("settings.notifications.signedOut")
                 }
             }
+            if canRequestGoalPermission {
+                Section {
+                    Button {
+                        Task { await requestGoalPermission() }
+                    } label: {
+                        Label("Allow notifications", systemImage: "bell")
+                    }
+                    .disabled(saving || requestingGoalPermission)
+                    .accessibilityIdentifier("settings.notifications.allow")
+                }
+            } else if denied {
+                Section {
+                    Button {
+                        guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
+                        openURL(url)
+                    } label: {
+                        Label("Open Settings", systemImage: "gearshape")
+                    }
+                } footer: {
+                    Text("Notifications are not allowed in system settings.")
+                }
+            }
+            if let statusLine, !denied {
+                Section {
+                    RuntimeStatusNotice(
+                        source: statusLine, fallback: "Could not save notification settings. Please try again.")
+                }
+            }
         }
-        .onChange(of: currentLibrarySession()) { _, _ in
+        .safeAreaInset(edge: .bottom, spacing: 8) {
+            if scopeReady {
+                let canSave =
+                    dirty && !saving && !requestingGoalPermission
+                    && !(goalDirty && draftGoal.enabled && !goalReady)
+                OnboardingPrimaryButton(
+                    "Save", available: canSave, appearanceAvailable: canSave || saving, busy: saving
+                ) {
+                    Task { await save() }
+                }
+                .accessibilityIdentifier("settings.notificationsSave")
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.bottom, 8)
+            }
+        }
+        .task(id: owner) {
+            draftGoal = savedGoal
+            draftDaily = .init()
+            savedDaily = nil
+            dailyLoadFailed = false
+            saving = false
             statusLine = nil
-            denied = false
-            isRegistering = false
-            resumeAfterSettings = false
+            if let owner { await loadDaily(for: owner) }
         }
         .task(id: scenePhase) {
-            guard scenePhase == .active, !AutomationContext.isActive, let owner = currentLibrarySession() else {
-                return
+            guard scenePhase == .active, !AutomationContext.isActive else { return }
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            guard !Task.isCancelled else { return }
+            authorization = settings.authorizationStatus
+            // Returning from system settings changes permission, never silently saves a draft.
+        }
+    }
+
+    private func requestGoalPermission() async {
+        let captured = owner
+        let guest = verifiedGuest
+        guard canRequestGoalPermission, !saving, !requestingGoalPermission else { return }
+        requestingGoalPermission = true
+        defer { requestingGoalPermission = false }
+        let center = UNUserNotificationCenter.current()
+        do {
+            let granted = try await center.requestAuthorization(options: [.alert, .sound, .badge])
+            if granted {
+                NotificationCenter.default.post(name: GoalReminderScheduler.permissionChanged, object: nil)
             }
-            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-            guard currentLibrarySession() == owner else { return }
-            denied = status == .denied
-            guard resumeAfterSettings else { return }
-            resumeAfterSettings = false
-            if status == .authorized || status == .provisional || status == .ephemeral {
-                await setEnabled(true)
+            let latest = await center.notificationSettings().authorizationStatus
+            guard owner == captured, captured != nil || (guest && verifiedGuest) else { return }
+            authorization = latest
+        } catch {
+            if owner == captured, captured != nil || (guest && verifiedGuest) {
+                statusLine = "Could not save notification settings. Please try again."
             }
         }
     }
 
-    @ViewBuilder private var reminderControls: some View {
-        Toggle(
-            isOn: Binding(
-                get: { enabled },
-                set: { value in Task { await setEnabled(value) } }
-            )
-        ) {
-            Label("Daily hadith", systemImage: "bell.fill")
-                .frame(minHeight: 44)
-        }
-        .disabled(isRegistering)
-        .accessibilityIdentifier("settings.notificationsToggle")
+    private func timeRow(_ value: Binding<String>, fallback: String, id: String) -> some View {
         DatePicker(
             selection: Binding(
-                get: { Self.time(from: dailyTime) ?? .now },
-                set: { newValue in setDailyTime(newValue) }
-            ),
-            displayedComponents: .hourAndMinute
-        ) { Label("Time", systemImage: "clock").frame(minHeight: 44) }
-        .tint(palette.interactive)
-        .disabled(!enabled || isRegistering)
-        .accessibilityIdentifier("settings.notificationsTime")
-        if isRegistering { ProgressView().frame(maxWidth: .infinity) }
-        if let statusLine, !denied {
-            RuntimeStatusNotice(
-                source: statusLine, fallback: "Could not register this device. Check your connection and try again."
-            )
-            .appFont(.caption)
-            .foregroundStyle(palette.textSecondary)
+                get: { Self.time(from: value.wrappedValue) ?? Self.time(from: fallback) ?? .now },
+                set: { value.wrappedValue = Self.string(from: $0) }
+            ), displayedComponents: .hourAndMinute
+        ) {
+            Label("Time", systemImage: "clock").frame(minHeight: 44)
         }
+        .tint(palette.interactive)
+        .accessibilityIdentifier(id)
     }
 
     private static func time(from string: String) -> Date? {
         let parts = string.split(separator: ":").compactMap { Int($0) }
-        guard parts.count == 2 else { return nil }
-        return Calendar.current.date(
-            bySettingHour: parts[0],
-            minute: parts[1],
-            second: 0,
-            of: .now
-        )
+        guard parts.count == 2, (0...23).contains(parts[0]), (0...59).contains(parts[1]) else { return nil }
+        return Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: .now)
     }
 
     private static func string(from date: Date) -> String {
@@ -2374,77 +2510,109 @@ struct NotificationsView: View {
         return String(format: "%02d:%02d", parts.hour ?? 8, parts.minute ?? 0)
     }
 
-    private func setEnabled(_ newValue: Bool) async {
-        guard let owner = currentLibrarySession(), !isRegistering else { return }
-        environment.clearOnboardingNotificationGrant()
-        let previous = enabled
-        isRegistering = true
-        defer { if currentLibrarySession() == owner { isRegistering = false } }
-        if newValue {
-            let granted = await push.requestAuthorizationAndRegister()
-            guard currentLibrarySession() == owner else { return }
-            guard granted else {
-                let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-                guard currentLibrarySession() == owner else { return }
-                denied = status == .denied
-                statusLine = denied ? "Notifications are not allowed in system settings." : pushStateLine
-                enabled = false
+    private func loadDaily(for captured: LibrarySyncSession) async {
+        guard owner == captured else { return }
+        dailyLoadFailed = false
+        do {
+            let app = environment
+            let row = try await OfflineModels.withFetchTimeout(seconds: 8) { @MainActor in
+                try await app.convex.subscribe(
+                    to: "users:getCurrentUser", yielding: Optional<CurrentDailyNotificationUser>.self
+                )
+                .values.first(where: { _ in true }) ?? nil
+            }
+            guard !Task.isCancelled, owner == captured, let row, row.clerkId == captured.subject else {
+                if !Task.isCancelled, owner == captured { dailyLoadFailed = true }
                 return
             }
-            statusLine = pushStateLine
-        } else {
-            statusLine = nil
-        }
-        let saved = await savePreferences(enabled: newValue, owner: owner)
-        guard currentLibrarySession() == owner else { return }
-        enabled = saved ? newValue : previous
-    }
-
-    private func setDailyTime(_ date: Date) {
-        guard let owner = currentLibrarySession() else { return }
-        environment.clearOnboardingNotificationGrant()
-        let previous = dailyTime
-        let requested = Self.string(from: date)
-        dailyTime = requested
-        Task {
-            let saved = await savePreferences(enabled: enabled, owner: owner, time: requested)
-            guard currentLibrarySession() == owner, dailyTime == requested else { return }
-            if !saved { dailyTime = previous }
-        }
-    }
-
-    private func savePreferences(enabled: Bool, owner: LibrarySyncSession, time: String? = nil) async -> Bool {
-        guard currentLibrarySession() == owner else { return false }
-        let tzOffsetMinutes = Double(-TimeZone.current.secondsFromGMT() / 60)
-        let prefs = environment.preferences.preferences
-        do {
-            let _: Double = try await environment.convex.mutation(
-                "library:setDailyNotification",
-                with: [
-                    "enabled": enabled as ConvexEncodable?,
-                    "dailyTime": (time ?? dailyTime) as ConvexEncodable?,
-                    "timezone": TimeZone.current.identifier as ConvexEncodable?,
-                    "uiLocale": prefs.uiLocale as ConvexEncodable?,
-                    "translationLocale": prefs.translationLocale as ConvexEncodable?,
-                    "tzOffsetMinutes": tzOffsetMinutes as ConvexEncodable?,
-                ]
-            )
-            return currentLibrarySession() == owner
+            let time = row.dailyNotificationTime ?? "08:00"
+            let result = DailyNotificationDraft(
+                enabled: row.dailyNotificationEnabled ?? false,
+                time: Self.time(from: time) == nil ? "08:00" : time)
+            savedDaily = result
+            draftDaily = result
+            dailyEnabled = result.enabled
+            dailyTime = result.time
         } catch {
-            if currentLibrarySession() == owner {
-                statusLine = "Could not save notification settings. Please try again."
-            }
-            return false
+            if !Task.isCancelled, owner == captured { dailyLoadFailed = true }
         }
     }
 
-    private var pushStateLine: String? {
-        switch push.state {
-        case .registered: nil
-        case .notAuthorized: "Notifications are not allowed in system settings."
-        case .failed(let message): message
-        case .unknown: nil
+    private func save() async {
+        let captured = owner
+        let guest = verifiedGuest
+        let goal = draftGoal
+        let daily = draftDaily
+        let updateGoal = goalDirty
+        let updateDaily = dailyDirty
+        func remainsCurrent() -> Bool {
+            !Task.isCancelled && owner == captured && (captured != nil || (guest && verifiedGuest))
         }
+        guard !saving, !requestingGoalPermission, dirty, remainsCurrent(),
+            !updateGoal || !goal.enabled || goalReady
+        else { return }
+        saving = true
+        statusLine = nil
+        defer { if remainsCurrent() { saving = false } }
+        do {
+            if updateDaily && daily.enabled {
+                guard captured != nil else { return }
+                let granted = await push.requestAuthorizationAndRegister()
+                guard remainsCurrent() else { return }
+                guard granted else {
+                    await updatePermissionDenial(owner: captured, guest: guest)
+                    return
+                }
+            } else if updateGoal && goal.enabled {
+                let center = UNUserNotificationCenter.current()
+                let current = await center.notificationSettings().authorizationStatus
+                guard remainsCurrent() else { return }
+                var granted = current == .authorized || current == .provisional || current == .ephemeral
+                if !granted { granted = try await center.requestAuthorization(options: [.alert, .sound, .badge]) }
+                guard remainsCurrent() else { return }
+                guard granted else {
+                    await updatePermissionDenial(owner: captured, guest: guest)
+                    return
+                }
+            }
+            if updateDaily, let captured {
+                let context = try environment.librarySync.captureWriteContext()
+                let capability = try environment.librarySync.capability(for: context)
+                guard remainsCurrent() else { return }
+                let prefs = environment.preferences.preferences
+                let _: Double = try await environment.convex.mutation(
+                    "library:setDailyNotification",
+                    with: [
+                        "capability": capability as ConvexEncodable?,
+                        "enabled": daily.enabled as ConvexEncodable?, "dailyTime": daily.time as ConvexEncodable?,
+                        "timezone": TimeZone.current.identifier as ConvexEncodable?,
+                        "uiLocale": prefs.uiLocale as ConvexEncodable?,
+                        "translationLocale": prefs.translationLocale as ConvexEncodable?,
+                        "tzOffsetMinutes": Double(-TimeZone.current.secondsFromGMT() / 60) as ConvexEncodable?,
+                    ])
+                guard remainsCurrent(), owner == captured else { return }
+                _ = try environment.librarySync.capability(for: context)
+                environment.clearOnboardingNotificationGrant()
+                savedDaily = daily
+                dailyEnabled = daily.enabled
+                dailyTime = daily.time
+            }
+            guard remainsCurrent(), !updateGoal || !goal.enabled || goalReady else { return }
+            if updateGoal { goalReminderData = goal.data }
+            if (updateDaily && daily.enabled) || (updateGoal && goal.enabled) {
+                let latest = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+                if remainsCurrent() { authorization = latest }
+            }
+        } catch {
+            if remainsCurrent() { statusLine = "Could not save notification settings. Please try again." }
+        }
+    }
+
+    private func updatePermissionDenial(owner captured: LibrarySyncSession?, guest: Bool) async {
+        let latest = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        guard owner == captured, captured != nil || (guest && verifiedGuest) else { return }
+        authorization = latest
+        if !denied { statusLine = "Could not register this device. Check your connection and try again." }
     }
 }
 
@@ -2507,7 +2675,7 @@ struct ObserveSettingsPlan: ViewModifier {
         content
             .task(id: request) {
                 guard !Task.isCancelled, session == currentLibrarySession() else { return }
-                plan = SettingsPlan(session: session)
+                if plan.session != session { plan = SettingsPlan(session: session) }
                 guard let session else { return }
                 do {
                     let stream = environment.convex.subscribe(
@@ -2539,88 +2707,84 @@ struct SubscriptionView: View {
     @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
-    @State private var plan = SettingsPlan()
+    @State private var plan: SettingsPlan
     @State private var retry = 0
     @State private var restoringSession: LibrarySyncSession?
     @State private var showPlans = false
 
+    init(initialPlan: SettingsPlan = SettingsPlan()) {
+        _plan = State(initialValue: initialPlan)
+    }
+
     var body: some View {
         let session = currentLibrarySession()
         let status = plan.visible(in: session)
+        let storeEntitlement = environment.purchases.hasProEntitlement
+        let member = SettingsSubscription.showsMember(
+            plan: plan, session: session, hasStoreEntitlement: storeEntitlement)
+        let memberStatus = SettingsSubscription.verifiedMemberStatus(plan: plan, session: session)
+        let mayOffer = SettingsSubscription.canOpenOffer(
+            plan: plan, session: session, hasStoreEntitlement: storeEntitlement)
         let loadFailed = plan.session == session && plan.failed
-        SettingsList("Subscription") {
-            if let session {
-                let isRestoring = restoringSession == session
-                Section {
-                    if !loadFailed && status == nil {
-                        ContentSkeleton(kind: .compact, label: "Loading subscription")
-                    } else if loadFailed && status == nil {
-                        Text("Subscription details could not load").foregroundStyle(palette.textSecondary)
-                        Button("Try again") { retry += 1 }
-                    } else {
-                        LabeledContent(
-                            "Plan",
-                            value: AppLocalization.string(
-                                SettingsSubscription.displayName(tier: status?.subscriptionTier), locale: locale))
-                    }
-                    if let expires = status?.entitlementExpiresAt, expires > 0 {
-                        LabeledContent(
-                            status?.phase == "grace" ? "Grace ends" : "Access until",
-                            value: Date(timeIntervalSince1970: expires / 1000).formatted(
-                                date: .abbreviated, time: .omitted)
-                        )
-                    }
-                    if SettingsSubscription.canOpenOffer(
-                        plan: plan, session: session,
-                        hasStoreEntitlement: environment.purchases.hasProEntitlement)
-                    {
-                        Button("See plans") {
-                            guard session == currentLibrarySession() else { return }
-                            showPlans = true
-                        }
-                        .disabled(isRestoring || environment.purchases.isPurchasing)
-                        .accessibilityIdentifier("settings.subscription.seePlans")
-                    }
-                } footer: {
-                    Text("q2.quota")
-                }
-
-                Section {
-                    Button {
-                        guard session == currentLibrarySession() else { return }
-                        restoringSession = session
-                        Task {
-                            defer {
-                                if restoringSession == session { restoringSession = nil }
-                            }
-                            guard session == currentLibrarySession() else { return }
-                            _ = await environment.purchases.restore()
-                            if session == currentLibrarySession() { retry += 1 }
-                        }
-                    } label: {
-                        Text(isRestoring ? LocalizedStringKey("Restoring…") : LocalizedStringKey("la2.restore"))
-                    }
-                    .disabled(isRestoring)
-                    .accessibilityIdentifier("settings.subscription.restore")
-                    Link(
-                        "Manage subscription",
-                        destination: status?.store == "play_store"
-                            ? URL(string: "https://play.google.com/store/account/subscriptions")!
-                            : SettingsLinks.appleSubscriptions)
-                    Text("q2.manage")
-                        .appFont(.footnote)
-                    if let message = environment.purchases.errorMessage {
-                        RuntimeStatusNotice(source: message).appFont(.footnote)
-                    }
-                }
+        Group {
+            if member, let session {
+                memberPaywall(session: session, status: memberStatus)
+                    .toolbar(.hidden, for: .navigationBar)
             } else {
-                Section {
-                    Text(
-                        "Sign in to see your subscription. Purchases stay attached to your Hadithly account across devices."
-                    )
-                    .foregroundStyle(palette.textSecondary)
-                    .accessibilityIdentifier("settings.subscription.signedOut")
+                SettingsList("Subscription") {
+                    if let session {
+                        let isRestoring = restoringSession == session
+                        Section {
+                            if mayOffer {
+                                Text(
+                                    AppLocalization.string(
+                                        SettingsSubscription.displayName(tier: status?.subscriptionTier), locale: locale
+                                    )
+                                )
+                                .appFont(.headline)
+                                Button("See plans") {
+                                    guard session == currentLibrarySession(),
+                                        SettingsSubscription.canOpenOffer(
+                                            plan: plan, session: session,
+                                            hasStoreEntitlement: environment.purchases.hasProEntitlement)
+                                    else { return }
+                                    showPlans = true
+                                }
+                                .disabled(isRestoring || environment.purchases.isPurchasing)
+                                .accessibilityIdentifier("settings.subscription.seePlans")
+                            } else if !loadFailed && status == nil {
+                                ContentSkeleton(kind: .compact, label: "Loading subscription")
+                            } else {
+                                Text("Subscription details could not load").foregroundStyle(palette.textSecondary)
+                                Button("Try again") { retry += 1 }
+                            }
+                        }
+                        Section {
+                            Button {
+                                restore(for: session)
+                            } label: {
+                                Text(isRestoring ? LocalizedStringKey("Restoring…") : LocalizedStringKey("la2.restore"))
+                            }
+                            .disabled(isRestoring)
+                            .accessibilityIdentifier("settings.subscription.restore")
+                            Link("Manage subscription", destination: manageURL(status))
+                                .accessibilityIdentifier("settings.subscription.manage")
+                            if let message = environment.purchases.errorMessage {
+                                RuntimeStatusNotice(source: message).appFont(.footnote)
+                            }
+                        }
+                    } else {
+                        Section {
+                            Text(
+                                "Sign in to see your subscription. Purchases stay attached to your Hadithly account across devices."
+                            )
+                            .foregroundStyle(palette.textSecondary)
+                            .accessibilityIdentifier("settings.subscription.signedOut")
+                        }
+                    }
                 }
             }
         }
@@ -2635,6 +2799,77 @@ struct SubscriptionView: View {
             }
         }
         .onChange(of: session) { _, _ in showPlans = false }
+    }
+
+    private func manageURL(_ status: SubscriptionStatus?) -> URL {
+        status?.store == "play_store"
+            ? URL(string: "https://play.google.com/store/account/subscriptions")! : SettingsLinks.appleSubscriptions
+    }
+
+    private func restore(for session: LibrarySyncSession) {
+        guard restoringSession == nil, session == currentLibrarySession() else { return }
+        restoringSession = session
+        Task {
+            defer { if restoringSession == session { restoringSession = nil } }
+            guard session == currentLibrarySession() else { return }
+            _ = await environment.purchases.restore()
+            if session == currentLibrarySession() { retry += 1 }
+        }
+    }
+
+    private func memberPaywall(session: LibrarySyncSession, status: SubscriptionStatus?) -> some View {
+        let accent = PaywallAccent.color(
+            for: environment.preferences.preferences.appScenery(systemDark: palette.isDark))
+        let close: () -> Void = { dismiss() }
+        return PlusPaywallLayout(onClose: close, accent: accent) {
+            PaywallHeading(showsQuotaExhausted: false)
+        } content: {
+            VStack(spacing: Theme.Spacing.md) {
+                Label("Hadithly+ is active", systemImage: "checkmark.circle.fill")
+                    .appFont(.title2, weight: .bold)
+                    .foregroundStyle(ReaderPalette.dark.textPrimary)
+                    .accessibilityIdentifier("settings.subscription.active")
+                if let expiry = status?.entitlementExpiresAt {
+                    LabeledContent(
+                        status?.phase == "grace" ? "Grace ends" : "Access until",
+                        value: Date(timeIntervalSince1970: expiry / 1000).formatted(
+                            Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale))
+                    )
+                    .appFont(.subheadline)
+                    .foregroundStyle(ReaderPalette.dark.textSecondary)
+                } else {
+                    Button("Try again") { retry += 1 }
+                        .foregroundStyle(ReaderPalette.dark.textSecondary)
+                        .accessibilityIdentifier("settings.subscription.retry")
+                }
+            }
+            .frame(maxWidth: .infinity)
+            PaywallFeatures()
+        } footer: {
+            VStack(spacing: Theme.Spacing.sm) {
+                PlusPaywallCTA(
+                    title: "Manage subscription",
+                    action: {
+                        guard currentLibrarySession() == session else { return }
+                        openURL(manageURL(status))
+                    }
+                )
+                .accessibilityIdentifier("settings.subscription.manage")
+                Button(
+                    restoringSession == session ? LocalizedStringKey("Restoring…") : LocalizedStringKey("la2.restore")
+                ) {
+                    restore(for: session)
+                }
+                .disabled(restoringSession != nil)
+                .foregroundStyle(ReaderPalette.dark.textPrimary)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("settings.subscription.restore")
+                if let message = environment.purchases.errorMessage {
+                    RuntimeStatusNotice(source: message).appFont(.subheadline)
+                        .foregroundStyle(ReaderPalette.dark.textSecondary)
+                }
+            }
+        }
     }
 }
 
@@ -2739,48 +2974,55 @@ struct SettingsConfirmationSheet: View {
     }
 }
 
-struct AccountDeletionConfirmation: ViewModifier {
+struct AccountDeletionConfirmationContent: View {
     @Environment(\.locale) private var locale
+    let close: FloatingSheetClose
+    let onDelete: () -> Void
+
+    var body: some View {
+        SettingsConfirmationSheet(
+            title: LocalizedStringKey(SettingsDeletionCopy.title),
+            message: AppLocalization.string(SettingsDeletionCopy.message, locale: locale) + "\n\n"
+                + AppLocalization.string(SettingsDeletionCopy.subscriptionWarning, locale: locale),
+            symbol: "trash.fill",
+            actionTitle: "Delete account and data",
+            destructive: true,
+            showsCancel: true,
+            confirmIdentifier: "settings.confirmDeletion",
+            cancelIdentifier: "settings.cancelDeletion", close: close
+        ) { close.finish { onDelete() } }
+    }
+}
+
+struct AccountDeletionConfirmation: ViewModifier {
     @Binding var isPresented: Bool
     let onDelete: () -> Void
 
     func body(content: Content) -> some View {
         content.floatingSheet(isPresented: $isPresented, fraction: 0.46, fitContent: true) { close in
-            SettingsConfirmationSheet(
-                title: LocalizedStringKey(SettingsDeletionCopy.title),
-                message: AppLocalization.string(SettingsDeletionCopy.message, locale: locale) + "\n\n"
-                    + AppLocalization.string(SettingsDeletionCopy.subscriptionWarning, locale: locale),
-                symbol: "trash.fill",
-                actionTitle: "Delete account and data",
-                destructive: true,
-                showsCancel: true,
-                confirmIdentifier: "settings.confirmDeletion",
-                cancelIdentifier: "settings.cancelDeletion", close: close
-            ) {
-                close.finish { onDelete() }
-            }
+            AccountDeletionConfirmationContent(close: close, onDelete: onDelete)
         }
     }
 }
 
+private struct AccountDeletionPresentation: Identifiable {
+    let session: LibrarySyncSession
+    var id: String { session.id }
+}
+
 struct AccountDeletionSection: View {
     @Environment(Clerk.self) private var clerk
-    @Environment(AppEnvironment.self) private var environment
-    @Binding var isDeleting: Bool
+    let isDeleting: Bool
     let isBusy: Bool
-
-    @State private var showConfirmation = false
-    @State private var pendingSession: LibrarySyncSession?
-    @State private var deletionError: String?
+    let onRequest: (LibrarySyncSession) -> Void
 
     var body: some View {
         if clerk.session?.status == .active {
+            let owner = currentLibrarySession()
             Section {
                 Button(role: .destructive) {
-                    pendingSession = currentLibrarySession()
-                    var transaction = Transaction(animation: nil)
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) { showConfirmation = pendingSession != nil }
+                    guard let owner, currentLibrarySession() == owner else { return }
+                    onRequest(owner)
                 } label: {
                     if isDeleting {
                         ProgressView().frame(maxWidth: .infinity)
@@ -2789,47 +3031,8 @@ struct AccountDeletionSection: View {
                     }
                 }
                 .accessibilityIdentifier("settings.deleteAccount")
-            } footer: {
-                AccountDeletionWarning()
             }
-            .disabled(isBusy || isDeleting)
-            .onChange(of: clerk.session?.id) { _, _ in
-                pendingSession = nil
-                showConfirmation = false
-                deletionError = nil
-            }
-            .modifier(
-                AccountDeletionConfirmation(isPresented: $showConfirmation) {
-                    guard !isBusy, !isDeleting, let captured = pendingSession,
-                        currentLibrarySession() == captured
-                    else { return }
-                    pendingSession = nil
-                    isDeleting = true
-                    Task { await delete(captured) }
-                }
-            )
-            .alert(
-                "Account deletion failed",
-                isPresented: Binding(
-                    get: { deletionError != nil },
-                    set: { if !$0 { deletionError = nil } }
-                )
-            ) {
-                Button("OK") { deletionError = nil }
-            } message: {
-                RuntimeStatusNotice(source: deletionError ?? "Please try again.")
-            }
-        }
-    }
-
-    private func delete(_ captured: LibrarySyncSession) async {
-        defer { isDeleting = false }
-        do {
-            try await environment.deleteAccount(captured)
-        } catch {
-            if currentLibrarySession() == captured {
-                deletionError = error.localizedDescription
-            }
+            .disabled(isBusy || isDeleting || owner == nil)
         }
     }
 }
@@ -2862,6 +3065,8 @@ struct PrivacyDataView: View {
     @State private var pendingExportContext: LibraryWriteContext?
     @State private var isExporting = false
     @State private var isDeletingAccount = false
+    @State private var deletionPresentation: AccountDeletionPresentation?
+    @State private var deletionError: String?
     @State private var exportTask: Task<Void, Never>?
     @State private var preparedExport: LibraryPreparedExport?
     private var exportURL: URL? { preparedExport?.url }
@@ -2930,7 +3135,14 @@ struct PrivacyDataView: View {
                 Text("Your data")
             }
 
-            AccountDeletionSection(isDeleting: $isDeletingAccount, isBusy: isExporting || showExportConfirm)
+            AccountDeletionSection(
+                isDeleting: isDeletingAccount, isBusy: isExporting || showExportConfirm || deletionPresentation != nil
+            ) { captured in
+                guard currentLibrarySession() == captured, !isDeletingAccount, !isExporting, !showExportConfirm else {
+                    return
+                }
+                deletionPresentation = AccountDeletionPresentation(session: captured)
+            }
 
             Section("Policies") {
                 SettingsLinkRow(
@@ -2945,16 +3157,34 @@ struct PrivacyDataView: View {
                     systemImage: "doc.text",
                     destination: SettingsLinks.terms
                 )
-                SettingsLinkRow(
-                    title: "How deletion works",
-                    subtitle: "hadithly.app",
-                    systemImage: "trash",
-                    destination: SettingsLinks.deleteAccountInfo
-                )
-                .accessibilityIdentifier("settings.deletionInfo")
             }
         }
-        .onChange(of: clerk.session?.id) { _, _ in clearExportPresentation() }
+        // A lazy List Section is not a stable presentation anchor. Own the
+        // one account-bound ticket at the screen level before presenting.
+        .floatingSheet(item: $deletionPresentation, fraction: 0.46, fitContent: true) { ticket, close in
+            AccountDeletionConfirmationContent(close: close) {
+                guard !isDeletingAccount, !isExporting, !showExportConfirm,
+                    currentLibrarySession() == ticket.session
+                else { return }
+                isDeletingAccount = true
+                Task { await deleteAccount(ticket.session) }
+            }
+        }
+        .alert(
+            "Account deletion failed",
+            isPresented: Binding(
+                get: { deletionError != nil }, set: { if !$0 { deletionError = nil } }
+            )
+        ) {
+            Button("OK") { deletionError = nil }
+        } message: {
+            RuntimeStatusNotice(source: deletionError ?? "Please try again.")
+        }
+        .onChange(of: clerk.session?.id) { _, _ in
+            clearExportPresentation()
+            deletionPresentation = nil
+            deletionError = nil
+        }
         .onDisappear {
             exportTask?.cancel()
             discardPreparedExport()
@@ -2976,6 +3206,15 @@ struct PrivacyDataView: View {
             )
         }
 
+    }
+
+    private func deleteAccount(_ captured: LibrarySyncSession) async {
+        defer { isDeletingAccount = false }
+        do {
+            try await environment.deleteAccount(captured)
+        } catch {
+            if currentLibrarySession() == captured { deletionError = error.localizedDescription }
+        }
     }
 
     private func clearExportPresentation() {
@@ -3208,6 +3447,7 @@ private struct SettingsPrivacyOverview: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
+                SettingsContentHeading(key: "Privacy Policy")
                 privacyCard(
                     "Your data",
                     message:
@@ -3230,12 +3470,14 @@ private struct SettingsPrivacyOverview: View {
                 }
                 .accessibilityIdentifier("settings.privacy.fullPolicy")
             }
-            .padding(Theme.Spacing.lg)
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.top, Theme.Spacing.xs)
+            .padding(.bottom, Theme.Spacing.lg)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
         }
         .background { DashboardBackdrop() }
-        .settingsNavigationTitle("Privacy Policy")
+        .settingsNavigationChrome()
     }
 
     private func privacyCard(_ title: LocalizedStringKey, message: LocalizedStringKey, symbol: String) -> some View {
@@ -3308,20 +3550,23 @@ private struct FontCreditView: View {
     @Environment(\.readerPalette) private var palette
     var body: some View {
         ScrollView {
-            Group {
+            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                SettingsContentHeading(key: name, verbatim: true)
                 if let text {
                     Text(verbatim: text).appFont(.body).textSelection(.enabled)
                 } else {
                     Link("SIL Open Font License 1.1", destination: URL(string: "https://openfontlicense.org/")!)
                 }
             }
-            .padding(Theme.Spacing.lg)
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.top, Theme.Spacing.xs)
+            .padding(.bottom, Theme.Spacing.lg)
             .frame(maxWidth: 620, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .background { DashboardBackdrop() }
         .foregroundStyle(palette.textPrimary)
-        .settingsNavigationTitle(name, verbatim: true)
+        .settingsNavigationChrome()
         .task {
             let url =
                 Bundle.main.url(forResource: file, withExtension: "txt")

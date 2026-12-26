@@ -312,10 +312,11 @@ class ReaderPassageWindowTest {
                 .publisherExplanation("en", 1000)
         )
         val default = ReaderPreferences()
-        assertFalse(default.showPublisherExplanations)
+        assertTrue(default.showPublisherExplanations)
         assertEquals(
-            default.layoutProjection + "|publisher-explanations",
-            default.copy(showPublisherExplanations = true).layoutProjection
+            default.copy(showPublisherExplanations = false).layoutProjection +
+                "|publisher-explanations",
+            default.layoutProjection
         )
     }
 

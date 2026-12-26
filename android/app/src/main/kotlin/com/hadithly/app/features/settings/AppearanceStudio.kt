@@ -143,7 +143,10 @@ internal fun AppearanceStudio(
         snapshotFlow { pager.settledPage }.collect { page ->
             if (previous != page) {
                 previous = page
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                // External scene synchronization is not a user selection.
+                if (WadiScene.entries[page] != currentScene) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
             }
             if (WadiScene.entries[page] != currentScene) choose(WadiScene.entries[page])
         }

@@ -463,3 +463,45 @@ struct TranslationCoverage: Equatable, Sendable {
         translated * other.total > other.translated * total
     }
 }
+
+struct CollectionCoverageSplit: Equatable, Sendable {
+    let total: Int
+    let published: Int
+    let publishedExact: Bool
+    let aiExclusive: Int?
+
+    init?(total: Int, published: Int, publishedExact: Bool, aiExclusive: Int? = nil) {
+        guard (1...131_072).contains(total), (0...total).contains(published),
+            aiExclusive.map({ publishedExact && (0...(total - published)).contains($0) }) != false
+        else { return nil }
+        self.total = total
+        self.published = published
+        self.publishedExact = publishedExact || published == total
+        self.aiExclusive = published == total ? 0 : aiExclusive
+    }
+
+    var missing: Int? { aiExclusive.map { total - published - $0 } }
+    var unmeasured: Int { missing == nil ? total - published : 0 }
+}
+
+struct CollectionCoverageSnapshot: Sendable {
+    let arabicDigest: String
+    let total: Int
+    let packs: [LayeredLocalePage.Coverage]
+    let installedOnly: Bool
+    let expiresAt: Double
+
+    var availableLocales: Set<String> { Set(packs.map(\.locale)).subtracting(["ar"]) }
+
+    func row(locale: String) -> CollectionCoverageSplit? {
+        guard (1...131_072).contains(total) else { return nil }
+        let compatible = packs.filter {
+            $0.locale == locale && (1...total).contains($0.passageCount)
+        }
+        let count = compatible.map(\.passageCount).max() ?? 0
+        let identities = Set(compatible.map(\.id))
+        return CollectionCoverageSplit(
+            total: total, published: count,
+            publishedExact: !installedOnly && identities.count <= 1 && compatible.allSatisfy { $0.isDefault != nil })
+    }
+}

@@ -1451,6 +1451,122 @@ class OfflineStore(
         }
     }
 
+    internal fun libraryDownloadIdentity(slug: String): List<String>? {
+        if (!layeredScopeIsCurrent) return null
+        val client = layeredClient ?: return null
+        val installation = layeredInstallation ?: return null
+        val base = installedLayered[slug]?.arabic?.access?.takeIf {
+            client.permits(it) && it.allowsReading(System.currentTimeMillis()) &&
+                !installation.isDenied(it.manifestSHA256)
+        } ?: return null
+        return listOf(base.manifestSHA256) +
+            managedLayeredTranslations(slug).map { it.layer.access.manifestSHA256 }.sorted()
+    }
+
+    internal suspend fun collectionTranslationCoverage(slug: String): CollectionCoverageSnapshot? {
+        val client = layeredClient ?: return null
+        val installation = layeredInstallation ?: return null
+        if (!layeredScopeIsCurrent) return null
+        val session = layeredSession
+        fun readableBase() = installedLayered[slug]?.takeIf {
+            client.permits(it.arabic.access) &&
+                it.arabic.access.allowsReading(System.currentTimeMillis()) &&
+                !installation.isDenied(it.arabic.access.manifestSHA256)
+        }
+        val base = readableBase()
+        val catalog = layeredCatalog.firstOrNull {
+            it.collectionId == slug && it.offlineAccessUntil > System.currentTimeMillis() &&
+                client.permitsSubject(it.protectedAccountSubject)
+        }
+        val digest = base?.arabic?.access?.manifestSHA256 ?: catalog?.manifestSHA256 ?: return null
+        val total = base?.arabic?.manifest?.passageCount ?: catalog?.passageCount ?: return null
+        if (total !in 1..131_072 || installation.isDenied(digest)) return null
+        fun current(): Boolean =
+            layeredScopeIsCurrent && session == layeredSession && client === layeredClient &&
+                installation === layeredInstallation && !installation.isDenied(digest) &&
+                (
+                    if (base != null) {
+                        readableBase()?.arabic?.access?.manifestSHA256 == digest
+                    } else {
+                        catalog != null && catalog in layeredCatalog &&
+                            catalog.offlineAccessUntil > System.currentTimeMillis()
+                    }
+                    )
+
+        fun installedSnapshot(): CollectionCoverageSnapshot? {
+            if (!current() || base == null) return null
+            val layers = managedLayeredTranslations(slug).filter {
+                it.isInstalled && it.layer.manifest.arabicContentSHA256 == base.arabicContentSHA256
+            }
+            val rows = layers.map { entry ->
+                val layer = entry.layer
+                val manifest = layer.manifest
+                LayeredLocalePage.Coverage(
+                    manifest.locale,
+                    manifest.edition.editionId,
+                    manifest.edition.publisher,
+                    manifest.edition.revision,
+                    manifest.passageCount,
+                    layer.access.manifestSHA256,
+                    entry.isDefault
+                )
+            }
+            return CollectionCoverageSnapshot(
+                digest,
+                total,
+                rows,
+                true,
+                minOf(
+                    base.arabic.access.expiresAt,
+                    layers.minOfOrNull { it.layer.access.expiresAt } ?: Double.MAX_VALUE
+                )
+            )
+        }
+        if (layeredCatalogOffline) return installedSnapshot()
+        try {
+            val initial = client.check(digest, null)?.arabic ?: return null
+            if (!current() || initial.manifestSHA256 != digest ||
+                !initial.allowsReading(System.currentTimeMillis())
+            ) {
+                return null
+            }
+            val rows = mutableListOf<LayeredLocalePage.Coverage>()
+            var cursor: String? = null
+            repeat(16) {
+                if (!current()) return null
+                val page = client.localeCoverage(digest, cursor)
+                rows += page.items.filter { row ->
+                    val id = row.manifestSHA256
+                    id != null && LayeredContent.isDigest(id) && !installation.isDenied(id) &&
+                        row.passageCount in 1..total
+                }
+                if (page.next == null) {
+                    client.requireCurrentAccount()
+                    val access = client.check(digest, null)?.arabic ?: return null
+                    if (!current() || access.manifestSHA256 != digest ||
+                        !access.allowsReading(System.currentTimeMillis())
+                    ) {
+                        return null
+                    }
+                    return CollectionCoverageSnapshot(
+                        digest,
+                        total,
+                        rows,
+                        false,
+                        minOf(access.expiresAt, System.currentTimeMillis().toDouble() + 300_000)
+                    )
+                }
+                if (page.next == cursor) return null
+                cursor = page.next
+            }
+            return null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return if (isLayeredNetworkUnavailable(error)) installedSnapshot() else null
+        }
+    }
+
     internal suspend fun localReadingCoverage(
         slugs: List<String>,
         locale: String

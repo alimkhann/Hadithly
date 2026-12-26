@@ -193,12 +193,17 @@ struct LanguagePickerView: View {
     var livePreviewContent: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             if let title, websitePreview || (!searchFocused && !filtering) {
-                Text(title)
-                    .appFont(.largeTitle, weight: .bold)
-                    .contentTransition(.opacity)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal, Theme.Spacing.xl)
-                    .modifier(OnboardingStagger(index: 0, count: 3))
+                if settingsContext {
+                    SettingsContentHeading(title: title)
+                        .padding(.horizontal, Theme.Spacing.lg)
+                } else {
+                    Text(title)
+                        .appFont(.largeTitle, weight: .bold)
+                        .contentTransition(.opacity)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.horizontal, Theme.Spacing.xl)
+                        .modifier(OnboardingStagger(index: 0, count: 3))
+                }
             }
             if languages.isEmpty {
                 if websitePreview {
@@ -402,7 +407,7 @@ struct LanguagePickerView: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .settingsNoTopScrollCurtain(enabled: settingsContext)
+            .settingsSoftTopScrollEdge(enabled: settingsContext)
             .scrollClipDisabled()
             .modifier(
                 LanguageListEdgeFade(
@@ -442,7 +447,7 @@ struct LanguagePickerView: View {
                 .padding(.vertical, inset)
             }
             .scrollDismissesKeyboard(.interactively)
-            .settingsNoTopScrollCurtain(enabled: settingsContext)
+            .settingsSoftTopScrollEdge(enabled: settingsContext)
             .scrollClipDisabled()
             .scrollIndicators(.hidden)
             .scrollTargetBehavior(.viewAligned(anchor: .center))
@@ -511,7 +516,7 @@ struct LanguagePickerView: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .settingsNoTopScrollCurtain(enabled: settingsContext)
+            .settingsSoftTopScrollEdge(enabled: settingsContext)
             .scrollClipDisabled()
             .modifier(
                 LanguageListEdgeFade(

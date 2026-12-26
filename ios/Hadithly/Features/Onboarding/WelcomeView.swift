@@ -339,7 +339,9 @@ struct WadiRumBackdrop: View {
     private var preferences: ReaderPreferences? { environment?.preferences.preferences }
     private var useReader: Bool { isReader && preferences?.usesSeparateReaderTheme == true }
     private var showsImage: Bool { useReader ? readerImage : appImage }
-    private var dim: Double { min(1, max(0, useReader ? readerDim : appDim)) }
+    private var dim: Double {
+        ReaderSceneryMotion.displayDim(isReader: isReader, appDim: appDim, readerDim: readerDim)
+    }
 
     private var palette: ReaderPalette {
         guard let theme else { return inheritedPalette }

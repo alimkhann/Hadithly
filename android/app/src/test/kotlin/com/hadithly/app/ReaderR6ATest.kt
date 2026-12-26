@@ -62,6 +62,56 @@ class ReaderR6ATest {
     }
 
     @Test
+    fun `exact publisher assessments agree or remain unknown`() {
+        fun grade(
+            key: String,
+            label: String,
+            authority: String = "Publisher assessor",
+            url: String = "https://example.org/hadith/1"
+        ) = com.hadithly.app.core.offline.LayeredPassageGrade(key, label, authority, url)
+        val exact = grade("unknown", "Sahih")
+        assertEquals(ReaderGrade.SAHIH, ReaderGrade.consensus(listOf(exact)))
+        assertEquals(
+            ReaderGrade.SAHIH,
+            ReaderGrade.consensus(listOf(exact, grade("unknown", "صحيح", "Other assessor")))
+        )
+        assertEquals(ReaderGrade.HASAN, ReaderGrade.consensus(listOf(grade("hasan", "Hasan"))))
+        assertEquals(ReaderGrade.DAIF, ReaderGrade.consensus(listOf(grade("unknown", "Da’if"))))
+        assertEquals(ReaderGrade.OTHER, ReaderGrade.consensus(emptyList()))
+        assertEquals(
+            ReaderGrade.OTHER,
+            ReaderGrade.consensus(listOf(exact, grade("unknown", "Hasan")))
+        )
+        assertEquals(
+            ReaderGrade.OTHER,
+            ReaderGrade.consensus(listOf(exact, grade("unknown", "Sahih li ghairihi")))
+        )
+        assertEquals(ReaderGrade.OTHER, ReaderGrade.consensus(listOf(grade("sahih", "Hasan"))))
+        assertEquals(
+            ReaderGrade.OTHER,
+            ReaderGrade.consensus(listOf(grade("unknown", "Sahih", "")))
+        )
+        assertEquals(
+            ReaderGrade.OTHER,
+            ReaderGrade.consensus(
+                listOf(grade("unknown", "Sahih", "Reviewer", "file:///tmp/passage"))
+            )
+        )
+    }
+
+    @Test
+    fun `publisher marks distinguish source names`() {
+        fun mark(source: String) = com.hadithly.app.features.reader.publisherProvenanceMark(source)
+        assertEquals("F", mark("Fawaz Hadith API"))
+        assertEquals("SN", mark("Sunnah.now"))
+        assertEquals("SC", mark("Sunnah.com"))
+        assertEquals("ST", mark("samt-qa"))
+        assertEquals("HE", mark("HadeethEnc.com"))
+        assertEquals("RT", mark("Rowad Translation Center"))
+        assertEquals("SP", mark("Sample Publisher"))
+    }
+
+    @Test
     fun `grade dots contrast on Reader and Today surfaces for every preset and appearance`() {
         for (preset in ReaderPreset.entries) {
             for (appearance in ReaderAppearance.entries) {

@@ -468,4 +468,20 @@
     <string name="profile_avatar_default" formatted="false">Icône par défaut</string>
     <string name="profile_avatar_choose" formatted="false">Choisir une photo</string>
     <string name="profile_avatar_google" formatted="false">Photo Google</string>
+    <string name="notification_goal_reminders" formatted="false">Rappels d’objectif</string>
+    <string name="notification_smart_timing" formatted="false">Horaire intelligent</string>
+    <string name="notification_smart" formatted="false">Intelligent</string>
+    <string name="notification_goal_required" formatted="false">Définissez un objectif de lecture sur l’accueil pour utiliser les rappels.</string>
+    <string name="notification_smart_explanation" formatted="false">Le rappel intelligent arrive 30 minutes avant votre heure habituelle de lecture. En attendant, il utilise l’heure choisie.</string>
+    <string name="notification_load_failed" formatted="false">Impossible de charger les réglages des notifications.</string>
+    <string name="native_3d73481973ad" formatted="false">Couverture des traductions</string>
+    <string name="native_2ef42ec21d93" formatted="false">Publiées</string>
+    <string name="native_6be36ca49ee8" formatted="false">Manquantes</string>
+    <string name="native_040f7884d3b5" formatted="false">Non mesurée</string>
+    <string name="native_ddd64032da29" formatted="false">Éditions installées uniquement</string>
+    <string name="native_616a1367be8c" formatted="false">La couverture des traductions IA et des traductions manquantes n’a pas encore été mesurée.</string>
+    <string name="native_0a02c301535c" formatted="false">Couverture indisponible</string>
+    <string name="native_06a9e89d2ef3" formatted="false">Actions de la collection</string>
+    <string name="native_db077d9d40ed" formatted="false">Gérer les téléchargements</string>
+    <string name="native_a19be0d43434" formatted="false">Supprimer le texte arabe supprime aussi toutes les traductions téléchargées de cette édition.</string>
 </resources>

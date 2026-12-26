@@ -586,6 +586,113 @@ final class OfflineStore {
         }?.manifestSHA256
     }
 
+    func collectionTranslationCoverage(_ slug: String) async -> CollectionCoverageSnapshot? {
+        guard let client = layeredClient, let installation = layeredInstallation, layeredScopeIsCurrent
+        else { return nil }
+        let session = layeredSession
+        let base = readableInstall(slug)
+        let catalog = layeredCatalog.first {
+            $0.collectionId == slug && $0.offlineAccessUntil > Date.now.timeIntervalSince1970 * 1000
+                && client.permits(subject: $0.protectedAccountSubject)
+        }
+        guard let digest = base?.arabic.access.manifestSHA256 ?? catalog?.manifestSHA256,
+            let total = base?.arabic.manifest.passageCount ?? catalog?.passageCount,
+            (1...131_072).contains(total), !installation.isDenied(digest)
+        else { return nil }
+
+        func current() -> Bool {
+            guard !Task.isCancelled, layeredScopeIsCurrent, session == layeredSession,
+                installation === layeredInstallation, !installation.isDenied(digest)
+            else { return false }
+            if base != nil { return readableInstall(slug)?.arabic.access.manifestSHA256 == digest }
+            return readingCatalogDigest(slug) == digest
+        }
+        func installedSnapshot() -> CollectionCoverageSnapshot? {
+            guard current(), let base, base.arabic.access.allowsReading(at: .now) else { return nil }
+            var expiresAt = base.arabic.access.expiresAt
+            let packs = installedTranslationSlots(slug).compactMap { slot -> LayeredLocalePage.Coverage? in
+                guard slot.isCompatible, slot.arabicDigest == digest, let layer = slot.current,
+                    layer.access.allowsReading(at: .now), client.permits(layer.access),
+                    !installation.isDenied(layer.access.manifestSHA256)
+                else { return nil }
+                expiresAt = min(expiresAt, layer.access.expiresAt)
+                let manifest = layer.manifest
+                return .init(
+                    manifestSHA256: layer.access.manifestSHA256, isDefault: slot.isDefault,
+                    locale: manifest.locale, editionId: manifest.edition.editionId,
+                    publisher: manifest.edition.publisher, revision: manifest.edition.revision,
+                    passageCount: manifest.passageCount)
+            }
+            return .init(arabicDigest: digest, total: total, packs: packs, installedOnly: true, expiresAt: expiresAt)
+        }
+        if layeredCatalogOffline { return installedSnapshot() }
+        do {
+            guard current(), let initial = try await client.check(arabicDigest: digest, translationDigest: nil),
+                initial.arabic.manifestSHA256 == digest, initial.arabic.allowsReading(at: .now)
+            else { return nil }
+            var rows: [LayeredLocalePage.Coverage] = []
+            var cursor: String?
+            for _ in 0..<16 {
+                guard current() else { return nil }
+                let page = try await client.localeCoverage(
+                    arabicDigest: digest, after: cursor, includeAlternatives: true)
+                rows += page.items.filter { row in
+                    guard let id = row.manifestSHA256, LayeredContent.isDigest(id) else { return false }
+                    return !installation.isDenied(id) && (1...total).contains(row.passageCount)
+                }
+                if page.next == nil {
+                    try await client.requireCurrentAccount()
+                    guard let access = try await client.check(arabicDigest: digest, translationDigest: nil),
+                        current(), access.arabic.manifestSHA256 == digest, access.arabic.allowsReading(at: .now)
+                    else { return nil }
+                    return .init(
+                        arabicDigest: digest, total: total, packs: rows, installedOnly: false,
+                        expiresAt: min(access.arabic.expiresAt, Date.now.timeIntervalSince1970 * 1000 + 300_000))
+                }
+                guard page.next != cursor else { return nil }
+                cursor = page.next
+            }
+            return nil
+        } catch  where isLayeredNetworkUnavailable(error) { return installedSnapshot() } catch { return nil }
+    }
+
+    func enqueueLibraryDownload(
+        _ slug: String, arabicDigest: String,
+        pack: LayeredLocalePage.Coverage?
+    ) async -> OfflineEnqueueResult {
+        let unavailable = OfflineEnqueueResult.blocked(reason: "No offline file is published for this collection yet.")
+        guard let client = layeredClient, layeredScopeIsCurrent, !layeredCatalogOffline,
+            !layeredDownloadNeedsWiFi
+        else { return layeredDownloadNeedsWiFi ? .blocked(reason: "Wi-Fi only") : unavailable }
+        let scope = layeredSession
+        let installed = readableInstall(slug)
+        do {
+            guard
+                let base = try await client.selection(
+                    collection: slug, locale: nil,
+                    expectedArabicDigest: installed?.arabicContentSHA256),
+                base.arabic.access.manifestSHA256 == arabicDigest
+            else { return unavailable }
+            var exact: AuthorizedLayer?
+            if let pack {
+                guard let digest = pack.manifestSHA256 else { return unavailable }
+                exact = try await client.readingTranslation(
+                    arabic: base.arabic,
+                    contentDigest: base.arabicContentSHA256, locale: pack.locale,
+                    expectedDigest: digest, appVersion: appVersion)
+            }
+            try await client.requireCurrentAccount()
+            guard !Task.isCancelled, layeredScopeIsCurrent, layeredSession == scope,
+                (readableInstall(slug)?.arabic.access.manifestSHA256 ?? readingCatalogDigest(slug)) == arabicDigest
+            else { return unavailable }
+            let selection = LayeredSelection(
+                arabic: base.arabic, arabicContentSHA256: base.arabicContentSHA256,
+                translation: exact, artifactPath: base.artifactPath)
+            try selection.validate(collection: slug, locale: pack?.locale, appVersion: appVersion, now: .now)
+            return downloadLayered(slug, locale: pack?.locale, pinned: selection)
+        } catch { return unavailable }
+    }
+
     /// Read metadata for one visible card. Never opens a Reader or downloads text or indexes.
     func readingCoverage(_ slug: String, language: String, preferred: PublishedLayerChoice?) async -> ReaderCoverage? {
         guard let client = layeredClient, let installation = layeredInstallation, layeredScopeIsCurrent else {
@@ -2021,16 +2128,39 @@ final class OfflineStore {
     // MARK: - Storage accounting
 
     func offlineBytes() -> Int64 {
+        Self.offlineBytes(at: rootURL)
+    }
+
+    struct StorageUsage: Equatable, Sendable {
+        let downloads: Int64
+        let free: Int64?
+    }
+
+    func storageUsage() async -> StorageUsage {
+        let root = rootURL
+        let worker = Task.detached(priority: .utility) {
+            StorageUsage(downloads: Self.offlineBytes(at: root), free: Self.freeBytes(at: root))
+        }
+        return await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+    }
+
+    private nonisolated static func offlineBytes(at rootURL: URL) -> Int64 {
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey]
         let metadata: Set<String> = [
             "registry.json", "registry.backup.json", "development-content.json",
             "published-catalog.json", "published-manifest.json",
         ]
-        guard let enumerator = fileManager.enumerator(
+        guard
+            let enumerator = FileManager.default.enumerator(
                 at: rootURL, includingPropertiesForKeys: Array(keys)
         ) else { return 0 }
         var total: Int64 = 0
         for case let url as URL in enumerator {
+            if Task.isCancelled { return total }
             let layeredCatalog =
                 url.lastPathComponent == "catalog"
                 && url.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent == "layered"
@@ -2044,6 +2174,10 @@ final class OfflineStore {
     }
 
     func freeBytes() -> Int64? {
+        Self.freeBytes(at: rootURL)
+    }
+
+    private nonisolated static func freeBytes(at rootURL: URL) -> Int64? {
         (try? rootURL.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))
             .flatMap { $0.volumeAvailableCapacityForImportantUsage.map { Int64($0) } }
     }

@@ -60,6 +60,64 @@ import org.junit.Test
 class SavedItemRowTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun menuAddsIndependentFacetsWithoutNavigatingAndExplicitlyOpensExactReference() {
+        val ref =
+            HadithRef(
+                "menu-fixture",
+                "bukhari",
+                "Bukhari",
+                "1",
+                "57",
+                "Arabic",
+                "English",
+                "Bukhari 57"
+            )
+        val item = SavedItemEntry("menu-fixture", 1.0, 2.0, noteContent = "My note", hadith = ref)
+        var addedBookmark: HadithRef? = null
+        var addedFavorite: HadithRef? = null
+        var opened: HadithRef? = null
+        compose.setContent {
+            HadithlyTheme {
+                SharedSavedItemRow(
+                    item, emptyList(), false, {
+                        opened = it
+                    }, { _, _, _ -> }, {}, {}, {}, {
+                        opened =
+                            it
+                    },
+                    actionScope = "menu-owner", isActionCurrent = { it == "menu-owner" },
+                    onAddBookmark = { addedBookmark = it }, onAddFavorite = { addedFavorite = it },
+                    onSaveNote = { _, _ -> true }
+                )
+            }
+        }
+        compose.onNodeWithTag("saved.actions.menu-fixture").performClick()
+        compose.onNodeWithTag("saved.menu.bookmark").performClick()
+        assertEquals(ref, addedBookmark)
+        assertEquals(null, opened)
+        compose.onNodeWithTag("saved.actions.menu-fixture").performClick()
+        compose.onNodeWithTag("saved.menu.favorite").performClick()
+        assertEquals(ref, addedFavorite)
+        assertEquals(null, opened)
+        compose.onNodeWithTag("saved.actions.menu-fixture").performClick()
+        compose.onNodeWithTag("saved.menu.note").assertIsDisplayed()
+        compose.onNodeWithTag("saved.menu.open").performClick()
+        assertEquals(ref, opened)
+    }
+
+    @Test fun copiedTextOmitsInvisibleFieldsAndPreservesVisibleAiAttribution() {
+        val ref =
+            HadithRef("copy", "bukhari", "Bukhari", "1", "57", "Arabic", "English", "Bukhari 57")
+        assertEquals(
+            "Arabic\n\nBukhari 57",
+            savedCopyText(ref, "Arabic", null, "Publisher", true, "AI translation")
+        )
+        assertEquals(
+            "Translated\n\nBukhari 57 · Publisher · AI translation",
+            savedCopyText(ref, null, "Translated", "Publisher", true, "AI translation")
+        )
+    }
+
     @Test fun readerAndSavedPreviewUseTheSameTranslationFont() {
         val ref = HadithRef("font-fixture", "bukhari", "Bukhari", "1", "7", "Arabic", "Saved English text", "Bukhari 7")
         val item = SavedItemEntry("font-fixture", 1.0, 2.0, bookmarkCreatedAt = 1.0, hadith = ref)

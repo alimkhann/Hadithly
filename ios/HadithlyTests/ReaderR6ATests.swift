@@ -257,6 +257,37 @@ final class ReaderR6ATests: XCTestCase {
         }
     }
 
+    func testExactPublisherGradeConsensus() {
+        func grade(
+            _ key: String = "unknown", _ label: String, _ authority: String = "Publisher assessor",
+            _ url: String = "https://example.org/hadith/1"
+        ) -> LayeredPassage.Grade {
+            .init(grade: key, label: label, authority: authority, sourceUrl: url)
+        }
+        let exact = grade("unknown", "Sahih")
+        XCTAssertEqual(ReaderGradeKind.consensus([exact]), .sahih)
+        XCTAssertEqual(ReaderGradeKind.consensus([exact, grade("unknown", "صحيح", "Other assessor")]), .sahih)
+        XCTAssertEqual(ReaderGradeKind.consensus([grade("hasan", "Hasan")]), .hasan)
+        XCTAssertEqual(ReaderGradeKind.consensus([grade("unknown", "Da’if")]), .daif)
+        XCTAssertEqual(ReaderGradeKind.consensus([]), .unverified)
+        XCTAssertEqual(ReaderGradeKind.consensus([exact, grade("unknown", "Hasan")]), .unverified)
+        XCTAssertEqual(ReaderGradeKind.consensus([exact, grade("unknown", "Sahih li ghairihi")]), .unverified)
+        XCTAssertEqual(ReaderGradeKind.consensus([grade("sahih", "Hasan")]), .unverified)
+        XCTAssertEqual(ReaderGradeKind.consensus([grade("unknown", "Sahih", "", "https://example.org/1")]), .unverified)
+        XCTAssertEqual(
+            ReaderGradeKind.consensus([grade("unknown", "Sahih", "Reviewer", "file:///tmp/passage")]), .unverified)
+    }
+
+    func testPublisherMarksUseDistinctSourceNames() {
+        XCTAssertEqual(ReaderProvenance.publisherMark("Fawaz Hadith API"), "F")
+        XCTAssertEqual(ReaderProvenance.publisherMark("Sunnah.now"), "SN")
+        XCTAssertEqual(ReaderProvenance.publisherMark("Sunnah.com"), "SC")
+        XCTAssertEqual(ReaderProvenance.publisherMark("samt-qa"), "ST")
+        XCTAssertEqual(ReaderProvenance.publisherMark("HadeethEnc.com"), "HE")
+        XCTAssertEqual(ReaderProvenance.publisherMark("Rowad Translation Center"), "RT")
+        XCTAssertEqual(ReaderProvenance.publisherMark("Sample Publisher"), "SP")
+    }
+
     func testGradeDotsAreDistinctAndThemeAware() {
         let kinds: [ReaderGradeKind] = [.sahih, .hasan, .daif, .unverified]
         let darkHex = kinds.map { ReaderGradeDot.hex(for: $0, dark: true) }

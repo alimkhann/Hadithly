@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 import UIKit
 
@@ -61,12 +62,15 @@ struct CollectionCover: View {
     var showsArtwork = true
     var catalogSlug: String?
     var boardOnly = false
+    var thumbnail = false
 
-    static func catalog(slug: String, position: Int = 0, boardOnly: Bool = false) -> CollectionCover {
+    static func catalog(slug: String, position: Int = 0, boardOnly: Bool = false, thumbnail: Bool = false)
+        -> CollectionCover
+    {
         CollectionCover(
             position: CatalogBookArtwork.legacyPosition(for: slug) ?? 0,
             aspectRatio: boardOnly ? 720.0 / 1024.0 : 0.66,
-            catalogSlug: slug, boardOnly: boardOnly)
+            catalogSlug: slug, boardOnly: boardOnly, thumbnail: thumbnail)
     }
 
     private static let generatedCache: NSCache<NSString, UIImage> = {
@@ -75,8 +79,49 @@ struct CollectionCover: View {
         return cache
     }()
 
+    private static let thumbnailCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 8 * 1024 * 1024
+        return cache
+    }()
+
+    private var thumbnailImage: UIImage? {
+        if let catalogSlug, let entry = CatalogBookArtwork.entry(for: catalogSlug),
+            let url = CatalogBookArtwork.assetURL(for: entry)
+        {
+            let key = url.path as NSString
+            if let cached = Self.thumbnailCache.object(forKey: key) { return cached }
+            let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+            let thumbnailOptions =
+                [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 180,
+                    kCGImageSourceShouldCacheImmediately: true,
+                ] as CFDictionary
+            if let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions),
+                let result = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions)
+            {
+                let image = UIImage(cgImage: result)
+                Self.thumbnailCache.setObject(image, forKey: key, cost: result.bytesPerRow * result.height)
+                return image
+            }
+        }
+        guard let resource = CollectionCoverPalette.resource(for: position) else { return nil }
+        let key = resource as NSString
+        if let cached = Self.thumbnailCache.object(forKey: key) { return cached }
+        guard let original = UIImage(named: resource),
+            let image = original.preparingThumbnail(of: CGSize(width: 120, height: 180))
+        else { return nil }
+        Self.thumbnailCache.setObject(
+            image, forKey: key,
+            cost: (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0))
+        return image
+    }
+
     private var image: UIImage? {
         guard showsArtwork else { return nil }
+        if thumbnail, !boardOnly, let image = thumbnailImage { return image }
         if let catalogSlug, let entry = CatalogBookArtwork.entry(for: catalogSlug),
             let url = CatalogBookArtwork.assetURL(for: entry)
         {

@@ -90,6 +90,7 @@ final class ReadingActivity {
     private(set) var progress: ReadingProgress
     private(set) var storageUnavailable = false
     @ObservationIgnored private var ledger = ReadingLedger()
+    @ObservationIgnored private var habitCache: (day: Int, zone: String, minute: Int?)?
     @ObservationIgnored private var visible = false
     @ObservationIgnored private var lastSample: ReadingMoment?
     @ObservationIgnored private var idleAt: Int64 = 0
@@ -340,6 +341,7 @@ final class ReadingActivity {
     }
 
     private func load() {
+        habitCache = nil
         if resetPending || optOutPending {
             ledger = ReadingLedger()
             storageUnavailable = true
@@ -363,7 +365,20 @@ final class ReadingActivity {
     }
 
     private func refresh(_ stamp: ReadingMoment) {
-        progress = ledger.progress(on: stamp.day(at: stamp.wall))
+        let day = stamp.day(at: stamp.wall)
+        var next = ledger.progress(on: day)
+        if next.trackingEnabled, next.goal?.isValid == true {
+            if let cached = habitCache, cached.day == day, cached.zone == stamp.zone.identifier {
+                next.smartReminderMinute = cached.minute
+            } else {
+                let minute = ledger.habitualReminderMinute(today: day, zone: stamp.zone)
+                habitCache = (day, stamp.zone.identifier, minute)
+                next.smartReminderMinute = minute
+            }
+        } else {
+            habitCache = nil
+        }
+        progress = next
     }
 
     private enum Change: Sendable { case checkpoint, goal, consent }

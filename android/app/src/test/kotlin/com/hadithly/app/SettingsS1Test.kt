@@ -160,12 +160,31 @@ class SettingsS1Test {
         val owner = com.hadithly.app.core.data.LibrarySyncSession("session-a", "account-a")
         val anotherSession = owner.copy(id = "session-b")
         val otherAccount = owner.copy(subject = "account-b")
-        assertTrue(SettingsSubscription.canOpenOffer("free", owner, false))
-        assertFalse(SettingsSubscription.canOpenOffer("free", null, false))
+        val free = com.hadithly.app.core.data.SubscriptionStatusResult(
+            subscriptionTier = "free",
+            phase = "free",
+            accountId = owner.subject
+        )
+        assertTrue(SettingsSubscription.canOpenOffer(free, owner, false))
+        assertFalse(
+            SettingsSubscription.canOpenOffer(free.copy(phase = "account_conflict"), owner, false)
+        )
+        assertFalse(
+            SettingsSubscription.canOpenOffer(
+                free.copy(accountId = otherAccount.subject),
+                owner,
+                false
+            )
+        )
+        assertFalse(SettingsSubscription.canOpenOffer(free, null, false))
         assertFalse(SettingsSubscription.canOpenOffer(null, owner, false))
-        assertFalse(SettingsSubscription.canOpenOffer("pro", owner, false))
-        assertFalse(SettingsSubscription.canOpenOffer("trial", owner, false))
-        assertFalse(SettingsSubscription.canOpenOffer("free", owner, true))
+        assertFalse(
+            SettingsSubscription.canOpenOffer(free.copy(subscriptionTier = "pro"), owner, false)
+        )
+        assertFalse(
+            SettingsSubscription.canOpenOffer(free.copy(subscriptionTier = "trial"), owner, false)
+        )
+        assertFalse(SettingsSubscription.canOpenOffer(free, owner, true))
         val general = com.hadithly.app.features.purchases.PaywallEntry.General(owner)
         assertTrue(general.permits(owner))
         assertFalse(general.permits(null))

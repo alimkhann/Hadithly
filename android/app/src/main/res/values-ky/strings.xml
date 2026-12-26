@@ -170,4 +170,8 @@
     <string name="profile_background_image">Фон сүрөтү</string>
     <string name="profile_dimming">Күңүрттөө</string>
     <string name="profile_guest">Конок</string>
+    <string name="subscription_member_active">Hadithly+ активдүү</string>
+    <string name="subscription_access_until">Жеткиликтүү мөөнөтү</string>
+    <string name="subscription_grace_ends">Жеңилдик мөөнөтү бүтөт</string>
+    <string name="subscription_manage">Жазылууну башкаруу</string>
 </resources>

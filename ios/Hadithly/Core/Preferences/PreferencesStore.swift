@@ -72,7 +72,8 @@ final class PreferencesStore {
         )
         self.preferences = result.preferences
         self.automaticChoices = userDefaults.dictionary(forKey: Self.automaticKey) as? [String: Bool] ?? [:]
-        self.preferences.showsPublisherExplanation = userDefaults.bool(forKey: Self.publisherExplanationKey)
+        self.preferences.showsPublisherExplanation =
+            userDefaults.object(forKey: Self.publisherExplanationKey) as? Bool ?? true
         self.preferences.appScene = userDefaults.string(forKey: Self.appSceneKey).flatMap(ReaderPreset.init(rawValue:))
         if let data = userDefaults.data(forKey: Self.localTypographyKey),
            let typography = try? JSONDecoder().decode(ReaderLocalTypography.self, from: data) {
@@ -142,13 +143,13 @@ final class PreferencesStore {
 
     var readerSnapshot: ReaderPreferences {
         var snapshot = preferences
-        snapshot.automaticTranslationChoice = translationAudience().flatMap { automaticChoices[$0.key] }
+        snapshot.automaticTranslationChoice = translationAudience().map { automaticChoices[$0.key] ?? true }
         return snapshot
     }
 
     func translationDisclosure() -> TranslationDisclosure? {
         guard let audience = translationAudience() else { return nil }
-        return TranslationDisclosure(audience: audience, enabled: automaticChoices[audience.key] ?? false)
+        return TranslationDisclosure(audience: audience, enabled: automaticChoices[audience.key] ?? true)
     }
 
     func acceptTranslationDisclosure(_ draft: TranslationDisclosure, for audience: AutomaticTranslationAudience) {

@@ -63,3 +63,39 @@ struct SheetGlassSurface<Surface: Shape>: View {
         }
     }
 }
+
+/// The panel itself owns the interactive glass, just as a Reader control
+/// does. Decorating a detached background shape cannot receive native touch.
+private struct InteractiveSheetGlass<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if SheetGlassPolicy.requiresOpaque(
+            reduceTransparency: reduceTransparency,
+            increasedContrast: contrast == .increased, privatePreview: AppMode.isPrivatePreview)
+        {
+            content.background(palette.surface, in: shape)
+                .overlay {
+                    shape.strokeBorder(palette.textPrimary.opacity(0.08), lineWidth: 1).allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+        } else if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: shape)
+        } else {
+            content.background(.regularMaterial, in: shape)
+                .overlay {
+                    shape.strokeBorder(palette.textPrimary.opacity(0.08), lineWidth: 1).allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+        }
+    }
+}
+
+extension View {
+    func interactiveSheetGlass<S: InsettableShape>(in shape: S) -> some View {
+        modifier(InteractiveSheetGlass(shape: shape))
+    }
+}

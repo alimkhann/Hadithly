@@ -352,6 +352,28 @@ final class SettingsS1Tests: XCTestCase {
             ).verifiedCosmeticDeadline(in: owner, at: 999))
     }
 
+    func testSubscriberPresentationRequiresCurrentVerifiedAccessAndNeverOffersAgain() {
+        let owner = LibrarySyncSession(id: "session", subject: "owner")
+        let other = LibrarySyncSession(id: "other-session", subject: "other")
+        let paid = SubscriptionStatus(
+            accountId: owner.subject, subscriptionTier: "pro",
+            entitlementExpiresAt: 1000, phase: "cancelled", store: "app_store")
+        let plan = SettingsPlan(session: owner, status: paid)
+        XCTAssertTrue(SettingsSubscription.showsMember(plan: plan, session: owner, hasStoreEntitlement: false, at: 999))
+        XCTAssertEqual(
+            SettingsSubscription.verifiedMemberStatus(plan: plan, session: owner, at: 999)?.phase, "cancelled")
+        XCTAssertFalse(
+            SettingsSubscription.showsMember(plan: plan, session: other, hasStoreEntitlement: false, at: 999))
+        XCTAssertFalse(
+            SettingsSubscription.showsMember(plan: plan, session: owner, hasStoreEntitlement: true, at: 1000))
+        XCTAssertTrue(
+            SettingsSubscription.showsMember(
+                plan: SettingsPlan(session: owner), session: owner, hasStoreEntitlement: true, at: 999))
+        XCTAssertFalse(
+            SettingsSubscription.showsMember(
+                plan: SettingsPlan(session: owner), session: nil, hasStoreEntitlement: true, at: 999))
+    }
+
     func testSubscriptionDisplayNames() {
         XCTAssertEqual(SettingsSubscription.displayName(tier: "pro"), "Hadithly+")
         XCTAssertEqual(SettingsSubscription.displayName(tier: "trial"), "Hadithly+ trial")

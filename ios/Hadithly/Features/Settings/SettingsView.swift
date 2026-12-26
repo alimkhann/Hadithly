@@ -30,6 +30,14 @@ struct SettingsView: View {
     @State private var signingOut = false
     @State private var signOutFailed = false
     @AppStorage("notifications.dailyEnabled") private var dailyNotificationEnabled = false
+    @AppStorage(GoalReminderPreferences.storageKey) private var goalReminderData = Data()
+
+    private var notificationSummary: String? {
+        let goal = GoalReminderPreferences(data: goalReminderData)
+        if goal.enabled { return goal.smart ? AppLocalization.string("Smart", locale: locale) : goal.time }
+        return currentLibrarySession() == nil
+            ? nil : AppLocalization.string(dailyNotificationEnabled ? "On" : "Off", locale: locale)
+    }
 
     private var activityRevision: Int? {
         guard !showSignIn, let scope = currentReadingActivityScope(clerk),
@@ -58,6 +66,7 @@ struct SettingsView: View {
         let session = currentLibrarySession()
         let subscriptionTier = (embeddedInProfile ? embeddedPlan : plan)?.visible(in: session)?.subscriptionTier
         List {
+            SettingsHeadingRow(title: "Settings")
             Group {
                 if !embeddedInProfile, let session, let user = clerk.session?.user,
                     clerk.session?.status == .active, clerk.session?.id == session.id, user.id == session.subject
@@ -108,8 +117,7 @@ struct SettingsView: View {
                     SettingsLinkRow(destination: .offlineStorage)
                     SettingsLinkRow(
                         destination: .notifications,
-                        value: session == nil
-                            ? nil : AppLocalization.string(dailyNotificationEnabled ? "On" : "Off", locale: locale))
+                        value: notificationSummary)
                     if canEditGuestActivity {
                         Button {
                             var transaction = Transaction(animation: nil)
@@ -273,7 +281,7 @@ struct SettingsView: View {
             case .aboutAndLegal: AboutLegalView()
             }
         }
-        .settingsNavigationTitle("Settings")
+        .settingsNavigationChrome()
         .toolbar(.visible, for: .navigationBar)
         .task { library.refresh() }
         .modifier(ObserveSettingsPlan(plan: $plan, session: embeddedInProfile ? nil : session))
@@ -390,7 +398,7 @@ struct HomePlusEntryDestination: View {
                     QuotaPaywallView(isReaderSheet: false, onUnlocked: onUnlocked)
                 } else {
                     NavigationStack {
-                        SubscriptionView()
+                        SubscriptionView(initialPlan: plan)
                             .toolbar {
                                 ToolbarItem(placement: .cancellationAction) {
                                     Button("la2.close") { dismiss() }
@@ -419,8 +427,8 @@ struct HomePlusEntryDestination: View {
             }
         }
         .modifier(ObserveSettingsPlan(plan: $plan, session: current == owner && destination == nil ? owner : nil))
-        .task(id: checked) {
-            if checked, destination == nil, current == owner {
+        .task(id: checked || environment.purchases.hasProEntitlement) {
+            if checked || environment.purchases.hasProEntitlement, destination == nil, current == owner {
                 // Latch the initial authorization decision. A successful
                 // purchase is handled by the paywall's own completion logic.
                 destination = mayOffer ? .offer : .manage
@@ -673,7 +681,7 @@ struct ProfileHubView: View {
                 queuedWidgetOfferScope = nil
                 guard captured == currentReadingActivityScope(clerk) else { return }
                 openPlus()
-            }
+            }, animateContentHeight: true
         ) { ticket, close in
             ProfileWidgetGallery(
                 owner: ticket.scope, canOffer: canOffer || verifiedGuest,
@@ -776,7 +784,8 @@ struct ProfileHubView: View {
 
     private var plusCard: some View {
         let scene = environment.preferences.preferences.appScenery(systemDark: palette.isDark)
-        let subscribed = environment.purchases.hasProEntitlement || plan.verifiedCosmeticDeadline(in: current) != nil
+        let subscribed = SettingsSubscription.showsMember(
+            plan: plan, session: current, hasStoreEntitlement: environment.purchases.hasProEntitlement)
         return Button(action: openPlus) {
             if subscribed {
                 HStack(spacing: Theme.Spacing.sm) {
@@ -1297,6 +1306,7 @@ struct FawazPreviewSettingsView: View {
 
     var body: some View {
         List {
+            SettingsHeadingRow(title: "Settings")
             Section("Reading") {
                 SettingsLinkRow(destination: .appearance)
                 SettingsLinkRow(
@@ -1311,6 +1321,7 @@ struct FawazPreviewSettingsView: View {
                 .listRowBackground(palette.surface)
         }
         .listStyle(.insetGrouped)
+        .contentMargins(.top, 0, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .background(palette.background)
         .toolbarBackground(palette.background, for: .navigationBar)
@@ -1324,7 +1335,7 @@ struct FawazPreviewSettingsView: View {
             default: EmptyView()
             }
         }
-        .settingsNavigationTitle("Settings")
+        .settingsNavigationChrome()
         .toolbar(.visible, for: .navigationBar)
     }
 

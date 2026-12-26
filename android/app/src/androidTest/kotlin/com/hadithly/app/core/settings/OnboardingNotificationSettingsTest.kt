@@ -12,6 +12,31 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class OnboardingNotificationSettingsTest {
+    @Test fun goalReminderDefaultsOnWithoutSavingOrOverridingOptOutOnOnboardingGrant() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "goal-reminder-fixture-${UUID.randomUUID()}"
+        val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+        try {
+            val settings = AppSettings(prefs)
+            assertTrue(settings.goalReminder.value.enabled)
+            assertFalse(prefs.contains(GoalReminderPreferences.ENABLED))
+            assertFalse(settings.goalReminder.value.smart)
+            settings.setGoalReminder(
+                GoalReminderPreferences(enabled = false, time = "18:15", smart = true)
+            )
+            settings.finishOnboarding()
+            settings.consumeOnboardingNotificationPrompt(null)
+            settings.recordOnboardingNotificationGrant()
+            assertEquals(
+                GoalReminderPreferences(enabled = false, time = "18:15", smart = true),
+                AppSettings(prefs).goalReminder.value
+            )
+        } finally {
+            prefs.edit().clear().commit()
+            context.deleteSharedPreferences(name)
+        }
+    }
+
     @Test fun hapticPreferenceDefaultsOnAndGatesLiveFeedbackWithoutBypassingTheSystem() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "haptic-fixture-${UUID.randomUUID()}"
