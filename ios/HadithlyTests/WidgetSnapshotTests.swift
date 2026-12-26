@@ -162,6 +162,11 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(week.first?.epochDay, today - 2)
         XCTAssertEqual(week.filter { $0.targetMinutes > 0 }.count, 3)
         XCTAssertEqual(week.filter { $0.targetMinutes > 0 && $0.completed }.count, 1)
+        XCTAssertEqual(week.map(\.weekdaySymbolIndex), [1, 2, 3, 4, 5, 6, 0])
+        XCTAssertEqual(week[0].goalFraction, 1)
+        XCTAssertNil(week[1].goalFraction, "Reading on a rest day does not fill a goal bar")
+        XCTAssertEqual(try XCTUnwrap(week[2].goalFraction), 0.8, accuracy: 0.001)
+        XCTAssertEqual(week[4].goalFraction, 0)
         XCTAssertEqual(snapshot.weekDays(at: date.addingTimeInterval(2 * 86_400), timezone: zone)[4].targetMinutes, 10)
         XCTAssertTrue(snapshot.weekDays(at: date.addingTimeInterval(-86_400), timezone: zone).isEmpty)
         XCTAssertEqual(HadithlyWidgetKind.weeklyGoal.activityDestination, .goal)
@@ -354,7 +359,15 @@ final class WidgetSnapshotTests: XCTestCase {
             locale: "en"
         )
         XCTAssertEqual(presentation.compactLines, ["Bukhari · Hadith 57", "Hadith 57 of 100"])
+        XCTAssertEqual(presentation.progressLabel(for: .systemMedium), "Hadith 57 of 100")
+        XCTAssertEqual(presentation.progressLabel(for: .systemLarge), "Hadith 57 of 100")
         XCTAssertEqual(presentation.accessoryInlineText, "Resume reading")
+        let withoutOrdinal = ContinueWidgetPresentation(
+            reference: "Bukhari · Hadith 57", progressFraction: nil, progressOrdinal: nil, progressTotal: nil,
+            locale: "en")
+        XCTAssertNil(withoutOrdinal.progressLabel(for: .systemMedium))
+        XCTAssertNil(withoutOrdinal.progressLabel(for: .systemLarge))
+        XCTAssertEqual(withoutOrdinal.progressLabel(for: .systemSmall), "Resume reading")
         XCTAssertFalse(presentation.isRightToLeft)
         XCTAssertEqual(WidgetCopy.text(.continueEmpty, locale: "en"), "Read a hadith to continue here.")
         XCTAssertEqual(WidgetCopy.text(.continueLocked, locale: "en"), "Unlock your device to resume reading.")

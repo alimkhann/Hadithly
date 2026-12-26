@@ -473,16 +473,20 @@ class ContinueReadingWidget : GlanceAppWidget() {
                             )
                         }
                     } else {
-                        Text(
-                            copy.progressLabel ?: copy.resumeText,
-                            modifier = GlanceModifier.fillMaxWidth(),
-                            style = TextStyle(
-                                color = secondary,
-                                fontSize = 13.sp,
-                                textAlign = alignment
-                            ),
-                            maxLines = 2
-                        )
+                        val progressLabel = copy.progressLabel
+                            ?: copy.resumeText.takeIf { size == ContinueWidgetSize.COMPACT }
+                        if (progressLabel != null) {
+                            Text(
+                                progressLabel,
+                                modifier = GlanceModifier.fillMaxWidth(),
+                                style = TextStyle(
+                                    color = secondary,
+                                    fontSize = 13.sp,
+                                    textAlign = alignment
+                                ),
+                                maxLines = 2
+                            )
+                        }
                         if (size != ContinueWidgetSize.COMPACT &&
                             WidgetRefreshPolicy.isStale(snapshot.updatedAt)
                         ) {

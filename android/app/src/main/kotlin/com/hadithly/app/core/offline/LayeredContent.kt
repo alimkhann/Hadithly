@@ -556,7 +556,19 @@ internal data class LayeredCatalogPage(val items: List<Item>, val next: String? 
 }
 
 @Serializable
-internal data class LayeredLocalePage(val items: List<Coverage>, val next: String? = null) {
+internal data class LayeredLocalePage(
+    val items: List<Coverage>,
+    val next: String? = null,
+    val coverage: List<PublisherCoverage>? = null
+) {
+    @Serializable
+    data class PublisherCoverage(
+        val locale: String,
+        val manifests: List<String>,
+        val validUntil: Double,
+        val publishedCount: Int? = null
+    )
+
     @Serializable
     data class Coverage(
         val locale: String,
@@ -568,6 +580,18 @@ internal data class LayeredLocalePage(val items: List<Coverage>, val next: Strin
         val isDefault: Boolean? = null
     )
 }
+
+@Serializable
+internal data class LayeredReadingCoverage(
+    val collectionId: String,
+    val locale: String,
+    val arabicAccess: LayeredAccess,
+    val translationAccess: LayeredAccess,
+    val total: Int,
+    val translated: Int,
+    val arabicMinAppVersion: String,
+    val translationMinAppVersion: String
+)
 
 @Serializable
 internal data class LayeredHostedSearch(

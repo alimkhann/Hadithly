@@ -12,7 +12,7 @@ struct ReaderEntryJourneyFixture: View {
 
     private let hadith = HadithRef(
         hadithId: "fixture-57", collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: "1", hadithNumber: "57",
-        arabicText: "", englishText: "", referenceDisplay: "Bukhari 57"
+        arabicText: "", englishText: "", referenceDisplay: "Bukhari 57", provider: "sunnah_now"
     )
 
     private var progress: ProgressEntry {
@@ -58,7 +58,11 @@ struct ReaderEntryJourneyFixture: View {
                 .resume(progress, hadith: hadith, entrySource: .continueReading("bukhari"))
             }
             source("Saved hadith", "saved", .saved("fixture-57")) {
-                .saved(hadith, origin: .saved("fixture-57"))
+                var reference = hadith
+                if ProcessInfo.processInfo.arguments.contains("-RejectSavedProviderOnce") {
+                    reference.provider = "sunnah_com"
+                }
+                return .saved(reference, origin: .saved("fixture-57"))
             }
             Button("Shared passage") {
                 let row = HadithRef(
@@ -171,7 +175,10 @@ private struct EntryDestination: View {
             }
             reader.dailyTarget = target.dailyTarget
             reader.firstReadingAnchor = target.firstReadingAnchor
+            reader.savedHadithId = target.savedHadithId
+            reader.savedReferenceProvider = target.savedReferenceProvider
             var firstReadingAttempts = 0
+            var savedAttempts = 0
             reader.pageFetchForUITest = { _, volume, number in
                 if numericSections {
                     return ReaderFixturePage.contents(volume == "volume-4" ? "4" : "1", volume: volume)
@@ -181,6 +188,14 @@ private struct EntryDestination: View {
                     return ReaderFixturePage.contents(
                         number ?? "1", volume: volume,
                         provider: firstReadingAttempts == 1 ? "sunnah_com" : "sunnah_now")
+                }
+                if target.source == .saved, target.savedReferenceProvider == "sunnah_com",
+                    ProcessInfo.processInfo.arguments.contains("-RejectSavedProviderOnce")
+                {
+                    savedAttempts += 1
+                    return ReaderFixturePage.contents(
+                        number ?? "57", volume: volume,
+                        provider: savedAttempts == 1 ? "sunnah_now" : "sunnah_com")
                 }
                 if target.source == .notification {
                     return ReaderFixturePage.contents(number ?? "1", volume: volume, provider: "other_provider")

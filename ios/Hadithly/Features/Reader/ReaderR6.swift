@@ -240,15 +240,23 @@ enum ReaderChapterLine {
 /// and the range is computable from loaded items; otherwise title only.
 enum ReaderVolumeRange {
     static func isFullyCached(pages: [ReaderPageResult]) -> Bool {
-        guard !pages.isEmpty else { return false }
-        guard pages.allSatisfy({ !$0.isPlaceholder }) else { return false }
-        return pages.last?.hasMore == false
+        guard let first = pages.first, first.totalPages == pages.count,
+            let volume = first.items.first?.volumeId, let collection = first.items.first?.collectionSlug,
+            pages.last?.hasMore == false
+        else { return false }
+        return pages.enumerated().allSatisfy { index, page in
+            page.page == index + 1 && page.totalPages == first.totalPages
+                && page.contentVersion == first.contentVersion
+                && page.paginationVersion == first.paginationVersion && !page.items.isEmpty
+                && page.hasMore == (index + 1 < first.totalPages)
+                && page.items.allSatisfy { $0.volumeId == volume && $0.collectionSlug == collection }
+        }
     }
 
     /// First/last provider ids across loaded (non-empty) pages.
     static func endpointIDs(pages: [ReaderPageResult]) -> (first: String, last: String)? {
-        let ids = pages.flatMap { $0.items }.map { $0.providerHadithId }
-        guard let first = ids.first, let last = ids.last else { return nil }
+        let rows = pages.flatMap(\.items)
+        guard let first = rows.first?.rangeDisplayNumber, let last = rows.last?.rangeDisplayNumber else { return nil }
         return (first, last)
     }
 
@@ -309,6 +317,19 @@ enum ReaderPagePills {
         let next: Pill?
     }
 
+    static func neighboringVolume(
+        _ turn: ReaderPageTurn, volumes: [OutlineVolume], selectedVolumeId: String?, skipEmptyVolumes: Bool
+    ) -> OutlineVolume? {
+        guard let selectedVolumeId, let index = volumes.firstIndex(where: { $0.volumeId == selectedVolumeId }) else {
+            return nil
+        }
+        let eligible: (OutlineVolume) -> Bool = { !skipEmptyVolumes || $0.hadithCount > 0 }
+        return switch turn {
+        case .previous: volumes.prefix(index).last(where: eligible)
+        case .next: volumes.dropFirst(index + 1).first(where: eligible)
+        }
+    }
+
     static func state(
         pageIndex: Int,
         lastPageIndex: Int? = nil,
@@ -316,9 +337,9 @@ enum ReaderPagePills {
         hasNextPage: Bool,
         atLoadedPage: Bool,
         volumes: [OutlineVolume],
-        selectedVolumeId: String?
+        selectedVolumeId: String?,
+        skipEmptyVolumes: Bool = false
     ) -> State {
-        let selectedIndex = volumes.firstIndex { $0.volumeId == selectedVolumeId }
         let previous: Pill?
         if hasPreviousPage {
             previous = Pill(
@@ -327,10 +348,12 @@ enum ReaderPagePills {
                 turn: .previous,
                 crossesVolume: false
             )
-        } else if atLoadedPage, let index = selectedIndex, index > 0 {
-            let neighbor = volumes[index - 1]
+        } else if atLoadedPage,
+            let neighbor = neighboringVolume(
+                .previous, volumes: volumes, selectedVolumeId: selectedVolumeId, skipEmptyVolumes: skipEmptyVolumes)
+        {
             previous = Pill(
-                label: neighbor.displayTitle,
+                label: neighbor.navigationTitle,
                 target: .volumeLast(volumeId: neighbor.volumeId),
                 turn: .previous,
                 crossesVolume: true
@@ -347,10 +370,12 @@ enum ReaderPagePills {
                 turn: .next,
                 crossesVolume: false
             )
-        } else if atLoadedPage, let index = selectedIndex, index < volumes.count - 1 {
-            let neighbor = volumes[index + 1]
+        } else if atLoadedPage,
+            let neighbor = neighboringVolume(
+                .next, volumes: volumes, selectedVolumeId: selectedVolumeId, skipEmptyVolumes: skipEmptyVolumes)
+        {
             next = Pill(
-                label: neighbor.displayTitle,
+                label: neighbor.navigationTitle,
                 target: .volumeFirst(volumeId: neighbor.volumeId),
                 turn: .next,
                 crossesVolume: true

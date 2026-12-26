@@ -39,10 +39,9 @@ object ThemeColors {
     val Accent = Color(0xFFFFFFFF)
     val AccentSoft = Accent.copy(alpha = 0.15f)
 
-    /** Semantic-only emerald: the brand mark. Never used for chrome. */
     val Brand = Color(0xFF10B981)
-
-
+    val ToggleOnDark = Color(0xFF1CA663)
+    val ToggleOnLight = Color(0xFF137C45)
 }
 
 data class HadithlyColors(
@@ -93,12 +92,15 @@ fun ReaderSystemBars(reader: HadithlyColors, app: HadithlyColors) {
     }
 }
 
+internal fun HadithlyColors.toggleTrack(): Color =
+    if (background.luminance() < 0.5f) ThemeColors.ToggleOnDark else ThemeColors.ToggleOnLight
+
 @Composable
 internal fun paletteSwitchColors(): SwitchColors {
     val colors = LocalHadithlyColors.current
     return SwitchDefaults.colors(
-        checkedTrackColor = colors.textSecondary,
-        checkedThumbColor = colors.background,
+        checkedTrackColor = colors.toggleTrack(),
+        checkedThumbColor = Color.White,
         uncheckedTrackColor = colors.surfaceElevated,
         uncheckedThumbColor = colors.textSecondary,
         uncheckedBorderColor = colors.textSecondary,

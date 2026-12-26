@@ -374,6 +374,13 @@ final class SettingsS1Tests: XCTestCase {
                 plan: SettingsPlan(session: owner), session: nil, hasStoreEntitlement: true, at: 999))
     }
 
+    func testManageSubscriptionUsesOnlyKnownStores() {
+        XCTAssertEqual(SettingsSubscription.managementURL(for: "app_store"), SettingsLinks.appleSubscriptions)
+        XCTAssertEqual(SettingsSubscription.managementURL(for: "play_store"), SettingsLinks.googleSubscriptions)
+        XCTAssertNil(SettingsSubscription.managementURL(for: nil))
+        XCTAssertNil(SettingsSubscription.managementURL(for: "unknown"))
+    }
+
     func testSubscriptionDisplayNames() {
         XCTAssertEqual(SettingsSubscription.displayName(tier: "pro"), "Hadithly+")
         XCTAssertEqual(SettingsSubscription.displayName(tier: "trial"), "Hadithly+ trial")

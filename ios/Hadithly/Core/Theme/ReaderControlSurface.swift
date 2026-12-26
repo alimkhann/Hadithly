@@ -33,6 +33,8 @@ struct ReaderGlassGroup<Content: View>: View {
 }
 
 enum SheetGlassPolicy {
+    static let readerBackdropOpacity = 0.92
+
     static func requiresOpaque(reduceTransparency: Bool, increasedContrast: Bool, privatePreview: Bool) -> Bool {
         reduceTransparency || increasedContrast || privatePreview
     }
@@ -54,6 +56,9 @@ struct SheetGlassSurface<Surface: Shape>: View {
             privatePreview: AppMode.isPrivatePreview)
         {
             shape.fill(solid)
+        } else if reader {
+            shape.fill(.regularMaterial)
+                .overlay { shape.fill(solid.opacity(SheetGlassPolicy.readerBackdropOpacity)) }
         } else if #available(iOS 26.0, *) {
             // Same native regular glass as Reader controls, passive for the
             // sheet itself. Let the actual background and system light win.

@@ -3,7 +3,6 @@ package com.hadithly.app.features.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,16 +28,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BlurOn
-import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material.icons.filled.WbSunny
@@ -62,21 +58,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.hadithly.app.core.data.SupportedLanguages
 import com.hadithly.app.core.preferences.*
 import com.hadithly.app.core.theme.ArabicTypefaces
 import com.hadithly.app.core.theme.AttachReaderBrightnessToDialog
 import com.hadithly.app.core.theme.ChromeShapes
-import com.hadithly.app.core.theme.LocalEditScenery
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.LocalReaderBrightness
-import com.hadithly.app.core.theme.LocalReaderScenery
-import com.hadithly.app.core.theme.LocalReaderSurroundings
-import com.hadithly.app.core.theme.ReaderPalettes
-import com.hadithly.app.core.theme.ScenerySample
 import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.TranslationTypefaces
-import com.hadithly.app.core.theme.WadiScene
 import com.hadithly.app.core.theme.paletteSwitchColors
 import com.hadithly.app.core.theme.settingsTopScrollEdge
 import com.hadithly.app.core.theme.wadiGlass
@@ -111,11 +100,12 @@ internal fun ReaderPreferenceContent(
     extraContent: @Composable () -> Unit = {}
 ) {
     val colors = LocalHadithlyColors.current
-    val experience = com.hadithly.app.HadithlyApplication.instance().readerExperience
+    val app = com.hadithly.app.HadithlyApplication.instance()
+    val experience = app.readerExperience
     val pageTransition by experience.pageTransition.collectAsState()
     var panel by remember { mutableStateOf<String?>(null) }
     var pageTurnMenuOpen by remember { mutableStateOf(false) }
-    var appearanceMenuOpen by remember { mutableStateOf(false) }
+    var advancedExpanded by remember { mutableStateOf(false) }
     var showSizeFeedback by remember { mutableStateOf(false) }
     var sizeFeedbackRevision by remember { mutableIntStateOf(0) }
     LaunchedEffect(sizeFeedbackRevision) {
@@ -129,9 +119,22 @@ internal fun ReaderPreferenceContent(
     var draft by remember { mutableStateOf<ReaderPreferences?>(null) }
     val customizing = draft != null
     var fontsExpanded by remember(panel, customizing) { mutableStateOf(false) }
-    var languagesExpanded by remember(panel) { mutableStateOf(false) }
+    var languagePickerParent by remember { mutableStateOf<String?>(null) }
+    fun openLanguagePicker() {
+        languagePickerParent = panel
+        panel = READER_LANGUAGE_PANEL
+    }
     fun back() {
-        if (customizing) draft = null else panel = null
+        if (customizing) {
+            draft = null
+        } else if (panel == READER_LANGUAGE_PANEL) {
+            panel = languagePickerParent
+            languagePickerParent = null
+        } else if (panel == "Translation" && layeredTextSettings != null) {
+            panel = UNIFIED_TEXT_PANEL
+        } else {
+            panel = null
+        }
     }
     fun applyDraft() {
         val edited = draft ?: return
@@ -238,6 +241,19 @@ internal fun ReaderPreferenceContent(
                     }
                 }
             }
+        }
+        if (panel == READER_LANGUAGE_PANEL) {
+            ReaderLanguageAndSourceContent(
+                language = preferences.translationLocale,
+                availableLocales = publishedLocales,
+                layeredTextSettings = layeredTextSettings,
+                prefix = prefix,
+                onLanguage = { code ->
+                    onLanguage(code)
+                    if (layeredTextSettings == null) back()
+                }
+            )
+            return@Column
         }
         if (pinsPreview) {
             ReaderTypePreviewArea(panel, draft ?: preferences, prefix, pinned = true)
@@ -558,22 +574,14 @@ internal fun ReaderPreferenceContent(
                     }
                 }
                 panel == null -> {
+                    PreferenceSection(null) {
+                        ReaderLanguagePreferenceRow(
+                            preferences.translationLocale,
+                            prefix,
+                            ::openLanguagePicker
+                        )
+                    }
                     if (prefix == "reader") {
-                        PreferenceSection(null) {
-                            val locales = publishedLocales ?: if (layeredTextSettings == null) {
-                                SupportedLanguages.all.map { it.first }
-                            } else {
-                                emptyList()
-                            }
-                            ReadingLanguageChoices(
-                                preferences.translationLocale,
-                                locales,
-                                prefix,
-                                languagesExpanded,
-                                onToggle = { languagesExpanded = !languagesExpanded },
-                                onLanguage = onLanguage
-                            )
-                        }
                         Row(
                             Modifier.fillMaxWidth().padding(top = Spacing.sm),
                             horizontalArrangement = Arrangement.spacedBy(Spacing.md)
@@ -645,46 +653,8 @@ internal fun ReaderPreferenceContent(
                                 }
                             }
                         }
-                            Surface(color = colors.surface, shape = ChromeShapes.pill) {
-                            Box(contentAlignment = Alignment.Center) {
-                                val effectiveTheme = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
-                                val appearance = preferences.readerStyle?.appearance ?: when (effectiveTheme) {
-                                    ReaderTheme.DARK -> ReaderAppearance.DARK
-                                    ReaderTheme.LIGHT, ReaderTheme.PAPER -> ReaderAppearance.LIGHT
-                                    ReaderTheme.SYSTEM -> ReaderAppearance.DEVICE
-                                }
-                                val appearanceValue = nativeText(appearance.title)
-                                IconButton(onClick = { appearanceMenuOpen = true }, modifier = Modifier.testTag("reader.appearance").semantics {
-                                    stateDescription = appearanceValue
-                                }) {
-                                    Icon(Icons.Filled.Brightness6, contentDescription = nativeText("Appearance"), tint = colors.textPrimary)
-                                }
-                                DropdownMenu(expanded = appearanceMenuOpen, onDismissRequest = { appearanceMenuOpen = false }) {
-                                    ReaderAppearance.entries.forEach { mode ->
-                                        DropdownMenuItem(
-                                            text = { Text(nativeText(mode.title)) },
-                                            leadingIcon = {
-                                                val icon = when (mode) {
-                                                    ReaderAppearance.LIGHT -> Icons.Filled.WbSunny
-                                                    ReaderAppearance.DARK -> Icons.Filled.DarkMode
-                                                    ReaderAppearance.DEVICE -> Icons.Filled.SettingsBrightness
-                                                    ReaderAppearance.SURROUNDINGS -> Icons.Filled.Brightness6
-                                                }
-                                                Icon(icon, contentDescription = null)
-                                            },
-                                            trailingIcon = { if (appearance == mode) Icon(Icons.Filled.Check, contentDescription = null, tint = colors.interactive) },
-                                            onClick = { onReaderAppearance(mode); appearanceMenuOpen = false },
-                                            modifier = Modifier.testTag("reader.appearance.${mode.name.lowercase()}").semantics {
-                                                role = Role.RadioButton
-                                                selected = appearance == mode
-                                            },
-                                        )
-                                    }
-                                }
-                            }
                         }
-                    }
-                    if (brightness != null) {
+                        if (brightness != null) {
                         val label = nativeText("Brightness")
                         Row(
                                 Modifier.fillMaxWidth().padding(top = Spacing.sm),
@@ -702,26 +672,25 @@ internal fun ReaderPreferenceContent(
                             Icon(Icons.Filled.WbSunny, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(24.dp))
                         }
                     }
-                    ReaderQuickThemes(preferences, onReaderPreset)
                 }
-                PreferenceSection("Reader settings") {
-                    PreferenceLink("Arabic type", "${nativeText(readerFontLabel(preferences.arabicFont))} · ${readerTypeSizeLabel(preferences.arabicFontSize)}", "$prefix.settings.arabic") { panel = "Arabic type" }
+                    PreferenceSection(null) {
+                        PreferenceLink(
+                            "Arabic type",
+                            "${nativeText(readerFontLabel(preferences.arabicFont))} · " +
+                                readerTypeSizeLabel(preferences.arabicFontSize),
+                            "$prefix.settings.arabic"
+                        ) { panel = "Arabic type" }
                         val textPanel = if (layeredTextSettings == null) {
                             "Translation"
                         } else {
                             UNIFIED_TEXT_PANEL
                         }
-                        val textSize = readerTypeSizeLabel(preferences.translationFontSize)
                         PreferenceLink(
                             textPanel,
-                            "${preferences.translationLocale.uppercase()} · $textSize",
+                            readerTypeSizeLabel(preferences.translationFontSize),
                             "$prefix.settings.translation"
                         ) { panel = textPanel }
-                    val theme = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
-                    if (prefix != "reader") {
-                        PreferenceLink("Appearance", nativeText(theme.wire.replaceFirstChar { it.uppercase() }), "$prefix.settings.appearance") { panel = "Appearance" }
                     }
-                }
                     if (layeredTextSettings == null) {
                         PreferenceSection("Show on page") {
                             PreferenceSwitch(
@@ -735,20 +704,37 @@ internal fun ReaderPreferenceContent(
                                 "$prefix.visibility.translation"
                             ) { onVisibility(null, it) }
                         }
-                        Text(
-                            nativeText("At least one text layer stays visible."),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            modifier = Modifier.padding(top = Spacing.sm, start = Spacing.lg)
-                        )
                     }
-                extraContent()
-            }
-            panel == "Appearance" -> PreferenceSection("Reader appearance") {
-                ReaderTheme.entries.forEach { theme ->
-                    PreferenceChoice(theme.wire.replaceFirstChar { it.uppercase() }, (if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme) == theme, "$prefix.theme.${theme.wire}") { onTheme(theme) }
+                    if (prefix == "reader") {
+                        PreferenceSection(null) {
+                            PreferenceDisclosure(
+                                "Main translation",
+                                "",
+                                advancedExpanded,
+                                "$prefix.settings.advanced",
+                                inlineValue = true
+                            ) { advancedExpanded = !advancedExpanded }
+                        }
+                        if (advancedExpanded) {
+                            AutomaticTranslationControl(
+                                preferences.automaticTranslationChoice,
+                                prefix,
+                                app.preferences::setAutomaticTranslation,
+                                compact = true
+                            )
+                            PreferenceSection(null) {
+                                PreferenceSwitch(
+                                    "Show publisher explanations",
+                                    preferences.showPublisherExplanations,
+                                    "$prefix.showPublisherExplanations",
+                                    layeredTextSettings?.onShowPublisherExplanations
+                                        ?: app.preferences::setShowPublisherExplanations
+                                )
+                            }
+                        }
+                    }
+                    extraContent()
                 }
-            }
             panel == "Arabic type" -> {
                 PreferenceSection(if (pinsPreview) null else "Preview") {
                     if (!pinsPreview) ReaderTypePreviewArea(panel, preferences, prefix, pinned = false)
@@ -774,11 +760,10 @@ internal fun ReaderPreferenceContent(
                 panel == UNIFIED_TEXT_PANEL && layeredTextSettings != null -> {
                     UnifiedTextChoices(
                         preferences,
-                        publishedLocales.orEmpty(),
                         layeredTextSettings,
-                        onLanguage,
                         onVisibility,
-                        prefix
+                        prefix,
+                        onOpenLanguage = ::openLanguagePicker
                     )
                     PreferenceLink(
                         "Translation type",
@@ -835,49 +820,12 @@ internal fun ReaderPreferenceContent(
                     Spacer(Modifier.height(8.dp))
                     if (layeredTextSettings == null) {
                         PreferenceSection(null) {
-                            val languages = publishedLocales?.map { code ->
-                                val locale = java.util.Locale.forLanguageTag(code)
-                                val label =
-                                    SupportedLanguages.all.firstOrNull { it.first == code }?.second
-                                        ?: locale.getDisplayName(locale).ifBlank { code }
-                                code to label
-                            } ?: SupportedLanguages.all
-                            val language =
-                                languages.firstOrNull {
-                                    it.first == preferences.translationLocale
-                                }?.second
-                                    ?: preferences.translationLocale
-                            PreferenceDisclosure(
-                                "Translation Language",
-                                language,
-                                languagesExpanded,
-                                "$prefix.translationLanguages"
-                            ) {
-                                languagesExpanded = !languagesExpanded
-                            }
-                            if (languagesExpanded) {
-                                languages.forEach { (code, name) ->
-                                    PreferenceChoice(
-                                        name,
-                                        preferences.translationLocale == code,
-                                        "$prefix.language.$code",
-                                        flag = SupportedLanguages.flag(code)
-                                    ) {
-                                        onLanguage(code)
-                                    }
-                                }
-                            }
+                            ReaderLanguagePreferenceRow(
+                                preferences.translationLocale,
+                                prefix,
+                                ::openLanguagePicker
+                            )
                         }
-                    }
-                    if (publishedLocales == null && layeredTextSettings == null) {
-                        Text(
-                            nativeText(
-                                "AI translations are labeled and may contain errors. Source details appear when available."
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            modifier = Modifier.padding(top = Spacing.sm, start = Spacing.lg)
-                        )
                     }
                 }
         }
@@ -954,91 +902,6 @@ private fun ReaderTypePreview(panel: String?, preferences: ReaderPreferences, pr
 }
 
 @Composable
-private fun ReaderQuickThemes(preferences: ReaderPreferences, onPreset: (ReaderPreset) -> Unit) {
-    val colors = LocalHadithlyColors.current
-    val current = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
-    val systemDark = isSystemInDarkTheme()
-    val surroundings = LocalReaderSurroundings.current
-    val currentPreset = preferences.readerStyle?.preset ?: if (current == ReaderTheme.PAPER) ReaderPreset.PAPER else ReaderPreset.ORIGINAL
-    val appearance = preferences.readerStyle?.appearance ?: when (current) {
-        ReaderTheme.DARK -> ReaderAppearance.DARK
-        ReaderTheme.LIGHT, ReaderTheme.PAPER -> ReaderAppearance.LIGHT
-        ReaderTheme.SYSTEM -> ReaderAppearance.DEVICE
-    }
-    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
-    Column(
-        verticalArrangement = Arrangement.spacedBy(Spacing.md),
-        modifier = Modifier.padding(top = Spacing.lg)
-    ) {
-        ReaderPreset.entries.chunked(if (largeText) 2 else 3).forEach { row ->
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                row.forEach { preset ->
-                    val sample = ReaderPalettes.resolved(ReaderStyle(preset, appearance, current), current, systemDark, surroundings)
-                    val selected = currentPreset == preset
-                    val scene = WadiScene.entries[preset.ordinal]
-                    val update = LocalEditScenery.current
-                    val readerScene = LocalReaderScenery.current
-                    Surface(
-                        color = sample.background,
-                        shape = ChromeShapes.control,
-                        border = androidx.compose.foundation.BorderStroke(if (selected) 2.dp else 1.dp, if (selected) colors.interactive else colors.divider),
-                        modifier = Modifier.weight(
-                            1f
-                        ).selectable(selected, role = Role.RadioButton, onClick = {
-                            update(true, readerScene.copy(scene = scene))
-                            onPreset(preset)
-                        }).testTag("reader.quickTheme.${preset.name.lowercase()}")
-                    ) {
-                        Box {
-                            ScenerySample(scene, Modifier.matchParentSize())
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 84.dp)
-                                    .background(
-                                        sample.background.copy(alpha = .52f)
-                                    ).padding(Spacing.xs)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.clearAndSetSemantics {
-                                    }
-                                ) {
-                                    Text(
-                                        "Aa",
-                                        fontSize = 21.sp,
-                                        fontFamily = TranslationTypefaces.forFont(
-                                            preset.translation
-                                        ),
-                                        color = sample.textPrimary
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        "ع",
-                                        fontSize = 21.sp,
-                                        fontFamily = ArabicTypefaces.forFont(preset.arabic),
-                                        color = sample.textPrimary
-                                    )
-                                }
-                                Text(
-                                    scene.title,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = sample.textPrimary,
-                                    maxLines = if (largeText) Int.MAX_VALUE else 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 internal fun PreferenceSection(title: String?, content: @Composable ColumnScope.() -> Unit) {
     val colors = LocalHadithlyColors.current
     if (title != null) {
@@ -1092,7 +955,13 @@ internal fun PreferenceSwitch(
 }
 
 @Composable
-internal fun PreferenceLink(title: String, value: String, tag: String, onClick: () -> Unit) {
+internal fun PreferenceLink(
+    title: String,
+    value: String,
+    tag: String,
+    inlineValue: Boolean = false,
+    onClick: () -> Unit
+) {
     val colors = LocalHadithlyColors.current
     Surface(
         onClick = onClick,
@@ -1103,11 +972,23 @@ internal fun PreferenceLink(title: String, value: String, tag: String, onClick: 
             headlineContent = {
                 Text(nativeText(title), color = colors.textPrimary)
             },
-            supportingContent = {
-                Text(value, color = colors.textSecondary)
+            supportingContent = if (inlineValue) {
+                null
+            } else {
+                { Text(value, color = colors.textSecondary) }
             },
             trailingContent = {
-                Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (inlineValue) {
+                        Text(
+                            value,
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.widthIn(max = 140.dp)
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary)
+                }
             },
             colors = ListItemDefaults.colors(
                 containerColor = androidx.compose.ui.graphics.Color.Transparent

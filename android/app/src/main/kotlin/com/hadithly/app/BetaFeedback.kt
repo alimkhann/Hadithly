@@ -55,7 +55,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -105,6 +104,7 @@ import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.FloatingSheet
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.floatingSheetScrollEdge
+import com.hadithly.app.core.theme.paletteSwitchColors
 import com.hadithly.app.core.theme.sheetCloseGlass
 import com.hadithly.app.features.library.readerCatalogRows
 import com.hadithly.app.features.settings.SettingsLinks
@@ -216,16 +216,11 @@ private class FeedbackControls(
             headlineContent = { Text(stringResource(R.string.beta_shake)) },
             supportingContent = { Text(stringResource(R.string.beta_hint)) },
             trailingContent = {
-                val ink = MaterialTheme.colorScheme.onSurface
                 Switch(
                     checked = enabled,
                     onCheckedChange = null,
                     enabled = interactive,
-                    colors = SwitchDefaults.colors(
-                        uncheckedThumbColor = ink,
-                        uncheckedTrackColor = ink.copy(alpha = 0.15f),
-                        uncheckedBorderColor = ink.copy(alpha = 0.65f)
-                    )
+                    colors = paletteSwitchColors()
                 )
             },
             modifier = Modifier.clip(

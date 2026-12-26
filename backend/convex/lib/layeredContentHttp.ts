@@ -54,8 +54,11 @@ export const deliverLayeredArtifact = httpAction(async (ctx, request) => {
 export const authorizeLayeredEdgeArtifact = httpAction(async (ctx, request) => {
   const headers = { "Cache-Control": "private, no-store", "Vary": "Authorization" };
   const denied = () => new Response(null, { status: 404, headers });
-  if (process.env.HADITHLY_LAYERED_EDGE_ENABLED !== "true" || !layeredHostedAccountOnly() ||
-      process.env.CONVEX_CLOUD_URL !== "https://festive-cobra-664.eu-west-1.convex.cloud" ||
+  const deployment = process.env.CONVEX_CLOUD_URL;
+  const enabledDeployment = deployment === "https://festive-cobra-664.eu-west-1.convex.cloud" ||
+    (deployment === "https://giddy-ox-648.eu-west-1.convex.cloud" &&
+      process.env.HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED === "true");
+  if (process.env.HADITHLY_LAYERED_EDGE_ENABLED !== "true" || !layeredHostedAccountOnly() || !enabledDeployment ||
       process.env.HADITHLY_LAYERED_R2_ENABLED !== "true" || request.headers.has("X-Hadithly-Local-QA")) return denied();
   const url = new URL(request.url);
   const match = /^([0-9a-f]{64})\/([0-9a-f]{64})\/([0-9a-f]{64})$/.exec(

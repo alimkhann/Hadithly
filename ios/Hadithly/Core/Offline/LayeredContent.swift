@@ -6,6 +6,7 @@ enum LayeredContentError: Error, Equatable {
     case invalidArtifact
     case incompatibleApp
     case expired
+    case defaultCoverageUnavailable
 }
 
 struct LayeredArtifact: Codable, Hashable, Sendable {
@@ -474,8 +475,27 @@ struct LayeredLocalePage: Decodable, Sendable {
         let passageCount: Int
     }
 
+    struct PublisherCoverage: Decodable, Sendable {
+        let locale: String
+        let manifests: [String]
+        let validUntil: Double
+        let publishedCount: Int?
+    }
+
     let items: [Coverage]
     let next: String?
+    var coverage: [PublisherCoverage]? = nil
+}
+
+struct LayeredReadingCoverage: Decodable, Sendable {
+    let collectionId: String
+    let locale: String
+    let arabicAccess: LayeredAccess
+    let translationAccess: LayeredAccess
+    let total: Int
+    let translated: Int
+    let arabicMinAppVersion: String
+    let translationMinAppVersion: String
 }
 
 struct LayeredHostedSearch: Decodable, Sendable {
@@ -733,6 +753,27 @@ struct LayeredContentClient: Sendable {
         return selection
     }
 
+    func defaultTranslationCoverage(candidates: [String: String], locale: String) async throws
+        -> [LayeredReadingCoverage]
+    {
+        guard candidates.count <= 8 else { throw LayeredContentError.invalidManifest }
+        var args = argumentsForVersion
+        args["locale"] = locale
+        args["candidates"] = candidates.sorted { $0.key < $1.key }.map {
+            ["collectionId": $0.key, "arabicManifestSHA256": $0.value]
+        }
+        if supportsTitles && locale == "en" { args["translatedOutlineVersion"] = 1 }
+        do {
+            return try await query(
+                "getLayeredDefaultTranslationCoverage", arguments: args, limit: 16 * 1024,
+                capturesFailure: true, timeout: 2)
+        } catch OfflineDownloadError.convexFunctionFailure(let bytes)
+            where Self.missingDefaultCoverageQuery(bytes)
+        {
+            throw LayeredContentError.defaultCoverageUnavailable
+        }
+    }
+
     func readingTranslation(
         arabic: AuthorizedLayer, contentDigest: String, locale: String, expectedDigest: String?, appVersion: String
     ) async throws -> AuthorizedLayer {
@@ -854,19 +895,34 @@ struct LayeredContentClient: Sendable {
         return rows
     }
 
-    func localeCoverage(arabicDigest: String, after: String?, includeAlternatives: Bool = false) async throws
-        -> LayeredLocalePage
-    {
+    func localeCoverage(
+        arabicDigest: String, after: String?, includeAlternatives: Bool = false,
+        includeCoverage: Bool = false
+    ) async throws -> LayeredLocalePage {
         var arguments = argumentsForVersion
         arguments["arabicManifestSHA256"] = arabicDigest
         if let after { arguments["after"] = after }
         if supportsTitles { arguments["translatedOutlineVersion"] = 1 }
         if includeAlternatives {
             arguments["includeAlternatives"] = true
+            if includeCoverage {
+                arguments["includeCoverage"] = true
+                do {
+                    return try await query(
+                        "listLayeredLocales", arguments: arguments, limit: 96 * 1024, capturesFailure: true)
+                } catch OfflineDownloadError.convexFunctionFailure(let bytes)
+                    where Self.unsupportedArgument(bytes, "includeCoverage")
+                    || Self.unsupportedArgument(bytes, "includeAlternatives")
+                {
+                    arguments.removeValue(forKey: "includeCoverage")
+                }
+            }
             do {
                 return try await query(
                     "listLayeredLocales", arguments: arguments, limit: 96 * 1024, capturesFailure: true)
-            } catch OfflineDownloadError.convexFunctionFailure(let bytes) where Self.unsupportedAlternatives(bytes) {
+            } catch OfflineDownloadError.convexFunctionFailure(let bytes)
+                where Self.unsupportedArgument(bytes, "includeAlternatives")
+            {
                 arguments.removeValue(forKey: "includeAlternatives")
             }
         }
@@ -901,11 +957,24 @@ struct LayeredContentClient: Sendable {
         return try await query("getLayeredContents", arguments: arguments, limit: 128 * 1024)
     }
 
-    static func directDevArtifactOrigin(site: URL, configured: String?, enabled: Bool) -> URL? {
+    static func directArtifactOrigin(
+        site: URL, development: String?, production: String?,
+        developmentEnabled: Bool, productionEnabled: Bool
+    ) -> URL? {
         let developmentSite = "https://festive-cobra-664.eu-west-1.convex.site"
-        guard enabled, configured == developmentSite, site.absoluteString == developmentSite
-        else { return nil }
-        return URL(string: "https://content-dev.hadithly.app")
+        let productionSite = "https://giddy-ox-648.eu-west-1.convex.site"
+        if developmentEnabled, development == developmentSite, site.absoluteString == developmentSite {
+            return URL(string: "https://content-dev.hadithly.app")
+        }
+        if productionEnabled, production == productionSite, site.absoluteString == productionSite {
+            return URL(string: "https://content.hadithly.app")
+        }
+        return nil
+    }
+
+    static func canFallbackFromDirectArtifact(_ error: Error) -> Bool {
+        if case OfflineDownloadError.httpStatus(let status) = error { return status == 404 || status == 503 }
+        return isLayeredNetworkUnavailable(error)
     }
 
     func artifact(_ receipt: LayeredArtifact, arabic: LayeredAccess, layer: LayeredAccess) async throws -> Data {
@@ -914,20 +983,32 @@ struct LayeredContentClient: Sendable {
         guard parts.allSatisfy(LayeredContent.isDigest), receipt.isValid(limit: 2 * 1024 * 1024) else {
             throw LayeredContentError.invalidArtifact
         }
+        let clerkKey = Bundle.main.object(forInfoDictionaryKey: "ClerkPublishableKey") as? String
         #if DEBUG
-        let edgeBuildPermitted = true
+        let developmentEnabled = clerkKey?.hasPrefix("pk_test_") == true
+        let productionEnabled = false
         #else
-        let edgeBuildPermitted =
+        let isTestFlight =
             Bundle.main.object(forInfoDictionaryKey: "HadithlyReleaseChannel") as? String == "testflight-beta"
+        let developmentEnabled =
+            isTestFlight
             && Bundle.main.object(forInfoDictionaryKey: "ProtectedCorpusEnabled") as? String == "YES"
+            && clerkKey?.hasPrefix("pk_test_") == true
+        let productionKey =
+            "pk_live_"
+            + Data("clerk.hadithly.app$".utf8)
+            .base64EncodedString().replacingOccurrences(of: "=", with: "")
+        let productionEnabled =
+            !isTestFlight
+            && Bundle.main.object(forInfoDictionaryKey: "LayeredEdgeProductionEnabled") as? String == "YES"
+            && clerkKey == productionKey
         #endif
         if account != nil,
-            let direct = Self.directDevArtifactOrigin(
+            let direct = Self.directArtifactOrigin(
                 site: siteOrigin,
-                configured: Bundle.main.object(forInfoDictionaryKey: "LayeredEdgeConvexSiteOrigin") as? String,
-                enabled: edgeBuildPermitted
-                    && (Bundle.main.object(forInfoDictionaryKey: "ClerkPublishableKey") as? String)?.hasPrefix(
-                        "pk_test_") == true
+                development: Bundle.main.object(forInfoDictionaryKey: "LayeredEdgeConvexSiteOrigin") as? String,
+                production: Bundle.main.object(forInfoDictionaryKey: "LayeredEdgeProductionSiteOrigin") as? String,
+                developmentEnabled: developmentEnabled, productionEnabled: productionEnabled
             )
         {
             let url = parts.reduce(direct.appendingPathComponent("content/layered")) { $0.appendingPathComponent($1) }
@@ -938,10 +1019,8 @@ struct LayeredContentClient: Sendable {
                 try await requireCurrentAccount()
                 try receipt.verify(bytes)
                 return bytes
-            } catch OfflineDownloadError.httpStatus(let status) where status == 404 || status == 503 {
+            } catch  where Self.canFallbackFromDirectArtifact(error) {
                 // A fresh grant check on the old route is still required, including revoked requests.
-            } catch let error as URLError where error.code != .cancelled {
-                // The opt-in edge deployment may not yet be reachable.
             }
             try Task.checkCancellation()
             try await requireCurrentAccount()
@@ -969,7 +1048,7 @@ struct LayeredContentClient: Sendable {
         let value: Value
     }
 
-    private static func unsupportedAlternatives(_ data: Data) -> Bool {
+    static func missingDefaultCoverageQuery(_ data: Data) -> Bool {
         struct Failure: Decodable {
             let status: String
             let errorMessage: String
@@ -978,7 +1057,19 @@ struct LayeredContentClient: Sendable {
             return false
         }
         return failure.errorMessage.contains(
-            "ArgumentValidationError: Object contains extra field `includeAlternatives` that is not in the validator.")
+            "Could not find public function for 'layeredContent:getLayeredDefaultTranslationCoverage'.")
+    }
+
+    private static func unsupportedArgument(_ data: Data, _ field: String) -> Bool {
+        struct Failure: Decodable {
+            let status: String
+            let errorMessage: String
+        }
+        guard let failure = try? JSONDecoder().decode(Failure.self, from: data), failure.status == "error" else {
+            return false
+        }
+        return failure.errorMessage.contains(
+            "ArgumentValidationError: Object contains extra field `\(field)` that is not in the validator.")
     }
 
     private func query<Value: Decodable>(

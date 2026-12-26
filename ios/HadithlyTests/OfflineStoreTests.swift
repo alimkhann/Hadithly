@@ -1095,6 +1095,10 @@ final class OfflineStoreTests: XCTestCase {
 
         let long = [Row(arabic: String(repeating: "y", count: 5_100)), Row(arabic: String(repeating: "z", count: 200))]
         XCTAssertEqual(chunk(long).count, 2)
+        let diacritics = String(repeating: "بِ", count: 1_400)
+        XCTAssertEqual(diacritics.count, 1_400)
+        XCTAssertEqual(diacritics.utf16.count, 2_800)
+        XCTAssertEqual(chunk([Row(arabic: diacritics), Row(arabic: diacritics)]).map(\.count), [1, 1])
     }
 
     func testOfflinePagesCarryLegacyWireValues() async {

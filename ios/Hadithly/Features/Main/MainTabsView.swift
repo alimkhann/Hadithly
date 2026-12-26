@@ -164,10 +164,7 @@ enum ContinueWidgetRoute {
     }
 
     static func exactLibraryEntries(from entries: [ProgressEntry]) -> [ProgressEntry] {
-        entries.filter { entry in
-            entry.hadith?.collectionSlug == entry.collectionSlug
-                && entry.position?.anchor.collectionSlug == entry.collectionSlug
-        }
+        entries.filter { ReaderOpenTarget.hasExactLibraryProgress($0) }
     }
 
     static func destination(
