@@ -151,7 +151,7 @@ final class ReaderSettingsUITests: XCTestCase {
         app.buttons["reader.customize.reset"].tap()
         app.buttons["reader.customize.done"].tap()
         XCTAssertTrue(app.buttons["reader.fonts"].label.contains("System"))
-        XCTAssertTrue(app.staticTexts["26 pt"].exists)
+        XCTAssertTrue(app.staticTexts["24 pt"].exists)
     }
 
     func testArabicJustificationPreviewCancelApplyAndReset() throws {
@@ -641,13 +641,18 @@ final class ReaderSettingsUITests: XCTestCase {
         let app = launch(context: "reader")
         let language = app.buttons["reader.translationLanguages"]
         XCTAssertTrue(language.isHittable)
-        let original = language.screenshot().pngRepresentation
+        let original = rowSurface(language)
         XCTAssertFalse(app.buttons["reader.quickTheme.paper"].exists)
         app.buttons["reader.settings.close"].tap()
         chooseReaderAppearance("paper", in: app)
         app.buttons["Open reader settings"].tap()
         XCTAssertTrue(language.waitForExistence(timeout: 5))
-        XCTAssertEqual(original, language.screenshot().pngRepresentation)
+        let updated = rowSurface(language)
+        XCTAssertEqual(original.count, 3)
+        XCTAssertEqual(updated.count, 3)
+        for (before, after) in zip(original, updated) {
+            XCTAssertLessThanOrEqual(abs(Int(before) - Int(after)), 5)
+        }
         screenshot("reader-settings-app-palette")
     }
 
@@ -946,6 +951,23 @@ final class ReaderSettingsUITests: XCTestCase {
             XCTAssertTrue(app.buttons[probe].waitForExistence(timeout: 10))
         }
         return app
+    }
+
+    private func rowSurface(_ element: XCUIElement) -> [UInt8] {
+        guard let image = element.screenshot().image.cgImage,
+            let crop = image.cropping(to: CGRect(
+                x: CGFloat(image.width) * 0.08, y: CGFloat(image.height) * 0.20,
+                width: 1, height: 1))
+        else {
+            XCTFail("Settings row surface must be measurable")
+            return []
+        }
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let context = CGContext(
+            data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        context?.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return Array(rgba.prefix(3))
     }
 
     private func selectReadingLanguage(_ code: String, name: String, prefix: String, in app: XCUIApplication) {

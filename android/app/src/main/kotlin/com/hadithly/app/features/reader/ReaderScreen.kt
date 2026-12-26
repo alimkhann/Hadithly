@@ -637,8 +637,8 @@ fun ReaderScreen(
                                                 )
                                             ),
                                             state.translationOptions,
-                                            state.publishedPassages.values.firstNotNullOfOrNull {
-                                                    block ->
+                                            state.publishedPassages.values
+                                                .firstNotNullOfOrNull { block ->
                                                 if (block.selectedBySearch) {
                                                     null
                                                 } else {
