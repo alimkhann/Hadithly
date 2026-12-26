@@ -305,7 +305,7 @@ class PurchaseManager(context: Context, apiKey: String, private val scope: Corou
                 } else if (restoring &&
                     !active.getOrDefault(false)
                 ) {
-                    "No active Pro purchase was found for this Hadithly account. Use the account that purchased Pro."
+                    "No active Hadithly+ purchase was found for this Hadithly account. Use the account that purchased Hadithly+."
                 } else {
                     null
                 }

@@ -138,6 +138,48 @@ describe("Q2 HTTP to reconciliation to quota", () => {
     }
     expect(await f.t.run(ctx => ctx.db.query("subscriptionWebhookReceipts").collect())).toHaveLength(6);
   });
+  test.each([monthly, "com.hadithly.app.pro.annual"])(
+    "Dev TestFlight grants only the original account's sandbox receipt for %s",
+    async productId => {
+      vi.stubEnv("REVENUECAT_ENVIRONMENT", "SANDBOX");
+      vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.eu-west-1.convex.cloud");
+      vi.stubEnv("REVENUECAT_PLAY_PRODUCTS", "");
+      const f = await fixture();
+      const other = f.t.withIdentity({ subject: "user_other" });
+      await other.mutation(api.users.ensureCurrentUser, {});
+      function appleSnapshot(isSandbox: boolean) {
+        const result = snapshot({ [productId]: subscription({ is_sandbox: isSandbox }) });
+        result.subscriber.entitlements.pro.product_identifier = productId;
+        return result;
+      }
+      provider.mockImplementation(async () => Response.json(appleSnapshot(false)));
+      expect(await f.owner.action(api.actions.subscriptions.refresh, { expectedAccountId: "user_owner" })).toBe(false);
+      expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 5 });
+
+      provider.mockClear();
+      expect((await post(f.t, event("INITIAL_PURCHASE", "live-event"))).status).toBe(200);
+      await drain(f.t);
+      expect(provider).not.toHaveBeenCalled();
+
+      provider.mockImplementation(async () => Response.json(appleSnapshot(true)));
+      const purchase = event("INITIAL_PURCHASE", "sandbox-purchase", { environment: "SANDBOX" });
+      expect((await post(f.t, purchase)).status).toBe(200);
+      await drain(f.t);
+      expect(await f.owner.query(api.subscriptions.getStatus, {})).toMatchObject({
+        accountId: "user_owner", subscriptionTier: "pro", store: "app_store", phase: "paid",
+        entitlementExpiresAt: now + 1000,
+      });
+      expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 100 });
+
+      // The native purchase/restore confirmation calls this same authenticated refresh.
+      expect(await f.owner.action(api.actions.subscriptions.refresh, { expectedAccountId: "user_owner" })).toBe(true);
+      expect(await other.action(api.actions.subscriptions.refresh, { expectedAccountId: "user_other" })).toBe(false);
+      expect(await other.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 5 });
+      vi.setSystemTime(now + 1000);
+      expect(await f.owner.query(api.subscriptions.getStatus, {})).toMatchObject({ subscriptionTier: "free" });
+      expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 5 });
+    },
+  );
   test("an old critical event reconciles current access; transient failure retries; ordinary outage preserves finite paid time", async () => {
     const f = await fixture();
     provider.mockImplementation(async () => Response.json(snapshot({ [monthly]: subscription({ expires_date: new Date(now + 3600000).toISOString() }) })));

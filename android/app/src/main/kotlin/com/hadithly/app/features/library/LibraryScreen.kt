@@ -1,5 +1,6 @@
 package com.hadithly.app.features.library
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,25 +29,36 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -61,9 +73,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -85,10 +100,14 @@ import com.hadithly.app.core.offline.InstalledPublisherTopics
 import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.ReviewedTopicLanding
 import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.settings.performAppHapticFeedback
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
+import com.hadithly.app.core.theme.FloatingSheet
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.core.theme.floatingSheetScrollEdge
+import com.hadithly.app.core.theme.sheetCloseGlass
 import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.main.RootTabHeading
 import com.hadithly.app.features.main.mainTabContentPadding
@@ -123,7 +142,6 @@ internal fun LibraryScreen(
     shelfSelection: String? = null,
     onShelfSelection: (String) -> Unit = {},
     onChoosingEdition: () -> Unit = {},
-    onOpenEdition: ((String, String, ReaderEntryOrigin?) -> Unit)? = null,
     topicRouteEpoch: Long = 0,
     onOpenTopic: ((ReaderOpenTarget, Long) -> Unit)? = null,
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
@@ -369,13 +387,15 @@ internal fun LibraryScreen(
             if (!app.library.isActionCurrent(libraryOwner)) {
                 null
             } else {
-                app.offline.collectionTranslationCoverage(slug).takeIf {
+                app.offline.collectionTranslationCoverage(
+                    slug,
+                    includeExactCoverage = true
+                ).takeIf {
                     app.library.isActionCurrent(libraryOwner)
                 }
             }
         },
         onOpenCollection = onOpenCollection,
-        onOpenEdition = onOpenEdition,
         onBrowseTopics = if (topicScope != null && onOpenTopic != null) {
             {
                 if (app.library.isActionCurrent(libraryOwner) &&
@@ -420,26 +440,52 @@ internal fun LibraryContent(
     downloadStore: OfflineStore? = null,
     downloadIsCurrent: () -> Boolean = { false },
     coverageLoader: (suspend (String) -> CollectionCoverageSnapshot?)? = null,
-    onOpenEdition: ((String, String, ReaderEntryOrigin?) -> Unit)? = null,
     onBrowseTopics: (() -> Unit)? = null,
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
     val collections =
         remember(readerRows) { libraryWorkCards(readerRows) }
-    var chooser by remember { mutableStateOf<String?>(null) }
+    var chooser by remember(coverageOwner) { mutableStateOf<String?>(null) }
     var coverage by remember(coverageOwner) { mutableStateOf<CollectionCoverageRequest?>(null) }
     fun chooseEdition(key: String) {
         onChoosingEdition()
         chooser = key
     }
-    val selectedWork = collections.firstOrNull { it.key == chooser && it.editions.size > 1 }
-    LaunchedEffect(chooser, selectedWork) {
+    val selectedWork = collections.firstOrNull { it.key == chooser }
+    fun hasUnloadedChoices(card: LibraryWorkCard) =
+        card.mayHaveUnloadedEditions(downloadStore?.layeredCatalogIncomplete == true)
+    fun canChooseEdition(card: LibraryWorkCard) =
+        (downloadStore == null || coverageOwner != null) &&
+            (card.editions.size > 1 || hasUnloadedChoices(card))
+    var discovering by remember(chooser, coverageOwner) { mutableStateOf(false) }
+    var discoveryAttempt by remember(chooser, coverageOwner) { mutableStateOf(0) }
+    LaunchedEffect(chooser, selectedWork == null) {
         if (chooser != null && selectedWork == null) chooser = null
+    }
+    LaunchedEffect(chooser, coverageOwner, discoveryAttempt) {
+        if (coverageOwner != null && selectedWork?.let(::hasUnloadedChoices) == true &&
+            downloadStore != null && downloadIsCurrent()
+        ) {
+            discovering = true
+            try {
+                downloadStore.discoverSettingsSources()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep verified choices and the explicit retry; never widen the catalog on failure.
+            } finally {
+                discovering = false
+            }
+        }
     }
     fun defaultEdition(card: LibraryWorkCard): LibraryEdition =
         card.editions.firstOrNull { it.slug == preferredEditions[card.tag] } ?: card.defaultEdition
+    fun canShowCoverage(card: LibraryWorkCard): Boolean =
+        coverageOwner != null && coverageLoader != null &&
+            downloadStore?.isLayeredCollection(defaultEdition(card).slug) != false
     fun openCoverage(card: LibraryWorkCard, downloads: Boolean = false) {
-        if (coverageOwner == null || coverageLoader == null) return
+        val available = if (downloads) downloadStore != null else canShowCoverage(card)
+        if (coverageOwner == null || !available) return
         onChoosingEdition()
         val edition = defaultEdition(card)
         val source = when (edition.source) {
@@ -503,6 +549,7 @@ internal fun LibraryContent(
                     onSelectedWork = onShelfSelection,
                     open = { openCard(it, null) },
                     editions = { chooseEdition(it.key) },
+                    canChooseEdition = ::canChooseEdition,
                     coverage = if (coverageOwner != null &&
                         coverageLoader != null
                     ) {
@@ -510,6 +557,7 @@ internal fun LibraryContent(
                     } else {
                         null
                     },
+                    canShowCoverage = ::canShowCoverage,
                     downloads = if (coverageOwner != null &&
                         downloadStore != null
                     ) {
@@ -593,16 +641,12 @@ internal fun LibraryContent(
                                     positionsState,
                                     guestPositions[edition.slug]
                                 ),
-                                onChooseEdition = if (collection.editions.size >
-                                    1
-                                ) {
+                                onChooseEdition = if (canChooseEdition(collection)) {
                                     ({ chooseEdition(collection.key) })
                                 } else {
                                     null
                                 },
-                                onCoverage = if (coverageOwner != null &&
-                                    coverageLoader != null
-                                ) {
+                                onCoverage = if (canShowCoverage(collection)) {
                                     ({ openCoverage(collection) })
                                 } else {
                                     null
@@ -657,16 +701,12 @@ internal fun LibraryContent(
                             positionsState,
                             guestPositions[edition.slug]
                         ),
-                        onChooseEdition = if (collection.editions.size >
-                            1
-                        ) {
+                        onChooseEdition = if (canChooseEdition(collection)) {
                             ({ chooseEdition(collection.key) })
                         } else {
                             null
                         },
-                        onCoverage = if (coverageOwner != null &&
-                            coverageLoader != null
-                        ) {
+                        onCoverage = if (canShowCoverage(collection)) {
                             ({ openCoverage(collection) })
                         } else {
                             null
@@ -706,15 +746,18 @@ internal fun LibraryContent(
     if (selectedWork != null) {
         LibraryEditionChooser(
             work = selectedWork,
+            initialSlug = defaultEdition(selectedWork).slug,
+            discovering = discovering,
+            canRetryDiscovery = hasUnloadedChoices(selectedWork),
+            onRetryDiscovery = { discoveryAttempt++ },
             loading = loading,
             summary = { slug ->
                 summaryFor(slug, summaries[slug], progress, positionsState, guestPositions[slug])
             },
             onDismiss = { chooser = null },
-            onOpen = { edition ->
+            onSave = { edition ->
                 chooser = null
                 onRememberEdition(selectedWork.tag, edition.slug)
-                (onOpenEdition ?: onOpenCollection)(edition.slug, edition.name, null)
             }
         )
     }
@@ -859,38 +902,49 @@ private fun LibraryCatalogContinuation(
 @Composable
 private fun LibraryEditionChooser(
     work: LibraryWorkCard,
+    initialSlug: String,
+    discovering: Boolean,
+    canRetryDiscovery: Boolean,
+    onRetryDiscovery: () -> Unit,
     loading: Boolean,
     summary: (String) -> CollectionProgressSummary?,
     onDismiss: () -> Unit,
-    onOpen: (LibraryEdition) -> Unit
+    onSave: (LibraryEdition) -> Unit
 ) {
     val colors = LocalHadithlyColors.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(work.title) },
-        text = {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().widthIn(
-                    max = 480.dp
-                ).testTag("library.editions"),
+    val view = LocalView.current
+    var draft by remember(work.key) { mutableStateOf(initialSlug) }
+    val selected = work.editions.firstOrNull { it.slug == draft }
+    val scroll = rememberScrollState()
+    FloatingSheet(fraction = .84f, fitContent = true, onDismiss = onDismiss) { close, closeThen ->
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.library_choose_edition),
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    color = colors.textPrimary,
+                    style = ChromeType.title
+                )
+                IconButton(
+                    onClick = close,
+                    modifier = Modifier.size(44.dp).sheetCloseGlass()
+                ) {
+                    Icon(Icons.Filled.Close, nativeText("Cancel"), tint = colors.textPrimary)
+                }
+            }
+            Text(work.title, color = colors.textSecondary, style = ChromeType.label)
+            Column(
+                Modifier.fillMaxWidth().weight(1f, fill = false)
+                    .floatingSheetScrollEdge(scroll).verticalScroll(scroll)
+                    .selectableGroup().testTag("library.editions"),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs)
             ) {
-                item {
-                    Text(
-                        stringResource(R.string.library_choose_edition),
-                        color = colors.textSecondary
-                    )
-                }
-                listItemsIndexed(work.editions, key = { _, edition ->
-                    edition.slug
-                }) { _, edition ->
-                    Column(
-                        modifier = Modifier.fillMaxWidth()
-                            .testTag("library.edition.${edition.slug}")
-                            .clickable { onOpen(edition) }
-                            .padding(vertical = Spacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-                    ) {
+                work.editions.forEach { edition ->
+                    key(edition.slug) {
+                        val active = edition.slug == draft
                         val label = when (edition.source) {
                             LibraryEditionSource.STANDARD -> "Sunnah.now"
                             LibraryEditionSource.SUNNAH_COM -> "Sunnah.com"
@@ -906,16 +960,68 @@ private fun LibraryEditionChooser(
                             )
                             null -> edition.name
                         }
-                        Text(label, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                        ProgressSlot(summary(edition.slug), loading)
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = active,
+                                role = Role.RadioButton,
+                                onClick = {
+                                    if (!active) {
+                                        view.performAppHapticFeedback(
+                                            HapticFeedbackConstants.CLOCK_TICK
+                                        )
+                                    }
+                                    draft = edition.slug
+                                }
+                            )
+                                .testTag("library.edition.${edition.slug}")
+                                .padding(vertical = Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                        ) {
+                            RadioButton(
+                                selected = active,
+                                onClick = null,
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = colors.interactive,
+                                    unselectedColor = colors.textSecondary
+                                )
+                            )
+                            Column(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                            ) {
+                                Text(
+                                    label,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textPrimary
+                                )
+                                ProgressSlot(summary(edition.slug), loading)
+                            }
+                        }
                     }
                 }
+                if (discovering) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(24.dp))
+                    }
+                } else if (canRetryDiscovery) {
+                    TextButton(onClick = onRetryDiscovery) { Text(nativeText("Try again")) }
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(nativeText("Cancel")) }
+            Button(
+                onClick = { selected?.let { edition -> closeThen { onSave(edition) } } },
+                enabled = selected != null,
+                shape = ChromeShapes.pill,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.interactive,
+                    contentColor = colors.onInteractive
+                ),
+                modifier = Modifier.fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .testTag("library.editions.save")
+            ) { Text(nativeText("Save"), style = ChromeType.body) }
         }
-    )
+    }
 }
 
 @Composable
@@ -1020,8 +1126,16 @@ private fun GridCollection(
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         modifier = modifier.fillMaxWidth().combinedClickable(
             onClick = { onClick(origin.capture()) },
-            onLongClickLabel = if (onCoverage != null) nativeText("Collection actions") else null,
-            onLongClick = onCoverage?.let { { actions = true } }
+            onLongClickLabel = if (onCoverage != null || onDownloads != null) {
+                nativeText("Collection actions")
+            } else {
+                null
+            },
+            onLongClick = if (onCoverage != null || onDownloads != null) {
+                ({ actions = true })
+            } else {
+                null
+            }
         ).semantics { contentDescription = name }
     ) {
         CollectionActionsMenu(actions, {
@@ -1064,8 +1178,16 @@ private fun ListCollection(
             origin.modifier
         ).wadiGlass(ChromeShapes.control).combinedClickable(
             onClick = { onClick(origin.capture()) },
-            onLongClickLabel = if (onCoverage != null) nativeText("Collection actions") else null,
-            onLongClick = onCoverage?.let { { actions = true } }
+            onLongClickLabel = if (onCoverage != null || onDownloads != null) {
+                nativeText("Collection actions")
+            } else {
+                null
+            },
+            onLongClick = if (onCoverage != null || onDownloads != null) {
+                ({ actions = true })
+            } else {
+                null
+            }
         ).padding(Spacing.md).semantics {
             contentDescription = name
         }
@@ -1094,6 +1216,7 @@ internal fun CollectionActionsMenu(
         if (chooseEdition != null) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.library_choose_edition)) },
+                leadingIcon = { Icon(Icons.Filled.MenuBook, null) },
                 onClick = {
                     dismiss()
                     chooseEdition()

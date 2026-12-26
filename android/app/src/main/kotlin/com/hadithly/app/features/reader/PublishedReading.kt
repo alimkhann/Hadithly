@@ -54,6 +54,12 @@ internal fun acceptsPublishedSourceChange(
     hasGuestPublisherPin: Boolean
 ): Boolean = profileChanged || hasSearchSelection || (explicitDefaultSource && hasGuestPublisherPin)
 
+internal fun publishedTranslationRequested(
+    locale: String,
+    visible: Boolean,
+    exactPin: Boolean = false
+): Boolean = locale != "ar" && (visible || exactPin)
+
 internal fun publishedArabicVisible(
     layered: Boolean,
     locale: String,

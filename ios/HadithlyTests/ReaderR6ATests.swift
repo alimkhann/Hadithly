@@ -185,7 +185,8 @@ final class ReaderR6ATests: XCTestCase {
         sourceUrl: String = "https://sunnah.now/bukhari/about",
         narrator: String? = nil,
         provider: String = "sunnah_now",
-        arabicEditionDigest: String? = nil
+        arabicEditionDigest: String? = nil,
+        layeredPrimaryNumber: String? = nil
     ) -> ReaderHadith {
         ReaderHadith(
             _id: "fixture-\(providerHadithId)",
@@ -199,6 +200,7 @@ final class ReaderR6ATests: XCTestCase {
             englishText: "Text.",
             narrator: narrator,
             referenceDisplay: "\(collectionName) · Hadith \(providerHadithId)",
+            layeredPrimaryNumber: layeredPrimaryNumber,
             collectionName: collectionName,
             chapterName: nil,
             authenticity: ReaderAuthenticity(
@@ -550,9 +552,10 @@ final class ReaderR6ATests: XCTestCase {
 
     func testFullyCachedRequiresCompletePages() {
         XCTAssertTrue(ReaderVolumeRange.isFullyCached(pages: [page(ids: ["57"])]))
-        XCTAssertTrue(ReaderVolumeRange.isFullyCached(
-            pages: [page(ids: ["57"], hasMore: true), page(ids: ["58"], page: 2)]
-        ))
+        XCTAssertTrue(
+            ReaderVolumeRange.isFullyCached(
+                pages: [page(ids: ["57"], totalPages: 2, hasMore: true), page(ids: ["58"], page: 2, totalPages: 2)]
+            ))
         XCTAssertFalse(ReaderVolumeRange.isFullyCached(pages: []))
         XCTAssertFalse(ReaderVolumeRange.isFullyCached(
             pages: [page(ids: ["57"], hasMore: true)]
@@ -560,13 +563,21 @@ final class ReaderR6ATests: XCTestCase {
         XCTAssertFalse(ReaderVolumeRange.isFullyCached(
             pages: [page(ids: [], placeholder: true), page(ids: ["57"], page: 2)]
         ), "a skipped placeholder page means the volume is not fully cached")
+        XCTAssertFalse(ReaderVolumeRange.isFullyCached(pages: [page(ids: ["58"], page: 2, totalPages: 2)]))
+        let changed = ReaderPageResult(
+            items: [hadith(providerHadithId: "58")], page: 2, pageSize: 1,
+            totalPages: 2, hasMore: false, contentVersion: "cv2", paginationVersion: 1, pageKey: "pg2")
+        XCTAssertFalse(
+            ReaderVolumeRange.isFullyCached(pages: [page(ids: ["57"], totalPages: 2, hasMore: true), changed]))
     }
 
     func testCornerTextAppendsRangeOnlyWhenCached() {
         XCTAssertEqual(
             ReaderVolumeRange.cornerText(
                 volumeTitle: "Volume 2",
-                pages: [page(ids: ["57", "58"], hasMore: true), page(ids: ["59"], page: 2)]
+                pages: [
+                    page(ids: ["57", "58"], totalPages: 2, hasMore: true), page(ids: ["59"], page: 2, totalPages: 2),
+                ]
             ),
             "Volume 2: 57–59"
         )
@@ -586,6 +597,29 @@ final class ReaderR6ATests: XCTestCase {
             ReaderVolumeRange.cornerText(volumeTitle: "Volume 2", pages: []),
             "Volume 2"
         )
+    }
+
+    func testLayeredRangeUsesPrintedLabelAndNeverCanonicalSlug() {
+        let first = hadith(providerHadithId: "sunnah-now-bukhari-1", provider: "layered", layeredPrimaryNumber: "1")
+        let last = hadith(providerHadithId: "sunnah-now-bukhari-7", provider: "layered", layeredPrimaryNumber: "7")
+        let page = ReaderPageResult(
+            items: [first, last], page: 1, pageSize: 2, totalPages: 1,
+            hasMore: false, contentVersion: "cv1:layered:fixture", paginationVersion: 3, pageKey: "pg1:fixture")
+        XCTAssertEqual(ReaderVolumeRange.cornerText(volumeTitle: "Volume 1", pages: [page]), "Volume 1: 1–7")
+        let unnumbered = hadith(providerHadithId: "canonical-address", provider: "layered")
+        XCTAssertNil(unnumbered.rangeDisplayNumber)
+    }
+
+    func testCrossVolumeTitleNeverFallsBackToRawID() {
+        let volume = OutlineVolume(volumeId: "volume-7", title: "", hadithCount: 2)
+        XCTAssertEqual(volume.navigationTitle, "Volume 7")
+        let named = OutlineVolume(
+            volumeId: "volume-7", title: "Volume 7", firstChapterTitle: "Belief",
+            hadithCount: 2, firstChapterArabicTitle: "الإيمان")
+        XCTAssertEqual(named.navigationTitle, "Belief")
+        XCTAssertEqual(
+            ReaderVolumeHeaderTitle.actualTitle(volume: named, arabicVisible: true, translationVisible: false),
+            "الإيمان")
     }
 
     func testVolumeHeaderOnlyOnFirstPage() {

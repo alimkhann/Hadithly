@@ -603,7 +603,7 @@ fun QuotaPaywallSheet(
                                 when {
                                     memberManagement -> Unit
                                     state.hasProEntitlement -> Text(
-                                        nativeText("Hadithly Pro is active"),
+                                        stringResource(R.string.subscription_member_active),
                                         color = Color.White
                                     )
                                     localStorePreview -> PaywallPlanSelectionGroup(selected) {

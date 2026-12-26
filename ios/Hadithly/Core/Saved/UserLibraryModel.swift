@@ -137,6 +137,7 @@ final class UserLibraryModel {
     private let guestReaderMotion = ReaderMotionGate()
     private var readerMotion: ReaderMotionGate { sync?.readerMotion ?? guestReaderMotion }
     private let guestData: GuestDataStore
+    @ObservationIgnored private var loadedGuestSavedRevision: UUID?
     private let currentSession: () -> LibrarySyncSession?
     private var scopedOwner: LibrarySyncOwner?
     private var scopedSession: LibrarySyncSession?
@@ -723,7 +724,7 @@ final class UserLibraryModel {
                 )
             )
         }
-        loadGuestData()
+        loadGuestData(afterProgressSave: true)
     }
 
     // MARK: - Owned subscriptions
@@ -834,6 +835,7 @@ final class UserLibraryModel {
         deferredSnapshotsTask = nil
         deferredSnapshots.removeAll()
         positionsSnapshotVersion = -1
+        loadedGuestSavedRevision = nil
         guestData.discardDecodedPartitions()
         epoch = UUID()
         retryTask?.cancel()
@@ -857,7 +859,7 @@ final class UserLibraryModel {
 
     // MARK: - Guest data
 
-    private func loadGuestData() {
+    private func loadGuestData(afterProgressSave: Bool = false) {
         guard !isSignedIn() else { return }
         defer {
             lastWriteFailed = guestData.lastWriteFailed
@@ -865,6 +867,15 @@ final class UserLibraryModel {
             positionsLoadState = loadState
             positionsComplete = !lastWriteFailed
         }
+        progress = guestData.progressDrafts().map { draft in
+            ProgressEntry(
+                collectionSlug: draft.collectionSlug,
+                hadith: Self.progressRef(from: draft),
+                position: draft.readingPosition,
+                updatedAt: draft.updatedAt
+            )
+        }
+        if afterProgressSave, loadedGuestSavedRevision == guestData.savedRevision { return }
         bookmarks = guestData.bookmarkDrafts().map { draft in
             SavedEntry(
                 rowId: "guest-bookmark-\(draft.hadithId)",
@@ -888,16 +899,9 @@ final class UserLibraryModel {
                 hadith: Self.ref(from: draft)
             )
         }
-        progress = guestData.progressDrafts().map { draft in
-            ProgressEntry(
-                collectionSlug: draft.collectionSlug,
-                hadith: Self.progressRef(from: draft),
-                position: draft.readingPosition,
-                updatedAt: draft.updatedAt
-            )
-        }
         folders = guestData.folderDrafts().map { SavedFolder(id: $0.localId, name: $0.name, createdAt: $0.createdAt) }
         rebuildGuestSavedItems(memberships: guestData.savedMembershipDrafts())
+        loadedGuestSavedRevision = guestData.savedRevision
     }
 
     private func rebuildGuestSavedItems(memberships: [GuestSavedMembershipDraft] = []) {

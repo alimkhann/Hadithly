@@ -6,6 +6,7 @@ import com.hadithly.app.core.offline.LayeredTranslationOption
 import com.hadithly.app.core.preferences.PublishedReadingSource
 import com.hadithly.app.core.preferences.UnifiedReadingProfile
 import com.hadithly.app.features.reader.publishedArabicVisible
+import com.hadithly.app.features.reader.publishedTranslationRequested
 import com.hadithly.app.features.reader.resolvePublishedReading
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -47,6 +48,15 @@ class PublishedReadingPolicyTest {
     fun arabicLocaleDoesNotRenderBlankWhenArabicWasHidden() {
         assertTrue(publishedArabicVisible(layered = true, locale = "ar", preference = false))
         assertFalse(publishedArabicVisible(layered = true, locale = "ru", preference = false))
+    }
+
+    @Test
+    fun hiddenTranslationDoesNotFetchPrimaryOrComparisonUnlessExactPrimaryPinned() {
+        assertFalse(publishedTranslationRequested("en", visible = false))
+        assertFalse(publishedTranslationRequested("ru", visible = false))
+        assertTrue(publishedTranslationRequested("en", visible = false, exactPin = true))
+        assertTrue(publishedTranslationRequested("en", visible = true))
+        assertFalse(publishedTranslationRequested("ar", visible = true, exactPin = true))
     }
 
     @Test

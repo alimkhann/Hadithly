@@ -33,6 +33,29 @@ final class SupportedLanguagesTests: XCTestCase {
         }
     }
 
+    func testNativePickersUseCountryPriorityWithoutExpandingReleasedLanguages() {
+        for (country, regional) in [("KZ", "kk"), ("KG", "ky"), ("UZ", "uz"), ("TJ", "tg"), ("TM", "tk")] {
+            let preview = SupportedLanguages.pickerLanguages(
+                websitePreview: true, preferredLanguages: ["ru-RU"], region: country)
+            XCTAssertEqual(Array(preview.prefix(3)).map(\.code), [regional, "ru", "en"])
+            let release = SupportedLanguages.pickerLanguages(
+                websitePreview: false, preferredLanguages: ["ru-RU"], region: country)
+            let allowed = Set(SupportedLanguages.all.map(\.code))
+            XCTAssertEqual(Set(release.map(\.code)), allowed)
+            let expected = [regional, "ru", "en"].filter { allowed.contains($0) }
+            XCTAssertEqual(Array(release.prefix(expected.count)).map(\.code), expected)
+        }
+        let restricted = SupportedLanguages.pickerLanguages(
+            available: ["en", "ru"], websitePreview: true, preferredLanguages: ["kk-KZ"], region: "KZ"
+        )
+        XCTAssertEqual(restricted.map(\.code), ["ru", "en"])
+        XCTAssertFalse(restricted.contains { $0.code == "kk" })
+        let resolved = SupportedLanguages.pickerLanguages(
+            websitePreview: false, preferredLanguages: ["en-US"], region: "US",
+            resolvedSuggestions: ["kk", "ru", "en"])
+        XCTAssertEqual(Array(resolved.prefix(3)).map(\.code), ["kk", "ru", "en"])
+    }
+
     func testWebsitePreviewPinsKazakhRegardlessOfDeviceLanguage() {
         for preferred in [["ru-KZ"], ["en-US"], ["kk-Cyrl-KZ"]] {
             let result = SupportedLanguages.websiteOrdered(preferredLanguages: preferred, region: "KZ")

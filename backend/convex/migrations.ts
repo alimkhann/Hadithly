@@ -1,3 +1,5 @@
+import { collectLegacyReaderVolume, invalidateLegacyReaderLayouts } from "./lib/legacyReaderVolume";
+import type { ReaderVolumeAddress } from "./lib/legacyReaderVolume";
 import { prepareOutline, unpackVolumes } from "./lib/outlineStorage";
 import { advanceLibraryVersion } from "./lib/librarySyncVersions";
 import type { Id } from "./_generated/dataModel";
@@ -130,12 +132,14 @@ export const migrateF1Hadiths = internalMutation({
         updatedAt: now,
       });
     const result = await ctx.db.query("hadiths").paginate(args.paginationOpts);
+    const changedVolumes = new Map<string, ReaderVolumeAddress>();
     for (const hadith of result.page) {
       const identity = canonicalHadithIdentity({
         provider: hadith.provider,
         collectionSlug: hadith.collectionSlug,
         providerHadithId: hadith.providerHadithId,
       });
+      collectLegacyReaderVolume(changedVolumes, hadith);
       await ctx.db.patch(hadith._id, {
         canonicalId: identity.canonicalId,
         authenticity: hadith.authenticity ?? migrateLegacyAuthenticity({
@@ -154,6 +158,7 @@ export const migrateF1Hadiths = internalMutation({
       });
     }
 
+    await invalidateLegacyReaderLayouts(ctx, changedVolumes);
     return {
       migrated: result.page.length,
       continueCursor: result.continueCursor,
@@ -175,6 +180,7 @@ export const migrateR6SourceLabels = internalMutation({
     const result = await ctx.db.query("hadiths").paginate(args.paginationOpts);
     let repaired = 0;
     let unchanged = 0;
+    const changedVolumes = new Map<string, ReaderVolumeAddress>();
     for (const hadith of result.page) {
       const claim = hadith.authenticity;
       if (
@@ -182,6 +188,7 @@ export const migrateR6SourceLabels = internalMutation({
         claim.verificationMethod === "manual_collection_mapping" &&
         claim.sourceName === "Sunnah.com"
       ) {
+        collectLegacyReaderVolume(changedVolumes, hadith);
         await ctx.db.patch(hadith._id, {
           authenticity: authenticityForProviderHadith(hadith.collectionSlug),
         });
@@ -191,6 +198,7 @@ export const migrateR6SourceLabels = internalMutation({
       }
     }
 
+    await invalidateLegacyReaderLayouts(ctx, changedVolumes);
     return {
       scanned: result.page.length,
       repaired,

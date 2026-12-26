@@ -122,19 +122,41 @@ enum ReaderHapticDispatcher {
     }
 }
 
-@MainActor
-final class ReaderIdleTouchActivity {
-    private(set) var isActive = false
-    private var lastRelease: TimeInterval?
+struct ReaderChromeScrollIntent {
+    private var previousOffset: CGFloat?
+    private var previousExtent: CGFloat?
+    private var travel: CGFloat = 0
+    private static let threshold: CGFloat = 24
 
-    func record(_ active: Bool, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        isActive = active
-        if !active { lastRelease = time }
-    }
+    mutating func reset() { self = Self() }
+    mutating func finishGesture() { travel = 0 }
 
-    func remaining(at time: TimeInterval, startedAt: TimeInterval) -> TimeInterval? {
-        guard !isActive else { return nil }
-        return max(0, max(startedAt, lastRelease ?? startedAt) + 8 - time)
+    mutating func update(offset: CGFloat, extent: CGFloat, userScrolling: Bool, chromeVisible: Bool) -> Bool? {
+        guard offset.isFinite, extent.isFinite, extent > 0, offset >= 0, offset <= extent else {
+            reset()
+            return nil
+        }
+        defer {
+            previousOffset = offset
+            previousExtent = extent
+        }
+        guard userScrolling, let previousOffset, previousExtent == extent else {
+            travel = 0
+            return nil
+        }
+        let delta = offset - previousOffset
+        guard delta != 0 else { return nil }
+        if travel.sign != delta.sign { travel = 0 }
+        travel += delta
+        if chromeVisible, travel >= Self.threshold {
+            travel = 0
+            return false
+        }
+        if !chromeVisible, travel <= -Self.threshold {
+            travel = 0
+            return true
+        }
+        return nil
     }
 }
 

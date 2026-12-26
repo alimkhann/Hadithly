@@ -437,7 +437,11 @@ private struct HomeBookCarousel: View {
                                     open(card, source)
                                 } label: {
                                     CollectionCover.catalog(slug: card.slug)
-                                        .readerEntrySource(source, in: namespace)
+                                        .readerEntrySource(source, in: namespace) { frame in
+                                            WelcomeStrip.scale(
+                                                offset: frame.frame(in: .global).midX - center,
+                                                stride: stride, reduced: reduced)
+                                        }
                                         .frame(width: width, height: viewport.size.height)
                                         .visualEffect { cover, frame in
                                             let offset = frame.frame(in: .global).midX - center
@@ -651,6 +655,7 @@ extension EnvironmentValues {
 enum HomePlusMotionPolicy {
     static let tapDuration: Double = 0.30
     static let revealHold: Double = 0.10
+    static let dismissDuration: Double = 0.17
 
     // The template image is 420 × 55, with 51 visible rows.
     static let visibleWordmarkRatio: CGFloat = 51 / 420
@@ -670,6 +675,13 @@ enum HomePlusMotionPolicy {
 
     static func allowsMotion(reduced: Bool, lowPower: Bool, homeVisible: Bool) -> Bool {
         !reduced && !lowPower && homeVisible
+    }
+
+    static func reversesOnReturn(
+        opened: ReadingActivityScope?, current: ReadingActivityScope?, member: Bool,
+        headerOnscreen: Bool, motionAllowed: Bool
+    ) -> Bool {
+        opened != nil && opened == current && !member && headerOnscreen && motionAllowed
     }
 }
 
@@ -691,7 +703,7 @@ private struct HomePlusWordmark: View {
     @State private var idleScale: CGFloat = 1
     @State private var tapping = false
     @State private var pressScale: CGFloat = 1
-    @State private var requestedOpen = false
+    @State private var openedScope: ReadingActivityScope?
     @State private var headerOnscreen = true
     @State private var measuredMarkWidth: CGFloat?
     @State private var tapTask: Task<Void, Never>?
@@ -701,6 +713,7 @@ private struct HomePlusWordmark: View {
     private var plusHeight: CGFloat {
         (measuredMarkWidth ?? wordmarkWidth) * HomePlusMotionPolicy.visibleWordmarkRatio
     }
+    private var requestedOpen: Bool { openedScope != nil }
     private var motionAllowed: Bool {
         HomePlusMotionPolicy.allowsMotion(reduced: reduced, lowPower: lowPower, homeVisible: homeVisible)
     }
@@ -733,15 +746,16 @@ private struct HomePlusWordmark: View {
         .task(id: idleAllowed) { await idleLoop() }
         .onChange(of: headerOnscreen) { _, visible in if !visible && !requestedOpen { resetTap() } }
         .onChange(of: homeVisible) { _, visible in
-            if visible && requestedOpen { resetTap() } else if !visible && !requestedOpen { resetTap() }
+            if visible { settleReturningHome() } else if !requestedOpen { resetTap() }
         }
+        .onAppear { if homeVisible { settleReturningHome() } }
         .onChange(of: scope) { _, _ in resetTap() }
         .onChange(of: reduced) { _, value in if value && tapping { resetTap() } }
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
             lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
             if lowPower && tapping { resetTap() }
         }
-        .onDisappear { resetTap() }
+        .onDisappear { if !requestedOpen { resetTap() } }
     }
 
     private var glyph: some View {
@@ -865,7 +879,6 @@ private struct HomePlusWordmark: View {
         tapping = true
         withAnimation(.easeOut(duration: 0.10)) { pressScale = 0.94 }
         ripple = 0
-        reveal = 0
         tapTask?.cancel()
         tapTask = Task { @MainActor in
             // One display interval establishes the initial cross before its
@@ -884,20 +897,28 @@ private struct HomePlusWordmark: View {
                 resetTap()
                 return
             }
-            requestedOpen = true
+            openedScope = scope
             tapping = false
             if !onOpen(scope) { resetTap() }
         }
     }
 
-    @MainActor private func resetTap() {
+    @MainActor private func settleReturningHome() {
+        guard requestedOpen else { return }
+        let reverse = HomePlusMotionPolicy.reversesOnReturn(
+            opened: openedScope, current: scope, member: member,
+            headerOnscreen: headerOnscreen, motionAllowed: motionAllowed)
+        resetTap(reverse: reverse)
+    }
+
+    @MainActor private func resetTap(reverse: Bool = false) {
         tapTask?.cancel()
         tapTask = nil
         tapping = false
-        requestedOpen = false
+        openedScope = nil
         pressScale = 1
-        reveal = 0
         ripple = 0
+        withAnimation(reverse ? .easeOut(duration: HomePlusMotionPolicy.dismissDuration) : nil) { reveal = 0 }
     }
 
     @MainActor private func idleLoop() async {

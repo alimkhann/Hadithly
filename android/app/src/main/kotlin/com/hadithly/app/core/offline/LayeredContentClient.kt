@@ -7,6 +7,7 @@ import java.io.InterruptedIOException
 import java.net.SocketException
 import java.net.URI
 import java.net.UnknownHostException
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.currentCoroutineContext
@@ -75,6 +76,34 @@ internal class LayeredContentClient private constructor(
         }
     }
 
+    class DefaultCoverageUnavailable : IOException("Default translation coverage is not supported")
+
+    suspend fun defaultTranslationCoverage(
+        candidates: Map<String, String>,
+        locale: String
+    ): List<LayeredReadingCoverage> {
+        require(candidates.size <= 8)
+        return query(
+            "getLayeredDefaultTranslationCoverage",
+            16 * 1024,
+            captureFunctionFailure = true
+        ) {
+            put("locale", locale)
+            put(
+                "candidates",
+                kotlinx.serialization.json.JsonArray(
+                    candidates.toSortedMap().map { (collection, digest) ->
+                        buildJsonObject {
+                            put("collectionId", collection)
+                            put("arabicManifestSHA256", digest)
+                        }
+                    }
+                )
+            )
+            if (supportsTitles && locale == "en") put("translatedOutlineVersion", 1)
+        }
+    }
+
     suspend fun readingTranslation(
         base: String,
         locale: String,
@@ -104,13 +133,29 @@ internal class LayeredContentClient private constructor(
         return access?.takeIf { permits(it.arabic) && it.translation?.let(::permits) != false }
     }
 
-    suspend fun localeCoverage(arabicDigest: String, after: String?): LayeredLocalePage =
-        query("listLayeredLocales", 96 * 1024) {
+    suspend fun localeCoverage(
+        arabicDigest: String,
+        after: String?,
+        includeCoverage: Boolean = false
+    ): LayeredLocalePage {
+        suspend fun load(withCoverage: Boolean): LayeredLocalePage = query(
+            "listLayeredLocales",
+            96 * 1024,
+            captureFunctionFailure = withCoverage
+        ) {
             put("arabicManifestSHA256", arabicDigest)
             put("includeAlternatives", true)
+            if (withCoverage) put("includeCoverage", true)
             if (supportsTitles) put("translatedOutlineVersion", 1)
             if (after != null) put("after", after)
         }
+        if (!includeCoverage) return load(false)
+        return try {
+            load(true)
+        } catch (_: UnsupportedCoverage) {
+            load(false)
+        }
+    }
 
     suspend fun locate(arabicDigest: String, target: Map<String, String>): LayeredPassageLocation? =
         query("locateLayeredPassage", 4096) {
@@ -236,11 +281,17 @@ internal class LayeredContentClient private constructor(
         val parts = listOf(arabic.manifestSHA256, layer.manifestSHA256, receipt.sha256)
         require(parts.all(LayeredContent::isDigest) && receipt.isValid(2 * 1024 * 1024))
         val path = "/content/layered/" + parts.joinToString("/")
-        val direct = directDevArtifactOrigin(
+        val productionKey = "pk_live_" + Base64.getEncoder().withoutPadding()
+            .encodeToString("clerk.hadithly.app$".toByteArray(Charsets.US_ASCII))
+        val direct = directArtifactOrigin(
             siteOrigin,
             BuildConfig.LAYERED_EDGE_DEV_SITE,
-            account != null && BuildConfig.DEBUG && !BuildConfig.AUTOMATION &&
-                BuildConfig.CLERK_PUBLISHABLE_KEY.startsWith("pk_test_")
+            BuildConfig.LAYERED_EDGE_PRODUCTION_SITE,
+            developmentEnabled = account != null && BuildConfig.DEBUG && !BuildConfig.AUTOMATION &&
+                BuildConfig.CLERK_PUBLISHABLE_KEY.startsWith("pk_test_"),
+            productionEnabled = account != null && !BuildConfig.DEBUG && !BuildConfig.AUTOMATION &&
+                BuildConfig.LAYERED_EDGE_PRODUCTION_ENABLED &&
+                BuildConfig.CLERK_PUBLISHABLE_KEY == productionKey
         )
         if (direct != null) {
             val bytes = try {
@@ -249,7 +300,7 @@ internal class LayeredContentClient private constructor(
                     receipt.byteSize
                 )
             } catch (status: DeliveryStatus) {
-                if (status.code != 404 && status.code != 503) throw status
+                if (!canFallbackFromDirectArtifact(status.code)) throw status
                 null
             } catch (error: IOException) {
                 if (!isLayeredNetworkUnavailable(error)) throw error
@@ -273,6 +324,7 @@ internal class LayeredContentClient private constructor(
     private suspend inline fun <reified Value> query(
         name: String,
         limit: Int,
+        captureFunctionFailure: Boolean = false,
         arguments: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit
     ): Value {
         val body = buildJsonObject {
@@ -289,12 +341,21 @@ internal class LayeredContentClient private constructor(
         }
         val request = Request.Builder().url(apiOrigin.resolve("/api/query").toString())
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
-        val bytes = request(request, limit)
+        val bytes = try {
+            request(request, limit, captureFunctionFailure)
+        } catch (error: ConvexFunctionFailure) {
+            throw queryFailure(name, error.detail)
+        }
         val result: JsonObject = LayeredContent.json
             .parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)).jsonObject
         val value = result["value"]
         if (result["status"]?.jsonPrimitive?.content != "success" || value == null) {
-            throw IOException("Layered query failed")
+            val message = if (result["status"]?.jsonPrimitive?.content == "error") {
+                result["errorMessage"]?.jsonPrimitive?.content.orEmpty()
+            } else {
+                ""
+            }
+            throw queryFailure(name, message)
         }
         return LayeredContent.json.decodeFromString<Value>(value.toString())
     }
@@ -308,13 +369,28 @@ internal class LayeredContentClient private constructor(
         if (account?.isCurrent?.invoke() == false) throw denied()
     }
 
+    private class ConvexFunctionFailure(val detail: String) : IOException("Layered query failed")
+    private class UnsupportedCoverage : IOException("Publisher coverage is not supported")
+
+    private fun queryFailure(name: String, message: String): IOException = when {
+        name == "getLayeredDefaultTranslationCoverage" && missingDefaultCoverageQuery(message) ->
+            DefaultCoverageUnavailable()
+        name == "listLayeredLocales" && unsupportedPublisherCoverage(
+            message
+        ) -> UnsupportedCoverage()
+        else -> IOException("Layered query failed")
+    }
     private class AccessRejected : IOException("Layered account access was rejected")
     private class DeliveryStatus(val code: Int) :
         IOException("Layered delivery failed (HTTP $code)")
 
     private fun denied() = IOException("Layered account access is unavailable")
 
-    private suspend fun request(request: Request, limit: Int): ByteArray {
+    private suspend fun request(
+        request: Request,
+        limit: Int,
+        captureFunctionFailure: Boolean = false
+    ): ByteArray {
         requireCurrentAccount()
         val authorized = if (account == null) {
             request
@@ -325,57 +401,94 @@ internal class LayeredContentClient private constructor(
             requireCurrentAccount()
             request.newBuilder().header("Authorization", "Bearer " + token).build()
         }
-        return fetch(authorized, limit).also { requireCurrentAccount() }
+        return fetch(authorized, limit, captureFunctionFailure).also { requireCurrentAccount() }
     }
 
-    private suspend fun fetch(request: Request, limit: Int): ByteArray =
-        suspendCancellableCoroutine { transfer ->
-            val call = transport.newCall(request)
-            transfer.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    transfer.resumeWithException(e)
-                }
+    private suspend fun fetch(
+        request: Request,
+        limit: Int,
+        captureFunctionFailure: Boolean = false
+    ): ByteArray = suspendCancellableCoroutine { transfer ->
+        val call = transport.newCall(request)
+        transfer.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                transfer.resumeWithException(e)
+            }
 
-                override fun onResponse(call: Call, response: Response) {
-                    val result = runCatching {
-                        response.use {
-                            if (it.code == 403) throw AccessRejected()
-                            if (!it.isSuccessful) {
-                                throw DeliveryStatus(it.code)
-                            }
-                            val source = checkNotNull(it.body).source()
-                            if (source.request(
-                                    limit.toLong() + 1
-                                )
-                            ) {
-                                throw IOException("Oversized layered response")
-                            }
-                            source.readByteArray()
+            override fun onResponse(call: Call, response: Response) {
+                val result = runCatching {
+                    response.use {
+                        if (it.code == 403) throw AccessRejected()
+                        val captured = captureFunctionFailure && it.code == 560
+                        if (!it.isSuccessful && !captured) {
+                            throw DeliveryStatus(it.code)
                         }
+                        val source = checkNotNull(it.body).source()
+                        val responseLimit = if (captured) minOf(limit, 8192) else limit
+                        if (source.request(
+                                responseLimit.toLong() + 1
+                            )
+                        ) {
+                            throw IOException("Oversized layered response")
+                        }
+                        val bytes = source.readByteArray()
+                        if (captured) {
+                            val failure = runCatching {
+                                LayeredContent.json.parseToJsonElement(
+                                    bytes.decodeToString(throwOnInvalidSequence = true)
+                                )
+                                    .jsonObject
+                            }.getOrNull()
+                            if (failure?.get("status")?.jsonPrimitive?.content == "error") {
+                                throw ConvexFunctionFailure(
+                                    failure["errorMessage"]?.jsonPrimitive?.content.orEmpty()
+                                )
+                            }
+                            throw DeliveryStatus(it.code)
+                        }
+                        bytes
                     }
-                    transfer.resumeWith(result)
                 }
-            })
-        }
+                transfer.resumeWith(result)
+            }
+        })
+    }
 
     companion object {
+        internal fun missingDefaultCoverageQuery(message: String): Boolean = message.contains(
+            "Could not find public function for 'layeredContent:getLayeredDefaultTranslationCoverage'."
+        )
+
+        internal fun unsupportedPublisherCoverage(message: String): Boolean = message.contains(
+            "ArgumentValidationError: Object contains extra field `includeCoverage` that is not in the validator."
+        )
+
         private val hostedDomain = Regex("^[a-z0-9-]+(?:\\.[a-z0-9-]+)?\\.convex\\.cloud$")
         private val bearer = Regex("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")
 
-        internal fun directDevArtifactOrigin(
+        internal fun directArtifactOrigin(
             site: URI,
-            configured: String?,
-            enabled: Boolean
+            development: String?,
+            production: String?,
+            developmentEnabled: Boolean,
+            productionEnabled: Boolean
         ): URI? {
             val developmentSite = "https://festive-cobra-664.eu-west-1.convex.site"
-            if (!enabled || configured != developmentSite ||
-                site.toString() != developmentSite
-            ) {
-                return null
+            val productionSite = "https://giddy-ox-648.eu-west-1.convex.site"
+            return when {
+                developmentEnabled && development == developmentSite &&
+                    site.toString() == developmentSite ->
+                    URI("https://content-dev.hadithly.app")
+                productionEnabled && production == productionSite &&
+                    site.toString() == productionSite ->
+                    URI("https://content.hadithly.app")
+                else -> null
             }
-            return URI("https://content-dev.hadithly.app")
         }
+
+        internal fun canFallbackFromDirectArtifact(status: Int): Boolean =
+            status == 404 || status == 503
 
         private fun localQaKey(origin: URI): String? = BuildConfig.LOCAL_QA_KEY.takeIf {
             BuildConfig.DEBUG && !BuildConfig.AUTOMATION && origin.scheme == "http" &&

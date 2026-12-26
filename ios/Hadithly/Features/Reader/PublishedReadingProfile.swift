@@ -66,6 +66,16 @@ struct PublishedReadingProfile: Codable, Equatable {
         return profile
     }
 
+    // An explicit publisher selection made in the Reader pins its reference
+    // even if an older build did not create the Library's separate preference.
+    static func explicitReference(key: String, locale: String) -> String? {
+        guard let data = UserDefaults.standard.data(forKey: key),
+            let profile = try? JSONDecoder().decode(Self.self, from: data),
+            profile.preferred[locale] != nil
+        else { return nil }
+        return profile.sourceReferenceEdition
+    }
+
     func acceptsGuestPosition(_ position: GuestLayeredReadingPosition) -> Bool {
         guard comparison == nil, !allowFallback else { return false }
         guard let edition = position.translation, let choice = preferred[position.language] else { return true }
