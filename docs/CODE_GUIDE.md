@@ -57,8 +57,12 @@ on one host. Avoid repeating groups just to warm caches.
 
 ### Group remote checks
 
-Collect related read-only checks over one SSH connection. For example,
-from Linux inspect the Mac clone before choosing a worktree.
+Collect related read-only checks in one command on the target host.
+Use the matching direction below before choosing a worktree. Both commands
+report the fetched main commit first and the current checkout second.
+The checkout can be on another branch.
+
+From Linux to the Mac
 
 ```sh
 ssh -o BatchMode=yes mac 'cd ~/Developer/Projects/Apps/Hadithly &&
@@ -66,6 +70,19 @@ ssh -o BatchMode=yes mac 'cd ~/Developer/Projects/Apps/Hadithly &&
   git status --short &&
   git worktree list'
 ```
+
+From the Mac to Linux
+
+```sh
+ssh -o BatchMode=yes omarchy 'cd ~/Projects/apps/Hadithly &&
+  git rev-parse origin/main HEAD &&
+  git status --short &&
+  git worktree list'
+```
+
+For a noninteractive Mac shell, add `/opt/homebrew/bin` to the remote
+`PATH` before running `gh`. For Linux Android checks, source the
+[Linux environment](#linux-android-setup) in the remote shell.
 
 Use the issue worktree for subsequent commands. When checks depend on
 earlier results, use a short-lived SSH control socket for that host in
@@ -194,6 +211,8 @@ python3 scripts/local-ci.py --pr <number>
 ```
 
 The runner selects checks from the committed diff against current main.
+Let it validate new Markdown links in batches. Use Git with
+`cat-file -Z` support on both hosts. Avoid repeating per-link Git calls.
 
 - Documentation and instruction changes get whitespace and new repository
   link checks. They skip app builds, unit tests and simulator tests.
