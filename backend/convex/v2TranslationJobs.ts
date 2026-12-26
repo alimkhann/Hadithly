@@ -3,7 +3,10 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { optionalIdentity } from "./lib/identity";
-import { layeredProcessingContext } from "./layeredTranslation";
+import { layeredOriginalKey, layeredProcessingContext, processingForBoundSource, sourceArtifactReceipts,
+  sourceBinding, translationSourceArtifacts } from "./layeredTranslation";
+import { layeredR2Available } from "./lib/layeredR2";
+import { SHA256 } from "./lib/layeredRelease";
 import { GENERATION_MODEL, LEASE_MS, PRICING_VERSION, PROVIDER_TIMEOUT_MS, telemetryValidator, translationLocaleApproved } from "./lib/generationPolicy";
 import {
   automaticRequest, backgroundRequest, challengeKey, generationModeAllowed, localAutomaticFixture, layeredGenerationTarget, V2_ATTEMPT_LIMIT, V2_ATTEMPT_WINDOW_MS, V2_GENERATION_ENABLED, V2_PRIVATE_RESULT_MS,
@@ -14,7 +17,7 @@ import {
   allowanceFor, canStartGenerationProvider, clearGenerationProbe, generationReservationIsCurrent, recordGenerationReservation, recordProviderOutcome,
   reserveGenerationAttempt, settleGenerationAttempt,
 } from "./quotas";
-import { generationLookup, processingContextFor } from "./v2Translations";
+import { generationLookup, outcomeFor, processingContextFor, sharedTranslation, sourceFor } from "./v2Translations";
 
 const attemptArgs = { jobId: v.id("aiGenerationJobs"), attempt: v.number() };
 const signalValidator = v.union(v.literal("app_attest"), v.literal("play_integrity"), v.literal("unavailable_dev"));
@@ -177,6 +180,62 @@ async function inspectLayeredFor(ctx: QueryCtx, { target, automatic, background 
 export type LayeredInspection = Awaited<ReturnType<typeof inspectLayeredFor>>;
 
 export const inspectLayered = query({ args: inspectionArgs, handler: inspectLayeredFor });
+
+const openedMetadataResult = v.union(
+  v.object({ state: v.literal("source_missing") }),
+  v.object({ state: v.literal("sign_in_required") }),
+  v.object({ state: v.literal("shared"), translation: sharedTranslation }),
+  v.object({ state: v.literal("private_cached"), jobId: v.id("aiGenerationJobs") }),
+  v.object({ state: v.literal("verify"), receipts: translationSourceArtifacts }),
+);
+
+/** Observe finished translations only. The action still fetches exact bytes on a miss. */
+export const openedFromR2Metadata = internalQuery({
+  args: { target: layeredGenerationTarget, expectedSubject: v.optional(v.string()), observedAt: v.number(), ...backgroundRequest },
+  returns: openedMetadataResult,
+  handler: async (ctx, { target, expectedSubject, observedAt, background }): Promise<Infer<typeof openedMetadataResult>> => {
+    const identity = await optionalIdentity(ctx);
+    if (identity?.clerkId !== expectedSubject) return { state: "sign_in_required" };
+    const accountDigest = identity ? await translationTextDigest(identity.tokenIdentifier) : "public";
+    // The action's fresh timestamp prevents a previous expiry decision from
+    // being reused when Convex can satisfy an identical query from cache.
+    const now = Math.max(Date.now(), observedAt);
+    const binding = await sourceBinding(ctx, target, accountDigest, undefined, undefined, now);
+    if (binding.state !== "bound") return { state: "source_missing" };
+    const receipts = await sourceArtifactReceipts(ctx, binding);
+    const fallback = { state: "verify", receipts } as const;
+    if (process.env.AI_LAYERED_OPENED_R2_CACHE !== "true" || target.profile !== "arabic-direct-v1" ||
+      binding.primaryUnavailable || !("storage" in receipts.index) || !("storage" in receipts.pack) || !layeredR2Available()) return fallback;
+    // Server approvals record the original digest after verifying the exact immutable Arabic
+    // release/locator bytes, never from a reader-provided digest. The active binding and
+    // registered object receipts are still checked on every cache observation.
+    const source = await sourceFor(ctx, binding.release._id, target.canonicalId);
+    if (!source || !SHA256.test(source.originalRevision) ||
+      source.originalKey !== await layeredOriginalKey(binding.release, target.canonicalId, source.originalRevision)) return fallback;
+    // A current processing grant is also proof of the exact publisher gap: approval
+    // checked every candidate and loses authority when the digest set changes.
+    const context = identity && V2_GENERATION_ENABLED() && supportsV2GenerationLocale(target.locale)
+      ? await processingForBoundSource(ctx, target, accountDigest, binding, source, now)
+      : binding.publishers.length === 0
+        ? await outcomeFor(ctx, { offlineAccessUntil: binding.delivery.expiresAt }, source, target.locale, now)
+        : null;
+    if (context?.state === "shared" && binding.publishers.length === 0) return context;
+    if (context?.state !== "ready" || !identity) return fallback;
+    const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", identity.clerkId)).unique();
+    if (!user) return fallback;
+    const key = await requestKey(target, context.grant);
+    const { job } = await ownerJobForKey(ctx, key, user._id);
+    const v2 = job?.v2;
+    if (!job || job.userId !== user._id || job.v2FlightKey !== key || job.sourceDigest !== context.grant.originalRevision ||
+      !v2 || !("schemaVersion" in v2) || v2.accountDigest !== accountDigest || v2.grantId !== context.grant.grantId ||
+      v2.collectionId !== target.collectionId || v2.editionId !== target.editionId ||
+      v2.arabicManifestSHA256 !== target.arabicManifestSHA256 || v2.canonicalId !== target.canonicalId ||
+      v2.locale !== target.locale || v2.profile !== target.profile ||
+      !canReuseForRequest(v2, background) || job.status !== "completed" || v2.phase !== "complete" ||
+      v2.sourceVerifiedAt === undefined || (v2.result?.expiresAt ?? 0) <= now) return fallback;
+    return { state: "private_cached", jobId: job._id };
+  },
+});
 
 export async function reusableJob(ctx: QueryCtx, target: V2GenerationTarget, accountDigest: string, flightKey: string, background?: true) {
   if (!("schemaVersion" in target)) return null;

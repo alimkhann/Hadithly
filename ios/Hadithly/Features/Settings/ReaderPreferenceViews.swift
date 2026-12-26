@@ -6,34 +6,35 @@ enum ReaderPreferencePanel: String, Hashable {
     case arabic = "Arabic type"
     case translation = "Translation"
     case appearance = "Appearance"
+    case language = "Reading language"
 }
 
-struct ReaderLanguagePicker: View {
-    let languages: [ReadingLanguage]
-    let selection: Binding<String>
+struct ReaderLanguageRow: View {
+    let selection: String
+    @Environment(\.readerPalette) private var palette
 
     var body: some View {
-        Picker("Language", selection: selection) {
-            ForEach(languages) { language in
-                Text(verbatim: language.name)
-                    .tag(language.code)
-                    .accessibilityIdentifier("reader.language.\(language.code)")
-            }
+        HStack(spacing: Theme.Spacing.sm) {
+            Text("Reading language")
+            Spacer(minLength: 8)
+            Text(verbatim: SupportedLanguages.language(for: selection).name)
+                .foregroundStyle(palette.textSecondary)
         }
+        .foregroundStyle(palette.textPrimary)
+        .frame(minHeight: 44)
+        .fixedSize(horizontal: false, vertical: true)
+        .contentShape(Rectangle())
+        .accessibilityLabel("Reading language")
+        .accessibilityValue(Text(verbatim: SupportedLanguages.language(for: selection).name))
     }
 }
 
 struct ReaderQuickSettings: View {
     let unifiedReading: Bool
     @Binding var language: String
-    let publishedLocales: [String]?
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.readerPalette) private var palette
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.readerSystemDark) private var readerSystemDark
     @Environment(\.readerBrightnessSession) private var brightness
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.locale) private var locale
     @State private var showsSizeFeedback = false
     @State private var sizeFeedbackRevision = 0
@@ -41,28 +42,21 @@ struct ReaderQuickSettings: View {
     private var store: PreferencesStore { environment.preferences }
 
     private var readingLanguage: some View {
-        let current = SupportedLanguages.language(for: language)
-        let available = unifiedReading ? (publishedLocales ?? []) + ["ar", language] : publishedLocales
-        return Menu {
-            ReaderLanguagePicker(languages: SupportedLanguages.ordered(available: available), selection: $language)
-                .pickerStyle(.inline)
-        } label: {
+        NavigationLink(value: ReaderPreferencePanel.language) {
             HStack(spacing: Theme.Spacing.sm) {
-                LabeledContent("Reading language") {
-                    Text(verbatim: current.name).foregroundStyle(palette.textSecondary)
-                }
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption.weight(.semibold))
+                ReaderLanguageRow(selection: language)
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(palette.textSecondary)
+                    .accessibilityHidden(true)
             }
-            .foregroundStyle(palette.textPrimary)
-            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, Theme.Spacing.lg)
             .background(.thinMaterial, in: Theme.Shape.control)
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Reading language")
-        .accessibilityValue(Text(verbatim: current.name))
+        .accessibilityValue(Text(verbatim: SupportedLanguages.language(for: language).name))
         .accessibilityIdentifier("reader.translationLanguages")
     }
 
@@ -111,58 +105,8 @@ struct ReaderQuickSettings: View {
                     .tint(palette.interactive)
                     .padding(.horizontal, Theme.Spacing.xs)
                 }
-                LazyVGrid(
-                    columns: Array(
-                        repeating: GridItem(.flexible(), spacing: Theme.Spacing.sm),
-                        count: dynamicTypeSize.isAccessibilitySize ? 2 : 3), spacing: Theme.Spacing.sm
-                ) {
-                    ForEach(ReaderPreset.allCases, id: \.self) { preset in
-                        let sample = ReaderPalette.resolved(preset, dark: true)
-                        let selected = selectedPreset == preset
-                        Button {
-                            store.selectReaderPreset(preset)
-                            if store.preferences.localAppearance?.appearance != .dark {
-                                store.setReaderAppearance(.dark)
-                            }
-                        } label: {
-                            VStack(spacing: Theme.Spacing.xs) {
-                                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
-                                    Text("Aa").font(Theme.translation(21, preset.fonts.translation))
-                                    Text("ع").font(Theme.arabic(21, preset.fonts.arabic))
-                                }
-                                .accessibilityHidden(true)
-                                Text(preset.sceneName).appFont(.caption)
-                                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                            }
-                            .foregroundStyle(sample.textPrimary)
-                            .frame(maxWidth: .infinity, minHeight: 70)
-                            .padding(.vertical, Theme.Spacing.xs)
-                            .background {
-                                GeometryReader { proxy in
-                                    if reduceTransparency {
-                                        sample.background
-                                    } else {
-                                        Image(preset.sceneAsset)
-                                            .resizable()
-                                            .scaledToFill()
-                                            .frame(width: proxy.size.width, height: proxy.size.height)
-                                            .overlay(sample.background.opacity(0.58))
-                                    }
-                                }
-                                .clipShape(Theme.Shape.control)
-                            }
-                            .overlay(
-                                Theme.Shape.control.stroke(
-                                    selected ? palette.interactive : palette.divider, lineWidth: selected ? 3 : 1))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text(preset.sceneName))
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .accessibilityIdentifier("reader.quickTheme.\(preset.rawValue)")
-                    }
-                }
                 ReaderPreferenceSections(
-                    prefix: "reader", inQuickSettings: true, unifiedReading: unifiedReading, readingLocale: language)
+                    prefix: "reader", inQuickSettings: true, unifiedReading: unifiedReading)
             }
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.top, Theme.Spacing.sm)
@@ -174,10 +118,6 @@ struct ReaderQuickSettings: View {
             try? await Task.sleep(for: .seconds(2))
             if !Task.isCancelled { showsSizeFeedback = false }
         }
-    }
-
-    private var selectedPreset: ReaderPreset {
-        store.preferences.readerScenery(systemDark: readerSystemDark ?? (colorScheme == .dark))
     }
 
     private var sizeFeedback: some View {
@@ -272,21 +212,12 @@ struct AutomaticTranslationControl: View {
             )
             .disabled(audience == nil)
             .accessibilityIdentifier("\(prefix).automaticTranslation")
-            if compact {
-                Text("AI translations may contain errors.")
-                    .appFont(.caption)
-                    .foregroundStyle(palette.textSecondary)
-                SettingsDisclosure("About AI translations", identifier: "\(prefix).automaticTranslation.details") {
-                    Text(
-                        "Translate missing text automatically, within your allowance. Turn off to translate on request."
-                    )
-                    Text("AI translations are labeled and may contain errors. Source details appear when available.")
-                }
-            } else {
+            Text("AI translations may contain errors.")
+                .appFont(.caption)
+                .foregroundStyle(palette.textSecondary)
+            SettingsDisclosure("About AI translations", identifier: "\(prefix).automaticTranslation.details") {
                 Text("Translate missing text automatically, within your allowance. Turn off to translate on request.")
-                    .appFont(.footnote)
                 Text("AI translations are labeled and may contain errors. Source details appear when available.")
-                    .appFont(.footnote)
             }
         }
     }
@@ -296,7 +227,6 @@ struct ReaderPreferenceSections: View {
     let prefix: String
     var inQuickSettings = false
     var unifiedReading = false
-    var readingLocale: String?
     var onLanguage: (String) -> Void = { _ in }
     var publishedLocales: [String]?
     @Environment(AppEnvironment.self) private var environment
@@ -307,60 +237,69 @@ struct ReaderPreferenceSections: View {
 
     var body: some View {
         if inQuickSettings {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 VStack(spacing: 0) {
-                    link(.arabic, value: "\(AppLocalization.string(store.preferences.arabicFont.displayName, locale: locale)) · \(localizedReaderTypeSize(store.preferences.arabicFontSize, locale: locale))")
+                    link(
+                        .arabic,
+                        value:
+                            "\(AppLocalization.string(store.preferences.arabicFont.displayName, locale: locale)) · \(localizedReaderTypeSize(store.preferences.arabicFontSize, locale: locale))"
+                    )
                     .padding(Theme.Spacing.lg)
                     Divider().padding(.leading, Theme.Spacing.lg)
-                    let language = readingLocale ?? store.preferences.translationLocale
                     let size = localizedReaderTypeSize(store.preferences.translationFontSize, locale: locale)
-                    link(.translation, value: "\(language.uppercased()) · \(size)")
-                    .padding(Theme.Spacing.lg)
-                    Divider().padding(.leading, Theme.Spacing.lg)
-                    link(.appearance, value: store.preferences.readerScenery(systemDark: palette.isDark).sceneName)
+                    link(.translation, value: size)
                         .padding(Theme.Spacing.lg)
                 }
                 .background(.thinMaterial, in: Theme.Shape.control)
-                AutomaticTranslationControl(store: store, prefix: prefix)
-                    .padding(Theme.Spacing.lg)
-                    .background(.thinMaterial, in: Theme.Shape.control)
-                publisherExplanationToggle
-                    .padding(Theme.Spacing.lg)
-                    .background(.thinMaterial, in: Theme.Shape.control)
                 if !unifiedReading {
-                    Text("Show on page").appFont(.subheadline).foregroundStyle(palette.textSecondary).padding(
-                        .top, Theme.Spacing.sm)
-                VStack(spacing: 0) {
+                    VStack(spacing: 0) {
                         visibilityToggle("Arabic", arabic: true).padding(Theme.Spacing.lg)
                         Divider().padding(.leading, Theme.Spacing.lg)
                         visibilityToggle("Translation", arabic: false).padding(Theme.Spacing.lg)
-                }
+                    }
                     .background(.thinMaterial, in: Theme.Shape.control)
-                    Text("At least one text layer stays visible.").appFont(.caption).foregroundStyle(
-                        palette.textSecondary)
                 }
+                SettingsDisclosure("Advanced", identifier: "reader.settings.advanced") {
+                    AutomaticTranslationControl(store: store, prefix: prefix, compact: true)
+                    publisherExplanationToggle
+                }
+                .padding(Theme.Spacing.lg)
+                .background(.thinMaterial, in: Theme.Shape.control)
             }
         } else {
-            Section("Reader settings") {
-                link(.arabic, value: "\(AppLocalization.string(store.preferences.arabicFont.displayName, locale: locale)) · \(localizedReaderTypeSize(store.preferences.arabicFontSize, locale: locale))")
-                link(.translation, value: "\(store.preferences.translationLocale.uppercased()) · \(localizedReaderTypeSize(store.preferences.translationFontSize, locale: locale))")
-                if prefix != "reader" {
-                    link(.appearance, value: store.preferences.readerScenery(systemDark: palette.isDark).sceneName)
-                }
-            }
-            if prefix == "settings" {
-                Section {
-                    AutomaticTranslationControl(store: store, prefix: prefix, compact: true)
-                }
-            }
             Section {
+                NavigationLink {
+                    ReaderLanguageAndSourcePicker(
+                        selection: Binding(
+                            get: { store.preferences.translationLocale },
+                            set: {
+                                store.setTranslationLocale($0)
+                                onLanguage($0)
+                            }),
+                        available: publishedLocales, prefix: prefix)
+                } label: {
+                    ReaderLanguageRow(selection: store.preferences.translationLocale)
+                }
+                .accessibilityLabel("Reading language")
+                .accessibilityValue(
+                    Text(verbatim: SupportedLanguages.language(for: store.preferences.translationLocale).name)
+                )
+                .accessibilityIdentifier("\(prefix).translationLanguages")
+                link(
+                    .arabic,
+                    value:
+                        "\(AppLocalization.string(store.preferences.arabicFont.displayName, locale: locale)) · \(localizedReaderTypeSize(store.preferences.arabicFontSize, locale: locale))"
+                )
+                link(
+                    .translation, value: localizedReaderTypeSize(store.preferences.translationFontSize, locale: locale))
+            }
+            Section("Show on page") {
                 visibilityToggle("Arabic", arabic: true)
                 visibilityToggle("Translation", arabic: false)
+            }
+            Section {
+                AutomaticTranslationControl(store: store, prefix: prefix, compact: true)
                 publisherExplanationToggle
-            } header: {
-                Text("Show on page")
-            } footer: {
-                Text("At least one text layer stays visible.")
             }
         }
     }
@@ -384,10 +323,13 @@ struct ReaderPreferenceSections: View {
                 NavigationLink {
                     ReaderPreferenceDetail(
                         panel: panel, prefix: prefix, onLanguage: onLanguage, publishedLocales: publishedLocales)
-                } label: { row(panel, value: value) }
+                } label: {
+                    row(panel, value: value)
+                }
             }
         }
-        .accessibilityIdentifier("\(prefix).settings.\(panel == .arabic ? "arabic" : panel == .appearance ? "appearance" : "translation")")
+        .accessibilityIdentifier(
+            "\(prefix).settings.\(panel == .arabic ? "arabic" : panel == .appearance ? "appearance" : "translation")")
     }
 
     private func row(_ panel: ReaderPreferencePanel, value: String) -> some View {
@@ -405,14 +347,17 @@ struct ReaderPreferenceSections: View {
     }
 
     private func visibilityToggle(_ title: String, arabic: Bool) -> some View {
-        Toggle(LocalizedStringKey(title), isOn: Binding(
-            get: { arabic ? store.preferences.arabicVisible : store.preferences.translationVisible },
-            set: { value in
-                if !store.setVisibility(arabic: arabic ? value : nil, translation: arabic ? nil : value) {
-                    ReaderHapticDispatcher.trigger(.layersRejected)
+        Toggle(
+            LocalizedStringKey(title),
+            isOn: Binding(
+                get: { arabic ? store.preferences.arabicVisible : store.preferences.translationVisible },
+                set: { value in
+                    if !store.setVisibility(arabic: arabic ? value : nil, translation: arabic ? nil : value) {
+                        ReaderHapticDispatcher.trigger(.layersRejected)
+                    }
                 }
-            }
-        ))
+            )
+        )
         .foregroundStyle(palette.textPrimary)
         .accessibilityIdentifier("\(prefix).visibility.\(arabic ? "arabic" : "translation")")
     }
@@ -432,7 +377,6 @@ struct ReaderPreferenceDetail: View {
     @ScaledMetric(relativeTo: .body) private var fontChoiceSize: CGFloat = 17
     @State private var showingCustomization = false
     @State private var fontsExpanded = false
-    @State private var languagesExpanded = false
 
     private var store: PreferencesStore { environment.preferences }
     private var preferences: ReaderPreferences { store.preferences }
@@ -454,7 +398,7 @@ struct ReaderPreferenceDetail: View {
     private var typeSettings: some View {
         SettingsList(panel.rawValue, usesReaderSeparators: prefix == "reader") {
             switch panel {
-            case .appearance: EmptyView()
+            case .appearance, .language: EmptyView()
             case .arabic:
                 customizeButton
                 Section {
@@ -510,30 +454,25 @@ struct ReaderPreferenceDetail: View {
                     }
                 }
                 if !typographyOnly {
-                Section {
-                        let languages = SupportedLanguages.ordered(available: publishedLocales)
-                    let currentLanguage = languages.first { $0.code == preferences.translationLocale }
-                    pickerHeader(
-                        "Translation Language", value: currentLanguage?.name ?? preferences.translationLocale,
-                        expanded: $languagesExpanded, identifier: "\(prefix).translationLanguages")
-                    if languagesExpanded {
-                        ForEach(languages) { language in
-                            choice(
-                                language.name, flag: language.flag,
-                                selected: preferences.translationLocale == language.code,
-                                identifier: "\(prefix).language.\(language.code)"
-                            ) {
-                                store.setTranslationLocale(language.code)
-                                onLanguage(language.code)
-                            }
+                    Section {
+                        NavigationLink {
+                            ReaderLanguageAndSourcePicker(
+                                selection: Binding(
+                                    get: { preferences.translationLocale },
+                                    set: {
+                                        store.setTranslationLocale($0)
+                                        onLanguage($0)
+                                    }),
+                                available: publishedLocales, prefix: prefix)
+                        } label: {
+                            ReaderLanguageRow(selection: preferences.translationLocale)
                         }
+                        .accessibilityLabel("Reading language")
+                        .accessibilityValue(
+                            Text(verbatim: SupportedLanguages.language(for: preferences.translationLocale).name)
+                        )
+                        .accessibilityIdentifier("\(prefix).translationLanguages")
                     }
-                } footer: {
-                    if publishedLocales == nil {
-                        Text(
-                            "AI translations are labeled and may contain errors. Source details appear when available.")
-                    }
-                }
                 }
             }
         }
@@ -636,7 +575,7 @@ struct ReaderPreferenceDetail: View {
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .environment(\.layoutDirection, LocaleFallback.isRTL(preferences.translationLocale) ? .rightToLeft : .leftToRight)
-        case .appearance:
+        case .appearance, .language:
             EmptyView()
         }
     }
@@ -976,6 +915,7 @@ struct ReaderSettingsFixtureView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.colorScheme) private var systemScheme
     @State private var showingSettings = false
+    @State private var showingProfile = false
 
     private var context: String? { ProcessInfo.processInfo.environment["READER_SETTINGS_CONTEXT"] }
 
@@ -989,8 +929,12 @@ struct ReaderSettingsFixtureView: View {
                 Color.clear
                     .toolbar {
                         Button("Open reader settings") { showingSettings = true }
+                        Button("Open profile") { showingProfile = true }
                     }
             }
+        }
+        .fullScreenCover(isPresented: $showingProfile) {
+            ProfileHubView(showSignIn: .constant(false))
         }
         .sheet(isPresented: $showingSettings) {
             let preferences = environment.preferences.preferences
@@ -1014,8 +958,13 @@ struct ReaderSettingsFixtureView: View {
             environment.preferences.setTranslationLocale("en")
             environment.preferences.setArabicType(font: .system, size: 26, bold: false, spacing: 0, margin: 0, justified: false)
             environment.preferences.setTranslationType(font: .system, size: 16, bold: false, spacing: 0, margin: 0, justified: false)
+            if let preset = values["READER_SETTINGS_PRESET"].flatMap(ReaderPreset.init(rawValue:)) {
+                environment.preferences.selectReaderPreset(preset)
+                environment.preferences.setReaderAppearance(.dark)
+            }
             _ = environment.preferences.setVisibility(arabic: context != "translationOnly", translation: true)
-            showingSettings = context != "global" && context != "disabled"
+            showingProfile = context == "profile"
+            showingSettings = context != "global" && context != "disabled" && context != "profile"
         }
         .readerBrightnessScope()
     }

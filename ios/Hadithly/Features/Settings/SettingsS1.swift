@@ -81,6 +81,7 @@ enum SettingsLinks {
     static let support = URL(string: "https://hadithly.app/support")!
     static let deleteAccountInfo = URL(string: "https://hadithly.app/delete-account")!
     static let appleSubscriptions = URL(string: "https://apps.apple.com/account/subscriptions")!
+    static let googleSubscriptions = URL(string: "https://play.google.com/store/account/subscriptions")!
     static let supportEmail = "support@hadithly.app"
     static let shareURL = "https://hadithly.app"
 
@@ -178,6 +179,14 @@ enum SettingsSubscription {
         // A verified current-account purchase may be known before the status
         // subscription arrives; never use it to contradict explicit server denial.
         return plan.visible(in: session, at: now) == nil && hasStoreEntitlement
+    }
+
+    static func managementURL(for store: String?) -> URL? {
+        switch store {
+        case "app_store": SettingsLinks.appleSubscriptions
+        case "play_store": SettingsLinks.googleSubscriptions
+        default: nil
+        }
     }
 
     static func displayName(tier: String?) -> String {

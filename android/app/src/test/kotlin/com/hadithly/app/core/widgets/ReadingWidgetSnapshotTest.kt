@@ -92,6 +92,24 @@ class ReadingWidgetSnapshotTest {
         assertEquals(0.4f, result.fraction, 0.001f)
     }
 
+    @Test fun weeklyBarsKeepActualDayFractionAcrossRolloverWithoutInventingLegacyProgress() {
+        val result = snapshot()
+        val monday = today.minusDays(2)
+        assertEquals(monday, result.weeklyBars().first().date)
+        assertEquals(1f, result.weeklyBars()[0].fraction, 0.001f)
+        assertEquals(0.4f, result.weeklyBars()[2].fraction, 0.001f)
+        assertEquals(0f, result.weeklyBars()[3].fraction, 0.001f)
+        val nextDay = checkNotNull(result.at(today.plusDays(1), ZoneOffset.UTC))
+        assertEquals(0.4f, nextDay.weeklyBars()[2].fraction, 0.001f)
+        val oldSnapshot = nextDay.copy(weeklyFractions = emptyMap())
+        assertEquals(0f, oldSnapshot.weeklyBars()[2].fraction, 0.001f)
+        assertEquals(1f, oldSnapshot.weeklyBars()[0].fraction, 0.001f)
+        assertNull(
+            result.copy(weeklyFractions = mapOf(today.toString() to Float.NaN))
+                .at(today, ZoneOffset.UTC)
+        )
+    }
+
     @Test fun rolloverPreservesHistoricalDaysWithoutCarryingMinutes() {
         val result = snapshot()
         val leapDay = checkNotNull(result.at(today.plusDays(1), ZoneOffset.UTC))

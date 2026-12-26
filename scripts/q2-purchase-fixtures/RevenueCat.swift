@@ -41,6 +41,8 @@ public final class Purchases {
     public var purchaseCallback: ((String?, CustomerInfo?, Error?, Bool) -> Void)?
     public var loginError: Error?
     public var loginCalls: [String] = []
+    public var syncPurchaseCalls: [String] = []
+    public var syncPurchaseError: Error?
     public func logIn(_ id: String, completion: (CustomerInfo?, Bool, Error?) -> Void) {
         if let loginError {
             completion(nil, false, loginError)
@@ -59,4 +61,9 @@ public final class Purchases {
         purchaseCallback = completion
     }
     public func restorePurchases(completion: (CustomerInfo?, Error?) -> Void) { completion(CustomerInfo(), nil) }
+    public func syncPurchases() async throws -> CustomerInfo {
+        syncPurchaseCalls.append(currentID)
+        if let syncPurchaseError { throw syncPurchaseError }
+        return CustomerInfo()
+    }
 }

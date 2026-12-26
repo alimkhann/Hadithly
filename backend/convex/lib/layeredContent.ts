@@ -454,7 +454,7 @@ export async function verifyTranslationLayer(
   read: ReadArtifact,
   arabic: VerifiedArabic,
   resolveReviewed: ReviewedAliasResolver,
-): Promise<void> {
+): Promise<{ basePassageCount: number; bits: ArrayBuffer }> {
   const manifest = validateLayerManifest(value);
   requireValid(
     manifest.kind === "pack" &&
@@ -463,6 +463,15 @@ export async function verifyTranslationLayer(
     "translation Arabic revision",
   );
   await verifyTranslatedOutline(manifest, arabic, read);
+  // The verified Arabic indexes are already ordered, with unique canonical
+  // passages and contiguous rows. Retain membership without another file read.
+  const offsets: number[] = [];
+  let basePassageCount = 0;
+  for (const index of arabic.indexes.values()) {
+    offsets[index.order] = basePassageCount;
+    basePassageCount += index.ids.size;
+  }
+  const bits = new Uint8Array(Math.ceil(basePassageCount / 8));
   const canonical = new Set<string>();
   const source = new Set<string>();
   let previousShard = -1;
@@ -493,6 +502,9 @@ export async function verifyTranslationLayer(
       );
       previous = index;
       registerPassage(row, canonical, source);
+      const position = offsets[base.order] + index;
+      bits[position >>> 3] |= 1 << (position & 7);
     }
   }
+  return { basePassageCount, bits: bits.buffer };
 }

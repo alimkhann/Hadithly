@@ -3,6 +3,7 @@ package com.hadithly.app.features.onboarding
 import android.content.Context
 import com.hadithly.app.BuildConfig
 import com.hadithly.app.HadithlyApplication
+import com.hadithly.app.core.data.SupportedLanguages
 import java.net.HttpURLConnection
 import java.net.URI
 import java.text.Collator
@@ -172,6 +173,14 @@ internal object PreviewLanguagePolicy {
                         ?: a.code.compareTo(b.code)
                 }
         )
+    }
+
+    /** Settings and the release-safe picker sort the same supported subset as onboarding. */
+    fun releasedOrder(suggestions: List<String>): List<Pair<String, String>> {
+        val available = SupportedLanguages.all.toMap()
+        return ordered(suggestions).mapNotNull { language ->
+            available[language.code]?.let { language.code to it }
+        }
     }
 
     fun matching(

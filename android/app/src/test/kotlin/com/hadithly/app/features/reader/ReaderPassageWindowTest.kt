@@ -116,29 +116,31 @@ class ReaderPassageWindowTest {
     }
 
     @Test
-    fun demandStopsAtTheVolumeEndOrEightRows() {
+    fun demandStopsAtTheVolumeEndOrTwentyRows() {
         val last = requireNotNull(ReaderPassageWindow.startingAt(page(10)))
         assertNull(last.nextIndex)
         assertNull(last.appending(page(11)))
-        var window = requireNotNull(ReaderPassageWindow.startingAt(page(2)))
-        for (number in 3..9) {
+        fun longVolume(number: Int) = page(number).copy(totalPages = 30.0, hasMore = number < 30)
+        var window = requireNotNull(ReaderPassageWindow.startingAt(longVolume(2)))
+        for (number in 3..21) {
             assertEquals(number - 1, window.nextIndex)
-            window = requireNotNull(window.appending(page(number)))
+            window = requireNotNull(window.appending(longVolume(number)))
         }
-        assertEquals(8, window.rows.size)
+        assertEquals(20, window.rows.size)
         assertNull(window.nextIndex)
-        assertNull(window.appending(page(10)))
+        assertNull(window.appending(longVolume(22)))
     }
 
     @Test
-    fun onlyShortRowsJoinUntilTwoViewportsOfScrollAreAvailable() {
+    fun passageGroupsUseABoundedTotalHeightInsteadOfRejectingLongRows() {
         val layout = ReaderPassageWindow.Layout(360, 720, "bilingual")
-        assertTrue(layout.hasRoom(firstHeight = 400, contentHeight = 2159))
-        assertFalse(layout.hasRoom(firstHeight = 400, contentHeight = 2160))
-        assertFalse(layout.hasRoom(firstHeight = 720, contentHeight = 720))
-        assertFalse(layout.accepts(720))
-        assertFalse(layout.accepts(0))
-        assertTrue(layout.accepts(719))
+        assertTrue(layout.hasRoom(firstHeight = 400, contentHeight = 4319))
+        assertFalse(layout.hasRoom(firstHeight = 400, contentHeight = 4320))
+        assertTrue(layout.hasRoom(firstHeight = 1500, contentHeight = 1600))
+        assertTrue(layout.accepts(1500, 1600))
+        assertFalse(layout.accepts(2721, 1600))
+        assertFalse(layout.accepts(0, 1600))
+        assertTrue(layout.accepts(2720, 1600))
         assertFalse(layout.copy(width = 0).hasRoom(400, 800))
     }
 

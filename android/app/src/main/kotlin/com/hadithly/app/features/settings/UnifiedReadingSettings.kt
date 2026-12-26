@@ -1,7 +1,17 @@
 package com.hadithly.app.features.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -12,6 +22,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.core.data.SupportedLanguages
 import com.hadithly.app.core.offline.LayeredTranslationOption
@@ -21,8 +36,11 @@ import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.UnifiedReadingProfile
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.library.LibraryEdition
 import com.hadithly.app.features.library.LibraryEditionSource
+import com.hadithly.app.features.onboarding.SearchableLanguages
 
 internal data class LayeredTextSettings(
     val profile: UnifiedReadingProfile,
@@ -43,6 +61,130 @@ internal data class LayeredTextSettings(
 )
 
 internal const val UNIFIED_TEXT_PANEL = "Text and translations"
+internal const val READER_LANGUAGE_PANEL = "Reading language"
+
+@Composable
+internal fun ReaderLanguagePreferenceRow(language: String, prefix: String, onClick: () -> Unit) {
+    PreferenceLink(
+        "Reading language",
+        publishedLanguageLabel(language),
+        "$prefix.translationLanguages",
+        inlineValue = androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.3f &&
+            androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 340,
+        onClick = onClick
+    )
+}
+
+@Composable
+internal fun ReaderLanguageAndSourceContent(
+    language: String,
+    availableLocales: List<String>?,
+    layeredTextSettings: LayeredTextSettings?,
+    prefix: String,
+    onLanguage: (String) -> Unit
+) {
+    Column(Modifier.fillMaxSize()) {
+        if (layeredTextSettings != null && language != "ar") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg)) {
+                PreferenceSection(null) {
+                    PublishedSourceChoices(language, layeredTextSettings, prefix)
+                }
+            }
+        }
+        val available = if (layeredTextSettings != null) {
+            (availableLocales.orEmpty() + listOf("ar", language)).distinct()
+        } else {
+            availableLocales ?: SupportedLanguages.all.map { it.first }
+        }
+        SearchableLanguages(
+            prefix = "$prefix.language",
+            inset = Spacing.lg,
+            onSelect = onLanguage,
+            availableLocales = available
+        ) { options, searching, choose ->
+            val list = rememberLazyListState(
+                initialFirstVisibleItemIndex = if (searching) {
+                    0
+                } else {
+                    options.indexOfFirst {
+                        it.first ==
+                            language
+                    }.coerceAtLeast(0)
+                }
+            )
+            LaunchedEffect(searching) {
+                if (searching) list.scrollToItem(0)
+            }
+            LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.lg)
+                    .wadiGlass().selectableGroup().testTag("$prefix.language.list")
+            ) {
+                items(options, key = { it.first }) { (code, name) ->
+                    PreferenceChoice(
+                        name,
+                        code == language,
+                        "$prefix.language.$code",
+                        flag = SupportedLanguages.flag(code)
+                    ) {
+                        choose(code)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PublishedSourceChoices(language: String, content: LayeredTextSettings, prefix: String) {
+    var expanded by remember(language) { mutableStateOf(false) }
+    val preferred = content.profile.preferredFor(language)
+    val options = content.translations.filter { it.locale == language }.sortedBy { it.label }
+    val selectedOption = preferred?.let { pin ->
+        options.firstOrNull {
+            it.manifestDigest ==
+                pin.manifestDigest
+        }
+    }
+    val default = options.firstOrNull { it.isDefault == true }
+        ?: options.singleOrNull { it.isDefault == null }
+    val displayed = if (preferred == null) {
+        default?.label ?: nativeText("No verified translation in this language.")
+    } else {
+        selectedOption?.label ?: nativeText("Selected edition unavailable")
+    }
+    Box {
+        PreferenceDisclosure("Published source", displayed, expanded, "$prefix.publishedSource") {
+            expanded = !expanded
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(nativeText("Available verified translations")) },
+                modifier = Modifier.testTag("$prefix.publishedSource.default").semantics {
+                    role = Role.RadioButton
+                    selected = preferred == null
+                },
+                onClick = {
+                    content.onChooseSource(null)
+                    expanded = false
+                }
+            )
+            options.forEachIndexed { index, option ->
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    modifier = Modifier.testTag("$prefix.publishedSource.$index").semantics {
+                        role = Role.RadioButton
+                        selected = option.manifestDigest == preferred?.manifestDigest
+                    },
+                    onClick = {
+                        content.onChooseSource(option)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
 
 @Composable
 internal fun ReadingLanguageChoices(
@@ -80,11 +222,10 @@ internal fun ReadingLanguageChoices(
 @Composable
 internal fun UnifiedTextChoices(
     preferences: ReaderPreferences,
-    availableLocales: List<String>,
     content: LayeredTextSettings,
-    onLanguage: (String) -> Unit,
     onVisibility: (Boolean?, Boolean?) -> Unit,
-    prefix: String
+    prefix: String,
+    onOpenLanguage: () -> Unit
 ) {
     var expandedGroup by remember { mutableStateOf<String?>(null) }
     var pendingEdition by remember { mutableStateOf<LibraryEdition?>(null) }
@@ -94,7 +235,7 @@ internal fun UnifiedTextChoices(
 
     val colors = LocalHadithlyColors.current
     val language = preferences.translationLocale
-    val preferred = content.profile.preferredSource
+    val preferred = content.profile.preferredFor(language)
     val comparison = content.profile.comparison
     val primaryOptions = content.translations.filter { it.locale == language }.sortedBy { it.label }
     val default = content.renderedSource?.takeIf { it.locale == language }
@@ -112,14 +253,7 @@ internal fun UnifiedTextChoices(
     }
 
     PreferenceSection("Text layers") {
-        ReadingLanguageChoices(
-            language,
-            availableLocales,
-            prefix,
-            expandedGroup == "language",
-            onToggle = { toggle("language") },
-            onLanguage = onLanguage
-        )
+        ReaderLanguagePreferenceRow(language, prefix, onOpenLanguage)
         if (language != "ar") {
             PreferenceSwitch("Arabic", preferences.arabicVisible, "$prefix.visibility.arabic") {
                 onVisibility(it, null)
@@ -134,38 +268,6 @@ internal fun UnifiedTextChoices(
         }
     }
     PreferenceSection("Main translation") {
-        PreferenceSwitch(
-            "Show publisher explanations",
-            preferences.showPublisherExplanations,
-            "$prefix.showPublisherExplanations",
-            content.onShowPublisherExplanations
-        )
-        PreferenceDisclosure(
-            "Published source",
-            nativeText(layerName(preferred, "Available verified translations")),
-            expandedGroup == "source",
-            "$prefix.publishedSource"
-        ) { toggle("source") }
-        if (expandedGroup == "source") {
-            PreferenceChoice(
-                "Available verified translations",
-                preferred == null,
-                "$prefix.publishedSource.default"
-            ) {
-                content.onChooseSource(null)
-                expandedGroup = null
-            }
-            primaryOptions.forEachIndexed { index, option ->
-                PreferenceChoice(
-                    option.label,
-                    option.manifestDigest == preferred?.manifestDigest,
-                    "$prefix.publishedSource.$index"
-                ) {
-                    content.onChooseSource(option)
-                    expandedGroup = null
-                }
-            }
-        }
         PreferenceSwitch(
             "Fill missing translations",
             content.profile.fillsMissing,

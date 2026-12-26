@@ -1,8 +1,10 @@
 package com.hadithly.app
 
 import androidx.compose.ui.graphics.luminance
+import com.hadithly.app.core.data.AuthenticityClaim
 import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
+import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
 import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.preferences.ReaderAppearance
@@ -152,62 +154,71 @@ class ReaderR6ATest {
         OutlineVolume(volumeId = "2", title = "Volume 2", hadithCount = 44.0),
     )
 
+    private fun sourcePage(number: Int, label: String?, provider: String = "layered") =
+        ReaderPageResult(
+            items = listOf(
+                ReaderHadith(
+                    _id = "record-$number",
+                    provider = provider,
+                    canonicalId = "canonical-$number",
+                    providerHadithId = if (provider ==
+                        "layered"
+                    ) {
+                        "canonical-$number"
+                    } else {
+                        label.orEmpty()
+                    },
+                    collectionSlug = "work",
+                    volumeId = "2",
+                    arabicText = "نص",
+                    referenceDisplay = label.orEmpty(),
+                    collectionName = "Work",
+                    authenticity = AuthenticityClaim(
+                        "unverified",
+                        null,
+                        "none",
+                        "",
+                        "",
+                        "",
+                        "unavailable"
+                    ),
+                    layeredPrimaryNumber = label
+                )
+            ),
+            page = number.toDouble(),
+            totalPages = 2.0,
+            hasMore = number < 2,
+            contentVersion = "verified",
+            paginationVersion = 3.0
+        )
+
     @Test
-    fun `range accumulates across volumes from outline counts`() {
-        assertEquals(1 to 58, ReaderViewModel.volumeHadithRange(outline(), "1"))
-        assertEquals(59 to 102, ReaderViewModel.volumeHadithRange(outline(), "2"))
+    fun `range uses exact source labels not outline offsets or canonical IDs`() {
+        val pages = listOf(sourcePage(1, "58a"), sourcePage(2, "101"))
+        assertEquals("58a" to "101", ReaderViewModel.cachedVolumeRange(pages, "2"))
+        assertNull(ReaderViewModel.cachedVolumeRange(pages, "1"))
+        assertNull(ReaderViewModel.cachedVolumeRange(listOf(sourcePage(1, null), pages[1]), "2"))
+        assertEquals(
+            "7" to "42",
+            ReaderViewModel.cachedVolumeRange(
+                listOf(sourcePage(1, "7", "sunnah_now"), sourcePage(2, "42", "sunnah_now")),
+                "2"
+            )
+        )
     }
 
     @Test
-    fun `range is null when not computable`() {
-        assertNull(ReaderViewModel.volumeHadithRange(emptyList(), "1"))
-        assertNull(ReaderViewModel.volumeHadithRange(outline(), "9"))
+    fun `fully cached gate requires all pages from the same volume revision`() {
+        val first = sourcePage(1, "7")
+        val last = sourcePage(2, "42")
+        assertNull(ReaderViewModel.cachedVolumeRange(emptyList(), "2"))
+        assertNull(ReaderViewModel.cachedVolumeRange(listOf(first), "2"))
+        assertNull(ReaderViewModel.cachedVolumeRange(listOf(ReaderPageResult(), last), "2"))
         assertNull(
-            ReaderViewModel.volumeHadithRange(
-                listOf(OutlineVolume(volumeId = "1", title = "Volume 1", hadithCount = 0.0)),
-                "1",
-            ),
+            ReaderViewModel.cachedVolumeRange(listOf(first, last.copy(contentVersion = "new")), "2")
         )
-        assertNull(
-            ReaderViewModel.volumeHadithRange(
-                outline() + OutlineVolume(volumeId = "3", title = "Volume 3", hadithCount = -2.0),
-                "3",
-            ),
-        )
-    }
-    @Test
-    fun `fully cached gate needs every page loaded`() {
-        assertFalse(ReaderViewModel.isVolumeFullyCached(emptyList()))
-        assertFalse(
-            ReaderViewModel.isVolumeFullyCached(
-                listOf(ReaderPageResult(items = emptyList(), page = 1.0, hasMore = true)),
-            ),
-        )
-        assertFalse(
-            ReaderViewModel.isVolumeFullyCached(
-                listOf(
-                    ReaderPageResult(items = emptyList(), page = 1.0),
-                    ReaderPageResult(items = emptyList(), page = 2.0, hasMore = true),
-                ),
-            ),
-        )
-        // Skipped-by-jump placeholders (page == 0) are not a full cache.
-        assertFalse(
-            ReaderViewModel.isVolumeFullyCached(
-                listOf(
-                    ReaderPageResult(items = emptyList(), page = 0.0),
-                    ReaderPageResult(items = emptyList(), page = 3.0),
-                ),
-            ),
-        )
-        assertTrue(
-            ReaderViewModel.isVolumeFullyCached(
-                listOf(
-                    ReaderPageResult(items = emptyList(), page = 1.0),
-                    ReaderPageResult(items = emptyList(), page = 2.0),
-                ),
-            ),
-        )
+        assertNull(ReaderViewModel.cachedVolumeRange(listOf(last, first), "2"))
+        assertEquals("7" to "42", ReaderViewModel.cachedVolumeRange(listOf(first, last), "2"))
     }
 
     // Short names and volume titles
@@ -452,52 +463,11 @@ class ReaderR6ATest {
 
     // R6A owner fixes: corner text, narrator gating, saved mini markers
 
-    private fun cachedPages(): List<ReaderPageResult> = listOf(
-        ReaderPageResult(items = emptyList(), page = 1.0),
-        ReaderPageResult(items = emptyList(), page = 2.0),
-    )
-
     @Test
-    fun `corner text shows the whole volume range only when fully cached`() {
-        // Volume 2 of the fixture outline spans 59–102.
-        assertEquals(
-            "Volume 2: 59–102",
-            volumeCornerText("Volume 2", outline(), "2", cachedPages()),
-        )
-        assertEquals(
-            "Volume 1: 1–58",
-            volumeCornerText("Volume 1", outline(), "1", cachedPages()),
-        )
-    }
-
-    @Test
-    fun `corner text is title-only until computable`() {
-        // Still loading: hasMore outstanding.
-        assertEquals(
-            "Volume 2",
-            volumeCornerText(
-                "Volume 2",
-                outline(),
-                "2",
-                listOf(ReaderPageResult(items = emptyList(), page = 1.0, hasMore = true)),
-            ),
-        )
-        // No pages yet.
-        assertEquals("Volume 2", volumeCornerText("Volume 2", outline(), "2", emptyList()))
-        // Unknown volume.
-        assertEquals("Volume 9", volumeCornerText("Volume 9", outline(), "9", cachedPages()))
-        // No volume selected.
-        assertEquals("Volume 2", volumeCornerText("Volume 2", outline(), null, cachedPages()))
-        // Uncomputable counts.
-        assertEquals(
-            "Volume 1",
-            volumeCornerText(
-                "Volume 1",
-                listOf(OutlineVolume(volumeId = "1", title = "Volume 1", hadithCount = 0.0)),
-                "1",
-                cachedPages(),
-            ),
-        )
+    fun `corner text shows printed endpoints only once known`() {
+        assertEquals("Volume 2: 59a–102", volumeCornerText("Volume 2", "59a" to "102"))
+        assertEquals("Volume 1: 7", volumeCornerText("Volume 1", "7" to "7"))
+        assertEquals("Volume 2", volumeCornerText("Volume 2", null))
     }
 
     @Test
