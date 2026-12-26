@@ -15,6 +15,7 @@ import com.hadithly.app.core.offline.sourceSectionNumber
 import com.hadithly.app.core.preferences.ReaderPageTurn
 import com.hadithly.app.features.reader.BookmarkPlacement
 import com.hadithly.app.features.reader.CONFIRMED_TAP_TIMEOUT_MILLIS
+import com.hadithly.app.features.reader.ReaderContentsBookNumber
 import com.hadithly.app.features.reader.ReaderHapticKind
 import com.hadithly.app.features.reader.ReaderHaptics
 import com.hadithly.app.features.reader.ReaderPagePills
@@ -51,6 +52,44 @@ import org.junit.Test
  * relative-time rows, and the progress-bar fractions.
  */
 class ReaderR6Round3Test {
+    @Test
+    fun fawazContentsKeepsUntitledPassagesAndDisplaysOneBasedNamedBooks() {
+        fun book(number: Int, title: String, count: Int, first: String) = OutlineChapter(
+            chapterId = "book-$number",
+            title = title,
+            hadithCount = count.toDouble(),
+            firstProviderHadithId = first,
+            isBookHeading = true,
+            isLayeredHeading = true
+        )
+        val rows = ReaderContentsBookNumber.rows(
+            listOf(
+                book(0, "Book 0", 306, "fawaz-untitled"),
+                book(1, "Revelation", 7, "fawaz-revelation"),
+                book(2, "Belief", 51, "fawaz-belief")
+            )
+        )
+        assertEquals(listOf("book-1", "book-2", "book-0"), rows.map { it.chapter.chapterId })
+        assertEquals(listOf(1, 2, null), rows.map { it.number })
+        assertEquals(listOf("Revelation", "Belief", "Book 0"), rows.map { it.chapter.title })
+        assertEquals(
+            listOf("fawaz-revelation", "fawaz-belief", "fawaz-untitled"),
+            rows.map { it.chapter.firstProviderHadithId }
+        )
+        assertEquals(306.0, rows.last().chapter.hadithCount, 0.0)
+        assertTrue(rows.last().untitled)
+
+        val introduction = ReaderContentsBookNumber.rows(
+            listOf(book(0, "Introduction", 6, "fawaz-intro"), book(1, "Faith", 12, "fawaz-faith"))
+        )
+        assertEquals(listOf("book-0", "book-1"), introduction.map { it.chapter.chapterId })
+        assertEquals(listOf(1, 2), introduction.map { it.number })
+        val empty = ReaderContentsBookNumber.rows(
+            listOf(book(0, "Book 0", 0, ""), book(1, "Revelation", 7, "fawaz-revelation"))
+        )
+        assertEquals(listOf("book-1"), empty.map { it.chapter.chapterId })
+    }
+
     @Test
     fun numericSectionsRequireThePinnedArabicEditionAndKeepOnlyGenuineSectionNames() {
         val edition = LayeredEdition(

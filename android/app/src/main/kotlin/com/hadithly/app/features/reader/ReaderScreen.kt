@@ -6117,20 +6117,6 @@ private fun fawazWrapperTitle(source: ReaderHadith?, volumes: List<OutlineVolume
     return source.collectionName.takeIf { wrapper && it.isNotBlank() }
 }
 
-private fun isEmptyFawazPlaceholder(chapter: OutlineChapter): Boolean =
-    chapter.chapterId == "book-0" && chapter.title == "Book 0" && chapter.arabicTitle == null &&
-        chapter.hadithCount == 0.0 && chapter.firstProviderHadithId.isEmpty()
-
-private fun presentsFawazBooks(source: ReaderHadith?, volumes: List<OutlineVolume>): Boolean {
-    if (fawazWrapperTitle(source, volumes) == null) return false
-    val volume = volumes.single()
-    return volume.chapters.isNotEmpty() &&
-        volume.chapters.all {
-            it.isBookHeading && it.isLayeredHeading && it.chapterId?.startsWith("book-") == true &&
-                (it.hadithCount == 0.0 || it.firstProviderHadithId.isNotEmpty())
-        } && volume.chapters.sumOf { it.hadithCount } == volume.hadithCount
-}
-
 @Composable
 private fun volumeResources(locale: String): android.content.res.Resources {
     val context = LocalContext.current
@@ -6201,7 +6187,7 @@ internal fun ContentsSheet(
     val reading = volumeResources(readingLocale)
     val arabicResources = volumeResources("ar")
     val colors = LocalHadithlyColors.current
-    val booksOnly = presentsFawazBooks(source, volumes)
+    val booksOnly = fawazWrapperTitle(source, volumes) != null
     val rowDirection = if (booksOnly) LocalLayoutDirection.current else LayoutDirection.Ltr
     var expandedVolumeId by remember(selectedVolumeId) { mutableStateOf(selectedVolumeId) }
     val locale = LocalConfiguration.current.locales[0]
@@ -6250,22 +6236,6 @@ internal fun ContentsSheet(
         modifier = Modifier.testTag("reader.contents.sheet")
     ) {
         item { ReaderSheetHeader("Contents", onDismiss, "reader.contents.close", collectionName) }
-        source?.layeredArabicEdition?.let { edition ->
-            item(key = "contents-edition") {
-                Column {
-                    SourceDisclosure(edition.publisher, "reader.contents.edition", edition) {
-                        Text(
-                            "${edition.editionId} · ${edition.revision}",
-                            style = ChromeType.caption,
-                            color = colors.textSecondary
-                        )
-                        translation?.let {
-                            Text(it.label, style = ChromeType.caption, color = colors.textSecondary)
-                        }
-                    }
-                }
-            }
-        }
         item(key = "contents-jump") {
             val shape = ChromeShapes.panel
             val jumpFieldLabel = nativeText("Jump to hadith number")
@@ -6495,11 +6465,12 @@ internal fun ContentsSheet(
                 }
             }
             if (expanded) {
-                val chapters = if (booksOnly) {
-                    volume.chapters.filterNot(::isEmptyFawazPlaceholder)
+                val bookRows = if (booksOnly) {
+                    ReaderContentsBookNumber.rows(volume.chapters)
                 } else {
-                    volume.chapters
+                    emptyList()
                 }
+                val chapters = if (booksOnly) bookRows.map { it.chapter } else volume.chapters
                 items(
                     count = chapters.size,
                     key = { index ->
@@ -6524,16 +6495,33 @@ internal fun ContentsSheet(
                             color = colors.divider.copy(alpha = 0.5f),
                             modifier = Modifier.padding(start = Spacing.lg)
                         )
+                        val book = bookRows.getOrNull(index)
                         val displayTitle = chapterTitleForDisplay(chapter, readingLocale == "ar")
+                        val localized = titles[original.chapterId]
+                        val raw = book?.chapter?.let(ReaderContentsBookNumber::raw)
+                        val actualArabic = chapter.arabicTitle?.takeIf { it.isNotBlank() }
+                        val visibleTitle = when {
+                            book?.untitled == true && localized == null ->
+                                stringResource(R.string.reader_contents_untitled_passages)
+                            raw != null && localized == null && actualArabic != null &&
+                                ReaderContentsBookNumber.untitled(
+                                    chapter.title,
+                                    raw
+                                ) -> actualArabic
+                            else -> displayTitle
+                        }
+                        val numberedTitle = book?.number?.let {
+                            "${numbers.format(it)}. $visibleTitle"
+                        } ?: visibleTitle
                         val arabic = visibleArabicChapterTitle(
                             arabicVisible = arabicVisible,
-                            title = displayTitle,
+                            title = visibleTitle,
                             arabicTitle = chapter.arabicTitle
                         )
                         ListItem(
                             headlineContent = {
                                 Text(
-                                    displayTitle,
+                                    numberedTitle,
                                     style = LocalTextStyle.current.merge(contentsLabelStyle),
                                     color = colors.textPrimary,
                                     maxLines = if (booksOnly) Int.MAX_VALUE else 2,

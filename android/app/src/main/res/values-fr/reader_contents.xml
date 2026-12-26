@@ -4,4 +4,5 @@
     <string name="reader_sections">Sections</string>
     <string name="reader_start_of_section">Début de la section</string>
     <string name="reader_show_publisher_explanations">Afficher les explications de l’éditeur</string>
+    <string name="reader_contents_untitled_passages">Hadiths sans titre de livre</string>
 </resources>

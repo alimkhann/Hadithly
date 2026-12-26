@@ -4,4 +4,5 @@
     <string name="reader_sections">Sehemu</string>
     <string name="reader_start_of_section">Mwanzo wa sehemu</string>
     <string name="reader_show_publisher_explanations">Onyesha maelezo ya mchapishaji</string>
+    <string name="reader_contents_untitled_passages">Hadithi zisizo na kichwa cha kitabu</string>
 </resources>

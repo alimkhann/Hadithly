@@ -9,6 +9,38 @@ import XCTest
 /// mapping, prefetch bounds, progress fractions, and relative-time rows.
 /// All pure logic; no network, no layout.
 final class ReaderR6Round3Tests: XCTestCase {
+    func testFawazContentsNumbersNamedBooksAndKeepsUntitledSourcePassagesReachable() {
+        func book(_ number: Int, _ title: String, _ count: Int, _ first: String) -> OutlineChapter {
+            OutlineChapter(
+                chapterId: "book-\(number)", title: title, hadithCount: count, firstProviderHadithId: first,
+                isBookHeading: true, isLayeredHeading: true)
+        }
+        let rows = ReaderContentsBookNumber.rows([
+            book(0, "Book 0", 306, "fawaz-untitled"), book(1, "Revelation", 7, "fawaz-revelation"),
+            book(2, "Belief", 51, "fawaz-belief"),
+        ])
+        XCTAssertEqual(rows.map { $0.chapter.id }, ["book-1", "book-2", "book-0"])
+        XCTAssertEqual(rows.map(\.number), [1, 2, nil])
+        XCTAssertEqual(rows.map { $0.chapter.title }, ["Revelation", "Belief", "Book 0"])
+        XCTAssertEqual(
+            rows.map { $0.chapter.firstProviderHadithId },
+            [
+                "fawaz-revelation", "fawaz-belief", "fawaz-untitled",
+            ])
+        XCTAssertEqual(rows.last?.chapter.hadithCount, 306)
+        XCTAssertEqual(rows.last?.untitled, true)
+
+        let introduction = ReaderContentsBookNumber.rows([
+            book(0, "Introduction", 6, "fawaz-intro"), book(1, "Faith", 12, "fawaz-faith"),
+        ])
+        XCTAssertEqual(introduction.map { $0.chapter.id }, ["book-0", "book-1"])
+        XCTAssertEqual(introduction.map(\.number), [1, 2])
+        XCTAssertEqual(
+            ReaderContentsBookNumber.rows([
+                book(0, "Book 0", 0, ""), book(1, "Revelation", 7, "fawaz-revelation"),
+            ]).map { $0.chapter.id }, ["book-1"])
+    }
+
     func testSlideKeepsTheUnderlyingPageStationaryInBothDirections() {
         for direction in [HorizontalDirection.ltr, .rtl] {
             let slots = ReaderDragStrip.slots(hasPrevious: true, hasNext: true, pageDirection: direction)

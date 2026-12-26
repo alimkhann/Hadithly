@@ -128,6 +128,47 @@ fun volumeHeaderTitle(volume: OutlineVolume, arabicOnly: Boolean = false): Strin
 fun volumeHeaderNumber(volume: OutlineVolume): Int? =
     ReaderViewModel.volumeTitleNumber(volume.title) ?: volume.volumeId.toIntOrNull()
 
+internal object ReaderContentsBookNumber {
+    data class Row(val chapter: OutlineChapter, val number: Int?, val untitled: Boolean)
+
+    fun raw(chapter: OutlineChapter): Int? = chapter.chapterId?.takeIf {
+        chapter.isBookHeading && chapter.isLayeredHeading && it.startsWith("book-")
+    }?.removePrefix("book-")?.toIntOrNull()?.takeIf { it in 0 until Int.MAX_VALUE }
+
+    fun untitled(title: String, raw: Int): Boolean =
+        title.trim().let { it.isEmpty() || it == "Book $raw" }
+
+    private fun display(raw: Int, namedZero: Boolean): Int? {
+        if (raw < 0 || raw == Int.MAX_VALUE || (raw == 0 && !namedZero)) return null
+        return if (namedZero) raw + 1 else raw
+    }
+
+    private fun missingTitle(chapter: OutlineChapter, raw: Int): Boolean =
+        untitled(chapter.title, raw) && chapter.arabicTitle.isNullOrBlank()
+
+    fun rows(chapters: List<OutlineChapter>): List<Row> {
+        val namedZero = chapters.any { raw(it) == 0 && !missingTitle(it, 0) }
+        val rows = mutableListOf<Row>()
+        val unnamedZero = mutableListOf<Row>()
+        for (chapter in chapters) {
+            val raw = raw(chapter)
+            if (raw == null) {
+                rows.add(Row(chapter, null, false))
+                continue
+            }
+            val missing = missingTitle(chapter, raw)
+            if (raw == 0 && missing) {
+                if (chapter.hadithCount > 0 || chapter.firstProviderHadithId.isNotEmpty()) {
+                    unnamedZero.add(Row(chapter, null, true))
+                }
+            } else {
+                rows.add(Row(chapter, display(raw, namedZero), missing))
+            }
+        }
+        return rows + unnamedZero
+    }
+}
+
 internal fun sourceSectionTitle(volume: OutlineVolume, placeholderLabels: List<String>): String? {
     val title = volume.title.trim()
     if (title.isEmpty() || title == volume.volumeId) return null
