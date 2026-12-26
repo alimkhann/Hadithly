@@ -60,7 +60,7 @@ object ReaderPrefetch {
         val context = pages?.contextVersion()
         executePlan(
             plan = entryPlan(progress),
-            fetchOutline = { slug -> repository.getCollectionOutline(slug) },
+            fetchOutline = repository::warmCollectionOutline,
             fetchPage = { slug, volumeId ->
                 if (pages != null) pages.load(ReaderPageContentStore.Request(slug, volumeId, 0), expectedVersion = context)
                 else repository.getReaderPage(slug, volumeId, 0)

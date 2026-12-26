@@ -1,3 +1,4 @@
+import ConvexMobile
 import Foundation
 import SwiftUI
 import XCTest
@@ -582,6 +583,43 @@ final class ReaderR6Round3Tests: XCTestCase {
             ReaderPrefetchTargets.entryTarget(progress: volumeless),
             ReaderPrefetchEntry(collectionSlug: "muslim", volumeId: nil, hadithNumber: nil)
         )
+    }
+
+    @MainActor func testQuietOutlinePrefetchFallsBackOnlyWhenItsCompactActionIsAbsent() async throws {
+        let compact = "actions/hadithData:warmCollectionOutline"
+        let legacy = "actions/hadithData:getCollectionOutline"
+        let missing = ClientError.ServerError(msg: "Could not find public function for '\(compact)'.")
+        var calls: [String] = []
+        try await ReaderPrefetch.requestOutlineWarmth("bukhari") { route, slug in
+            calls.append("\(route)|\(slug)")
+        }
+        XCTAssertEqual(calls, ["\(compact)|bukhari"])
+
+        calls.removeAll()
+        try await ReaderPrefetch.requestOutlineWarmth("bukhari") { route, slug in
+            calls.append("\(route)|\(slug)")
+            if route == compact { throw missing }
+        }
+        XCTAssertEqual(calls, ["\(compact)|bukhari", "\(legacy)|bukhari"])
+
+        let failures: [Error] = [
+            ClientError.ServerError(msg: "Could not find public function for 'another:route'."),
+            ClientError.ServerError(msg: "Provider unavailable"),
+            URLError(.notConnectedToInternet), CancellationError(),
+        ]
+        for failure in failures {
+            calls.removeAll()
+            do {
+                try await ReaderPrefetch.requestOutlineWarmth("muslim") { route, slug in
+                    calls.append("\(route)|\(slug)")
+                    throw failure
+                }
+                XCTFail("Unexpected successful warm request")
+            } catch {
+                XCTAssertEqual(ReaderModels.errorMessage(of: error), ReaderModels.errorMessage(of: failure))
+            }
+            XCTAssertEqual(calls, ["\(compact)|muslim"])
+        }
     }
 
     // MARK: - 8. Bookmark placement and state

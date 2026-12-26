@@ -2,7 +2,7 @@
 
 import { v } from "convex/values";
 import { createHash } from "node:crypto";
-import { action, internalAction } from "../_generated/server";
+import { action, internalAction, type ActionCtx } from "../_generated/server";
 import { api, internal } from "../_generated/api";
 import {
   buildCollectionOutline,
@@ -81,52 +81,67 @@ export const listBooks = action({
   },
 });
 
+async function loadCollectionOutline(ctx: ActionCtx, args: {
+  collectionSlug: string;
+  refresh?: boolean;
+  canonicalHadithNumber?: string;
+}): Promise<OutlineDoc> {
+  const cached = await ctx.runQuery(api.collections.getOutline, {
+    collectionSlug: args.collectionSlug,
+  });
+  if (!args.refresh && cached?.volumes.length) {
+    const missingLabelBounds = cached.volumes.some((volume) =>
+      volume.minProviderHadithId === undefined || volume.maxProviderHadithId === undefined
+    );
+    if (Date.now() - cached.indexedAt >= OUTLINE_TTL_MS || missingLabelBounds ||
+        cached.volumes.some((volume) => volume.chapters === undefined)) {
+      await ctx.runMutation(internal.collections.scheduleOutlineRefresh, {
+        collectionSlug: args.collectionSlug,
+        previousIndexedAt: cached.indexedAt,
+      });
+    }
+    if (missingLabelBounds && args.canonicalHadithNumber !== undefined) {
+      const link = parseCanonicalHadithPath(
+        `/hadith/${args.collectionSlug}/${args.canonicalHadithNumber}`,
+      );
+      if (link) {
+        const exact = await ctx.runQuery(internal.hadiths.getByProviderRef, {
+          provider: "sunnah_now",
+          ...link,
+        });
+        if (exact?.volumeId && cached.volumes.some((volume) => volume.volumeId === exact.volumeId)) {
+          return { ...cached, canonicalVolumeId: exact.volumeId };
+        }
+      }
+    }
+    return cached;
+  }
+
+  const volumes = await buildCollectionOutline(args.collectionSlug);
+  await ctx.runMutation(internal.collections.upsertOutline, {
+    collectionSlug: args.collectionSlug,
+    volumes,
+  });
+  return await ctx.runQuery(api.collections.getOutline, {
+    collectionSlug: args.collectionSlug,
+  });
+}
+
 export const getCollectionOutline = action({
   args: {
     collectionSlug: v.string(),
     refresh: v.optional(v.boolean()),
     canonicalHadithNumber: v.optional(v.string()),
   },
-  handler: async (ctx, args): Promise<OutlineDoc> => {
-    const cached = await ctx.runQuery(api.collections.getOutline, {
-      collectionSlug: args.collectionSlug,
-    });
-    if (!args.refresh && cached?.volumes.length) {
-      const missingLabelBounds = cached.volumes.some((volume) =>
-        volume.minProviderHadithId === undefined || volume.maxProviderHadithId === undefined
-      );
-      if (Date.now() - cached.indexedAt >= OUTLINE_TTL_MS || missingLabelBounds ||
-          cached.volumes.some((volume) => volume.chapters === undefined)) {
-        await ctx.runMutation(internal.collections.scheduleOutlineRefresh, {
-          collectionSlug: args.collectionSlug,
-          previousIndexedAt: cached.indexedAt,
-        });
-      }
-      if (missingLabelBounds && args.canonicalHadithNumber !== undefined) {
-        const link = parseCanonicalHadithPath(
-          `/hadith/${args.collectionSlug}/${args.canonicalHadithNumber}`,
-        );
-        if (link) {
-          const exact = await ctx.runQuery(internal.hadiths.getByProviderRef, {
-            provider: "sunnah_now",
-            ...link,
-          });
-          if (exact?.volumeId && cached.volumes.some((volume) => volume.volumeId === exact.volumeId)) {
-            return { ...cached, canonicalVolumeId: exact.volumeId };
-          }
-        }
-      }
-      return cached;
-    }
+  handler: loadCollectionOutline,
+});
 
-    const volumes = await buildCollectionOutline(args.collectionSlug);
-    await ctx.runMutation(internal.collections.upsertOutline, {
-      collectionSlug: args.collectionSlug,
-      volumes,
-    });
-    return await ctx.runQuery(api.collections.getOutline, {
-      collectionSlug: args.collectionSlug,
-    });
+export const warmCollectionOutline = action({
+  args: { collectionSlug: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await loadCollectionOutline(ctx, args);
+    return null;
   },
 });
 

@@ -514,8 +514,23 @@ struct ReaderPrefetchEntry: Equatable {
 /// When Library, Today, or Saved appears, quietly ensures the outline
 /// plus the continue-reading target volume's first page are cached.
 /// Existing actions share bounded public page content with the reader.
-/// Errors remain silent. At most two backend calls.
+/// Errors remain silent.
 enum ReaderPrefetch {
+    private static let warmOutlineAction = "actions/hadithData:warmCollectionOutline"
+
+    @MainActor static func requestOutlineWarmth(
+        _ collectionSlug: String, request: (String, String) async throws -> Void
+    ) async throws {
+        do {
+            try await request(warmOutlineAction, collectionSlug)
+        } catch ClientError.ServerError(let message)
+            where message.contains("Could not find public function for '\(warmOutlineAction)'.")
+        {
+            try Task.checkCancellation()
+            try await request("actions/hadithData:getCollectionOutline", collectionSlug)
+        }
+    }
+
     static func warmEntry(
         convex: ConvexClientWithAuth<String>,
         target: ReaderPrefetchEntry?,
@@ -525,10 +540,14 @@ enum ReaderPrefetch {
         Task { @MainActor in
             let store = pages ?? ReaderPageContentStore(convex: convex)
             let context = store.contextVersion
-            _ = try? await convex.action(
-                "actions/hadithData:getCollectionOutline",
-                with: ["collectionSlug": target.collectionSlug as ConvexEncodable?]
-            ) as CollectionOutlineResult
+            try? await requestOutlineWarmth(target.collectionSlug) { route, slug in
+                let args: [String: ConvexEncodable?] = ["collectionSlug": slug]
+                if route == warmOutlineAction {
+                    let _: String? = try await convex.action(route, with: args)
+                } else {
+                    let _: CollectionOutlineResult = try await convex.action(route, with: args)
+                }
+            }
             if let volumeId = target.volumeId {
                 _ = try? await store.load(.init(collection: target.collectionSlug, volume: volumeId, index: 0), expectedVersion: context)
             }

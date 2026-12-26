@@ -11,6 +11,7 @@ import com.clerk.api.network.serialization.ClerkResult
 import dev.convex.android.AuthState
 import dev.convex.android.ConvexClientWithAuth
 import dev.convex.android.ConvexError
+import dev.convex.android.ServerError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -45,6 +46,22 @@ import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import java.time.ZoneId
+
+private const val WARM_COLLECTION_OUTLINE_ACTION = "actions/hadithData:warmCollectionOutline"
+
+internal suspend fun requestWarmCollectionOutline(
+    collectionSlug: String,
+    request: suspend (String, String) -> Unit
+) {
+    try {
+        request(WARM_COLLECTION_OUTLINE_ACTION, collectionSlug)
+    } catch (error: ServerError) {
+        coroutineContext.ensureActive()
+        val missingAction = "Could not find public function for '$WARM_COLLECTION_OUTLINE_ACTION'."
+        if (!error.message.orEmpty().contains(missingAction)) throw error
+        request("actions/hadithData:getCollectionOutline", collectionSlug)
+    }
+}
 
 @kotlinx.serialization.Serializable
 data class FolderDeletionResult(val name: String, val hadithIds: List<String>, val deletedAt: Double)
@@ -141,6 +158,17 @@ class ConvexRepository internal constructor(
     }
 
     // Reading
+
+    suspend fun warmCollectionOutline(collectionSlug: String) = withContext(Dispatchers.IO) {
+        requestWarmCollectionOutline(collectionSlug) { route, slug ->
+            val args = mapOf("collectionSlug" to slug)
+            if (route == WARM_COLLECTION_OUTLINE_ACTION) {
+                convex.voidAction(route, args)
+            } else {
+                convex.action<CollectionOutlineResult>(route, args)
+            }
+        }
+    }
 
     suspend fun getCollectionOutline(
         collectionSlug: String,

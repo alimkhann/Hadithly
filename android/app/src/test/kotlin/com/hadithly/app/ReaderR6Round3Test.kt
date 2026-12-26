@@ -10,6 +10,7 @@ import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
 import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.data.ReaderPrefetch.EntryFetch
+import com.hadithly.app.core.data.requestWarmCollectionOutline
 import com.hadithly.app.core.offline.LayeredEdition
 import com.hadithly.app.core.offline.sourceSectionNumber
 import com.hadithly.app.core.preferences.ReaderPageTurn
@@ -38,6 +39,8 @@ import com.hadithly.app.features.reader.volumeHeaderTitle
 import com.hadithly.app.features.reader.volumePillFillFraction
 import com.hadithly.app.features.reader.volumeProgressFraction
 import com.hadithly.app.features.reader.volumeTitleForDisplay
+import dev.convex.android.ServerError
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -280,6 +283,41 @@ class ReaderR6Round3Test {
             fetchPage = { _, _ -> calls += 1; throw IllegalStateException("offline") },
         )
         assertEquals(2, calls)
+    }
+
+    @Test
+    fun `quiet outline uses the compact endpoint and only falls back for its explicit absence`() = runBlocking {
+        val compact = "actions/hadithData:warmCollectionOutline"
+        val legacy = "actions/hadithData:getCollectionOutline"
+        val missing = ServerError("Could not find public function for '$compact'.")
+        val calls = mutableListOf<Pair<String, String>>()
+
+        requestWarmCollectionOutline("bukhari") { route, slug -> calls.add(route to slug) }
+        assertEquals(listOf(compact to "bukhari"), calls)
+
+        calls.clear()
+        requestWarmCollectionOutline("bukhari") { route, slug ->
+            calls.add(route to slug)
+            if (route == compact) throw missing
+        }
+        assertEquals(listOf(compact to "bukhari", legacy to "bukhari"), calls)
+
+        for (failure in listOf(
+            ServerError("Could not find public function for 'another:route'."),
+            ServerError("Provider unavailable"),
+            IllegalStateException(missing.message),
+            CancellationException("Cancelled")
+        )) {
+            calls.clear()
+            val result = runCatching {
+                requestWarmCollectionOutline("muslim") { route, slug ->
+                    calls.add(route to slug)
+                    throw failure
+                }
+            }
+            assertTrue(result.exceptionOrNull() === failure)
+            assertEquals(listOf(compact to "muslim"), calls)
+        }
     }
 
     // Bookmark placement
