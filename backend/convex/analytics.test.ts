@@ -189,3 +189,140 @@ test("measurement health counts rejections without retaining invalid summaries a
   await t.run(async ctx => { const row = await ctx.db.query("analyticsState").unique(); if (row) await ctx.db.patch(row._id, { exportedMonthly: 8000 }); });
   expect((await t.query(internal.analytics.health, {})).warning).toBe(true);
 });
+
+function traceAnalyticsBucketIndexReads() {
+  const runtime = Reflect.get(globalThis, "Convex") as { asyncSyscall(op: string, args: string): Promise<string> };
+  const run = runtime.asyncSyscall.bind(runtime);
+  let result = { bucketRows: 0, rowJsonBytes: 0 };
+  const spy = vi.spyOn(runtime, "asyncSyscall").mockImplementation(async (op, args) => {
+    const response = await run(op, args);
+    if (op === "1.0/queryStreamNext") {
+      const row = JSON.parse(response)?.value;
+      if (typeof row?.day === "string" && typeof row.platform === "string" &&
+        typeof row.summaries === "number" && typeof row.exported === "boolean" && Array.isArray(row.counters)) {
+        result.bucketRows++;
+        result.rowJsonBytes += Buffer.byteLength(JSON.stringify(row));
+      }
+    }
+    return response;
+  });
+  return { take() {
+    const sample = result;
+    result = { bucketRows: 0, rowJsonBytes: 0 };
+    return sample;
+  }, restore: () => spy.mockRestore() };
+}
+
+test("ordinary idle export claims read no recent counter-bearing buckets", async () => {
+  const t = convexTest(schema, modules);
+  vi.stubEnv("ANALYTICS_POSTHOG_KEY", "test_project_key");
+  await t.run(async ctx => {
+    for (const day of ["2026-10-12", "2026-10-13"]) {
+      for (const platform of ["ios", "android"] as const) {
+        await ctx.db.insert("analyticsBuckets", { day, platform, summaries: 10,
+          counters: METRICS.map(metric => ({ metric, count: 1 })), exported: false, expiresAt: fixed + DAY });
+      }
+    }
+  });
+  const reads = traceAnalyticsBucketIndexReads();
+  try {
+    const previousPage = await t.run(ctx => ctx.db.query("analyticsBuckets")
+      .withIndex("by_pending", q => q.eq("exported", false)).take(100));
+    expect(previousPage).toHaveLength(4);
+    const before = reads.take();
+    expect(before.bucketRows).toBe(4);
+    expect(before.rowJsonBytes).toBeGreaterThan(0);
+    expect(await t.mutation(internal.analytics.claim, { uuid: body().batchId })).toBeNull();
+    const after = reads.take();
+    if (process.env.HADITHLY_ANALYTICS_CLAIM_REPORT === "1")
+      console.info(JSON.stringify({ scenario: "recent-only", before, after }));
+    expect(after).toEqual({ bucketRows: 0, rowJsonBytes: 0 });
+  } finally { reads.restore(); }
+});
+
+test("UTC eligibility and exact suppressed health preserve the full pending prefix on accepted export and retry", async () => {
+  const t = convexTest(schema, modules);
+  vi.stubEnv("ANALYTICS_POSTHOG_KEY", "test_project_key");
+  vi.setSystemTime(Date.parse("2026-10-12T23:59:59.999Z"));
+  await t.mutation(internal.analytics.accept, body());
+  const counter = { metric: "onboarding_completed.guest", count: 10 };
+  await t.run(async ctx => {
+    const rows = [
+      { day: "2026-10-10", platform: "android", summaries: 9 },
+      { day: "2026-10-11", platform: "ios", summaries: 10 },
+      { day: "2026-10-13", platform: "android", summaries: 1 },
+      { day: "2026-10-13Z", platform: "android", summaries: 1 },
+      { day: "2026", platform: "android", summaries: 1 },
+      { day: "2026-02-30", platform: "ios", summaries: 1 },
+    ] as const;
+    for (const row of rows) await ctx.db.insert("analyticsBuckets", { ...row,
+      counters: [counter], exported: false, expiresAt: fixed + DAY });
+  });
+  const args = { uuid: body().batchId };
+  expect(await t.mutation(internal.analytics.claim, args)).toBeNull();
+  vi.setSystemTime(Date.parse("2026-10-13T00:00:00Z"));
+  const reads = traceAnalyticsBucketIndexReads();
+  try {
+    const previousPage = await t.run(ctx => ctx.db.query("analyticsBuckets")
+      .withIndex("by_pending", q => q.eq("exported", false)).take(100));
+    expect(previousPage).toHaveLength(7);
+    const before = reads.take();
+    const job = await t.mutation(internal.analytics.claim, args);
+    const after = reads.take();
+    if (process.env.HADITHLY_ANALYTICS_CLAIM_REPORT === "1")
+      console.info(JSON.stringify({ scenario: "eligible-with-recent", before, after }));
+    expect(after).toEqual(before);
+    expect(job).toMatchObject({ day: "2026-10-11", platform: "ios",
+      counters: [counter], attempt: 1, uuid: args.uuid, health: { suppressedBuckets: 6 } });
+    if (!job) throw new Error("missing export");
+    await t.mutation(internal.analytics.settle, { id: job.id, attempt: job.attempt, success: false });
+    expect(await t.mutation(internal.analytics.claim, { uuid: body(1).batchId })).toBeNull();
+    vi.setSystemTime(Date.now() + 60_001);
+    const retry = await t.mutation(internal.analytics.claim, { uuid: body(1).batchId });
+    expect(retry).toMatchObject({ id: job.id, attempt: 2, uuid: job.uuid, health: { suppressedBuckets: 6 } });
+  } finally { reads.restore(); }
+});
+
+test("ordinary claims keep the first hundred pending buckets and never advance past a suppressed prefix", async () => {
+  const t = convexTest(schema, modules);
+  vi.stubEnv("ANALYTICS_POSTHOG_KEY", "test_project_key");
+  await t.mutation(internal.analytics.accept, body());
+  const first = await t.run(async ctx => {
+    const ids = [];
+    for (let index = 0; index <= 100; index++) {
+      const day = new Date(Date.parse("2026-01-01T00:00:00Z") + index * DAY).toISOString().slice(0, 10);
+      ids.push(await ctx.db.insert("analyticsBuckets", { day, platform: "android",
+        summaries: index === 100 ? 10 : 1, counters: [{ metric: "onboarding_completed.guest", count: 1 }],
+        exported: false, expiresAt: fixed + DAY }));
+    }
+    return ids[0];
+  });
+  const args = { uuid: body().batchId };
+  expect(await t.mutation(internal.analytics.claim, args)).toBeNull();
+  await t.run(ctx => ctx.db.patch(first, { summaries: 10 }));
+  const reads = traceAnalyticsBucketIndexReads();
+  try {
+    const job = await t.mutation(internal.analytics.claim, args);
+    expect(job).toMatchObject({ id: first, day: "2026-01-01", health: { suppressedBuckets: 99 } });
+    expect(reads.take().bucketRows).toBe(100);
+  } finally { reads.restore(); }
+});
+
+test("an exhausted export budget does not scan ineligible recent buckets", async () => {
+  const t = convexTest(schema, modules);
+  vi.stubEnv("ANALYTICS_POSTHOG_KEY", "test_project_key");
+  await t.mutation(internal.analytics.accept, body());
+  await t.run(async ctx => {
+    const state = await ctx.db.query("analyticsState").unique();
+    if (!state) throw new Error("missing analytics state");
+    await ctx.db.patch(state._id, { exportedMonthly: 10_000 });
+    await ctx.db.insert("analyticsBuckets", { day: "2026-10-11", platform: "android", summaries: 10,
+      counters: [{ metric: "onboarding_completed.guest", count: 10 }], exported: false, expiresAt: fixed + DAY });
+  });
+  const reads = traceAnalyticsBucketIndexReads();
+  try {
+    expect(await t.mutation(internal.analytics.claim, { uuid: body().batchId })).toBeNull();
+    expect(reads.take().bucketRows).toBe(1);
+  } finally { reads.restore(); }
+  expect((await t.query(internal.analytics.health, {})).exportedMonthly).toBe(10_000);
+});
