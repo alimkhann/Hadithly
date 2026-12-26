@@ -9,6 +9,153 @@ import zlib
 @testable import Hadithly
 
 final class GuestMergePlannerTests: XCTestCase {
+    @MainActor func testNotificationGrantCompletesOnlyItsOriginalAuthorization() async throws {
+        for (allowed, enabled, initialized) in [(false, false, false), (true, true, true), (true, false, false)] {
+            let fixture = LibraryFacadeFixture(store: GuestDataStore(inMemory: true))
+            defer { fixture.stop() }
+            await fixture.start()
+            let context = try fixture.sync.captureWriteContext()
+            let suite = "notification-grant-\(UUID())"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            defaults.set("guest", forKey: OnboardingNotificationGrant.key)
+            defaults.set("09:00", forKey: "notifications.dailyTime")
+            defaults.set(!enabled, forKey: "notifications.dailyEnabled")
+            XCTAssertTrue(OnboardingNotificationGrant.claim(subject: "subject-a", defaults: defaults))
+            let grant = try XCTUnwrap(OnboardingNotificationGrant.capture(subject: "subject-a", defaults: defaults))
+            let reopened = try XCTUnwrap(UserDefaults(suiteName: suite))
+            XCTAssertEqual(OnboardingNotificationGrant.capture(subject: "subject-a", defaults: reopened), grant)
+            XCTAssertFalse(OnboardingNotificationGrant.claim(subject: "subject-b", defaults: reopened))
+            var mutations: [String] = []
+            var failureChanges: [Bool] = []
+            await OnboardingNotificationGrant.synchronize(
+                grant, defaults: defaults,
+                capability: { try fixture.sync.capability(for: context) },
+                authorization: { allowed },
+                initialize: {
+                    mutations.append($0)
+                    return .init(enabled: enabled, dailyTime: "07:45", initialized: initialized)
+                },
+                setSyncFailed: { failureChanges.append($0) })
+            XCTAssertEqual(mutations, allowed ? ["fixture:owner-a"] : [])
+            XCTAssertEqual(defaults.object(forKey: "notifications.dailyEnabled") as? Bool, allowed ? enabled : !enabled)
+            XCTAssertEqual(defaults.string(forKey: "notifications.dailyTime"), allowed ? "07:45" : "09:00")
+            XCTAssertEqual(failureChanges, [false])
+            XCTAssertNil(OnboardingNotificationGrant.capture(subject: "subject-a", defaults: defaults))
+        }
+    }
+
+    @MainActor func testNotificationGrantRejectsPermissionResponsesAfterScopeChanges() async throws {
+        try await assertDelayedNotificationGrants(suspendAt: .permission)
+    }
+
+    @MainActor func testNotificationGrantRejectsLateMutationResultsAfterScopeChanges() async throws {
+        try await assertDelayedNotificationGrants(suspendAt: .mutation)
+    }
+
+    @MainActor func testNotificationGrantRejectsStaleAttemptsBeforeRequestingPermission() async throws {
+        try await assertDelayedNotificationGrants(suspendAt: .beforePermission)
+    }
+
+    @MainActor private func assertDelayedNotificationGrants(suspendAt delay: NotificationGrantDelay) async throws {
+        for boundary in NotificationGrantBoundary.allCases {
+            for response in delay == .beforePermission ? [true] : [false, true] {
+                let fixture = LibraryFacadeFixture(store: GuestDataStore(inMemory: true))
+                defer { fixture.stop() }
+                await fixture.start()
+                let context = try fixture.sync.captureWriteContext()
+                let suite = "notification-grant-\(UUID())"
+                let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+                defer { defaults.removePersistentDomain(forName: suite) }
+                OnboardingNotificationGrant.record(subject: "subject-a", defaults: defaults)
+                let grant = try XCTUnwrap(OnboardingNotificationGrant.capture(subject: "subject-a", defaults: defaults))
+                defaults.set("09:00", forKey: "notifications.dailyTime")
+                defaults.set(false, forKey: "notifications.dailyEnabled")
+                var permissionRequests = 0
+                var mutations: [String] = []
+                var failureChanges: [Bool] = []
+                let gate = NotificationGrantGate()
+                if delay == .beforePermission { await boundary.change(fixture: fixture, defaults: defaults) }
+                let task = Task {
+                    await OnboardingNotificationGrant.synchronize(
+                        grant, defaults: defaults,
+                        capability: { try fixture.sync.capability(for: context) },
+                        authorization: {
+                            permissionRequests += 1
+                            if delay == .permission { return await gate.wait() }
+                            return true
+                        },
+                        initialize: {
+                            mutations.append($0)
+                            if delay == .mutation {
+                                guard await gate.wait() else { throw LibrarySyncFailure.sessionChanged }
+                            }
+                            return .init(enabled: true, dailyTime: "07:45", initialized: true)
+                        },
+                        setSyncFailed: { failureChanges.append($0) })
+                }
+                if delay != .beforePermission {
+                    await fulfillment(of: [gate.entered], timeout: 2)
+                    XCTAssertEqual(mutations, delay == .mutation ? ["fixture:owner-a"] : [])
+                    await boundary.change(fixture: fixture, defaults: defaults)
+                }
+                let nextA = OnboardingNotificationGrant.capture(subject: "subject-a", defaults: defaults)
+                let nextB = OnboardingNotificationGrant.capture(subject: "subject-b", defaults: defaults)
+                switch boundary {
+                case .sameSessionReopened, .changedAccount, .signedOut:
+                    XCTAssertEqual(nextA, grant)
+                    XCTAssertNil(nextB)
+                case .changedAccountAndReplacedGrant:
+                    XCTAssertNil(nextA)
+                    XCTAssertNotNil(nextB)
+                case .replacedGrant:
+                    XCTAssertNotNil(nextA)
+                    XCTAssertNotEqual(nextA, grant)
+                case .clearedGrant:
+                    XCTAssertNil(nextA)
+                    XCTAssertNil(nextB)
+                }
+                gate.release(response)
+                await task.value
+                XCTAssertEqual(permissionRequests, delay == .beforePermission ? 0 : 1)
+                XCTAssertEqual(
+                    mutations, delay == .mutation ? ["fixture:owner-a"] : [], "\(boundary), response=\(response)")
+                XCTAssertTrue(failureChanges.isEmpty)
+                XCTAssertEqual(defaults.object(forKey: "notifications.dailyEnabled") as? Bool, false)
+                XCTAssertEqual(defaults.string(forKey: "notifications.dailyTime"), "09:00")
+                XCTAssertEqual(OnboardingNotificationGrant.capture(subject: "subject-a", defaults: defaults), nextA)
+                XCTAssertEqual(OnboardingNotificationGrant.capture(subject: "subject-b", defaults: defaults), nextB)
+            }
+        }
+    }
+
+    @MainActor func testNotificationGrantRetainsCurrentGrantWhenInitializationFails() async throws {
+        let fixture = LibraryFacadeFixture(store: GuestDataStore(inMemory: true))
+        defer { fixture.stop() }
+        await fixture.start()
+        let context = try fixture.sync.captureWriteContext()
+        let suite = "notification-grant-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        OnboardingNotificationGrant.record(subject: "subject-a", defaults: defaults)
+        let grant = try XCTUnwrap(OnboardingNotificationGrant.capture(subject: "subject-a", defaults: defaults))
+        var mutations: [String] = []
+        var failureChanges: [Bool] = []
+        await OnboardingNotificationGrant.synchronize(
+            grant, defaults: defaults,
+            capability: { try fixture.sync.capability(for: context) },
+            authorization: { true },
+            initialize: {
+                mutations.append($0)
+                throw LibrarySyncFailure.invalidChange
+            },
+            setSyncFailed: { failureChanges.append($0) })
+        XCTAssertEqual(mutations, ["fixture:owner-a"])
+        XCTAssertEqual(failureChanges, [true])
+        XCTAssertEqual(OnboardingNotificationGrant.capture(subject: "subject-a", defaults: defaults), grant)
+        XCTAssertNil(defaults.object(forKey: "notifications.dailyTime"))
+    }
+
     @MainActor func testRecentPageReturnRetainsSemanticPosition() throws {
         let library = UserLibraryModel(guestData: GuestDataStore(inMemory: true))
         let reader = scrollingReader(library: library)
@@ -4235,5 +4382,59 @@ final class A2LiveLibraryTests: XCTestCase {
             try await Clerk.shared.auth.signOut(); environment.handleSignOut()
             XCTAssertTrue(model.savedItems.isEmpty)
         } else { XCTFail("Unknown opt-in iOS phase") }
+    }
+}
+
+private enum NotificationGrantDelay: Equatable {
+    case beforePermission, permission, mutation
+}
+
+private enum NotificationGrantBoundary: CaseIterable, Equatable {
+    case changedAccount, changedAccountAndReplacedGrant, sameSessionReopened, signedOut, replacedGrant, clearedGrant
+
+    @MainActor func change(fixture: LibraryFacadeFixture, defaults: UserDefaults) async {
+        switch self {
+        case .changedAccount, .changedAccountAndReplacedGrant, .sameSessionReopened:
+            let original = fixture.session.value
+            fixture.session.value = .init(id: "session-b", subject: "subject-b")
+            fixture.sync.deactivate()
+            await fixture.start()
+            if self == .changedAccountAndReplacedGrant {
+                OnboardingNotificationGrant.record(subject: "subject-b", defaults: defaults)
+            }
+            if self == .sameSessionReopened {
+                fixture.session.value = original
+                fixture.sync.deactivate()
+                await fixture.start()
+            }
+        case .signedOut:
+            fixture.session.value = nil
+            fixture.sync.deactivate()
+        case .replacedGrant:
+            OnboardingNotificationGrant.record(subject: "subject-a", defaults: defaults)
+        case .clearedGrant:
+            OnboardingNotificationGrant.clear(defaults: defaults)
+        }
+    }
+}
+
+@MainActor private final class NotificationGrantGate {
+    let entered = XCTestExpectation(description: "Notification request suspended")
+    private var continuation: CheckedContinuation<Bool, Never>?
+    private var released: Bool?
+
+    func wait() async -> Bool {
+        entered.fulfill()
+        if let released { return released }
+        return await withCheckedContinuation { continuation = $0 }
+    }
+
+    func release(_ value: Bool) {
+        if let continuation {
+            self.continuation = nil
+            continuation.resume(returning: value)
+        } else {
+            released = value
+        }
     }
 }
