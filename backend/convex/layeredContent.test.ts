@@ -1557,7 +1557,7 @@ test("local QA shares only reviewed delivery grants across builds without impers
   expect(await t.query(reader.getLayeredManifest, args)).toBeNull();
 });
 
-test("reviewed alias pages keep exact matches when a shared locator bucket is missing", async () => {
+test("reviewed alias pages and ordinary Reader windows preserve exact matches across shared locator buckets", async () => {
   const t = deployment();
   const f = await fixture(t, 224);
   const base = await f.stage(f.base, { account: owner.tokenIdentifier });
@@ -1567,11 +1567,12 @@ test("reviewed alias pages keep exact matches when a shared locator bucket is mi
   if (!locator) throw new Error("Missing verified locator");
   const ids = f.volumes.flatMap(volume => volume.passages.map(passage => passage.canonicalId));
   const bucket = locatorBucket(ids[0], locator.bits);
-  const shared = ids.find(id => id !== ids[0] && locatorBucket(id, locator.bits) === bucket);
+  const [shared, sharedAgain] = ids.filter(id => id !== ids[0] && locatorBucket(id, locator.bits) === bucket);
   const separate = ids.find(id => locatorBucket(id, locator.bits) !== bucket);
-  if (!shared || !separate) throw new Error("Missing locator fixture");
+  const absent = ids.find(id => id !== ids[0] && id !== shared && id !== sharedAgain && id !== separate);
+  if (!shared || !sharedAgain || !separate || !absent) throw new Error("Missing locator fixture");
 
-  for (const [index, canonicalId] of [ids[0], ids[0], shared, separate].entries()) {
+  for (const [index, canonicalId] of [ids[0], ids[0], shared, sharedAgain, separate].entries()) {
     const address = {
       kind: "legacy", provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId: String(index + 1),
     } as const;
@@ -1586,12 +1587,34 @@ test("reviewed alias pages keep exact matches when a shared locator bucket is mi
   const args = { ...wire, arabicManifestSHA256: base.sha256 };
   const view = t.withIdentity(owner);
   const snapshot = () => view.query(reader.listLayeredReviewedAliases, args);
+  const canonicalIds = [sharedAgain, ids[0], shared, sharedAgain, absent, separate];
+  const ordinaryArgs = { ...args, canonicalIds };
+  const ordinary = () => view.query(reader.getLayeredLegacyAnchors, ordinaryArgs);
   const before = await snapshot();
-  expect(before?.items.map(({ location, canonical }) => [location.canonicalId, canonical])).toEqual([
-    [ids[0], false], [ids[0], false], [shared, true], [separate, true],
+  if (!before) throw new Error("Missing reviewed alias fixture");
+  expect(before.items.map(({ location, canonical }) => [location.canonicalId, canonical])).toEqual([
+    [ids[0], false], [ids[0], false], [shared, true], [sharedAgain, true], [separate, true],
   ]);
-  expect(before?.next).toBeNull();
+  expect(before.next).toBeNull();
+  const runtime = Reflect.get(globalThis, "Convex") as { asyncSyscall(op: string, args: string): Promise<string> };
+  const run = runtime.asyncSyscall.bind(runtime);
+  const bucketRows: number[] = [];
+  const observe = vi.spyOn(runtime, "asyncSyscall").mockImplementation(async (op, args) => {
+    const response = await run(op, args);
+    if (op === "1.0/queryStreamNext") {
+      const row = JSON.parse(response)?.value;
+      if (row?.locatorSHA256 === locator.sha256 && typeof row.bucket === "number" && Array.isArray(row.records)) {
+        bucketRows.push(row.bucket);
+      }
+    }
+    return response;
+  });
+  try {
+    expect(await ordinary()).toEqual([before.items[3].location, before.items[2].location, before.items[4].location]);
+    expect(bucketRows.sort((a, b) => a - b)).toEqual([bucket, locatorBucket(separate, locator.bits)].sort((a, b) => a - b));
+  } finally { observe.mockRestore(); }
   expect(await t.withIdentity(other).query(reader.listLayeredReviewedAliases, args)).toBeNull();
+  expect(await t.withIdentity(other).query(reader.getLayeredLegacyAnchors, ordinaryArgs)).toEqual([]);
 
   const duplicate = await t.run(async ctx => {
     const original = await ctx.db.query("layeredContentLocations")
@@ -1603,11 +1626,14 @@ test("reviewed alias pages keep exact matches when a shared locator bucket is mi
     return { original: original._id, extra };
   });
   await expect(snapshot()).rejects.toThrow(/unique/i);
+  await expect(ordinary()).rejects.toThrow(/unique/i);
   await t.run(async ctx => {
     await ctx.db.delete("layeredContentLocations", duplicate.extra);
     await ctx.db.delete("layeredContentLocations", duplicate.original);
   });
-  expect(await snapshot()).toEqual({ items: [before?.items[3]], next: null });
+  expect(await snapshot()).toEqual({ items: [before.items[4]], next: null });
+  expect(await ordinary()).toEqual([before.items[4].location]);
   await t.mutation(admin.withdrawLayer, { releaseId: base.id });
   expect(await snapshot()).toBeNull();
+  expect(await ordinary()).toEqual([]);
 });
