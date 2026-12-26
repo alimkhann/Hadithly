@@ -5,14 +5,12 @@ import {websiteEvent} from './website-events.js';
 import {startWaitlist} from './join.js?v=first-paint-1';
 import {placeCornerControls,registerCreditsGlass,registerWaitlistGlass,registerOpticalButton} from './glass.js?v=cold-intro-1';
 import {prepareHandset,handset} from './device.js?v=preview-first-2';
-import {bindLegalRoute} from './route-documents.js?v=language-toggle-1';
+import {bindLegalRoute} from './route-documents.js?v=consent-1';
 import {startRoadmap} from './roadmap.js?v=route-flow-1';
 import {beginHandoff,revealAfterPreloader,wordmarkLanding,wordmarkMotion} from './route-handoff.js?v=wordmark-then-card-1';
 import {pulse} from './tactile.js?v=route-settle-1';
 
 const root=document.documentElement;
-root.style.setProperty('--route-wordmark-rise-time',`${wordmarkMotion.duration}ms`);
-root.style.setProperty('--route-wordmark-rise-ease',wordmarkMotion.easing);
 const main=document.querySelector('#main');
 const pages=new Map([...main.querySelectorAll('[data-page]')].map(el=>[el.dataset.page,el]));
 const dock=document.querySelector('.dock');
