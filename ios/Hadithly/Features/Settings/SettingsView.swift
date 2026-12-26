@@ -623,7 +623,7 @@ struct ProfileHubView: View {
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .settingsNoTopScrollCurtain()
+            .settingsSoftTopScrollEdge()
             .background { ProfileSceneryBackdrop(scroll: sceneryScroll) }
             .foregroundStyle(palette.textPrimary)
             .toolbar {
