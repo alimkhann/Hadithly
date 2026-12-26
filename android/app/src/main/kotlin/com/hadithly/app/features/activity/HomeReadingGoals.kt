@@ -512,12 +512,13 @@ private fun HomeReadingGoalSheet(
                 enabled = editable && !saved,
                 onClick = {
                     focus.clearFocus(force = true)
-                    view.performAppHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     // A deliberate zero-day schedule removes the goal without resetting measured history.
                     failed = !access.setGoal(ReadingGoal(minutes, weekdays).takeIf { it.isValid })
                     if (!failed) {
                         saved = true
                         close()
+                    } else {
+                        view.performAppHapticFeedback(HapticFeedbackConstants.REJECT)
                     }
                 },
                 modifier = Modifier.fillMaxWidth().testTag("today.saveReadingGoal")

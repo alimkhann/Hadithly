@@ -44,6 +44,7 @@ internal class GuestReadingCoordinator(
         ReadingCalendarMonth?,
         ReadingCalendarMonth?
     ) -> Unit = { _, _, _, _ -> },
+    private val onGoalReminder: (Any?, ReadingProgress?, Boolean) -> Unit = { _, _, _ -> },
     private val isGuest: () -> Boolean
 ) {
     private val emptyProgress = activity.progress
@@ -55,6 +56,29 @@ internal class GuestReadingCoordinator(
     private var boundKey: String? = null
     private var widgetAuth: Any? = null
     private var widgetProgress: ReadingProgress? = null
+    private data class ReminderState(
+        val auth: Any?,
+        val goal: ReadingGoal?,
+        val day: String?,
+        val completed: Boolean,
+        val smartMinute: Int?,
+        val tracking: Boolean
+    )
+    private var lastReminder: ReminderState? = null
+
+    private fun notifyReminder(auth: Any?, progress: ReadingProgress?, force: Boolean) {
+        val state = ReminderState(
+            auth,
+            progress?.goal,
+            progress?.today,
+            progress?.completedToday == true,
+            progress?.smartReminderMinute,
+            progress?.trackingEnabled == true
+        )
+        if (!force && lastReminder == state) return
+        lastReminder = state
+        onGoalReminder(auth, progress, force)
+    }
 
     inner class Access internal constructor(
         internal val host: GuestReadingHost,
@@ -83,6 +107,10 @@ internal class GuestReadingCoordinator(
                 activity.checkpoint()
                 publishWidget()
             }
+        }
+
+        fun refreshGoalReminderPermission() {
+            if (authorize()) refreshGoalReminder()
         }
 
         fun setGoal(goal: ReadingGoal?): Boolean {
@@ -237,6 +265,13 @@ internal class GuestReadingCoordinator(
             return
         }
         val progress = activity.progress
+        notifyReminder(
+            auth,
+            progress.takeUnless {
+                activity.resetPending || activity.optOutPending
+            },
+            false
+        )
         if (widgetAuth == auth && widgetProgress == progress) return
         val month = runCatching {
             java.time.YearMonth.from(java.time.LocalDate.parse(progress.today))
@@ -251,7 +286,18 @@ internal class GuestReadingCoordinator(
         )
     }
 
+    fun refreshGoalReminder() {
+        val auth = currentGuestAuth()
+        val progress = widgetProgress.takeIf {
+            auth != null && widgetAuth == auth &&
+                !activity.storageUnavailable &&
+                !activity.resetPending && !activity.optOutPending
+        }
+        notifyReminder(auth, progress, true)
+    }
+
     private fun clearWidget() {
+        notifyReminder(null, null, false)
         widgetAuth = null
         widgetProgress = null
         onReadingWidget(null, null, null, null)
@@ -279,6 +325,7 @@ internal class GuestReadingHost(
         this.resumed = resumed
         if (!resumed) topResumed = false
         update()
+        if (resumed) coordinator.refreshGoalReminder()
     }
 
     fun topResumed(topResumed: Boolean) {

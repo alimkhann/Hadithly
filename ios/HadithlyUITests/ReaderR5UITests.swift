@@ -15,11 +15,21 @@ final class ReaderR5UITests: XCTestCase {
         let current = app.staticTexts["nativeCurl.page"]
         XCTAssertTrue(current.waitForExistence(timeout: 10))
         let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.84))
-        left.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.60)), withVelocity: .slow, thenHoldForDuration: 0)
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: current)], timeout: 5) == .completed)
+        left.press(
+            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.60)),
+            withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: current)],
+                timeout: 5) == .completed)
         let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.84))
-        right.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.60)), withVelocity: .slow, thenHoldForDuration: 0)
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: current)], timeout: 5) == .completed)
+        right.press(
+            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.60)),
+            withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: current)],
+                timeout: 5) == .completed)
     }
 
     func testNativeDoubleSidedCurlProbe() {
@@ -31,11 +41,21 @@ final class ReaderR5UITests: XCTestCase {
         let current = app.staticTexts["nativeCurl.page"]
         XCTAssertTrue(current.waitForExistence(timeout: 10))
         let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.84))
-        right.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.60)), withVelocity: .slow, thenHoldForDuration: 0)
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: current)], timeout: 5) == .completed)
+        right.press(
+            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.60)),
+            withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: current)],
+                timeout: 5) == .completed)
         let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.84))
-        left.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.60)), withVelocity: .slow, thenHoldForDuration: 0)
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: current)], timeout: 5) == .completed)
+        left.press(
+            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.60)),
+            withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: current)],
+                timeout: 5) == .completed)
     }
 
     func testNativeCurlProbeEdgeTurn() {
@@ -47,8 +67,13 @@ final class ReaderR5UITests: XCTestCase {
         let current = app.staticTexts["nativeCurl.page"]
         XCTAssertTrue(current.waitForExistence(timeout: 10))
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
-        start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0)
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: current)], timeout: 5) == .completed)
+        start.press(
+            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)),
+            withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: current)],
+                timeout: 5) == .completed)
     }
 
     func testNativeCurlProbeDiagonalScrollDoesNotTurnPage() {
@@ -88,14 +113,26 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(passage.isHittable)
         let before = passage.frame.minY
         let lowerRight = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.84))
-        lowerRight.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.84)), withVelocity: .slow, thenHoldForDuration: 0)
+        lowerRight.press(
+            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.84)),
+            withVelocity: .slow, thenHoldForDuration: 0)
         XCTAssertEqual(current.label, "0")
         XCTAssertEqual(passage.frame.minY, before, accuracy: 3)
-        lowerRight.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.6)), withVelocity: .slow, thenHoldForDuration: 0)
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: current)], timeout: 5) == .completed)
+        lowerRight.press(
+            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.6)),
+            withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: current)],
+                timeout: 5) == .completed)
         let lowerLeft = app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.84))
-        lowerLeft.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.6)), withVelocity: .slow, thenHoldForDuration: 0)
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: current)], timeout: 5) == .completed)
+        lowerLeft.press(
+            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.6)),
+            withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: current)],
+                timeout: 5) == .completed)
         Thread.sleep(forTimeInterval: 0.5)
         XCTAssertEqual(passage.frame.minY, before, accuracy: 3)
     }
@@ -134,7 +171,9 @@ final class ReaderR5UITests: XCTestCase {
 
     func testCollectionOpeningTiming() {
         let app = XCUIApplication()
-        app.launchArguments = ["-onboarding.completed", "YES", "-AppleLanguages", "(en)", "-AppleInterfaceStyle", "Dark"]
+        app.launchArguments = [
+            "-onboarding.completed", "YES", "-AppleLanguages", "(en)", "-AppleInterfaceStyle", "Dark",
+        ]
         for trial in 1...3 {
             app.launch()
             let library = app.tabBars.buttons["Library"]
@@ -184,8 +223,9 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(resume.isHittable)
         resume.tap()
         XCTAssertTrue(text.waitForExistence(timeout: 30))
-        XCTAssertTrue(app.buttons.matching(identifier: "reader.hadithLabel")
-            .matching(NSPredicate(format: "label == %@", reference)).firstMatch.exists)
+        XCTAssertTrue(
+            app.buttons.matching(identifier: "reader.hadithLabel")
+                .matching(NSPredicate(format: "label == %@", reference)).firstMatch.exists)
     }
 
     func testStalledOpeningKeepsCollectionAndCanCloseAndReopen() {
@@ -213,7 +253,8 @@ final class ReaderR5UITests: XCTestCase {
     }
 
     func testOpeningPageFailureCanRetryAndClose() {
-        checkOpeningRecovery(failure: "page", failedRequests: "outline|1:0:57", retriedRequests: "outline|1:0:57|outline|1:0:57")
+        checkOpeningRecovery(
+            failure: "page", failedRequests: "outline|1:0:57", retriedRequests: "outline|1:0:57|outline|1:0:57")
     }
 
     private func checkOpeningRecovery(failure: String, failedRequests: String, retriedRequests: String) {
@@ -312,19 +353,35 @@ final class ReaderR5UITests: XCTestCase {
         add(attachment)
     }
 
-    private func edgeFixture(rtl: Bool = false, large: Bool = false, reduceMotion: Bool = false, interrupt: Bool = false, jump: Bool = false, fastFade: Bool = false, curl: Bool = false, nativeCurl: Bool = false, missingNativeNeighbor: Bool = false, darkDoubleCurl: Bool = false, selectedCurl: Bool = false) -> XCUIApplication {
+    private func edgeFixture(
+        rtl: Bool = false, large: Bool = false, reduceMotion: Bool = false, interrupt: Bool = false, jump: Bool = false,
+        fastFade: Bool = false, curl: Bool = false, nativeCurl: Bool = false, missingNativeNeighbor: Bool = false,
+        darkDoubleCurl: Bool = false, selectedCurl: Bool = false
+    ) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-A5ContentsNavigationFixture", "-reader.pageTransition", selectedCurl ? "curl" : fastFade ? "fast-fade" : "slide"]
-        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_EDGES": "1",
-                                 "PAGING_EDGES_RTL": rtl ? "1" : "0",
-                                 "A5_LOCALE": rtl ? "ar" : "en", "A5_LARGE_TEXT": large ? "1" : "0",
-                                 "PAGING_EDGES_REDUCE_MOTION": reduceMotion ? "1" : "0",
-                                 "PAGING_EDGES_INTERRUPT": interrupt ? "1" : "0",
-                                 "PAGING_NATIVE_CURL": nativeCurl ? "1" : "0", "PAGING_NATIVE_CURL_MISSING": missingNativeNeighbor ? "1" : "0", "PAGING_JUMP": jump ? "1" : "0",
-                                 "PAGING_JUMP_DARK": jump || darkDoubleCurl ? "1" : "0", "PAGING_NATIVE_DOUBLE": darkDoubleCurl ? "1" : "0", "PAGING_CURL": curl ? "1" : "0"]
+        app.launchArguments = [
+            "-A5ContentsNavigationFixture", "-reader.pageTransition",
+            selectedCurl ? "curl" : fastFade ? "fast-fade" : "slide",
+        ]
+        app.launchEnvironment = [
+            "HADITHLY_UI_TESTING": "1", "PAGING_EDGES": "1",
+            "PAGING_EDGES_RTL": rtl ? "1" : "0",
+            "A5_LOCALE": rtl ? "ar" : "en", "A5_LARGE_TEXT": large ? "1" : "0",
+            "PAGING_EDGES_REDUCE_MOTION": reduceMotion ? "1" : "0",
+            "PAGING_EDGES_INTERRUPT": interrupt ? "1" : "0",
+            "PAGING_NATIVE_CURL": nativeCurl ? "1" : "0",
+            "PAGING_NATIVE_CURL_MISSING": missingNativeNeighbor ? "1" : "0", "PAGING_JUMP": jump ? "1" : "0",
+            "PAGING_JUMP_DARK": jump || darkDoubleCurl ? "1" : "0", "PAGING_NATIVE_DOUBLE": darkDoubleCurl ? "1" : "0",
+            "PAGING_CURL": curl ? "1" : "0",
+        ]
         app.launch()
         XCTAssertTrue(app.staticTexts["paging.location"].waitForExistence(timeout: 10))
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "ready"), object: app.staticTexts["paging.ready"])], timeout: 10) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "ready"), object: app.staticTexts["paging.ready"])
+                ], timeout: 10) == .completed)
         return app
     }
 
@@ -354,7 +411,9 @@ final class ReaderR5UITests: XCTestCase {
             let tapsAfterCenter = trace.label.components(separatedBy: "chrome-tap").count
             app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.08 : 0.92, dy: 0.5)).tap()
             edgeLocation(app, "3:0")
-            XCTAssertEqual(trace.label.components(separatedBy: "chrome-tap").count, tapsAfterCenter, "Edge tap must not toggle the controls")
+            XCTAssertEqual(
+                trace.label.components(separatedBy: "chrome-tap").count, tapsAfterCenter,
+                "Edge tap must not toggle the controls")
             app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.92 : 0.08, dy: 0.5)).tap()
             edgeLocation(app, "2:1")
             app.terminate()
@@ -431,9 +490,13 @@ final class ReaderR5UITests: XCTestCase {
         defer { app.terminate() }
         edgeLocation(app, "2:1")
         let corner = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.84))
-        corner.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.60)), withVelocity: .slow, thenHoldForDuration: 0)
+        corner.press(
+            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.60)),
+            withVelocity: .slow, thenHoldForDuration: 0)
         edgeLocation(app, "3:0")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.84)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.60)), withVelocity: .slow, thenHoldForDuration: 0)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.84)).press(
+            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.60)),
+            withVelocity: .slow, thenHoldForDuration: 0)
         edgeLocation(app, "2:1")
     }
 
@@ -465,7 +528,9 @@ final class ReaderR5UITests: XCTestCase {
             let text = app.staticTexts["reader.arabic"].firstMatch
             let initialY = text.frame.minY
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.25)), withVelocity: .slow, thenHoldForDuration: 0)
+                .press(
+                    forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.25)),
+                    withVelocity: .slow, thenHoldForDuration: 0)
             edgeLocation(app, "2:1")
             XCTAssertLessThan(text.frame.minY, initialY - 20, "A mostly vertical drag must scroll")
             app.terminate()
@@ -485,7 +550,10 @@ final class ReaderR5UITests: XCTestCase {
             let fromX: CGFloat = rtl ? 0.08 : 0.92
             let sign: CGFloat = rtl ? 1 : -1
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: fromX, dy: 0.75))
-            start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: fromX + sign * 0.08, dy: 0.75)), withVelocity: .slow, thenHoldForDuration: 0)
+            start.press(
+                forDuration: 0.1,
+                thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: fromX + sign * 0.08, dy: 0.75)),
+                withVelocity: .slow, thenHoldForDuration: 0)
             edgeLocation(app, "2:1")
             edgeDrag(app, forward: true, rtl: rtl, slow: true)
             edgeLocation(app, "3:0")
@@ -512,24 +580,33 @@ final class ReaderR5UITests: XCTestCase {
         edgeLocation(app, "2:1")
         XCTAssertEqual(app.staticTexts["paging.nativeNext"].label, "missing")
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.7))
-        start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.7)), withVelocity: .slow, thenHoldForDuration: 0)
+        start.press(
+            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.7)),
+            withVelocity: .slow, thenHoldForDuration: 0)
         edgeLocation(app, "2:1")
         edgeDrag(app, forward: true, slow: true)
         edgeLocation(app, "3:0")
     }
 
-    private func edgeLocation(_ app: XCUIApplication, _ expected: String, file: StaticString = #filePath, line: UInt = #line) {
+    private func edgeLocation(
+        _ app: XCUIApplication, _ expected: String, file: StaticString = #filePath, line: UInt = #line
+    ) {
         let location = app.staticTexts["paging.location"]
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", expected), object: location)], timeout: 8) == .completed,
-                      "Expected \(expected), got \(location.label)", file: file, line: line)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", expected), object: location)
+                ], timeout: 8) == .completed,
+            "Expected \(expected), got \(location.label)", file: file, line: line)
     }
 
     private func edgeDrag(_ app: XCUIApplication, forward: Bool, rtl: Bool = false, slow: Bool = false) {
         let leftward = forward != rtl
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: leftward ? 0.83 : 0.17, dy: 0.5))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: leftward ? 0.17 : 0.83, dy: 0.5))
-        start.press(forDuration: 0.08, thenDragTo: end,
-                    withVelocity: slow ? .slow : XCUIGestureVelocity(rawValue: 900), thenHoldForDuration: 0)
+        start.press(
+            forDuration: 0.08, thenDragTo: end,
+            withVelocity: slow ? .slow : XCUIGestureVelocity(rawValue: 900), thenHoldForDuration: 0)
     }
 
     func testJumpPageWheelWrapsWithinSelectedVolume() {
@@ -552,8 +629,9 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertEqual(page.value as? String, "2")
         let center = page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let nextRow = page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.27))
-        center.press(forDuration: 0.2, thenDragTo: nextRow,
-                     withVelocity: XCUIGestureVelocity(rawValue: 35), thenHoldForDuration: 1.5)
+        center.press(
+            forDuration: 0.2, thenDragTo: nextRow,
+            withVelocity: XCUIGestureVelocity(rawValue: 35), thenHoldForDuration: 1.5)
         XCTAssertEqual(volume.value as? String, originalVolume)
         page.adjust(toPickerWheelValue: "2")
         page.adjust(toPickerWheelValue: "1")
@@ -575,7 +653,9 @@ final class ReaderR5UITests: XCTestCase {
         edgeDrag(app, forward: true, slow: true)
         edgeLocation(app, "3:0")
         XCTAssertTrue(element("reader.volumeHeader", in: app).waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.label.contains("301"), "The committed text must match the displayed volume")
+        XCTAssertTrue(
+            app.staticTexts["reader.arabic"].firstMatch.label.contains("301"),
+            "The committed text must match the displayed volume")
         edgeDrag(app, forward: false)
         edgeLocation(app, "2:1")
         edgeDrag(app, forward: false, slow: true)
@@ -601,7 +681,10 @@ final class ReaderR5UITests: XCTestCase {
             if !rtl { app.swipeUp() }
             let textFrame = app.staticTexts["reader.arabic"].firstMatch.frame
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.54 : 0.46, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0)
+            start.press(
+                forDuration: 0.1,
+                thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.54 : 0.46, dy: 0.5)),
+                withVelocity: .slow, thenHoldForDuration: 0)
             edgeLocation(app, "2:1")
             if !rtl {
                 XCTAssertEqual(app.staticTexts["reader.arabic"].firstMatch.frame.minY, textFrame.minY, accuracy: 3)
@@ -618,7 +701,9 @@ final class ReaderR5UITests: XCTestCase {
         let app = edgeFixture(fastFade: true)
         defer { app.terminate() }
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.46, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0)
+        start.press(
+            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.46, dy: 0.5)),
+            withVelocity: .slow, thenHoldForDuration: 0)
         edgeLocation(app, "2:1")
         edgeDrag(app, forward: true, slow: true)
         edgeLocation(app, "3:0")
@@ -637,7 +722,9 @@ final class ReaderR5UITests: XCTestCase {
         let app = edgeFixture(rtl: true, fastFade: true)
         defer { app.terminate() }
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.54, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0)
+        start.press(
+            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.54, dy: 0.5)),
+            withVelocity: .slow, thenHoldForDuration: 0)
         edgeLocation(app, "2:1")
         edgeDrag(app, forward: true, rtl: true, slow: true)
         edgeLocation(app, "3:0")
@@ -683,7 +770,9 @@ final class ReaderR5UITests: XCTestCase {
         let done = app.buttons["reader.settings.close"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         let top = app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
-        top.press(forDuration: 0.1, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 600)), withVelocity: .fast, thenHoldForDuration: 0)
+        top.press(
+            forDuration: 0.1, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 600)), withVelocity: .fast,
+            thenHoldForDuration: 0)
         XCTAssertTrue(done.waitForNonExistence(timeout: 5), "A child sheet must still dismiss by dragging")
         XCTAssertTrue(arabic.exists)
         if !app.buttons["reader.close"].isHittable { arabic.tap() }
@@ -779,10 +868,15 @@ final class ReaderR5UITests: XCTestCase {
         let device = XCUIDevice.shared
         device.orientation = .portrait
         let app = XCUIApplication()
-        app.launchArguments = ["-A5ContentsNavigationFixture", "-IsolatedReaderFixture", "-reader.pageTransition", pageTurn]
+        app.launchArguments = [
+            "-A5ContentsNavigationFixture", "-IsolatedReaderFixture", "-reader.pageTransition", pageTurn,
+        ]
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_CONTINUE": "1"]
         app.launch()
-        defer { device.orientation = .portrait; app.terminate() }
+        defer {
+            device.orientation = .portrait
+            app.terminate()
+        }
 
         func expectLandscape(_ landscape: Bool, after step: String, line: UInt = #line) {
             let predicate = NSPredicate { _, _ in (app.frame.width > app.frame.height) == landscape }
@@ -919,7 +1013,12 @@ final class ReaderR5UITests: XCTestCase {
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_OFFLINE": "1"]
         app.launch()
         defer { app.terminate() }
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "ready"), object: app.staticTexts["paging.ready"])], timeout: 15) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "ready"), object: app.staticTexts["paging.ready"])
+                ], timeout: 15) == .completed)
         edgeLocation(app, "2:0")
         XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.label.contains("1"))
@@ -933,6 +1032,79 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.label.contains("1"))
         XCTAssertTrue(app.buttons["reader.hadithLabel"].firstMatch.label.contains("1"))
         XCTAssertFalse(app.staticTexts["a5.requests"].label.contains("live-fetch"))
+    }
+
+    func testReaderSceneryFollowsVerticalScrollInBothNavigationModes() {
+        for nativeCurl in [false, true] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-A5ContentsNavigationFixture"]
+            app.launchEnvironment = [
+                "HADITHLY_UI_TESTING": "1", "PAGING_RECENT": "1", "READER_SCENIC_SCROLL": "1",
+                "PAGING_NATIVE_CURL": nativeCurl ? "1" : "0",
+            ]
+            app.launch()
+            defer { app.terminate() }
+            XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.waitForExistence(timeout: 10))
+            let pose = app.staticTexts["reader.scenicPose"]
+            XCTAssertTrue(pose.waitForExistence(timeout: 5))
+            func screenshot(_ step: String) {
+                let image = XCTAttachment(screenshot: app.screenshot())
+                image.name = "reader-scene-\(nativeCurl ? "curl" : "strip")-\(step)"
+                image.lifetime = .keepAlways
+                add(image)
+            }
+            func move(from: CGFloat, to: CGFloat) {
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: from))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: to))
+                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
+            }
+            func value() -> [Double] { pose.label.split(separator: "|").compactMap { Double($0) } }
+            func artwork() -> Double { value().first ?? .nan }
+            func header() -> Double {
+                let values = value()
+                return values.count == 3 ? values[1] : .nan
+            }
+            func hidden() -> Bool {
+                let values = value()
+                return values.count == 3 && values[1] <= -values[2] + 1
+            }
+            let initial = artwork()
+            XCTAssertEqual(initial, 0, accuracy: 1)
+            XCTAssertEqual(header(), 0, accuracy: 1)
+            let passage = app.staticTexts["reader.arabic"].firstMatch
+            let initialY = passage.frame.minY
+            screenshot("top")
+            move(from: 0.70, to: 0.45)
+            XCTAssertTrue(
+                XCTWaiter.wait(
+                    for: [
+                        XCTNSPredicateExpectation(
+                            predicate: NSPredicate { _, _ in artwork() < initial - 20 }, object: nil
+                        )
+                    ], timeout: 5) == .completed)
+            let down = artwork()
+            screenshot("down")
+            move(from: 0.45, to: 0.58)
+            XCTAssertTrue(
+                XCTWaiter.wait(
+                    for: [
+                        XCTNSPredicateExpectation(
+                            predicate: NSPredicate { _, _ in artwork() > down + 15 }, object: nil
+                        )
+                    ], timeout: 5) == .completed)
+            screenshot("reverse")
+            for _ in 0..<6 where !hidden() { move(from: 0.80, to: 0.22) }
+            XCTAssertTrue(hidden(), "Deep scrolling must move the entire landscape offscreen")
+            screenshot("deep-canvas")
+            for _ in 0..<8 where hidden() || header() < -1 || artwork() < -1 {
+                move(from: 0.22, to: 0.80)
+            }
+            XCTAssertEqual(header(), 0, accuracy: 1)
+            XCTAssertEqual(artwork(), initial, accuracy: 1)
+            XCTAssertEqual(passage.frame.minY, initialY, accuracy: 4)
+            screenshot("returned-top")
+            XCTAssertEqual(app.staticTexts["paging.page"].label, "0")
+        }
     }
 
     func testInactiveTranslationGrowthPreservesSemanticLanding() {
@@ -957,11 +1129,27 @@ final class ReaderR5UITests: XCTestCase {
         let before = viewport()
         XCTAssertGreaterThan(before.fraction, 0.01)
         edgeDrag(app, forward: true)
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])
+                ], timeout: 5) == .completed)
         app.buttons["paging.expandTranslation"].tap()
         edgeDrag(app, forward: false)
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Expanded private translation."), object: translation)], timeout: 5) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "0"), object: app.staticTexts["paging.page"])
+                ], timeout: 5) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label CONTAINS %@", "Expanded private translation."),
+                        object: translation)
+                ], timeout: 5) == .completed)
         Thread.sleep(forTimeInterval: 0.8)
         let after = viewport()
         XCTAssertGreaterThan(after.height, before.height)
@@ -971,7 +1159,9 @@ final class ReaderR5UITests: XCTestCase {
     func testQuickSizePreservesScrolledReaderPosition() {
         let app = XCUIApplication()
         app.launchArguments = ["-A5ContentsNavigationFixture"]
-        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_CONTINUE": "1", "PAGING_CONTINUE_TALL": "1", "PAGING_QUICK_SIZE": "1"]
+        app.launchEnvironment = [
+            "HADITHLY_UI_TESTING": "1", "PAGING_CONTINUE": "1", "PAGING_CONTINUE_TALL": "1", "PAGING_QUICK_SIZE": "1",
+        ]
         app.launch()
         defer { app.terminate() }
         let geometry = app.staticTexts["paging.continueViewport"]
@@ -1022,7 +1212,9 @@ final class ReaderR5UITests: XCTestCase {
         for tall in [false, true] {
             let app = XCUIApplication()
             app.launchArguments = ["-A5ContentsNavigationFixture"]
-            app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_CONTINUE": "1", "PAGING_CONTINUE_TALL": tall ? "1" : "0"]
+            app.launchEnvironment = [
+                "HADITHLY_UI_TESTING": "1", "PAGING_CONTINUE": "1", "PAGING_CONTINUE_TALL": tall ? "1" : "0",
+            ]
             app.launch()
             defer { app.terminate() }
             let geometry = app.staticTexts["paging.continueViewport"]
@@ -1079,18 +1271,36 @@ final class ReaderR5UITests: XCTestCase {
         let arabic = app.staticTexts["reader.arabic"].firstMatch
         XCTAssertTrue(arabic.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["paging.release"].waitForExistence(timeout: 5))
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "ready"), object: app.staticTexts["paging.ready"])], timeout: 5) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "ready"), object: app.staticTexts["paging.ready"])
+                ], timeout: 5) == .completed)
         let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.5))
         let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.5))
-        right.press(forDuration: 0.05, thenDragTo: left, withVelocity: XCUIGestureVelocity(rawValue: 500), thenHoldForDuration: 0)
+        right.press(
+            forDuration: 0.05, thenDragTo: left, withVelocity: XCUIGestureVelocity(rawValue: 500),
+            thenHoldForDuration: 0)
         XCTAssertTrue(element("reader.pendingTurn", in: app).waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["paging.page"].label, "0")
         XCTAssertTrue(arabic.isHittable, "The outgoing reading text must remain visible while waiting")
-        let waiting = XCTAttachment(screenshot: app.screenshot()); waiting.name = "pending-outgoing-readable"; waiting.lifetime = .keepAlways; add(waiting)
+        let waiting = XCTAttachment(screenshot: app.screenshot())
+        waiting.name = "pending-outgoing-readable"
+        waiting.lifetime = .keepAlways
+        add(waiting)
         app.buttons["paging.release"].tap()
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])
+                ], timeout: 5) == .completed)
         XCTAssertFalse(element("reader.pendingTurn", in: app).exists)
-        let landed = XCTAttachment(screenshot: app.screenshot()); landed.name = "pending-target-landed"; landed.lifetime = .keepAlways; add(landed)
+        let landed = XCTAttachment(screenshot: app.screenshot())
+        landed.name = "pending-target-landed"
+        landed.lifetime = .keepAlways
+        add(landed)
     }
 
     func testReverseGestureCancelsDelayedTurnWithoutLateLanding() {
@@ -1101,17 +1311,27 @@ final class ReaderR5UITests: XCTestCase {
         defer { app.terminate() }
         XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["paging.release"].waitForExistence(timeout: 5))
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "ready"), object: app.staticTexts["paging.ready"])], timeout: 5) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "ready"), object: app.staticTexts["paging.ready"])
+                ], timeout: 5) == .completed)
         let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.5))
         let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.5))
-        right.press(forDuration: 0.05, thenDragTo: left, withVelocity: XCUIGestureVelocity(rawValue: 500), thenHoldForDuration: 0)
+        right.press(
+            forDuration: 0.05, thenDragTo: left, withVelocity: XCUIGestureVelocity(rawValue: 500),
+            thenHoldForDuration: 0)
         XCTAssertTrue(element("reader.pendingTurn", in: app).waitForExistence(timeout: 5))
-        left.press(forDuration: 0.05, thenDragTo: right, withVelocity: XCUIGestureVelocity(rawValue: 500), thenHoldForDuration: 0)
+        left.press(
+            forDuration: 0.05, thenDragTo: right, withVelocity: XCUIGestureVelocity(rawValue: 500),
+            thenHoldForDuration: 0)
         XCTAssertFalse(element("reader.pendingTurn", in: app).exists)
         app.buttons["paging.release"].tap()
         XCTAssertEqual(app.staticTexts["paging.page"].label, "0")
         Thread.sleep(forTimeInterval: 0.5)
-        XCTAssertEqual(app.staticTexts["paging.page"].label, "0", "A reversed gesture must fence the delayed destination")
+        XCTAssertEqual(
+            app.staticTexts["paging.page"].label, "0", "A reversed gesture must fence the delayed destination")
     }
 
     func testRecentPageReturnKeepsRenderedPosition() {
@@ -1128,23 +1348,40 @@ final class ReaderR5UITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         let before = arabic.frame.minY
         XCTAssertLessThan(before, 0, "The actual reading text must have moved")
-        let original = XCTAttachment(screenshot: app.screenshot()); original.name = "page-A-scrolled"; original.lifetime = .keepAlways; add(original)
+        let original = XCTAttachment(screenshot: app.screenshot())
+        original.name = "page-A-scrolled"
+        original.lifetime = .keepAlways
+        add(original)
         app.buttons["paging.recreate"].tap()
         XCTAssertTrue(arabic.waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 0.5)
-        XCTAssertEqual(arabic.frame.minY, before, accuracy: 3, "A recreated active page must retain its current-reader position")
+        XCTAssertEqual(
+            arabic.frame.minY, before, accuracy: 3, "A recreated active page must retain its current-reader position")
         edgeDrag(app, forward: true)
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])
+                ], timeout: 5) == .completed)
         let unseen = element("reader.volumeCorner", in: app)
         XCTAssertTrue(unseen.isHittable, "An unseen page starts at its header")
         let unseenY = unseen.frame.minY
         Thread.sleep(forTimeInterval: 0.6)
         XCTAssertEqual(unseen.frame.minY, unseenY, accuracy: 1, "The incoming header cannot shift after landing")
         edgeDrag(app, forward: false)
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "0"), object: app.staticTexts["paging.page"])
+                ], timeout: 5) == .completed)
         Thread.sleep(forTimeInterval: 1)
         XCTAssertEqual(arabic.frame.minY, before, accuracy: 3, "Final landing must retain A's rendered text position")
-        let returned = XCTAttachment(screenshot: app.screenshot()); returned.name = "page-A-returned"; returned.lifetime = .keepAlways; add(returned)
+        let returned = XCTAttachment(screenshot: app.screenshot())
+        returned.name = "page-A-returned"
+        returned.lifetime = .keepAlways
+        add(returned)
         let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let short = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5))
         left.press(forDuration: 0.1, thenDragTo: short, withVelocity: .slow, thenHoldForDuration: 0)
@@ -1165,14 +1402,32 @@ final class ReaderR5UITests: XCTestCase {
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
         Thread.sleep(forTimeInterval: 1)
         let headerY = header.frame.minY
-        let capture = XCTAttachment(screenshot: app.screenshot()); capture.name = "partial-header-before"; capture.lifetime = .keepAlways; add(capture)
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "partial-header-before"
+        capture.lifetime = .keepAlways
+        add(capture)
         app.swipeLeft()
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])
+                ], timeout: 5) == .completed)
         app.swipeRight()
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "0"), object: app.staticTexts["paging.page"])
+                ], timeout: 5) == .completed)
         XCTAssertEqual(header.frame.minY, headerY, accuracy: 3)
-        let returned = XCTAttachment(screenshot: app.screenshot()); returned.name = "partial-header-returned"; returned.lifetime = .keepAlways; add(returned)
-        start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)), withVelocity: .slow, thenHoldForDuration: 0)
+        let returned = XCTAttachment(screenshot: app.screenshot())
+        returned.name = "partial-header-returned"
+        returned.lifetime = .keepAlways
+        add(returned)
+        start.press(
+            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)),
+            withVelocity: .slow, thenHoldForDuration: 0)
         Thread.sleep(forTimeInterval: 0.6)
         func normalizedViewport() -> Double {
             let values = app.staticTexts["paging.viewport"].label.split(separator: "|").compactMap { Double($0) }
@@ -1183,14 +1438,27 @@ final class ReaderR5UITests: XCTestCase {
         let beforeHeight = Double(app.staticTexts["paging.viewport"].label.split(separator: "|").last ?? "0") ?? 0
         XCTAssertGreaterThan(expectedOffset, 0.01)
         app.swipeLeft()
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])
+                ], timeout: 5) == .completed)
         app.buttons["paging.grow"].tap()
         app.swipeRight()
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "0"), object: app.staticTexts["paging.page"])
+                ], timeout: 5) == .completed)
         Thread.sleep(forTimeInterval: 0.6)
         let afterHeight = Double(app.staticTexts["paging.viewport"].label.split(separator: "|").last ?? "0") ?? 0
-        XCTAssertGreaterThan(afterHeight, beforeHeight * 1.2, "The fixture must actually reflow to larger bilingual text")
-        XCTAssertEqual(normalizedViewport(), expectedOffset, accuracy: 0.005, "Large bilingual layout changes must preserve the semantic fraction, not stale pixels")
+        XCTAssertGreaterThan(
+            afterHeight, beforeHeight * 1.2, "The fixture must actually reflow to larger bilingual text")
+        XCTAssertEqual(
+            normalizedViewport(), expectedOffset, accuracy: 0.005,
+            "Large bilingual layout changes must preserve the semantic fraction, not stale pixels")
     }
 
     func testTranslationFontChangePreservesRecentPosition() {
@@ -1202,7 +1470,9 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["paging.systemFont"].tap()
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)), withVelocity: .slow, thenHoldForDuration: 0)
+        start.press(
+            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)),
+            withVelocity: .slow, thenHoldForDuration: 0)
         Thread.sleep(forTimeInterval: 0.6)
         func normalizedViewport() -> Double {
             let values = app.staticTexts["paging.viewport"].label.split(separator: "|").compactMap { Double($0) }
@@ -1211,10 +1481,20 @@ final class ReaderR5UITests: XCTestCase {
         let expected = normalizedViewport()
         XCTAssertGreaterThan(expected, 0.01)
         app.swipeLeft()
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])
+                ], timeout: 5) == .completed)
         app.buttons["paging.translationFont"].tap()
         app.swipeRight()
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "0"), object: app.staticTexts["paging.page"])
+                ], timeout: 5) == .completed)
         Thread.sleep(forTimeInterval: 0.6)
         XCTAssertEqual(normalizedViewport(), expected, accuracy: 0.005)
     }
@@ -1243,17 +1523,31 @@ final class ReaderR5UITests: XCTestCase {
         assertMarginChangePreservesRecentPosition(arabic: true, justify: true)
     }
 
-    private func assertMarginChangePreservesRecentPosition(arabic: Bool, tracking: Bool = false, wordSpacing: Bool = false, justify: Bool = false) {
+    private func assertMarginChangePreservesRecentPosition(
+        arabic: Bool, tracking: Bool = false, wordSpacing: Bool = false, justify: Bool = false
+    ) {
         let app = XCUIApplication()
         app.launchArguments = ["-A5ContentsNavigationFixture"]
-        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_RECENT": "1", justify ? "PAGING_JUSTIFY_TEST" : "PAGING_FONT_TEST": "1"]
+        app.launchEnvironment = [
+            "HADITHLY_UI_TESTING": "1", "PAGING_RECENT": "1", justify ? "PAGING_JUSTIFY_TEST" : "PAGING_FONT_TEST": "1",
+        ]
         if arabic && justify { app.launchEnvironment["PAGING_ARABIC_JUSTIFY"] = "1" }
         app.launch()
         defer { app.terminate() }
         XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.waitForExistence(timeout: 10))
-        app.buttons[justify ? "paging.resetJustify" : wordSpacing ? "paging.resetTranslationWordSpacing" : tracking ? "paging.resetTranslationTracking" : arabic ? "paging.resetArabicMargin" : "paging.resetTranslationMargin"].tap()
+        app.buttons[
+            justify
+                ? "paging.resetJustify"
+                : wordSpacing
+                    ? "paging.resetTranslationWordSpacing"
+                    : tracking
+                        ? "paging.resetTranslationTracking"
+                        : arabic ? "paging.resetArabicMargin" : "paging.resetTranslationMargin"
+        ].tap()
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)), withVelocity: .slow, thenHoldForDuration: 0)
+        start.press(
+            forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)),
+            withVelocity: .slow, thenHoldForDuration: 0)
         Thread.sleep(forTimeInterval: 0.6)
         func normalizedViewport() -> Double {
             let values = app.staticTexts["paging.viewport"].label.split(separator: "|").compactMap { Double($0) }
@@ -1262,10 +1556,27 @@ final class ReaderR5UITests: XCTestCase {
         let expected = normalizedViewport()
         XCTAssertGreaterThan(expected, 0.01)
         app.swipeLeft()
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
-        app.buttons[justify ? "paging.justify" : wordSpacing ? "paging.translationWordSpacing" : tracking ? "paging.translationTracking" : arabic ? "paging.arabicMargin" : "paging.translationMargin"].tap()
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])
+                ], timeout: 5) == .completed)
+        app.buttons[
+            justify
+                ? "paging.justify"
+                : wordSpacing
+                    ? "paging.translationWordSpacing"
+                    : tracking
+                        ? "paging.translationTracking" : arabic ? "paging.arabicMargin" : "paging.translationMargin"
+        ].tap()
         app.swipeRight()
-        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
+        XCTAssertTrue(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == %@", "0"), object: app.staticTexts["paging.page"])
+                ], timeout: 5) == .completed)
         Thread.sleep(forTimeInterval: 0.6)
         XCTAssertEqual(normalizedViewport(), expected, accuracy: 0.005)
         if tracking { app.buttons["paging.resetTranslationTracking"].tap() }
@@ -1275,8 +1586,12 @@ final class ReaderR5UITests: XCTestCase {
 
     func testGuestSavingNoteUndoAndSavedReaderReturn() {
         let app = XCUIApplication()
-        app.launchArguments = ["-A5ContentsNavigationFixture", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
-        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "A5_LOCALE": "en", "A5_CONTROLS_ONLY": "1", "A5_CORE_SAVED": "1"]
+        app.launchArguments = [
+            "-A5ContentsNavigationFixture", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL",
+        ]
+        app.launchEnvironment = [
+            "HADITHLY_UI_TESTING": "1", "A5_LOCALE": "en", "A5_CONTROLS_ONLY": "1", "A5_CORE_SAVED": "1",
+        ]
         app.launch()
         defer { app.terminate() }
         let arabic = app.staticTexts["reader.arabic"].firstMatch
@@ -1310,16 +1625,21 @@ final class ReaderR5UITests: XCTestCase {
         saved.tap()
         XCTAssertTrue(app.buttons["a5.releaseTarget"].waitForExistence(timeout: 5))
         app.buttons["a5.releaseTarget"].tap()
-        let target = app.buttons.matching(identifier: "reader.hadithLabel").matching(NSPredicate(format: "label CONTAINS '57'")).firstMatch
+        let target = app.buttons.matching(identifier: "reader.hadithLabel").matching(
+            NSPredicate(format: "label CONTAINS '57'")
+        ).firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 10))
         XCTAssertTrue(target.isHittable)
         XCTAssertTrue(app.staticTexts["a5.savedState"].label.contains("Private %@ note اسم"))
     }
 
     func testProgressControlsPreserveFifteenLocaleBindings() {
-        for locale in ["en","ar","ru","kk","ky","uz","tr","id","ur","fr","es-419","pt-BR","sw","hi","bn"] {
+        for locale in ["en", "ar", "ru", "kk", "ky", "uz", "tr", "id", "ur", "fr", "es-419", "pt-BR", "sw", "hi", "bn"]
+        {
             let app = XCUIApplication()
-            app.launchArguments = ["-A5ContentsNavigationFixture", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
+            app.launchArguments = [
+                "-A5ContentsNavigationFixture", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL",
+            ]
             app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "A5_LOCALE": locale, "A5_CONTROLS_ONLY": "1"]
             app.launch()
             let progress = element("reader.unfocusedProgress", in: app)
@@ -1346,15 +1666,25 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(text.waitForExistence(timeout: 10))
         app.buttons["a5.type.small"].tap()
         let small = text.frame.height
-        let metadata = ["reader.volumeHeader", "reader.volumeCorner", "reader.chapterHeader", "reader.narrator"].map { element($0, in: app) }
+        let metadata = ["reader.volumeHeader", "reader.volumeCorner", "reader.chapterHeader", "reader.narrator"].map {
+            element($0, in: app)
+        }
         XCTAssertTrue(metadata.allSatisfy(\.exists))
         let smallMetadata = metadata.map { $0.frame.height }
-        let smallCapture = XCTAttachment(screenshot: app.screenshot()); smallCapture.name = "a5-type-14"; smallCapture.lifetime = .keepAlways; add(smallCapture)
+        let smallCapture = XCTAttachment(screenshot: app.screenshot())
+        smallCapture.name = "a5-type-14"
+        smallCapture.lifetime = .keepAlways
+        add(smallCapture)
         app.buttons["a5.type.large"].tap()
         XCTAssertEqual(app.staticTexts["a5.type.value"].label, "22.0")
-        let largeCapture = XCTAttachment(screenshot: app.screenshot()); largeCapture.name = "a5-type-22"; largeCapture.lifetime = .keepAlways; add(largeCapture)
+        let largeCapture = XCTAttachment(screenshot: app.screenshot())
+        largeCapture.name = "a5-type-22"
+        largeCapture.lifetime = .keepAlways
+        add(largeCapture)
         let grows = NSPredicate { _, _ in text.frame.height > small + 2 }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: grows, object: nil)], timeout: 5), .completed, "Actual reader translation ignores selected type size: 14=\(small), 22=\(text.frame)")
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: grows, object: nil)], timeout: 5), .completed,
+            "Actual reader translation ignores selected type size: 14=\(small), 22=\(text.frame)")
         for (element, height) in zip(metadata, smallMetadata) {
             XCTAssertGreaterThan(element.frame.height, height, element.identifier)
         }
@@ -1374,8 +1704,13 @@ final class ReaderR5UITests: XCTestCase {
     private func goJourney(locale: String, large: Bool, returning: Bool = false, controls: Bool = false) {
         let app = XCUIApplication()
         app.launchArguments = ["-A5ContentsNavigationFixture"]
-        if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
-        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "A5_LOCALE": locale, "A5_LARGE_TEXT": large ? "1" : "0", "A5_RETURN": returning ? "1" : "0"]
+        if large {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
+        app.launchEnvironment = [
+            "HADITHLY_UI_TESTING": "1", "A5_LOCALE": locale, "A5_LARGE_TEXT": large ? "1" : "0",
+            "A5_RETURN": returning ? "1" : "0",
+        ]
         app.launch()
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["a5.release"].waitForExistence(timeout: 10))
@@ -1390,22 +1725,35 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(jump.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Original %@ مصدر"].firstMatch.exists)
         XCTAssertFalse(app.buttons["reader.contents.jumpGo"].isEnabled)
-        jump.tap(); jump.typeText("abc")
+        jump.tap()
+        jump.typeText("abc")
         tapSettledGo(in: app)
         let invalid = element("reader.contents.jumpError", in: app).waitForExistence(timeout: 5)
-        let diagnostic = XCTAttachment(screenshot: app.screenshot()); diagnostic.name = "a5-invalid-" + locale; diagnostic.lifetime = .keepAlways; add(diagnostic)
-        XCTAssertTrue(invalid, "Input: \(jump.value ?? "nil"); Go: \(app.buttons["reader.contents.jumpGo"].debugDescription); Trace: " + app.staticTexts["a5.requests"].label)
+        let diagnostic = XCTAttachment(screenshot: app.screenshot())
+        diagnostic.name = "a5-invalid-" + locale
+        diagnostic.lifetime = .keepAlways
+        add(diagnostic)
+        XCTAssertTrue(
+            invalid,
+            "Input: \(jump.value ?? "nil"); Go: \(app.buttons["reader.contents.jumpGo"].debugDescription); Trace: "
+                + app.staticTexts["a5.requests"].label)
         XCTAssertEqual(app.staticTexts["a5.requests"].label, "prefetch|submit:abc")
-        jump.tap(); jump.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3) + "57")
+        jump.tap()
+        jump.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3) + "57")
         tapSettledGo(in: app)
         XCTAssertTrue(jump.waitForNonExistence(timeout: 5), "Go did not dismiss Contents")
         XCTAssertTrue(app.buttons["a5.releaseTarget"].waitForExistence(timeout: 5))
         app.buttons["a5.release"].tap()
         XCTAssertEqual(app.staticTexts["a5.loading"].label, "loading:true")
         app.buttons["a5.releaseTarget"].tap()
-        let target = app.buttons.matching(identifier: "reader.hadithLabel").matching(NSPredicate(format: "label CONTAINS '57'")).firstMatch
+        let target = app.buttons.matching(identifier: "reader.hadithLabel").matching(
+            NSPredicate(format: "label CONTAINS '57'")
+        ).firstMatch
         let landed = target.waitForExistence(timeout: 10)
-        let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.name = "a5-go-landing-" + locale; attachment.lifetime = .keepAlways; add(attachment)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "a5-go-landing-" + locale
+        attachment.lifetime = .keepAlways
+        add(attachment)
         XCTAssertTrue(landed, "Go lost target 57. Requests: " + app.staticTexts["a5.requests"].label)
         XCTAssertTrue(target.isHittable)
         XCTAssertTrue(app.frame.contains(target.frame))
@@ -1419,13 +1767,18 @@ final class ReaderR5UITests: XCTestCase {
             let pills = element("reader.unfocusedProgress", in: app)
             XCTAssertTrue(pills.waitForExistence(timeout: 5))
             let corner = element("reader.volumeCorner", in: app)
-            let capture = XCTAttachment(screenshot: app.screenshot()); capture.name = "a5-controls-" + locale; capture.lifetime = .keepAlways; add(capture)
+            let capture = XCTAttachment(screenshot: app.screenshot())
+            capture.name = "a5-controls-" + locale
+            capture.lifetime = .keepAlways
+            add(capture)
             let viewport = element("reader.page", in: app)
-            XCTAssertLessThan(viewport.frame.minY, pills.frame.minY, "Reader viewport must extend behind floating controls")
+            XCTAssertLessThan(
+                viewport.frame.minY, pills.frame.minY, "Reader viewport must extend behind floating controls")
             if corner.isHittable {
                 XCTAssertLessThanOrEqual(pills.frame.maxY, corner.frame.minY, "Visible source overlaps progress")
             }
-            XCTAssertGreaterThanOrEqual(target.frame.minY + 0.5, pills.frame.maxY, "Navigation target must clear floating controls")
+            XCTAssertGreaterThanOrEqual(
+                target.frame.minY + 0.5, pills.frame.maxY, "Navigation target must clear floating controls")
             XCTAssertGreaterThanOrEqual(pills.frame.height, 44, "Scaled caption must fit its progress capsule")
             let headerBefore = target.frame
             let arabic = app.staticTexts["reader.arabic"].firstMatch
@@ -1435,7 +1788,9 @@ final class ReaderR5UITests: XCTestCase {
             XCTAssertEqual(target.frame.minY, headerBefore.minY, accuracy: 1, "Focus must preserve the reading anchor")
             arabic.tap()
             XCTAssertTrue(app.buttons["reader.close"].waitForExistence(timeout: 5))
-            XCTAssertEqual(target.frame.minY, headerBefore.minY, accuracy: 1, "Revealing controls must preserve the reading anchor")
+            XCTAssertEqual(
+                target.frame.minY, headerBefore.minY, accuracy: 1, "Revealing controls must preserve the reading anchor"
+            )
         }
         if returning {
             if !app.buttons["reader.close"].isHittable {
@@ -1454,10 +1809,15 @@ final class ReaderR5UITests: XCTestCase {
         var stableSince = Date()
         let stable = NSPredicate { _, _ in
             let frame = go.frame
-            if frame != previous { previous = frame; stableSince = Date(); return false }
+            if frame != previous {
+                previous = frame
+                stableSince = Date()
+                return false
+            }
             return go.isHittable && Date().timeIntervalSince(stableSince) >= 0.5
         }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: stable, object: nil)], timeout: 5), .completed)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: stable, object: nil)], timeout: 5), .completed)
         go.tap()
     }
 
@@ -1466,20 +1826,50 @@ final class ReaderR5UITests: XCTestCase {
     func testContentsGuidanceAndValidationLocalizeAtRuntime() {
         for (locale, hint, error, title, volumes) in [
             ("ar", "انتقل إلى رقم حديث، مثل 57.", "أدخل رقم حديث مثل 57 أو 4.5.", "المحتويات", "المجلدات"),
-            ("ru", "Перейти к номеру хадиса, например 57.", "Введите номер хадиса, например 57 или 4.5.", "Содержание", "ТОМА"),
-            ("kk", "Хадис нөміріне өту, мысалы 57.", "57 немесе 4.5 сияқты хадис нөмірін енгізіңіз.", "Мазмұны", "ТОМДАР"),
-            ("id", "Lompat ke nomor hadis, misalnya 57.", "Masukkan nomor hadis seperti 57 atau 4.5.", "Daftar isi", "VOLUME"),
+            (
+                "ru", "Перейти к номеру хадиса, например 57.", "Введите номер хадиса, например 57 или 4.5.",
+                "Содержание", "ТОМА"
+            ),
+            (
+                "kk", "Хадис нөміріне өту, мысалы 57.", "57 немесе 4.5 сияқты хадис нөмірін енгізіңіз.", "Мазмұны",
+                "ТОМДАР"
+            ),
+            (
+                "id", "Lompat ke nomor hadis, misalnya 57.", "Masukkan nomor hadis seperti 57 atau 4.5.", "Daftar isi",
+                "VOLUME"
+            ),
             ("en", "Jump to a hadith number, e.g. 57.", "Enter a hadith number like 57 or 4.5.", "Contents", "Volumes"),
-            ("ky", "Хадис номерине өтүңүз, мисалы 57.", "57 же 4.5 сыяктуу хадис номерин киргизиңиз.", "Мазмун", "ТОМДОР"),
-            ("uz", "Hadis raqamiga o‘ting, masalan 57.", "57 yoki 4.5 kabi hadis raqamini kiriting.", "Mundarija", "JILDLAR"),
-            ("tr", "Hadis numarasına git, örneğin 57.", "57 veya 4.5 gibi bir hadis numarası girin.", "İçindekiler", "CİLTLER"),
+            (
+                "ky", "Хадис номерине өтүңүз, мисалы 57.", "57 же 4.5 сыяктуу хадис номерин киргизиңиз.", "Мазмун",
+                "ТОМДОР"
+            ),
+            (
+                "uz", "Hadis raqamiga o‘ting, masalan 57.", "57 yoki 4.5 kabi hadis raqamini kiriting.", "Mundarija",
+                "JILDLAR"
+            ),
+            (
+                "tr", "Hadis numarasına git, örneğin 57.", "57 veya 4.5 gibi bir hadis numarası girin.", "İçindekiler",
+                "CİLTLER"
+            ),
             ("ur", "حدیث نمبر پر جائیں، مثلاً 57۔", "57 یا 4.5 جیسا حدیث نمبر درج کریں۔", "فہرستِ مضامین", "جلدیں"),
-            ("fr", "Aller au numéro de hadith, par exemple 57.", "Saisissez un numéro de hadith comme 57 ou 4.5.", "Sommaire", "TOMES"),
-            ("es-419", "Ir al número de hadiz, por ejemplo, 57.", "Ingresa un número de hadiz como 57 o 4.5.", "Contenido", "VOLÚMENES"),
-            ("pt-BR", "Ir para o número do hadith, por exemplo, 57.", "Digite um número de hadith como 57 ou 4.5.", "Conteúdo", "TOMOS"),
-            ("sw", "Nenda kwenye nambari ya hadithi, kwa mfano 57.", "Weka nambari ya hadithi kama 57 au 4.5.", "Yaliyomo", "JUZUU"),
+            (
+                "fr", "Aller au numéro de hadith, par exemple 57.", "Saisissez un numéro de hadith comme 57 ou 4.5.",
+                "Sommaire", "TOMES"
+            ),
+            (
+                "es-419", "Ir al número de hadiz, por ejemplo, 57.", "Ingresa un número de hadiz como 57 o 4.5.",
+                "Contenido", "VOLÚMENES"
+            ),
+            (
+                "pt-BR", "Ir para o número do hadith, por exemplo, 57.", "Digite um número de hadith como 57 ou 4.5.",
+                "Conteúdo", "TOMOS"
+            ),
+            (
+                "sw", "Nenda kwenye nambari ya hadithi, kwa mfano 57.", "Weka nambari ya hadithi kama 57 au 4.5.",
+                "Yaliyomo", "JUZUU"
+            ),
             ("hi", "हदीस संख्या पर जाएँ, जैसे 57।", "57 या 4.5 जैसा हदीस नंबर दर्ज करें।", "विषय-सूची", "खंड"),
-            ("bn", "হাদিস নম্বরে যান, যেমন ৫৭।", "57 বা 4.5-এর মতো হাদিস নম্বর লিখুন।", "সূচিপত্র", "খণ্ড")
+            ("bn", "হাদিস নম্বরে যান, যেমন ৫৭।", "57 বা 4.5-এর মতো হাদিস নম্বর লিখুন।", "সূচিপত্র", "খণ্ড"),
         ] {
             let app = XCUIApplication()
             app.launchArguments = ["-R5ContentsFixture"]
@@ -1616,9 +2006,11 @@ final class ReaderR5UITests: XCTestCase {
             print("COST_JOURNEY_STEP \(step)")
         }
         let formatter = ISO8601DateFormatter()
-        let record: [String: Any] = ["platform": "ios", "startedAtUtc": formatter.string(from: started),
+        let record: [String: Any] = [
+            "platform": "ios", "startedAtUtc": formatter.string(from: started),
             "endedAtUtc": formatter.string(from: Date()), "pageMoves": 10, "locale": "en",
-            "auth": "fresh simulator guest", "automaticGeneration": false]
+            "auth": "fresh simulator guest", "automaticGeneration": false,
+        ]
         let data = try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])
         print("COST_JOURNEY_JSON " + String(decoding: data, as: UTF8.self))
     }

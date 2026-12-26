@@ -11,47 +11,85 @@ struct FloatingSheetClose {
     func callAsFunction() { action() }
 }
 
+private struct FloatingSheetFlag: Identifiable {
+    let id = "floating"
+}
+
 extension View {
     func floatingSheet<Content: View>(
         isPresented: Binding<Bool>, fraction: CGFloat, fitContent: Bool = false, onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping (FloatingSheetClose) -> Content
     ) -> some View {
-        fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) {
-            FloatingSheetHost(
-                fraction: fraction, fitContent: fitContent,
-                onClose: {
-                    var transaction = Transaction(animation: nil)
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) { isPresented.wrappedValue = false }
-                }, content: content
-            )
-            .presentationBackground(.clear)
-            .interactiveDismissDisabled(true)
-        }
+        let request = Binding<FloatingSheetFlag?>(
+            get: { isPresented.wrappedValue ? FloatingSheetFlag() : nil },
+            set: { if $0 == nil { isPresented.wrappedValue = false } })
+        return modifier(
+            FloatingSheetPresentation(
+                request: request, fraction: fraction, fitContent: fitContent,
+                onDismiss: onDismiss, dismissLocked: nil, animateContentHeight: false,
+                panel: { _, close in content(close) }))
     }
 
     func floatingSheet<Item: Identifiable, Content: View>(
         item: Binding<Item?>, fraction: CGFloat, fitContent: Bool = false, onDismiss: (() -> Void)? = nil,
-        dismissLocked: Binding<Bool>? = nil,
+        dismissLocked: Binding<Bool>? = nil, animateContentHeight: Bool = false,
         @ViewBuilder content: @escaping (Item, FloatingSheetClose) -> Content
     ) -> some View {
-        fullScreenCover(item: item, onDismiss: onDismiss) { value in
-            FloatingSheetHost(
-                fraction: fraction, fitContent: fitContent,
-                onClose: {
-                    var transaction = Transaction(animation: nil)
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) { item.wrappedValue = nil }
-                }, dismissLocked: dismissLocked, content: { close in content(value, close) }
-            )
-            .presentationBackground(.clear)
-            .interactiveDismissDisabled(true)
-        }
+        modifier(
+            FloatingSheetPresentation(
+                request: item, fraction: fraction, fitContent: fitContent,
+                onDismiss: onDismiss, dismissLocked: dismissLocked, animateContentHeight: animateContentHeight,
+                panel: content))
+    }
+}
+
+/// Keep the real modal host for focus, keyboard and accessibility, but let
+/// only FloatingSheetHost animate. A system full-screen slide would bring
+/// the transparent dimmer in as a moving curtain above the panel.
+private struct FloatingSheetPresentation<Item: Identifiable, Panel: View>: ViewModifier {
+    @Binding var request: Item?
+    let fraction: CGFloat
+    let fitContent: Bool
+    let onDismiss: (() -> Void)?
+    let dismissLocked: Binding<Bool>?
+    let animateContentHeight: Bool
+    let panel: (Item, FloatingSheetClose) -> Panel
+    @State private var presented: Item? = nil
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: request?.id, initial: true) { _, _ in
+                guard presented?.id != request?.id else { return }
+                withoutSystemTransition { presented = request }
+            }
+            .fullScreenCover(item: $presented, onDismiss: onDismiss) { ticket in
+                FloatingSheetHost(
+                    fraction: fraction, fitContent: fitContent,
+                    onClose: {
+                        withoutSystemTransition {
+                            // A stale outgoing panel cannot dismiss a newer request.
+                            if request?.id == ticket.id { request = nil }
+                            if presented?.id == ticket.id { presented = nil }
+                        }
+                    }, dismissLocked: dismissLocked, animateContentHeight: animateContentHeight,
+                    content: { close in panel(ticket, close) }
+                )
+                .presentationBackground(.clear)
+                .interactiveDismissDisabled(true)
+            }
+    }
+
+    private func withoutSystemTransition(_ update: () -> Void) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction, update)
     }
 }
 
 // Only sheets which report their actual chrome and scrolling body opt into fitting.
 enum FloatingSheetHeight {
+    static let resizeAnimation = Animation.smooth(duration: 0.30)
+
     static func resolve(fullHeight: CGFloat, available: CGFloat, fraction: CGFloat, measuredContent: CGFloat) -> CGFloat
     {
         let maximum = max(1, min(fullHeight * 0.94, available - 16))
@@ -179,7 +217,7 @@ private struct FloatingSheetPan: UIViewRepresentable {
             var hit: UIView? = touched
             while let view = hit, view !== window {
                 if view is UIPickerView || view is UITextView || view is UITextField || view is UISlider
-                    || view is UISwitch || view is UIStepper
+                    || view is UISwitch || view is UIStepper || view is UISegmentedControl
                 {
                     return false
                 }
@@ -246,6 +284,7 @@ private struct FloatingSheetHost<Content: View>: View {
     let fitContent: Bool
     let onClose: () -> Void
     var dismissLocked: Binding<Bool>? = nil
+    var animateContentHeight = false
     @ViewBuilder let content: (FloatingSheetClose) -> Content
     @Environment(\.readerPalette) private var palette
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -271,26 +310,9 @@ private struct FloatingSheetHost<Content: View>: View {
                     if reduceTransparency || contrast == .increased {
                         palette.background.opacity(0.94)
                     } else {
-                        // Frost the surrounding dimmer only. The glass panel
-                        // refracts the real scene, not a pre-frosted dark layer.
-                        Rectangle().fill(.ultraThinMaterial)
-                            .mask {
-                                GeometryReader { mask in
-                                    let width = min(560, max(0, mask.size.width - 16))
-                                    let y =
-                                        mask.size.height - height - 8
-                                        + (visible || reduceMotion ? dragOffset : height + 20)
-                                    Path { path in
-                                        path.addRect(CGRect(origin: .zero, size: mask.size))
-                                        path.addRoundedRect(
-                                            in: CGRect(
-                                                x: (mask.size.width - width) / 2,
-                                                y: y, width: width, height: height),
-                                            cornerSize: CGSize(width: 36, height: 36))
-                                    }
-                                    .fill(style: FillStyle(eoFill: true))
-                                }
-                            }
+                        // A single stationary, translucent backdrop fades as a whole.
+                        // There is no moving cut-out, gap or second frost boundary.
+                        Rectangle().fill(.ultraThinMaterial).opacity(0.42)
                     }
                 }
                 .opacity(visible ? 1 - min(1, dragOffset / max(1, height)) : 0)
@@ -300,11 +322,9 @@ private struct FloatingSheetHost<Content: View>: View {
                 content(FloatingSheetClose(action: close, finish: { callback in close(after: callback) }))
                     .frame(maxWidth: 560)
                     .frame(height: height)
-                    .background {
-                        SheetGlassSurface(shape: shape)
-                            .overlay { shape.strokeBorder(palette.textPrimary.opacity(0.08), lineWidth: 1) }
-                    }
                     .clipShape(shape)
+                    .interactiveSheetGlass(in: shape)
+                    .contentShape(shape)
                     .background {
                         FloatingSheetPan(
                             enabled: canDrag, onDrag: { track(min($0, height + 20)) },
@@ -337,7 +357,17 @@ private struct FloatingSheetHost<Content: View>: View {
                 fullHeight = max(fullHeight, $0)
             }
             .onPreferenceChange(FloatingSheetContentHeightKey.self) { value in
-                if fitContent { contentHeight = value }
+                guard fitContent else { return }
+                guard animateContentHeight else {
+                    contentHeight = value
+                    return
+                }
+                guard value.isFinite, value > 0, contentHeight != value else { return }
+                if visible && !closing && !reduceMotion && dragOffset == 0 && contentHeight > 0 {
+                    withAnimation(FloatingSheetHeight.resizeAnimation) { contentHeight = value }
+                } else {
+                    contentHeight = value
+                }
             }
             .onChange(of: dismissLocked?.wrappedValue) { _, locked in
                 if locked == true && !closing { cancelDrag() }
@@ -346,6 +376,8 @@ private struct FloatingSheetHost<Content: View>: View {
         .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
         .task {
             await Task.yield()
+            guard !Task.isCancelled, !visible, !closing else { return }
+            AppHaptics.impact(.soft)
             withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .timingCurve(0.20, 0.75, 0.20, 1, duration: 0.32)) {
                 visible = true
             }
@@ -368,6 +400,7 @@ private struct FloatingSheetHost<Content: View>: View {
     private func close(after: @escaping () -> Void) {
         guard !closing else { return }
         closing = true
+        if visible { AppHaptics.impact(.soft) }
         withAnimation(
             reduceMotion ? .easeOut(duration: 0.12) : .timingCurve(0.25, 0.65, 0.50, 1, duration: 0.23),
             completionCriteria: .logicallyComplete
@@ -533,6 +566,12 @@ enum WidgetGalleryLayout {
         return ceil(tallest + 8)
     }
 
+    /// Center the entire face + its optional Preview label, not just the face.
+    static func faceCenterY(stageHeight: CGFloat, faceHeight: CGFloat, labelHeight: CGFloat) -> CGFloat {
+        let half = max(0, faceHeight) / 2
+        let label = max(0, labelHeight)
+        return max(half + label, min(stageHeight - half, (stageHeight + label) / 2))
+    }
 }
 
 /// Renders the real native widget faces, at their supported aspect ratios,
@@ -628,9 +667,17 @@ struct ProfileWidgetGallery: View {
                 projection: projection, allowed: ownerExampleAllowed, now: now)
         VStack(spacing: 0) {
             FloatingSheetHeader(title: Text("Widgets"), close: close, closeID: "profile.widgets.close")
-            WidgetGallerySurfacePicker(lockScreen: lockScreen) { next in
-                selection.setLockScreen(next)
-            }
+            WidgetGallerySurfacePicker(
+                lockScreen: Binding(
+                    get: { selection.lockScreen },
+                    set: { next in
+                        guard next != selection.lockScreen else { return }
+                        AppHaptics.selection()
+                        withAnimation(reduceMotion ? nil : FloatingSheetHeight.resizeAnimation) {
+                            selection.setLockScreen(next)
+                        }
+                    })
+            )
             .padding(.horizontal, 22)
             .padding(.bottom, Theme.Spacing.md)
             .floatingSheetHeightContribution()
@@ -648,6 +695,9 @@ struct ProfileWidgetGallery: View {
             }
         }
         .foregroundStyle(palette.textPrimary)
+        .appSelectionFeedback(trigger: selection) { old, new in
+            old.lockScreen == new.lockScreen && old.page != new.page
+        }
         .onChange(of: scope) { _, next in
             if owner != next { close() }
         }
@@ -673,7 +723,7 @@ struct ProfileWidgetGallery: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: selectedPage?.kind)
             .padding(.horizontal, 22)
 
-            if reserveUpgrade {
+            if reserveUpgrade && !lockScreen {
                 // Keep the action/stage geometry stable through free and paid
                 // pages without showing an upgrade action on a free widget.
                 upgradeAction
@@ -698,23 +748,58 @@ struct ProfileWidgetGallery: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: height)
             .id(lockScreen)
+            .transition(.opacity)
+            .frame(height: height)
             .accessibilityIdentifier("profile.widgets.gallery")
 
-            HStack(spacing: 5) {
-                ForEach(pages.indices, id: \.self) { index in
-                    Capsule().fill(palette.textPrimary.opacity(index == page ? 0.95 : 0.16))
-                        .frame(width: index == page ? 14 : 5, height: 5)
+            if lockScreen && reserveUpgrade {
+                // Compact Lock Screen faces sit immediately under the heading.
+                // Use the indicator's footer row for the paid action instead
+                // of reserving a second blank control row above the face.
+                ViewThatFits(in: .horizontal) {
+                    ZStack {
+                        HStack(spacing: Theme.Spacing.sm) {
+                            upgradeAction
+                                .fixedSize(horizontal: true, vertical: false)
+                                .opacity(showsUpgrade ? 1 : 0)
+                                .allowsHitTesting(showsUpgrade)
+                                .accessibilityHidden(!showsUpgrade)
+                            Spacer(minLength: 0)
+                            pageIndicator.opacity(showsUpgrade ? 1 : 0)
+                        }
+                        if !showsUpgrade { pageIndicator }
+                    }
+                    VStack(spacing: Theme.Spacing.xs) {
+                        pageIndicator
+                        upgradeAction
+                            .opacity(showsUpgrade ? 1 : 0)
+                            .allowsHitTesting(showsUpgrade)
+                            .accessibilityHidden(!showsUpgrade)
+                    }
                 }
+                .frame(minHeight: 44)
+                .padding(.horizontal, 22)
+            } else {
+                pageIndicator
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: page)
-            .accessibilityHidden(true)
-            .padding(.vertical, Theme.Spacing.xs)
         }
         .padding(.bottom, Theme.Spacing.lg)
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
+    }
+
+    private var pageIndicator: some View {
+        HStack(spacing: 5) {
+            ForEach(pages.indices, id: \.self) { index in
+                Capsule().fill(palette.textPrimary.opacity(index == page ? 0.95 : 0.16))
+                    .frame(width: index == page ? 14 : 5, height: 5)
+            }
+        }
+        .fixedSize()
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: page)
+        .accessibilityHidden(true)
+        .padding(.vertical, Theme.Spacing.xs)
     }
 
     private var upgradeAction: some View {
@@ -740,67 +825,16 @@ struct ProfileWidgetGallery: View {
 }
 
 private struct WidgetGallerySurfacePicker: View {
-    let lockScreen: Bool
-    let select: (Bool) -> Void
-    @Environment(\.readerPalette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Namespace private var activePill
+    @Binding var lockScreen: Bool
 
     var body: some View {
-        ReaderGlassGroup {
-            HStack(spacing: 2) {
-                option("Home Screen", lock: false, id: "profile.widgets.surface.home")
-                option("Lock Screen", lock: true, id: "profile.widgets.surface.lock")
-            }
-            .padding(3)
-            .background(palette.surface, in: Capsule())
+        Picker("Widgets", selection: $lockScreen) {
+            Text("Home Screen").tag(false)
+            Text("Lock Screen").tag(true)
         }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.32, extraBounce: 0.07), value: lockScreen)
-        .accessibilityElement(children: .contain)
+        .pickerStyle(.segmented)
         .accessibilityIdentifier("profile.widgets.surface")
     }
-
-    @ViewBuilder private func option(_ title: LocalizedStringKey, lock: Bool, id: String) -> some View {
-        let selected = lockScreen == lock
-        let button = Button {
-            guard !selected else { return }
-            AppHaptics.selection()
-            select(lock)
-        } label: {
-            let label = Text(title).appFont(.subheadline, weight: selected ? .semibold : .medium)
-                .foregroundStyle(selected ? palette.textPrimary : palette.textSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 8)
-                .frame(maxWidth: .infinity, minHeight: 44)
-            Group {
-                if selected {
-                    if #available(iOS 26.0, *), !reduceTransparency {
-                        // Same regular interactive glass as Reader controls;
-                        // the shared native identity morphs between segments.
-                        label.glassEffect(.regular.interactive(), in: .capsule)
-                            .glassEffectID("selected-widget-surface", in: activePill)
-                    } else {
-                        label.background {
-                            Capsule().fill(palette.surfaceElevated)
-                                .matchedGeometryEffect(id: "selected-widget-surface", in: activePill)
-                        }
-                    }
-                } else {
-                    label
-                }
-            }
-            .contentShape(Capsule())
-        }
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier(id)
-        if #available(iOS 26.0, *), selected, !reduceTransparency {
-            button.buttonStyle(.plain)
-        } else {
-            button.buttonStyle(QuietPressStyle())
-        }
-    }
-
 }
 
 private struct WidgetGalleryHeading: View {
@@ -871,8 +905,8 @@ private struct WidgetGalleryCanvas: View {
             let scale = min(
                 1, max(0.01, min(geometry.size.width / size.width, (geometry.size.height - labelSpace) / size.height)))
             let halfHeight = size.height * scale / 2
-            let centerY = max(
-                halfHeight + labelSpace, min(geometry.size.height - halfHeight, geometry.size.height * 0.50))
+            let centerY = WidgetGalleryLayout.faceCenterY(
+                stageHeight: geometry.size.height, faceHeight: size.height * scale, labelHeight: labelSpace)
             if usesExample {
                 Text("Preview").appFont(.caption, weight: .medium)
                     .foregroundStyle(palette.textSecondary)

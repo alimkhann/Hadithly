@@ -17,17 +17,22 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -80,12 +85,23 @@ internal data class Scenery(
     val visible: Boolean = true,
     val dim: Float = 0f
 )
+internal const val DEFAULT_READER_DIM = .35f
+
+/** Reader inherits the app image and visibility, but always owns its dimming. */
+internal fun readerScenery(
+    app: Scenery,
+    reader: Scenery,
+    separate: Boolean,
+    preset: WadiScene? = null
+): Scenery =
+    if (separate) reader.copy(scene = preset ?: reader.scene) else app.copy(dim = reader.dim)
+
 internal val LocalReaderGlass = staticCompositionLocalOf { false }
 internal val LocalWadiFixtures = staticCompositionLocalOf { false }
 internal val LocalWadiScene = staticCompositionLocalOf { WadiScene.WADI_RUM }
 internal val LocalWadiSelect = staticCompositionLocalOf<(WadiScene) -> Unit> { {} }
 internal val LocalAppScenery = staticCompositionLocalOf { Scenery() }
-internal val LocalReaderScenery = staticCompositionLocalOf { Scenery() }
+internal val LocalReaderScenery = staticCompositionLocalOf { Scenery(dim = DEFAULT_READER_DIM) }
 internal val LocalEditScenery = staticCompositionLocalOf<(Boolean, Scenery) -> Unit> { { _, _ -> } }
 
 private class LightField(val photo: ImageBitmap, val frost: ImageBitmap, allowRefraction: Boolean) {
@@ -173,7 +189,7 @@ internal fun Context.readScenery(key: String): Scenery {
         WadiScene.entries.firstOrNull { it.name == store.getString("$key.photo", null) }
             ?: WadiScene.WADI_RUM,
         store.getBoolean("$key.visible", true),
-        store.getFloat("$key.dim", if (key == "reader") .35f else 0f).coerceIn(0f, 1f)
+        store.getFloat("$key.dim", if (key == "reader") DEFAULT_READER_DIM else 0f).coerceIn(0f, 1f)
     )
 }
 
@@ -305,7 +321,8 @@ internal fun rememberScenicParallax(): ScenicParallax {
 internal fun WadiBackdrop(
     modifier: Modifier = Modifier,
     profile: WadiBackdropProfile? = null,
-    parallax: ScenicParallax? = null
+    parallax: ScenicParallax? = null,
+    readerScroll: State<Float>? = null
 ) {
     val field = LocalLightField.current
     val background = LocalHadithlyColors.current.background
@@ -320,19 +337,55 @@ internal fun WadiBackdrop(
             }.toTypedArray()
         )
     }
-    BoxWithConstraints(modifier.fillMaxSize().background(background)) {
+    BoxWithConstraints(
+        modifier.fillMaxSize().background(background)
+            .then(if (profile == WadiBackdropProfile.Reader) Modifier.clipToBounds() else Modifier)
+    ) {
         if (field != null && profile != WadiBackdropProfile.Flat) {
             val height = profile?.height(maxHeight.value)?.dp ?: maxHeight
+            val readerOverscan = if (profile == WadiBackdropProfile.Reader) {
+                readerScenicPose(0f, height.value).overscan.dp
+            } else {
+                0.dp
+            }
             Box(
-                Modifier.fillMaxWidth().height(
-                    height
-                ).clip(androidx.compose.ui.graphics.RectangleShape)
+                Modifier.fillMaxWidth().height(height)
+                    .then(
+                        if (profile == WadiBackdropProfile.Reader && readerScroll != null) {
+                            Modifier.graphicsLayer {
+                                translationY =
+                                    readerScenicPose(
+                                        readerScroll.value,
+                                        height.value
+                                    ).headerTranslation.dp.toPx()
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clip(androidx.compose.ui.graphics.RectangleShape)
             ) {
                 Image(
                     field.photo,
                     null,
-                    Modifier.matchParentSize().graphicsLayer {
-                        if (parallax?.enabled == true) {
+                    (
+                        if (profile == WadiBackdropProfile.Reader) {
+                            Modifier.fillMaxWidth().wrapContentHeight(
+                                Alignment.Top,
+                                unbounded = true
+                            )
+                                .requiredHeight(height + readerOverscan)
+                        } else {
+                            Modifier.matchParentSize()
+                        }
+                        ).graphicsLayer {
+                        if (profile == WadiBackdropProfile.Reader && readerScroll != null) {
+                            translationY =
+                                readerScenicPose(
+                                    readerScroll.value,
+                                    height.value
+                                ).translation.dp.toPx()
+                        } else if (parallax?.enabled == true) {
                             val overscan = 36.dp.toPx() / size.height.coerceAtLeast(1f)
                             scaleX = 1f + overscan
                             scaleY = 1f + overscan

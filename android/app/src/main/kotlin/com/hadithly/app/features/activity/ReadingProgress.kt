@@ -1,7 +1,9 @@
 package com.hadithly.app.features.activity
 
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.temporal.WeekFields
 import java.util.Locale
 import kotlinx.serialization.Serializable
@@ -40,7 +42,8 @@ internal data class ReadingProgress(
     val totalMillis: Long,
     val daysRead: Int,
     val historyStartDay: String? = null,
-    val trends: ReadingTrends? = null
+    val trends: ReadingTrends? = null,
+    val smartReminderMinute: Int? = null
 ) {
     val completedToday: Boolean get() = targetMinutes > 0 && todayMillis >= targetMinutes * 60_000L
     val weekMillis: Long get() = days.sumOf { it.millis }
@@ -138,6 +141,26 @@ internal class ReadingLedger {
         }
     }
 
+    fun habitualReminderMinute(today: Long, zone: ZoneId): Int? {
+        val onsets = intervals.asSequence()
+            .filter { it.day in (today - 14) until today }
+            .groupBy { it.day }
+            .mapNotNull { (day, intervals) ->
+                if (intervals.sumOf { (it.end - it.start).coerceAtLeast(0L) } <
+                    120_000
+                ) {
+                    return@mapNotNull null
+                }
+                val start =
+                    intervals.filter { it.end - it.start >= 30_000 }.minOfOrNull { it.start }
+                        ?: return@mapNotNull null
+                val local = Instant.ofEpochMilli(start).atZone(zone)
+                if (local.toLocalDate().toEpochDay() != day) return@mapNotNull null
+                local.hour * 60 + local.minute
+            }
+        return habitualGoalReminderMinute(onsets)
+    }
+
     private fun measuredTotals(): Map<Long, Long> {
         val totals = localOnlyMillis.toMutableMap()
         var coveredUntil = Long.MIN_VALUE
@@ -225,4 +248,15 @@ internal data class ReadingCalendarMonth(
     val totalMillis: Long get() = days.sumOf { it.millis }
     fun leadingDays(locale: Locale): Int =
         (month.atDay(1).dayOfWeek.value - WeekFields.of(locale).firstDayOfWeek.value + 7) % 7
+}
+
+internal fun habitualGoalReminderMinute(onsets: List<Int>): Int? {
+    if (onsets.size < 4) return null
+    fun delta(minute: Int, anchor: Int) = Math.floorMod(minute - anchor + 720, 1440) - 720
+    val best = onsets.sorted().map { anchor ->
+        anchor to onsets.map { delta(it, anchor) }.filter { kotlin.math.abs(it) <= 90 }.sorted()
+    }.maxByOrNull { it.second.size } ?: return null
+    if (best.second.size < 4 || best.second.size * 5 < onsets.size * 3) return null
+    val median = Math.floorMod(best.first + best.second[best.second.size / 2], 1440)
+    return (median - 30).coerceAtLeast(0) / 5 * 5
 }

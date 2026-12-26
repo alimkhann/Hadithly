@@ -178,4 +178,8 @@
     <string name="profile_background_image">صورة الخلفية</string>
     <string name="profile_dimming">تعتيم</string>
     <string name="profile_guest">ضيف</string>
+    <string name="subscription_member_active">Hadithly+ مفعّل</string>
+    <string name="subscription_access_until">الوصول حتى</string>
+    <string name="subscription_grace_ends">تنتهي فترة السماح</string>
+    <string name="subscription_manage">إدارة الاشتراك</string>
 </resources>

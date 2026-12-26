@@ -136,6 +136,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -385,11 +386,23 @@ fun ReaderScreen(
     // R4: the reader honors the ReaderTheme preference; everything outside
     // keeps the app-wide dark canvas.
     val effectiveReaderTheme = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
+    val effectiveReaderStyle = preferences.readerStyle.takeIf {
+        preferences.usesSeparateReaderTheme
+    }
     val surroundings = com.hadithly.app.core.theme.rememberReaderSurroundings(
-        preferences.readerStyle?.appearance == com.hadithly.app.core.preferences.ReaderAppearance.SURROUNDINGS,
+        effectiveReaderStyle?.appearance ==
+            com.hadithly.app.core.preferences.ReaderAppearance.SURROUNDINGS
     )
-    val colors = com.hadithly.app.core.theme.ReaderPalettes.resolved(preferences.readerStyle, effectiveReaderTheme, systemDark, surroundings)
-    com.hadithly.app.core.theme.ReaderSystemBars(colors, com.hadithly.app.core.theme.ReaderPalettes.resolved(preferences.appTheme, systemDark))
+    val colors = com.hadithly.app.core.theme.ReaderPalettes.resolved(
+        effectiveReaderStyle,
+        effectiveReaderTheme,
+        systemDark,
+        surroundings
+    )
+    com.hadithly.app.core.theme.ReaderSystemBars(
+        colors,
+        com.hadithly.app.core.theme.ReaderPalettes.resolved(preferences.appTheme, systemDark)
+    )
 
     var showContents by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -434,15 +447,16 @@ fun ReaderScreen(
         com.hadithly.app.core.theme.LocalReaderSurroundings provides surroundings,
         com.hadithly.app.core.theme.LocalReaderBrightness provides brightness,
     ) {
-        val scenery = if (preferences.usesSeparateReaderTheme) {
-            val custom = com.hadithly.app.core.theme.LocalReaderScenery.current
-            preferences.readerStyle?.preset?.let { preset ->
-                custom.copy(scene = com.hadithly.app.core.theme.WadiScene.entries[preset.ordinal])
-            } ?: custom
-        } else {
-            com.hadithly.app.core.theme.LocalAppScenery.current
-        }
-        val scenicParallax = com.hadithly.app.core.theme.rememberScenicParallax()
+        val scenery = com.hadithly.app.core.theme.readerScenery(
+            app = com.hadithly.app.core.theme.LocalAppScenery.current,
+            reader = com.hadithly.app.core.theme.LocalReaderScenery.current,
+            separate = preferences.usesSeparateReaderTheme,
+            preset = effectiveReaderStyle?.preset?.let {
+                com.hadithly.app.core.theme.WadiScene.entries[it.ordinal]
+            }
+        )
+        val scenicMotionAllowed = com.hadithly.app.core.theme.rememberScenicParallax().enabled
+        val scenicOffset = remember(instanceKey) { mutableFloatStateOf(0f) }
         com.hadithly.app.core.theme.ProvideScenery(scenery) {
             MaterialTheme(
                 colorScheme = com.hadithly.app.core.theme.nativeColorScheme(
@@ -453,25 +467,14 @@ fun ReaderScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(
-                            if (preferences.usesSeparateReaderTheme &&
-                                scenicParallax.enabled
-                            ) {
-                                Modifier.nestedScroll(scenicParallax)
-                            } else {
-                                Modifier
-                            }
-                        )
                         .graphicsLayer { renderEffect = sheetBackdrop?.effect }
                         .background(colors.background)
                 ) {
                     com.hadithly.app.core.theme.WadiBackdrop(
-                        profile = if (preferences.usesSeparateReaderTheme) {
-                            com.hadithly.app.core.theme.WadiBackdropProfile.Reader
-                        } else {
-                            com.hadithly.app.core.theme.WadiBackdropProfile.Flat
-                        },
-                        parallax = scenicParallax
+                        profile = com.hadithly.app.core.theme.WadiBackdropProfile.Reader,
+                        readerScroll = scenicOffset.takeIf {
+                            scenicMotionAllowed && scenery.visible
+                        }
                     )
                     when (val phase = state.phase) {
                         is ReaderViewModel.Phase.LoadingOutline,
@@ -490,6 +493,9 @@ fun ReaderScreen(
                             preferences = preferences,
                             instanceKey = instanceKey,
                             modalVisible = modalVisible,
+                            sceneryMotionEnabled =
+                            scenicMotionAllowed && scenery.visible && scenery.dim < 1f,
+                            onSceneryOffset = { scenicOffset.floatValue = it },
                             onOpenContents = { showContents = true },
                             onOpenSettings = { showSettings = true },
                             onOpenPageJump = { showPageJump = true },
@@ -860,6 +866,8 @@ private fun ReadingView(
     preferences: ReaderPreferences,
     instanceKey: Long,
     modalVisible: Boolean,
+    sceneryMotionEnabled: Boolean,
+    onSceneryOffset: (Float) -> Unit,
     onOpenContents: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenPageJump: () -> Unit,
@@ -1099,6 +1107,30 @@ private fun ReadingView(
         onDispose {
             androidView.viewTreeObserver.removeOnWindowFocusChangeListener(windowListener)
             accessibility.removeAccessibilityStateChangeListener(accessibilityListener)
+        }
+    }
+    val sceneryStationary =
+        !sceneryMotionEnabled || reduceMotion || accessibilityActive ||
+            headerDensity.fontScale >= 1.5f
+    LaunchedEffect(activeListState, committedIdentity, headerDensity.density, sceneryStationary) {
+        val list = activeListState
+        if (list == null || sceneryStationary) {
+            onSceneryOffset(0f)
+            return@LaunchedEffect
+        }
+        val offsets = com.hadithly.app.core.theme.ReaderScenicOffset()
+        snapshotFlow {
+            val density = headerDensity.density
+            Triple(
+                list.firstVisibleItemIndex,
+                list.firstVisibleItemScrollOffset / density,
+                list.layoutInfo.visibleItemsInfo.filter { it.index < 32 }.map {
+                    it.index to
+                        it.size / density
+                }
+            )
+        }.collect { (index, offset, sizes) ->
+            onSceneryOffset(offsets.measure(index, offset, sizes))
         }
     }
     var touching by remember { mutableStateOf(false) }
@@ -1443,7 +1475,7 @@ private fun ReadingView(
                         }
                     },
                     onShowPaywall = { if (active) onShowPaywall() },
-                    onActiveListState = { if (fastFade || curl) activeListState = it },
+                    onActiveListState = { activeListState = it },
                     listStateOverride = if (visualCopy) curlListStates[slot] else null,
                     isVisualCopy = visualCopy
                 )
@@ -3958,11 +3990,46 @@ internal enum class ReaderGrade {
     companion object {
         fun from(normalizedGrade: String?): ReaderGrade =
             when (normalizedGrade?.trim()?.lowercase()) {
-                "sahih" -> SAHIH
-                "hasan" -> HASAN
-                "daif", "dhaif", "da'if", "daeef" -> DAIF
+                "sahih", "ṣaḥīḥ", "صحيح" -> SAHIH
+                "hasan", "ḥasan", "حسن" -> HASAN
+                "daif", "dhaif", "da'if", "daeef", "da’if", "ḍaʿīf", "ضعيف" -> DAIF
                 else -> OTHER
             }
+
+        fun consensus(
+            assessments: List<com.hadithly.app.core.offline.LayeredPassageGrade>
+        ): ReaderGrade {
+            val resolved = assessments.map { item ->
+                if (item.authority.isBlank() ||
+                    !com.hadithly.app.core.offline.LayeredContent.isSourceUrl(item.sourceUrl)
+                ) {
+                    return OTHER
+                }
+                val normalized = from(item.grade)
+                val literal = from(item.label)
+                when {
+                    normalized != OTHER -> if (literal == OTHER ||
+                        literal == normalized
+                    ) {
+                        normalized
+                    } else {
+                        OTHER
+                    }
+                    item.grade.trim().lowercase() == "unknown" -> literal
+                    else -> OTHER
+                }
+            }
+            val first = resolved.firstOrNull() ?: return OTHER
+            return if (first != OTHER && resolved.all { it == first }) first else OTHER
+        }
+
+        fun forHadith(hadith: ReaderHadith): ReaderGrade = hadith.layeredGrades?.let(::consensus)
+            ?: from(
+                hadith.authenticity.normalizedGrade.takeIf {
+                    hadith.authenticity.claimScope ==
+                        "hadith"
+                }
+            )
     }
 
     /** Screen-reader grade name, mirroring the iOS header label. */
@@ -3973,6 +4040,30 @@ internal enum class ReaderGrade {
             DAIF -> "Daif"
             OTHER -> "Unverified"
         }
+}
+
+internal fun publisherProvenanceMark(publisher: String): String {
+    val value = publisher.trim()
+    return when (value.lowercase()) {
+        "fawaz", "fawaz hadith api", "isnad.link (via fawaz hadith api)" -> "F"
+        "sunnah.now" -> "SN"
+        "sunnah.com" -> "SC"
+        "samt", "samt.io", "samt-qa" -> "ST"
+        "hadeethenc", "hadeethenc.com" -> "HE"
+        "islamhouse", "islamhouse.com" -> "IH"
+        "rowad", "rowad translation center" -> "RT"
+        "mhashim6" -> "MH"
+        else -> if (value.startsWith("OpenITI / HadithHub (")) {
+            "OI"
+        } else {
+            val words = value.split(Regex("[^\\p{L}\\p{N}]+")).filter(String::isNotBlank)
+            if (words.size > 1) {
+                words.take(3).map { it.first() }.joinToString("").uppercase()
+            } else {
+                value.take(3).uppercase()
+            }
+        }
+    }
 }
 
 internal fun gradeDotColor(grade: ReaderGrade, surface: Color): Color = when (grade) {
@@ -4335,12 +4426,56 @@ internal fun HadithBlock(
             }
             .testTag("reader.hadithBlock"),
     ) {
+        fun publisher(name: String?): Pair<String, String>? =
+            name?.takeIf(String::isNotBlank)?.let { publisherProvenanceMark(it) to it }
+        val aiMark = "AI" to nativeText("AI translation")
+        val communityMark = "C" to nativeText("Community")
+        fun sharedMark(kind: String?): Pair<String, String>? = when (kind) {
+            "gemini_ai" -> aiMark
+            "community" -> communityMark
+            else -> null
+        }
+        val provenance = if (!showsTranslation) {
+            null
+        } else {
+            when {
+                renderedLayer != null -> publisher(renderedLayer.option.publisher)
+                hadith.provider == "layered" && openedTranslation?.text?.isNotBlank() == true ->
+                    if (openedTranslation.shared ==
+                        null
+                    ) {
+                        aiMark
+                    } else {
+                        sharedMark(openedTranslation.shared.kind)
+                    }
+                visibleEdition != null -> publisher(visibleEdition.source.publisher)
+                shared != null -> sharedMark(shared.kind)
+                legacyBuiltIn -> publisher(
+                    when (hadith.provider) {
+                        "sunnah_now" -> "Sunnah.now"
+                        "sunnah_com" -> "Sunnah.com"
+                        "fawaz_private" -> "Fawaz Hadith API"
+                        else -> null
+                    }
+                )
+                renderedLegacy != null -> if (renderedLegacy.source ==
+                    "official"
+                ) {
+                    publisher(renderedLegacy.sourceLabel)
+                } else {
+                    sharedMark(renderedLegacy.source)
+                }
+                visiblePrivateDraft -> aiMark
+                else -> null
+            }
+        }
         HadithHeader(
             hadith = hadith,
             isBookmarked = deps.isBookmarked,
             isFavorite = deps.isFavorite,
             hasNote = deps.hasNote,
             onShowSource = onShowSource,
+            provenance = provenance
         )
 
         HadithContextMenu(
@@ -4484,7 +4619,8 @@ internal fun HadithHeader(
     isBookmarked: Boolean,
     isFavorite: Boolean,
     onShowSource: () -> Unit,
-    hasNote: Boolean = false
+    hasNote: Boolean = false,
+    provenance: Pair<String, String>? = null
 ) {
     val colors = LocalHadithlyColors.current
     val claim = hadith.authenticity
@@ -4497,12 +4633,14 @@ internal fun HadithHeader(
     } else {
         hadithHeaderText(hadith.collectionSlug, hadith.collectionName, hadith.providerHadithId)
     }
-    val grade = ReaderGrade.from(claim.normalizedGrade.takeIf { claim.claimScope == "hadith" })
+    val grade = ReaderGrade.forHadith(hadith)
     val layeredGradeLabel = hadith.layeredGrades?.let { grades ->
         when (grades.size) {
             0 -> nativeText("No assessment supplied")
             1 -> grades.single().let { "${it.authority}: ${it.label}" }
-            else -> nativeText("Multiple assessments")
+            else -> nativeText("Multiple assessments").let {
+                if (grade == ReaderGrade.OTHER) it else "$it, ${nativeText(grade.displayName)}"
+            }
         }
     }
     val gradeLabel = layeredGradeLabel ?: if (claim.claimScope == "collection") {
@@ -4516,34 +4654,36 @@ internal fun HadithHeader(
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().testTag("reader.hadithHeaderRow")
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .clickable(
-                    onClickLabel = nativeText("Shows source details"),
-                    onClick = onShowSource
-                )
-                .weight(1f, fill = false)
-                .testTag("reader.hadithLabel")
-                .semantics {
-                    contentDescription = "$heading, $gradeLabel"
-                }
-        ) {
-            Box(
+        // Reserve the trailing indicators' width without expanding the label's touch target.
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .size(8.dp)
-                    .background(gradeDotColor(grade, colors.background), CircleShape)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = heading,
-                style = ChromeType.caption,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.textPrimary,
-                modifier = Modifier.testTag("reader.exactPassage.${hadith.canonicalId}")
-            )
+                    .clickable(
+                        onClickLabel = nativeText("Shows source details"),
+                        onClick = onShowSource
+                    )
+                    .testTag("reader.hadithLabel")
+                    .semantics {
+                        contentDescription = "$heading, $gradeLabel"
+                    }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(gradeDotColor(grade, colors.background), CircleShape)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = heading,
+                    style = ChromeType.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    modifier = Modifier.testTag("reader.exactPassage.${hadith.canonicalId}")
+                )
+            }
         }
         for (marker in savedMiniMarkers(isBookmarked, isFavorite, hasNote)) {
             Spacer(modifier = Modifier.width(7.dp))
@@ -4574,6 +4714,18 @@ internal fun HadithHeader(
                             SavedMiniMarker.NOTE -> "reader.savedNote"
                         }
                     )
+            )
+        }
+        if (provenance != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                provenance.first,
+                style = ChromeType.caption,
+                fontWeight = FontWeight.Medium,
+                color = colors.textSecondary,
+                modifier = Modifier.testTag("reader.translationProvenance").semantics {
+                    contentDescription = provenance.second
+                }
             )
         }
     }
@@ -5881,8 +6033,12 @@ internal fun ReaderSheetHeader(
 @Composable
 private fun ReaderSheetAction(label: String, tag: String, onClick: () -> Unit) {
     val colors = LocalHadithlyColors.current
+    val hapticView = LocalView.current
     TextButton(
-        onClick = onClick,
+        onClick = {
+            ReaderHaptics.perform(hapticView, ReaderHapticKind.MENU_ITEM)
+            onClick()
+        },
         modifier = Modifier.heightIn(min = 48.dp).testTag(tag),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp)
     ) {
@@ -6529,7 +6685,7 @@ private fun isPublicSourceUrl(value: String): Boolean = runCatching {
 // Note editor sheet
 
 @Composable
-private fun NoteEditorSheet(
+internal fun NoteEditorSheet(
     initialContent: String?,
     initialScope: String,
     isScopeCurrent: (String?) -> Boolean,
@@ -7262,20 +7418,20 @@ internal fun ReaderSavedSheet(
                             }
                         }, {
                             library.assignFolder(item.hadithId, it, actionScope)
-                        }, { ref ->
-                            scope.launch {
-                                clipboard.setClipEntry(
-                                    ClipEntry(
-                                        ClipData.newPlainText(
-                                            ref.referenceDisplay,
-                                            listOfNotNull(
-                                                ref.arabicText,
-                                                ref.englishText,
-                                                ref.referenceDisplay
-                                            ).joinToString("\n\n")
+                        }, { text ->
+                            if (library.isActionCurrent(actionScope)) {
+                                scope.launch {
+                                    if (library.isActionCurrent(actionScope)) {
+                                        clipboard.setClipEntry(
+                                            ClipEntry(
+                                                ClipData.newPlainText(
+                                                    item.hadith?.referenceDisplay,
+                                                    text
+                                                )
+                                            )
                                         )
-                                    )
-                                )
+                                    }
+                                }
                             }
                         }, { url ->
                             context.startActivity(
@@ -7294,7 +7450,30 @@ internal fun ReaderSavedSheet(
                         }, onOpen,
                         loadPreview = app.repository::loadSavedPreview,
                         preferences = preferences,
-                        loadTranslation = app.repository::savedPreviewTranslation
+                        loadTranslation = app.repository::savedPreviewTranslation,
+                        actionScope = actionScope,
+                        isActionCurrent = { captured ->
+                            library.isActionCurrent(captured) &&
+                                library.savedItems.value.any {
+                                    it.hadithId == item.hadithId &&
+                                        it.hadith == item.hadith
+                                }
+                        },
+                        onAddBookmark = { ref ->
+                            if (library.isActionCurrent(actionScope) &&
+                                !library.isBookmarked(ref.hadithId)
+                            ) {
+                                library.toggleBookmark(ref)
+                            }
+                        },
+                        onAddFavorite = { ref ->
+                            if (library.isActionCurrent(actionScope) &&
+                                !library.isFavorite(ref.hadithId)
+                            ) {
+                                library.toggleFavorite(ref)
+                            }
+                        },
+                        allowsInlineDetails = false
                     )
                 }
             }

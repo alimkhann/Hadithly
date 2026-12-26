@@ -156,7 +156,7 @@ class SavedScrollableContentTest {
                                         onMove = {},
                                         onCopy = {},
                                         onShare = {},
-                                        onSuggestTranslation = {},
+                                        onOpenReader = {},
                                         preferences = ReaderPreferences(
                                             arabicVisible = true,
                                             translationVisible = false

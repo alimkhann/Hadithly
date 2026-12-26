@@ -161,8 +161,6 @@ import com.hadithly.app.features.activity.localReadingTrendPreviewAllowed
 import com.hadithly.app.features.activity.rememberReadingTrendPreview
 import com.hadithly.app.features.auth.ConnectedAuthProviderMarks
 import com.hadithly.app.features.main.rememberApp
-import com.hadithly.app.features.purchases.PaywallEntry
-import com.hadithly.app.features.purchases.QuotaPaywallSheet
 import com.hadithly.app.features.today.loadAvatar
 import com.hadithly.app.features.widgets.renewWidgetAppearanceGrant
 import com.hadithly.app.importFeedbackMedia
@@ -210,6 +208,7 @@ internal fun ProfileScreen(onClose: () -> Unit, onShowSignIn: () -> Unit) {
     val realPlus =
         owner?.let { purchaseState.hasProEntitlement && app.purchases.hasVerifiedProFor(it) } ==
             true
+    val member = SettingsSubscription.showsMember(plan, owner, realPlus)
     var page by remember { mutableStateOf<ProfilePage>(ProfilePage.Hub) }
     val hubScroll = rememberScrollState()
     var showWidgets by remember { mutableStateOf(false) }
@@ -217,21 +216,19 @@ internal fun ProfileScreen(onClose: () -> Unit, onShowSignIn: () -> Unit) {
     val usageAuth by app.repository.authState.collectAsStateWithLifecycle()
     var offerOwner by remember { mutableStateOf<LibrarySyncSession?>(null) }
     val motion = rememberMotionAllowed()
+    val hapticView = LocalView.current
     val openPlus: () -> Unit = {
         if (owner == null && currentLibrarySession() == null) {
             onShowSignIn()
         } else if (owner != null && owner == currentLibrarySession()) {
-            if (SettingsSubscription.canOpenOffer(plan?.subscriptionTier, owner, realPlus)) {
-                offerOwner = owner
-            } else {
-                page = ProfilePage.Detail(SettingsDestination.SUBSCRIPTION)
-            }
+            offerOwner = owner
         }
     }
     BackHandler(
         enabled =
         page != ProfilePage.Settings && !showWidgets && usageTarget == null && offerOwner == null
     ) {
+        hapticView.performAppHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         if (page == ProfilePage.Hub) onClose() else page = ProfilePage.Hub
     }
     LaunchedEffect(owner) { if (offerOwner != owner) offerOwner = null }
@@ -281,9 +278,7 @@ internal fun ProfileScreen(onClose: () -> Unit, onShowSignIn: () -> Unit) {
                 verifiedOwner = owner,
                 confirmedGuest = confirmedGuest,
                 scroll = hubScroll,
-                tier = if (realPlus) "pro" else plan?.subscriptionTier,
-                showAiUsage =
-                owner != null || confirmedGuest,
+                tier = if (member) "pro" else null, showAiUsage = owner != null || confirmedGuest,
                 onClose = onClose, onSignIn = onShowSignIn,
                 onAiUsage = {
                     usageTarget =
@@ -329,11 +324,7 @@ internal fun ProfileScreen(onClose: () -> Unit, onShowSignIn: () -> Unit) {
                 target = target,
                 authReady = usageAuth is dev.convex.android.AuthState.Authenticated,
                 preview = trendPreview, previewAllowed = localReadingTrendPreviewAllowed,
-                canUpgrade = SettingsSubscription.canOpenOffer(
-                    plan?.subscriptionTier,
-                    owner,
-                    realPlus
-                ),
+                canUpgrade = SettingsSubscription.canOpenOffer(plan, owner, realPlus),
                 fetch = { subject -> app.repository.translationAllowance(subject) },
                 onDismiss = { if (usageTarget == target) usageTarget = null },
                 onSignIn = {
@@ -358,11 +349,17 @@ internal fun ProfileScreen(onClose: () -> Unit, onShowSignIn: () -> Unit) {
         }
     }
     offerOwner?.let { captured ->
-        QuotaPaywallSheet(
-            purchases = app.purchases,
+        com.hadithly.app.features.main.HomePlusOffer(
+            captured,
             onDismiss = { offerOwner = null },
-            onUnlocked = {},
-            entry = PaywallEntry.General(captured)
+            onManage = {
+                offerOwner = null
+                if (captured ==
+                    currentLibrarySession()
+                ) {
+                    page = ProfilePage.Detail(SettingsDestination.SUBSCRIPTION)
+                }
+            }
         )
     }
 }

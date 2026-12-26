@@ -7,6 +7,7 @@ import SwiftUI
 /// authoritative collection summary.
 struct LibraryView: View {
     let readerEntry: ReaderEntryPresentation
+    var shelfVisible: Bool = true
 
     @Environment(AppEnvironment.self) private var environment
     @Environment(UserLibraryModel.self) private var library
@@ -24,6 +25,7 @@ struct LibraryView: View {
     @State private var shelfFocus = 3
     @State private var wideGrid = false
     @State private var editionPicker: EditionPicker?
+    @State private var coveragePicker: CoveragePicker?
     @State private var queuedEditionSlug: String?
     @State private var readingRouteTask: Task<Void, Never>?
     private struct TopicTicket: Equatable {
@@ -42,8 +44,12 @@ struct LibraryView: View {
 
 #if DEBUG
     private var isPreview = false
-    init(readerEntry: ReaderEntryPresentation, previewLoading: Bool? = nil, progressExamples: Bool = false) {
+    init(
+        readerEntry: ReaderEntryPresentation, shelfVisible: Bool = true, previewLoading: Bool? = nil,
+        progressExamples: Bool = false
+    ) {
         self.readerEntry = readerEntry
+        self.shelfVisible = shelfVisible
         isPreview = previewLoading != nil
         if isPreview && AutomationContext.allows("-NativeFinishingFixture")
             && ProcessInfo.processInfo.environment["FINISH_SCREEN"] == "wadi-library-list"
@@ -71,6 +77,15 @@ struct LibraryView: View {
 
     private struct EditionPicker: Identifiable {
         let id: String
+    }
+
+    private struct CoveragePicker: Identifiable {
+        let id = UUID()
+        let collection: String
+        let name: String
+        let edition: String
+        let owner: UUID
+        let downloads: Bool
     }
 
     static func mergedCollections(_ published: [(slug: String, name: String)]) -> [(slug: String, name: String)] {
@@ -174,6 +189,22 @@ struct LibraryView: View {
         .sheet(item: $editionPicker, onDismiss: openQueuedEdition) { picker in
             editionSheet(for: picker.id)
         }
+        .floatingSheet(item: $coveragePicker, fraction: 0.84) { picker, close in
+            if picker.downloads {
+                CollectionDownloadsSheet(
+                    slug: picker.collection, name: picker.name, edition: picker.edition,
+                    close: close, isCurrent: { library.isActionCurrent(picker.owner) })
+            } else {
+                CollectionCoverageSheet(
+                    name: picker.name, edition: picker.edition, close: close,
+                    preferredLanguage: environment.preferences.preferences.translationLocale,
+                    load: {
+                        guard library.isActionCurrent(picker.owner) else { return nil }
+                        let snapshot = await environment.offline.collectionTranslationCoverage(picker.collection)
+                        return library.isActionCurrent(picker.owner) ? snapshot : nil
+                    })
+            }
+        }
         .sheet(
             item: $topicPresentation,
             onDismiss: {
@@ -205,7 +236,10 @@ struct LibraryView: View {
         .onChange(of: eligibleTopics) { _, next in
             if let presentation = topicPresentation, next != presentation.scope { discardTopicRoute() }
         }
-        .onChange(of: library.actionScope) { _, _ in discardTopicRoute() }
+        .onChange(of: library.actionScope) { _, _ in
+            discardTopicRoute()
+            coveragePicker = nil
+        }
         .onChange(of: readerEntry.libraryTopics?.epoch) { _, _ in discardTopicRoute() }
         .onDisappear { readingRouteTask?.cancel() }
         .onChange(of: editionPicker?.id) { _, presented in
@@ -292,7 +326,7 @@ struct LibraryView: View {
         if books.indices.contains(index) {
             let book = books[index].group
             VStack(spacing: Theme.Spacing.md) {
-                LibraryShelfStage(books: books.map(\.binding), focus: $shelfFocus) {
+                LibraryShelfStage(books: books.map(\.binding), focus: $shelfFocus, visible: shelfVisible) {
                     openGroup(book)
                 }
                 .containerRelativeFrame(.vertical) { height, _ in min(490, max(235, height * 0.55)) }
@@ -317,7 +351,10 @@ struct LibraryView: View {
                 }
                 .buttonStyle(QuietPressStyle())
                 .modifier(
-                    EditionActions(available: book.editions.count > 1) {
+                    EditionActions(
+                        available: book.editions.count > 1, showCoverage: { openCoverage(book, downloads: false) },
+                        showDownloads: { openCoverage(book, downloads: true) }
+                    ) {
                         editionPicker = EditionPicker(id: book.id)
                     }
                 )
@@ -397,7 +434,10 @@ struct LibraryView: View {
         .buttonStyle(QuietPressStyle())
         .accessibilityLabel(name)
         .modifier(
-            EditionActions(available: group.editions.count > 1) {
+            EditionActions(
+                available: group.editions.count > 1, showCoverage: { openCoverage(group, downloads: false) },
+                showDownloads: { openCoverage(group, downloads: true) }
+            ) {
                 editionPicker = EditionPicker(id: group.id)
             }
         )
@@ -426,25 +466,43 @@ struct LibraryView: View {
         .buttonStyle(QuietPressStyle())
         .accessibilityLabel(name)
         .modifier(
-            EditionActions(available: group.editions.count > 1) {
+            EditionActions(
+                available: group.editions.count > 1, showCoverage: { openCoverage(group, downloads: false) },
+                showDownloads: { openCoverage(group, downloads: true) }
+            ) {
                 editionPicker = EditionPicker(id: group.id)
             }
         )
         .accessibilityIdentifier("library.collection.\(group.id)")
     }
 
+    private func openCoverage(_ group: LibraryEditionGroup, downloads: Bool) {
+        guard libraryScopeCurrent else { return }
+        readingRouteTask?.cancel()
+        let edition = readingSelection(group).edition
+        coveragePicker = CoveragePicker(
+            collection: edition.slug, name: group.title,
+            edition: edition.source, owner: library.actionScope, downloads: downloads)
+    }
+
     private struct EditionActions: ViewModifier {
         let available: Bool
+        let showCoverage: () -> Void
+        let showDownloads: () -> Void
         let showEditions: () -> Void
 
         func body(content: Content) -> some View {
-            if available {
-                content
-                    .contextMenu { Button("Choose an edition", action: showEditions) }
-                    .accessibilityActions { Button("Choose an edition", action: showEditions) }
-            } else {
-                content
-            }
+            content
+                .contextMenu {
+                    if available { Button("Choose an edition", action: showEditions) }
+                    Button("Translation coverage", systemImage: "chart.bar.xaxis", action: showCoverage)
+                    Button("Manage downloads", systemImage: "arrow.down.circle", action: showDownloads)
+                }
+                .accessibilityActions {
+                    if available { Button("Choose an edition", action: showEditions) }
+                    Button("Translation coverage", action: showCoverage)
+                    Button("Manage downloads", action: showDownloads)
+                }
         }
     }
 
@@ -768,6 +826,7 @@ struct ShelfBook: Hashable {
 private struct LibraryShelfStage: View {
     let books: [ShelfBook]
     @Binding var focus: Int
+    let visible: Bool
     let open: () -> Void
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -781,7 +840,7 @@ private struct LibraryShelfStage: View {
 
     private var index: Int { ShelfBook.wrapped(focus, count: books.count) }
     private var sign: CGFloat { direction == .rightToLeft ? -1 : 1 }
-    private var staticView: Bool { reduceMotion || voiceOver || failed }
+    private var staticView: Bool { !visible || reduceMotion || voiceOver || failed }
 
     var body: some View {
         GeometryReader { viewport in
@@ -789,22 +848,25 @@ private struct LibraryShelfStage: View {
             let step = max(80, min(size.width * 0.36, size.height * 0.46))
             ZStack {
                 if #available(iOS 18.0, *), !staticView {
-                    LibraryShelfScene(books: books, rotor: rotor, focus: $focus, direction: sign, failed: $failed)
-                        .id(books)
-                        .mask {
-                            let side = reduceTransparency || contrast == .increased ? 1.0 : 0.70
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .black.opacity(side), location: 0),
-                                    .init(color: .black, location: 0.06),
-                                    .init(color: .black, location: 0.94),
-                                    .init(color: .black.opacity(side), location: 1),
-                                ], startPoint: .leading, endPoint: .trailing)
-                        }
-                        .allowsHitTesting(false)
+                    LibraryShelfScene(
+                        books: books, rotor: rotor, focus: $focus, direction: sign,
+                        aspectRatio: size.width / max(1, size.height), failed: $failed
+                    )
+                    .id(books)
+                    .mask {
+                        let side = reduceTransparency || contrast == .increased ? 1.0 : 0.70
+                        LinearGradient(
+                            stops: [
+                                .init(color: .black.opacity(side), location: 0),
+                                .init(color: .black, location: 0.06),
+                                .init(color: .black, location: 0.94),
+                                .init(color: .black.opacity(side), location: 1),
+                            ], startPoint: .leading, endPoint: .trailing)
+                    }
+                    .allowsHitTesting(false)
                 } else {
-                    books[index].cover
-                        .padding(.vertical, Theme.Spacing.lg)
+                    ShelfCoverPlaceholder(book: books[index])
+                        .accessibilityHidden(true)
                 }
             }
             .frame(width: size.width, height: size.height)
@@ -843,8 +905,8 @@ private struct LibraryShelfStage: View {
             if !staticView && rotor.dragStart == nil { rotor.settle(on: new) }
         }
         .onChange(of: sign) { _, new in rotor.setDirection(new) }
-        .onChange(of: staticView) { _, active in if active { rotor.stop() } }
-        .onDisappear { rotor.stop() }
+        .onChange(of: staticView) { _, active in if active { rotor.uninstall() } }
+        .onDisappear { rotor.uninstall() }
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("library.shelf")
         .accessibilityLabel(Text(books[index].title))
@@ -863,14 +925,30 @@ private struct LibraryShelfStage: View {
     }
 }
 
+private struct ShelfCoverPlaceholder: View {
+    let book: ShelfBook
+
+    var body: some View {
+        GeometryReader { viewport in
+            let height = min(viewport.size.height * 0.75, viewport.size.width / 0.66)
+            book.cover
+                .frame(height: height)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
 @MainActor
-private final class ShelfRotor {
+final class ShelfRotor {
     static let distance: CGFloat = 3.7
     static let fieldHeight: CGFloat = 1.56
     static let elevation: CGFloat = 0.64
     private var volumes: [Entity] = []
     private var centers: [(turn: Int, x: CGFloat)] = []
     private var direction: CGFloat = 1
+    private var viewportAspect: CGFloat = 1
+    private var loadID: UUID?
+    private weak var installedShelf: Entity?
     private var current: CGFloat = 0
     private(set) var dragStart: CGFloat?
     private var pendingDrag: CGFloat?
@@ -880,11 +958,38 @@ private final class ShelfRotor {
     private var began: CFTimeInterval = 0
     private var duration: CFTimeInterval = 0
 
-    func install(_ shelf: Entity, focus: Int, direction: CGFloat) {
+    func beginLoad(_ id: UUID, direction: CGFloat, aspectRatio: CGFloat) {
+        uninstall()
+        loadID = id
+        self.direction = direction
+        viewportAspect = aspectRatio
+    }
+
+    func install(_ shelf: Entity, load id: UUID, focus: Int) -> Bool {
+        guard loadID == id else { return false }
         stop()
         volumes = Array(shelf.children)
-        self.direction = direction
+        installedShelf = shelf
         place(CGFloat(focus))
+        return true
+    }
+
+    func isCurrent(load id: UUID) -> Bool { loadID == id }
+
+    func uninstall(load id: UUID? = nil) {
+        guard id == nil || loadID == id else { return }
+        stop()
+        loadID = nil
+        installedShelf?.removeFromParent()
+        installedShelf = nil
+        volumes.removeAll()
+        centers.removeAll()
+    }
+
+    func resize(aspectRatio: CGFloat) {
+        guard viewportAspect != aspectRatio else { return }
+        viewportAspect = aspectRatio
+        place(current)
     }
 
     func setDirection(_ sign: CGFloat) {
@@ -936,6 +1041,10 @@ private final class ShelfRotor {
         dragStart = nil
     }
 
+    static func isInViewport(screenX: CGFloat, aspectRatio: CGFloat) -> Bool {
+        abs(screenX) <= Self.fieldHeight * max(0, aspectRatio) / 2 + 0.55
+    }
+
     @objc private func tick(_ link: CADisplayLink) {
         guard link === animation else { return }
         if dragStart != nil {
@@ -979,6 +1088,9 @@ private final class ShelfRotor {
         for pose in poses {
             let book = volumes[ShelfBook.wrapped(pose.turn, count: volumes.count)]
             let screenX = (pose.center - anchor) * direction
+            let visible = Self.isInViewport(screenX: screenX, aspectRatio: viewportAspect)
+            if book.isEnabled != visible { book.isEnabled = visible }
+            guard visible else { continue }
             let bearing = atan(screenX / Self.distance)
             let yaw = simd_quatf(angle: Float(pose.yaw - bearing), axis: [0, 1, 0])
             let roll = simd_quatf(angle: Float(pose.lift * 0.027), axis: [0, 0, 1])
@@ -998,7 +1110,9 @@ private struct LibraryShelfScene: View {
     let rotor: ShelfRotor
     @Binding var focus: Int
     let direction: CGFloat
+    let aspectRatio: CGFloat
     @Binding var failed: Bool
+    @State private var loadID = UUID()
     @Environment(\.readerPalette) private var palette
     @Environment(AppEnvironment.self) private var app
 
@@ -1006,6 +1120,7 @@ private struct LibraryShelfScene: View {
 
     var body: some View {
         RealityView { content in
+            rotor.beginLoad(loadID, direction: direction, aspectRatio: aspectRatio)
             content.camera = .virtual
             let camera = Entity()
             let angle = 2 * atan(ShelfRotor.fieldHeight / (2 * ShelfRotor.distance))
@@ -1035,21 +1150,22 @@ private struct LibraryShelfScene: View {
                     }
                 }
                 try Task.checkCancellation()
-                rotor.install(shelf, focus: focus, direction: direction)
-                content.add(shelf)
+                if rotor.install(shelf, load: loadID, focus: focus) {
+                    content.add(shelf)
+                }
             } catch {
-                if !Task.isCancelled { failed = true }
+                if !Task.isCancelled, rotor.isCurrent(load: loadID) { failed = true }
             }
         } update: { content in
             if let lights = content.entities.first(where: { $0.name == ShelfLights.name }) {
                 ShelfLights.apply(to: lights, scenery: scenery, dark: palette.isDark)
             }
         } placeholder: {
-            books[ShelfBook.wrapped(focus, count: books.count)].cover
-                .padding(.vertical, Theme.Spacing.lg)
+            ShelfCoverPlaceholder(book: books[ShelfBook.wrapped(focus, count: books.count)])
         }
+        .onChange(of: aspectRatio) { _, value in rotor.resize(aspectRatio: value) }
+        .onDisappear { rotor.uninstall(load: loadID) }
     }
-
 }
 
 @MainActor
@@ -1058,6 +1174,11 @@ enum ShelfBookModels {
     private static let jacketCache = NSCache<NSURL, Entity>()
     private static let litJacketCache = NSCache<NSURL, Entity>()
     private static let authoredJackets = NSCache<NSString, Entity>()
+    private static let completeBooks: NSCache<NSString, Entity> = {
+        let cache = NSCache<NSString, Entity>()
+        cache.countLimit = 8
+        return cache
+    }()
 
     private static func jacket(at url: URL, lit: Bool) async throws -> Entity {
         let cache = lit ? litJacketCache : jacketCache
@@ -1125,6 +1246,8 @@ enum ShelfBookModels {
     }
 
     static func book(_ binding: ShelfBook, lit: Bool = false) async throws -> Entity {
+        let key = "\(binding.artworkKey ?? binding.name):\(lit):\(binding.title)" as NSString
+        if let model = completeBooks.object(forKey: key) { return model.clone(recursive: true) }
         let book = Entity()
         let jacket: Entity
         if let key = binding.artworkKey, let entry = CatalogBookArtwork.entry(for: key) {
@@ -1157,7 +1280,8 @@ enum ShelfBookModels {
         strip.orientation = simd_quatf(angle: -.pi / 2, axis: [0, 1, 0])
         strip.position.x = -0.342
         book.addChild(strip)
-        return book
+        completeBooks.setObject(book, forKey: key)
+        return book.clone(recursive: true)
     }
 }
 
@@ -1393,5 +1517,327 @@ private struct InstalledTopicsSheet: View {
     private func allows(_ result: InstalledPublisherTopics) -> Bool {
         result.scope == scope && stillCurrent()
             && result.expiresAt > Date.now.timeIntervalSince1970 * 1000
+    }
+}
+
+private struct CollectionCoverageSheet: View {
+    let name: String
+    let edition: String
+    let close: FloatingSheetClose
+    let preferredLanguage: String
+    let load: () async -> CollectionCoverageSnapshot?
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.locale) private var locale
+    @State private var snapshot: CollectionCoverageSnapshot?
+    @State private var loading = true
+    @State private var retry = 0
+
+    private var publishedInk: Color { palette.interactive }
+    private var aiInk: Color { Theme.brand }
+    private var unknownInk: Color { palette.textSecondary.opacity(0.24) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            FloatingSheetHeader(title: Text("Translation coverage"), close: close)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                    Text(name).appFont(.headline)
+                    Text(edition).appFont(.footnote).foregroundStyle(palette.textSecondary)
+                    if let snapshot {
+                        if snapshot.installedOnly {
+                            Text("Installed editions only").appFont(.caption).foregroundStyle(palette.textSecondary)
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 14) {
+                                legend("Published", tint: publishedInk)
+                                legend("AI translation", tint: aiInk)
+                            }
+                            HStack(spacing: 14) {
+                                legend("Missing", tint: palette.divider)
+                                legend("Not measured", tint: unknownInk)
+                            }
+                        }
+                        Text("AI and missing coverage are not measured yet.").appFont(.caption)
+                            .foregroundStyle(palette.textSecondary)
+                        ForEach(languages(snapshot), id: \.self) { code in
+                            if let row = snapshot.row(locale: code) {
+                                coverageRow(row, language: code)
+                            }
+                        }
+                    } else if loading {
+                        ProgressView().frame(maxWidth: .infinity)
+                    } else {
+                        Text("Coverage unavailable").foregroundStyle(palette.textSecondary)
+                        Button("Try again") { retry += 1 }
+                    }
+                }
+                .padding(.horizontal, 22).padding(.bottom, Theme.Spacing.xl)
+            }
+            .sheetTopEdgeBlur()
+        }
+        .foregroundStyle(palette.textPrimary)
+        .task(id: retry) {
+            snapshot = nil
+            loading = true
+            let value = await load()
+            guard !Task.isCancelled else { return }
+            loading = false
+            snapshot = value
+            if let value {
+                let remaining = max(0, (value.expiresAt - Date.now.timeIntervalSince1970 * 1000) / 1000)
+                do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+                snapshot = nil
+            }
+        }
+    }
+
+    private func languages(_ snapshot: CollectionCoverageSnapshot) -> [String] {
+        let codes = snapshot.availableLocales.union(LayeredPrivateTranslation.locales)
+            .union(SupportedLanguages.websiteAll.map(\.code)).subtracting(["ar"])
+        return codes.sorted { a, b in
+            if a == preferredLanguage { return b != preferredLanguage }
+            if b == preferredLanguage { return false }
+            return languageName(a).localizedStandardCompare(languageName(b)) == .orderedAscending
+        }
+    }
+
+    private func languageName(_ code: String) -> String {
+        locale.localizedString(forIdentifier: code) ?? SupportedLanguages.language(for: code).name
+    }
+
+    private func legend(_ label: LocalizedStringKey, tint: Color) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(tint).frame(width: 8, height: 8).accessibilityHidden(true)
+            Text(label).appFont(.caption).foregroundStyle(palette.textSecondary)
+        }
+    }
+
+    private func coverageRow(_ row: CollectionCoverageSplit, language: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(languageName(language)).appFont(.subheadline, weight: .semibold)
+                Spacer()
+                Text(verbatim: countLabel(row)).appFont(.caption, monospacedDigits: true)
+                    .foregroundStyle(palette.textSecondary)
+            }
+            GeometryReader { geometry in
+                HStack(spacing: 0) {
+                    Rectangle().fill(publishedInk).frame(
+                        width: geometry.size.width * CGFloat(row.published) / CGFloat(row.total))
+                    Rectangle().fill(aiInk).frame(
+                        width: geometry.size.width * CGFloat(row.aiExclusive ?? 0) / CGFloat(row.total))
+                    Rectangle().fill(palette.divider).frame(
+                        width: geometry.size.width * CGFloat(row.missing ?? 0) / CGFloat(row.total))
+                    Rectangle().fill(unknownInk).frame(
+                        width: geometry.size.width * CGFloat(row.unmeasured) / CGFloat(row.total))
+                }
+                .clipShape(Capsule())
+            }
+            .frame(height: 9)
+            .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func countLabel(_ row: CollectionCoverageSplit) -> String {
+        if row.published == 0 && !row.publishedExact { return "—" }
+        let prefix = row.publishedExact ? "" : "≥"
+        return
+            "\(prefix)\(row.published.formatted(.number.locale(locale)))/\(row.total.formatted(.number.locale(locale)))"
+    }
+}
+
+private struct CollectionDownloadsSheet: View {
+    let slug: String
+    let name: String
+    let edition: String
+    let close: FloatingSheetClose
+    let isCurrent: () -> Bool
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.locale) private var locale
+    @State private var snapshot: CollectionCoverageSnapshot?
+    @State private var loading = true
+    @State private var working = false
+    @State private var notice: String?
+    @State private var retry = 0
+    @State private var pendingRemoval: Removal?
+    @State private var confirming = false
+
+    private enum Removal {
+        case base(identity: String)
+        case translation(LayeredInstallation.TranslationSlot)
+    }
+    private var store: OfflineStore { environment.offline }
+    private var baseInstalled: Bool { store.readableInstall(slug) != nil }
+    private var slots: [LayeredInstallation.TranslationSlot] { store.installedTranslationSlots(slug) }
+    private var busy: Bool {
+        if working { return true }
+        switch store.layeredStatus(slug) {
+        case .queued, .downloading, .verifying: return true
+        default: return false
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            FloatingSheetHeader(title: Text("Manage downloads"), close: close)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                    Text(name).appFont(.headline)
+                    Text(edition).appFont(.caption).foregroundStyle(palette.textSecondary)
+                    if store.isLayeredCollection(slug) {
+                        downloadStatus
+                        downloadRow(
+                            title: "Arabic", detail: edition,
+                            installed: baseInstalled, enabled: baseInstalled || snapshot?.installedOnly == false
+                        ) {
+                            if baseInstalled, let identity = store.readingInstallIdentity(slug) {
+                                pendingRemoval = .base(identity: identity)
+                                confirming = true
+                            } else if let snapshot {
+                                enqueue(snapshot: snapshot, pack: nil)
+                            }
+                        }
+                        ForEach(slots) { slot in
+                            downloadRow(
+                                title: languageName(slot.layer.manifest.locale),
+                                detail: slot.layer.manifest.edition.publisher, installed: true, enabled: true
+                            ) {
+                                pendingRemoval = .translation(slot)
+                                confirming = true
+                            }
+                        }
+                        if let snapshot, !snapshot.installedOnly {
+                            ForEach(
+                                distinctPacks(snapshot).filter { pack in
+                                    pack.locale != "ar" && pack.manifestSHA256 != nil
+                                        && !slots.contains { $0.id == pack.manifestSHA256 }
+                                }.sorted { ($0.locale, $0.editionId) < ($1.locale, $1.editionId) }
+                            ) { pack in
+                                downloadRow(
+                                    title: languageName(pack.locale), detail: pack.publisher,
+                                    installed: false,
+                                    enabled: snapshot.expiresAt > Date.now.timeIntervalSince1970 * 1000
+                                ) {
+                                    enqueue(snapshot: snapshot, pack: pack)
+                                }
+                            }
+                        } else if loading {
+                            ProgressView().frame(maxWidth: .infinity)
+                        } else if snapshot == nil {
+                            Text("Coverage unavailable").foregroundStyle(palette.textSecondary)
+                            Button("Try again") { retry += 1 }
+                        }
+                    } else if let group = LibraryEditionGroup.visible([(slug: slug, name: name)], groupEditions: false)
+                        .first
+                    {
+                        OfflineCollectionRow(
+                            group: group, locale: environment.preferences.preferences.translationLocale,
+                            sourcesIncomplete: false, onLoadSources: {}, onNotice: { notice = $0 },
+                            clarifyWholeDownloadRemoval: true)
+                    }
+                    if let notice {
+                        Text(OfflineCopy.message(notice, locale: locale)).appFont(.caption)
+                            .foregroundStyle(palette.textSecondary)
+                    }
+                }
+                .padding(.horizontal, 22).padding(.bottom, Theme.Spacing.xl)
+            }
+            .sheetTopEdgeBlur()
+        }
+        .foregroundStyle(palette.textPrimary)
+        .task(id: retry) {
+            loading = true
+            await store.updateLayeredInstallStatus(slug)
+            let result = await store.collectionTranslationCoverage(slug)
+            guard !Task.isCancelled, isCurrent() else { return }
+            snapshot = result
+            loading = false
+        }
+        .confirmationDialog("Delete download", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) {
+                let action = pendingRemoval
+                pendingRemoval = nil
+                guard isCurrent(), !busy, let action else { return }
+                Task {
+                    guard isCurrent(), !busy else { return }
+                    switch action {
+                    case .base(let identity):
+                        guard store.readingInstallIdentity(slug) == identity else { return }
+                        await store.removeLayered(slug)
+                    case .translation(let slot):
+                        guard slots.contains(where: { $0.id == slot.id }) else { return }
+                        await store.manageTranslation(slug, slot: slot, rollback: false)
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) { pendingRemoval = nil }
+        } message: {
+            if case .some(.base) = pendingRemoval {
+                Text("Removing Arabic also removes all downloaded translations for this edition.")
+            } else if case .some(.translation(let slot)) = pendingRemoval {
+                Text(
+                    verbatim: languageName(slot.layer.manifest.locale) + " · " + slot.layer.manifest.edition.publisher
+                        + " · " + slot.layer.manifest.edition.revision)
+            }
+        }
+    }
+    private func distinctPacks(_ snapshot: CollectionCoverageSnapshot) -> [LayeredLocalePage.Coverage] {
+        var seen = Set<String>()
+        return snapshot.packs.filter { seen.insert($0.id).inserted }
+    }
+    private func languageName(_ code: String) -> String {
+        locale.localizedString(forIdentifier: code) ?? SupportedLanguages.language(for: code).name
+    }
+    @ViewBuilder private var downloadStatus: some View {
+        switch store.layeredStatus(slug) {
+        case .queued, .downloading, .verifying:
+            HStack {
+                ProgressView()
+                Spacer()
+                Button("Pause") { store.pauseLayered(slug) }
+            }
+        case .paused:
+            Button("Resume") { report(store.retryLayered(slug)) }
+        case .failed:
+            Button("Retry") { report(store.retryLayered(slug)) }
+        default: EmptyView()
+        }
+    }
+    private func enqueue(snapshot: CollectionCoverageSnapshot, pack: LayeredLocalePage.Coverage?) {
+        guard isCurrent(), !busy, !snapshot.installedOnly, snapshot.expiresAt > Date.now.timeIntervalSince1970 * 1000
+        else { return }
+        working = true
+        notice = nil
+        Task {
+            defer { working = false }
+            guard isCurrent() else { return }
+            let result = await store.enqueueLibraryDownload(slug, arabicDigest: snapshot.arabicDigest, pack: pack)
+            if isCurrent() { report(result) }
+        }
+    }
+    private func report(_ result: OfflineEnqueueResult) {
+        if case .blocked(let reason) = result { notice = reason } else { notice = nil }
+    }
+    private func downloadRow(
+        title: String, detail: String, installed: Bool, enabled: Bool, action: @escaping () -> Void
+    ) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(LocalizedStringKey(title)).appFont(.subheadline, weight: .semibold)
+                Text(LocalizedStringKey(detail)).appFont(.caption).foregroundStyle(palette.textSecondary)
+                Text(installed ? "Downloaded" : "Not downloaded").appFont(.caption)
+                    .foregroundStyle(palette.textSecondary)
+            }
+            Spacer()
+            Button(role: installed ? .destructive : nil, action: action) {
+                Label(installed ? "Remove" : "Download", systemImage: installed ? "trash" : "arrow.down.circle")
+                    .labelStyle(.iconOnly).appFont(.title2).frame(width: 44, height: 44)
+            }
+            .disabled(busy || !enabled || !isCurrent())
+            .accessibilityLabel(Text(installed ? "Remove" : "Download"))
+            .accessibilityHint(Text(verbatim: title))
+        }
     }
 }

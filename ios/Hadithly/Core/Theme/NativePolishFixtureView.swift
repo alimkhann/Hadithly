@@ -17,6 +17,9 @@ struct NativePolishFixtureView: View {
                     switch screen {
                     case "today-loading": TodayView(readerEntry: readerEntry, previewState: "loading")
                     case "today-ready": TodayView(readerEntry: readerEntry, previewState: "ready")
+                    case "privacy-sharing": HomePrivacySharingFixture(readerEntry: readerEntry)
+                    case "today-reading-loading": TodayView(readerEntry: readerEntry, previewState: "reading-loading")
+                    case "today-reading-ready": TodayView(readerEntry: readerEntry, previewState: "reading-ready")
                     case "today-empty": TodayView(readerEntry: readerEntry, previewState: "empty")
                     case "today-failure": TodayView(readerEntry: readerEntry, previewState: "failure")
                     case "library-loading": LibraryView(readerEntry: readerEntry, previewLoading: true)
@@ -134,8 +137,13 @@ private struct SavedFiltersCopyAuditFixture: View {
 private struct SavedCopyAuditFixture: View {
     private let ref = HadithRef(hadithId: "audit-saved", collectionSlug: "fixture", collectionName: "Source collection", volumeId: "1", hadithNumber: "1", arabicText: PreparedTranslationExample.arabic, englishText: PreparedTranslationExample.translations["en"], referenceDisplay: "Source reference")
     var body: some View {
-        SharedSavedItemRow(item: SavedItemEntry(hadithId: ref.hadithId, createdAt: .now, updatedAt: .now, bookmarkCreatedAt: .now, favoriteCreatedAt: .now, noteContent: "Private note", folderId: nil, hadith: ref), folders: [], folderName: nil, showsFolder: false,
-            onOpen: { _ in }, onRemove: { _ in }, onMove: { _ in }, onSuggestTranslation: { _ in }).padding()
+        SharedSavedItemRow(
+            item: SavedItemEntry(
+                hadithId: ref.hadithId, createdAt: .now, updatedAt: .now, bookmarkCreatedAt: .now,
+                favoriteCreatedAt: .now, noteContent: "Private note", folderId: nil, hadith: ref), folders: [],
+            folderName: nil, showsFolder: false,
+            onOpen: { _ in }, onRemove: { _ in }, onMove: { _ in }
+        ).padding()
     }
 }
 

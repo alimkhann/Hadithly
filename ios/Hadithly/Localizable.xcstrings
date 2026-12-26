@@ -1,6 +1,956 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Removing Arabic also removes all downloaded translations for this edition." : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removing Arabic also removes all downloaded translations for this edition."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "إزالة النص العربي تزيل أيضًا جميع الترجمات المنزّلة لهذه الطبعة."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Удаление арабского текста также удалит все загруженные переводы этого издания."
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Арабша мәтінді өшірсеңіз, осы басылымның барлық жүктелген аудармалары да өшіріледі."
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Арабча текстти өчүрүү бул басылманын бардык жүктөлгөн котормолорун да өчүрөт."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Arabcha matnni oʻchirish ushbu nashrning barcha yuklangan tarjimalarini ham oʻchiradi."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Arapça metni kaldırmak bu baskının indirilen tüm çevirilerini de kaldırır."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Menghapus teks Arab juga menghapus semua terjemahan yang diunduh untuk edisi ini."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "عربی متن ہٹانے سے اس ایڈیشن کے تمام ڈاؤن لوڈ شدہ تراجم بھی حذف ہو جائیں گے۔"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Supprimer le texte arabe supprime aussi toutes les traductions téléchargées de cette édition."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Eliminar el texto árabe también elimina todas las traducciones descargadas de esta edición."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Remover o texto árabe também remove todas as traduções baixadas desta edição."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Kuondoa maandishi ya Kiarabu pia huondoa tafsiri zote zilizopakuliwa za toleo hili."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "अरबी पाठ हटाने से इस संस्करण के सभी डाउनलोड किए गए अनुवाद भी हट जाएँगे।"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "আরবি পাঠ সরিয়ে দিলে এই সংস্করণের ডাউনলোড করা সব অনুবাদও সরিয়ে যাবে।"
+          }
+        }
+      }
+    },
+    "Manage downloads" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage downloads"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "إدارة التنزيلات"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Управление загрузками"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Жүктеулерді басқару"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Жүктөмөлөрдү башкаруу"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Yuklamalarni boshqarish"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "İndirilenleri yönet"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Kelola unduhan"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ڈاؤن لوڈز کا انتظام"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Gérer les téléchargements"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Administrar descargas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Gerenciar downloads"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Dhibiti vipakuliwa"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "डाउनलोड प्रबंधित करें"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ডাউনলোড পরিচালনা করুন"
+          }
+        }
+      }
+    },
+    "Collection actions" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collection actions"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "إجراءات المجموعة"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Действия с сборником"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Жинақ әрекеттері"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Жыйнак аракеттери"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Toʻplam amallari"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Koleksiyon işlemleri"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Tindakan koleksi"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "مجموعے کے اقدامات"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Actions de la collection"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Acciones de la colección"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Ações da coleção"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Vitendo vya mkusanyo"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "संग्रह के विकल्प"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "সংকলনের বিকল্প"
+          }
+        }
+      }
+    },
+    "Coverage unavailable" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coverage unavailable"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "بيانات التغطية غير متاحة"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Данные недоступны"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Қамтылым деректері қолжетімсіз"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Камтылышы тууралуу маалымат жеткиликсиз"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Qamrov maʼlumotlari mavjud emas"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Kapsam verisi kullanılamıyor"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Data cakupan tidak tersedia"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "کوریج کے اعداد دستیاب نہیں"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Couverture indisponible"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Cobertura no disponible"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Cobertura indisponível"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Takwimu za upatikanaji hazipatikani"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "उपलब्धता का डेटा नहीं है"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "আওতার তথ্য পাওয়া যাচ্ছে না"
+          }
+        }
+      }
+    },
+    "AI and missing coverage are not measured yet." : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI and missing coverage are not measured yet."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "لم تُقَس بعد تغطية الترجمة بالذكاء الاصطناعي والترجمات المفقودة."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Доступность ИИ-переводов и отсутствие переводов пока не измерены."
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ЖИ аудармалары мен аударылмаған хадистердің қамтылымы әлі өлшенген жоқ."
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ЖИ котормолорунун жана которулбаган хадистердин камтылышы азырынча өлчөнө элек."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "AI tarjimalari va yetishmayotgan tarjimalar qamrovi hali oʻlchanmagan."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Yapay zekâ çevirileri ve eksik çevirilerin kapsamı henüz ölçülmedi."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Cakupan terjemahan AI dan terjemahan yang belum tersedia belum diukur."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "اے آئی اور غیر دستیاب تراجم کی کوریج ابھی نہیں ناپی گئی۔"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "La couverture des traductions IA et des traductions manquantes n’a pas encore été mesurée."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Aún no se ha medido la cobertura de las traducciones de IA ni de las traducciones faltantes."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "A cobertura de traduções por IA e traduções ausentes ainda não foi medida."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Upatikanaji wa tafsiri za AI na tafsiri zinazokosekana bado haujapimwa."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "AI अनुवाद और अनुपलब्ध अनुवाद की उपलब्धता अभी मापी नहीं गई है।"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "AI অনুবাদ ও অনুপস্থিত অনুবাদের আওতা এখনো পরিমাপ করা হয়নি।"
+          }
+        }
+      }
+    },
+    "Installed editions only" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed editions only"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "الطبعات المثبتة فقط"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Только установленные издания"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Тек орнатылған басылымдар"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Орнотулган басылмалар гана"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Faqat oʻrnatilgan nashrlar"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Yalnızca yüklenmiş baskılar"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Hanya edisi yang terpasang"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "صرف نصب شدہ ایڈیشن"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Éditions installées uniquement"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Solo ediciones instaladas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Somente edições instaladas"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Matoleo yaliyosakinishwa pekee"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "केवल इंस्टॉल किए गए संस्करण"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "শুধু ইনস্টল করা সংস্করণ"
+          }
+        }
+      }
+    },
+    "Not measured" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not measured"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "لم تُقَس"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Не измерено"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Өлшенбеген"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Өлчөнгөн эмес"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Oʻlchanmagan"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Ölçülmedi"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Belum diukur"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ناپی نہیں گئی"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Non mesurée"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Sin medir"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Não medida"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Hazijapimwa"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "अभी नहीं मापा गया"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "পরিমাপ করা হয়নি"
+          }
+        }
+      }
+    },
+    "Missing" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Missing"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "مفقودة"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Нет перевода"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Аударма жоқ"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Котормо жок"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Tarjima yoʻq"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Eksik"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Belum diterjemahkan"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ترجمہ نہیں"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Manquantes"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Faltantes"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Ausentes"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Zinazokosekana"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "अनुपलब्ध"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "অনুবাদ নেই"
+          }
+        }
+      }
+    },
+    "Published" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Published"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "منشورة"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Издания"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Жарияланған"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Жарыяланган"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Nashr etilgan"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Yayımlanmış"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Terbit"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "شائع شدہ"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Publiées"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Publicadas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Publicadas"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Zilizochapishwa"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "प्रकाशित"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "প্রকাশিত"
+          }
+        }
+      }
+    },
+    "Translation coverage" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation coverage"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "تغطية الترجمة"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Доступность переводов"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Аударма қамтылымы"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Котормолордун камтылышы"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Tarjima qamrovi"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Çeviri kapsamı"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Cakupan terjemahan"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ترجمے کی دستیابی"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Couverture des traductions"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Cobertura de traducciones"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Cobertura de traduções"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Upatikanaji wa tafsiri"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "अनुवाद की उपलब्धता"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "অনুবাদের আওতা"
+          }
+        }
+      }
+    },
     "Optional feature counts and crash details help us fix problems. Reading text, notes and account details are never included.": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Optional feature counts and crash details help us fix problems. Reading text, notes and account details are never included."}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Статистика функций и сведения о сбоях помогают исправлять проблемы. Текст чтения, заметки и данные аккаунта не включаются."}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Функция статистикасы мен ақау деректері мәселелерді шешуге көмектеседі. Оқылған мәтін, жазбалар және тіркелгі деректері жіберілмейді."}}, "ar": {"stringUnit": {"state": "needs_review", "value": "تساعد إحصاءات الميزات وتقارير الأعطال الاختيارية في إصلاح المشكلات. لا تشمل نصوص القراءة أو الملاحظات أو بيانات الحساب."}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Функция статистикасы жана каталар тууралуу маалымат көйгөйлөрдү оңдоого жардам берет. Окуган текст, жазуулар жана аккаунт маалыматы камтылбайт."}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Funksiyalar statistikasi va nosozlik tafsilotlari muammolarni tuzatishga yordam beradi. O‘qilgan matn, qaydlar va hisob ma’lumotlari kiritilmaydi."}}, "tr": {"stringUnit": {"state": "needs_review", "value": "İsteğe bağlı özellik kullanım sayıları ve çökme bilgileri sorunları çözmemize yardımcı olur. Okunan metin, notlar ve hesap bilgileri alınmaz."}}, "id": {"stringUnit": {"state": "needs_review", "value": "Statistik fitur dan detail kerusakan opsional membantu kami memperbaiki masalah. Teks bacaan, catatan, dan detail akun tidak disertakan."}}, "ur": {"stringUnit": {"state": "needs_review", "value": "اختیاری فیچر کی گنتی اور کریش کی تفصیلات مسائل حل کرنے میں مدد دیتی ہیں۔ پڑھے گئے متن، نوٹس اور اکاؤنٹ کی تفصیلات شامل نہیں ہوتیں۔"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Les statistiques facultatives et les détails de plantage nous aident à corriger les problèmes. Les textes lus, notes et données de compte sont exclus."}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Las estadísticas opcionales de funciones y los detalles de fallos nos ayudan a corregir problemas. No incluyen textos de lectura, notas ni datos de cuenta."}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Estatísticas opcionais de recursos e detalhes de falhas nos ajudam a corrigir problemas. Textos de leitura, notas e dados da conta não são incluídos."}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Takwimu za hiari za vipengele na maelezo ya hitilafu hutusaidia kutatua matatizo. Maandishi ya kusoma, dondoo na maelezo ya akaunti hayajumuishwi."}}, "hi": {"stringUnit": {"state": "needs_review", "value": "वैकल्पिक फ़ीचर आँकड़े और क्रैश विवरण समस्याएँ ठीक करने में मदद करते हैं। पढ़ने का पाठ, नोट्स और खाता विवरण शामिल नहीं होते।"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "ঐচ্ছিক ফিচার পরিসংখ্যান ও ক্র্যাশের বিবরণ সমস্যা ঠিক করতে সহায়তা করে। পাঠের লেখা, নোট ও অ্যাকাউন্টের তথ্য অন্তর্ভুক্ত হয় না।"}}}},
     "Anonymous feature counts": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Anonymous feature counts"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Анонимная статистика функций"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Функциялардың анонимді статистикасы"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "إحصاءات استخدام مجهولة"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Функциялардын анонимдүү статистикасы"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Anonim funksiya statistikasi"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Anonim özellik kullanım sayıları"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Statistik fitur anonim"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "گمنام فیچر شمار"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Statistiques de fonctionnalités anonymes"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Estadísticas anónimas de funciones"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Estatísticas anônimas de recursos"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Idadi isiyojulikana ya matumizi"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "अनाम फ़ीचर आँकड़े"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "বেনামী ফিচার পরিসংখ্যান"}}}},
     "Technical error details": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Technical error details"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Технические сведения об ошибках"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Қателердің техникалық деректері"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "تفاصيل تقنية للأخطاء"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Каталардын техникалык маалыматы"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Xatolarning texnik tafsilotlari"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Teknik hata ayrıntıları"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Detail kesalahan teknis"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "تکنیکی خرابی کی تفصیلات"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Détails techniques des erreurs"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Detalles técnicos de errores"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Detalhes técnicos de erros"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Maelezo ya kiufundi ya hitilafu"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "तकनीकी त्रुटि विवरण"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "প্রযুক্তিগত ত্রুটির বিবরণ"}}}},
@@ -60,6 +1010,10 @@
     "Gold": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Gold"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "ذهبي"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Золотой"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Алтын"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Алтын"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Oltin"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Altın"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Emas"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "سنہری"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Doré"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Dorado"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Dourado"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Dhahabu"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "सुनहरा"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "সোনালি"}}}},
     "Teal": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Teal"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "أزرق مخضر"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Бирюзовый"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Көгілдір жасыл"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Көгүш жашыл"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Ko‘kimtir yashil"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Petrol yeşili"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Hijau kebiruan"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "سبز مائل نیلا"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Bleu-vert"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Verde azulado"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Verde-azulado"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Kijani-bluu"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "हरित-नीला"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "নীলচে সবুজ"}}}},
     "Included with Hadithly+": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Included with Hadithly+"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "متاح مع Hadithly+"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Входит в Hadithly+"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Hadithly+ құрамында"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Hadithly+ ичинде"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Hadithly+ bilan birga"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Hadithly+ kapsamında"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Termasuk Hadithly+"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "Hadithly+ میں شامل"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Inclus avec Hadithly+"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Incluido con Hadithly+"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Incluído no Hadithly+"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Imejumuishwa katika Hadithly+"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "Hadithly+ में शामिल"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "Hadithly+ এ অন্তর্ভুক্ত"}}}},
+    "Access until": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Access until"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "الوصول حتى"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Доступ до"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Қолжетімділік мерзімі"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Жеткиликтүү мөөнөтү"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Foydalanish muddati"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Erişim sonu"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Akses hingga"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "رسائی کی آخری تاریخ"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Accès jusqu’au"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Acceso hasta"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Acesso até"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Ufikiaji hadi"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "पहुँच इस तारीख तक"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "অ্যাক্সেস থাকবে"}}}},
+    "Grace ends": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Grace ends"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "تنتهي فترة السماح"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Льготный период до"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Жеңілдік кезеңінің соңы"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Жеңилдик мөөнөтү бүтөт"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Imtiyozli muddat tugaydi"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Ek süre bitişi"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Masa tenggang berakhir"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "مہلت ختم ہوگی"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Fin du délai de grâce"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Fin del periodo de gracia"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Fim do período de carência"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Muda wa nyongeza unaisha"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "ग्रेस अवधि समाप्त"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "গ্রেস সময় শেষ"}}}},
+    "Manage subscription": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Manage subscription"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "إدارة الاشتراك"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Управление подпиской"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Жазылымды басқару"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Жазылууну башкаруу"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Obunani boshqarish"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Aboneliği yönet"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Kelola langganan"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "رکنیت کا نظم کریں"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Gérer l’abonnement"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Gestionar suscripción"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Gerenciar assinatura"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Dhibiti usajili"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "सदस्यता प्रबंधित करें"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "সাবস্ক্রিপশন পরিচালনা করুন"}}}},
+    "Open Shortcuts": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Open Shortcuts"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "فتح الاختصارات"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Открыть Команды"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Пәрмендерді ашу"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Ыкчам буйруктарды ачуу"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Tezkor buyruqlarni ochish"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Kestirmeler’i aç"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Buka Pintasan"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "شارٹ کٹس کھولیں"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Ouvrir Raccourcis"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Abrir Atajos"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Abrir Atalhos"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Fungua Njia za mkato"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "शॉर्टकट खोलें"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "শর্টকাট খুলুন"}}}},
     "Siri & Shortcuts": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Siri & Shortcuts"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "Siri والاختصارات"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Siri и быстрые команды"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Siri және пәрмендер"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Siri жана ыкчам буйруктар"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Siri va tezkor buyruqlar"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Siri ve Kestirmeler"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Siri & Pintasan"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "Siri اور شارٹ کٹس"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Siri et Raccourcis"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Siri y Atajos"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Siri e Atalhos"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Siri na Njia za mkato"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "Siri और शॉर्टकट"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "Siri ও শর্টকাট"}}}},
     "Show daily hadith": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Show daily hadith"}}, "ar": {"stringUnit": {"state": "needs_review", "value": "عرض حديث اليوم"}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Показать хадис дня"}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Күн хадисін көрсету"}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Күндүн хадисин көрсөтүү"}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Kun hadisini ko‘rsatish"}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Günün hadisini göster"}}, "id": {"stringUnit": {"state": "needs_review", "value": "Tampilkan hadis hari ini"}}, "ur": {"stringUnit": {"state": "needs_review", "value": "آج کی حدیث دکھائیں"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Afficher le hadith du jour"}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Mostrar el hadiz del día"}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Mostrar o hadith do dia"}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Onyesha hadithi ya leo"}}, "hi": {"stringUnit": {"state": "needs_review", "value": "आज की हदीस दिखाएँ"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "আজকের হাদিস দেখান"}}}},
     "Open Hadithly and show today's daily hadith.": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Open Hadithly and show today's daily hadith."}}, "ar": {"stringUnit": {"state": "needs_review", "value": "افتح Hadithly واعرض حديث اليوم."}}, "ru": {"stringUnit": {"state": "needs_review", "value": "Открыть Hadithly и показать хадис дня."}}, "kk": {"stringUnit": {"state": "needs_review", "value": "Hadithly қолданбасын ашып, күн хадисін көрсету."}}, "ky": {"stringUnit": {"state": "needs_review", "value": "Hadithly колдонмосун ачып, күндүн хадисин көрсөтүү."}}, "uz": {"stringUnit": {"state": "needs_review", "value": "Hadithly ilovasini ochib, kun hadisini ko‘rsatish."}}, "tr": {"stringUnit": {"state": "needs_review", "value": "Hadithly’yi aç ve günün hadisini göster."}}, "id": {"stringUnit": {"state": "needs_review", "value": "Buka Hadithly dan tampilkan hadis hari ini."}}, "ur": {"stringUnit": {"state": "needs_review", "value": "Hadithly کھولیں اور آج کی حدیث دکھائیں۔"}}, "fr": {"stringUnit": {"state": "needs_review", "value": "Ouvrir Hadithly et afficher le hadith du jour."}}, "es-419": {"stringUnit": {"state": "needs_review", "value": "Abrir Hadithly y mostrar el hadiz del día."}}, "pt-BR": {"stringUnit": {"state": "needs_review", "value": "Abrir o Hadithly e mostrar o hadith do dia."}}, "sw": {"stringUnit": {"state": "needs_review", "value": "Fungua Hadithly na uonyeshe hadithi ya leo."}}, "hi": {"stringUnit": {"state": "needs_review", "value": "Hadithly खोलें और आज की हदीस दिखाएँ।"}}, "bn": {"stringUnit": {"state": "needs_review", "value": "Hadithly খুলে আজকের হাদিস দেখান।"}}}},
@@ -65301,6 +66255,570 @@
           "stringUnit": {
             "state": "translated",
             "value": "হরকত ছাড়া"
+          }
+        }
+      }
+    },
+    "Goal reminders": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goal reminders"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Напоминания о цели"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تذكيرات هدف القراءة"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мақсат туралы еске салғыштар"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Максат эскертмелери"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maqsad eslatmalari"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hedef hatırlatıcıları"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pengingat target"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مطالعے کے ہدف کی یاد دہانیاں"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rappels d’objectif"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recordatorios de meta"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lembretes de meta"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vikumbusho vya lengo"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "लक्ष्य की याद दिलाने वाले अलर्ट"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "লক্ষ্যের স্মরণবার্তা"
+          }
+        }
+      }
+    },
+    "Smart timing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart timing"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Умное время"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التوقيت الذكي"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ақылды уақыт"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Акылдуу убакыт"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aqlli vaqt"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Akıllı zamanlama"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waktu pintar"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سمارٹ وقت"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horaire intelligent"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horario inteligente"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horário inteligente"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muda mahiri"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्मार्ट समय"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "স্মার্ট সময়"
+          }
+        }
+      }
+    },
+    "Smart": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Умное время"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ذكي"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ақылды"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Акылдуу"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aqlli"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Akıllı"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pintar"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سمارٹ"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intelligent"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inteligente"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inteligente"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mahiri"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्मार्ट"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "স্মার্ট"
+          }
+        }
+      }
+    },
+    "Set a reading goal on Home to use reminders.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set a reading goal on Home to use reminders."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройте цель чтения на главном экране, чтобы получать напоминания."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حدّد هدفًا للقراءة في الصفحة الرئيسية لاستخدام التذكيرات."
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Еске салғыштар үшін басты бетте оқу мақсатын орнатыңыз."
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эскертмелер үчүн башкы беттен окуу максатын коюңуз."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eslatmalar uchun bosh sahifada o‘qish maqsadini belgilang."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hatırlatıcıları kullanmak için Ana Sayfa’da bir okuma hedefi belirleyin."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atur target membaca di Beranda untuk menggunakan pengingat."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یاد دہانیوں کے لیے ہوم پر مطالعے کا ہدف مقرر کریں۔"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Définissez un objectif de lecture sur l’accueil pour utiliser les rappels."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Define una meta de lectura en Inicio para usar recordatorios."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Defina uma meta de leitura no Início para usar lembretes."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weka lengo la kusoma kwenye Mwanzo ili kutumia vikumbusho."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रिमाइंडर के लिए होम पर पढ़ने का लक्ष्य तय करें।"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "স্মরণবার্তা পেতে হোমে পড়ার লক্ষ্য সেট করুন।"
+          }
+        }
+      }
+    },
+    "Smart timing reminds you 30 minutes before your usual reading time. Until then, it uses the chosen time.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart timing reminds you 30 minutes before your usual reading time. Until then, it uses the chosen time."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Напоминание приходит за 30 минут до обычного времени чтения. Пока приложение не знает ваш распорядок, используется выбранное время."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يذكّرك التوقيت الذكي قبل موعد قراءتك المعتاد بـ30 دقيقة. وحتى يتعرّف على عادتك، يستخدم الوقت الذي اخترته."
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ақылды уақыт әдеттегі оқу уақытыңыздан 30 минут бұрын еске салады. Оған дейін таңдалған уақыт қолданылады."
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Акылдуу убакыт адаттагы окуу убактыңыздан 30 мүнөт мурда эскертет. Ага чейин тандалган убакыт колдонулат."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aqlli vaqt odatdagi o‘qish vaqtingizdan 30 daqiqa oldin eslatadi. Ungacha tanlangan vaqt ishlatiladi."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Akıllı zamanlama, alıştığınız okuma saatinden 30 dakika önce hatırlatır. O zamana kadar seçtiğiniz saati kullanır."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waktu pintar mengingatkan 30 menit sebelum waktu membaca Anda biasanya. Sebelum itu, waktu pilihan Anda digunakan."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سمارٹ وقت آپ کے معمول کے مطالعے سے 30 منٹ پہلے یاد دلاتا ہے۔ تب تک منتخب وقت استعمال ہوتا ہے۔"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le rappel intelligent arrive 30 minutes avant votre heure habituelle de lecture. En attendant, il utilise l’heure choisie."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El horario inteligente te recuerda 30 minutos antes de tu hora habitual de lectura. Hasta entonces, usa la hora elegida."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O horário inteligente lembra você 30 minutos antes do horário habitual de leitura. Até lá, usa o horário escolhido."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muda mahiri hukukumbusha dakika 30 kabla ya muda wako wa kawaida wa kusoma. Kabla ya hapo, hutumia muda uliochagua."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्मार्ट समय आपके सामान्य पढ़ने के समय से 30 मिनट पहले याद दिलाता है। तब तक चुना हुआ समय इस्तेमाल होता है।"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "স্মার্ট সময় আপনার স্বাভাবিক পড়ার সময়ের ৩০ মিনিট আগে মনে করিয়ে দেয়। ততক্ষণ বেছে নেওয়া সময় ব্যবহার করে।"
+          }
+        }
+      }
+    },
+    "Could not load notification settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not load notification settings."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось загрузить настройки уведомлений."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر تحميل إعدادات الإشعارات."
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хабарландыру баптауларын жүктеу мүмкін болмады."
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Билдирме жөндөөлөрүн жүктөө мүмкүн болгон жок."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bildirishnoma sozlamalarini yuklab bo‘lmadi."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bildirim ayarları yüklenemedi."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pengaturan notifikasi tidak dapat dimuat."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اطلاعات کی ترتیبات لوڈ نہیں ہو سکیں۔"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de charger les réglages des notifications."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cargar la configuración de notificaciones."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível carregar as configurações de notificações."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imeshindwa kupakia mipangilio ya arifa."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सूचना सेटिंग लोड नहीं हो सकीं।"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "বিজ্ঞপ্তির সেটিংস লোড করা যায়নি।"
           }
         }
       }

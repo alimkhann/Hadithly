@@ -468,4 +468,20 @@
     <string name="profile_avatar_default" formatted="false">Стандартная иконка</string>
     <string name="profile_avatar_choose" formatted="false">Выбрать фото</string>
     <string name="profile_avatar_google" formatted="false">Фото Google</string>
+    <string name="notification_goal_reminders" formatted="false">Напоминания о цели</string>
+    <string name="notification_smart_timing" formatted="false">Умное время</string>
+    <string name="notification_smart" formatted="false">Умное время</string>
+    <string name="notification_goal_required" formatted="false">Настройте цель чтения на главном экране, чтобы получать напоминания.</string>
+    <string name="notification_smart_explanation" formatted="false">Напоминание приходит за 30 минут до обычного времени чтения. Пока приложение не знает ваш распорядок, используется выбранное время.</string>
+    <string name="notification_load_failed" formatted="false">Не удалось загрузить настройки уведомлений.</string>
+    <string name="native_3d73481973ad" formatted="false">Доступность переводов</string>
+    <string name="native_2ef42ec21d93" formatted="false">Издания</string>
+    <string name="native_6be36ca49ee8" formatted="false">Нет перевода</string>
+    <string name="native_040f7884d3b5" formatted="false">Не измерено</string>
+    <string name="native_ddd64032da29" formatted="false">Только установленные издания</string>
+    <string name="native_616a1367be8c" formatted="false">Доступность ИИ-переводов и отсутствие переводов пока не измерены.</string>
+    <string name="native_0a02c301535c" formatted="false">Данные недоступны</string>
+    <string name="native_06a9e89d2ef3" formatted="false">Действия с сборником</string>
+    <string name="native_db077d9d40ed" formatted="false">Управление загрузками</string>
+    <string name="native_a19be0d43434" formatted="false">Удаление арабского текста также удалит все загруженные переводы этого издания.</string>
 </resources>

@@ -199,6 +199,18 @@ class HadithlyApplication : Application() {
                         ).map { locales[it].toLanguageTag() }
                 }
             )
+        preferences.automaticTranslationAudienceKnown = {
+            Clerk.isInitialized.value &&
+                (currentLibrarySession() != null || (Clerk.session == null && Clerk.user == null))
+        }
+        preferences.refreshAutomaticTranslationAudience()
+        appScope.launch {
+            combine(Clerk.sessionFlow, Clerk.userFlow, Clerk.isInitialized) { _, _, _ ->
+                Unit
+            }.collect {
+                preferences.refreshAutomaticTranslationAudience()
+            }
+        }
         savedSafety = SavedSafetyPreferences(sharedPreferences)
         readerExperience =
             com.hadithly.app.core.preferences.ReaderExperiencePreferences(sharedPreferences)

@@ -380,7 +380,12 @@ data class SubscriptionStatusResult(
         if (accountId != null && accountId != subject) return null
         val expiry = entitlementExpiresAt
         if (subscriptionTier != "pro" || expiry == null || !expiry.isFinite() || expiry <= now) {
-            return SubscriptionStatusResult(subscriptionTier = "free", accountId = subject)
+            val freePhase = phase.takeIf { subscriptionTier == "free" && accountId == subject }
+            return SubscriptionStatusResult(
+                subscriptionTier = "free",
+                accountId = subject,
+                phase = freePhase
+            )
         }
         return this
     }

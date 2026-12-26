@@ -362,16 +362,15 @@ internal fun SavedScreen(
                         onOpen = open,
                         onRemove = ::requestRemoval,
                         onMove = { app.library.assignFolder(item.hadithId, it, actionScope) },
-                        onCopy = { ref ->
-                            val text = listOfNotNull(
-                                ref.arabicText,
-                                ref.englishText,
-                                ref.referenceDisplay
-                            ).joinToString("\n\n")
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
-                                as ClipboardManager
-                            val clip = ClipData.newPlainText(ref.referenceDisplay, text)
-                            clipboard.setPrimaryClip(clip)
+                        onCopy = { text ->
+                            if (app.library.isActionCurrent(actionScope)) {
+                                val clipboard = context.getSystemService(
+                                    Context.CLIPBOARD_SERVICE
+                                ) as ClipboardManager
+                                clipboard.setPrimaryClip(
+                                    ClipData.newPlainText(item.hadith?.referenceDisplay, text)
+                                )
+                            }
                         },
                         onShare = { url ->
                             val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
@@ -381,10 +380,37 @@ internal fun SavedScreen(
                                 )
                             context.startActivity(Intent.createChooser(intent, null))
                         },
-                        onSuggestTranslation = open,
+                        onOpenReader = open,
                         loadPreview = app.repository::loadSavedPreview,
                         preferences = preferences,
-                        loadTranslation = app.repository::savedPreviewTranslation
+                        loadTranslation = app.repository::savedPreviewTranslation,
+                        actionScope = actionScope,
+                        isActionCurrent = { captured ->
+                            app.library.isActionCurrent(captured) &&
+                                app.library.savedItems.value.any {
+                                    it.hadithId == item.hadithId &&
+                                        it.hadith == item.hadith
+                                }
+                        },
+                        onAddBookmark = { ref ->
+                            if (app.library.isActionCurrent(actionScope) &&
+                                !app.library.isBookmarked(ref.hadithId)
+                            ) {
+                                app.library.toggleBookmark(ref)
+                            }
+                        },
+                        onAddFavorite = { ref ->
+                            if (app.library.isActionCurrent(actionScope) &&
+                                !app.library.isFavorite(ref.hadithId)
+                            ) {
+                                app.library.toggleFavorite(ref)
+                            }
+                        },
+                        onSaveNote = { ref, content ->
+                            app.library.isActionCurrent(actionScope) &&
+                                app.library.saveNote(ref, content).await()
+                        },
+                        loadSource = app.repository::loadSavedSource
                     )
                 }
             }

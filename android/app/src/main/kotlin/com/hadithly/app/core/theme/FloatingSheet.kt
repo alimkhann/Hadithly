@@ -3,6 +3,7 @@ package com.hadithly.app.core.theme
 import android.app.ActivityManager
 import android.os.Build
 import android.os.PowerManager
+import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -69,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import com.hadithly.app.core.settings.performAppHapticFeedback
 import java.util.function.Consumer
 import kotlin.math.abs
 import kotlinx.coroutines.Job
@@ -102,6 +104,7 @@ internal fun FloatingSheet(
     content: @Composable (close: () -> Unit, closeThen: (() -> Unit) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
+    val hapticView = LocalView.current
     val motion = rememberMotionAllowed()
     val colors = LocalHadithlyColors.current
     val fullHeight =
@@ -152,6 +155,7 @@ internal fun FloatingSheet(
     val closeThen: (() -> Unit) -> Unit = { action ->
         if (!closing) {
             closing = true
+            hapticView.performAppHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             panSource = SheetPanSource.NONE
             returnJob?.cancel()
             scope.launch {

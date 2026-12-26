@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +39,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -116,17 +120,24 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -170,6 +181,7 @@ import com.hadithly.app.core.push.DevicePushProfile
 import com.hadithly.app.core.push.PushNotificationManager
 import com.hadithly.app.core.push.PushRegistrationState
 import com.hadithly.app.core.session.currentLibrarySession
+import com.hadithly.app.core.settings.GoalReminderPreferences
 import com.hadithly.app.core.settings.performAppHapticFeedback
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
@@ -183,11 +195,13 @@ import com.hadithly.app.core.theme.LocalWadiScene
 import com.hadithly.app.core.theme.LocalWadiSelect
 import com.hadithly.app.core.theme.SemanticInk
 import com.hadithly.app.core.theme.Spacing
-import com.hadithly.app.core.theme.floatingSheetScrollEdge
+import com.hadithly.app.core.theme.dashboardCardTint
 import com.hadithly.app.core.theme.insetPanel
 import com.hadithly.app.core.theme.paletteSwitchColors
 import com.hadithly.app.core.theme.rememberMotionAllowed
 import com.hadithly.app.core.theme.rememberReaderSheetSurface
+import com.hadithly.app.core.theme.rememberStrongGlassContrast
+import com.hadithly.app.core.theme.settingsTopScrollEdge
 import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.activity.LocalGuestReadingActivity
 import com.hadithly.app.features.activity.ReadingActivitySheet
@@ -201,6 +215,7 @@ import com.hadithly.app.features.library.LibraryEditionSource
 import com.hadithly.app.features.library.LibraryWorkCard
 import com.hadithly.app.features.library.libraryWorkCards
 import com.hadithly.app.features.library.readerCatalogRows
+import com.hadithly.app.features.onboarding.PreviewOnboardingCopy
 import com.hadithly.app.features.main.HomePlusOffer
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.onboarding.SceneryPicker
@@ -208,11 +223,13 @@ import com.hadithly.app.features.onboarding.SearchableLanguages
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
 import com.hadithly.app.feedbackSettingsAccess
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -230,7 +247,9 @@ fun SettingsScreen(onClose: (() -> Unit)? = null, onShowSignIn: () -> Unit) {
     var offerOwner by remember { mutableStateOf<LibrarySyncSession?>(null) }
     val rootScrollState = rememberScrollState()
     val motion = rememberMotionAllowed()
+    val hapticView = LocalView.current
     BackHandler(enabled = route != null || onClose != null) {
+        hapticView.performAppHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         if (route != null) route = null else onClose?.invoke()
     }
     AnimatedContent(targetState = route, transitionSpec = {
@@ -275,8 +294,12 @@ internal fun SettingsDestinationScreen(
 ) {
     val colors = LocalHadithlyColors.current
     var acknowledgements by remember(destination) { mutableStateOf(false) }
-    val back = { if (acknowledgements) acknowledgements = false else onBack() }
-    BackHandler(enabled = acknowledgements) { acknowledgements = false }
+    val hapticView = LocalView.current
+    val back = {
+        hapticView.performAppHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        if (acknowledgements) acknowledgements = false else onBack()
+    }
+    BackHandler(enabled = acknowledgements) { back() }
     Column(Modifier.fillMaxSize().background(colors.background)) {
         IconButton(
             onClick = back,
@@ -292,15 +315,6 @@ internal fun SettingsDestinationScreen(
                 tint = colors.textPrimary
             )
         }
-        SettingsPageHeading(
-            if (acknowledgements) {
-                stringResource(
-                    R.string.profile_acknowledgements
-                )
-            } else {
-                destination.localizedTitle()
-            }
-        )
         when (destination) {
             SettingsDestination.ACTIVITY -> Unit
             SettingsDestination.APPEARANCE -> AppearanceDestination()
@@ -310,7 +324,7 @@ internal fun SettingsDestinationScreen(
             SettingsDestination.ACCESSIBILITY -> AccessibilityDestination()
             SettingsDestination.OFFLINE_STORAGE -> OfflineStorageDestination()
             SettingsDestination.NOTIFICATIONS -> NotificationDestination(onShowSignIn)
-            SettingsDestination.SUBSCRIPTION -> SubscriptionDestination()
+            SettingsDestination.SUBSCRIPTION -> SubscriptionDestination(onBack = back)
             SettingsDestination.PRIVACY_AND_DATA -> PrivacyDataDestination(onShowSignIn)
             SettingsDestination.HELP_AND_SUPPORT -> HelpSupportDestination()
             SettingsDestination.ABOUT_AND_LEGAL -> if (acknowledgements) {
@@ -340,6 +354,7 @@ private fun SettingsRoot(
     val owner = activeSession?.planOwner()?.takeIf { it == currentLibrarySession() }
     val notificationsOn by app.settings.dailyNotificationEnabled.collectAsStateWithLifecycle()
     val notificationTime by app.settings.dailyNotificationTime.collectAsStateWithLifecycle()
+    val goalReminder by app.settings.goalReminder.collectAsStateWithLifecycle()
     val showTabLabels by app.settings.showTabLabels.collectAsStateWithLifecycle()
     val hapticsEnabled by app.settings.hapticsEnabled.collectAsStateWithLifecycle()
     val usageSharing by app.analytics.sharingPreference.collectAsStateWithLifecycle()
@@ -353,11 +368,13 @@ private fun SettingsRoot(
             null
     }
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        if (onClose !=
-            null
-        ) {
+        if (onClose != null) {
+            val hapticView = LocalView.current
             IconButton(
-                onClick = onClose,
+                onClick = {
+                    hapticView.performAppHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    onClose()
+                },
                 modifier = Modifier.padding(start = 8.dp).size(44.dp)
                     .wadiGlass(CircleShape, strength = .74f).testTag("profile.settings.back")
             ) {
@@ -368,17 +385,15 @@ private fun SettingsRoot(
                 )
             }
         }
-        SettingsPageHeading(stringResource(R.string.app_settings))
         Column(
-            Modifier.weight(
-                1f
-            ).fillMaxWidth().verticalScroll(
+            Modifier.weight(1f).fillMaxWidth().settingsTopScrollEdge {
+                scrollState.value.toFloat()
+            }.verticalScroll(
                 scrollState
-            ).testTag(
-                "settings.pageScroll"
-            ).padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 28.dp),
+            ).testTag("settings.pageScroll").padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            SettingsPageHeading(stringResource(R.string.app_settings))
             SettingsGroup(
                 stringResource(R.string.settings_reading),
                 listOf(
@@ -387,16 +402,18 @@ private fun SettingsRoot(
                         languageName(preferences.translationLocale),
                     SettingsDestination.READING_AND_TYPE to null,
                     SettingsDestination.OFFLINE_STORAGE to null,
-                    SettingsDestination.NOTIFICATIONS to
-                        if (owner ==
-                            null
-                        ) {
-                            null
-                        } else if (notificationsOn) {
-                            notificationTime
+                    SettingsDestination.NOTIFICATIONS to when {
+                        goalReminder.enabled -> if (goalReminder.smart) {
+                            nativeText(
+                                "Smart"
+                            )
                         } else {
-                            nativeText("Off")
+                            goalReminder.time
                         }
+                        owner == null -> null
+                        notificationsOn -> notificationTime
+                        else -> nativeText("Off")
+                    }
                 ),
                 onOpen
             )
@@ -543,16 +560,20 @@ private fun SettingsRoot(
     }
 }
 
-/** Stable native typography; scrolling content never resizes, replaces or moves this title. */
 @Composable
-private fun SettingsPageHeading(title: String) {
-    Text(
-        title,
-        style = ChromeType.rootHeading,
-        color = LocalHadithlyColors.current.textPrimary,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
-            .semantics { heading() }.testTag("settings.pageHeading")
-    )
+internal fun SettingsPageHeading(title: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier.fillMaxWidth().heightIn(min = 52.dp).semantics {
+            heading()
+        }.testTag("settings.pageHeading"),
+        contentAlignment = Alignment.TopStart
+    ) {
+        Text(
+            title,
+            style = ChromeType.rootHeading.copy(fontSize = 42.sp, lineHeight = 50.sp),
+            color = LocalHadithlyColors.current.textPrimary
+        )
+    }
 }
 
 @Composable
@@ -786,7 +807,7 @@ private fun AccessibilityDestination() {
         }
     )
     val intent = remember { Intent(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS) }
-    ScrollColumn {
+    ScrollColumn(title = SettingsDestination.ACCESSIBILITY.localizedTitle()) {
         Text(
             stringResource(R.string.profile_system_accessibility),
             style = ChromeType.body,
@@ -844,6 +865,7 @@ private fun AppearanceDestination() {
         onAppTheme = store::setTheme,
         onSeparateReaderTheme = store::setSeparateReaderTheme,
         onReaderTheme = store::setReaderTheme,
+        pageTitle = SettingsDestination.APPEARANCE.localizedTitle()
     )
 }
 
@@ -856,10 +878,12 @@ internal fun AppearanceOptions(
     showTabLabels: Boolean? = null,
     onShowTabLabels: ((Boolean) -> Unit)? = null,
     hapticsEnabled: Boolean? = null,
-    onHapticsEnabled: ((Boolean) -> Unit)? = null
+    onHapticsEnabled: ((Boolean) -> Unit)? = null,
+    pageTitle: String? = null
 ) {
     val colors = LocalHadithlyColors.current
-    ScrollColumn {
+    val hapticView = LocalView.current
+    ScrollColumn(title = pageTitle) {
         SceneryControls(false, preferences.appTheme, onAppTheme)
         if (showTabLabels != null && onShowTabLabels != null ||
             hapticsEnabled != null && onHapticsEnabled != null
@@ -890,7 +914,14 @@ internal fun AppearanceOptions(
                     .toggleable(
                         value = preferences.usesSeparateReaderTheme,
                         role = androidx.compose.ui.semantics.Role.Switch,
-                        onValueChange = onSeparateReaderTheme
+                        onValueChange = { value ->
+                            if (value != preferences.usesSeparateReaderTheme) {
+                                hapticView.performAppHapticFeedback(
+                                    HapticFeedbackConstants.CLOCK_TICK
+                                )
+                            }
+                            onSeparateReaderTheme(value)
+                        }
                     )
                     .testTag("settings.appearance.separateReader")
             ) {
@@ -904,16 +935,43 @@ internal fun AppearanceOptions(
                 )
             }
         }
-        if (preferences.usesSeparateReaderTheme) {
-            SceneryControls(true, preferences.readerTheme, onReaderTheme)
-        }
+        SceneryControls(
+            true,
+            if (preferences.usesSeparateReaderTheme) {
+                preferences.readerTheme
+            } else {
+                preferences.appTheme
+            },
+            onReaderTheme,
+            separateReader = preferences.usesSeparateReaderTheme,
+            readerPreset = preferences.readerStyle?.preset?.let {
+                com.hadithly.app.core.theme.WadiScene.entries[it.ordinal]
+            }
+        )
     }
 }
 
 @Composable
-private fun SceneryControls(reader: Boolean, theme: ReaderTheme, onTheme: (ReaderTheme) -> Unit) {
+private fun SceneryControls(
+    reader: Boolean,
+    theme: ReaderTheme,
+    onTheme: (ReaderTheme) -> Unit,
+    separateReader: Boolean = true,
+    readerPreset: com.hadithly.app.core.theme.WadiScene? = null
+) {
     val colors = LocalHadithlyColors.current
-    val scenery = if (reader) LocalReaderScenery.current else LocalAppScenery.current
+    val appScenery = LocalAppScenery.current
+    val readerSettings = LocalReaderScenery.current
+    val scenery = if (reader) {
+        com.hadithly.app.core.theme.readerScenery(
+            appScenery,
+            readerSettings,
+            separateReader,
+            readerPreset
+        )
+    } else {
+        appScenery
+    }
     val update = LocalEditScenery.current
     val store = rememberApp().preferences
     val latest by androidx.compose.runtime.rememberUpdatedState(scenery)
@@ -939,43 +997,63 @@ private fun SceneryControls(reader: Boolean, theme: ReaderTheme, onTheme: (Reade
     var adjustment by remember(scenery.dim) {
         androidx.compose.runtime.mutableFloatStateOf(scenery.dim)
     }
-    AppearanceStudio(reader, theme, scenery.copy(dim = adjustment), change, onTheme)
-    CardColumn {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.profile_background_image),
-                color = colors.textPrimary,
-                modifier = Modifier.weight(1f)
-            )
-            Switch(
-                scenery.visible,
-                onCheckedChange = {
-                    update(reader, scenery.copy(visible = it))
-                },
-                modifier = Modifier.testTag(
-                    if (reader) {
-                        "settings.appearance.reader.background"
-                    } else {
-                        "settings.appearance.background"
-                    }
-                ),
-                colors = paletteSwitchColors()
-            )
+    if (reader && !separateReader) {
+        // Follow the main scene and image exactly; do not offer a second scene
+        // picker or write a separate-reader selection when adjusting dimming.
+        val density = LocalDensity.current
+        CompositionLocalProvider(
+            LocalDensity provides androidx.compose.ui.unit.Density(density.density, 1f)
+        ) {
+            AppearanceReaderHandset(theme, scenery.copy(dim = adjustment))
         }
-        if (scenery.visible) {
-            Text(stringResource(R.string.profile_dimming), color = colors.textPrimary)
-            Slider(
-                value = adjustment,
-                onValueChange = { adjustment = it },
-                onValueChangeFinished = { update(reader, scenery.copy(dim = adjustment)) },
-                modifier = Modifier.testTag(
-                    if (reader) {
-                        "settings.appearance.reader.dimming"
-                    } else {
-                        "settings.appearance.dimming"
-                    }
+    } else {
+        AppearanceStudio(reader, theme, scenery.copy(dim = adjustment), change, onTheme)
+    }
+    if (!reader || separateReader || scenery.visible) {
+        CardColumn {
+            if (!reader ||
+                separateReader
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.profile_background_image),
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        scenery.visible,
+                        onCheckedChange = {
+                            update(reader, scenery.copy(visible = it))
+                        },
+                        modifier = Modifier.testTag(
+                            if (reader) {
+                                "settings.appearance.reader.background"
+                            } else {
+                                "settings.appearance.background"
+                            }
+                        ),
+                        colors = paletteSwitchColors()
+                    )
+                }
+            }
+            if (scenery.visible) {
+                Text(stringResource(R.string.profile_dimming), color = colors.textPrimary)
+                Slider(
+                    value = adjustment,
+                    onValueChange = { adjustment = it },
+                    onValueChangeFinished = {
+                        val stored = if (reader) readerSettings else appScenery
+                        update(reader, stored.copy(dim = adjustment))
+                    },
+                    modifier = Modifier.testTag(
+                        if (reader) {
+                            "settings.appearance.reader.dimming"
+                        } else {
+                            "settings.appearance.dimming"
+                        }
+                    )
                 )
-            )
+            }
         }
     }
 }
@@ -994,6 +1072,7 @@ private fun AppLanguageDestination() {
     LanguageList(
         selection = preferences.uiLocale,
         prefix = "settings.uiLanguage",
+        pageTitle = SettingsDestination.APP_LANGUAGE.localizedTitle(),
         onSelect = app.preferences::setUILocale
     )
 }
@@ -1005,21 +1084,34 @@ private fun TranslationLanguageDestination() {
     LanguageList(
         selection = preferences.translationLocale,
         prefix = "settings.language",
+        pageTitle = SettingsDestination.HADITH_TRANSLATION.localizedTitle(),
         onSelect = app.preferences::setTranslationLocale
     )
 }
 
 @Composable
-private fun LanguageList(selection: String, prefix: String, onSelect: (String) -> Unit) {
+private fun LanguageList(
+    selection: String,
+    prefix: String,
+    pageTitle: String,
+    onSelect: (String) -> Unit
+) {
     val colors = LocalHadithlyColors.current
-    SearchableLanguages(prefix, Spacing.lg, { code ->
-        if (code !=
-            selection
-        ) {
-            onSelect(code)
+    SearchableLanguages(
+        prefix,
+        Spacing.lg,
+        { code -> if (code != selection) onSelect(code) },
+        scrollingHeader = {
+            SettingsPageHeading(
+                pageTitle,
+                Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp)
+            )
         }
-    }) { languages, _, choose ->
-        ScrollColumn(featherScrollEdge = true) {
+    ) { languages, _, choose ->
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md)
+        ) {
             CardColumn {
                 Column(
                     Modifier.fillMaxWidth().selectableGroup(),
@@ -1054,7 +1146,7 @@ private fun LanguageList(selection: String, prefix: String, onSelect: (String) -
 
 @Composable
 internal fun AutomaticTranslationControl(
-    choice: Boolean,
+    choice: Boolean?,
     prefix: String,
     onChange: (Boolean) -> Unit,
     compact: Boolean = false
@@ -1062,9 +1154,10 @@ internal fun AutomaticTranslationControl(
     PreferenceSection(null) {
         PreferenceSwitch(
             "Automatic translation",
-            choice,
+            choice == true,
             "$prefix.automaticTranslation",
-            onChange
+            enabled = choice != null,
+            onChange = onChange
         )
         val disclosure = nativeText(
             "Translate missing text automatically, within your allowance. Turn off to translate on request."
@@ -1117,6 +1210,7 @@ private fun ReadingTypeDestination() {
     ReaderPreferenceContent(
         preferences = preferences,
         prefix = "settings",
+        settingsTitle = SettingsDestination.READING_AND_TYPE.localizedTitle(),
         onLanguage = store::setTranslationLocale,
         onArabicFontSize = store::setArabicFontSize,
         onTranslationFontSize = store::setTranslationFontSize,
@@ -1133,7 +1227,7 @@ private fun ReadingTypeDestination() {
         }
     ) {
         AutomaticTranslationControl(
-            preferences.automaticTranslationChoice == true,
+            preferences.automaticTranslationChoice,
             "settings",
             store::setAutomaticTranslation,
             compact = true
@@ -1166,7 +1260,6 @@ private fun directionLabel(direction: ReadingDirection): String = when (directio
 private fun OfflineStorageDestination() {
     val colors = LocalHadithlyColors.current
     val context = LocalContext.current
-    val resources = androidx.compose.ui.platform.LocalResources.current
     val app = rememberApp()
     val store = app.offline
     val locale = app.preferences.preferences.collectAsStateWithLifecycle().value.translationLocale
@@ -1176,19 +1269,30 @@ private fun OfflineStorageDestination() {
     var cacheSize by remember { mutableStateOf("…") }
     var notice by remember { mutableStateOf<String?>(null) }
     var showLearnMore by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val scrollState = rememberScrollState()
     val owner = currentLibrarySession()
+    val scope = key(owner, locale) { rememberCoroutineScope() }
+    val scrollState = rememberLazyListState()
+    val rowStates = remember(owner, locale) { mutableMapOf<String, OfflineRowState>() }
+    var usage by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    val opaquePanel = rememberStrongGlassContrast()
+    val panelTint = dashboardCardTint(colors, opaquePanel)
+    val panelEdge = colors.textPrimary.copy(alpha = .09f)
+    LaunchedEffect(store) {
+        while (isActive) {
+            usage = withContext(Dispatchers.IO) { store.offlineBytes() to store.freeBytes() }
+            delay(4_000)
+        }
+    }
     var sourceRequest by remember(owner) { mutableStateOf(0) }
     var loadingSources by remember(owner) { mutableStateOf(false) }
 
     fun refreshSize() {
         scope.launch {
-            val bytes = runCatching {
-                withContext(Dispatchers.IO) {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching {
                     context.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-                }
-            }.getOrDefault(0L)
+                }.getOrDefault(0L)
+            }
             cacheSize = OfflineModels.formatBytes(bytes)
         }
     }
@@ -1220,8 +1324,24 @@ private fun OfflineStorageDestination() {
         )
     }
     val sourcesIncomplete = store.layeredCatalogIncomplete
-    run {
-        ScrollColumn(scrollState) {
+    LazyColumn(
+        state = scrollState,
+        modifier = Modifier.fillMaxSize().settingsTopScrollEdge {
+            if (scrollState.firstVisibleItemIndex >
+                0
+            ) {
+                Float.MAX_VALUE
+            } else {
+                scrollState.firstVisibleItemScrollOffset.toFloat()
+            }
+        }.testTag("settings.pageScroll"),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp)
+    ) {
+        item(key = "title", contentType = "heading") {
+            SettingsPageHeading(SettingsDestination.OFFLINE_STORAGE.localizedTitle())
+            Spacer(Modifier.height(Spacing.md))
+        }
+        item(key = "usage", contentType = "panel") {
             CardColumn {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1247,8 +1367,8 @@ private fun OfflineStorageDestination() {
                         Text(
                             nativeText(
                                 "Downloads: %1\$s · Free: %2\$s",
-                                OfflineModels.formatBytes(store.offlineBytes()),
-                                OfflineModels.formatBytes(store.freeBytes())
+                                usage?.first?.let(OfflineModels::formatBytes) ?: "…",
+                                usage?.second?.let(OfflineModels::formatBytes) ?: "…"
                             ),
                             style = ChromeType.label,
                             color = colors.textSecondary
@@ -1277,7 +1397,18 @@ private fun OfflineStorageDestination() {
                 ) { Text(nativeText("How offline works"), color = colors.accent) }
                 store.lastError?.let { OfflineStatusNotice(it) }
             }
-            CardColumn {
+            Spacer(Modifier.height(Spacing.md))
+        }
+        item(key = "collections-heading", contentType = "collections-heading") {
+            Column(
+                Modifier.fillMaxWidth().offlinePanelSegment(
+                    panelTint,
+                    panelEdge,
+                    first = true,
+                    last = collections.isEmpty()
+                ).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = Spacing.md),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md)
+            ) {
                 Text(
                     nativeText("Collections"),
                     style = ChromeType.label,
@@ -1298,23 +1429,47 @@ private fun OfflineStorageDestination() {
                         Text(nativeText("Load more sources"), color = colors.accent)
                     }
                 }
-                collections.forEachIndexed { index, work ->
-                    key(work.key) {
-                        OfflineCollectionRow(
-                            work,
-                            locale,
-                            revision,
-                            progressMap,
-                            sourcesIncomplete
-                        ) {
-                            sourceRequest++
-                        }
-                    }
-                    if (index < collections.lastIndex) {
-                        HorizontalDivider(color = colors.surfaceElevated, thickness = 0.75.dp)
-                    }
+            }
+        }
+        itemsIndexed(collections, key = { _, work ->
+            "collection/${work.key}"
+        }, contentType = { _, _ -> "collection" }) { index, work ->
+            val row =
+                remember(owner, locale, work.key) {
+                    rowStates.getOrPut(work.key) { OfflineRowState() }
+                }
+            val last = index == collections.lastIndex
+            Column(
+                Modifier.fillMaxWidth().offlinePanelSegment(
+                    panelTint,
+                    panelEdge,
+                    first = false,
+                    last = last
+                )
+                    .padding(horizontal = 16.dp)
+            ) {
+                OfflineCollectionRow(
+                    work,
+                    locale,
+                    revision,
+                    progressMap,
+                    sourcesIncomplete,
+                    row,
+                    scope
+                ) {
+                    sourceRequest++
+                }
+                if (last) {
+                    Spacer(Modifier.height(14.dp))
+                } else {
+                    Spacer(Modifier.height(Spacing.md))
+                    HorizontalDivider(color = colors.surfaceElevated, thickness = 0.75.dp)
+                    Spacer(Modifier.height(Spacing.md))
                 }
             }
+        }
+        item(key = "cache", contentType = "panel") {
+            Spacer(Modifier.height(Spacing.md))
             CardColumn {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -1325,17 +1480,27 @@ private fun OfflineStorageDestination() {
                     )
                     Text(cacheSize, style = ChromeType.label, color = colors.textSecondary)
                 }
-            TextButton(
-                onClick = {
-                    runCatching {
-                        context.cacheDir.listFiles()?.forEach { if (it.name != "clerk") it.deleteRecursively() }
-                    }
-                    notice = "Temporary cache cleared."
-                    refreshSize()
-                },
-                modifier = Modifier.testTag("settings.offline.clearCache"),
-            ) { Text(nativeText("Clear temporary cache"), color = colors.accent) }
-            notice?.let { OfflineStatusNotice(it) }
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                runCatching {
+                                    context.cacheDir.listFiles()?.forEach {
+                                        if (it.name !=
+                                            "clerk"
+                                        ) {
+                                            it.deleteRecursively()
+                                        }
+                                    }
+                                }
+                            }
+                            notice = "Temporary cache cleared."
+                            refreshSize()
+                        }
+                    },
+                    modifier = Modifier.testTag("settings.offline.clearCache")
+                ) { Text(nativeText("Clear temporary cache"), color = colors.accent) }
+                notice?.let { OfflineStatusNotice(it) }
                 Text(
                     nativeText(
                         "Clearing never deletes bookmarks, favorites, notes, reading progress, or downloaded collections."
@@ -1344,20 +1509,29 @@ private fun OfflineStorageDestination() {
                     color = colors.textSecondary
                 )
             }
-        CardColumn {
-            TextButton(
-                onClick = {
-                    runCatching {
-                        val intent = Intent(SystemSettings.ACTION_INTERNAL_STORAGE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(intent)
-                    }.onFailure {
+        }
+        item(key = "system-settings", contentType = "panel") {
+            Spacer(Modifier.height(Spacing.md))
+            CardColumn {
+                TextButton(
+                    onClick = {
                         runCatching {
-                            context.startActivity(Intent(SystemSettings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            val intent = Intent(
+                                SystemSettings.ACTION_INTERNAL_STORAGE_SETTINGS
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(intent)
+                        }.onFailure {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(
+                                        SystemSettings.ACTION_SETTINGS
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
                         }
-                    }
-                },
-                modifier = Modifier.testTag("settings.offline.systemSettings"),
-            ) { Text(nativeText("Open device storage"), color = colors.textPrimary) }
+                    },
+                    modifier = Modifier.testTag("settings.offline.systemSettings")
+                ) { Text(nativeText("Open device storage"), color = colors.textPrimary) }
                 Text(
                     nativeText(
                         "See Hadithly's total device storage from the system settings page."
@@ -1438,6 +1612,53 @@ internal fun preferredOfflineTranslation(
         }
     ).firstOrNull()
 
+private class OfflineRowState {
+    val hydratedSlugs = mutableSetOf<String>()
+    var explicitSlug by mutableStateOf<String?>(null)
+    var notice by mutableStateOf<String?>(null)
+    var checking by mutableStateOf(false)
+}
+
+private fun Modifier.offlinePanelSegment(
+    tint: Color,
+    edge: Color,
+    first: Boolean,
+    last: Boolean
+): Modifier = drawWithCache {
+    val radius = ChromeShapes.panelRadius.toPx()
+    val above = if (first) 0f else radius
+    val below = if (last) 0f else radius
+    val origin = Offset(0f, -above)
+    val panel = Size(size.width, size.height + above + below)
+    onDrawBehind {
+        clipRect {
+            drawRoundRect(tint, origin, panel, CornerRadius(radius))
+            drawRoundRect(edge, origin, panel, CornerRadius(radius), style = Stroke(.65.dp.toPx()))
+        }
+    }
+}
+
+@Composable
+internal fun LegacyLibraryDownloadRow(slug: String, name: String) {
+    val app = rememberApp()
+    val preference by app.preferences.preferences.collectAsStateWithLifecycle()
+    val revision by app.offline.revision.collectAsStateWithLifecycle()
+    val progress by app.offline.progress.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val row = remember(slug) { OfflineRowState().apply { explicitSlug = slug } }
+    val work = LibraryWorkCard(slug, slug, name, listOf(LibraryEdition(slug, name)))
+    OfflineCollectionRow(
+        work,
+        preference.translationLocale,
+        revision,
+        progress,
+        false,
+        row,
+        scope,
+        clarifyWholeDownloadRemoval = true
+    ) {}
+}
+
 @Composable
 private fun OfflineCollectionRow(
     work: LibraryWorkCard,
@@ -1445,13 +1666,15 @@ private fun OfflineCollectionRow(
     revision: Long,
     progressMap: Map<String, Double>,
     sourcesIncomplete: Boolean,
+    row: OfflineRowState,
+    scope: CoroutineScope,
+    clarifyWholeDownloadRemoval: Boolean = false,
     onLoadSources: () -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     val app = rememberApp()
     val store = app.offline
     val resources = androidx.compose.ui.platform.LocalResources.current
-    val scope = rememberCoroutineScope()
     val owner = currentLibrarySession()
     val statuses =
         remember(work, locale, revision, progressMap) {
@@ -1467,7 +1690,7 @@ private fun OfflineCollectionRow(
                     }
             }
         }
-    var explicitSlug by remember(owner, work.key, locale) { mutableStateOf<String?>(null) }
+
     val active = work.editions.firstOrNull {
         statuses[it.slug] is OfflineCollectionStatus.Downloading ||
             statuses[it.slug] is OfflineCollectionStatus.Queued ||
@@ -1478,7 +1701,7 @@ private fun OfflineCollectionRow(
             statuses[it.slug] is OfflineCollectionStatus.Paused
     }
     val edition =
-        active ?: work.editions.firstOrNull { it.slug == explicitSlug } ?: stopped
+        active ?: work.editions.firstOrNull { it.slug == row.explicitSlug } ?: stopped
             ?: work.readingEdition(
                 locale,
                 null,
@@ -1498,33 +1721,35 @@ private fun OfflineCollectionRow(
     } else {
         status is OfflineCollectionStatus.Active
     }
-    var notice by remember(owner, work.key) { mutableStateOf<String?>(null) }
-    var checking by remember(owner, work.key) { mutableStateOf(false) }
+
     var menu by remember { mutableStateOf(false) }
     var choices by remember(owner, work.key, slug) {
         mutableStateOf<OfflineStore.LayeredDownloadChoices?>(null)
     }
     var chooseTranslation by remember(owner, work.key) { mutableStateOf(false) }
     var confirmDelete by remember(owner, work.key) { mutableStateOf(false) }
-    LaunchedEffect(work, owner) {
-        work.editions.filter {
-            store.isLayeredCollection(it.slug)
-        }.forEach { store.updateLayeredInstallStatus(it.slug) }
+    LaunchedEffect(work.editions, owner) {
+        work.editions.forEach { edition ->
+            if (edition.slug !in row.hydratedSlugs && store.isLayeredCollection(edition.slug)) {
+                store.updateLayeredInstallStatus(edition.slug)
+                row.hydratedSlugs.add(edition.slug)
+            }
+        }
     }
     fun report(result: OfflineEnqueueResult) {
-        notice =
+        row.notice =
             (result as? OfflineEnqueueResult.Blocked)?.let {
                 resources.offlineNoticeText(it.reason)
             }
     }
     fun startLayered() {
-        if (checking) return
-        checking = true
-        notice = null
+        if (row.checking) return
+        row.checking = true
+        row.notice = null
         scope.launch {
             try {
                 if (owner != currentLibrarySession()) return@launch
-                val candidates = if (explicitSlug != null ||
+                val candidates = if (row.explicitSlug != null ||
                     installed
                 ) {
                     listOf(edition)
@@ -1548,7 +1773,7 @@ private fun OfflineCollectionRow(
                         if (available == null) continue
                         val option =
                             preferredOfflineTranslation(available.translations, locale) ?: continue
-                        explicitSlug = candidate.slug
+                        row.explicitSlug = candidate.slug
                         report(
                             store.downloadLayered(
                                 candidate.slug,
@@ -1561,23 +1786,23 @@ private fun OfflineCollectionRow(
                     }
                 }
                 // No translation could be verified. Base Arabic is a separate real download; don't pass an unavailable locale.
-                explicitSlug = slug
+                row.explicitSlug = slug
                 report(store.downloadLayered(slug, null))
-                if (notice == null &&
+                if (row.notice == null &&
                     locale != "ar"
                 ) {
-                    notice =
+                    row.notice =
                         resources.getString(R.string.offline_arabic_download_notice)
                 }
             } finally {
-                checking = false
+                row.checking = false
             }
         }
     }
     fun loadChoices() {
-        if (checking) return
-        checking = true
-        notice = null
+        if (row.checking) return
+        row.checking = true
+        row.notice = null
         scope.launch {
             try {
                 val result = store.layeredDownloadChoices(slug)
@@ -1586,7 +1811,7 @@ private fun OfflineCollectionRow(
                     choices = result
                     chooseTranslation = true
                 } else {
-                    notice =
+                    row.notice =
                         resources.nativeText(
                             "Could not reach the server. Try again when you are online."
                         )
@@ -1596,12 +1821,12 @@ private fun OfflineCollectionRow(
             ) {
                 throw cancelled
             } catch (_: Exception) {
-                notice =
+                row.notice =
                     resources.nativeText(
                         "Could not reach the server. Try again when you are online."
                     )
             } finally {
-                checking = false
+                row.checking = false
             }
         }
     }
@@ -1648,7 +1873,7 @@ private fun OfflineCollectionRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            CollectionCover(slug, Modifier.size(width = 38.dp, height = 56.dp))
+            CollectionCover(slug, Modifier.size(width = 38.dp, height = 56.dp), thumbnail = true)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     work.title,
@@ -1675,7 +1900,7 @@ private fun OfflineCollectionRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 when {
-                    checking -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    row.checking -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                     }
                     status is OfflineCollectionStatus.Downloading ||
@@ -1754,7 +1979,7 @@ private fun OfflineCollectionRow(
                             Icons.Filled.MoreHoriz,
                             stringResource(R.string.offline_collection_actions),
                             "$tag.more",
-                            !checking
+                            !row.checking
                         ) {
                             menu =
                                 true
@@ -1775,9 +2000,10 @@ private fun OfflineCollectionRow(
                                         },
                                         enabled = !activeDownload,
                                         onClick = {
-                                            explicitSlug = other.slug
-                                            notice = null
-                                            menu = false
+                                            row.explicitSlug = other.slug
+                                            row.notice = null
+                                            menu =
+                                                false
                                         },
                                         modifier = Modifier.testTag(
                                             "settings.offline.edition.${other.slug}"
@@ -1838,8 +2064,8 @@ private fun OfflineCollectionRow(
                                 }
                                 for (translation in store.managedLayeredTranslations(slug)) {
                                     val layer = translation.layer.manifest
-                                    val label =
-                                        "${layer.edition.publisher} · ${layer.locale} · ${layer.edition.revision}"
+                                    val label = "${layer.edition.publisher} · ${layer.locale} · " +
+                                        "${layer.edition.revision}"
                                     if (translation.canRollback) {
                                         DropdownMenuItem(text = {
                                             Text("${nativeText("Roll back")} · $label")
@@ -1886,14 +2112,14 @@ private fun OfflineCollectionRow(
                                     modifier = Modifier.testTag("$tag.downloadOverlay"),
                                     onClick = {
                                         menu = false
-                                        checking = true
+                                        row.checking = true
                                         scope.launch {
                                             try {
                                                 val result = store.syncTranslationOverlay(
                                                     slug,
                                                     locale
                                                 )
-                                                notice = resources.nativeText(
+                                                row.notice = resources.nativeText(
                                                     when (result) {
                                                         "ready", "unchanged" -> "Downloaded"
                                                         "absent" ->
@@ -1910,19 +2136,19 @@ private fun OfflineCollectionRow(
                                                 if (cancelled !is TimeoutCancellationException) {
                                                     throw cancelled
                                                 }
-                                                notice =
+                                                row.notice =
                                                     resources.nativeText(
                                                         "Could not reach the server. Try again when you are online."
                                                     )
                                             } catch (
                                                 _: Exception
                                             ) {
-                                                notice =
+                                                row.notice =
                                                     resources.nativeText(
                                                         "This file failed validation. Your installed copy still works."
                                                     )
                                             } finally {
-                                                checking = false
+                                                row.checking = false
                                             }
                                         }
                                     }
@@ -1967,7 +2193,7 @@ private fun OfflineCollectionRow(
             else -> null
         }
         if (status == OfflineCollectionStatus.Verifying ||
-            checking
+            row.checking
         ) {
             LinearProgressIndicator(Modifier.fillMaxWidth().testTag("$tag.progress"))
         } else if (fraction !=
@@ -1977,7 +2203,7 @@ private fun OfflineCollectionRow(
                 fraction.toFloat().coerceIn(0f, 1f)
             }, modifier = Modifier.fillMaxWidth().testTag("$tag.progress"))
         }
-        notice?.let { Text(it, style = ChromeType.caption, color = colors.textSecondary) }
+        row.notice?.let { Text(it, style = ChromeType.caption, color = colors.textSecondary) }
     }
     if (chooseTranslation) {
         choices?.let { availableChoices ->
@@ -2050,7 +2276,17 @@ private fun OfflineCollectionRow(
                 confirmDelete = false
             },
             title = { Text(nativeText("Delete download")) },
-            text = { Text(stringResource(R.string.offline_remove_download_hint)) },
+            text = {
+                Text(
+                    if (clarifyWholeDownloadRemoval) {
+                        nativeText(
+                            "Removing Arabic also removes all downloaded translations for this edition."
+                        )
+                    } else {
+                        stringResource(R.string.offline_remove_download_hint)
+                    }
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
@@ -2107,153 +2343,355 @@ private fun offlineStatusLine(
 
 // ── Notifications (ported from the pre-S1 card) ────────────────────────────
 
+private data class DailyNotificationDraft(val enabled: Boolean = false, val time: String = "08:00")
+private data class NotificationSaveRequest(
+    val owner: LibrarySyncSession?,
+    val guest: Boolean,
+    val goal: GoalReminderPreferences,
+    val daily: DailyNotificationDraft,
+    val updateGoal: Boolean,
+    val updateDaily: Boolean
+) {
+    val requiresPermission: Boolean get() = updateGoal && goal.enabled ||
+        updateDaily && daily.enabled
+}
+
+@Composable
+private fun NotificationToggleRow(
+    title: String,
+    icon: ImageVector,
+    value: Boolean,
+    enabled: Boolean,
+    tag: String,
+    onChange: (Boolean) -> Unit
+) {
+    val colors = LocalHadithlyColors.current
+    val view = LocalView.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .toggleable(
+                value,
+                enabled = enabled,
+                role = androidx.compose.ui.semantics.Role.Switch,
+                onValueChange = { next ->
+                    view.performAppHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onChange(next)
+                }
+            ).testTag(tag).padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(icon, null, tint = colors.textPrimary, modifier = Modifier.size(21.dp))
+        Text(
+            title,
+            style = ChromeType.body,
+            color = colors.textPrimary,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = value,
+            enabled = enabled,
+            onCheckedChange = null,
+            colors = paletteSwitchColors()
+        )
+    }
+}
+
 @Composable
 private fun NotificationDestination(onShowSignIn: () -> Unit) {
     val app = rememberApp()
     val colors = LocalHadithlyColors.current
     val context = LocalContext.current
-    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val session by Clerk.sessionFlow.collectAsStateWithLifecycle()
+    val ready by Clerk.isInitialized.collectAsStateWithLifecycle()
     val owner = session?.planOwner()?.takeIf { it == currentLibrarySession() }
-    val enabled by app.settings.dailyNotificationEnabled.collectAsStateWithLifecycle()
-    val time by app.settings.dailyNotificationTime.collectAsStateWithLifecycle()
+    val guest = ready && session == null && Clerk.user == null && currentLibrarySession() == null
+    val scopeReady = owner != null || guest
+    val activity = LocalGuestReadingActivity.current
+    val readingScopeValid = if (owner != null) {
+        activity?.ownsVerifiedSession(owner) == true
+    } else {
+        guest && activity?.ownsVerifiedGuest() == true
+    }
+    val goalReady = readingScopeValid && activity != null && !activity.storageUnavailable &&
+        activity.progress.trackingEnabled && activity.progress.goal?.isValid == true
+    val selectedReadingDays = activity?.progress?.goal?.let { goal ->
+        val names = java.text.DateFormatSymbols.getInstance(
+            LocalConfiguration.current.locales[0]
+        ).shortWeekdays
+        (0..6).filter { goal.weekdays and (1 shl it) != 0 }
+            .joinToString(", ") { names[(it + 1) % 7 + 1] }
+    }.orEmpty()
+    val savedGoal by app.settings.goalReminder.collectAsStateWithLifecycle()
+    var draftGoal by remember(owner, guest, savedGoal) { mutableStateOf(savedGoal) }
+    var savedDaily by remember(owner) { mutableStateOf<DailyNotificationDraft?>(null) }
+    var draftDaily by remember(owner) { mutableStateOf(DailyNotificationDraft()) }
+    var dailyLoadFailed by remember(owner) { mutableStateOf(false) }
+    var reloadDaily by remember(owner) { mutableStateOf(0) }
     val pushState by app.push.state.collectAsStateWithLifecycle()
     val notificationSyncFailed by app.session.notificationSyncFailed.collectAsStateWithLifecycle()
-    var draftEnabled by remember(owner, enabled) { mutableStateOf(enabled) }
-    var draftTime by remember(owner, time) { mutableStateOf(time) }
-    var showTimePicker by remember(owner) { mutableStateOf(false) }
-    var status by remember(owner) { mutableStateOf<String?>(null) }
-    var saving by remember(owner) { mutableStateOf(false) }
-    var permissionOwner by remember { mutableStateOf<LibrarySyncSession?>(null) }
-    val dirty = draftEnabled != enabled || draftTime != time
+    var timePicker by remember(owner, guest) { mutableStateOf<String?>(null) }
+    var status by remember(owner, guest) { mutableStateOf<String?>(null) }
+    var saving by remember(owner, guest) { mutableStateOf(false) }
+    var pendingPermission by remember { mutableStateOf<NotificationSaveRequest?>(null) }
+    var requestingGoalPermission by rememberSaveable { mutableStateOf(false) }
+    var triedGoalPermission by rememberSaveable { mutableStateOf(false) }
+    val goalDirty = draftGoal != savedGoal
+    val dailyDirty = savedDaily?.let { draftDaily != it } == true
+    val dirty = goalDirty || dailyDirty
+    val scroll = rememberScrollState()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    fun permissionEnabled() =
+        androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+    var permissionAllowed by remember { mutableStateOf(permissionEnabled()) }
+    DisposableEffect(lifecycle, activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val allowed = permissionEnabled()
+                if (allowed != permissionAllowed) activity?.refreshGoalReminderPermission()
+                permissionAllowed = allowed
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    fun remainsCurrent(request: NotificationSaveRequest): Boolean {
+        if (currentLibrarySession() != request.owner) return false
+        return request.owner != null || request.guest && Clerk.session == null && Clerk.user == null
+    }
+    LaunchedEffect(owner, reloadDaily) {
+        savedDaily = null
+        dailyLoadFailed = false
+        val captured = owner ?: return@LaunchedEffect
+        try {
+            val row = app.repository.currentDailyNotificationUser()
+            if (captured != currentLibrarySession()) return@LaunchedEffect
+            if (row == null || row.clerkId != captured.subject) {
+                dailyLoadFailed = true
+                return@LaunchedEffect
+            }
+            val time =
+                row.dailyNotificationTime?.takeIf {
+                    Regex("^(?:[01][0-9]|2[0-3]):[0-5][0-9]$").matches(it)
+                }
+                    ?: "08:00"
+            val result = DailyNotificationDraft(row.dailyNotificationEnabled ?: false, time)
+            savedDaily = result
+            draftDaily = result
+            app.settings.setDailyNotificationEnabled(result.enabled)
+            app.settings.setDailyNotificationTime(result.time)
+        } catch (
+            cancelled: CancellationException
+        ) {
+            throw cancelled
+        } catch (
+            _: Exception
+        ) {
+            if (captured == currentLibrarySession()) dailyLoadFailed = true
+        }
+    }
 
-    fun persist(captured: LibrarySyncSession, nextEnabled: Boolean, nextTime: String) {
-        if (saving || captured != currentLibrarySession()) return
+    fun persist(request: NotificationSaveRequest) {
+        if (saving || !remainsCurrent(request)) return
+        if (request.requiresPermission && !permissionEnabled()) {
+            permissionAllowed = false
+            status = "Notifications are not allowed in system settings."
+            return
+        }
         saving = true
         status = null
-        app.session.cancelOnboardingNotificationGrant()
         scope.launch {
             try {
-                if (captured != currentLibrarySession()) return@launch
-                if (nextEnabled) app.push.requestAndSaveToken()
-                val current = app.preferences.preferences.value
-                app.repository.setDailyNotification(
-                    nextEnabled,
-                    nextTime,
-                    DevicePushProfile(
-                        timezoneId = PushNotificationManager.timezoneId(),
-                        uiLocale = current.uiLocale,
-                        translationLocale = current.translationLocale
+                if (!remainsCurrent(request)) return@launch
+                if (request.updateDaily) {
+                    val captured = request.owner ?: return@launch
+                    val binding = app.librarySync.captureWriteContext()
+                    val capability = app.librarySync.capability(binding)
+                    if (request.daily.enabled) app.push.requestAndSaveToken()
+                    if (!remainsCurrent(request)) return@launch
+                    val current = app.preferences.preferences.value
+                    app.repository.setDailyNotification(
+                        request.daily.enabled,
+                        request.daily.time,
+                        DevicePushProfile(
+                            timezoneId = PushNotificationManager.timezoneId(),
+                            uiLocale = current.uiLocale,
+                            translationLocale = current.translationLocale
+                        ),
+                        capability
                     )
-                )
-                if (captured != currentLibrarySession()) return@launch
-                app.settings.setDailyNotificationEnabled(nextEnabled)
-                app.settings.setDailyNotificationTime(nextTime)
+                    if (!remainsCurrent(request) ||
+                        captured != currentLibrarySession()
+                    ) {
+                        return@launch
+                    }
+                    app.librarySync.capability(binding)
+                    app.session.cancelOnboardingNotificationGrant()
+                    app.settings.setDailyNotificationEnabled(request.daily.enabled)
+                    app.settings.setDailyNotificationTime(request.daily.time)
+                    savedDaily = request.daily
+                }
+                if (request.updateGoal && remainsCurrent(request)) {
+                    val latestScope = if (request.owner !=
+                        null
+                    ) {
+                        activity?.ownsVerifiedSession(request.owner) == true
+                    } else {
+                        request.guest && activity?.ownsVerifiedGuest() == true
+                    }
+                    if (request.goal.enabled &&
+                        (
+                            !latestScope || activity == null || activity.storageUnavailable ||
+                                !activity.progress.trackingEnabled ||
+                                activity.progress.goal?.isValid != true
+                            )
+                    ) {
+                        status = "Set a reading goal on Home to use reminders."
+                        return@launch
+                    }
+                    app.settings.setGoalReminder(request.goal)
+                }
             } catch (
                 error: CancellationException
             ) {
                 throw error
             } catch (_: Exception) {
-                if (captured ==
-                    currentLibrarySession()
-                ) {
-                    status = "Could not save notification settings."
+                if (remainsCurrent(request)) {
+                    status =
+                        "Could not save notification settings. Please try again."
                 }
             } finally {
-                if (captured == currentLibrarySession()) saving = false
+                if (remainsCurrent(request)) saving = false
             }
         }
     }
+    val goalPermissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            requestingGoalPermission = false
+            permissionAllowed = permissionEnabled()
+            activity?.refreshGoalReminderPermission()
+        }
     val permissionLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            val captured = permissionOwner
-            permissionOwner = null
-            if (captured == null ||
-                captured != currentLibrarySession()
+            val request = pendingPermission
+            pendingPermission = null
+            permissionAllowed = permissionEnabled()
+            if (request == null ||
+                !remainsCurrent(request)
             ) {
                 return@rememberLauncherForActivityResult
             }
-            if (granted) {
-                persist(captured, true, draftTime)
+            if (granted && permissionAllowed) {
+                persist(request)
             } else {
-                draftEnabled = false
                 status = "Notifications are not allowed in system settings."
             }
         }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 8.dp),
+            Modifier.weight(1f).settingsTopScrollEdge { scroll.value.toFloat() }
+                .verticalScroll(scroll).testTag("settings.pageScroll"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (owner == null) {
-                Text(
-                    nativeText("Sign in to receive the daily hadith on this device."),
-                    style = ChromeType.body,
-                    color = colors.textSecondary
-                )
-                com.hadithly.app.core.theme.PrimaryAction(
-                    nativeText("Sign in"),
-                    onClick = onShowSignIn,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            } else {
+            SettingsPageHeading(SettingsDestination.NOTIFICATIONS.localizedTitle())
+            if (scopeReady) {
                 Column(Modifier.fillMaxWidth().insetPanel()) {
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                            .toggleable(
-                                draftEnabled,
-                                enabled = app.push.isConfigured && !saving,
-                                role = androidx.compose.ui.semantics.Role.Switch,
-                                onValueChange = { next ->
-                                    view.performAppHapticFeedback(
-                                        HapticFeedbackConstants.KEYBOARD_TAP
-                                    )
-                                    draftEnabled = next
-                                    status = null
-                                }
-                            ).testTag(
-                                "settings.notificationsToggle"
-                            ).padding(horizontal = 16.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    NotificationToggleRow(
+                        nativeText("Goal reminders"),
+                        Icons.Filled.Notifications,
+                        draftGoal.enabled,
+                        !saving && (goalReady || draftGoal.enabled),
+                        "settings.notifications.goal"
                     ) {
-                        Icon(
-                            Icons.Filled.Notifications,
-                            null,
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(21.dp)
-                        )
-                        Text(
-                            stringResource(R.string.app_daily_hadith),
-                            style = ChromeType.body,
-                            color = colors.textPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Switch(
-                            checked = draftEnabled,
-                            enabled = app.push.isConfigured && !saving,
-                            onCheckedChange = null,
-                            colors = paletteSwitchColors()
-                        )
+                        draftGoal = draftGoal.copy(enabled = it)
+                        status = null
                     }
-                    if (draftEnabled && app.push.isConfigured) {
+                    if (draftGoal.enabled) {
+                        ProfileRowDivider()
+                        NotificationToggleRow(
+                            nativeText("Smart timing"),
+                            Icons.Filled.Sync,
+                            draftGoal.smart,
+                            !saving,
+                            "settings.notifications.smart"
+                        ) {
+                            draftGoal =
+                                draftGoal.copy(smart = it)
+                        }
                         ProfileRowDivider()
                         ProfileNavigationRow(
                             nativeText("Time"),
                             Icons.Filled.AccessTime,
-                            "settings.notificationsTime",
-                            draftTime
-                        ) { if (!saving) showTimePicker = true }
+                            "settings.notifications.goalTime",
+                            draftGoal.time
+                        ) { if (!saving) timePicker = "goal" }
                     }
                 }
-                if (!app.push.isConfigured) {
+                if (!goalReady) {
                     Text(
-                        stringResource(R.string.profile_notifications_unavailable),
+                        nativeText("Set a reading goal on Home to use reminders."),
+                        style = ChromeType.caption,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                } else if (draftGoal.enabled) {
+                    if (selectedReadingDays.isNotEmpty()) {
+                        Text(
+                            selectedReadingDays,
+                            style = ChromeType.caption,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.notification_smart_explanation),
+                        style = ChromeType.caption,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+            }
+            if (owner != null) {
+                if (savedDaily != null) {
+                    Column(Modifier.fillMaxWidth().insetPanel()) {
+                        NotificationToggleRow(
+                            stringResource(R.string.app_daily_hadith),
+                            Icons.AutoMirrored.Filled.MenuBook,
+                            draftDaily.enabled,
+                            !saving && (app.push.isConfigured || draftDaily.enabled),
+                            "settings.notificationsToggle"
+                        ) {
+                            draftDaily = draftDaily.copy(enabled = it)
+                            status = null
+                        }
+                        if (draftDaily.enabled) {
+                            ProfileRowDivider()
+                            ProfileNavigationRow(
+                                nativeText("Time"),
+                                Icons.Filled.AccessTime,
+                                "settings.notificationsTime",
+                                draftDaily.time
+                            ) { if (!saving) timePicker = "daily" }
+                        }
+                    }
+                    if (!app.push.isConfigured) {
+                        Text(
+                            stringResource(R.string.profile_notifications_unavailable),
+                            style = ChromeType.caption,
+                            color = colors.textSecondary
+                        )
+                    }
+                } else if (dailyLoadFailed) {
+                    Text(
+                        nativeText("Could not load notification settings."),
                         style = ChromeType.caption,
                         color = colors.textSecondary
                     )
+                    TextButton(onClick = { reloadDaily++ }) { Text(nativeText("Retry")) }
+                } else {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                 }
                 if (notificationSyncFailed) {
                     Text(
@@ -2265,83 +2703,157 @@ private fun NotificationDestination(onShowSignIn: () -> Unit) {
                         if (owner ==
                             currentLibrarySession()
                         ) {
-                            app.session.retryOnboardingNotificationGrant()
+                            scope.launch {
+                                app.session.completeSignIn()
+                                reloadDaily++
+                            }
                         }
                     }) { Text(nativeText("Retry")) }
                 }
-                val stateLine = status ?: (pushState as? PushRegistrationState.Failed)?.message
-                stateLine?.let {
-                    Text(
-                        runtimeNoticeText(
-                            it,
-                            "Could not register this device. Check your connection and try again."
-                        ),
-                        style = ChromeType.caption,
-                        color = colors.textSecondary
-                    )
+            } else if (session == null) {
+                Text(
+                    nativeText("Sign in to receive the daily hadith on this device."),
+                    style = ChromeType.caption,
+                    color = colors.textSecondary,
+                    modifier = Modifier.testTag("settings.notifications.signedOut")
+                )
+                TextButton(onClick = onShowSignIn) {
+                    Text(nativeText("Sign in"), color = colors.accent)
                 }
             }
+            val canRequestGoalPermission =
+                scopeReady && goalReady && savedGoal.enabled && draftGoal.enabled &&
+                    !permissionAllowed && !triedGoalPermission && Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) != PackageManager.PERMISSION_GRANTED
+            if (canRequestGoalPermission) {
+                val language = LocalConfiguration.current.locales[0].toLanguageTag()
+                TextButton(
+                    onClick = {
+                        requestingGoalPermission = true
+                        triedGoalPermission = true
+                        goalPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    },
+                    enabled = !saving && pendingPermission == null && !requestingGoalPermission,
+                    modifier = Modifier.testTag("settings.notifications.allow")
+                ) {
+                    Text(
+                        PreviewOnboardingCopy.get("Allow notifications", language),
+                        color = colors.accent
+                    )
+                }
+            } else if (!permissionAllowed && scopeReady &&
+                (
+                    draftGoal.enabled || draftDaily.enabled ||
+                        status == "Notifications are not allowed in system settings."
+                    )
+            ) {
+                Text(
+                    nativeText("Notifications are not allowed in system settings."),
+                    style = ChromeType.caption,
+                    color = colors.textSecondary
+                )
+                TextButton(onClick = {
+                    context.startActivity(
+                        Intent(SystemSettings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(
+                                SystemSettings.EXTRA_APP_PACKAGE,
+                                context.packageName
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }) { Text(nativeText("Open Settings"), color = colors.accent) }
+            }
+            val stateLine = status ?: (pushState as? PushRegistrationState.Failed)?.message
+            stateLine?.let {
+                Text(
+                    runtimeNoticeText(
+                        it,
+                        "Could not save notification settings. Please try again."
+                    ),
+                    style = ChromeType.caption,
+                    color = colors.textSecondary
+                )
+            }
         }
-        if (owner != null) {
-            com.hadithly.app.core.theme.PrimaryAction(
-                nativeText("Save"),
-                modifier = Modifier.fillMaxWidth().testTag("settings.notificationsSave"),
-                enabled =
-                dirty && (!draftEnabled || app.push.isConfigured) && !saving &&
-                    permissionOwner == null,
+        if (scopeReady) {
+            com.hadithly.app.features.onboarding.PreviewPrimaryAction(
+                text = nativeText("Save"),
+                tag = "settings.notificationsSave",
+                enabled = saving || dirty && (!goalDirty || !draftGoal.enabled || goalReady) &&
+                    (!dailyDirty || !draftDaily.enabled || app.push.isConfigured),
+                interactive = !saving && pendingPermission == null && !requestingGoalPermission,
                 busy = saving,
                 onClick = {
-                    if (owner != currentLibrarySession()) return@PrimaryAction
-                    view.performAppHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    if (draftEnabled && Build.VERSION.SDK_INT >= 33 &&
+                    val request =
+                        NotificationSaveRequest(
+                            owner,
+                            guest,
+                            draftGoal,
+                            draftDaily,
+                            goalDirty,
+                            dailyDirty
+                        )
+                    if (!remainsCurrent(request) || requestingGoalPermission) {
+                        return@PreviewPrimaryAction
+                    }
+                    if (request.requiresPermission && Build.VERSION.SDK_INT >= 33 &&
                         ContextCompat.checkSelfPermission(
                             context,
                             Manifest.permission.POST_NOTIFICATIONS
                         ) !=
                         PackageManager.PERMISSION_GRANTED
                     ) {
-                        permissionOwner = owner
+                        pendingPermission = request
                         permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     } else {
-                        persist(owner, draftEnabled, draftTime)
+                        persist(request)
                     }
                 }
             )
         }
     }
 
-    if (showTimePicker) {
-        val parts = draftTime.split(":").mapNotNull(String::toIntOrNull)
-        val picker =
-            rememberTimePickerState(
-                initialHour = parts.getOrElse(0) {
-                    8
-                },
-                initialMinute = parts.getOrElse(1) { 0 },
-                is24Hour = true
-            )
-        AlertDialog(
-            onDismissRequest = { showTimePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    draftTime =
-                        String.format(
+    timePicker?.let { target ->
+        val time = if (target == "goal") draftGoal.time else draftDaily.time
+        val parts = time.split(":").mapNotNull(String::toIntOrNull)
+        key(target) {
+            val picker =
+                rememberTimePickerState(
+                    initialHour = parts.getOrElse(0) {
+                        8
+                    },
+                    initialMinute = parts.getOrElse(1) { 0 },
+                    is24Hour = true
+                )
+            AlertDialog(
+                onDismissRequest = { timePicker = null },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val selected = String.format(
                             java.util.Locale.ROOT,
                             "%02d:%02d",
                             picker.hour,
                             picker.minute
                         )
-                    showTimePicker = false
-                }) { Text(nativeText("Done"), color = colors.accent) }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showTimePicker = false
-                }) { Text(nativeText("Cancel"), color = colors.textSecondary) }
-            },
-            text = { TimePicker(state = picker) },
-            containerColor = colors.surface
-        )
+                        if (target == "goal") {
+                            draftGoal = draftGoal.copy(time = selected)
+                        } else {
+                            draftDaily = draftDaily.copy(time = selected)
+                        }
+                        timePicker = null
+                    }) { Text(nativeText("Done"), color = colors.accent) }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        timePicker = null
+                    }) { Text(nativeText("Cancel"), color = colors.textSecondary) }
+                },
+                text = { TimePicker(state = picker) },
+                containerColor = colors.surface
+            )
+        }
     }
 }
 
@@ -2398,7 +2910,7 @@ internal fun observeSettingsPlan(session: LibrarySyncSession?, retry: Int = 0): 
 }
 
 @Composable
-private fun SubscriptionDestination() {
+private fun SubscriptionDestination(onBack: () -> Unit) {
     val app = rememberApp()
     val colors = LocalHadithlyColors.current
     val uriHandler = LocalUriHandler.current
@@ -2409,8 +2921,25 @@ private fun SubscriptionDestination() {
     var restoring by remember(session) { mutableStateOf(false) }
     val plan = observeSettingsPlan(session, retry)
     val status = plan.status
+    val verifiedSession = session?.takeIf { it == currentLibrarySession() }
+    val member = SettingsSubscription.showsMember(
+        status,
+        verifiedSession,
+        verifiedSession?.let(app.purchases::hasVerifiedProFor) == true
+    )
+    if (member && verifiedSession != null) {
+        com.hadithly.app.features.purchases.QuotaPaywallSheet(
+            purchases = app.purchases,
+            onDismiss = onBack,
+            onUnlocked = {},
+            entry = com.hadithly.app.features.purchases.PaywallEntry.General(verifiedSession),
+            memberManagement = true,
+            memberStatus = SettingsSubscription.verifiedMemberStatus(status, verifiedSession)
+        )
+        return
+    }
 
-    ScrollColumn {
+    ScrollColumn(title = SettingsDestination.SUBSCRIPTION.localizedTitle()) {
         CardColumn {
             if (session == null) {
                 Text(
@@ -2428,29 +2957,30 @@ private fun SubscriptionDestination() {
                     TextButton(onClick = { retry += 1 }) {
                         Text(nativeText("Try again"), color = colors.interactive)
                     }
-                } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                } else if (SettingsSubscription.canOpenOffer(
+                        status,
+                        verifiedSession,
+                        verifiedSession?.let(app.purchases::hasVerifiedProFor) == true
+                    )
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             nativeText(SettingsSubscription.displayName(status?.subscriptionTier)),
                             style = ChromeType.section,
                             color = colors.textPrimary,
                             modifier = Modifier.weight(1f)
                         )
-                    if (status?.subscriptionTier == "pro") {
-                            Text(
-                                nativeText("Active"),
-                                style = ChromeType.caption,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.accent
-                            )
-                        }
                     }
+                } else {
+                    Text(
+                        nativeText("Subscription details could not load"),
+                        color = colors.textSecondary
+                    )
+                    TextButton(onClick = {
+                        retry += 1
+                    }) { Text(nativeText("Try again"), color = colors.interactive) }
                 }
-                Text(
-                    androidx.compose.ui.res.stringResource(com.hadithly.app.R.string.q2_quota),
-                    style = ChromeType.caption,
-                    color = colors.textSecondary
-                )
+
                 TextButton(
                     enabled = !restoring,
                     onClick = {
@@ -2482,7 +3012,7 @@ private fun SubscriptionDestination() {
                         }
                     )
                 }) {
-                    Text(nativeText("Manage subscription"), color = colors.textSecondary)
+                    Text(stringResource(R.string.subscription_manage), color = colors.textSecondary)
                 }
                 SettingsDisclosure(
                     stringResource(R.string.profile_details),
@@ -2606,7 +3136,7 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
             }
         }
 
-    ScrollColumn {
+    ScrollColumn(title = SettingsDestination.PRIVACY_AND_DATA.localizedTitle()) {
         SettingsDisclosure(
             stringResource(R.string.la2_usage),
             nativeText(
@@ -2715,11 +3245,6 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
                 uriHandler.openUri(SettingsLinks.PRIVACY)
             })
             PolicyRow(title = "Terms of Use", onClick = { uriHandler.openUri(SettingsLinks.TERMS) })
-            PolicyRow(
-                title = "How deletion works",
-                onClick = { uriHandler.openUri(SettingsLinks.DELETE_ACCOUNT_INFO) },
-                modifier = Modifier.testTag("settings.deletionInfo")
-            )
         }
     }
 
@@ -2751,9 +3276,7 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
                     onClick = {
                         showExportConfirm = false
                         try {
-                            val captured =
-                                exportScope
-                                    ?: throw LibrarySyncFailure.SessionChanged
+                            val captured = exportScope ?: throw LibrarySyncFailure.SessionChanged
                             app.librarySync.capability(captured)
                             exporting = true
                             saveDocument.launch(SettingsExport.fileName())
@@ -2803,7 +3326,6 @@ private fun AccountDeletionSection(
     } else {
         CardColumn {
             deleteControl()
-            AccountDeletionWarning(style = ChromeType.caption, color = colors.textSecondary)
         }
     }
     if (pending != null || deleting) {
@@ -2965,8 +3487,11 @@ private fun SettingsAccountConfirmSheet(
                     } else {
                         colors.interactive
                     },
-                    contentColor =
-                    if (destructive) MaterialTheme.colorScheme.onError else colors.onInteractive
+                    contentColor = if (destructive) {
+                        MaterialTheme.colorScheme.onError
+                    } else {
+                        colors.onInteractive
+                    }
                 )
             ) {
                 Text(action, fontWeight = FontWeight.SemiBold)
@@ -3013,7 +3538,7 @@ internal fun HelpSupportDestination() {
     val context = LocalContext.current
     val feedback = feedbackSettingsAccess()
     var emailUnavailable by remember { mutableStateOf(false) }
-    ScrollColumn {
+    ScrollColumn(title = SettingsDestination.HELP_AND_SUPPORT.localizedTitle()) {
         Column(Modifier.fillMaxWidth().insetPanel()) {
             if (feedback != null) {
                 ProfileNavigationRow(
@@ -3097,7 +3622,7 @@ private fun AboutLegalDestination(onAcknowledgements: () -> Unit) {
             )?.toBitmap(256, 256)?.asImageBitmap()
         }.getOrNull()
     }
-    ScrollColumn {
+    ScrollColumn(title = SettingsDestination.ABOUT_AND_LEGAL.localizedTitle()) {
         Column(
             Modifier.fillMaxWidth().padding(vertical = 30.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -3146,7 +3671,7 @@ private fun AboutLegalDestination(onAcknowledgements: () -> Unit) {
 private fun AcknowledgementsDestination() {
     val colors = LocalHadithlyColors.current
     val uriHandler = LocalUriHandler.current
-    ScrollColumn {
+    ScrollColumn(title = stringResource(R.string.profile_acknowledgements)) {
         CardColumn {
             Text("Ambiment", style = ChromeType.section, color = colors.textPrimary)
             Text("Kevin MacLeod", style = ChromeType.label, color = colors.textSecondary)
@@ -3243,27 +3768,19 @@ private fun SettingsDisclosure(
 @Composable
 private fun ScrollColumn(
     scrollState: ScrollState = rememberScrollState(),
-    featherScrollEdge: Boolean = false,
+    title: String? = null,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
-    val colors = LocalHadithlyColors.current
     Column(
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
         modifier = Modifier.fillMaxSize()
-            .then(
-                if (featherScrollEdge) {
-                    Modifier.floatingSheetScrollEdge(
-                        scrollState,
-                        colors.background
-                    )
-                } else {
-                    Modifier
-                }
-            )
-            .verticalScroll(scrollState)
-            .padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 28.dp),
-        content = content
-    )
+            .settingsTopScrollEdge { scrollState.value.toFloat() }
+            .verticalScroll(scrollState).testTag("settings.pageScroll")
+            .padding(horizontal = 20.dp).padding(bottom = 28.dp)
+    ) {
+        if (title != null) SettingsPageHeading(title)
+        content()
+    }
 }
 
 @Composable
@@ -3291,6 +3808,11 @@ internal fun SettingsSingleChoiceRow(
     transientPress: Boolean = false
 ) {
     val colors = LocalHadithlyColors.current
+    val hapticView = LocalView.current
+    val choose = {
+        if (!selected) hapticView.performAppHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        onClick()
+    }
     val choiceModifier = if (transientPress) {
         val interactions = remember { MutableInteractionSource() }
         val pressed by interactions.collectIsPressedAsState()
@@ -3306,12 +3828,12 @@ internal fun SettingsSingleChoiceRow(
                 interactionSource = interactions,
                 indication = null,
                 role = androidx.compose.ui.semantics.Role.RadioButton,
-                onClick = onClick
+                onClick = choose
             )
     } else {
         Modifier.selectable(
             selected = selected,
-            onClick = onClick,
+            onClick = choose,
             role = androidx.compose.ui.semantics.Role.RadioButton
         )
     }

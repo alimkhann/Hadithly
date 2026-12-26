@@ -468,4 +468,20 @@
     <string name="profile_avatar_default" formatted="false">Aikoni chaguomsingi</string>
     <string name="profile_avatar_choose" formatted="false">Chagua picha</string>
     <string name="profile_avatar_google" formatted="false">Picha ya Google</string>
+    <string name="notification_goal_reminders" formatted="false">Vikumbusho vya lengo</string>
+    <string name="notification_smart_timing" formatted="false">Muda mahiri</string>
+    <string name="notification_smart" formatted="false">Mahiri</string>
+    <string name="notification_goal_required" formatted="false">Weka lengo la kusoma kwenye Mwanzo ili kutumia vikumbusho.</string>
+    <string name="notification_smart_explanation" formatted="false">Muda mahiri hukukumbusha dakika 30 kabla ya muda wako wa kawaida wa kusoma. Kabla ya hapo, hutumia muda uliochagua.</string>
+    <string name="notification_load_failed" formatted="false">Imeshindwa kupakia mipangilio ya arifa.</string>
+    <string name="native_3d73481973ad" formatted="false">Upatikanaji wa tafsiri</string>
+    <string name="native_2ef42ec21d93" formatted="false">Zilizochapishwa</string>
+    <string name="native_6be36ca49ee8" formatted="false">Zinazokosekana</string>
+    <string name="native_040f7884d3b5" formatted="false">Hazijapimwa</string>
+    <string name="native_ddd64032da29" formatted="false">Matoleo yaliyosakinishwa pekee</string>
+    <string name="native_616a1367be8c" formatted="false">Upatikanaji wa tafsiri za AI na tafsiri zinazokosekana bado haujapimwa.</string>
+    <string name="native_0a02c301535c" formatted="false">Takwimu za upatikanaji hazipatikani</string>
+    <string name="native_06a9e89d2ef3" formatted="false">Vitendo vya mkusanyo</string>
+    <string name="native_db077d9d40ed" formatted="false">Dhibiti vipakuliwa</string>
+    <string name="native_a19be0d43434" formatted="false">Kuondoa maandishi ya Kiarabu pia huondoa tafsiri zote zilizopakuliwa za toleo hili.</string>
 </resources>

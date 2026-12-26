@@ -39,6 +39,7 @@ struct ReadingProgress: Equatable {
     let daysRead: Int
     var historyStartDay: String? = nil
     var trends: ReadingTrends? = nil
+    var smartReminderMinute: Int? = nil
 
     var completedToday: Bool { targetMinutes > 0 && todayMillis >= Int64(targetMinutes) * 60_000 }
     var weekMillis: Int64 { days.reduce(0) { $0 + $1.millis } }
@@ -150,6 +151,22 @@ struct ReadingLedger: Codable {
         } else {
             intervals.append(interval)
         }
+    }
+
+    func habitualReminderMinute(today: Int, zone: TimeZone) -> Int? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let recent = intervals.filter { $0.day >= today - 14 && $0.day < today }
+        let onsets = Dictionary(grouping: recent, by: \.day).compactMap { day, intervals -> Int? in
+            guard intervals.reduce(Int64(0), { $0 + max(0, $1.end - $1.start) }) >= 120_000,
+                let onset = intervals.filter({ $0.end - $0.start >= 30_000 }).map(\.start).min()
+            else { return nil }
+            let date = Date(timeIntervalSince1970: Double(onset) / 1000)
+            let localDay = Int(floor(Double(onset + Int64(zone.secondsFromGMT(for: date)) * 1000) / 86_400_000))
+            guard localDay == day else { return nil }
+            return calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+        }
+        return GoalReminderTiming.habitMinute(onsets: onsets)
     }
 
     private func measuredTotals() -> [Int: Int64] {
@@ -321,5 +338,99 @@ struct ReadingCalendarTimeline {
 
     func obscures(_ month: ReadingCalendarMonth) -> Bool {
         !month.days.isEmpty && month.days.allSatisfy(obscures)
+    }
+}
+
+struct GoalReminderPreferences: Codable, Equatable {
+    static let storageKey = "notifications.goalReminder.v1"
+    var enabled = true
+    var time = "20:00"
+    var smart = false
+
+    init(enabled: Bool = true, time: String = "20:00", smart: Bool = false) {
+        self.enabled = enabled
+        self.time = time
+        self.smart = smart
+    }
+
+    init(data: Data) {
+        // An absent preference enables reminders, but corrupt persisted data must not opt anyone in.
+        self = data.isEmpty ? Self() : ((try? JSONDecoder().decode(Self.self, from: data)) ?? Self(enabled: false))
+    }
+
+    var data: Data { (try? JSONEncoder().encode(self)) ?? Data() }
+
+    var fallbackMinute: Int {
+        let pieces = time.split(separator: ":", omittingEmptySubsequences: false)
+        guard pieces.count == 2, let hour = Int(pieces[0]), let minute = Int(pieces[1]),
+            (0..<24).contains(hour), (0..<60).contains(minute)
+        else { return 20 * 60 }
+        return hour * 60 + minute
+    }
+}
+
+enum GoalReminderTiming {
+    static func habitMinute(onsets: [Int]) -> Int? {
+        guard onsets.count >= 4 else { return nil }
+        func delta(_ minute: Int, _ anchor: Int) -> Int {
+            ((minute - anchor + 2160) % 1440) - 720
+        }
+        let clusters = onsets.sorted().map { anchor in
+            (anchor, onsets.map { delta($0, anchor) }.filter { abs($0) <= 90 }.sorted())
+        }
+        guard let best = clusters.max(by: { $0.1.count < $1.1.count }),
+            best.1.count >= 4, best.1.count * 5 >= onsets.count * 3
+        else { return nil }
+        let median = (best.0 + best.1[best.1.count / 2] + 1440) % 1440
+        return max(0, median - 30) / 5 * 5
+    }
+}
+
+struct GoalReminderPlan: Equatable {
+    let weekdays: Int
+    let minute: Int
+    let today: String
+    let completedToday: Bool
+    let timezone: String
+    let locale: String
+
+    init?(
+        preferences: GoalReminderPreferences, progress: ReadingProgress?, locale: String,
+        now: Date, calendar: Calendar
+    ) {
+        guard preferences.enabled, let progress, progress.trackingEnabled,
+            let goal = progress.goal, goal.isValid
+        else { return nil }
+        weekdays = goal.weekdays
+        let learned = progress.smartReminderMinute.flatMap { (360..<1320).contains($0) ? $0 : nil }
+        minute = preferences.smart ? learned ?? preferences.fallbackMinute : preferences.fallbackMinute
+        today = Self.dayKey(now, calendar: calendar)
+        completedToday = progress.today == today && progress.completedToday
+        timezone = calendar.timeZone.identifier
+        self.locale = locale
+    }
+
+    static func dayKey(_ date: Date, calendar: Calendar) -> String {
+        let date = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", date.year ?? 0, date.month ?? 0, date.day ?? 0)
+    }
+
+    func dates(after now: Date, calendar: Calendar, consumedDay: String? = nil, horizon: Int = 28) -> [Date] {
+        let start = calendar.startOfDay(for: now)
+        return (0..<max(0, horizon)).compactMap { offset in
+            guard let day = calendar.date(byAdding: .day, value: offset, to: start) else { return nil }
+            let index = (calendar.component(.weekday, from: day) + 5) % 7
+            let key = Self.dayKey(day, calendar: calendar)
+            guard weekdays & (1 << index) != 0, key != consumedDay,
+                !(key == today && completedToday),
+                let time = calendar.nextDate(
+                    after: day.addingTimeInterval(-1),
+                    matching: DateComponents(hour: minute / 60, minute: minute % 60, second: 0),
+                    matchingPolicy: .nextTimePreservingSmallerComponents, repeatedTimePolicy: .first,
+                    direction: .forward),
+                calendar.isDate(time, inSameDayAs: day), time > now
+            else { return nil }
+            return time
+        }
     }
 }

@@ -185,7 +185,9 @@ fun QuotaPaywallSheet(
     purchases: PurchaseManager,
     onDismiss: () -> Unit,
     onUnlocked: () -> Unit,
-    entry: PaywallEntry = PaywallEntry.Quota
+    entry: PaywallEntry = PaywallEntry.Quota,
+    memberManagement: Boolean = false,
+    memberStatus: com.hadithly.app.core.data.SubscriptionStatusResult? = null
 ) {
     val activeSession by Clerk.sessionFlow.collectAsStateWithLifecycle()
     if (entry is PaywallEntry.General) {
@@ -200,6 +202,19 @@ fun QuotaPaywallSheet(
     }
     fun permitsOperation() = entry.permits(currentLibrarySession())
     val state by purchases.state.collectAsStateWithLifecycle()
+    if (memberManagement) {
+        val owner = (entry as? PaywallEntry.General)?.owner
+        val confirmed = owner != null && owner == currentLibrarySession() &&
+            com.hadithly.app.features.settings.SettingsSubscription.showsMember(
+                memberStatus,
+                owner,
+                purchases.hasVerifiedProFor(owner)
+            )
+        if (!confirmed) {
+            LaunchedEffect(entry) { onDismiss() }
+            return
+        }
+    }
     val context = LocalContext.current
     val appLocale = LocalConfiguration.current.locales[0]
     val app = context.applicationContext as HadithlyApplication
@@ -214,7 +229,8 @@ fun QuotaPaywallSheet(
     // Preview is clearly separate and only available to the actual debug local app,
     // never on a configured store or a release/automation purchase manager.
     val localStorePreview =
-        localReadingTrendPreviewAllowed && !state.configured && !state.hasProEntitlement &&
+        !memberManagement && localReadingTrendPreviewAllowed && !state.configured &&
+            !state.hasProEntitlement &&
             purchases === app.purchases
     val activity = context.findActivity()
     val uri = LocalUriHandler.current
@@ -264,7 +280,7 @@ fun QuotaPaywallSheet(
         null
     }
     LaunchedEffect(entry) {
-        if (!permitsOperation()) return@LaunchedEffect
+        if (!permitsOperation() || memberManagement) return@LaunchedEffect
         analytics.record(AnalyticsMetric.paywallResultShown)
         if (localStorePreview) {
             selected = "local-preview-annual"
@@ -273,7 +289,7 @@ fun QuotaPaywallSheet(
         }
     }
     LaunchedEffect(state.packages, displayPackages, state.loading, state.errorMessage) {
-        if (!localStorePreview && !state.loading) {
+        if (!memberManagement && !localStorePreview && !state.loading) {
             if (displayPackages.isNotEmpty() &&
                 displayPackages.none { it.identifier == selected }
             ) {
@@ -297,7 +313,7 @@ fun QuotaPaywallSheet(
         }
     }
     fun completeUnlock() {
-        if (!attemptedUnlock || didUnlock || !verifiedOwner()) return
+        if (memberManagement || !attemptedUnlock || didUnlock || !verifiedOwner()) return
         didUnlock = true
         if (purchases.state.value.outcome != PurchaseManager.Outcome.CONFIRMED) {
             analytics.record(
@@ -365,7 +381,7 @@ fun QuotaPaywallSheet(
     fun dismissMeasured() {
         if (!didDismiss && !didUnlock) {
             didDismiss = true
-            analytics.record(AnalyticsMetric.paywallResultDismissed)
+            if (!memberManagement) analytics.record(AnalyticsMetric.paywallResultDismissed)
         }
         onDismiss()
     }
@@ -378,7 +394,7 @@ fun QuotaPaywallSheet(
         restoring = true
         performingOperation = true
         purchases.restore {
-            if (it && verifiedOwner()) {
+            if (it && verifiedOwner() && !memberManagement) {
                 completeUnlock()
             } else {
                 abandonAttempt()
@@ -387,8 +403,9 @@ fun QuotaPaywallSheet(
     }
 
     val packageToBuy = displayPackages.firstOrNull { it.identifier == selected }
-    val mayPurchase = packageToBuy != null && activity != null && !state.loading &&
-        !busy && !state.hasProEntitlement
+    val mayPurchase =
+        !memberManagement && packageToBuy != null && activity != null && !state.loading &&
+            !busy && !state.hasProEntitlement
     fun buySelected() {
         val purchase = packageToBuy ?: return
         val host = activity ?: return
@@ -528,7 +545,42 @@ fun QuotaPaywallSheet(
                                 },
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                if (entry == PaywallEntry.Quota) {
+                                if (memberManagement) {
+                                    Text(
+                                        stringResource(R.string.subscription_member_active),
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.testTag(
+                                            "settings.subscription.active"
+                                        ).semantics {
+                                            heading()
+                                        }
+                                    )
+                                    val expiry = memberStatus?.entitlementExpiresAt
+                                    if (expiry != null && expiry.isFinite() &&
+                                        expiry > System.currentTimeMillis()
+                                    ) {
+                                        val date = java.text.DateFormat.getDateInstance(
+                                            java.text.DateFormat.MEDIUM,
+                                            appLocale
+                                        )
+                                            .format(java.util.Date(expiry.toLong()))
+                                        Text(
+                                            stringResource(
+                                                if (memberStatus?.phase ==
+                                                    "grace"
+                                                ) {
+                                                    R.string.subscription_grace_ends
+                                                } else {
+                                                    R.string.subscription_access_until
+                                                }
+                                            ) + ": " + date,
+                                            color = PaywallMuted,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
+                                } else if (entry == PaywallEntry.Quota) {
                                     Text(
                                         stringResource(R.string.q1_quota_exhausted),
                                         color = PaywallMuted,
@@ -549,6 +601,7 @@ fun QuotaPaywallSheet(
                                     )
                                 }
                                 when {
+                                    memberManagement -> Unit
                                     state.hasProEntitlement -> Text(
                                         nativeText("Hadithly Pro is active"),
                                         color = Color.White
@@ -623,7 +676,7 @@ fun QuotaPaywallSheet(
                                         }
                                     }
                                 }
-                                if (!localStorePreview && !state.loading &&
+                                if (!memberManagement && !localStorePreview && !state.loading &&
                                     displayPackages.isEmpty() &&
                                     !state.hasProEntitlement
                                 ) {
@@ -665,12 +718,14 @@ fun QuotaPaywallSheet(
                                         )
                                     }
                                 }
-                                PaywallRenewalNotice()
-                                Text(
-                                    stringResource(R.string.paywall_billing_detail),
-                                    color = PaywallMuted,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
+                                if (!memberManagement) PaywallRenewalNotice()
+                                if (!memberManagement) {
+                                    Text(
+                                        stringResource(R.string.paywall_billing_detail),
+                                        color = PaywallMuted,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
                                 FlowRow(
                                     Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.Center,
@@ -695,7 +750,7 @@ fun QuotaPaywallSheet(
                                         )
                                     }
                                 }
-                                if (!state.hasProEntitlement) {
+                                if (!memberManagement && !state.hasProEntitlement) {
                                     Text(
                                         stringResource(R.string.paywall_redeem_help),
                                         color = PaywallMuted,
@@ -733,7 +788,24 @@ fun QuotaPaywallSheet(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         if (!localStorePreview) PaywallStatus(state)
-                        if (localStorePreview) {
+                        if (memberManagement) {
+                            CheckoutAction(
+                                stringResource(R.string.subscription_manage),
+                                "settings.subscription.manage"
+                            ) {
+                                if (permitsOperation()) {
+                                    uri.openUri(
+                                        if (memberStatus?.store ==
+                                            "app_store"
+                                        ) {
+                                            "https://apps.apple.com/account/subscriptions"
+                                        } else {
+                                            "https://play.google.com/store/account/subscriptions"
+                                        }
+                                    )
+                                }
+                            }
+                        } else if (localStorePreview) {
                             CheckoutAction(
                                 stringResource(R.string.paywall_preview_purchase),
                                 "paywall.previewPurchase"

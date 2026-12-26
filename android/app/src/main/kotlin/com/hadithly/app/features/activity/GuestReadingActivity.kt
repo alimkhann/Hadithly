@@ -19,6 +19,7 @@ import com.hadithly.app.core.data.LibrarySyncSession
 import com.hadithly.app.core.session.currentLibrarySession
 import com.hadithly.app.core.theme.LocalWadiFixtures
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 internal val LocalGuestReadingActivity =
@@ -203,6 +204,21 @@ internal fun makeGuestReadingHost(context: Context): GuestReadingHost {
         },
         accountKey = { (it as? AccountReadingAuthScope)?.storageKey },
         isGuest = { true },
+        onGoalReminder = { authority, progress, force ->
+            val scope = widgetScopeDigest(authority)
+            val verified = progress.takeIf {
+                scope != null &&
+                    scope == currentReadingWidgetScope(app)
+            }
+            val settings = app.settings.goalReminder.value
+            GoalReminderScheduler.reconcile(
+                app,
+                settings,
+                verified,
+                app.preferences.preferences.value.uiLocale,
+                force
+            )
+        },
         onReadingWidget = { authority, progress, month, previousMonth ->
             val scope = widgetScopeDigest(authority)
             val snapshot = scope?.takeIf { it == currentReadingWidgetScope(app) }?.let {
@@ -241,6 +257,17 @@ internal fun makeGuestReadingHost(context: Context): GuestReadingHost {
         }
         app.appScope.launch(start = CoroutineStart.UNDISPATCHED) {
             app.librarySync.owner.collect { writer.authPublicationChanged() }
+        }
+        app.appScope.launch {
+            kotlinx.coroutines.flow.combine(
+                app.settings.goalReminder,
+                app.preferences.preferences
+            ) {
+                    reminder,
+                    prefs
+                ->
+                reminder to prefs.uiLocale
+            }.distinctUntilChanged().collect { writer.refreshGoalReminder() }
         }
     }
     return GuestReadingHost(

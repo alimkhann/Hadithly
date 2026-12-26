@@ -716,6 +716,7 @@ private struct IconStudio: View {
     @Environment(Clerk.self) private var clerk
     @Environment(AppEnvironment.self) private var environment
     @State private var centered: ReaderPreset?
+    @State private var hapticSelection: SettledHapticSelection<ReaderPreset>
     @State private var changing = false
     @State private var failed = false
     @State private var arrived = false
@@ -735,6 +736,7 @@ private struct IconStudio: View {
         self.verifiedPlanExpiry = verifiedPlanExpiry
         self.onSeePlus = onSeePlus
         _centered = State(initialValue: current.wrappedValue)
+        _hapticSelection = State(initialValue: SettledHapticSelection(current.wrappedValue))
     }
 
     private var candidate: ReaderPreset { centered ?? current }
@@ -829,9 +831,6 @@ private struct IconStudio: View {
             routeVisible = true
         }
         .onDisappear { routeVisible = false }
-        .onChange(of: centered) { old, new in
-            if old != nil, new != nil, old != new { AppHaptics.selection() }
-        }
         .alert("Couldn’t change the app icon", isPresented: $failed) {
             Button("OK", role: .cancel) {}
         }
@@ -859,7 +858,7 @@ private struct IconStudio: View {
             case .decrement: next = max(0, index - 1)
             @unknown default: return
             }
-            withAnimation(reducedMotion ? nil : .snappy(duration: 0.28)) { centered = ReaderPreset.allCases[next] }
+            selectIcon(ReaderPreset.allCases[next])
         }
     }
 
@@ -929,15 +928,20 @@ private struct IconStudio: View {
             ty: centerY - b * centerX - d * centerY)
     }
 
-    private func carousel(
+    private func selectIcon(_ scene: ReaderPreset) {
+        if hapticSelection.commit(scene) { AppHaptics.selection() }
+        withAnimation(reducedMotion ? nil : .snappy(duration: 0.28)) { centered = scene }
+    }
+
+    @ViewBuilder private func carousel(
         viewportWidth: CGFloat, width: CGFloat, stageHeight: CGFloat,
         rowHeight: CGFloat, rowCenterY: CGFloat
     ) -> some View {
-        ScrollView(.horizontal) {
+        let shelf = ScrollView(.horizontal) {
             HStack(spacing: viewportWidth * 0.10) {
                 ForEach(ReaderPreset.allCases, id: \.self) { scene in
                     Button {
-                        withAnimation(reducedMotion ? nil : .snappy(duration: 0.28)) { centered = scene }
+                        selectIcon(scene)
                     } label: {
                         VStack(spacing: Theme.Spacing.sm) {
                             iconImage(scene, width: width)
@@ -978,6 +982,14 @@ private struct IconStudio: View {
         .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
         .scrollPosition(id: $centered, anchor: .center)
         .disabled(changing)
+        if #available(iOS 18, *) {
+            shelf.onScrollPhaseChange { _, phase in
+                if phase == .interacting { hapticSelection.beginScroll() }
+                if phase == .idle, hapticSelection.settle(centered) { AppHaptics.selection() }
+            }
+        } else {
+            shelf
+        }
     }
 
     private func apply() {

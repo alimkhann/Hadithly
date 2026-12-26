@@ -1,11 +1,36 @@
 import ClerkConvex
 import ConvexMobile
+import RealityKit
 import SwiftUI
 import XCTest
 
 @testable import Hadithly
 
 final class ReaderModelsTests: XCTestCase {
+    @MainActor
+    func testShelfRotorUninstallsHiddenSceneAndRejectsRetiredLoad() {
+        let rotor = ShelfRotor()
+        let old = UUID()
+        let current = UUID()
+        let shelf = Entity()
+        for _ in 0..<17 { shelf.addChild(Entity()) }
+
+        rotor.beginLoad(old, direction: 1, aspectRatio: 1)
+        XCTAssertTrue(rotor.install(shelf, load: old, focus: 3))
+        XCTAssertNotNil(rotor.turn(at: 0))
+        XCTAssertLessThan(shelf.children.filter(\.isEnabled).count, shelf.children.count)
+        rotor.uninstall()
+        XCTAssertNil(rotor.turn(at: 0))
+        XCTAssertFalse(rotor.install(shelf, load: old, focus: 3))
+
+        rotor.beginLoad(current, direction: -1, aspectRatio: 0.75)
+        rotor.uninstall(load: old)
+        XCTAssertTrue(rotor.isCurrent(load: current))
+        XCTAssertTrue(rotor.install(shelf, load: current, focus: 3))
+        XCTAssertEqual(rotor.turn(at: 0), 3)
+        rotor.uninstall(load: current)
+    }
+
     @MainActor
     func testLibraryProgressFallbackDoesNotInventCountsOrUnknownHistory() {
         typealias Summary = LibraryModel.ProgressSummary
@@ -894,5 +919,36 @@ final class ReaderModelsTests: XCTestCase {
             ReaderModels.collections.map(\.slug),
             ["bukhari", "muslim", "sunan-nasai", "abu-dawood", "tirmidhi", "ibn-majah", "mishkat-al-masabih"]
         )
+    }
+}
+
+extension ReaderModelsTests {
+    func testCollectionCoveragePublisherPrecedesAIAndUnknownIsNotMissing() throws {
+        let exact = try XCTUnwrap(
+            CollectionCoverageSplit(
+                total: 100, published: 60,
+                publishedExact: true, aiExclusive: 17))
+        XCTAssertEqual(exact.missing, 23)
+        XCTAssertEqual(exact.unmeasured, 0)
+        XCTAssertNil(CollectionCoverageSplit(total: 100, published: 60, publishedExact: true, aiExclusive: 41))
+        let unknown = try XCTUnwrap(CollectionCoverageSplit(total: 100, published: 60, publishedExact: true))
+        XCTAssertNil(unknown.missing)
+        XCTAssertEqual(unknown.unmeasured, 40)
+        let full = try XCTUnwrap(CollectionCoverageSplit(total: 100, published: 100, publishedExact: false))
+        XCTAssertEqual(full.aiExclusive, 0)
+        XCTAssertEqual(full.missing, 0)
+        let packs: [LayeredLocalePage.Coverage] = [
+            .init(
+                manifestSHA256: "a", locale: "en", editionId: "edition-a", publisher: "A",
+                revision: "1", passageCount: 60),
+            .init(
+                manifestSHA256: "b", locale: "en", editionId: "edition-b", publisher: "B",
+                revision: "1", passageCount: 50),
+        ]
+        let snapshot = CollectionCoverageSnapshot(
+            arabicDigest: "base", total: 100, packs: packs, installedOnly: false, expiresAt: 1)
+        XCTAssertEqual(snapshot.row(locale: "en")?.published, 60)
+        XCTAssertEqual(snapshot.row(locale: "en")?.publishedExact, false)
+        XCTAssertEqual(snapshot.row(locale: "en")?.unmeasured, 40)
     }
 }

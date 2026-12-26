@@ -174,4 +174,8 @@
     <string name="profile_background_image">Фоновое изображение</string>
     <string name="profile_dimming">Затемнение</string>
     <string name="profile_guest">Гость</string>
+    <string name="subscription_member_active">Hadithly+ активно</string>
+    <string name="subscription_access_until">Доступ до</string>
+    <string name="subscription_grace_ends">Льготный период до</string>
+    <string name="subscription_manage">Управление подпиской</string>
 </resources>

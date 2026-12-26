@@ -468,4 +468,20 @@
     <string name="profile_avatar_default" formatted="false">Standart belgi</string>
     <string name="profile_avatar_choose" formatted="false">Rasm tanlash</string>
     <string name="profile_avatar_google" formatted="false">Google rasmi</string>
+    <string name="notification_goal_reminders" formatted="false">Maqsad eslatmalari</string>
+    <string name="notification_smart_timing" formatted="false">Aqlli vaqt</string>
+    <string name="notification_smart" formatted="false">Aqlli</string>
+    <string name="notification_goal_required" formatted="false">Eslatmalar uchun bosh sahifada o‘qish maqsadini belgilang.</string>
+    <string name="notification_smart_explanation" formatted="false">Aqlli vaqt odatdagi o‘qish vaqtingizdan 30 daqiqa oldin eslatadi. Ungacha tanlangan vaqt ishlatiladi.</string>
+    <string name="notification_load_failed" formatted="false">Bildirishnoma sozlamalarini yuklab bo‘lmadi.</string>
+    <string name="native_3d73481973ad" formatted="false">Tarjima qamrovi</string>
+    <string name="native_2ef42ec21d93" formatted="false">Nashr etilgan</string>
+    <string name="native_6be36ca49ee8" formatted="false">Tarjima yoʻq</string>
+    <string name="native_040f7884d3b5" formatted="false">Oʻlchanmagan</string>
+    <string name="native_ddd64032da29" formatted="false">Faqat oʻrnatilgan nashrlar</string>
+    <string name="native_616a1367be8c" formatted="false">AI tarjimalari va yetishmayotgan tarjimalar qamrovi hali oʻlchanmagan.</string>
+    <string name="native_0a02c301535c" formatted="false">Qamrov maʼlumotlari mavjud emas</string>
+    <string name="native_06a9e89d2ef3" formatted="false">Toʻplam amallari</string>
+    <string name="native_db077d9d40ed" formatted="false">Yuklamalarni boshqarish</string>
+    <string name="native_a19be0d43434" formatted="false">Arabcha matnni oʻchirish ushbu nashrning barcha yuklangan tarjimalarini ham oʻchiradi.</string>
 </resources>

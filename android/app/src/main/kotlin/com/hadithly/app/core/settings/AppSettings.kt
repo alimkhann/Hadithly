@@ -5,6 +5,38 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
+data class GoalReminderPreferences(
+    val enabled: Boolean = true,
+    val time: String = "20:00",
+    val smart: Boolean = false
+) {
+    val fallbackMinute: Int
+        get() {
+            val pieces = time.split(":")
+            val hour = pieces.getOrNull(0)?.toIntOrNull()
+            val minute = pieces.getOrNull(1)?.toIntOrNull()
+            return if (pieces.size == 2 && hour != null && minute != null &&
+                hour in 0..23 && minute in 0..59
+            ) {
+                hour * 60 + minute
+            } else {
+                20 * 60
+            }
+        }
+
+    internal companion object {
+        const val ENABLED = "notifications.goalReminderEnabled"
+        const val TIME = "notifications.goalReminderTime"
+        const val SMART = "notifications.goalReminderSmart"
+
+        fun read(prefs: SharedPreferences) = GoalReminderPreferences(
+            prefs.getBoolean(ENABLED, true),
+            prefs.getString(TIME, "20:00") ?: "20:00",
+            prefs.getBoolean(SMART, false)
+        )
+    }
+}
+
 /**
  * Small preference store backing the reader and onboarding. Mirrors the iOS
  * UserDefaults keys so behavior matches feature for feature.
@@ -40,6 +72,18 @@ class AppSettings internal constructor(private val prefs: SharedPreferences) {
         if (_hapticsEnabled.value == enabled) return
         prefs.edit().putBoolean(AppHaptics.KEY, enabled).apply()
         _hapticsEnabled.value = enabled
+    }
+
+    private val _goalReminder = MutableStateFlow(GoalReminderPreferences.read(prefs))
+    val goalReminder: StateFlow<GoalReminderPreferences> = _goalReminder
+
+    fun setGoalReminder(value: GoalReminderPreferences) {
+        prefs.edit()
+            .putBoolean(GoalReminderPreferences.ENABLED, value.enabled)
+            .putString(GoalReminderPreferences.TIME, value.time)
+            .putBoolean(GoalReminderPreferences.SMART, value.smart)
+            .apply()
+        _goalReminder.value = value
     }
 
     private val _dailyNotificationEnabled =

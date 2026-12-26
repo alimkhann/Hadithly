@@ -1306,17 +1306,19 @@ struct OnboardingPrimaryButton: View {
     var wave: OnboardingCTAWave?
     var available: Bool
     var appearanceAvailable: Bool?
+    var busy: Bool
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
     init(
         _ title: LocalizedStringKey, wave: OnboardingCTAWave? = nil, available: Bool = true,
-        appearanceAvailable: Bool? = nil, action: @escaping () -> Void
+        appearanceAvailable: Bool? = nil, busy: Bool = false, action: @escaping () -> Void
     ) {
         self.title = title
         self.wave = wave
         self.available = available
         self.appearanceAvailable = appearanceAvailable
+        self.busy = busy
         self.action = action
     }
 
@@ -1329,7 +1331,7 @@ struct OnboardingPrimaryButton: View {
     }
 
     private func activate() {
-        guard available else { return }
+        guard available, !busy else { return }
         AppHaptics.impact(.soft)
         action()
     }
@@ -1338,28 +1340,48 @@ struct OnboardingPrimaryButton: View {
     var livePreviewContent: some View {
         if #available(iOS 26.0, *) {
             Button(action: activate) {
-                Text(title).appFont(.headline)
-                    .modifier(wave ?? OnboardingCTAWave(progress: 1, entering: true, reduced: true))
-                    .frame(maxWidth: .infinity, minHeight: 39)
-                    .padding(.vertical, 9)
-                    .foregroundStyle((appearanceAvailable ?? available) ? palette.onInteractive : palette.textSecondary)
-                    .background {
-                        Capsule().fill(palette.interactive.opacity(0.22))
-                        Capsule().fill(palette.interactive.opacity(0.94))
-                            .opacity((appearanceAvailable ?? available) ? 1 : 0)
-                    }
-                    .glassEffect(.regular.interactive(), in: Capsule())
-                    .contentShape(Capsule())
+                ZStack {
+                    Text(title).appFont(.headline)
+                        .modifier(wave ?? OnboardingCTAWave(progress: 1, entering: true, reduced: true))
+                        .opacity(busy ? 0 : 1)
+                    if busy { ProgressView().tint(palette.onInteractive) }
+                }
+                .frame(maxWidth: .infinity, minHeight: 39)
+                .padding(.vertical, 9)
+                .foregroundStyle((appearanceAvailable ?? available) ? palette.onInteractive : palette.textSecondary)
+                .background {
+                    Capsule().fill(palette.interactive.opacity(0.22))
+                    Capsule().fill(palette.interactive.opacity(0.94))
+                        .opacity((appearanceAvailable ?? available) ? 1 : 0)
+                }
+                .glassEffect(.regular.interactive(), in: Capsule())
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .animation(reducedMotion ? nil : .easeInOut(duration: 0.28), value: appearanceAvailable ?? available)
             .accessibilityLabel(Text(title))
-            .disabled(!available)
+            .disabled(!available || busy)
         } else {
             Button(action: activate) {
-                Text(title).modifier(wave ?? OnboardingCTAWave(progress: 1, entering: true, reduced: true))
+                ZStack {
+                    Text(title).appFont(.headline)
+                        .modifier(wave ?? OnboardingCTAWave(progress: 1, entering: true, reduced: true))
+                        .opacity(busy ? 0 : 1)
+                    if busy { ProgressView().tint(palette.onInteractive) }
+                }
+                .frame(maxWidth: .infinity, minHeight: 39)
+                .padding(.vertical, 9)
+                .foregroundStyle((appearanceAvailable ?? available) ? palette.onInteractive : palette.textSecondary)
+                .background {
+                    Capsule().fill(palette.interactive.opacity(0.22))
+                    Capsule().fill(palette.interactive.opacity(0.94))
+                        .opacity((appearanceAvailable ?? available) ? 1 : 0)
+                }
+                .contentShape(Capsule())
             }
-            .buttonStyle(PrimaryActionStyle())
+            .buttonStyle(.plain)
+            .disabled(!available || busy)
+            .animation(reducedMotion ? nil : .easeInOut(duration: 0.28), value: appearanceAvailable ?? available)
             .accessibilityLabel(Text(title))
         }
     }
@@ -2595,7 +2617,9 @@ enum FirstReadingResult: Decodable, Equatable {
         switch try values.decode(String.self, forKey: .kind) {
         case "ready": self = .ready(try FirstReadingReady(from: decoder))
         case "unavailable": self = .unavailable
-        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: values, debugDescription: "Unknown first-reading outcome")
+        default:
+            throw DecodingError.dataCorruptedError(
+                forKey: .kind, in: values, debugDescription: "Unknown first-reading outcome")
         }
     }
 }
@@ -2617,12 +2641,16 @@ struct FirstReadingReady: Decodable, Equatable {
         validUntil = try values.decodeIfPresent(Double.self, forKey: .validUntil)
         daily = try values.decodeIfPresent(FirstReadingDailySummary.self, forKey: .daily)
         guard validUntil.map({ $0.isFinite && $0 >= 0 }) ?? true,
-              reading.text.language == locale, !reading.text.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              reading.provider == "sunnah_now", ReaderModels.collections.contains(where: { $0.slug == reading.collectionSlug }),
-              reading.canonicalId == "\(reading.provider):\(reading.collectionSlug):\(reading.providerHadithId)",
-              origin != .daily || (daily?.canonicalId == reading.canonicalId && daily?.hasExactText == true),
-              reading.text.kind != .original || (locale == "ar" && !reading.text.isAI && reading.text.text == reading.arabicText) else {
-            throw DecodingError.dataCorruptedError(forKey: .reading, in: values, debugDescription: "Invalid exact-language reading")
+            reading.text.language == locale, !reading.text.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            reading.provider == "sunnah_now",
+            ReaderModels.collections.contains(where: { $0.slug == reading.collectionSlug }),
+            reading.canonicalId == "\(reading.provider):\(reading.collectionSlug):\(reading.providerHadithId)",
+            origin != .daily || (daily?.canonicalId == reading.canonicalId && daily?.hasExactText == true),
+            reading.text.kind != .original
+                || (locale == "ar" && !reading.text.isAI && reading.text.text == reading.arabicText)
+        else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .reading, in: values, debugDescription: "Invalid exact-language reading")
         }
     }
 }

@@ -287,6 +287,7 @@ struct ReaderTranslation: Decodable {
     var layeredPrimaryNumber: String? = nil
     var layeredDisplayCredit: String? = nil
     var layeredLicenseLabel: String? = nil
+    var layeredPublisher: String? = nil
 
     private enum CodingKeys: String, CodingKey {
         case translationId, translation, confidence, riskFlags, glossaryNotes, source, sourceLabel, aiModel

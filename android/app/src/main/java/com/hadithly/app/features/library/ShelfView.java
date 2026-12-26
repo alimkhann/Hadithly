@@ -53,7 +53,7 @@ public final class ShelfView extends TextureView implements TextureView.SurfaceT
             this.clothColors = clothColors;
             this.spineTypeface = spineTypeface;
             cursor = active = ShelfPose.wrap(selected, titles.length);
-            if (renderer != null) renderer.catalog(titles, covers, authoredTextures, clothColors, spineTypeface);
+            if (renderer != null) renderer.catalog(titles, covers, authoredTextures, clothColors, spineTypeface, cursor, rtl);
         }
         update(cursor);
     }
@@ -63,7 +63,8 @@ public final class ShelfView extends TextureView implements TextureView.SurfaceT
                 () -> post(() -> { if (getSurfaceTexture() == texture) listener.unavailable(); }));
         renderer.resize(width, height);
         renderer.seek(cursor, rtl);
-        renderer.catalog(titles, covers, authoredTextures, clothColors, spineTypeface);
+        renderer.catalog(titles, covers, authoredTextures, clothColors, spineTypeface, cursor, rtl);
+        renderer.setVisible(isShown() && getWindowVisibility() == VISIBLE);
     }
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int width, int height) {
         if (renderer != null) renderer.resize(width, height);
@@ -76,9 +77,27 @@ public final class ShelfView extends TextureView implements TextureView.SurfaceT
     }
     @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) {}
 
-    @Override protected void onDetachedFromWindow() {
+    public void stopMotion() {
         cancelGlide();
         recycleTracker();
+        if (renderer != null) {
+            renderer.setVisible(false);
+            cursor = active;
+            renderer.seek(cursor, rtl);
+        }
+    }
+
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE && isShown()) {
+            if (renderer != null) renderer.setVisible(true);
+        } else {
+            stopMotion();
+        }
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        stopMotion();
         super.onDetachedFromWindow();
     }
 

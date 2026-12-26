@@ -77,6 +77,7 @@ private struct HomePrivacySharingSheet: View {
             .disabled(committed)
             .floatingSheetHeightContribution()
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("privacySharing.sheet")
         .accessibilityAction(.escape) { close() }
     }
@@ -131,6 +132,21 @@ private struct HomePrivacySharingSheet: View {
         close()
     }
 }
+
+#if DEBUG
+/// Visual QA renders the genuine prompt over Home, but the callback never
+/// touches the analytics or crash-reporting services or stored consent.
+struct HomePrivacySharingFixture: View {
+    let readerEntry: ReaderEntryPresentation
+    @State private var presented = true
+    var body: some View {
+        TodayView(readerEntry: readerEntry, previewState: "reading-ready")
+            .floatingSheet(isPresented: $presented, fraction: 0.72, fitContent: true) { close in
+                HomePrivacySharingSheet(close: close) { _, _ in }
+            }
+    }
+}
+#endif
 
 enum ContinueWidgetRoute {
     enum Destination {
@@ -442,6 +458,7 @@ struct MainTabsView: View {
 
     private func openSettings() {
         guard todayPath.isEmpty, !profilePresentationActive else { return }
+        AppHaptics.impact(.soft)
         topicRouteEpoch = UUID()
         #if FAWAZ_PREVIEW
         todayPath.append(TodayDestination.settings)
@@ -475,16 +492,20 @@ struct MainTabsView: View {
         }
     }
 
+    private var libraryShelfVisible: Bool {
+        selection == 1 && scenePhase == .active && readerTarget == nil && !showSignIn && !profilePresentationActive
+    }
+
     private var libraryStack: some View {
         NavigationStack {
             #if DEBUG
             if isWadiDashboardPreview {
-                LibraryView(readerEntry: readerEntry, previewLoading: false)
+                LibraryView(readerEntry: readerEntry, shelfVisible: libraryShelfVisible, previewLoading: false)
             } else {
-                LibraryView(readerEntry: readerEntry)
+                LibraryView(readerEntry: readerEntry, shelfVisible: libraryShelfVisible)
             }
             #else
-            LibraryView(readerEntry: readerEntry)
+            LibraryView(readerEntry: readerEntry, shelfVisible: libraryShelfVisible)
             #endif
         }
     }
@@ -536,7 +557,13 @@ struct MainTabsView: View {
     }
 
     private var tabSelection: Binding<Int> {
-        Binding(get: { selection }, set: selectTab)
+        Binding(
+            get: { selection },
+            set: { value in
+                guard value != selection else { return }
+                AppHaptics.selection()
+                selectTab(value)
+            })
     }
 
     @available(iOS 18.0, *)

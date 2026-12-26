@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.LayoutDirection
@@ -15,6 +16,7 @@ import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.HadithlyTheme
 import com.hadithly.app.core.theme.LocalAppScenery
 import com.hadithly.app.core.theme.LocalEditScenery
+import com.hadithly.app.core.theme.LocalReaderScenery
 import com.hadithly.app.core.theme.Scenery
 import com.hadithly.app.core.theme.WadiScene
 import org.junit.Rule
@@ -22,6 +24,65 @@ import org.junit.Test
 
 class AppearanceOptionsTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun inheritedReaderDimChangesOnlyReaderStateAndFollowsNewAppScene() {
+        val writes = mutableListOf<Pair<Boolean, Scenery>>()
+        val initialReader = Scenery(WadiScene.MUSANDAM, false, .35f)
+        compose.setContent {
+            var app by remember { mutableStateOf(Scenery(WadiScene.PETRA, true, .1f)) }
+            var reader by remember { mutableStateOf(initialReader) }
+            var preferences by remember { mutableStateOf(ReaderPreferences()) }
+            HadithlyTheme {
+                CompositionLocalProvider(
+                    LocalAppScenery provides app,
+                    LocalReaderScenery provides reader,
+                    LocalEditScenery provides { isReader, value ->
+                        writes += isReader to value
+                        if (isReader) reader = value else app = value
+                    }
+                ) {
+                    AppearanceOptions(
+                        preferences,
+                        {
+                            preferences = preferences.copy(appTheme = it)
+                        },
+                        { preferences = preferences.copy(usesSeparateReaderTheme = it) },
+                        { preferences = preferences.copy(readerTheme = it) }
+                    )
+                }
+            }
+        }
+        val dim = compose.onNodeWithTag("settings.appearance.reader.dimming").performScrollTo()
+        dim.performSemanticsAction(SemanticsActions.SetProgress) { it(.6f) }
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(initialReader.copy(dim = .6f), writes.last().second)
+            org.junit.Assert.assertTrue(writes.last().first)
+        }
+        compose.onNodeWithTag("settings.appearance.separateReader").performScrollTo().assertIsOff()
+        compose.onNodeWithTag("settings.appearance.scenes").performScrollTo()
+        val nextScene = compose.onNodeWithTag("settings.appearance.scene.SINAI")
+        nextScene.assertIsDisplayed().performClick()
+        nextScene.assertIsSelected()
+        val readerPreview = hasTestTag("settings.appearance.reader.phonePreview")
+        compose.onNode(readerPreview).performScrollTo()
+        compose.onNode(
+            hasAnyAncestor(readerPreview) and
+                hasContentDescription(WadiScene.SINAI.title, substring = true),
+            useUnmergedTree = true
+        ).assertExists()
+        compose.onNodeWithTag("settings.appearance.reader.dimming").performScrollTo()
+            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(.6f, 0f..1f))
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(
+                initialReader.copy(dim = .6f),
+                writes.last {
+                    it.first
+                }.second
+            )
+        }
+        compose.onNodeWithTag("settings.appearance.separateReader").performScrollTo().assertIsOff()
+    }
 
     @Test
     fun readerThemeChoicesAreASeparateConditionalGroup() {
@@ -47,7 +108,11 @@ class AppearanceOptionsTest {
 
         compose.onNodeWithTag("settings.appearance.light").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("settings.appearance.reader.paper").assertDoesNotExist()
-        compose.onNodeWithTag("settings.appearance.separateReader").performScrollTo().performClick()
+        compose.onNodeWithTag(
+            "settings.appearance.reader.dimming"
+        ).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("settings.appearance.separateReader").performScrollTo().assertIsOff()
+        compose.onNodeWithTag("settings.appearance.separateReader").performClick()
         compose.onNodeWithTag(
             "settings.appearance.reader.paper"
         ).performScrollTo().assertIsSelected()

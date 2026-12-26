@@ -1,72 +1,73 @@
 package com.hadithly.app.features.reader
 
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import android.content.ContextWrapper
 import android.content.Intent
 import android.provider.Settings
-import androidx.compose.ui.platform.LocalContext
-import com.hadithly.app.core.data.SavedItemEntry
-import com.hadithly.app.core.data.toBookmark
-import com.hadithly.app.core.data.toRef
-import com.hadithly.app.features.saved.SharedSavedItemRow
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.test.platform.app.InstrumentationRegistry
-import com.hadithly.app.core.data.ReaderTranslation
-import com.hadithly.app.core.data.TranslationAllowance
-import com.hadithly.app.core.data.TranslationFailure
-import com.hadithly.app.core.theme.LocalHadithlyColors
-import org.junit.Assert.assertFalse
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
-import com.hadithly.app.core.theme.LocalizedPreview
-import com.hadithly.app.core.preferences.nativeText
-import com.hadithly.app.core.preferences.ReaderTheme
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onFirst
-import androidx.compose.foundation.layout.height
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import com.hadithly.app.core.data.AuthenticityClaim
 import com.hadithly.app.core.data.ReaderHadith
+import com.hadithly.app.core.data.ReaderTranslation
+import com.hadithly.app.core.data.SavedItemEntry
+import com.hadithly.app.core.data.TranslationAllowance
+import com.hadithly.app.core.data.TranslationFailure
+import com.hadithly.app.core.data.toBookmark
+import com.hadithly.app.core.data.toRef
 import com.hadithly.app.core.preferences.PageDirection
-import com.hadithly.app.core.preferences.ReaderPagingPolicy
 import com.hadithly.app.core.preferences.ReaderPageTurn
+import com.hadithly.app.core.preferences.ReaderPagingPolicy
 import com.hadithly.app.core.preferences.ReaderPreferences
+import com.hadithly.app.core.preferences.ReaderTheme
+import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.HadithlyTheme
+import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.LocalizedPreview
+import com.hadithly.app.features.saved.SharedSavedItemRow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -152,6 +153,58 @@ class ReaderR6AQuietTest {
                 onShowPaywall = {},
             )
         }
+    }
+
+    @Test
+    fun sourceHeaderOnlyOpensFromVisibleLabel() {
+        val opened = mutableStateOf(false)
+        compose.setContent {
+            HadithlyTheme { HadithHeader(hadith(), false, false, { opened.value = true }) }
+        }
+        val row = compose.onNodeWithTag("reader.hadithHeaderRow", useUnmergedTree = true)
+        val label = compose.onNodeWithTag("reader.hadithLabel")
+        val rowBounds = row.fetchSemanticsNode().boundsInRoot
+        val labelBounds = label.fetchSemanticsNode().boundsInRoot
+        assertTrue(labelBounds.width < rowBounds.width * .65f)
+        row.performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(width * .90f, center.y))
+        }
+        compose.runOnIdle { assertFalse(opened.value) }
+        label.performClick()
+        compose.runOnIdle { assertTrue(opened.value) }
+    }
+
+    @Test
+    fun provenanceStaysAtTrailingEdgeAndDoesNotOpenSource() {
+        val opened = mutableStateOf(false)
+        compose.setContent {
+            HadithlyTheme {
+                HadithHeader(
+                    hadith(),
+                    true,
+                    true,
+                    { opened.value = true },
+                    provenance =
+                    "SN" to "Sunnah.now"
+                )
+            }
+        }
+        val row = compose.onNodeWithTag("reader.hadithHeaderRow", useUnmergedTree = true)
+        val label = compose.onNodeWithTag("reader.hadithLabel")
+        val provenance = compose.onNodeWithTag(
+            "reader.translationProvenance",
+            useUnmergedTree = true
+        )
+        val rowBounds = row.fetchSemanticsNode().boundsInRoot
+        val labelBounds = label.fetchSemanticsNode().boundsInRoot
+        val markBounds = provenance.fetchSemanticsNode().boundsInRoot
+        assertTrue(labelBounds.width < rowBounds.width * .65f)
+        assertTrue(markBounds.left > labelBounds.right)
+        assertTrue(kotlin.math.abs(markBounds.right - rowBounds.right) <= 2f)
+        provenance.performTouchInput { click(center) }
+        compose.runOnIdle { assertFalse(opened.value) }
+        label.performClick()
+        compose.runOnIdle { assertTrue(opened.value) }
     }
 
     @Test
@@ -1068,7 +1121,7 @@ class ReaderR6AQuietTest {
                         onMove = {},
                         onCopy = {},
                         onShare = { savedUrl = it },
-                        onSuggestTranslation = {}
+                        onOpenReader = {}
                     )
                 }
             } else {

@@ -275,7 +275,6 @@ internal fun ProfileWidgetsSheet(
                     )
                     IconButton(
                         onClick = {
-                            tap()
                             close()
                         },
                         modifier = Modifier.size(
@@ -444,7 +443,6 @@ internal fun ProfileWidgetsSheet(
                         if (!mayApply) {
                             Button(
                                 onClick = {
-                                    tap()
                                     closeThen(onUpgrade)
                                 },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -461,7 +459,6 @@ internal fun ProfileWidgetsSheet(
                             Button(
                                 onClick = {
                                     if (pager.isScrollInProgress) return@Button
-                                    tap()
                                     if (selectedVariant.kind != 0) {
                                         if (verifiedCosmeticExpiry(
                                                 app,
@@ -483,6 +480,7 @@ internal fun ProfileWidgetsSheet(
                                             return@Button
                                         }
                                     }
+                                    tap()
                                     pin(selectedVariant)
                                 },
                                 modifier = Modifier.fillMaxWidth().heightIn(

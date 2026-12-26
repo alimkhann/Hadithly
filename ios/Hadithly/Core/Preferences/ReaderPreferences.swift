@@ -303,7 +303,7 @@ struct ReaderPreferences: Codable, Equatable {
     var translationFontSize: Double = 16
     var translationFont: TranslationFont = .system
     var automaticTranslationChoice: Bool?
-    var showsPublisherExplanation = false
+    var showsPublisherExplanation = true
     var localTypography = ReaderLocalTypography()
     var localAppearance: ReaderLocalAppearance?
     var arabicVisible: Bool = true
@@ -344,9 +344,9 @@ struct ReaderPreferences: Codable, Equatable {
     }
 
     func readerScenery(systemDark: Bool) -> ReaderPreset {
+        guard usesSeparateReaderTheme else { return appScenery(systemDark: systemDark) }
         if let localAppearance { return localAppearance.preset }
-        if usesSeparateReaderTheme { return .scene(for: readerTheme, systemDark: systemDark) }
-        return appScenery(systemDark: systemDark)
+        return .scene(for: readerTheme, systemDark: systemDark)
     }
 
     func encode(to encoder: Encoder) throws {

@@ -356,8 +356,14 @@ final class ReaderR6AUITests: XCTestCase {
 
     private func scrollingApplication() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-R6AReaderFixture", "-FreshInstallForUITest", "-AppleLanguages", "(en)", "-AppleInterfaceStyle", "Dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
-        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_RENDER": "interactive", "READER_PERFORMANCE_PROBE": "1", "Q1_UI_LOCALE": "en"]
+        app.launchArguments = [
+            "-R6AReaderFixture", "-FreshInstallForUITest", "-AppleLanguages", "(en)", "-AppleInterfaceStyle", "Dark",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL",
+        ]
+        app.launchEnvironment = [
+            "HADITHLY_UI_TESTING": "1", "PAGING_RENDER": "interactive", "READER_PERFORMANCE_PROBE": "1",
+            "Q1_UI_LOCALE": "en",
+        ]
         return app
     }
 
@@ -383,6 +389,20 @@ final class ReaderR6AUITests: XCTestCase {
         XCTAssertTrue(element("reader.pagePills", in: app).exists)
         XCTAssertFalse(element("reader.pageCluster", in: app).exists, "the single centered cluster is gone")
         XCTAssertFalse(element("reader.volumeCorner", in: app).exists, "corner yields to the volume header on page 1")
+    }
+
+    func testSourceHeaderDoesNotOpenFromBlankHorizontalSpace() {
+        let app = launchFixture()
+        let header = app.buttons.matching(identifier: "reader.hadithLabel").firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: timeout))
+        XCTAssertGreaterThanOrEqual(header.frame.height, 44)
+        XCTAssertLessThan(header.frame.width, app.frame.width * 0.65)
+        let blankX = min(app.frame.maxX - 12, header.frame.maxX + 25)
+        XCTAssertGreaterThan(blankX, header.frame.maxX + 10)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: blankX, dy: header.frame.midY)).tap()
+        XCTAssertFalse(element("reader.sourceSheet", in: app).exists)
+        header.tap()
+        XCTAssertTrue(element("reader.sourceSheet", in: app).waitForExistence(timeout: timeout))
     }
 
     func testSavedStateMiniMarkers() {

@@ -8,11 +8,30 @@ final class ReaderR4Tests: XCTestCase {
     func testLegacyDeviceAppearanceKeepsDarkSceneRegardlessOfDevice() {
         var preferences = ReaderPreferences()
         preferences.appTheme = .light
+        preferences.readerTheme = .light
+        preferences.usesSeparateReaderTheme = true
         preferences.localAppearance = ReaderLocalAppearance(preset: .paper, appearance: .device, projectedTheme: .light)
         XCTAssertEqual(ReaderPalette.resolved(preferences, systemDark: true), ReaderPalette.resolved(.paper, dark: true))
         XCTAssertEqual(ReaderPalette.preferredColorScheme(for: preferences, systemDark: true), .dark)
         XCTAssertEqual(ReaderPalette.preferredColorScheme(for: preferences, systemDark: false), .dark)
     }
+    func testInheritedReaderUsesCurrentAppSceneDespiteRetainedSeparateAppearance() {
+        var preferences = ReaderPreferences()
+        preferences.appScene = .original
+        preferences.localAppearance = ReaderLocalAppearance(preset: .serene, appearance: .dark, projectedTheme: .dark)
+        XCTAssertEqual(preferences.readerScenery(systemDark: true), .original)
+        XCTAssertEqual(
+            ReaderPalette.resolved(preferences, systemDark: true),
+            ReaderPalette.resolvedApp(preferences, systemDark: true))
+        preferences.appScene = .paper
+        XCTAssertEqual(preferences.readerScenery(systemDark: true), .paper)
+        XCTAssertEqual(
+            ReaderPalette.resolved(preferences, systemDark: true),
+            ReaderPalette.resolvedApp(preferences, systemDark: true))
+        preferences.usesSeparateReaderTheme = true
+        XCTAssertEqual(preferences.readerScenery(systemDark: true), .serene)
+    }
+
     func testLocalTypographyChangesLayoutProjection() {
         var preferences = ReaderPreferences()
         let baseline = preferences.layoutProjection
@@ -32,10 +51,10 @@ final class ReaderR4Tests: XCTestCase {
     func testPublisherExplanationIsDeviceLocalAndInvalidatesLayout() throws {
         var preferences = ReaderPreferences()
         let baseline = preferences.layoutProjection
-        XCTAssertFalse(preferences.showsPublisherExplanation)
-        preferences.showsPublisherExplanation = true
+        XCTAssertTrue(preferences.showsPublisherExplanation)
+        preferences.showsPublisherExplanation = false
         XCTAssertNotEqual(preferences.layoutProjection, baseline)
-        XCTAssertFalse(
+        XCTAssertTrue(
             try JSONDecoder().decode(
                 ReaderPreferences.self, from: JSONEncoder().encode(preferences)
             ).showsPublisherExplanation)

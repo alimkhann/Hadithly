@@ -346,7 +346,7 @@ final class OfflineStoreTests: XCTestCase {
         return (store, root)
     }
 
-    func testOfflineBytesExcludesFolderEntriesAndMetadataButKeepsSmallPayloads() throws {
+    func testOfflineBytesExcludesFolderEntriesAndMetadataButKeepsSmallPayloads() async throws {
         let (store, root) = makeStore(manifests: FakeManifests(bases: []))
         defer { try? FileManager.default.removeItem(at: root) }
         let version = root.appendingPathComponent("bukhari/base/v1", isDirectory: true)
@@ -362,6 +362,11 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertEqual(store.offlineBytes(), 4)
         try Data(count: 2048).write(to: version.appendingPathComponent("translation"))
         XCTAssertEqual(store.offlineBytes(), 2052)
+        let usage = await store.storageUsage()
+        XCTAssertEqual(usage.downloads, 2052)
+        try FileManager.default.removeItem(at: version.appendingPathComponent("pack"))
+        let afterDeletion = await store.storageUsage()
+        XCTAssertEqual(afterDeletion.downloads, 2048)
     }
 
     private func waitUntil(

@@ -1,6 +1,7 @@
 package com.hadithly.app.features.library
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,14 +47,19 @@ import com.hadithly.app.core.theme.wadiGlass
 internal fun WadiShelf(
     books: List<LibraryWorkCard>,
     modifier: Modifier,
+    selectedWork: String? = null,
+    onSelectedWork: (String) -> Unit = {},
     open: (LibraryWorkCard) -> Unit,
     editions: (LibraryWorkCard) -> Unit,
+    coverage: ((LibraryWorkCard) -> Unit)? = null,
+    downloads: ((LibraryWorkCard) -> Unit)? = null,
     catalogContinuation: @Composable () -> Unit,
     unavailable: () -> Unit
 ) {
     if (books.isEmpty()) return
     var selection by rememberSaveable { mutableIntStateOf(0) }
-    val selectedIndex = selection.coerceIn(books.indices)
+    val selectedIndex = books.indexOfFirst { it.key == selectedWork }.takeIf { it >= 0 }
+        ?: selection.coerceIn(books.indices)
     if (selectedIndex == books.lastIndex) catalogContinuation()
     val selectedBook = books[selectedIndex]
     val titles = remember(books) { books.map { it.title }.toTypedArray() }
@@ -72,6 +78,7 @@ internal fun WadiShelf(
     }
     val latest by rememberUpdatedState(books)
     val openBook by rememberUpdatedState(open)
+    val selectBook by rememberUpdatedState(onSelectedWork)
     val closeShelf by rememberUpdatedState(unavailable)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val motion = rememberMotionAllowed()
@@ -95,6 +102,7 @@ internal fun WadiShelf(
                     object : ShelfView.Listener {
                         override fun selected(index: Int) {
                             selection = index
+                            latest.getOrNull(index)?.key?.let(selectBook)
                         }
                         override fun open(index: Int) {
                             latest.getOrNull(index)?.let(openBook)
@@ -105,6 +113,8 @@ internal fun WadiShelf(
                     }
                 ).also { renderer = it }
             },
+            onReset = null,
+            onRelease = { view -> view.stopMotion() },
             update = { view ->
                 view.contentDescription = selectedBook.title
                 view.bind(
@@ -153,6 +163,23 @@ internal fun WadiShelf(
                         TextButton(onClick = { editions(selectedBook) }) {
                             Text(nativeText("Editions"), color = colors.textPrimary)
                         }
+                    }
+                }
+                if (coverage != null || downloads != null) {
+                    var actions by remember(selectedBook.key) { mutableStateOf(false) }
+                    Box {
+                        TextButton(onClick = { actions = true }) {
+                            Text(nativeText("Collection actions"), color = colors.textPrimary)
+                        }
+                        CollectionActionsMenu(
+                            actions,
+                            { actions = false },
+                            null,
+                            coverage?.let {
+                                { it(selectedBook) }
+                            },
+                            downloads?.let { { it(selectedBook) } }
+                        )
                     }
                 }
             }

@@ -93,13 +93,18 @@ struct ReaderPalette: Equatable {
     }
 
     static func resolved(_ preferences: ReaderPreferences, systemDark: Bool) -> ReaderPalette {
+        guard preferences.usesSeparateReaderTheme else { return resolvedApp(preferences, systemDark: systemDark) }
         let scene = preferences.readerScenery(systemDark: systemDark)
         let dark = preferredColorScheme(for: preferences, systemDark: systemDark) == .dark
         return resolved(scene, dark: dark)
     }
 
     static func preferredColorScheme(for preferences: ReaderPreferences, systemDark: Bool? = nil) -> ColorScheme? {
-        preferredColorScheme(for: preferences.theme, localAppearance: preferences.localAppearance, systemDark: systemDark)
+        if !preferences.usesSeparateReaderTheme {
+            return resolvedApp(preferences, systemDark: systemDark ?? true).isDark ? .dark : .light
+        }
+        return preferredColorScheme(
+            for: preferences.theme, localAppearance: preferences.localAppearance, systemDark: systemDark)
     }
 
     static func preferredColorScheme(

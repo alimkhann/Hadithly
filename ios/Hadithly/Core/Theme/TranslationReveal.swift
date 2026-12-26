@@ -18,7 +18,7 @@ struct QuietPressStyle: ButtonStyle {
     }
 }
 
-private struct ShimmerSweep: ViewModifier {
+struct ShimmerSweep: ViewModifier {
     @Environment(\.readerPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -45,7 +45,7 @@ private struct ShimmerSweep: ViewModifier {
     }
 }
 
-enum SkeletonKind { case paragraph, article, daily, rows, compact, homeReading, savedRows, progressLine }
+enum SkeletonKind { case paragraph, article, daily, rows, compact, savedRows, progressLine }
 
 struct ContentSkeleton: View {
     var kind: SkeletonKind = .paragraph
@@ -91,26 +91,6 @@ struct ContentSkeleton: View {
                     lines(widths: [0.96, 0.84, 0.64], height: 11, spacing: 10)
                         .environment(\.layoutDirection, translationRTL ? .rightToLeft : .leftToRight)
                 }
-            }
-        case .homeReading:
-            VStack(spacing: Theme.Spacing.sm) {
-                GeometryReader { geometry in
-                    let width = min(geometry.size.width * 0.43, geometry.size.height * 0.65)
-                    HStack(spacing: Theme.Spacing.md) {
-                        RoundedRectangle(cornerRadius: 7).frame(width: width, height: geometry.size.height - 12)
-                            .scaleEffect(0.82)
-                        RoundedRectangle(cornerRadius: 7).frame(width: width, height: geometry.size.height - 12)
-                        RoundedRectangle(cornerRadius: 7).frame(width: width, height: geometry.size.height - 12)
-                            .scaleEffect(0.82)
-                    }
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-                    .clipped()
-                }
-                .frame(height: typeSize.isAccessibilitySize ? 240 : 222)
-                .padding(.horizontal, -Theme.Spacing.lg)
-                Capsule().frame(width: 190, height: 4)
-                Capsule().frame(width: 126, height: 12)
-                Capsule().frame(width: 96, height: 9)
             }
         case .savedRows:
             VStack(spacing: Theme.Spacing.md) {

@@ -468,4 +468,20 @@
     <string name="profile_avatar_default" formatted="false">डिफ़ॉल्ट आइकन</string>
     <string name="profile_avatar_choose" formatted="false">फ़ोटो चुनें</string>
     <string name="profile_avatar_google" formatted="false">Google फ़ोटो</string>
+    <string name="notification_goal_reminders" formatted="false">लक्ष्य की याद दिलाने वाले अलर्ट</string>
+    <string name="notification_smart_timing" formatted="false">स्मार्ट समय</string>
+    <string name="notification_smart" formatted="false">स्मार्ट</string>
+    <string name="notification_goal_required" formatted="false">रिमाइंडर के लिए होम पर पढ़ने का लक्ष्य तय करें।</string>
+    <string name="notification_smart_explanation" formatted="false">स्मार्ट समय आपके सामान्य पढ़ने के समय से 30 मिनट पहले याद दिलाता है। तब तक चुना हुआ समय इस्तेमाल होता है।</string>
+    <string name="notification_load_failed" formatted="false">सूचना सेटिंग लोड नहीं हो सकीं।</string>
+    <string name="native_3d73481973ad" formatted="false">अनुवाद की उपलब्धता</string>
+    <string name="native_2ef42ec21d93" formatted="false">प्रकाशित</string>
+    <string name="native_6be36ca49ee8" formatted="false">अनुपलब्ध</string>
+    <string name="native_040f7884d3b5" formatted="false">अभी नहीं मापा गया</string>
+    <string name="native_ddd64032da29" formatted="false">केवल इंस्टॉल किए गए संस्करण</string>
+    <string name="native_616a1367be8c" formatted="false">AI अनुवाद और अनुपलब्ध अनुवाद की उपलब्धता अभी मापी नहीं गई है।</string>
+    <string name="native_0a02c301535c" formatted="false">उपलब्धता का डेटा नहीं है</string>
+    <string name="native_06a9e89d2ef3" formatted="false">संग्रह के विकल्प</string>
+    <string name="native_db077d9d40ed" formatted="false">डाउनलोड प्रबंधित करें</string>
+    <string name="native_a19be0d43434" formatted="false">अरबी पाठ हटाने से इस संस्करण के सभी डाउनलोड किए गए अनुवाद भी हट जाएँगे।</string>
 </resources>

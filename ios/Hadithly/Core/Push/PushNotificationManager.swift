@@ -83,6 +83,99 @@ final class PushNotificationManager: NSObject {
     }
 }
 
+
+@MainActor
+final class GoalReminderScheduler {
+    static let shared = GoalReminderScheduler()
+    static let prefix = "hadithly-reading-goal-"
+    static let permissionChanged = Notification.Name("hadithlyReadingGoalPermissionChanged")
+
+    private let center = UNUserNotificationCenter.current()
+    private let defaults = UserDefaults.standard
+    private let armedKey = "notifications.goalReminder.armed.v1"
+    private let consumedKey = "notifications.goalReminder.consumedDay.v1"
+    private var generation = UUID()
+    private var lastApplied: GoalReminderPlan?
+    private var applied = false
+    private var lastClockRevision = -1
+
+    func reconcile(_ plan: GoalReminderPlan?, clockRevision: Int = 0) async {
+        let ticket = UUID()
+        generation = ticket
+        let authorization = await center.notificationSettings().authorizationStatus
+        guard !Task.isCancelled, generation == ticket else { return }
+        let allowed = authorization == .authorized || authorization == .provisional || authorization == .ephemeral
+        let effective = allowed ? plan : nil
+        if applied, lastApplied == effective, lastClockRevision == clockRevision { return }
+        lastClockRevision = clockRevision
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let now = Date.now
+        let today = GoalReminderPlan.dayKey(now, calendar: calendar)
+        let previous = defaults.dictionary(forKey: armedKey) as? [String: Double] ?? [:]
+        if let due = previous[today], due <= now.timeIntervalSince1970 {
+            defaults.set(today, forKey: consumedKey)
+        }
+        let consumed = defaults.string(forKey: consumedKey)
+        let pending = await center.pendingNotificationRequests()
+        guard !Task.isCancelled, generation == ticket else { return }
+        center.removePendingNotificationRequests(
+            withIdentifiers: pending.filter {
+                $0.identifier.hasPrefix(Self.prefix)
+            }.map(\.identifier))
+        defaults.removeObject(forKey: armedKey)
+        applied = false
+
+        if effective == nil || effective?.completedToday == true {
+            let delivered = await center.deliveredNotifications()
+            guard !Task.isCancelled, generation == ticket else { return }
+            center.removeDeliveredNotifications(
+                withIdentifiers: delivered.filter {
+                    $0.request.identifier.hasPrefix(Self.prefix)
+                }.map { $0.request.identifier })
+        }
+
+        guard let effective else {
+            lastApplied = nil
+            applied = true
+            return
+        }
+        let dates = effective.dates(after: now, calendar: calendar, consumedDay: consumed)
+        var armed: [String: Double] = [:]
+        var success = true
+        for date in dates {
+            guard !Task.isCancelled, generation == ticket else { return }
+            let day = GoalReminderPlan.dayKey(date, calendar: calendar)
+            let id = Self.prefix + day + "-" + ticket.uuidString
+            let content = UNMutableNotificationContent()
+            let locale = Locale(identifier: effective.locale)
+            content.title = String(localized: "Reading goal", locale: locale)
+            content.body = String(localized: "Time to read", locale: locale)
+            content.sound = .default
+            var parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            parts.calendar = calendar
+            do {
+                try await center.add(
+                    UNNotificationRequest(
+                        identifier: id, content: content,
+                        trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
+                guard !Task.isCancelled, generation == ticket else {
+                    center.removePendingNotificationRequests(withIdentifiers: [id])
+                    return
+                }
+                armed[day] = date.timeIntervalSince1970
+                defaults.set(armed, forKey: armedKey)
+            } catch {
+                success = false
+            }
+        }
+        guard generation == ticket else { return }
+        lastApplied = effective
+        applied = success
+    }
+}
+
 /// Bridges APNs callbacks into PushNotificationManager and shows the daily
 /// hadith banner while the app is in the foreground.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -147,9 +240,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        let payload = response.notification.request.content.userInfo
+        let request = response.notification.request
+        let payload = request.content.userInfo
         await MainActor.run {
-            PushNotificationManager.shared.openHandler?(payload)
+            if request.identifier.hasPrefix(GoalReminderScheduler.prefix) {
+                ReadingShortcutInbox.shared.enqueue(.goal)
+            } else {
+                PushNotificationManager.shared.openHandler?(payload)
+            }
         }
     }
 }

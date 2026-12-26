@@ -468,4 +468,20 @@
     <string name="profile_avatar_default" formatted="false">Ikon bawaan</string>
     <string name="profile_avatar_choose" formatted="false">Pilih foto</string>
     <string name="profile_avatar_google" formatted="false">Foto Google</string>
+    <string name="notification_goal_reminders" formatted="false">Pengingat target</string>
+    <string name="notification_smart_timing" formatted="false">Waktu pintar</string>
+    <string name="notification_smart" formatted="false">Pintar</string>
+    <string name="notification_goal_required" formatted="false">Atur target membaca di Beranda untuk menggunakan pengingat.</string>
+    <string name="notification_smart_explanation" formatted="false">Waktu pintar mengingatkan 30 menit sebelum waktu membaca Anda biasanya. Sebelum itu, waktu pilihan Anda digunakan.</string>
+    <string name="notification_load_failed" formatted="false">Pengaturan notifikasi tidak dapat dimuat.</string>
+    <string name="native_3d73481973ad" formatted="false">Cakupan terjemahan</string>
+    <string name="native_2ef42ec21d93" formatted="false">Terbit</string>
+    <string name="native_6be36ca49ee8" formatted="false">Belum diterjemahkan</string>
+    <string name="native_040f7884d3b5" formatted="false">Belum diukur</string>
+    <string name="native_ddd64032da29" formatted="false">Hanya edisi yang terpasang</string>
+    <string name="native_616a1367be8c" formatted="false">Cakupan terjemahan AI dan terjemahan yang belum tersedia belum diukur.</string>
+    <string name="native_0a02c301535c" formatted="false">Data cakupan tidak tersedia</string>
+    <string name="native_06a9e89d2ef3" formatted="false">Tindakan koleksi</string>
+    <string name="native_db077d9d40ed" formatted="false">Kelola unduhan</string>
+    <string name="native_a19be0d43434" formatted="false">Menghapus teks Arab juga menghapus semua terjemahan yang diunduh untuk edisi ini.</string>
 </resources>

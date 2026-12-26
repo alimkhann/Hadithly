@@ -224,7 +224,7 @@ data class ReaderPreferences(
     @Transient val typography: ReaderTypography = ReaderTypography(),
     @Transient val automaticTranslationChoice: Boolean? = null,
     @Transient val readerStyle: ReaderStyle? = null,
-    @Transient val showPublisherExplanations: Boolean = false
+    @Transient val showPublisherExplanations: Boolean = true
 ) {
     companion object {
         const val SCHEMA_VERSION = 2

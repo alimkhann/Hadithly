@@ -180,19 +180,19 @@ final class ReaderPreferencesTests: XCTestCase {
         store.onPreferencesChanged = { _ in XCTFail("Device choice must not schedule preference sync") }
         XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
         audience = .guest
-        XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
-        XCTAssertFalse(try XCTUnwrap(store.translationDisclosure()).enabled)
-        XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
+        XCTAssertEqual(store.readerSnapshot.automaticTranslationChoice, true)
+        XCTAssertTrue(try XCTUnwrap(store.translationDisclosure()).enabled)
+        XCTAssertEqual(store.readerSnapshot.automaticTranslationChoice, true)
         store.setAutomaticTranslation(true, for: .guest)
         audience = a
-        XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
+        XCTAssertEqual(store.readerSnapshot.automaticTranslationChoice, true)
         store.setAutomaticTranslation(true, for: a)
         audience = nil
         XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
         store.setAutomaticTranslation(false, for: a)
         audience = b
         store.setAutomaticTranslation(true, for: a)
-        XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
+        XCTAssertEqual(store.readerSnapshot.automaticTranslationChoice, true)
         store.setAutomaticTranslation(false, for: b)
         audience = .account(.init(id: "third", subject: "A"))
         store.setAutomaticTranslation(false, for: a)
@@ -209,7 +209,7 @@ final class ReaderPreferencesTests: XCTestCase {
         let payload = try JSONEncoder().encode(relaunched.readerSnapshot)
         XCTAssertNil(try JSONDecoder().decode(ReaderPreferences.self, from: payload).automaticTranslationChoice)
         relaunched.clearAutomaticTranslation(subject: "A")
-        XCTAssertNil(relaunched.readerSnapshot.automaticTranslationChoice)
+        XCTAssertEqual(relaunched.readerSnapshot.automaticTranslationChoice, true)
         audience = b
         XCTAssertEqual(relaunched.readerSnapshot.automaticTranslationChoice, false)
         audience = .guest
@@ -226,11 +226,11 @@ final class ReaderPreferencesTests: XCTestCase {
         var audience = AutomaticTranslationAudience.guest
         store.translationAudience = { audience }
         var draft = try XCTUnwrap(store.translationDisclosure())
-        XCTAssertFalse(draft.enabled)
-        XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
+        XCTAssertTrue(draft.enabled)
+        XCTAssertEqual(store.readerSnapshot.automaticTranslationChoice, true)
         store.acceptTranslationDisclosure(draft, for: account)
         audience = account
-        XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
+        XCTAssertEqual(store.readerSnapshot.automaticTranslationChoice, true)
         draft.enabled = false
         store.acceptTranslationDisclosure(draft, for: account)
         XCTAssertEqual(store.readerSnapshot.automaticTranslationChoice, false)
@@ -240,15 +240,37 @@ final class ReaderPreferencesTests: XCTestCase {
         let other = AutomaticTranslationAudience.account(.init(id: "second", subject: "B"))
         audience = other
         store.acceptTranslationDisclosure(draft, for: other)
-        XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
+        XCTAssertEqual(store.readerSnapshot.automaticTranslationChoice, true)
         var newChoice = try XCTUnwrap(store.translationDisclosure())
-        XCTAssertFalse(newChoice.enabled)
+        XCTAssertTrue(newChoice.enabled)
         newChoice.enabled = true
         store.acceptTranslationDisclosure(newChoice, for: other)
         XCTAssertEqual(store.readerSnapshot.automaticTranslationChoice, true)
         audience = .guest
         store.acceptTranslationDisclosure(draft, for: .guest)
+        XCTAssertEqual(store.readerSnapshot.automaticTranslationChoice, true)
+    }
+
+    @MainActor
+    func testReaderDefaultsOnRespectExplicitLocalOptOutAcrossRelaunch() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PreferencesStore(userDefaults: defaults)
+        XCTAssertTrue(store.preferences.showsPublisherExplanation)
         XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
+        store.translationAudience = { .guest }
+        XCTAssertEqual(store.readerSnapshot.automaticTranslationChoice, true)
+        store.setShowsPublisherExplanation(false)
+        store.setAutomaticTranslation(false, for: .guest)
+        let relaunched = PreferencesStore(userDefaults: defaults)
+        relaunched.translationAudience = { .guest }
+        XCTAssertFalse(relaunched.preferences.showsPublisherExplanation)
+        XCTAssertEqual(relaunched.readerSnapshot.automaticTranslationChoice, false)
+        relaunched.translationAudience = { .account(.init(id: "verified", subject: "other")) }
+        XCTAssertEqual(relaunched.readerSnapshot.automaticTranslationChoice, true)
+        relaunched.translationAudience = { .guest }
+        XCTAssertEqual(relaunched.readerSnapshot.automaticTranslationChoice, false)
     }
 
     func testTranslationFontsAreRegisteredAndUnknownIdentifiersFallBack() throws {

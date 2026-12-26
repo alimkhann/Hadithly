@@ -3,6 +3,7 @@ package com.hadithly.app.features.library
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,11 +31,15 @@ import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -75,6 +80,7 @@ import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.data.UserLibraryModel.LoadState
+import com.hadithly.app.core.offline.CollectionCoverageSnapshot
 import com.hadithly.app.core.offline.InstalledPublisherTopics
 import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.ReviewedTopicLanding
@@ -114,6 +120,8 @@ internal enum class LibraryLayout {
 internal fun LibraryScreen(
     layout: LibraryLayout,
     onLayoutChange: (LibraryLayout) -> Unit,
+    shelfSelection: String? = null,
+    onShelfSelection: (String) -> Unit = {},
     onChoosingEdition: () -> Unit = {},
     onOpenEdition: ((String, String, ReaderEntryOrigin?) -> Unit)? = null,
     topicRouteEpoch: Long = 0,
@@ -300,6 +308,8 @@ internal fun LibraryScreen(
         state == LoadState.Loading,
         layout,
         onLayoutChange,
+        shelfSelection = shelfSelection,
+        onShelfSelection = onShelfSelection,
         positionsState = state,
         guestPositions = guestPositions,
         curatedCollections = curated,
@@ -351,6 +361,19 @@ internal fun LibraryScreen(
         layeredCursor = app.offline.layeredCursor,
         onLayeredContinuation = app.offline::loadMoreLayeredCollections,
         onChoosingEdition = onChoosingEdition,
+        coverageOwner = libraryOwner.takeIf { currentScope },
+        coverageLanguage = readerPreferences.translationLocale,
+        downloadStore = app.offline,
+        downloadIsCurrent = { app.library.isActionCurrent(libraryOwner) },
+        coverageLoader = { slug ->
+            if (!app.library.isActionCurrent(libraryOwner)) {
+                null
+            } else {
+                app.offline.collectionTranslationCoverage(slug).takeIf {
+                    app.library.isActionCurrent(libraryOwner)
+                }
+            }
+        },
         onOpenCollection = onOpenCollection,
         onOpenEdition = onOpenEdition,
         onBrowseTopics = if (topicScope != null && onOpenTopic != null) {
@@ -378,6 +401,8 @@ internal fun LibraryContent(
     loading: Boolean,
     layout: LibraryLayout,
     onLayoutChange: (LibraryLayout) -> Unit,
+    shelfSelection: String? = null,
+    onShelfSelection: (String) -> Unit = {},
     positionsState: LoadState = if (loading) LoadState.Loading else LoadState.Failed,
     guestPositions: Map<String, GuestLibraryPosition> = emptyMap(),
     curatedCollections: List<Pair<String, String>> = emptyList(),
@@ -390,6 +415,11 @@ internal fun LibraryContent(
     layeredCursor: String? = null,
     onLayeredContinuation: suspend (String) -> Unit = {},
     onChoosingEdition: () -> Unit = {},
+    coverageOwner: String? = null,
+    coverageLanguage: String = "en",
+    downloadStore: OfflineStore? = null,
+    downloadIsCurrent: () -> Boolean = { false },
+    coverageLoader: (suspend (String) -> CollectionCoverageSnapshot?)? = null,
     onOpenEdition: ((String, String, ReaderEntryOrigin?) -> Unit)? = null,
     onBrowseTopics: (() -> Unit)? = null,
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
@@ -397,6 +427,7 @@ internal fun LibraryContent(
     val collections =
         remember(readerRows) { libraryWorkCards(readerRows) }
     var chooser by remember { mutableStateOf<String?>(null) }
+    var coverage by remember(coverageOwner) { mutableStateOf<CollectionCoverageRequest?>(null) }
     fun chooseEdition(key: String) {
         onChoosingEdition()
         chooser = key
@@ -407,6 +438,20 @@ internal fun LibraryContent(
     }
     fun defaultEdition(card: LibraryWorkCard): LibraryEdition =
         card.editions.firstOrNull { it.slug == preferredEditions[card.tag] } ?: card.defaultEdition
+    fun openCoverage(card: LibraryWorkCard, downloads: Boolean = false) {
+        if (coverageOwner == null || coverageLoader == null) return
+        onChoosingEdition()
+        val edition = defaultEdition(card)
+        val source = when (edition.source) {
+            LibraryEditionSource.STANDARD -> "Sunnah.now"
+            LibraryEditionSource.SUNNAH_COM -> "Sunnah.com"
+            LibraryEditionSource.SAMT -> "Samt"
+            LibraryEditionSource.MHASHIM -> "mhashim6"
+            LibraryEditionSource.FAWAZ, LibraryEditionSource.FAWAZ_ALTERNATE -> "Fawaz"
+            null -> edition.name
+        }
+        coverage = CollectionCoverageRequest(edition.slug, card.title, source, downloads)
+    }
     fun openCard(card: LibraryWorkCard, origin: ReaderEntryOrigin?) {
         val edition = defaultEdition(card)
         onOpenCollection(edition.slug, edition.name, origin)
@@ -454,8 +499,24 @@ internal fun LibraryContent(
                 WadiShelf(
                     collections,
                     Modifier.fillMaxWidth().weight(1f),
+                    selectedWork = shelfSelection,
+                    onSelectedWork = onShelfSelection,
                     open = { openCard(it, null) },
                     editions = { chooseEdition(it.key) },
+                    coverage = if (coverageOwner != null &&
+                        coverageLoader != null
+                    ) {
+                        ({ openCoverage(it) })
+                    } else {
+                        null
+                    },
+                    downloads = if (coverageOwner != null &&
+                        downloadStore != null
+                    ) {
+                        ({ openCoverage(it, true) })
+                    } else {
+                        null
+                    },
                     catalogContinuation = {
                         LibraryCatalogContinuation(
                             publishedCursor,
@@ -539,6 +600,20 @@ internal fun LibraryContent(
                                 } else {
                                     null
                                 },
+                                onCoverage = if (coverageOwner != null &&
+                                    coverageLoader != null
+                                ) {
+                                    ({ openCoverage(collection) })
+                                } else {
+                                    null
+                                },
+                                onDownloads = if (coverageOwner != null &&
+                                    downloadStore != null
+                                ) {
+                                    ({ openCoverage(collection, true) })
+                                } else {
+                                    null
+                                },
                                 collectionTag = collection.tag,
                                 coverWidth = coverWidth,
                                 alignCoverToStart = coverWidth < coverLimit,
@@ -589,6 +664,20 @@ internal fun LibraryContent(
                         } else {
                             null
                         },
+                        onCoverage = if (coverageOwner != null &&
+                            coverageLoader != null
+                        ) {
+                            ({ openCoverage(collection) })
+                        } else {
+                            null
+                        },
+                        onDownloads = if (coverageOwner != null &&
+                            downloadStore != null
+                        ) {
+                            ({ openCoverage(collection, true) })
+                        } else {
+                            null
+                        },
                         collectionTag = collection.tag,
                         onClick = { origin -> openCard(collection, origin) },
                         modifier = Modifier.testTag("library.collection.${collection.tag}")
@@ -600,6 +689,18 @@ internal fun LibraryContent(
         val next = layout.next(allowsShelf = collections.isNotEmpty())
         Box(Modifier.align(Alignment.TopEnd).padding(top = Spacing.lg, end = Spacing.lg)) {
             LibraryLayoutToggle(next = next, onClick = { onLayoutChange(next) })
+        }
+    }
+    coverage?.let { request ->
+        if (coverageOwner != null && request.downloads && downloadStore != null) {
+            CollectionDownloadsSheet(request, downloadStore, downloadIsCurrent, onDismiss = {
+                coverage =
+                    null
+            })
+        } else if (coverageOwner != null && coverageLoader != null) {
+            CollectionCoverageSheet(request, coverageLanguage, onDismiss = {
+                coverage = null
+            }, load = coverageLoader)
         }
     }
     if (selectedWork != null) {
@@ -905,6 +1006,8 @@ private fun GridCollection(
     loading: Boolean,
     summary: CollectionProgressSummary?,
     onChooseEdition: (() -> Unit)?,
+    onCoverage: (() -> Unit)?,
+    onDownloads: (() -> Unit)?,
     collectionTag: String,
     coverWidth: Dp,
     alignCoverToStart: Boolean,
@@ -912,13 +1015,18 @@ private fun GridCollection(
     modifier: Modifier = Modifier
 ) {
     val origin = rememberReaderCardOrigin(5.dp)
+    var actions by remember { mutableStateOf(false) }
     Column(
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-        modifier = modifier.fillMaxWidth().clickable { onClick(origin.capture()) }.semantics {
-            contentDescription =
-                name
-        }
+        modifier = modifier.fillMaxWidth().combinedClickable(
+            onClick = { onClick(origin.capture()) },
+            onLongClickLabel = if (onCoverage != null) nativeText("Collection actions") else null,
+            onLongClick = onCoverage?.let { { actions = true } }
+        ).semantics { contentDescription = name }
     ) {
+        CollectionActionsMenu(actions, {
+            actions = false
+        }, onChooseEdition, onCoverage, onDownloads)
         CollectionCover(
             collectionTag,
             Modifier.align(if (alignCoverToStart) Alignment.Start else Alignment.CenterHorizontally)
@@ -941,27 +1049,76 @@ private fun ListCollection(
     loading: Boolean,
     summary: CollectionProgressSummary?,
     onChooseEdition: (() -> Unit)?,
+    onCoverage: (() -> Unit)?,
+    onDownloads: (() -> Unit)?,
     collectionTag: String,
     onClick: (ReaderEntryOrigin?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalHadithlyColors.current
     val origin = rememberReaderCardOrigin(ChromeShapes.controlRadius)
+    var actions by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.fillMaxWidth().then(
             origin.modifier
-        ).wadiGlass(ChromeShapes.control).clickable {
-            onClick(origin.capture())
-        }.padding(Spacing.md).semantics {
+        ).wadiGlass(ChromeShapes.control).combinedClickable(
+            onClick = { onClick(origin.capture()) },
+            onLongClickLabel = if (onCoverage != null) nativeText("Collection actions") else null,
+            onLongClick = onCoverage?.let { { actions = true } }
+        ).padding(Spacing.md).semantics {
             contentDescription = name
         }
     ) {
+        CollectionActionsMenu(actions, {
+            actions = false
+        }, onChooseEdition, onCoverage, onDownloads)
         CollectionCover(collectionTag, Modifier.width(56.dp).height(82.dp), boardOnly = true)
         Spacer(Modifier.size(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             CollectionTitle(position, name, showPosition = false)
             CollectionProgressAndEditions(summary, loading, collectionTag, onChooseEdition)
+        }
+    }
+}
+
+@Composable
+internal fun CollectionActionsMenu(
+    expanded: Boolean,
+    dismiss: () -> Unit,
+    chooseEdition: (() -> Unit)?,
+    coverage: (() -> Unit)?,
+    downloads: (() -> Unit)?
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = dismiss) {
+        if (chooseEdition != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.library_choose_edition)) },
+                onClick = {
+                    dismiss()
+                    chooseEdition()
+                }
+            )
+        }
+        if (coverage != null) {
+            DropdownMenuItem(
+                text = { Text(nativeText("Translation coverage")) },
+                leadingIcon = { Icon(Icons.Filled.BarChart, null) },
+                onClick = {
+                    dismiss()
+                    coverage()
+                }
+            )
+        }
+        if (downloads != null) {
+            DropdownMenuItem(
+                text = { Text(nativeText("Manage downloads")) },
+                leadingIcon = { Icon(Icons.Filled.Download, null) },
+                onClick = {
+                    dismiss()
+                    downloads()
+                }
+            )
         }
     }
 }
@@ -997,9 +1154,12 @@ private fun CollectionProgressAndEditions(
 internal fun ProgressSlot(
     summary: CollectionProgressSummary?,
     loading: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    labelLines: Int? = null
 ) {
-    val number = java.text.NumberFormat.getIntegerInstance(androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
+    val number = java.text.NumberFormat.getIntegerInstance(
+        androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    )
     if (summary == null && loading) {
         com.hadithly.app.core.theme.ContentSkeleton(
             com.hadithly.app.core.theme.SkeletonKind.Compact,
@@ -1050,7 +1210,14 @@ internal fun ProgressSlot(
         } else {
             Spacer(Modifier.height(3.dp))
         }
-        Text(label, style = ChromeType.caption, color = colors.textSecondary)
+        Text(
+            label,
+            style = ChromeType.caption,
+            color = colors.textSecondary,
+            minLines = labelLines ?: 1,
+            maxLines = labelLines ?: Int.MAX_VALUE,
+            overflow = if (labelLines == null) TextOverflow.Clip else TextOverflow.Ellipsis
+        )
     }
 }
 

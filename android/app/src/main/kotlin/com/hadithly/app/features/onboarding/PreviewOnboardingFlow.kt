@@ -840,7 +840,7 @@ private fun AnimatedContentScope.beat(index: Int, count: Int, motion: Boolean): 
 }
 
 @Composable
-private fun PreviewPrimaryAction(
+internal fun PreviewPrimaryAction(
     text: String,
     enabled: Boolean,
     tag: String,

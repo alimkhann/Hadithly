@@ -1617,7 +1617,16 @@ struct ReaderSavedShortcutSheet: View {
                     ScrollView {
                         LazyVStack(spacing: 12) {
                             ForEach(visible) { entry in
-                                SharedSavedItemRow(item: entry, folders: library.folders, folderName: library.folders.first(where: { $0.id == entry.folderId })?.name, showsFolder: folderId == nil, onOpen: onOpen, onRemove: { [scope = library.actionScope] in requestRemoval($0, scope: scope) }, onMove: { [scope = library.actionScope] in if library.isActionCurrent(scope) { library.assignFolder(hadithId: entry.hadithId, folderId: $0, scope: scope) } }, onSuggestTranslation: onOpen)
+                                SharedSavedItemRow(
+                                    item: entry, folders: library.folders,
+                                    folderName: library.folders.first(where: { $0.id == entry.folderId })?.name,
+                                    showsFolder: folderId == nil, onOpen: onOpen,
+                                    onRemove: { [scope = library.actionScope] in requestRemoval($0, scope: scope) },
+                                    onMove: { [scope = library.actionScope] in
+                                        if library.isActionCurrent(scope) {
+                                            library.assignFolder(hadithId: entry.hadithId, folderId: $0, scope: scope)
+                                        }
+                                    }, actionScope: library.actionScope, allowsInlineDetails: false)
                             }
                         }
                         .padding(.vertical, Theme.Spacing.xs)

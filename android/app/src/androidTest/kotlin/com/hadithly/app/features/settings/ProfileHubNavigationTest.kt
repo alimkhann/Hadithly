@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextContains
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -118,12 +120,21 @@ class ProfileHubNavigationTest {
             compose.onNodeWithTag("settings.row.appLanguage").performScrollTo().assertIsDisplayed()
             capture("settings")
             val heading = compose.onNodeWithTag("settings.pageHeading")
-            val headingBounds = heading.fetchSemanticsNode().boundsInRoot
+            heading.assertIsDisplayed()
             repeat(2) {
                 compose.onNodeWithTag("settings.pageScroll").performTouchInput { swipeUp() }
             }
+            heading.assertIsNotDisplayed()
+            compose.onNodeWithTag("profile.settings.back").assertIsDisplayed()
+            compose.onNodeWithTag("settings.row.offlineStorage").performScrollTo().performClick()
             heading.assertIsDisplayed()
-            assertEquals(headingBounds, heading.fetchSemanticsNode().boundsInRoot)
+            val offlineBack = compose.onNodeWithTag("settings.destination.back")
+            val backBounds = offlineBack.fetchSemanticsNode().boundsInRoot
+            compose.onNodeWithTag("settings.pageScroll").performScrollToIndex(1)
+            heading.assertIsNotDisplayed()
+            offlineBack.assertIsDisplayed()
+            assertEquals(backBounds, offlineBack.fetchSemanticsNode().boundsInRoot)
+            offlineBack.performClick()
             compose.onNodeWithTag("settings.row.notifications").performScrollTo().performClick()
             capture("notifications")
             compose.onNodeWithTag("settings.destination.back").performClick()
@@ -134,7 +145,7 @@ class ProfileHubNavigationTest {
             compose.onNodeWithTag("activity.tracking").assertIsDisplayed()
             compose.onNodeWithTag("activity.basicSummary").assertDoesNotExist()
             compose.onNodeWithContentDescription("Done").performClick()
-            compose.onNodeWithTag("settings.deletionInfo").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("settings.deletionInfo").assertDoesNotExist()
             compose.onNodeWithTag("settings.deleteAccount").assertDoesNotExist()
             compose.onNodeWithTag("settings.destination.back").performClick()
             compose.onNodeWithTag("settings.appearance.haptics").performScrollTo().performClick()

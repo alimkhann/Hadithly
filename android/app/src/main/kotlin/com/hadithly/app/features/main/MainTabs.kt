@@ -181,6 +181,7 @@ internal fun MainTabs(
     val rootState = rememberSaveableStateHolder()
     val visibleTab = tab.takeIf { it in 0..2 } ?: 0
     var libraryLayout by rememberSaveable { mutableStateOf(LibraryLayout.GRID) }
+    var libraryShelfSelection by rememberSaveable { mutableStateOf<String?>(null) }
     var savedFilter by rememberSaveable { mutableStateOf(SavedFilter.All) }
     var readerTarget by remember { mutableStateOf<ReaderOpenTarget?>(null) }
     var topicRouteEpoch by remember { mutableStateOf(0L) }
@@ -559,6 +560,8 @@ internal fun MainTabs(
                                     1 -> LibraryScreen(
                                         layout = libraryLayout,
                                         onLayoutChange = { libraryLayout = it },
+                                        shelfSelection = libraryShelfSelection,
+                                        onShelfSelection = { libraryShelfSelection = it },
                                         onChoosingEdition = { opening?.cancel() },
                                         onOpenCollection = { slug, name, origin ->
                                             openCollection(slug, name, origin)

@@ -1,6 +1,7 @@
 package com.hadithly.app.features.today
 
 import android.graphics.BitmapFactory
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -19,6 +20,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -28,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clerk.api.Clerk
 import com.clerk.api.session.Session
 import com.hadithly.app.R
+import com.hadithly.app.core.settings.performAppHapticFeedback
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.reader.ReaderEntryOrigin
@@ -55,6 +58,7 @@ internal fun TodaySettingsButton(
     onOrigin: ((ReaderEntryOrigin?) -> Unit)? = null,
     onReturnOrigin: ((ReaderEntryOrigin?) -> Unit)? = null
 ) {
+    val hapticView = LocalView.current
     val avatarOrigin = rememberReaderCardOrigin(24.dp)
     val session by Clerk.sessionFlow.collectAsStateWithLifecycle()
     val user = session?.takeIf { it.status == Session.SessionStatus.ACTIVE }?.user
@@ -63,6 +67,7 @@ internal fun TodaySettingsButton(
     val label = stringResource(R.string.settings_profile)
     IconButton(
         onClick = {
+            hapticView.performAppHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             onOrigin?.invoke(avatarOrigin.capture())
             onClick()
         },

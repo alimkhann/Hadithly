@@ -479,7 +479,7 @@ final class ReaderSettingsUITests: XCTestCase {
                 paper.tap()
                 XCTAssertTrue(paper.isSelected)
                 screenshot("global-appearance")
-                app.navigationBars["Reader appearance"].buttons.element(boundBy: 0).tap()
+                app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap()
                 XCTAssertTrue(app.staticTexts["Erg Chebbi"].exists)
             }
             if context == "reader" {
@@ -557,6 +557,26 @@ final class ReaderSettingsUITests: XCTestCase {
         let dimming = app.sliders["settings.readerAppearance.dim"]
         XCTAssertTrue(dimming.waitForExistence(timeout: 3))
         XCTAssertGreaterThan(toggle.frame.minY, dimming.frame.maxY)
+        for _ in 0..<4 where !dimming.isHittable { app.swipeUp() }
+        dimming.adjust(toNormalizedSliderPosition: 0.6)
+        let readerDim = dimming.value as? String
+        XCTAssertNotNil(readerDim)
+        XCTAssertEqual(toggle.value as? String, "0")
+        for _ in 0..<4 where !target.isHittable { app.swipeDown() }
+        target.buttons["App"].tap()
+        let appDunes = app.buttons["settings.theme.paper"]
+        XCTAssertTrue(appDunes.waitForExistence(timeout: 5))
+        appDunes.tap()
+        target.buttons["Reader"].tap()
+        XCTAssertTrue(app.buttons["settings.readerTheme.paper"].isSelected)
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertEqual(dimming.value as? String, readerDim)
+        target.buttons["App"].tap()
+        app.buttons["settings.theme.original"].tap()
+        target.buttons["Reader"].tap()
+        XCTAssertTrue(app.buttons["settings.readerTheme.original"].isSelected)
+        XCTAssertEqual(dimming.value as? String, readerDim)
+        for _ in 0..<4 where !toggle.isHittable { app.swipeUp() }
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertEqual(toggle.value as? String, "1")
         let dunes = app.buttons["settings.readerTheme.paper"]
@@ -608,7 +628,7 @@ final class ReaderSettingsUITests: XCTestCase {
         XCTAssertTrue(dunes.waitForExistence(timeout: 5))
         dunes.tap()
         XCTAssertTrue(dunes.isSelected)
-        app.navigationBars["Appearance"].buttons.element(boundBy: 0).tap()
+        app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(appearance.waitForExistence(timeout: 5))
         appearance.tap()
         XCTAssertTrue(dunes.waitForExistence(timeout: 5))

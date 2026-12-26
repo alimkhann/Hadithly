@@ -170,4 +170,8 @@
     <string name="profile_background_image">পটভূমির ছবি</string>
     <string name="profile_dimming">অন্ধকার করা</string>
     <string name="profile_guest">অতিথি</string>
+    <string name="subscription_member_active">Hadithly+ সক্রিয়</string>
+    <string name="subscription_access_until">অ্যাক্সেস থাকবে</string>
+    <string name="subscription_grace_ends">গ্রেস সময় শেষ</string>
+    <string name="subscription_manage">সাবস্ক্রিপশন পরিচালনা করুন</string>
 </resources>

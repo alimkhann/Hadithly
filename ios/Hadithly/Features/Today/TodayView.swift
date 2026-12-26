@@ -262,6 +262,131 @@ private struct HomeBookCenterKey: PreferenceKey {
     }
 }
 
+private enum HomeReadingLayout {
+    static func shelfHeight(_ typeSize: DynamicTypeSize) -> CGFloat {
+        typeSize.isAccessibilitySize ? 240 : 222
+    }
+    static func coverWidth(_ size: CGSize) -> CGFloat { min(size.width * 0.43, size.height * 0.65) }
+    static let progressWidth: CGFloat = 190
+    static let progressHeight: CGFloat = 4
+}
+
+/// Both concrete headings determine the same reserved height. A loading
+/// session must not guess whether this account has started a collection.
+private struct HomeReadingHeadline: View {
+    let title: LocalizedStringKey?
+
+    private func heading(_ value: LocalizedStringKey) -> some View {
+        Text(value)
+            .appFont(.headline, weight: .semibold)
+            .multilineTextAlignment(.center)
+    }
+
+    var body: some View {
+        ZStack {
+            heading("Start reading").hidden()
+            heading("Continue reading").hidden()
+            if let title {
+                heading(title)
+                    .foregroundStyle(Theme.textPrimary)
+                    .shadow(color: Theme.background.opacity(0.65), radius: 4, y: 1)
+                    .accessibilityAddTraits(.isHeader)
+            } else {
+                Capsule().frame(width: 110, height: 12)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct HomeReadingMetadata: View {
+    let card: HomeBookCard?
+    var loading = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.locale) private var locale
+
+    private var lines: Int { typeSize.isAccessibilitySize ? 2 : 1 }
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            ZStack {
+                Color.clear.frame(width: HomeReadingLayout.progressWidth, height: HomeReadingLayout.progressHeight)
+                if loading {
+                    Capsule().frame(width: HomeReadingLayout.progressWidth, height: HomeReadingLayout.progressHeight)
+                } else if let progress = card?.progress {
+                    ProgressView(value: progress.fraction)
+                        .tint(Theme.accent)
+                        .frame(width: HomeReadingLayout.progressWidth, height: HomeReadingLayout.progressHeight)
+                        .accessibilityHidden(true)
+                } else if card?.progressPending == true {
+                    ContentSkeleton(kind: .progressLine, label: "Loading reading progress")
+                }
+            }
+            ZStack {
+                Text(verbatim: card?.name ?? "Collection")
+                    .appFont(.subheadline, weight: .semibold)
+                    .foregroundStyle(Theme.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(lines, reservesSpace: true)
+                    .opacity(loading || card == nil ? 0 : 1)
+                    .accessibilityHidden(loading || card == nil)
+                if loading { Capsule().frame(width: 126, height: 12) }
+            }
+            ZStack {
+                let reference = card?.progress?.label(locale: locale) ?? card?.reference
+                Text(verbatim: reference ?? "Reference")
+                    .appFont(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(lines, reservesSpace: true)
+                    .opacity(reference == nil ? 0 : 1)
+                    .accessibilityHidden(reference == nil)
+                if loading { Capsule().frame(width: 96, height: 9) }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct HomeReadingCarouselSkeleton: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            HomeReadingHeadline(title: nil)
+            VStack(spacing: Theme.Spacing.sm) {
+                GeometryReader { viewport in
+                    let width = HomeReadingLayout.coverWidth(viewport.size)
+                    let height = min(viewport.size.height, width / 0.66)
+                    HStack(spacing: Theme.Spacing.md) {
+                        ForEach(-1...1, id: \.self) { offset in
+                            RoundedRectangle(cornerRadius: 5)
+                                .frame(width: width, height: height)
+                                .scaleEffect(
+                                    WelcomeStrip.scale(
+                                        offset: CGFloat(offset) * (width + Theme.Spacing.md),
+                                        stride: width + Theme.Spacing.md, reduced: reducedMotion || voiceOver))
+                        }
+                    }
+                    .frame(width: viewport.size.width, height: viewport.size.height)
+                    .clipped()
+                }
+                .frame(height: HomeReadingLayout.shelfHeight(typeSize))
+                .padding(.horizontal, -Theme.Spacing.lg)
+                HomeReadingMetadata(card: nil, loading: true)
+            }
+        }
+        .foregroundStyle(palette.surfaceElevated)
+        .modifier(ShimmerSweep())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading reading progress")
+        .accessibilityIdentifier("today.continueLoading")
+    }
+}
+
 private struct HomeBookCarousel: View {
     let cards: [HomeBookCard]
     let looping: Bool
@@ -296,7 +421,7 @@ private struct HomeBookCarousel: View {
     var body: some View {
         VStack(spacing: Theme.Spacing.sm) {
             GeometryReader { viewport in
-                let width = min(viewport.size.width * 0.43, viewport.size.height * 0.65)
+                let width = HomeReadingLayout.coverWidth(viewport.size)
                 let center = viewport.frame(in: .global).midX
                 let stride = width + Theme.Spacing.md
                 let reduced = reduceMotion || voiceOver
@@ -363,28 +488,9 @@ private struct HomeBookCarousel: View {
                     }
                 }
             }
-            .frame(height: typeSize.isAccessibilitySize ? 240 : 222)
+            .frame(height: HomeReadingLayout.shelfHeight(typeSize))
             .padding(.horizontal, -Theme.Spacing.lg)
-            if let selected {
-                if let progress = selected.progress {
-                    ProgressView(value: progress.fraction)
-                        .tint(Theme.accent)
-                        .frame(maxWidth: 190)
-                        .accessibilityHidden(true)
-                } else if selected.progressPending {
-                    ContentSkeleton(kind: .progressLine, label: "Loading reading progress")
-                }
-                Text(verbatim: selected.name)
-                    .appFont(.subheadline, weight: .semibold)
-                    .foregroundStyle(Theme.textPrimary)
-                    .multilineTextAlignment(.center)
-                if let reference = selected.progress?.label(locale: locale) ?? selected.reference {
-                    Text(verbatim: reference)
-                        .appFont(.caption)
-                        .foregroundStyle(Theme.textSecondary)
-                        .multilineTextAlignment(.center)
-                }
-            }
+            HomeReadingMetadata(card: selected)
         }
         .onChange(of: cards.map(\.id)) { _, _ in position = centered }
         .onChange(of: voiceOver) { _, _ in position = centered }
@@ -1004,10 +1110,31 @@ struct TodayView: View {
                 AppMode.isPrivatePreview || !environment.offline.usesAuthoritativeReaderCatalog
                     || visible.contains(where: { $0.id == slug })
             else { return nil }
-            return ReaderModels.collections.first { $0.slug == slug }.map {
-                HomeBookCard(id: slug, slug: slug, name: slug == "abu-dawood" ? "Sunan Abu Dawud" : $0.name)
-            }
+            return recommendationCard(slug)
         }
+    }
+
+    private func recommendationCard(_ slug: String) -> HomeBookCard? {
+        ReaderModels.collections.first { $0.slug == slug }.map {
+            HomeBookCard(id: slug, slug: slug, name: slug == "abu-dawood" ? "Sunan Abu Dawud" : $0.name)
+        }
+    }
+
+    private var isFixtureReadingLoading: Bool {
+        #if DEBUG
+        previewState == "reading-loading" && AutomationContext.allows("-NativePolishFixture")
+        #else
+        false
+        #endif
+    }
+
+    private var fixtureRecommendationCards: [HomeBookCard]? {
+        #if DEBUG
+        guard previewState == "reading-ready", AutomationContext.allows("-NativePolishFixture") else { return nil }
+        return HomeReadingHistory.recommendations.compactMap(recommendationCard)
+        #else
+        return nil
+        #endif
     }
 
     private var recentCards: [HomeBookCard] {
@@ -1172,15 +1299,20 @@ struct TodayView: View {
         let unavailable = ContinueWidgetRoute.destination(
             from: library.progress, guest: guestContinues.first, unavailable: library.unavailableTargets)
         VStack(spacing: Theme.Spacing.sm) {
-            if case .unavailable = unavailable {
-                sectionTitle("Continue reading")
+            if isFixtureReadingLoading {
+                HomeReadingCarouselSkeleton()
+            } else if let cards = fixtureRecommendationCards {
+                HomeReadingHeadline(title: "Start reading")
+                HomeBookCarousel(cards: cards, looping: true, namespace: readerEntry.namespace) { _, _ in }
+            } else if case .unavailable = unavailable {
+                HomeReadingHeadline(title: "Continue reading")
                 homeShell {
                     Text(WidgetContinueSnapshot.unavailableMessage(locale: preferences.uiLocale))
                         .foregroundStyle(readerPalette.textSecondary)
                         .accessibilityIdentifier("today.continueUnavailable")
                 }
             } else if !records.isEmpty {
-                sectionTitle("Continue reading")
+                HomeReadingHeadline(title: "Continue reading")
                 HomeBookCarousel(cards: records, looping: false, namespace: readerEntry.namespace) { card, _ in
                     guard library.isActionCurrent(scope), let record = card.record,
                         let current = recentReading.first(where: { $0.slug == record.slug })
@@ -1189,19 +1321,18 @@ struct TodayView: View {
                     readerEntry.open(current.target)
                 }
             } else if !AppMode.isPrivatePreview && library.positionsLoadState == .loading {
-                ContentSkeleton(kind: .homeReading, label: "Loading reading progress")
-                    .accessibilityIdentifier("today.continueLoading")
+                HomeReadingCarouselSkeleton()
             } else if !AppMode.isPrivatePreview
                 && (library.positionsLoadState == .failed || hasUnreadableGuestHistory || !library.progress.isEmpty)
             {
-                sectionTitle("Continue reading")
+                HomeReadingHeadline(title: "Continue reading")
                 homeShell {
                     Text(WidgetContinueSnapshot.unavailableMessage(locale: preferences.uiLocale))
                         .foregroundStyle(readerPalette.textSecondary)
                         .accessibilityIdentifier("today.continueUnavailable")
                 }
             } else if !recommendations.isEmpty {
-                sectionTitle("Start reading")
+                HomeReadingHeadline(title: "Start reading")
                 HomeBookCarousel(cards: recommendations, looping: true, namespace: readerEntry.namespace) {
                     card, source in
                     guard library.isActionCurrent(scope) else { return }
@@ -1278,7 +1409,7 @@ struct TodayView: View {
 
     private var dailySection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            sectionTitle("Daily hadith")
+            sectionTitle("Daily hadith").accessibilityIdentifier("today.dailyHeading")
             if let hadith = dailyHadith {
                 DailyHadithCard(
                     hadith: hadith, preferences: preferences, palette: readerPalette, offline: isOffline,

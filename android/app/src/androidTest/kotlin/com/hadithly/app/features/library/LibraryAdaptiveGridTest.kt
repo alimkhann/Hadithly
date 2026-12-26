@@ -52,8 +52,8 @@ class LibraryAdaptiveGridTest {
         assertEquals(first.top, second.top, 1f)
         assertTrue(first.right < second.left)
         assertTrue(third.top > first.top)
-        val board1 = bounds("library.cover.1")
-        val board2 = bounds("library.cover.2")
+        val board1 = bounds("library.cover.1", useUnmergedTree = true)
+        val board2 = bounds("library.cover.2", useUnmergedTree = true)
         assertEquals(board1.height, board2.height, 1f)
         assertEquals(LIBRARY_BOARD_ASPECT, board1.width / board1.height, 0.02f)
         compose.onNodeWithTag("collection.number.1", useUnmergedTree = true).assertDoesNotExist()
@@ -179,8 +179,10 @@ class LibraryAdaptiveGridTest {
         assertTrue(bottom <= bounds("library.grid").bottom + 1f)
     }
 
-    private fun bounds(tag: String): Rect =
-        compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+    private fun bounds(tag: String, useUnmergedTree: Boolean = false): Rect = compose.onNodeWithTag(
+        tag,
+        useUnmergedTree = useUnmergedTree
+    ).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
 
     private fun setLibrary(width: Int, height: Int, fontScale: Float = 1f, locale: String = "en") {
         compose.setContent {

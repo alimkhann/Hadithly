@@ -86,8 +86,10 @@ internal data class ReaderAppearanceExample(
     ) {
         val sourceMarker: String get() = when {
             kind == "ai" -> "AI"
-            publisher?.contains("Fawaz", ignoreCase = true) == true -> "F"
-            else -> publisher?.take(1)?.uppercase().orEmpty()
+            kind == "source" -> publisher?.let {
+                com.hadithly.app.features.reader.publisherProvenanceMark(it)
+            }.orEmpty()
+            else -> ""
         }
     }
 
@@ -158,7 +160,8 @@ internal fun AppearanceReaderHandset(theme: ReaderTheme, scenery: Scenery) {
     }
     val palette = ReaderPalettes.resolved(
         prefs.readerStyle?.takeIf {
-            it.projectedTheme == theme
+            prefs.usesSeparateReaderTheme &&
+                it.projectedTheme == theme
         },
         theme,
         isSystemInDarkTheme(),
@@ -279,7 +282,7 @@ internal fun AppearanceReaderHandset(theme: ReaderTheme, scenery: Scenery) {
                     val marker = translation?.sourceMarker ?: item.source.publisher
                         .takeIf {
                             showArabic
-                        }?.let { if (it.contains("Fawaz", true)) "F" else it.take(1).uppercase() }
+                        }?.let { com.hadithly.app.features.reader.publisherProvenanceMark(it) }
                     if (!marker.isNullOrEmpty()) {
                         Text(
                             marker,
