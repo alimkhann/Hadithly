@@ -554,6 +554,9 @@ final class LayeredContentTests: XCTestCase {
                     originRowHeight: 300, contentHeight: Double(reader.currentPageHadiths.count * 300),
                     viewportHeight: 720, width: 320, revision: "real-bukhari-test"
                 )
+                try await waitUntil {
+                    reader.continuationDemand(in: context, layout: layout, channels: reader.readingChannels) != nil
+                }
                 let demand = try XCTUnwrap(
                     reader.continuationDemand(in: context, layout: layout, channels: reader.readingChannels))
                 let previous = reader.currentPageHadiths.count
