@@ -52,6 +52,18 @@ export async function currentPublicationPermissions(ctx: QueryCtx | MutationCtx,
 export type ReaderSourceLicenseReads = Map<Id<"licenseRecords">, Promise<Doc<"licenseRecords"> | null>>;
 
 type ReaderSourceSnapshot = { hadith: Doc<"hadiths">; licenses: ReaderSourceLicenseReads };
+type DirectRevisionRead = { id: Id<"evidencePublicationRevisions">; read: () => Promise<Doc<"evidencePublicationRevisions"> | null> };
+function readDirectRevision(ctx: QueryCtx | MutationCtx, id: Id<"evidencePublicationRevisions">, direct?: DirectRevisionRead) {
+  return direct?.id === id ? direct.read() : ctx.db.get(id);
+}
+export async function watchedTranslationPublication(ctx: QueryCtx, row: Doc<"translations"> | null) {
+  const id = row?.evidencePublicationId;
+  let pending: Promise<Doc<"evidencePublicationRevisions"> | null> | undefined;
+  const direct = id ? { id, read: () => pending ??= ctx.db.get(id) } : undefined;
+  const available = await checkTranslationAvailability(ctx, row, new Set(), undefined, undefined, direct);
+  const validUntil = await translationExpiry(ctx, row, undefined, direct);
+  return { available, validUntil };
+}
 
 function readSourceLicense(ctx: QueryCtx, id: Id<"licenseRecords">, reads: ReaderSourceLicenseReads) {
   let pending = reads.get(id);
@@ -73,7 +85,7 @@ export function publicReaderTranslationAvailable(ctx: QueryCtx, row: Doc<"transl
 }
 
 async function checkTranslationAvailability(ctx: QueryCtx | MutationCtx, row: Doc<"translations"> | null,
-  visited: ReadonlySet<string>, budget?: PublicationReadBudget, readerSource?: ReaderSourceSnapshot): Promise<boolean> {
+  visited: ReadonlySet<string>, budget?: PublicationReadBudget, readerSource?: ReaderSourceSnapshot, direct?: DirectRevisionRead): Promise<boolean> {
   if (!row || row.status !== "live") return false;
   if (budget && !budget.spend(2)) return false;
   const source = readerSource?.hadith._id === row.hadithId ? readerSource : undefined;
@@ -96,7 +108,7 @@ async function checkTranslationAvailability(ctx: QueryCtx | MutationCtx, row: Do
   }
   if (!row.evidencePublicationId) return row.source !== "community";
   if (budget && !budget.spend(1)) return false;
-  const revision = await ctx.db.get(row.evidencePublicationId);
+  const revision = await readDirectRevision(ctx, row.evidencePublicationId, direct);
   if (visited.has(row.evidencePublicationId) || visited.size >= 20) return false;
   if (!revision || revision.translationId !== row._id || revision.outputSha256 !== await textDigest(row.content)) return false;
   return retainedEvidenceAvailable(ctx, revision, "display", budget, visited);
@@ -143,10 +155,10 @@ export async function retainedEvidenceAvailable(
   return !abuse.some(row => row.status !== "none") && !deletion.some(row => row.status !== "active");
 }
 
-export async function publicationExpiry(ctx: QueryCtx | MutationCtx, id: Id<"evidencePublicationRevisions">, visited: ReadonlySet<string> = new Set(), budget?: PublicationReadBudget): Promise<number | null> {
+export async function publicationExpiry(ctx: QueryCtx | MutationCtx, id: Id<"evidencePublicationRevisions">, visited: ReadonlySet<string> = new Set(), budget?: PublicationReadBudget, direct?: DirectRevisionRead): Promise<number | null> {
   if (visited.has(id) || visited.size >= 20) return 0;
   if (budget && !budget.spend(1)) return 0;
-  const revision = await ctx.db.get(id);
+  const revision = await readDirectRevision(ctx, id, direct);
   if (!revision) return 0;
   const deadlines = revision.permissionDependencies?.flatMap(dependency => dependency.kind === "grant" ? dependency.snapshot.expiresAt === undefined ? [] : [dependency.snapshot.expiresAt] : dependency.snapshot.assessment.kind === "permitted" ? [dependency.snapshot.assessment.expiresAt] : [0]) ?? [];
   for (const dependency of revision.accessDependencies ?? []) {
@@ -162,11 +174,11 @@ export async function publicationExpiry(ctx: QueryCtx | MutationCtx, id: Id<"evi
   return deadlines.length ? Math.min(...deadlines) : null;
 }
 
-export async function translationExpiry(ctx: QueryCtx | MutationCtx, row: Doc<"translations"> | null, budget?: PublicationReadBudget): Promise<number | null> {
+export async function translationExpiry(ctx: QueryCtx | MutationCtx, row: Doc<"translations"> | null, budget?: PublicationReadBudget, direct?: DirectRevisionRead): Promise<number | null> {
   const publications = [...new Set([...(row?.evidencePublicationId ? [row.evidencePublicationId] : []), ...(row?.generationReferences?.map(reference => reference.publicationId) ?? [])])];
   const deadlines: number[] = [];
   for (const id of publications) {
-    const deadline = await publicationExpiry(ctx, id, new Set(), budget);
+    const deadline = await publicationExpiry(ctx, id, new Set(), budget, direct);
     if (deadline !== null) deadlines.push(deadline);
   }
   return deadlines.length ? Math.min(...deadlines) : null;
