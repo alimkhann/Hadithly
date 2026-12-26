@@ -2,11 +2,10 @@ import { describe, expect, test } from "vitest";
 import {
   buildNotificationPayload,
   classifyPushError,
-  localDateInIanaZone,
+  createDueTokenSelector,
   localMinutesInIanaZone,
   normalizeDeliveryBucket,
   retryDelayMs,
-  selectDueTokens,
   type PushTokenLike,
 } from "./notifyContent";
 
@@ -41,7 +40,6 @@ describe("normalizeDeliveryBucket", () => {
 
 describe("IANA local clock", () => {
   test("resolves Almaty local date and minutes", () => {
-    expect(localDateInIanaZone(ALMATY_0805, "Asia/Almaty")).toBe("2026-09-18");
     expect(localMinutesInIanaZone(ALMATY_0805, "Asia/Almaty")).toEqual({
       date: "2026-09-18",
       minutes: 8 * 60 + 5,
@@ -61,11 +59,25 @@ describe("IANA local clock", () => {
     );
   });
   test("throws on an invalid zone", () => {
-    expect(() => localDateInIanaZone(ALMATY_0805, "Mars/Olympus")).toThrow();
+    expect(() => localMinutesInIanaZone(ALMATY_0805, "Mars/Olympus")).toThrow();
   });
 });
 
 describe("selectDueTokens", () => {
+  const selectDueTokens = (tokens: PushTokenLike[], now: number) => createDueTokenSelector(now)(tokens);
+
+  test("separates zones and refreshes local times across the DST jump", () => {
+    const newYork = token({ timezone: "America/New_York", dailyTime: "03:00" });
+    const phoenix = token({ timezone: "America/Phoenix", dailyTime: "00:00" });
+    const before = createDueTokenSelector(Date.parse("2026-03-08T06:50:00Z"));
+    const after = createDueTokenSelector(Date.parse("2026-03-08T07:05:00Z"));
+    expect(before([newYork, phoenix]).due).toEqual([]);
+    expect(after([newYork, phoenix]).due).toEqual([
+      { token: newYork, localDate: "2026-03-08", isRetry: false },
+      { token: phoenix, localDate: "2026-03-08", isRetry: false },
+    ]);
+  });
+
   test("yesterday's exhausted attempts do not block today's window", () => {
     const yesterday = { ...token({ consecutiveFailures: 3, nextRetryAt: ALMATY_0805 - 60_000 }), lastFailureDate: "2026-09-17" };
     expect(selectDueTokens([yesterday], ALMATY_0805).due).toHaveLength(1);
