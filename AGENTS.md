@@ -11,6 +11,9 @@
   for Xcode, Apple devices and the full PR gate. Run independent checks on
   both hosts against the same commit. Avoid duplicate builds and keep one
   device run per host.
+- [Wait for command completion](docs/agents/issue-tracker.md#wait-for-a-running-command).
+  Keep the original process handle and collect its result. Avoid fixed sleeps
+  and repeated status calls when the command can signal completion.
 - Use the [code guide](docs/CODE_GUIDE.md) for project conventions and checks.
   Read the [design contract](DESIGN.md) before changing UI. Update the
   [architecture map](docs/ARCHITECTURE.md) when ownership or call flow changes.
