@@ -63,16 +63,6 @@ struct SettingsList<Content: View>: View {
     }
 }
 
-struct SettingsToggleStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Toggle(isOn: configuration.$isOn) {
-            configuration.label
-        }
-        .toggleStyle(.switch)
-        .tint(Theme.brand)
-    }
-}
-
 /// Full contextual disclosure without making secondary detail the default
 /// layout. SwiftUI supplies the expandable control and VoiceOver state.
 struct SettingsDisclosure<Content: View>: View {

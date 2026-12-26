@@ -146,8 +146,10 @@ internal fun Modifier.sheetCloseGlass(): Modifier {
         )
 }
 
-internal fun HadithlyColors.readerSheetSurface(blurred: Boolean): Color =
-    sheetGlassSurface(blurred = blurred)
+internal fun HadithlyColors.readerSheetSurface(
+    blurred: Boolean,
+    highContrast: Boolean = false
+): Color = if (blurred && !highContrast) background.copy(alpha = 0.92f) else background
 
 @Composable
 internal fun rememberReaderSheetSurface(): Color {
@@ -158,7 +160,7 @@ internal fun rememberReaderSheetSurface(): Color {
             onDispose { backdrop.dismiss() }
         }
     }
-    return LocalHadithlyColors.current.sheetGlassSurface(
+    return LocalHadithlyColors.current.readerSheetSurface(
         blurred = backdrop != null,
         highContrast = rememberStrongGlassContrast()
     )
