@@ -14,7 +14,7 @@ function load(src){
 }
 
 async function bindAnalytics(root){
-  if(!window.hadithlyBindWebsiteAnalyticsPreference)await load('/vercel-analytics.js?v=route-flow-1');
+  if(!window.hadithlyBindWebsiteAnalyticsPreference)await load('/vercel-analytics.js?v=consent-1');
   window.hadithlyBindWebsiteAnalyticsPreference?.(root);
   const controls=root.querySelector('#website-analytics-opt-out')?.parentElement;
   if(controls&&!watchedAnalytics.has(controls)){

@@ -1,8 +1,14 @@
+function webAnalyticsSuppressed(){
+  return location.hostname!=='hadithly.app'||navigator.globalPrivacyControl||navigator.doNotTrack==='1';
+}
 function webAnalyticsAllowed(){
-  if(location.hostname!=='hadithly.app'||navigator.globalPrivacyControl||navigator.doNotTrack==='1')return false;
+  if(webAnalyticsSuppressed())return false;
   try{return localStorage.getItem('hadithly.website-analytics')!=='off';}catch{return true;}
 }
-if(webAnalyticsAllowed()){
+let analyticsStarted=false;
+function startWebAnalytics(){
+  if(analyticsStarted||!webAnalyticsAllowed())return;
+  analyticsStarted=true;
   window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments);};
   window.va('beforeSend',event=>{
     if(!webAnalyticsAllowed())return null;
@@ -19,6 +25,7 @@ if(webAnalyticsAllowed()){
   script.src='/_vercel/insights/script.js';
   script.defer=true;document.head.append(script);
 }
+startWebAnalytics();
 const boundAnalyticsControls=new WeakSet();
 window.hadithlyBindWebsiteAnalyticsPreference=function(root=document){
   const analyticsToggle=root.querySelector('#website-analytics-opt-out');
@@ -27,13 +34,15 @@ window.hadithlyBindWebsiteAnalyticsPreference=function(root=document){
   boundAnalyticsControls.add(analyticsToggle);
   function update(){
     const allowed=webAnalyticsAllowed();
+    analyticsToggle.disabled=webAnalyticsSuppressed();
     analyticsToggle.setAttribute('aria-pressed',String(!allowed));
     status.textContent=navigator.globalPrivacyControl||navigator.doNotTrack==='1'
       ?'Analytics is off because of your browser privacy preference.'
       :allowed?'Website analytics is on in this browser.':'Website analytics is off in this browser.';
   }
   analyticsToggle.addEventListener('click',()=>{
-    try{localStorage.setItem('hadithly.website-analytics',webAnalyticsAllowed()?'off':'on');update();}
+    if(webAnalyticsSuppressed()){update();return;}
+    try{localStorage.setItem('hadithly.website-analytics',webAnalyticsAllowed()?'off':'on');update();startWebAnalytics();}
     catch{status.textContent='This browser did not let us save your preference.';}
   });
   update();

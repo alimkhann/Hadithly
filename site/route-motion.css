@@ -41,86 +41,9 @@
     --reveal-duration: 680ms;
   }
 
-  [data-page] { --route-duration: 1975ms; }
-  .notes-view { --route-duration: calc(1960ms + min(var(--rows, 3), 7) * 105ms); }
-  .home-view { --route-duration: 1590ms; }
-
   :is([data-route-waiting], html[data-route-pending] .card-view:not([hidden])) {
     opacity: 0;
   }
-
-  :is([data-enter], [data-exit]) :where(.sheet, .legal-card, .route-mast, .route-mast :is(.brand, .legal-brand), h1, .lede, .join, .sheet-foot, .notes-footer, .timeline, .timeline > .milestone, .legal-copy, .document-foot, .phone-stage, .home-foot) {
-    --segment-name: route-detail-in;
-    --segment-time: var(--reveal-duration);
-    --segment-start: 900ms;
-
-    animation: var(--segment-name) var(--segment-time) var(--reveal-ease) var(--segment-start) both;
-  }
-
-  [data-exit] :where(.sheet, .legal-card, .route-mast, .route-mast :is(.brand, .legal-brand), h1, .lede, .join, .sheet-foot, .notes-footer, .timeline, .timeline > .milestone, .legal-copy, .document-foot, .phone-stage, .home-foot) {
-    animation-delay: max(0ms, calc(var(--route-duration) - var(--segment-start) - var(--segment-time)));
-    animation-direction: reverse;
-  }
-
-  [data-exit] { pointer-events: none; }
-
-  :is([data-enter], [data-exit]) :is(.sheet, .legal-card) {
-    --segment-name: route-sheet-in;
-    --segment-time: 495ms;
-    --segment-start: 90ms;
-    --sheet-lift: 12px;
-  }
-
-  :is([data-enter], [data-exit]) .route-mast {
-    --segment-name: wordmark-dock;
-    --segment-time: var(--route-wordmark-rise-time);
-    --segment-start: 480ms;
-
-    animation-timing-function: var(--route-wordmark-rise-ease);
-  }
-
-  :is([data-enter], [data-exit]) .route-mast :is(.brand, .legal-brand) {
-    --route-wordmark-mask: linear-gradient(to right, #000 42%, transparent 58%);
-
-    mask-image: var(--route-wordmark-mask);
-    mask-size: 240% 100%;
-    mask-repeat: no-repeat;
-
-    --segment-name: wordmark-sweep;
-    --segment-time: 570ms;
-    --segment-start: 0ms;
-  }
-
-
-
-  :is([data-enter], [data-exit]) .lede {
-    --segment-name: route-lede-in;
-    --segment-time: 560ms;
-    --segment-start: 1035ms;
-  }
-
-  :is([data-enter], [data-exit]) :is(.join, .legal-copy) { --segment-start: 1140ms; }
-  :is([data-enter], [data-exit]) :is(.sheet-foot, .document-foot) { --segment-start: 1295ms; }
-  :is([data-enter], [data-exit]) .legal-copy { --segment-name: route-legal-copy-in; }
-  :is([data-enter], [data-exit]) .legal-copy h1 { --segment-start: 1180ms; }
-
-
-  :is([data-enter], [data-exit]) .timeline {
-    --segment-name: timeline-in;
-    --segment-time: 435ms;
-    --segment-start: 1160ms;
-  }
-
-  :is([data-enter], [data-exit]) .timeline > .milestone {
-    --segment-start: calc(1170ms + min(var(--row, 0), 6) * 105ms);
-  }
-
-  :is([data-enter], [data-exit]) .notes-footer {
-    --segment-start: calc(1280ms + min(var(--rows, 3), 7) * 105ms);
-  }
-
-  :is([data-enter], [data-exit]) .phone-stage { --segment-start: 540ms; }
-  :is([data-enter], [data-exit]) .home-foot { --segment-start: 910ms; }
 
   html[data-route-pending] body[data-view="home"] :is(.dock, .optical-button, .optics),
   html[data-home-ui="intro"]:not([data-return]) :is(.dock, .optical-button, .optics),
@@ -154,57 +77,6 @@
     animation-name: route-entry-end;
 
     --reveal: 305ms;
-  }
-
-  body[data-view="home"]:has(.home-view[data-enter]) .phone-rotation-lock {
-    animation: route-detail-in 680ms var(--reveal-ease) 710ms both;
-  }
-
-  body[data-view="home"]:has(.home-view[data-exit]) .phone-rotation-lock {
-    animation: route-detail-in 680ms var(--reveal-ease) 200ms reverse both;
-  }
-}
-
-@keyframes route-sheet-in {
-  from {
-    opacity: 0;
-    transform: translateY(var(--sheet-lift, 29px));
-  }
-
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes wordmark-dock {
-  from {
-    transform: translateY(var(--wordmark-travel, 0));
-  }
-
-  to {
-    transform: none;
-  }
-}
-
-@keyframes wordmark-sweep {
-  0% {
-    opacity: 0;
-    mask-position: right;
-    transform: translateY(9px);
-    filter: blur(6px);
-  }
-
-  43% {
-    opacity: 0.79;
-    filter: blur(3px);
-  }
-
-  100% {
-    opacity: 1;
-    mask-position: left;
-    transform: none;
-    filter: none;
   }
 }
 
@@ -279,33 +151,6 @@
     opacity: 1;
     transform: none;
     filter: none;
-  }
-}
-
-@keyframes route-lede-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes route-legal-copy-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes timeline-in {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
   }
 }
 
@@ -470,10 +315,6 @@ body.legal-document:is([data-view="privacy"], [data-view="terms"]) {
   display: inline-flex;
   min-block-size: 28px;
   align-items: center;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  :is([data-enter], [data-exit]) .document-top-links { --segment-start: 920ms; }
 }
 
 body.credits-document {
