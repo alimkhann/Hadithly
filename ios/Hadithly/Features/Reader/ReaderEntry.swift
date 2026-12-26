@@ -68,8 +68,8 @@ struct ReaderOpenTarget: Identifiable, Equatable {
         Self(
             slug: progress.collectionSlug,
             name: name ?? hadith.collectionName,
-            volumeId: hadith.volumeId,
-            hadithNumber: hadith.hadithNumber,
+            volumeId: progress.position?.volumeId ?? hadith.volumeId,
+            hadithNumber: progress.position?.anchor.providerHadithId ?? hadith.hadithNumber,
             source: .continueReading,
             position: progress.position,
             entrySource: entrySource

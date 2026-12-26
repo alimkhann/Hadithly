@@ -218,30 +218,28 @@ type ChunkableHadith = {
   narratorAr?: string;
 };
 
-/**
- * Reader pages are chunked by content size (not a fixed count) so long
- * Arabic + translation pairs never produce an overwhelming screen.
- */
-export function chunkReaderHadiths<T extends ChunkableHadith>(
+export function readerHadithCharacters(item: ChunkableHadith): number {
+  return item.arabicText.length + (item.englishText?.length ?? 0) +
+    (item.narrator?.length ?? 0) + (item.narratorAr?.length ?? 0);
+}
+
+export function chunkReaderHadiths<T extends ChunkableHadith>(items: T[], pageSize: number): T[][] {
+  return chunkReaderItems(items, pageSize, readerHadithCharacters);
+}
+
+export function chunkReaderItems<T>(
   items: T[],
   requestedPageSize: number,
+  characters: (item: T) => number,
 ): T[][] {
   const maxItems = Math.max(1, Math.min(10, requestedPageSize));
-  const maxChars = 5200;
   const pages: T[][] = [];
   let current: T[] = [];
   let currentChars = 0;
 
   for (const item of items) {
-    const itemChars =
-      item.arabicText.length +
-      (item.englishText?.length ?? 0) +
-      (item.narrator?.length ?? 0) +
-      (item.narratorAr?.length ?? 0);
-    const shouldStartNext =
-      current.length > 0 &&
-      (current.length >= maxItems || currentChars + itemChars > maxChars);
-    if (shouldStartNext) {
+    const itemChars = characters(item);
+    if (current.length > 0 && (current.length >= maxItems || currentChars + itemChars > 5200)) {
       pages.push(current);
       current = [];
       currentChars = 0;

@@ -116,6 +116,22 @@ final class ReaderModelsTests: XCTestCase {
         }
     }
 
+    func testResumeRoutesByAnchorRatherThanPrintedReferenceLabel() throws {
+        let position = try XCTUnwrap(
+            ReadingPosition.legacy(
+                collectionSlug: "bukhari", providerHadithId: "57", volumeId: "2", updatedAt: 1_000))
+        let ref = HadithRef(
+            hadithId: "source-ref", collectionSlug: "bukhari", collectionName: "Bukhari",
+            volumeId: "1", hadithNumber: "812", arabicText: "", englishText: nil,
+            referenceDisplay: "Bukhari 812", provider: "sunnah_now")
+        let entry = ProgressEntry(
+            collectionSlug: "bukhari", hadith: ref, position: position, updatedAt: Date(timeIntervalSince1970: 1))
+        let target = try XCTUnwrap(ContinueWidgetRoute.target(from: [entry]))
+        XCTAssertEqual(target.hadithNumber, "57")
+        XCTAssertEqual(target.volumeId, "2")
+        XCTAssertEqual(target.position, position)
+    }
+
     func testAuthoritativeCatalogNeverInventsUnavailableStandardRoutesAndUsesCanonicalArtwork() throws {
         let admitted = [
             ("fawaz-ara-abudawud", "Abu Dawud"), ("fawaz-ara-muslim", "Muslim"),
@@ -176,7 +192,7 @@ final class ReaderModelsTests: XCTestCase {
     }
 
     @MainActor
-    func testFreshLibraryCoverageUsesFractionAndKeepsUnknownSeparate() throws {
+    func testFreshLibraryCoverageUsesCanonicalCountThenFractionAndKeepsUnknownSeparate() throws {
         let first = LibraryEditionGroup.Edition(slug: "first", name: "First")
         let later = LibraryEditionGroup.Edition(slug: "later", name: "Later")
         let unverified = LibraryEditionGroup.Edition(slug: "unverified", name: "Unverified")
@@ -184,8 +200,12 @@ final class ReaderModelsTests: XCTestCase {
         let laterCoverage = try XCTUnwrap(TranslationCoverage(translated: 500, total: 750))
         let coverage = [first.slug: firstCoverage, later.slug: laterCoverage]
         for editions in [[first, unverified, later], [later, unverified, first]] {
-            XCTAssertEqual(LibraryFreshOpen.bestCoveredEdition(in: editions) { coverage[$0] }, later)
+            XCTAssertEqual(LibraryFreshOpen.bestCoveredEdition(in: editions) { coverage[$0] }, first)
         }
+        let tied = [
+            first.slug: firstCoverage, later.slug: try XCTUnwrap(TranslationCoverage(translated: 600, total: 750)),
+        ]
+        XCTAssertEqual(LibraryFreshOpen.bestCoveredEdition(in: [first, later]) { tied[$0] }, later)
         XCTAssertNil(LibraryFreshOpen.bestCoveredEdition(in: [unverified]) { coverage[$0] })
         XCTAssertNil(TranslationCoverage(translated: 9, total: 8))
         XCTAssertEqual(LibraryFreshOpen.bestCoveredEdition(in: [first, later]) { _ in firstCoverage }, first)
@@ -1001,5 +1021,20 @@ extension ReaderModelsTests {
         XCTAssertEqual(snapshot.row(locale: "en")?.published, 60)
         XCTAssertEqual(snapshot.row(locale: "en")?.publishedExact, false)
         XCTAssertEqual(snapshot.row(locale: "en")?.unmeasured, 40)
+        var combined = CollectionCoverageSnapshot(
+            arabicDigest: "base", total: 100, packs: packs, installedOnly: false,
+            expiresAt: 1,
+            publisherCoverage: [
+                .init(locale: "en", manifests: ["a", "b"], validUntil: 2, publishedCount: 85)
+            ])
+        XCTAssertEqual(combined.row(locale: "en")?.published, 85)
+        XCTAssertEqual(combined.row(locale: "en")?.publishedExact, true)
+        XCTAssertEqual(combined.row(locale: "en")?.unmeasured, 15)
+        XCTAssertNil(combined.row(locale: "en")?.aiExclusive)
+        XCTAssertNil(combined.row(locale: "en")?.missing)
+        combined.publisherCoverage = [.init(locale: "en", manifests: ["a"], validUntil: 2, publishedCount: 60)]
+        XCTAssertEqual(combined.row(locale: "en")?.publishedExact, false)
+        combined.publisherCoverage = [.init(locale: "en", manifests: ["a", "b"], validUntil: 0, publishedCount: 85)]
+        XCTAssertEqual(combined.row(locale: "en")?.published, 60)
     }
 }

@@ -200,7 +200,8 @@ struct LibraryView: View {
                     preferredLanguage: environment.preferences.preferences.translationLocale,
                     load: {
                         guard library.isActionCurrent(picker.owner) else { return nil }
-                        let snapshot = await environment.offline.collectionTranslationCoverage(picker.collection)
+                        let snapshot = await environment.offline.collectionTranslationCoverage(
+                            picker.collection, includeExactCoverage: true)
                         return library.isActionCurrent(picker.owner) ? snapshot : nil
                     })
             }
@@ -514,11 +515,10 @@ struct LibraryView: View {
         let key = PublishedReadingProfile.key(reference: group.id, subject: owner)
         let preferences = environment.preferences.preferences
         let language = preferences.translationVisible ? preferences.translationLocale : "ar"
-        let preferred = UserDefaults.standard.string(
-            forKey: LibraryEditionGroup.referencePreference(group.id, subject: owner))
+        let preferred = LibraryEditionGroup.savedReference(group.id, subject: owner, language: language)
         let routes = group.routeSlugs
         let recent = library.progress.lazy.filter {
-            $0.hadith != nil && $0.position != nil && routes.contains($0.collectionSlug)
+            ReaderOpenTarget.hasExactLibraryProgress($0) && routes.contains($0.collectionSlug)
         }.max { $0.updatedAt < $1.updatedAt }
         let store = environment.offline
         let standardMatches = store.isLayeredCollection(group.id) || preferences.translationVisible

@@ -69,3 +69,38 @@ record. An ordinary Library release still needs exact edition scope, reviewed
 translation identity, and both native clients' Library, Reader, Contents,
 search, and offline acceptance. The standalone preview remains an owner-local
 tool while that integration proceeds.
+
+## Why normal Reader coverage differs from the preview
+
+The pinned preview source has 74 editions across ten works and nine total
+languages (Arabic, Bengali, English, French, Indonesian, Russian, Tamil,
+Turkish, Urdu). The same language is not necessarily present for every work.
+The owner-local ordinary catalog observed on December 26 contains 20 distinct
+Fawaz Arabic projections. Its reviewed translation layers are Russian Abu
+Dawud (4,591/5,261), Russian Bukhari (7,477/7,565), Russian Muslim
+(2,668/7,344), and the separately attributed Rowad Kazakh Nawawi 42/42.
+No Fawaz English translation layer is active. These are authorized local
+metadata counts, not a public release or a measurement of upstream source
+coverage.
+
+The original [HAD-41 inventory](evidence/HAD-41/README.md) records 7,580
+nonempty English Bukhari IDs, 7,360 Muslim, and 5,272 Abu Dawud. These
+counts cannot be copied into the ordinary app: Arabic variants have their
+own numbering and source order, some rows are quarantined, and a source
+translation may have rows absent from the chosen Arabic reference.
+
+The next local staging work is to recover the existing pinned private
+artifact archive (no new download), match its file digests to HAD-41, and
+create one reviewed translation alignment per exact Arabic/translation
+snapshot. Prioritize English for the three works above, then the other
+actually present languages with applicable source/translator terms. Review
+source sections and record identity; do not infer a match solely from an
+ordinal or a same-looking printed number. Keep unmatched or quarantined
+rows absent. Run `ingest_fawaz.py --review` with the reviewed pair to emit
+the exact schema 3 pack and verify its membership against the existing
+Arabic content digest. Then stage that immutable manifest only under its
+applicable reviewed grant and choose a locale pointer for the intended
+local audience. Existing offline/Reader references retain their exact
+editions. Manifest visibility and external activation remain separate gates.
+The earlier owner-confirmed source permissions are not proof of alignment
+or that a prepared pack is currently staged.

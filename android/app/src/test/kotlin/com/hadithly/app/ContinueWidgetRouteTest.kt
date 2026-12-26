@@ -106,6 +106,20 @@ class ContinueWidgetRouteTest {
     }
 
     @Test
+    fun resumeRoutesByAnchorRatherThanPrintedReferenceLabel() {
+        val position = ReadingPosition.legacy("bukhari", "57", "2", 1_000.0)!!
+        val ref = HadithRef(
+            "source-ref", "bukhari", "Bukhari", "1", "812", "", null,
+            "Bukhari 812", "sunnah_now"
+        )
+        val entry = ProgressEntry("bukhari", ref, position, 1_000.0)
+        val target = continueWidgetTarget(listOf(entry))
+        assertEquals("57", target?.hadithNumber)
+        assertEquals("2", target?.volumeId)
+        assertEquals(position, target?.position)
+    }
+
+    @Test
     fun savedRouteRetainsProviderAndCanonicalReference() {
         val ref = HadithRef(
             "exact-saved", "sunnah-com-bukhari", "Bukhari", "2", "57", "", null, "57", "sunnah_com"
