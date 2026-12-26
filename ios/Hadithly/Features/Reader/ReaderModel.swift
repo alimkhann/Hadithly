@@ -1000,7 +1000,6 @@ final class ReaderModel {
     private(set) var pendingTurn: PendingTurn?
     private var pendingTurnTask: Task<Void, Never>?
     @ObservationIgnored private var pendingTurnPresentation: TurnPresentation?
-    @ObservationIgnored private var pendingTurnCommit: (() -> Void)?
 
     func knownPageCountForJump(volumeId: String) -> JumpPageCount? {
         guard volumes.contains(where: { $0.volumeId == volumeId }) else { return nil }
@@ -1073,7 +1072,6 @@ final class ReaderModel {
         pendingTurnTask = nil
         pendingTurn = nil
         pendingTurnPresentation = nil
-        pendingTurnCommit = nil
     }
 
     func retryPendingTurn() {
@@ -1086,8 +1084,7 @@ final class ReaderModel {
                 do {
                     let refreshed = try await self.refreshedJumpDestination(destination)
                     guard self.pendingTurn?.id == id, !Task.isCancelled else { return }
-                    self.requestTurn(
-                        .jump(refreshed), onCommit: self.pendingTurnCommit, presentation: self.pendingTurnPresentation)
+                    self.requestTurn(.jump(refreshed))
                 } catch {
                     guard self.pendingTurn?.id == id, !Task.isCancelled else { return }
                     self.pendingTurn?.status = .failed
@@ -1096,7 +1093,7 @@ final class ReaderModel {
             }
             return
         }
-        requestTurn(pending.target, onCommit: pendingTurnCommit, presentation: pendingTurnPresentation)
+        requestTurn(pending.target)
     }
 
     private func refreshedJumpDestination(_ destination: JumpDestination) async throws -> JumpDestination {
@@ -1137,7 +1134,6 @@ final class ReaderModel {
         }
         let id = UUID()
         pendingTurnPresentation = presentation
-        pendingTurnCommit = onCommit
         pendingTurn = PendingTurn(id: id, target: target, status: .loading)
         pendingTurnTask = Task { [weak self] in
             await self?.resolveTurn(target, id: id, onCommit: onCommit)
@@ -1236,6 +1232,7 @@ final class ReaderModel {
             guard pendingTurn?.id == id, !Task.isCancelled else { return }
             pendingTurn?.status = .failed
             pendingTurnTask = nil
+            pendingTurnPresentation = nil
         }
     }
 
@@ -1292,7 +1289,6 @@ final class ReaderModel {
             pendingTurn = nil
             pendingTurnTask = nil
             pendingTurnPresentation = nil
-            pendingTurnCommit = nil
         }
         prefetchForwardIfNeeded()
         if committed {
