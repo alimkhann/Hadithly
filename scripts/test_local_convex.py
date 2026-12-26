@@ -10,7 +10,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from local_convex import CLOUD_DEVELOPMENT, LAYERED_EDGE_DEV_SITE, PRODUCTION
+from local_convex import (
+    CLOUD_DEVELOPMENT,
+    LAYERED_EDGE_DEV_SITE,
+    LAYERED_EDGE_PROD_SITE,
+    PRODUCTION,
+    PRODUCTION_CLERK_KEY,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 URL = "http://192.168.10.11:3798"
@@ -101,6 +107,41 @@ class LocalConvexTests(unittest.TestCase):
         self.assertNotIn("NSAppTransportSecurity", info)
         self.assertNotIn("HadithlyReleaseChannel", info)
         self.command("ios", override=CLOUD_DEVELOPMENT, configuration="Release", success=False)
+
+    def test_production_edge_requires_explicit_release_and_cohort(self):
+        self.command("ios", configuration="Release", override=PRODUCTION)
+        info = plistlib.loads(self.output.read_bytes())
+        self.assertNotIn("LayeredEdgeProductionEnabled", info)
+        self.assertNotIn("LayeredEdgeProductionSiteOrigin", info)
+        cohort = "a1" * 32
+        flags = {
+            "CLERK_PUBLISHABLE_KEY": PRODUCTION_CLERK_KEY,
+            "APP_ATTEST_ENVIRONMENT": "production",
+            "HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED": "YES",
+            "HADITHLY_LAYERED_EDGE_PRODUCTION_SITE_ORIGIN": LAYERED_EDGE_PROD_SITE,
+            "HADITHLY_LAYERED_EDGE_PRODUCTION_COHORT_APPROVAL": cohort,
+        }
+        self.command("ios", configuration="Release", override=PRODUCTION, settings=flags)
+        info = plistlib.loads(self.output.read_bytes())
+        self.assertEqual(info["LayeredEdgeProductionEnabled"], "YES")
+        self.assertEqual(info["LayeredEdgeProductionSiteOrigin"], LAYERED_EDGE_PROD_SITE)
+        self.assertNotIn(cohort.encode(), self.output.read_bytes())
+        for key, value in (
+            ("HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED", "NO"),
+            ("HADITHLY_LAYERED_EDGE_PRODUCTION_SITE_ORIGIN", LAYERED_EDGE_DEV_SITE),
+            ("HADITHLY_LAYERED_EDGE_PRODUCTION_SITE_ORIGIN", LAYERED_EDGE_PROD_SITE + ".evil.invalid"),
+            ("HADITHLY_LAYERED_EDGE_PRODUCTION_COHORT_APPROVAL", ""),
+            ("HADITHLY_LAYERED_EDGE_CONVEX_SITE_ORIGIN", LAYERED_EDGE_DEV_SITE),
+            ("CLERK_PUBLISHABLE_KEY", "pk_live_wrongissuer"),
+            ("APP_ATTEST_ENVIRONMENT", "development"),
+            ("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "DEBUG"),
+        ):
+            with self.subTest(key=key):
+                self.command("ios", configuration="Release", override=PRODUCTION,
+                             settings={**flags, key: value}, success=False)
+        for configuration in ("Debug", "TestFlightBeta"):
+            self.command("ios", configuration=configuration, override=CLOUD_DEVELOPMENT,
+                         settings=flags, success=False)
 
     def test_testflight_beta_uses_a_separate_verified_build_profile(self):
         issuer = "fixture-qa.clerk.accounts.dev"

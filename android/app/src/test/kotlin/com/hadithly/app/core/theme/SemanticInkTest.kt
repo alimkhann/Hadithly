@@ -22,12 +22,19 @@ class SemanticInkTest {
                     surroundings = ReaderSurroundings()
                 )
                 val sheet = palette.readerSheetSurface(blurred = true)
-                for (underlay in listOf(Color.White, Color.Black)) {
+                for (underlay in listOf(Color.White, Color.Black, ThemeColors.Brand)) {
                     val panel = sheet.compositeOver(underlay)
                     assertContrast(palette.textPrimary, panel, 4.5)
                     assertContrast(palette.textSecondary, panel, 4.5)
                 }
-                assertTrue(palette.readerSheetSurface(blurred = false).alpha == 1f)
+                assertTrue(palette.readerSheetSurface(blurred = false) == palette.background)
+                val accessibleSheet = palette.readerSheetSurface(
+                    blurred = true,
+                    highContrast = true
+                )
+                assertTrue(accessibleSheet == palette.background)
+                val track = palette.toggleTrack()
+                assertContrast(Color.White, track, 3.0)
                 val material = nativeColorScheme(palette, appearance == ReaderAppearance.DARK)
                 assertContrast(material.onError, material.error, 4.5)
                 assertContrast(material.onErrorContainer, material.errorContainer, 4.5)
@@ -36,6 +43,7 @@ class SemanticInkTest {
                     palette.surface,
                     palette.surfaceElevated
                 )) {
+                    assertContrast(track, surface, 3.0)
                     val error = SemanticInk.error.on(surface)
                     val banner = error.copy(alpha = ChromeOpacity.ERROR_FILL).compositeOver(surface)
                     assertContrast(error, banner, 4.5)
@@ -51,7 +59,7 @@ class SemanticInkTest {
     fun sharedSheetGlassUsesPaletteNotArtificialSceneTintAndKeepsInkLegible() {
         for (palette in listOf(ReaderPalettes.dark, ReaderPalettes.light, ReaderPalettes.paper)) {
             val neutral = palette.sheetGlassSurface(blurred = true)
-            assertTrue(neutral == palette.readerSheetSurface(blurred = true))
+            assertTrue(palette.readerSheetSurface(blurred = true).alpha > 0.9f)
             for (underlay in listOf(Color.White, Color.Black)) {
                 val panel = neutral.compositeOver(underlay)
                 assertContrast(palette.textPrimary, panel, 4.5)

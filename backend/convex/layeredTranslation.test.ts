@@ -7,7 +7,7 @@ import { requestGeminiTranslation } from "./actions/translationProvider";
 import { aiProcessingProhibited, GENERATION_MODEL, GENERATION_PROVIDER_SETTINGS, LEASE_MS, monthlyGenerationSpendPolicy } from "./lib/generationPolicy";
 import { layerManifestReceipt } from "./lib/layeredContent";
 import { buildArabic, buildTranslation, FixtureArtifacts, fixtureTime, syntheticVolumes } from "./lib/layeredContent.test-helper";
-import type { LayerManifest } from "./lib/layeredContentContract";
+import type { ArtifactReceipt, LayerManifest } from "./lib/layeredContentContract";
 import { layerObjects } from "./lib/layeredRelease";
 import type { LayeredGenerationTarget } from "./lib/v2Generation";
 import { translationTextDigest } from "./lib/v2Translation";
@@ -44,16 +44,48 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
-async function fixture(suffix = "", publicAccess = false, explanation?: string, prohibitedPublisher?: string) {
+function mockR2(artifacts: FixtureArtifacts) {
+  const account = "a".repeat(32);
+  vi.stubEnv("HADITHLY_LAYERED_R2_ENABLED", "true");
+  vi.stubEnv("HADITHLY_LAYERED_R2_ACCOUNT", account);
+  vi.stubEnv("HADITHLY_LAYERED_R2_BUCKET", "fixture-content");
+  vi.stubEnv("HADITHLY_LAYERED_R2_ACCESS_KEY_ID", "fixture-id");
+  vi.stubEnv("HADITHLY_LAYERED_R2_SECRET_ACCESS_KEY", "fixture-secret");
+  const receipts = new Map<string, ArtifactReceipt>();
+  const reads: ArtifactReceipt[] = [];
+  const request = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    const digest = url.pathname.split("/").at(-1)?.replace(/\.json$/, "") ?? "";
+    const receipt = receipts.get(digest);
+    if (url.origin !== `https://${account}.r2.cloudflarestorage.com` || !receipt) {
+      throw new Error("Unexpected nonfixture fetch");
+    }
+    expect(input instanceof Request && input.method).toBe("GET");
+    reads.push(receipt);
+    return new Response(Uint8Array.from(await artifacts.read(receipt)));
+  });
+  return {
+    reads, request,
+    objects: (manifest: LayerManifest) => layerObjects(manifest).map(receipt => {
+      receipts.set(receipt.sha256, receipt);
+      return { ...receipt, storage: "r2" as const };
+    }),
+    reset: () => { reads.length = 0; request.mockClear(); },
+  };
+}
+
+async function fixture(suffix = "", publicAccess = false, explanation?: string, prohibitedPublisher?: string, useR2 = false) {
   const db = convexTest(schema, import.meta.glob("./**/*.ts"));
   const owner = db.withIdentity(identity);
   const other = db.withIdentity({ subject: "other-reader", tokenIdentifier: "https://fixture.invalid|other-reader" });
   await owner.mutation(api.users.ensureCurrentUser, {});
   await other.mutation(api.users.ensureCurrentUser, {});
   const artifacts = new FixtureArtifacts();
+  const r2 = useR2 ? mockR2(artifacts) : undefined;
   const volumes = syntheticVolumes(10);
   const original = volumes[0].passages[0];
   original.text += suffix;
@@ -77,7 +109,7 @@ async function fixture(suffix = "", publicAccess = false, explanation?: string, 
       manifestSHA256: sha256, audience: publicAccess ? { kind: "public" } : { kind: "account", tokenIdentifier: identity.tokenIdentifier },
       expiresAt: fixtureTime + 3_600_000,
     });
-    const objects = await Promise.all(layerObjects(manifest).map(upload));
+    const objects = r2 ? r2.objects(manifest) : await Promise.all(layerObjects(manifest).map(upload));
     const reviewReceipt = manifest.kind !== "pack" ? undefined : await upload(await artifacts.store(
       volumes.flatMap(volume => volume.passages).filter((_, index) => (index + 1) % every === 0).map(row => ({
         address: { kind: "edition", collectionId: base.collectionId, editionId: manifest.edition.editionId,
@@ -88,7 +120,9 @@ async function fixture(suffix = "", publicAccess = false, explanation?: string, 
     ));
     const releaseId = await db.action(internal.layeredContentAdmin.stageLayer, { manifest, grantId, objects,
       ...(arabicReleaseId ? { arabicReleaseId, reviewReceipt } : {}) });
-    await db.mutation(internal.layeredContentAdmin.activateLayer, { releaseId, expectedActiveManifestSHA256: previous });
+    const activation = { releaseId, expectedActiveManifestSHA256: previous };
+    if (r2) await db.action(internal.layeredContentAdmin.activateHostedLayer, activation);
+    else await db.mutation(internal.layeredContentAdmin.activateLayer, activation);
     return { releaseId, sha256, grantId };
   };
   const release = await stage(base);
@@ -119,7 +153,7 @@ async function fixture(suffix = "", publicAccess = false, explanation?: string, 
   const reservations = () => db.run(ctx => ctx.db.query("aiSpendReservations").take(10));
   const revoke = (grantId: Id<"v2TranslationProcessingGrants">) => db.mutation(internal.v2Translations.revokeProcessingGrant, { grantId });
   return { db, owner, other, artifacts, base, original, release, target, volumes, approve, info, begin, request, status,
-    runJob, jobs, reservations, revoke, stage };
+    runJob, jobs, reservations, revoke, stage, r2 };
 }
 
 test("Reader and publisher inspection are passive and deny fabricated or unauthorized exact targets", async () => {
@@ -617,6 +651,119 @@ async function seedApprovedTranslation(f: Awaited<ReturnType<typeof fixture>>) {
     return grantId;
   });
 }
+
+test("an authorized completed R2 translation reuses verified metadata without refetch or generation", async () => {
+  const f = await fixture("", false, undefined, undefined, true);
+  const r2 = f.r2!;
+  // A real sparse publisher is active, so byte verification also has a publisher index to check.
+  await f.stage(await buildTranslation(f.artifacts, f.base, "ru"), null, f.release.releaseId);
+  const grant = await f.approve();
+  const jobId = await f.request();
+  await f.runJob(jobId);
+  expect(await f.status(jobId)).toMatchObject({ phase: "complete", sourceVerifiedAt: fixtureTime });
+  expect(provider).toHaveBeenCalledTimes(1);
+  provider.mockClear();
+
+  const args = { target: f.target, expectedSubject: subject, manual: true as const };
+  const read = () => f.owner.action(api.layeredTranslation.resolveOpened, args);
+  r2.reset();
+  expect(await read()).toEqual({ state: "private_cached", jobId });
+  expect(r2.reads).toHaveLength(3);
+  expect(r2.reads.reduce((sum, { byteSize }) => sum + byteSize, 0)).toBeGreaterThan(0);
+
+  vi.stubEnv("AI_LAYERED_OPENED_R2_CACHE", "true");
+  r2.reset();
+  expect(await read()).toEqual({ state: "private_cached", jobId });
+  expect(r2.request).not.toHaveBeenCalled();
+  expect(await f.other.action(api.layeredTranslation.resolveOpened, args)).toEqual({ state: "sign_in_required" });
+  expect(await f.other.action(api.layeredTranslation.resolveOpened, { ...args, expectedSubject: "other-reader" }))
+    .toEqual({ state: "source_missing" });
+  const otherIssuer = f.db.withIdentity({ subject, tokenIdentifier: "https://other.invalid|" + subject });
+  expect(await otherIssuer.action(api.layeredTranslation.resolveOpened, args)).toEqual({ state: "source_missing" });
+  expect(r2.request).not.toHaveBeenCalled();
+
+  expect(await f.owner.action(api.layeredTranslation.resolveOpened, { ...args, localQaKey: "a".repeat(64) }))
+    .toEqual({ state: "private_cached", jobId });
+  expect(r2.reads).toHaveLength(3);
+  r2.reset();
+
+  // An internal receipt mismatch cannot be treated as proof. Confirm the digest against the bytes.
+  const source = await f.db.run(ctx => ctx.db.query("v2TranslationSources").unique());
+  if (!source) throw new Error("Expected a verified original");
+  await f.db.run(ctx => ctx.db.patch(source._id, { originalRevision: "0".repeat(64) }));
+  expect(await read()).toEqual({ state: "source_changed" });
+  expect(r2.reads).toHaveLength(3);
+  await f.db.run(ctx => ctx.db.patch(source._id, { originalRevision: source.originalRevision }));
+
+  // A previously completed job from another generation key is not reusable.
+  const job = await f.db.run(ctx => ctx.db.get(jobId));
+  if (!job?.v2?.result) throw new Error("Expected a verified result");
+  await f.db.run(ctx => ctx.db.patch(jobId, { generationKey: "previous-generation" }));
+  r2.reset();
+  expect(await read()).toEqual({ state: "eligible" });
+  expect(r2.reads).toHaveLength(3);
+  await f.db.run(ctx => ctx.db.patch(jobId, { generationKey: job.generationKey }));
+
+  const v2 = job.v2;
+  const staleResult = { ...v2.result!, expiresAt: fixtureTime + 1 };
+  await f.db.run(ctx => ctx.db.patch(jobId, { v2: { ...v2, result: staleResult } }));
+  vi.setSystemTime(fixtureTime + 1);
+  r2.reset();
+  expect(await read()).toEqual({ state: "eligible" });
+  expect(r2.reads).toHaveLength(3);
+  await f.db.run(ctx => ctx.db.patch(jobId, { v2 }));
+
+  r2.reset();
+  await f.revoke(grant);
+  expect(await read()).toEqual({ state: "processing_denied" });
+  expect(r2.reads).toHaveLength(3);
+  expect(await f.status(jobId)).toMatchObject({ phase: "superseded", result: null });
+  expect(await f.jobs()).toHaveLength(1);
+  expect(await f.reservations()).toHaveLength(1);
+  expect(provider).not.toHaveBeenCalled();
+});
+
+test("R2 shared hits stay cache-only until a current publisher or revoked right requires a different resolution", async () => {
+  const f = await fixture("", false, undefined, undefined, true);
+  const r2 = f.r2!;
+  await f.approve();
+  const grant = await seedApprovedTranslation(f);
+  const args = { target: f.target, expectedSubject: subject, manual: true as const };
+  const read = () => f.owner.action(api.layeredTranslation.resolveOpened, args);
+  r2.reset();
+  const shared = await read();
+  expect(shared).toMatchObject({ state: "shared", translation: { content: "Approved reader translation" } });
+  expect(r2.reads).toHaveLength(2);
+
+  vi.stubEnv("AI_LAYERED_OPENED_R2_CACHE", "true");
+  r2.reset();
+  expect(await read()).toEqual(shared);
+  expect(r2.request).not.toHaveBeenCalled();
+
+  const complete = await buildTranslation(f.artifacts, f.base, "ru", "4.2", 1);
+  const published = await f.stage(complete, null, f.release.releaseId, 1);
+  r2.reset();
+  expect(await read()).toEqual({ state: "publisher", manifestSHA256: published.sha256 });
+  expect(r2.reads).toHaveLength(3);
+  r2.reset();
+  expect(await f.owner.action(api.layeredTranslation.resolveOpened, {
+    ...args, expectedTranslationManifestSHA256: published.sha256,
+  })).toEqual({ state: "publisher", manifestSHA256: published.sha256 });
+  expect(r2.reads).toHaveLength(3);
+
+  await f.db.mutation(internal.v2Translations.revokeSharing, { grantId: grant });
+  await f.db.mutation(internal.layeredContentAdmin.withdrawLayer, { releaseId: published.releaseId });
+  r2.reset();
+  expect(await read()).toEqual({ state: "eligible" });
+  expect(r2.reads).toHaveLength(2);
+  await f.db.mutation(internal.layeredContentAdmin.revokeLayerGrant, { grantId: f.release.grantId });
+  r2.reset();
+  expect(await read()).toEqual({ state: "source_missing" });
+  expect(r2.request).not.toHaveBeenCalled();
+  expect(await f.jobs()).toEqual([]);
+  expect(await f.reservations()).toEqual([]);
+  expect(provider).not.toHaveBeenCalled();
+});
 
 test("public readers can use the approved exact head until withdrawal and never see owner jobs", async () => {
   enableLocalFixture();

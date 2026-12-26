@@ -14,6 +14,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import androidx.compose.runtime.collectAsState
@@ -77,6 +78,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle as DateTextStyle
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -480,6 +482,60 @@ internal fun readingWidgetRing(fraction: Float, palette: ReadingWidgetPalette): 
     return bitmap
 }
 
+/** Native widget and gallery share the same bar geometry and actual local goal fractions. */
+internal fun readingWidgetWeeklyBars(
+    snapshot: ReadingWidgetSnapshot,
+    locale: Locale,
+    rtl: Boolean,
+    palette: ReadingWidgetPalette,
+    width: Int,
+    height: Int
+): Bitmap {
+    val bitmap = Bitmap.createBitmap(
+        width.coerceIn(7, 1200),
+        height.coerceIn(1, 600),
+        Bitmap.Config.ARGB_8888
+    )
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        textLocale = locale
+    }
+    val w = bitmap.width.toFloat()
+    val h = bitmap.height.toFloat()
+    val gap = (w * .025f).coerceAtMost(12f)
+    val cellWidth = (w - 6 * gap) / 7
+    val radius = minOf(cellWidth * .30f, h * .18f)
+    snapshot.weeklyBars().forEachIndexed { index, day ->
+        val x = (if (rtl) 6 - index else index) * (cellWidth + gap)
+        val box = RectF(x, 0f, x + cellWidth, h)
+        paint.color = palette.secondary.copy(alpha = if (day.scheduled) .29f else .10f).toArgb()
+        canvas.drawRoundRect(box, radius, radius, paint)
+        val label = day.date.dayOfWeek.getDisplayName(DateTextStyle.NARROW, locale)
+        paint.textSize = minOf(cellWidth * .55f, h * .22f, 32f)
+        val labelWidth = paint.measureText(label)
+        if (labelWidth > cellWidth * .8f) paint.textSize *= cellWidth * .8f / labelWidth
+        val labelBottom = (paint.descent() - paint.ascent()) + h * .07f
+        if (day.fraction > 0f && labelBottom < h) {
+            val clip = Path().apply { addRoundRect(box, radius, radius, Path.Direction.CW) }
+            canvas.save()
+            canvas.clipPath(clip)
+            paint.color = palette.accent.toArgb()
+            canvas.drawRect(x, h - (h - labelBottom) * day.fraction, x + cellWidth, h, paint)
+            canvas.restore()
+        }
+        paint.color = (if (day.scheduled) palette.foreground else palette.secondary).toArgb()
+        canvas.drawText(label, box.centerX(), h * .055f - paint.ascent(), paint)
+    }
+    return bitmap
+}
+
+internal fun readingWidgetWeeklyCount(snapshot: ReadingWidgetSnapshot, locale: Locale): String {
+    val (done, planned) = snapshot.weeklyProgress()
+    val formatter = NumberFormat.getIntegerInstance(locale)
+    return "${formatter.format(done)}/${formatter.format(planned)}"
+}
+
 internal fun readingWidgetHeatmap(
     snapshot: ReadingWidgetSnapshot,
     locale: Locale,
@@ -631,12 +687,25 @@ abstract class ReadingActivityWidget(private val route: ReadingWidgetRoute) : Gl
                     ContentScale.FillBounds
                 ).clickable(actionStartActivity(tap)).padding(12.dp)
             ) {
-                Text(
-                    title,
-                    modifier = GlanceModifier.fillMaxWidth(),
-                    style = TextStyle(color = secondary, fontSize = 12.sp, textAlign = alignment),
-                    maxLines = 1
-                )
+                Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        title,
+                        modifier = GlanceModifier.defaultWeight(),
+                        style = TextStyle(
+                            color = secondary,
+                            fontSize = 12.sp,
+                            textAlign = alignment
+                        ),
+                        maxLines = 1
+                    )
+                    if (route == ReadingWidgetRoute.Week && snapshot != null) {
+                        Text(
+                            readingWidgetWeeklyCount(snapshot, Locale.forLanguageTag(locale)),
+                            style = TextStyle(color = secondary, fontSize = 11.sp),
+                            maxLines = 1
+                        )
+                    }
+                }
                 Spacer(GlanceModifier.height(6.dp))
                 if (!granted) {
                     Text(
@@ -660,33 +729,37 @@ abstract class ReadingActivityWidget(private val route: ReadingWidgetRoute) : Gl
                         ),
                         maxLines = 3
                     )
-                } else if (route != ReadingWidgetRoute.Consistency) {
-                    val weekly = route == ReadingWidgetRoute.Week
-                    val week = snapshot.weeklyProgress()
-                    val fraction = if (weekly) if (week.second >
-                        0
-                    ) {
-                        week.first.toFloat() / week.second
-                    } else {
-                        0f
-                    } else {
-                        snapshot.fraction
-                    }
-                    val value = if (weekly) {
-                        readingWidgetLabel(
-                            context,
-                            locale,
-                            R.string.widget_weekly_days,
-                            NumberFormat.getIntegerInstance(
-                                Locale.forLanguageTag(locale)
-                            ).format(week.first),
-                            NumberFormat.getIntegerInstance(
-                                Locale.forLanguageTag(locale)
-                            ).format(week.second)
+                } else if (route == ReadingWidgetRoute.Week) {
+                    val size = LocalSize.current
+                    val bars = remember(snapshot, locale, rtl, palette, size) {
+                        readingWidgetWeeklyBars(
+                            snapshot,
+                            Locale.forLanguageTag(locale),
+                            rtl,
+                            palette,
+                            ((size.width.value - 24) * 2).toInt(),
+                            ((size.height.value - 48) * 2).toInt()
                         )
-                    } else {
-                        readingWidgetValue(context, locale, snapshot)
                     }
+                    val descriptions = snapshot.weeklyBars().filter {
+                        it.scheduled
+                    }.joinToString(", ") {
+                        val day = it.date.dayOfWeek.getDisplayName(
+                            DateTextStyle.FULL,
+                            Locale.forLanguageTag(locale)
+                        )
+                        val ratio = NumberFormat.getPercentInstance(Locale.forLanguageTag(locale))
+                        if (it.fraction > 0f) "$day ${ratio.format(it.fraction)}" else day
+                    }
+                    Image(
+                        ImageProvider(bars),
+                        descriptions,
+                        GlanceModifier.fillMaxWidth().defaultWeight(),
+                        contentScale = ContentScale.FillBounds
+                    )
+                } else if (route == ReadingWidgetRoute.Goal) {
+                    val fraction = snapshot.fraction
+                    val value = readingWidgetValue(context, locale, snapshot)
                     val ring = remember(fraction, palette) { readingWidgetRing(fraction, palette) }
                     if (medium) {
                         Row(
@@ -706,9 +779,7 @@ abstract class ReadingActivityWidget(private val route: ReadingWidgetRoute) : Gl
                                     ),
                                     maxLines = 2
                                 )
-                                if (!weekly &&
-                                    snapshot.target == 0
-                                ) {
+                                if (snapshot.target == 0) {
                                     Text(
                                         readingWidgetLabel(
                                             context,
@@ -747,9 +818,7 @@ abstract class ReadingActivityWidget(private val route: ReadingWidgetRoute) : Gl
                                 ),
                                 maxLines = 1
                             )
-                            if (!weekly &&
-                                snapshot.target == 0
-                            ) {
+                            if (snapshot.target == 0) {
                                 Text(
                                     readingWidgetLabel(
                                         context,

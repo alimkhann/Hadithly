@@ -202,13 +202,13 @@ final class VisualPolishUITests: XCTestCase {
                 XCTAssertEqual(app.buttons["library.layoutToggle"].frame.midY, initialToggleY, accuracy: 2)
             }
             if screen == "settings" {
-                app.buttons["settings.row.appearance"].tap()
+                app.buttons["settings.row.readingAndType"].tap()
                 XCTAssertTrue(app.staticTexts["settings.scrollTitle"].waitForExistence(timeout: 5))
-                XCTAssertEqual(app.staticTexts["settings.scrollTitle"].label, "Appearance")
+                XCTAssertEqual(app.staticTexts["settings.scrollTitle"].label, "Reading & type")
                 XCTAssertTrue(app.navigationBars.buttons.firstMatch.isHittable)
                 capture("header-settings-child", app)
                 app.navigationBars.buttons.firstMatch.tap()
-                XCTAssertTrue(app.buttons["settings.row.appearance"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.buttons["settings.row.readingAndType"].waitForExistence(timeout: 5))
             }
             app.terminate()
         }
@@ -284,10 +284,10 @@ final class VisualPolishUITests: XCTestCase {
         let rtl = locale == "ar"
         let titleLabel = rtl ? "الإعدادات" : "Settings"
         let title = app.staticTexts[titleLabel].firstMatch
-        let appearance = app.buttons["settings.row.appearance"]
+        let appLanguage = app.buttons["settings.row.appLanguage"]
         let reading = app.buttons["settings.row.readingAndType"]
-        let appearanceBar = app.navigationBars.firstMatch
-        let appearanceTitle = app.staticTexts[rtl ? "المظهر" : "Appearance"].firstMatch
+        let languageBar = app.navigationBars.firstMatch
+        let languageTitle = app.staticTexts[rtl ? "لغة التطبيق" : "App language"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         XCTAssertTrue(title.isHittable)
         let expandedTitleY = title.frame.minY
@@ -295,16 +295,16 @@ final class VisualPolishUITests: XCTestCase {
 
         // Accessibility XXXL may leave only the first row mounted. Navigate
         // to the real row and preserve its actual scroll origin on return.
-        for _ in 0..<12 where !appearance.isHittable { app.swipeUp() }
-        XCTAssertTrue(appearance.isHittable)
-        let appearancePosition = appearance.frame.minY
+        for _ in 0..<12 where !appLanguage.isHittable { app.swipeUp() }
+        XCTAssertTrue(appLanguage.isHittable)
+        let languagePosition = appLanguage.frame.minY
         let titleWasVisible = title.isHittable
-        appearance.tap()
-        XCTAssertTrue(appearanceTitle.waitForExistence(timeout: 5))
-        appearanceBar.buttons.firstMatch.tap()
-        XCTAssertTrue(appearance.waitForExistence(timeout: 5))
-        XCTAssertTrue(appearance.isHittable)
-        XCTAssertEqual(appearance.frame.minY, appearancePosition, accuracy: 2)
+        appLanguage.tap()
+        XCTAssertTrue(languageTitle.waitForExistence(timeout: 5))
+        languageBar.buttons.firstMatch.tap()
+        XCTAssertTrue(appLanguage.waitForExistence(timeout: 5))
+        XCTAssertTrue(appLanguage.isHittable)
+        XCTAssertEqual(appLanguage.frame.minY, languagePosition, accuracy: 2)
         XCTAssertEqual(title.isHittable, titleWasVisible)
         for _ in 0..<12 where !title.isHittable { app.swipeDown() }
         XCTAssertTrue(title.waitForExistence(timeout: 5))
@@ -2015,7 +2015,7 @@ final class VisualPolishUITests: XCTestCase {
         XCTAssertGreaterThan(
             inkFraction(in: app, rect: title.frame), 0.02,
             "The Settings title must contain visible dark text, not only an accessibility label")
-        let row = app.buttons["settings.row.appearance"]
+        let row = app.buttons["settings.row.appLanguage"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         let canvas = pixel(in: app, at: CGPoint(x: 4, y: row.frame.midY))
         let surface = pixel(in: app, at: CGPoint(x: row.frame.minX + row.frame.width * 0.7, y: row.frame.midY))

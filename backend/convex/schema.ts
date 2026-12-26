@@ -1,3 +1,4 @@
+import { readerVolumeLayoutFields } from "./lib/legacyReaderVolume";
 import { collectionOutlineStorage } from "./lib/outlineStorage";
 import { syncStreamSlot } from "./lib/librarySyncPolicy";
 import { purchaseAccess } from "./lib/revenueCat";
@@ -9,7 +10,7 @@ import {
 } from "./lib/contentPolicy";
 import { licenseTermsValidator } from "./lib/contentLicense";
 import { contentReleaseFields, offlineReleaseGrantScope } from "./lib/contentRelease";
-import { layeredGrantScope, layeredHeadingSummary, layeredReleaseFields, passageLocation, registeredLayerObject } from "./lib/layeredRelease";
+import { layeredArtifactAuthorityFields, layeredArtifactBucketFields, layeredGrantScope, layeredHeadingSummary, layeredReleaseFields, passageLocation, registeredLayerObject } from "./lib/layeredRelease";
 import { layeredSearchIndex } from "./lib/layeredSearch";
 import { corpusAddress, reviewedCrosswalk } from "./lib/layeredContentReferences";
 import { v2GenerationJob } from "./lib/v2Generation";
@@ -248,6 +249,9 @@ export default defineSchema({
       searchField: "englishText",
       filterFields: ["collectionSlug"],
     }),
+
+  legacyReaderVolumeLayouts: defineTable(readerVolumeLayoutFields)
+    .index("by_collection_and_volume", ["collectionSlug", "volumeId"]),
 
   dailySelections: defineTable({
     localDate: v.string(),
@@ -815,6 +819,16 @@ export default defineSchema({
     .index("by_manifest", ["index.manifestSHA256"]),
   layeredContentObjects: defineTable(registeredLayerObject)
     .index("by_sha256", ["sha256"]),
+  layeredArtifactAuthorities: defineTable(layeredArtifactAuthorityFields)
+    .index("by_manifest", ["manifestSHA256"])
+    .index("by_release", ["releaseId"]),
+  layeredArtifactBuckets: defineTable(layeredArtifactBucketFields)
+    .index("by_release_bucket", ["releaseId", "bucket"]),
+  // A verified publisher's canonical membership is not part of the hot release doc.
+  layeredPublisherCoverage: defineTable({
+    releaseId: v.id("layeredContentReleases"), arabicContentSHA256: v.string(),
+    basePassageCount: v.number(), bits: v.bytes(),
+  }).index("by_release", ["releaseId"]),
   layeredContentLocations: defineTable({
     locatorSHA256: v.string(),
     bucket: v.number(),

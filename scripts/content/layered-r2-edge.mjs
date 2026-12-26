@@ -4,11 +4,12 @@ const privateHeaders = { "Cache-Control": "private, no-store, no-transform", "Va
 const unavailable = (status = 404) => new Response(null, { status, headers: privateHeaders });
 const digestPattern = /^[0-9a-f]{64}$/;
 
-function exactOrigin(value, pattern) {
-  try {
-    const url = new URL(value);
-    return url.origin === value && url.protocol === "https:" && !url.port && pattern.test(url.hostname) ? url : null;
-  } catch { return null; }
+function approvedPair(controlPlane, edgeOrigin, productionEnabled) {
+  return controlPlane === "https://festive-cobra-664.eu-west-1.convex.site" &&
+      edgeOrigin === "https://content-dev.hadithly.app" ||
+    productionEnabled === true &&
+      controlPlane === "https://giddy-ox-648.eu-west-1.convex.site" &&
+      edgeOrigin === "https://content.hadithly.app";
 }
 
 function validObject(object, sha256, byteSize) {
@@ -19,13 +20,12 @@ function validObject(object, sha256, byteSize) {
 }
 
 /** No public cache, R2 URL, signing key or transferable download capability. */
-export function createLayeredReleaseOrigin({ enabled, controlPlane, edgeOrigin }) {
-  const control = exactOrigin(controlPlane, /^festive-cobra-664\.eu-west-1\.convex\.site$/);
-  const origin = exactOrigin(edgeOrigin, /^content-dev\.hadithly\.app$/);
+export function createLayeredReleaseOrigin({ enabled, controlPlane, edgeOrigin, productionEnabled = false }) {
+  const approved = approvedPair(controlPlane, edgeOrigin, productionEnabled);
   return {
     async fetch(request, env) {
       const url = new URL(request.url);
-      if (enabled !== true || !control || !origin || url.origin !== origin.origin || url.search ||
+      if (enabled !== true || !approved || url.origin !== edgeOrigin || url.search ||
           !["GET", "HEAD"].includes(request.method) || !url.pathname.startsWith(edgePath)) return unavailable();
       const parts = url.pathname.slice(edgePath.length).split("/");
       const authorization = request.headers.get("Authorization");
@@ -34,7 +34,7 @@ export function createLayeredReleaseOrigin({ enabled, controlPlane, edgeOrigin }
           request.headers.has("X-Hadithly-Local-QA")) return unavailable();
       const sha256 = parts[2];
       try {
-        const receipt = await fetch(new URL(accessPath + parts.join("/"), control), {
+        const receipt = await fetch(new URL(accessPath + parts.join("/"), controlPlane), {
           headers: { Authorization: authorization, "Cache-Control": "no-store" },
           redirect: "error", signal: AbortSignal.timeout(3000),
         });
@@ -95,6 +95,7 @@ export default {
   fetch(request, env) {
     return createLayeredReleaseOrigin({
       enabled: env.HADITHLY_LAYERED_EDGE_ENABLED === "true",
+      productionEnabled: env.HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED === "true",
       controlPlane: env.CONVEX_SITE_ORIGIN, edgeOrigin: env.EDGE_ORIGIN,
     }).fetch(request, env);
   },

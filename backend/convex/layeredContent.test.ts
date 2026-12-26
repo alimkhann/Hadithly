@@ -8,7 +8,8 @@ import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
 import { layerObjects, locatorBucket } from "./lib/layeredRelease";
-import { describeArtifact, layerManifestReceipt } from "./lib/layeredContent";
+import { describeArtifact, encodeLayeredJSON, layerManifestReceipt } from "./lib/layeredContent";
+import { authorizeArtifact } from "./layeredContent";
 import type { LayerManifest } from "./lib/layeredContentContract";
 import {
   buildArabic, buildTranslation, FixtureArtifacts, fixtureTime, syntheticVolumes, verifiedLicense,
@@ -53,9 +54,20 @@ function sunnahFixtureEdition(locale: "ar" | "en") {
   };
 }
 
-async function fixture(t: Deployment, count = 20, source: "synthetic" | "sunnah" = "synthetic") {
+async function fixture(t: Deployment, count = 20, source: "synthetic" | "sunnah" = "synthetic", rowsPerVolume?: number) {
   const artifacts = new FixtureArtifacts();
-  const volumes = syntheticVolumes(count);
+  const original = syntheticVolumes(count);
+  const volumes = rowsPerVolume ? Array.from({ length: Math.ceil(count / rowsPerVolume) }, (_, index) => {
+    const id = `fixture-volume-${index}`, bookId = `${id}-book`, chapterId = `${id}-chapter`;
+    return {
+      id,
+      outline: [{ kind: "volume" as const, id, title: "Synthetic volume" },
+        { kind: "book" as const, id: bookId, title: "Synthetic book" },
+        { kind: "chapter" as const, id: chapterId, bookId, title: "Synthetic chapter" }],
+      passages: original.flatMap(volume => volume.passages)
+        .slice(index * rowsPerVolume, (index + 1) * rowsPerVolume).map(row => ({ ...row, bookId, chapterId })),
+    };
+  }) : original;
   const arabic = await buildArabic(
     artifacts, volumes, verifiedLicense, source === "sunnah" ? "bukhari" : undefined
   );
@@ -211,6 +223,29 @@ test("serves translated chapter titles only as exact private English manifest me
     manifest: { translatedOutline }, access: { manifestSHA256: staged.sha256, protectedAccountSubject: owner.subject },
   });
   expect(updatedApp?.arabic).toEqual(oldApp?.arabic);
+  const rankArgs = { ...wire, locale: "en", candidates: [
+    { collectionId: f.base.collectionId, arabicManifestSHA256: base.sha256 },
+    { collectionId: "unknown-edition", arabicManifestSHA256: "0".repeat(64) },
+  ] };
+  const rank = reader.getLayeredDefaultTranslationCoverage;
+  const ranked = await ownerView.query(rank, rankArgs);
+  expect(ranked).toEqual([{
+    collectionId: f.base.collectionId, locale: "en", total: 20,
+    translated: oldApp?.translation?.manifest.passageCount,
+    arabicAccess: oldApp?.arabic.access, translationAccess: oldApp?.translation?.access,
+    arabicMinAppVersion: oldApp?.arabic.manifest.minAppVersion,
+    translationMinAppVersion: oldApp?.translation?.manifest.minAppVersion,
+  }]);
+  expect(await ownerView.query(rank, { ...rankArgs, translatedOutlineVersion: 1 })).toMatchObject([{
+    translationAccess: { manifestSHA256: staged.sha256, protectedAccountSubject: owner.subject },
+    translationMinAppVersion: "0.1.1",
+  }]);
+  expect(await t.withIdentity(other).query(rank, rankArgs)).toEqual([]);
+  expect(await t.query(rank, rankArgs)).toEqual([]);
+  expect(await ownerView.query(rank, { ...rankArgs, locale: "ar" })).toEqual([]);
+  expect(await ownerView.query(rank, { ...rankArgs, locale: "EN" })).toEqual([]);
+  expect(await ownerView.query(rank, { ...rankArgs, candidates: [rankArgs.candidates[0], rankArgs.candidates[0]] }))
+    .toEqual([]);
   const catalog = { ...wire, arabicManifestSHA256: base.sha256 };
   const lookup = { ...catalog, locale: "en" };
   const outlineOptIn = { translatedOutlineVersion: 1 } as const;
@@ -244,6 +279,9 @@ test("serves translated chapter titles only as exact private English manifest me
   expect((await ownerView.fetch(url)).status).toBe(404);
   vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
   vi.setSystemTime(expiresAt);
+  expect(await ownerView.query(rank, { ...rankArgs, translatedOutlineVersion: 1 })).toMatchObject([{
+    translationAccess: { manifestSHA256: legacy.sha256 },
+  }]);
   expect((await ownerView.fetch(url)).status).toBe(404);
   expect(await ownerView.query(translation, { ...lookup, ...outlineOptIn, expectedTranslationManifestSHA256: staged.sha256 }))
     .toEqual({ status: "accessUnavailable" });
@@ -285,34 +323,136 @@ test("rejects unbound, non-English, duplicated, and non-chapter translated outli
 
 test("renews an expired private grant for the same immutable edition without reactivating it", async () => {
   const t = deployment();
-  const f = await fixture(t);
+  const f = await fixture(t, 100, "synthetic", 2);
+  vi.stubEnv("CONVEX_CLOUD_URL", "https://fixture.convex.cloud");
+  vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "true");
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_ENABLED", "true");
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_EPOCH", "d".repeat(64));
   const expiry = fixtureTime + 5_000;
   const base = await f.stage(f.base, { account: owner.tokenIdentifier, expiresAt: expiry });
   await f.publish(base.id);
   const ownerView = t.withIdentity(owner);
+  const authority = () => t.run(ctx => ctx.db.query("layeredArtifactAuthorities").withIndex("by_release", q => q.eq("releaseId", base.id)).unique());
+  const path = asset(base.sha256, base.sha256, f.base.shards[0].pack.sha256);
+  const initialAuthority = await authority();
+  expect(initialAuthority?.grantId).toBe(base.grantId);
+  expect((await ownerView.fetch(path)).status).toBe(200);
   const args = { ...wire, collectionId: f.base.collectionId, locale: "ar" };
   expect(await ownerView.query(reader.getLayeredManifest, args)).not.toBeNull();
   const renewal = { manifestSHA256: base.sha256, expectedGrantId: base.grantId, expiresAt: expiry + 10_000 };
   await expect(t.mutation(admin.renewExpiredLayerGrant, renewal)).rejects.toThrow("LAYER_GRANT_NOT_RENEWABLE");
   vi.setSystemTime(expiry + 1);
+  expect((await ownerView.fetch(path)).status).toBe(404);
   await t.mutation(admin.expireLayer, { releaseId: base.id });
+  expect(await authority()).toBeNull();
   expect(await ownerView.query(reader.getLayeredManifest, args)).toBeNull();
   const grantId = await t.mutation(admin.renewExpiredLayerGrant, renewal);
   expect(grantId).not.toBe(base.grantId);
+  expect(await authority()).toBeNull();
+  expect((await ownerView.fetch(path)).status).toBe(404);
   expect(await t.mutation(admin.renewExpiredLayerGrant, renewal)).toBe(grantId);
   expect(await ownerView.query(reader.getLayeredManifest, args)).toBeNull();
   await t.mutation(admin.expireLayer, { releaseId: base.id });
   await f.publish(base.id);
+  const renewedAuthority = await authority();
+  expect(renewedAuthority?.grantId).toBe(grantId);
+  expect((await ownerView.fetch(path)).status).toBe(200);
+  if (!initialAuthority || !renewedAuthority) throw new Error("Expected both verified projections");
+  // Model a pre-projection writer renewing and reactivating the same release in the old epoch.
+  await t.run(ctx => ctx.db.patch("layeredArtifactAuthorities", renewedAuthority._id, {
+    grantId: initialAuthority.grantId, anchorExpiresAt: initialAuthority.anchorExpiresAt, publishedAt: initialAuthority.publishedAt,
+  }));
+  expect((await ownerView.fetch(path)).status).toBe(200); // Falls back to the live new grant, not the expired proof.
+  await f.publish(base.id);
+  expect((await authority())?.grantId).toBe(grantId);
   expect(await ownerView.query(reader.getLayeredManifest, args)).toMatchObject({
     arabic: { access: { manifestSHA256: base.sha256, expiresAt: renewal.expiresAt } },
   });
   expect(await t.query(reader.getLayeredManifest, args)).toBeNull();
   expect(await t.withIdentity(other).query(reader.getLayeredManifest, args)).toBeNull();
   await t.mutation(admin.withdrawLayer, { releaseId: base.id });
+  expect(await authority()).toBeNull();
+  expect((await ownerView.fetch(path)).status).toBe(404);
   vi.setSystemTime(renewal.expiresAt + 1);
   await expect(t.mutation(admin.renewExpiredLayerGrant, {
     ...renewal, expectedGrantId: grantId, expiresAt: renewal.expiresAt + 5_000,
   })).rejects.toThrow("LAYER_GRANT_NOT_RENEWABLE");
+});
+
+test("uses current primary pointers even when an older writer leaves a same-epoch projection behind", async () => {
+  const t = deployment(), f = await fixture(t, 250, "synthetic", 5);
+  const expiry = fixtureTime + 50_000;
+  vi.stubEnv("CONVEX_CLOUD_URL", "https://fixture.convex.cloud");
+  vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "true");
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_ENABLED", "true");
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_EPOCH", "d".repeat(64));
+  const scope = { account: owner.tokenIdentifier, expiresAt: expiry };
+  const base = await f.stage(f.base, scope);
+  await f.publish(base.id);
+  const source = await buildTranslation(f.artifacts, f.base, "en");
+  const primary = await f.stage(source, { ...scope, arabicReleaseId: base.id });
+  await f.publish(primary.id);
+  const another = await f.stage({ ...source, edition: { ...source.edition, editionId: "other-en" } },
+    { ...scope, arabicReleaseId: base.id });
+  const ownerView = t.withIdentity(owner), invited = t.withIdentity(other);
+  const approve = internal.layeredInvitations.approveInvitations, invite = internal.layeredInvitations.inviteReader;
+  for (const release of [base, primary]) {
+    await t.mutation(approve, { manifestSHA256: release.sha256, permissionRef: "https://fixture.invalid/reader-approval",
+      approvalRevision: "a".repeat(64), expiresAt: expiry });
+    await t.mutation(invite, { manifestSHA256: release.sha256, tokenIdentifier: other.tokenIdentifier, expiresAt: expiry });
+  }
+  const authority = (id: Id<"layeredContentReleases">) => t.run(ctx => ctx.db.query("layeredArtifactAuthorities")
+    .withIndex("by_release", q => q.eq("releaseId", id)).unique());
+  const primaryHash = source.shards[0].pack.sha256;
+  const path = asset(base.sha256, primary.sha256, primaryHash);
+  const args = { arabicManifestSHA256: base.sha256, layerManifestSHA256: primary.sha256, sha256: primaryHash };
+  const trace = () => ownerView.run(async ctx => {
+    const queries = vi.spyOn(ctx.db, "query");
+    try {
+      const result = await authorizeArtifact(ctx, args);
+      return { result, manifestReads: queries.mock.calls.filter(call => call[0] === "layeredContentReleases").length,
+        bucketReads: queries.mock.calls.filter(call => call[0] === "layeredArtifactBuckets").length };
+    } finally { queries.mockRestore(); }
+  });
+  expect(await trace()).toMatchObject({ result: { sha256: primaryHash }, manifestReads: 0, bucketReads: 1 });
+  expect((await invited.fetch(path)).status).toBe(200);
+  await f.publish(another.id, primary.sha256);
+  expect(await authority(primary.id)).not.toBeNull();
+  // Historical direct grants remain available via the full release, never the stale proof.
+  expect(await trace()).toMatchObject({ result: { sha256: primaryHash }, manifestReads: 1, bucketReads: 0 });
+  expect((await invited.fetch(path)).status).toBe(404);
+  await t.mutation(admin.setReadingAlternatives, { primaryManifestSHA256: another.sha256, releaseIds: [primary.id] });
+  expect((await invited.fetch(path)).status).toBe(200);
+  // The old withdrawal writer leaves an alternate ID in the pointer and has no projection invalidation.
+  await t.run(ctx => ctx.db.patch("layeredContentReleases", primary.id, { withdrawnAt: Date.now() }));
+  expect(await authority(primary.id)).not.toBeNull();
+  expect((await ownerView.fetch(path)).status).toBe(404);
+  expect((await invited.fetch(path)).status).toBe(404);
+  const anotherPath = asset(base.sha256, another.sha256, primaryHash);
+  expect((await ownerView.fetch(anotherPath)).status).toBe(200);
+  // Old current-primary withdrawal updates the pointer and release atomically, but leaves its proof.
+  await t.run(async ctx => {
+    const pointer = await ctx.db.query("layeredContentLocales").withIndex("by_collection_arabic_locale", q =>
+      q.eq("collectionId", f.base.collectionId).eq("arabicContentSHA256", source.arabicContentSHA256).eq("locale", "en")).unique();
+    if (!pointer || pointer.releaseId !== another.id) throw new Error("Expected primary translation pointer");
+    await ctx.db.patch("layeredContentReleases", another.id, { withdrawnAt: Date.now() });
+    await ctx.db.patch("layeredContentLocales", pointer._id, { releaseId: undefined });
+  });
+  expect(await authority(another.id)).not.toBeNull();
+  expect((await ownerView.fetch(anotherPath)).status).toBe(404);
+
+  const basePath = asset(base.sha256, base.sha256, f.base.shards[0].pack.sha256);
+  expect((await ownerView.fetch(basePath)).status).toBe(200);
+  await t.run(async ctx => {
+    const pointer = await ctx.db.query("contentReleasePointers").withIndex("by_collection", q =>
+      q.eq("collectionSlug", f.base.collectionId)).unique();
+    if (!pointer || pointer.layeredArabicReleaseId !== base.id) throw new Error("Expected primary Arabic pointer");
+    await ctx.db.patch("layeredContentReleases", base.id, { withdrawnAt: Date.now() });
+    await ctx.db.patch("contentReleasePointers", pointer._id, { layeredActive: false, layeredArabicReleaseId: undefined, layeredVisibleTo: undefined });
+  });
+  expect(await authority(base.id)).not.toBeNull();
+  expect((await ownerView.fetch(basePath)).status).toBe(404);
+  expect((await invited.fetch(basePath)).status).toBe(404);
 });
 
 test("delivers a verified search index only with its exact grant and withdraws it independently", async () => {
@@ -627,6 +767,84 @@ test("offers only explicitly named same-reference alternatives to the authorized
   expect((await ownerView.query(query, args)).items).toEqual([]);
 });
 
+test("reports a verified canonical union only for currently authorized publisher editions", async () => {
+  const t = deployment();
+  const f = await fixture(t, 20);
+  const base = await f.stage(f.base);
+  await f.publish(base.id);
+  const english = await buildTranslation(f.artifacts, f.base, "en", "2026-01", 2);
+  const alternatePack = await buildTranslation(f.artifacts, f.base, "en", "2026-02", 3);
+  const alternateManifest = { ...alternatePack, edition: { ...alternatePack.edition, editionId: "alternative-english-print" } };
+  const alternate = await f.stage(alternateManifest, {
+    arabicReleaseId: base.id, reviewEvery: 3, account: owner.tokenIdentifier, expiresAt: fixtureTime + 3_000,
+  });
+  await f.publish(alternate.id);
+  const primary = await f.stage(english, { arabicReleaseId: base.id, reviewEvery: 2 });
+  await f.publish(primary.id, alternate.sha256);
+  await t.mutation(admin.setReadingAlternatives, { primaryManifestSHA256: primary.sha256, releaseIds: [alternate.id] });
+  const russian = await f.stage(await buildTranslation(f.artifacts, f.base, "ru", "2026-01", 4),
+    { arabicReleaseId: base.id, reviewEvery: 4 });
+  await f.publish(russian.id);
+
+  const args = { ...wire, arabicManifestSHA256: base.sha256, includeAlternatives: true, includeCoverage: true } as const;
+  const read = () => t.withIdentity(owner).query(reader.listLayeredLocales, args);
+  expect((await read()).coverage).toEqual([
+    { locale: "en", manifests: [primary.sha256, alternate.sha256], publishedCount: 13, validUntil: fixtureTime + 3_000 },
+    { locale: "ru", manifests: [russian.sha256], publishedCount: 5, validUntil: fixtureTime + 10_000 },
+  ]);
+  expect((await t.withIdentity(other).query(reader.listLayeredLocales, args)).coverage?.[0]).toEqual({
+    locale: "en", manifests: [primary.sha256], publishedCount: 10, validUntil: fixtureTime + 10_000,
+  });
+  const rankArgs = { ...wire, locale: "en", candidates: [{ collectionId: f.base.collectionId, arabicManifestSHA256: base.sha256 }] };
+  const rank = () => t.withIdentity(owner).query(reader.getLayeredDefaultTranslationCoverage, rankArgs);
+  // The union is 13, but default Reader fallback is opt-in, so rank the actual default pack, not the union.
+  expect(await rank()).toMatchObject([{
+    collectionId: f.base.collectionId, locale: "en", total: 20, translated: 10,
+    arabicAccess: { manifestSHA256: base.sha256 }, translationAccess: { manifestSHA256: primary.sha256 },
+  }]);
+  expect(await t.withIdentity(owner).query(reader.getLayeredDefaultTranslationCoverage, {
+    ...rankArgs, locale: "ru",
+  })).toMatchObject([{ total: 20, translated: 5, translationAccess: { manifestSHA256: russian.sha256 } }]);
+  expect(await t.withIdentity(owner).query(reader.getLayeredDefaultTranslationCoverage, {
+    ...rankArgs, candidates: [{ collectionId: f.base.collectionId, arabicManifestSHA256: "0".repeat(64) }],
+  })).toEqual([]);
+  expect(await t.withIdentity(owner).query(reader.getLayeredDefaultTranslationCoverage, {
+    ...rankArgs, candidates: Array(9).fill(rankArgs.candidates[0]),
+  })).toEqual([]);
+  expect((await t.withIdentity(owner).query(reader.listLayeredLocales, { ...args, includeCoverage: undefined })).coverage).toBeUndefined();
+  expect((await t.withIdentity(owner).query(reader.listLayeredLocales, { ...args, arabicManifestSHA256: "0".repeat(64) })).coverage).toBeUndefined();
+
+  const membership = await t.run(ctx => ctx.db.query("layeredPublisherCoverage").withIndex("by_release", q => q.eq("releaseId", alternate.id)).unique());
+  if (!membership) throw new Error("Expected staged membership");
+  expect(membership.bits.byteLength).toBe(3);
+  await t.run(ctx => ctx.db.patch(membership._id, { arabicContentSHA256: "f".repeat(64) }));
+  expect((await read()).coverage?.[0].publishedCount).toBeUndefined();
+  await t.run(ctx => ctx.db.patch(membership._id, { arabicContentSHA256: membership.arabicContentSHA256 }));
+  await t.run(ctx => ctx.db.delete(membership._id)); // historical release without an exact projection
+  expect((await read()).coverage?.[0].publishedCount).toBeUndefined();
+  expect(await t.action(admin.stageLayer, {
+    manifest: alternateManifest, grantId: alternate.grantId, objects: [],
+    arabicReleaseId: base.id, reviewReceipt: alternate.reviewReceipt,
+  })).toBe(alternate.id);
+  expect((await read()).coverage?.[0].publishedCount).toBe(13);
+  vi.setSystemTime(fixtureTime + 3_000);
+  expect((await read()).coverage?.[0]).toEqual({
+    locale: "en", manifests: [primary.sha256], publishedCount: 10, validUntil: fixtureTime + 10_000,
+  });
+  await t.mutation(admin.revokeLayerGrant, { grantId: alternate.grantId });
+  expect((await read()).coverage?.[0]).toEqual({
+    locale: "en", manifests: [primary.sha256], publishedCount: 10, validUntil: fixtureTime + 10_000,
+  });
+  await t.mutation(admin.withdrawLayer, { releaseId: primary.id });
+  expect(await rank()).toEqual([]);
+  expect((await read()).coverage).toEqual([
+    { locale: "ru", manifests: [russian.sha256], publishedCount: 5, validUntil: fixtureTime + 10_000 },
+  ]);
+  await t.mutation(admin.revokeLayerGrant, { grantId: base.grantId });
+  expect(await rank()).toEqual([]);
+  expect(await read()).toEqual({ items: [], next: null });
+});
+
 test("publishes a staged owner-only reading alternative without replacing the default", async () => {
   const t = deployment(), f = await fixture(t);
   const base = await f.stage(f.base, { account: owner.tokenIdentifier });
@@ -812,7 +1030,9 @@ test("hosted opt-in serves exact layer bytes only to a verified account", async 
 
 test("invited hosted readers share immutable content with isolated grants, revocation and expiry", async () => {
   const t = deployment();
-  const f = await fixture(t);
+  const f = await fixture(t, 250, "synthetic", 5);
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_ENABLED", "true");
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_EPOCH", "a".repeat(64));
   const invite = internal.layeredInvitations.inviteReader;
   const revoke = internal.layeredInvitations.revokeReader;
   const expiry = fixtureTime + 50_000;
@@ -828,6 +1048,11 @@ test("invited hosted readers share immutable content with isolated grants, revoc
   await expect(t.mutation(invite, ticket)).rejects.toThrow("LAYER_INVITATION_UNAVAILABLE");
   await f.publish(base.id);
   await f.publish(pack.id);
+  expect(await t.run(async ctx => {
+    const baseAuthority = await ctx.db.query("layeredArtifactAuthorities").withIndex("by_release", q => q.eq("releaseId", base.id)).unique();
+    const packAuthority = await ctx.db.query("layeredArtifactAuthorities").withIndex("by_release", q => q.eq("releaseId", pack.id)).unique();
+    return [!!baseAuthority, !!packAuthority];
+  })).toEqual([true, true]);
   await expect(t.mutation(invite, ticket)).rejects.toThrow("LAYER_INVITATION_APPROVAL_REQUIRED");
   const policy = { manifestSHA256: base.sha256, permissionRef: "https://fixture.invalid/reader-approval", approvalRevision: "a".repeat(64), expiresAt: expiry };
   const approveInvitations = internal.layeredInvitations.approveInvitations;
@@ -871,6 +1096,28 @@ test("invited hosted readers share immutable content with isolated grants, revoc
     expect(await client.query(reader.getLayeredSearchIndexes, installed)).toMatchObject([{ index }]);
     for (const path of [basePath, packPath, searchPath]) expect((await client.fetch(path)).status).toBe(200);
   }
+  const compactArgs = { arabicManifestSHA256: base.sha256, layerManifestSHA256: pack.sha256, sha256: english.shards[0].pack.sha256 };
+  const trace = () => a.run(async ctx => {
+    const queries = vi.spyOn(ctx.db, "query"), gets = vi.spyOn(ctx.db, "get");
+    try {
+      const result = await authorizeArtifact(ctx, compactArgs);
+      return { result, manifestQueries: queries.mock.calls.filter(call => call[0] === "layeredContentReleases").length,
+        manifestGets: gets.mock.calls.filter(call => call[0] === "layeredContentReleases" || call[0] === base.id || call[0] === pack.id).length,
+        pointerReads: queries.mock.calls.filter(call => call[0] === "contentReleasePointers" || call[0] === "layeredContentLocales").length,
+        bucketReads: queries.mock.calls.filter(call => call[0] === "layeredArtifactBuckets").length };
+    } finally { queries.mockRestore(); gets.mockRestore(); }
+  });
+  const compactTrace = await trace();
+  expect(compactTrace.result).not.toBeNull();
+  expect(compactTrace.manifestQueries + compactTrace.manifestGets).toBe(0);
+  expect(compactTrace.bucketReads).toBe(1);
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_EPOCH", "b".repeat(64));
+  const fallbackTrace = await trace();
+  expect(fallbackTrace.result).toEqual(compactTrace.result);
+  expect(fallbackTrace.manifestQueries + fallbackTrace.manifestGets).toBeGreaterThanOrEqual(2);
+  expect(fallbackTrace.bucketReads).toBe(0);
+  expect(compactTrace.pointerReads - fallbackTrace.pointerReads).toBe(2);
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_EPOCH", "a".repeat(64));
   await t.mutation(invite, { manifestSHA256: pack.sha256, tokenIdentifier: identityC.tokenIdentifier, expiresAt: expiry });
   for (const denied of [t, c]) {
     expect(await denied.query(reader.listLayeredCatalog, wire)).toEqual({ items: [], next: null });
@@ -953,7 +1200,9 @@ test("requires grant scope and independently verified rights before opening arti
 
 test("registers and activates exact R2 artifacts, then denies unauthorized or corrupted reads", async () => {
   const t = deployment();
-  const { base, artifacts } = await fixture(t);
+  const { base, artifacts } = await fixture(t, 100, "synthetic", 2);
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_ENABLED", "true");
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_EPOCH", "c".repeat(64));
   const account = "a".repeat(32);
   vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.eu-west-1.convex.cloud");
   vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "true");
@@ -1010,6 +1259,18 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     missing = false;
     expect(await t.action(admin.stageLayer, { manifest: base, grantId, objects })).toBe(releaseId);
     await t.action(admin.activateHostedLayer, activation);
+    const projection = await t.run(async ctx => {
+      const authority = await ctx.db.query("layeredArtifactAuthorities").withIndex("by_release", q => q.eq("releaseId", releaseId)).unique();
+      const bucket = await ctx.db.query("layeredArtifactBuckets").withIndex("by_release_bucket", q =>
+        q.eq("releaseId", releaseId).eq("bucket", hash[0])).unique();
+      if (!authority || !bucket) throw new Error("Expected bounded publication proof");
+      const stored = await ctx.db.get("layeredContentReleases", releaseId);
+      const pointer = await ctx.db.query("contentReleasePointers").withIndex("by_collection", q =>
+        q.eq("collectionSlug", base.collectionId)).unique();
+      return { authority, bucket, manifestBytes: encodeLayeredJSON(stored).byteLength,
+        projectedBytes: encodeLayeredJSON(authority).byteLength + encodeLayeredJSON(bucket).byteLength + encodeLayeredJSON(pointer).byteLength };
+    });
+    expect(projection.projectedBytes).toBeLessThan(projection.manifestBytes * 0.75);
     const path = asset(manifestSHA256, manifestSHA256, hash);
     origin.mockClear();
     expect((await t.fetch(path)).status).toBe(404);
@@ -1020,7 +1281,26 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     expect((await readerA.fetch(edgePath)).status).toBe(404); // Opt-in only.
     vi.stubEnv("HADITHLY_LAYERED_EDGE_ENABLED", "true");
     vi.stubEnv("CONVEX_CLOUD_URL", "https://giddy-ox-648.eu-west-1.convex.cloud");
+    vi.stubEnv("HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED", "false");
     expect((await readerA.fetch(edgePath)).status).toBe(404);
+    vi.stubEnv("HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED", "true");
+    expect((await t.fetch(edgePath)).status).toBe(404);
+    expect((await t.withIdentity(other).fetch(edgePath)).status).toBe(404);
+    expect((await readerA.fetch(edgePath.replace(hash, "e".repeat(64)))).status).toBe(404);
+    expect((await readerA.fetch(edgePath, { headers: { "X-Hadithly-Local-QA": "x" } })).status).toBe(404);
+    const productionEdge = await readerA.fetch(edgePath);
+    expect(productionEdge.status).toBe(204);
+    expect(productionEdge.headers.get("X-Hadithly-Artifact-SHA256")).toBe(hash);
+    expect(productionEdge.headers.get("X-Hadithly-Artifact-Bytes")).toBe(String(receipts.get(hash)!.byteSize));
+    expect((await productionEdge.arrayBuffer()).byteLength).toBe(0);
+    expect(origin).not.toHaveBeenCalled();
+    vi.stubEnv("CONVEX_CLOUD_URL", "https://unrelated.eu-west-1.convex.cloud");
+    expect((await readerA.fetch(edgePath)).status).toBe(404);
+    vi.stubEnv("HADITHLY_LAYERED_EDGE_ENABLED", "false");
+    vi.stubEnv("CONVEX_CLOUD_URL", "https://giddy-ox-648.eu-west-1.convex.cloud");
+    expect((await readerA.fetch(edgePath)).status).toBe(404);
+    vi.stubEnv("HADITHLY_LAYERED_EDGE_ENABLED", "true");
+    vi.stubEnv("HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED", "false");
     vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.eu-west-1.convex.cloud");
     expect((await t.fetch(edgePath)).status).toBe(404);
     expect((await t.withIdentity(other).fetch(edgePath)).status).toBe(404);
@@ -1033,6 +1313,15 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     expect(edge.headers.get("X-Hadithly-Artifact-Until")).toBe(String(fixtureTime + 10_000));
     expect(edge.headers.get("X-Hadithly-Artifact-Type")).toBe("application/json");
     expect((await edge.arrayBuffer()).byteLength).toBe(0);
+    expect(origin).not.toHaveBeenCalled();
+    await t.run(ctx => ctx.db.patch("layeredArtifactBuckets", projection.bucket._id, { receipts: [] }));
+    expect((await readerA.fetch(edgePath)).status).toBe(404);
+    expect((await readerA.fetch(path)).status).toBe(404);
+    expect(origin).not.toHaveBeenCalled();
+    await t.run(ctx => ctx.db.patch("layeredArtifactBuckets", projection.bucket._id, { receipts: projection.bucket.receipts }));
+    vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_ENABLED", "false");
+    expect((await readerA.fetch(edgePath)).status).toBe(204);
+    vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_ENABLED", "true");
     expect(origin).not.toHaveBeenCalled();
     const invalidRange = { Range: `bytes=${base.shards[0].pack.byteSize}-` };
     const rejectedRange = await readerA.fetch(path, { headers: invalidRange });
@@ -1049,16 +1338,26 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     const full = await readerA.fetch(path, { headers: { ...invalidRange, "If-Range": '"previous"' } });
     expect(full.status).toBe(200);
     expect(new Uint8Array(await full.arrayBuffer())).toEqual(Uint8Array.from(await artifacts.read(receipts.get(hash)!)));
+    expect(origin).toHaveBeenCalledTimes(1);
     const response = await readerA.fetch(path, { headers: { Range: "bytes=0-7" } });
     expect(response.status).toBe(206);
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(
       Uint8Array.from(await artifacts.read(receipts.get(hash)!)).slice(0, 8),
     );
+    expect(origin).toHaveBeenCalledTimes(2);
     corrupt = true;
     expect((await readerA.fetch(path, { headers: { "If-None-Match": `"${hash}"` } })).status).toBe(404);
     await t.mutation(admin.withdrawLayer, { releaseId });
+    expect(await t.run(ctx => ctx.db.query("layeredArtifactAuthorities").withIndex("by_release", q => q.eq("releaseId", releaseId)).unique())).toBeNull();
+    // The old writer makes the same release/pointer writes but does not delete the proof.
+    const { _id, _creationTime, ...staleProof } = projection.authority;
+    await t.run(ctx => ctx.db.insert("layeredArtifactAuthorities", staleProof));
     origin.mockClear();
     expect((await readerA.fetch(edgePath, { headers: { "If-None-Match": `"${hash}"` } })).status).toBe(404);
+    expect((await readerA.fetch(path)).status).toBe(404);
+    vi.stubEnv("CONVEX_CLOUD_URL", "https://giddy-ox-648.eu-west-1.convex.cloud");
+    vi.stubEnv("HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED", "true");
+    expect((await readerA.fetch(edgePath)).status).toBe(404);
     expect((await readerA.fetch(path)).status).toBe(404);
     expect(origin).not.toHaveBeenCalled();
   } finally {

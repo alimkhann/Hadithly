@@ -6,6 +6,7 @@ import { convexTest } from "convex-test";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import * as provider from "./lib/sunnahNow";
+import { LEGACY_READER_LAYOUT_SEMANTICS_VERSION, readerVolumeDigestLine, sameReaderVolumeProjection } from "./lib/legacyReaderVolume";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -304,5 +305,224 @@ test("sparse canonical link resolves from an exact cached row before outline ref
   } finally {
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     vi.useRealTimers();
+  }
+});
+
+
+function traceVolumeReads() {
+  const { Convex } = globalThis as typeof globalThis & {
+    Convex: { asyncSyscall(op: string, args: string): Promise<string> };
+  };
+  const run = Convex.asyncSyscall.bind(Convex);
+  const result = { hadithRows: 0, layoutRows: 0, rowJsonBytes: 0 };
+  vi.spyOn(Convex, "asyncSyscall").mockImplementation(async (op, args) => {
+    const response = await run(op, args);
+    if (op === "1.0/get" || op === "1.0/queryStreamNext") {
+      const outcome = JSON.parse(response);
+      const row = op === "1.0/get" ? outcome : outcome?.value;
+      if (row?.providerHadithId !== undefined) result.hadithRows++;
+      else if (row?.passages !== undefined && row?.contentVersion !== undefined) result.layoutRows++;
+      else return response;
+      result.rowJsonBytes += Buffer.byteLength(JSON.stringify(row));
+    }
+    return response;
+  });
+  return () => {
+    const sample = { ...result };
+    result.hadithRows = result.layoutRows = result.rowJsonBytes = 0;
+    return sample;
+  };
+}
+
+test("an opted-in warmed Reader page fetches only its hadith rows and one layout", async () => {
+  const t = convexTest(schema, modules);
+  const address = { collectionSlug, volumeId: "1" };
+  const request = { ...address, page: 1, pageSize: 10, targetHadithNumber: "25" };
+  await t.mutation(internal.collections.upsertOutline, { collectionSlug, volumes });
+  const items = volumeItems("1", 1, 800);
+  for (let offset = 0; offset < items.length; offset += 100) {
+    await t.mutation(internal.hadiths.upsertPage, { items: items.slice(offset, offset + 100) });
+  }
+  const fetch = vi.spyOn(provider, "fetchVolumeHadiths").mockRejectedValue(new Error("Unexpected provider read"));
+  expect(await t.mutation(internal.hadiths.materializeLegacyReaderVolume, address)).toBe(true);
+  const takeReads = traceVolumeReads();
+
+  const baseline = await t.action(api.actions.hadithData.getReaderPage, request);
+  const oldReads = takeReads();
+  expect(oldReads.hadithRows).toBe(800);
+  expect(oldReads.layoutRows).toBe(0);
+
+  vi.stubEnv("HADITHLY_LEGACY_READER_PAGE_LAYOUT", "true");
+  const exact = await t.action(api.actions.hadithData.getReaderPage, request);
+  const newReads = takeReads();
+  expect(exact).toEqual(baseline);
+  expect(newReads.hadithRows).toBe(exact.items.length);
+  expect(newReads.hadithRows).toBeLessThanOrEqual(10);
+  expect(newReads.layoutRows).toBe(1);
+  expect(newReads.rowJsonBytes).toBeLessThan(oldReads.rowJsonBytes / 10);
+
+  const next = await t.action(api.actions.hadithData.getReaderPage, { ...address, page: exact.page + 1, pageSize: 10 });
+  const nextReads = takeReads();
+  expect(nextReads.hadithRows).toBe(next.items.length);
+  expect(nextReads.layoutRows).toBe(1);
+  expect(next.pageKey).not.toBe(exact.pageKey);
+  expect(next.contentVersion).toBe(exact.contentVersion);
+  expect(fetch).not.toHaveBeenCalled();
+  report({ legacyReaderPageLayout: { oldReads, newReads, nextReads, exactPage: exact.page } });
+});
+
+test("an indexed volume preserves chapter ordering, variable page boundaries and guest access", async () => {
+  const t = convexTest(schema, modules);
+  const address = { collectionSlug, volumeId: "4" };
+  const ids = ["242", "247", "135", "135.10", "135.2", "136", "1"];
+  const rows = ids.map((id, index) => provider.normalizeHadith(collectionSlug, {
+    id, metadata: { volume: { id: "4" }, chapter: { id: index < 2 ? 1 : 2 } },
+    language: { ar: { text: "ع".repeat(index === 3 ? 5201 : 100) }, en: { text: id } },
+  }));
+  const otherVolume = volumeItems("5", 250, 1);
+  await t.mutation(internal.collections.upsertOutline, {
+    collectionSlug, volumes: provider.aggregateVolumeOutline([...rows, ...otherVolume]),
+  });
+  await t.mutation(internal.hadiths.upsertPage, { items: [...rows.slice().reverse(), ...otherVolume,
+    { ...rows[0], provider: "sunnah_com", canonicalId: "sunnah_com:bukhari:242", arabicText: "Do not mix providers" },
+    { ...rows[0], provider: "local_dump", canonicalId: "local_dump:bukhari:242", arabicText: "Do not mix providers" },
+  ] });
+  const requests = [
+    { page: 1, pageSize: 4 },
+    { page: 2, pageSize: 4 },
+    { page: 3, pageSize: 4 },
+    { page: 999, pageSize: 4 },
+    { page: 1, pageSize: 10, targetHadithNumber: "135.10" },
+    { page: 2, pageSize: 10, targetHadithNumber: "999" },
+  ].map(args => ({ ...address, ...args }));
+  const before = [];
+  for (const args of requests) before.push(await t.action(api.actions.hadithData.getReaderPage, args));
+  expect(before[0].items.map(row => row.providerHadithId)).toEqual(["242", "247", "1", "135"]);
+  expect(before[1].items.map(row => row.providerHadithId)).toEqual(["135.2"]);
+  expect(before[2].items.map(row => row.providerHadithId)).toEqual(["135.10"]);
+  expect(before[3].items).toEqual([]);
+  expect(before[4].items.map(row => row.providerHadithId)).toEqual(["135.10"]);
+  expect(before[5]).toEqual(before[4]);
+  expect(await t.mutation(internal.hadiths.materializeLegacyReaderVolume, address)).toBe(true);
+  vi.stubEnv("HADITHLY_LEGACY_READER_PAGE_LAYOUT", "true");
+  const member = t.withIdentity({ subject: "reader-test-account" });
+  const order = vi.spyOn(provider, "orderSunnahNowVolume");
+  for (let i = 0; i < requests.length; i++) {
+    expect(await t.action(api.actions.hadithData.getReaderPage, requests[i])).toEqual(before[i]);
+    expect(await member.action(api.actions.hadithData.getReaderPage, requests[i])).toEqual(before[i]);
+  }
+  await expect(t.action(api.actions.hadithData.getReaderPage, { ...address, targetHadithNumber: "250" }))
+    .rejects.toThrow("Requested hadith unavailable in this volume");
+  expect(order).not.toHaveBeenCalled();
+});
+
+test("incomplete, overfull and duplicate volumes do not get an exact layout", async () => {
+  const t = convexTest(schema, modules);
+  const address = { collectionSlug, volumeId: "1" };
+  const setExpectedCount = (expected: number) => t.mutation(internal.collections.upsertOutline, {
+    collectionSlug, volumes: [{ volumeId: address.volumeId, title: "Volume 1", hadithCount: expected }],
+  });
+  const [a, b] = volumeItems(address.volumeId, 1, 2);
+  const [id] = await t.mutation(internal.hadiths.upsertPage, { items: [a, b] });
+  await setExpectedCount(3);
+  expect(await t.mutation(internal.hadiths.materializeLegacyReaderVolume, address)).toBe(false);
+  await setExpectedCount(1);
+  expect(await t.mutation(internal.hadiths.materializeLegacyReaderVolume, address)).toBe(false);
+  await t.run(async ctx => {
+    const row = await ctx.db.get("hadiths", id);
+    if (!row) throw new Error("Missing fixture");
+    const { _id, _creationTime, ...fields } = row;
+    await ctx.db.insert("hadiths", fields);
+  });
+  await setExpectedCount(3);
+  expect(await t.mutation(internal.hadiths.materializeLegacyReaderVolume, address)).toBe(false);
+});
+
+test("text revisions and volume moves invalidate both affected layouts without changing source IDs", async () => {
+  const t = convexTest(schema, modules);
+  const oldAddress = { collectionSlug, volumeId: "1" };
+  const newAddress = { collectionSlug, volumeId: "2" };
+  const [first, second] = volumeItems("1", 1, 2);
+  const [destination] = volumeItems("2", 3, 1);
+  await t.mutation(internal.collections.upsertOutline, {
+    collectionSlug, volumes: provider.aggregateVolumeOutline([first, second, destination]),
+  });
+  const [firstId] = await t.mutation(internal.hadiths.upsertPage, { items: [first, second, destination] });
+  const materialize = (address: typeof oldAddress) => t.mutation(internal.hadiths.materializeLegacyReaderVolume, address);
+  const fast = (address: typeof oldAddress, expectedCount: number) => t.query(internal.hadiths.getLegacyReaderVolumePage, {
+    ...address, expectedCount, requestedPage: 1, pageSize: 10,
+  });
+  expect(await materialize(oldAddress)).toBe(true);
+  expect(await materialize(newAddress)).toBe(true);
+  const before = await fast(oldAddress, 2);
+  expect(await fast(oldAddress, 3)).toBeNull();
+
+  await t.mutation(internal.hadiths.upsertPage, { items: [{ ...first, sourceUpdatedAt: 123 }] });
+  expect(await fast(oldAddress, 2)).toEqual(before);
+  const updated = { ...first, arabicText: "أ".repeat(first.arabicText.length) };
+  expect(await t.mutation(internal.hadiths.upsertPage, { items: [updated] })).toEqual([firstId]);
+  expect(await fast(oldAddress, 2)).toBeNull();
+  expect(await fast(newAddress, 1)).not.toBeNull();
+  expect(await materialize(oldAddress)).toBe(true);
+  expect((await fast(oldAddress, 2))?.contentVersion).not.toBe(before?.contentVersion);
+
+  expect(await t.mutation(internal.hadiths.upsertPage, { items: [{ ...updated, volumeId: "2" }] })).toEqual([firstId]);
+  expect(await fast(oldAddress, 2)).toBeNull();
+  expect(await fast(newAddress, 1)).toBeNull();
+});
+
+
+test("a missing or obsolete layout semantics version falls back to current content identity", async () => {
+  const t = convexTest(schema, modules);
+  const address = { collectionSlug, volumeId: "1" };
+  const request = { ...address, page: 1, pageSize: 1 };
+  const rows = volumeItems("1", 1, 2);
+  await t.mutation(internal.collections.upsertOutline, {
+    collectionSlug, volumes: provider.aggregateVolumeOutline(rows),
+  });
+  await t.mutation(internal.hadiths.upsertPage, { items: rows });
+  const baseline = await t.action(api.actions.hadithData.getReaderPage, request);
+  expect(await t.mutation(internal.hadiths.materializeLegacyReaderVolume, address)).toBe(true);
+  vi.stubEnv("HADITHLY_LEGACY_READER_PAGE_LAYOUT", "true");
+  const layout = () => t.run(ctx => ctx.db.query("legacyReaderVolumeLayouts").unique());
+  expect((await layout())?.semanticsVersion).toBe(LEGACY_READER_LAYOUT_SEMANTICS_VERSION);
+  for (const semanticsVersion of [undefined, LEGACY_READER_LAYOUT_SEMANTICS_VERSION - 1]) {
+    const prior = await layout();
+    if (!prior) throw new Error("Missing fixture layout");
+    await t.run(ctx => ctx.db.patch(prior._id, {
+      semanticsVersion, contentVersion: "cv1:" + "0".repeat(64),
+    }));
+    expect(await t.query(internal.hadiths.getLegacyReaderVolumePage, {
+      ...address, expectedCount: 2, requestedPage: 1, pageSize: 1,
+    })).toBeNull();
+    expect(await t.action(api.actions.hadithData.getReaderPage, request)).toEqual(baseline);
+    expect(await t.mutation(internal.hadiths.materializeLegacyReaderVolume, address)).toBe(true);
+    expect((await layout())?.semanticsVersion).toBe(LEGACY_READER_LAYOUT_SEMANTICS_VERSION);
+    expect(await t.action(api.actions.hadithData.getReaderPage, request)).toEqual(baseline);
+  }
+});
+
+test("write-time projection equality is equivalent to exact digest input equality", () => {
+  const [row] = volumeItems("1", 1, 1);
+  const reversedClaim = Object.fromEntries(Object.entries(row.authenticity).reverse()) as typeof row.authenticity;
+  const variants = [
+    { ...row, authenticity: reversedClaim },
+    { ...row, authenticity: { ...row.authenticity, sourceLabel: "Different source label" } },
+    { ...row, chapterId: "other" },
+    { ...row, volumeId: undefined },
+    { ...row, englishText: "" },
+    { ...row, arabicText: "أ".repeat(row.arabicText.length) },
+    { ...row, narrator: "Synthetic narrator" },
+    { ...row, narratorAr: "نص تجريبي" },
+    { ...row, referenceDisplay: "Different reference" },
+    { ...row, collectionName: "Different collection name" },
+    { ...row, bookName: "Different book name" },
+    { ...row, chapterName: "Different chapter name" },
+    { ...row, canonicalId: "sunnah_now:bukhari:2" },
+    { ...row, sourceUpdatedAt: 999 },
+  ];
+  for (const variant of variants) {
+    expect(sameReaderVolumeProjection(row, variant))
+      .toBe(readerVolumeDigestLine(row) === readerVolumeDigestLine(variant));
   }
 });
