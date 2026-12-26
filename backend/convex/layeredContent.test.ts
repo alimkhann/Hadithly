@@ -741,6 +741,66 @@ test("offers only explicitly named same-reference alternatives to the authorized
   expect((await ownerView.query(query, args)).items).toEqual([]);
 });
 
+test("reports a verified canonical union only for currently authorized publisher editions", async () => {
+  const t = deployment();
+  const f = await fixture(t, 20);
+  const base = await f.stage(f.base);
+  await f.publish(base.id);
+  const english = await buildTranslation(f.artifacts, f.base, "en", "2026-01", 2);
+  const alternatePack = await buildTranslation(f.artifacts, f.base, "en", "2026-02", 3);
+  const alternateManifest = { ...alternatePack, edition: { ...alternatePack.edition, editionId: "alternative-english-print" } };
+  const alternate = await f.stage(alternateManifest, {
+    arabicReleaseId: base.id, reviewEvery: 3, account: owner.tokenIdentifier, expiresAt: fixtureTime + 3_000,
+  });
+  await f.publish(alternate.id);
+  const primary = await f.stage(english, { arabicReleaseId: base.id, reviewEvery: 2 });
+  await f.publish(primary.id, alternate.sha256);
+  await t.mutation(admin.setReadingAlternatives, { primaryManifestSHA256: primary.sha256, releaseIds: [alternate.id] });
+  const russian = await f.stage(await buildTranslation(f.artifacts, f.base, "ru", "2026-01", 4),
+    { arabicReleaseId: base.id, reviewEvery: 4 });
+  await f.publish(russian.id);
+
+  const args = { ...wire, arabicManifestSHA256: base.sha256, includeAlternatives: true, includeCoverage: true } as const;
+  const read = () => t.withIdentity(owner).query(reader.listLayeredLocales, args);
+  expect((await read()).coverage).toEqual([
+    { locale: "en", manifests: [primary.sha256, alternate.sha256], publishedCount: 13, validUntil: fixtureTime + 3_000 },
+    { locale: "ru", manifests: [russian.sha256], publishedCount: 5, validUntil: fixtureTime + 10_000 },
+  ]);
+  expect((await t.withIdentity(other).query(reader.listLayeredLocales, args)).coverage?.[0]).toEqual({
+    locale: "en", manifests: [primary.sha256], publishedCount: 10, validUntil: fixtureTime + 10_000,
+  });
+  expect((await t.withIdentity(owner).query(reader.listLayeredLocales, { ...args, includeCoverage: undefined })).coverage).toBeUndefined();
+  expect((await t.withIdentity(owner).query(reader.listLayeredLocales, { ...args, arabicManifestSHA256: "0".repeat(64) })).coverage).toBeUndefined();
+
+  const membership = await t.run(ctx => ctx.db.query("layeredPublisherCoverage").withIndex("by_release", q => q.eq("releaseId", alternate.id)).unique());
+  if (!membership) throw new Error("Expected staged membership");
+  expect(membership.bits.byteLength).toBe(3);
+  await t.run(ctx => ctx.db.patch(membership._id, { arabicContentSHA256: "f".repeat(64) }));
+  expect((await read()).coverage?.[0].publishedCount).toBeUndefined();
+  await t.run(ctx => ctx.db.patch(membership._id, { arabicContentSHA256: membership.arabicContentSHA256 }));
+  await t.run(ctx => ctx.db.delete(membership._id)); // historical release without an exact projection
+  expect((await read()).coverage?.[0].publishedCount).toBeUndefined();
+  expect(await t.action(admin.stageLayer, {
+    manifest: alternateManifest, grantId: alternate.grantId, objects: [],
+    arabicReleaseId: base.id, reviewReceipt: alternate.reviewReceipt,
+  })).toBe(alternate.id);
+  expect((await read()).coverage?.[0].publishedCount).toBe(13);
+  vi.setSystemTime(fixtureTime + 3_000);
+  expect((await read()).coverage?.[0]).toEqual({
+    locale: "en", manifests: [primary.sha256], publishedCount: 10, validUntil: fixtureTime + 10_000,
+  });
+  await t.mutation(admin.revokeLayerGrant, { grantId: alternate.grantId });
+  expect((await read()).coverage?.[0]).toEqual({
+    locale: "en", manifests: [primary.sha256], publishedCount: 10, validUntil: fixtureTime + 10_000,
+  });
+  await t.mutation(admin.withdrawLayer, { releaseId: primary.id });
+  expect((await read()).coverage).toEqual([
+    { locale: "ru", manifests: [russian.sha256], publishedCount: 5, validUntil: fixtureTime + 10_000 },
+  ]);
+  await t.mutation(admin.revokeLayerGrant, { grantId: base.grantId });
+  expect(await read()).toEqual({ items: [], next: null });
+});
+
 test("publishes a staged owner-only reading alternative without replacing the default", async () => {
   const t = deployment(), f = await fixture(t);
   const base = await f.stage(f.base, { account: owner.tokenIdentifier });

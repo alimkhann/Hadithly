@@ -490,6 +490,7 @@ struct CollectionCoverageSnapshot: Sendable {
     let packs: [LayeredLocalePage.Coverage]
     let installedOnly: Bool
     let expiresAt: Double
+    var publisherCoverage: [LayeredLocalePage.PublisherCoverage] = []
 
     var availableLocales: Set<String> { Set(packs.map(\.locale)).subtracting(["ar"]) }
 
@@ -500,6 +501,16 @@ struct CollectionCoverageSnapshot: Sendable {
         }
         let count = compatible.map(\.passageCount).max() ?? 0
         let identities = Set(compatible.map(\.id))
+        if !installedOnly,
+            let aggregate = publisherCoverage.first(where: {
+                $0.locale == locale && $0.validUntil >= expiresAt
+                    && Set($0.manifests) == identities && $0.manifests.count == identities.count
+            }),
+            let published = aggregate.publishedCount,
+            (count...min(total, compatible.reduce(0) { $0 + $1.passageCount })).contains(published)
+        {
+            return CollectionCoverageSplit(total: total, published: published, publishedExact: true)
+        }
         return CollectionCoverageSplit(
             total: total, published: count,
             publishedExact: !installedOnly && identities.count <= 1 && compatible.allSatisfy { $0.isDefault != nil })

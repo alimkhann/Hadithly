@@ -10,6 +10,7 @@ import {
 import {
   describeArtifact, encodeLayeredJSON, layerManifestReceipt, validateLayerManifest, verifyArabicLayer, verifyTranslationLayer,
 } from "./lib/layeredContent";
+import { publisherMembership, recordPublisherMembership } from "./lib/layeredCoverage";
 import { LAYERED_LIMITS, type ArabicManifest, type ArtifactReceipt, layerManifestValidator } from "./lib/layeredContentContract";
 import {
   addressKey, corpusAddress, reviewedAliasLookup, reviewedCrosswalk, validateReviewedCrosswalk,
@@ -218,9 +219,9 @@ export const reusableReview = internalQuery({
 });
 
 export const commitLayer = internalMutation({
-  args: { release: v.object(layeredReleaseFields) },
+  args: { release: v.object(layeredReleaseFields), membership: v.optional(publisherMembership) },
   returns: v.id("layeredContentReleases"),
-  handler: async (ctx, { release }) => {
+  handler: async (ctx, { release, membership }) => {
     requireLayeredContent();
     if (!await layeredGrant(ctx, release, Date.now())) throw new Error("LAYER_GRANT_MISMATCH");
     const existing = await findLayer(ctx, release.manifestSHA256);
@@ -241,9 +242,11 @@ export const commitLayer = internalMutation({
         !await ctx.db.system.get("_storage", priorReview.storageId)) {
         await ctx.db.patch("layeredContentReleases", _id, { reviewReceipt });
       }
+      await recordPublisherMembership(ctx, _id, release, membership);
       return _id;
     }
     const id = await ctx.db.insert("layeredContentReleases", release);
+    await recordPublisherMembership(ctx, id, release, membership);
     await recordMetrics(ctx, "commitLayer");
     return id;
   },
@@ -304,6 +307,7 @@ export const stageLayer = internalAction({
     for (const object of known) inputs.set(object.sha256, object);
 
     let baseDigest: string;
+    let membership: Awaited<ReturnType<typeof verifyTranslationLayer>> | undefined;
     let locationIndex: ReturnType<typeof buildLocations> | undefined;
     let outlineSummaries: Awaited<ReturnType<typeof verifyArabicLayer>>["outlineSummaries"] = [];
     if (manifest.kind === "base") {
@@ -333,7 +337,7 @@ export const stageLayer = internalAction({
       const passages = new Set([...verified.indexes.values()].flatMap(index => [...index.ids.keys()]));
       const reviewed = reviewedAliasLookup(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(reviewBytes)),
         (collectionId, canonicalId) => collectionId === arabic.collectionId && passages.has(canonicalId));
-      await verifyTranslationLayer(manifest, read, verified, reviewed);
+      membership = await verifyTranslationLayer(manifest, read, verified, reviewed);
       baseDigest = verified.contentSHA256;
     }
     for (let start = 0; start < objects.length; start += BATCH_SIZE) {
@@ -356,7 +360,7 @@ export const stageLayer = internalAction({
     }
     return await ctx.runMutation(internal.layeredContentAdmin.commitLayer, { release: {
       ...staging, arabicContentSHA256: baseDigest, locator, reviewReceipt,
-    } });
+    }, membership });
   },
 });
 

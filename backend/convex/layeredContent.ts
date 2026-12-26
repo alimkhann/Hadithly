@@ -14,6 +14,7 @@ import { type LayeredSearchIndex, layeredSearchIndex, requireSearchPermissionRef
 import { isLocalContentBackend } from "./lib/developmentContent";
 import { dailyMaximum, hostedMeaningApproval, meaningWorker, meaningIndex, type MeaningWorkerBinding } from "./lib/semanticSearch";
 import { canonicalJson } from "./lib/offlineDumps";
+import { exactPublisherUnion } from "./lib/layeredCoverage";
 import { describeArtifact } from "./lib/layeredContent";
 import type { ArtifactReceipt } from "./lib/layeredContentContract";
 import {
@@ -329,13 +330,19 @@ const localeCoverage = v.object({
   manifestSHA256: v.string(), isDefault: v.optional(v.boolean()),
 });
 
+const publisherCoverage = v.object({
+  locale: v.string(), manifests: v.array(v.string()), validUntil: v.number(),
+  publishedCount: v.optional(v.number()),
+});
+
 export const listLayeredLocales = query({
   args: {
     localQaKey, schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), after: v.optional(v.string()),
     translatedOutlineVersion: v.optional(v.literal(1)), includeAlternatives: v.optional(v.boolean()),
+    includeCoverage: v.optional(v.literal(true)),
   },
-  returns: v.object({ items: v.array(localeCoverage), next: v.union(v.string(), v.null()) }),
-  handler: async (ctx, { localQaKey, arabicManifestSHA256, after, translatedOutlineVersion, includeAlternatives }) => {
+  returns: v.object({ items: v.array(localeCoverage), next: v.union(v.string(), v.null()), coverage: v.optional(v.array(publisherCoverage)) }),
+  handler: async (ctx, { localQaKey, arabicManifestSHA256, after, translatedOutlineVersion, includeAlternatives, includeCoverage }) => {
     if (after !== undefined && canonicalizeLocaleTag(after) !== after) return { items: [], next: null };
     const authorized = await readInstalledLayers(ctx, localQaKey, arabicManifestSHA256);
     if (!authorized) return { items: [], next: null };
@@ -360,7 +367,8 @@ export const listLayeredLocales = query({
         ctx, authorized.arabic, pointer, pointer.locale, translatedOutlineVersion, reader, now,
       );
       const items = primary ? [describe(primary, true)] : [];
-      if (!includeAlternatives) return items;
+      if (!includeAlternatives) return { items, coverage: null };
+      const selected = primary ? [primary] : [];
 
       const editions = new Set(primary ? [primary.release.manifest.edition.editionId] : []);
       for (const id of (pointer.readingAlternativeIds ?? []).slice(0, 2)) {
@@ -370,10 +378,21 @@ export const listLayeredLocales = query({
           editions.has(candidate.release.manifest.edition.editionId)) continue;
         editions.add(candidate.release.manifest.edition.editionId);
         items.push(describe(candidate, false));
+        selected.push(candidate);
       }
-      return items;
+      const coverage = includeCoverage && selected.length ? {
+        locale: pointer.locale,
+        manifests: selected.map(layer => layer.access.manifestSHA256),
+        validUntil: Math.min(authorized.arabic.access.expiresAt, ...selected.map(layer => layer.access.expiresAt)),
+        publishedCount: await exactPublisherUnion(ctx, base, selected.map(layer => layer.release)),
+      } : null;
+      return { items, coverage };
     }));
-    return { items: visible.flat(), next: pointers.length > pageSize ? pointers[pageSize - 1].locale : null };
+    return {
+      items: visible.flatMap(row => row.items),
+      next: pointers.length > pageSize ? pointers[pageSize - 1].locale : null,
+      ...(includeCoverage && includeAlternatives ? { coverage: visible.flatMap(row => row.coverage ? [row.coverage] : []) } : {}),
+    };
   },
 });
 

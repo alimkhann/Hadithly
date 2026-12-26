@@ -824,6 +824,11 @@ export default defineSchema({
     .index("by_release", ["releaseId"]),
   layeredArtifactBuckets: defineTable(layeredArtifactBucketFields)
     .index("by_release_bucket", ["releaseId", "bucket"]),
+  // A verified publisher's canonical membership is not part of the hot release doc.
+  layeredPublisherCoverage: defineTable({
+    releaseId: v.id("layeredContentReleases"), arabicContentSHA256: v.string(),
+    basePassageCount: v.number(), bits: v.bytes(),
+  }).index("by_release", ["releaseId"]),
   layeredContentLocations: defineTable({
     locatorSHA256: v.string(),
     bucket: v.number(),

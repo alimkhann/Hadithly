@@ -200,7 +200,8 @@ struct LibraryView: View {
                     preferredLanguage: environment.preferences.preferences.translationLocale,
                     load: {
                         guard library.isActionCurrent(picker.owner) else { return nil }
-                        let snapshot = await environment.offline.collectionTranslationCoverage(picker.collection)
+                        let snapshot = await environment.offline.collectionTranslationCoverage(
+                            picker.collection, includeExactCoverage: true)
                         return library.isActionCurrent(picker.owner) ? snapshot : nil
                     })
             }

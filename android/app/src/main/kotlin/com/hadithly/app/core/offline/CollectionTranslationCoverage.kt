@@ -42,7 +42,8 @@ internal data class CollectionCoverageSnapshot(
     val total: Int,
     val packs: List<LayeredLocalePage.Coverage>,
     val installedOnly: Boolean,
-    val expiresAt: Double
+    val expiresAt: Double,
+    val publisherCoverage: List<LayeredLocalePage.PublisherCoverage> = emptyList()
 ) {
     val availableLocales: Set<String> get() = packs.map { it.locale }.toSet() - "ar"
 
@@ -54,6 +55,15 @@ internal data class CollectionCoverageSnapshot(
             it.manifestSHA256
                 ?: "${it.locale}:${it.editionId}:${it.revision}"
         }.toSet()
+        val aggregate = publisherCoverage.firstOrNull {
+            it.locale == locale && it.validUntil >= expiresAt &&
+                it.manifests.toSet() == identities && it.manifests.size == identities.size
+        }?.publishedCount
+        if (!installedOnly && aggregate != null &&
+            aggregate in count..minOf(total, compatible.sumOf { it.passageCount })
+        ) {
+            return CollectionCoverageSplit.create(total, aggregate, true)
+        }
         return CollectionCoverageSplit.create(
             total,
             count,

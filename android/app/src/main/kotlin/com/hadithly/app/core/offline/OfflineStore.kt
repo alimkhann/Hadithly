@@ -1463,7 +1463,10 @@ class OfflineStore(
             managedLayeredTranslations(slug).map { it.layer.access.manifestSHA256 }.sorted()
     }
 
-    internal suspend fun collectionTranslationCoverage(slug: String): CollectionCoverageSnapshot? {
+    internal suspend fun collectionTranslationCoverage(
+        slug: String,
+        includeExactCoverage: Boolean = false
+    ): CollectionCoverageSnapshot? {
         val client = layeredClient ?: return null
         val installation = layeredInstallation ?: return null
         if (!layeredScopeIsCurrent) return null
@@ -1531,14 +1534,26 @@ class OfflineStore(
                 return null
             }
             val rows = mutableListOf<LayeredLocalePage.Coverage>()
+            val aggregate = mutableListOf<LayeredLocalePage.PublisherCoverage>()
             var cursor: String? = null
             repeat(16) {
                 if (!current()) return null
-                val page = client.localeCoverage(digest, cursor)
-                rows += page.items.filter { row ->
+                val page = client.localeCoverage(digest, cursor, includeExactCoverage)
+                val accepted = page.items.filter { row ->
                     val id = row.manifestSHA256
                     id != null && LayeredContent.isDigest(id) && !installation.isDenied(id) &&
                         row.passageCount in 1..total
+                }
+                rows += accepted
+                if (includeExactCoverage) {
+                    val now = System.currentTimeMillis()
+                    val matching = page.coverage.orEmpty().filter { summary ->
+                        summary.manifests.isNotEmpty() &&
+                            summary.manifests.toSet() == accepted.filter { it.locale == summary.locale }
+                                .mapNotNull { it.manifestSHA256 }.toSet()
+                    }
+                    if (matching.any { !it.validUntil.isFinite() || it.validUntil <= now }) return null
+                    aggregate += matching
                 }
                 if (page.next == null) {
                     client.requireCurrentAccount()
@@ -1548,13 +1563,14 @@ class OfflineStore(
                     ) {
                         return null
                     }
-                    return CollectionCoverageSnapshot(
-                        digest,
-                        total,
-                        rows,
-                        false,
-                        minOf(access.expiresAt, System.currentTimeMillis().toDouble() + 300_000)
+                    val now = System.currentTimeMillis().toDouble()
+                    val expiresAt = minOf(
+                        access.expiresAt,
+                        now + 300_000,
+                        aggregate.minOfOrNull { it.validUntil } ?: Double.MAX_VALUE
                     )
+                    if (expiresAt <= now) return null
+                    return CollectionCoverageSnapshot(digest, total, rows, false, expiresAt, aggregate)
                 }
                 if (page.next == cursor) return null
                 cursor = page.next

@@ -474,8 +474,16 @@ struct LayeredLocalePage: Decodable, Sendable {
         let passageCount: Int
     }
 
+    struct PublisherCoverage: Decodable, Sendable {
+        let locale: String
+        let manifests: [String]
+        let validUntil: Double
+        let publishedCount: Int?
+    }
+
     let items: [Coverage]
     let next: String?
+    var coverage: [PublisherCoverage]? = nil
 }
 
 struct LayeredHostedSearch: Decodable, Sendable {
@@ -854,8 +862,8 @@ struct LayeredContentClient: Sendable {
         return rows
     }
 
-    func localeCoverage(arabicDigest: String, after: String?, includeAlternatives: Bool = false) async throws
-        -> LayeredLocalePage
+    func localeCoverage(arabicDigest: String, after: String?, includeAlternatives: Bool = false,
+                        includeCoverage: Bool = false) async throws -> LayeredLocalePage
     {
         var arguments = argumentsForVersion
         arguments["arabicManifestSHA256"] = arabicDigest
@@ -863,10 +871,22 @@ struct LayeredContentClient: Sendable {
         if supportsTitles { arguments["translatedOutlineVersion"] = 1 }
         if includeAlternatives {
             arguments["includeAlternatives"] = true
+            if includeCoverage {
+                arguments["includeCoverage"] = true
+                do {
+                    return try await query(
+                        "listLayeredLocales", arguments: arguments, limit: 96 * 1024, capturesFailure: true)
+                } catch OfflineDownloadError.convexFunctionFailure(let bytes)
+                    where Self.unsupportedArgument(bytes, "includeCoverage")
+                        || Self.unsupportedArgument(bytes, "includeAlternatives")
+                {
+                    arguments.removeValue(forKey: "includeCoverage")
+                }
+            }
             do {
                 return try await query(
                     "listLayeredLocales", arguments: arguments, limit: 96 * 1024, capturesFailure: true)
-            } catch OfflineDownloadError.convexFunctionFailure(let bytes) where Self.unsupportedAlternatives(bytes) {
+            } catch OfflineDownloadError.convexFunctionFailure(let bytes) where Self.unsupportedArgument(bytes, "includeAlternatives") {
                 arguments.removeValue(forKey: "includeAlternatives")
             }
         }
@@ -987,7 +1007,7 @@ struct LayeredContentClient: Sendable {
         let value: Value
     }
 
-    private static func unsupportedAlternatives(_ data: Data) -> Bool {
+    private static func unsupportedArgument(_ data: Data, _ field: String) -> Bool {
         struct Failure: Decodable {
             let status: String
             let errorMessage: String
@@ -996,7 +1016,7 @@ struct LayeredContentClient: Sendable {
             return false
         }
         return failure.errorMessage.contains(
-            "ArgumentValidationError: Object contains extra field `includeAlternatives` that is not in the validator.")
+            "ArgumentValidationError: Object contains extra field `\(field)` that is not in the validator.")
     }
 
     private func query<Value: Decodable>(

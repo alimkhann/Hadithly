@@ -105,13 +105,30 @@ internal class LayeredContentClient private constructor(
         return access?.takeIf { permits(it.arabic) && it.translation?.let(::permits) != false }
     }
 
-    suspend fun localeCoverage(arabicDigest: String, after: String?): LayeredLocalePage =
-        query("listLayeredLocales", 96 * 1024) {
+    suspend fun localeCoverage(
+        arabicDigest: String,
+        after: String?,
+        includeCoverage: Boolean = false
+    ): LayeredLocalePage {
+        suspend fun load(withCoverage: Boolean): LayeredLocalePage = query("listLayeredLocales", 96 * 1024) {
             put("arabicManifestSHA256", arabicDigest)
             put("includeAlternatives", true)
+            if (withCoverage) put("includeCoverage", true)
             if (supportsTitles) put("translatedOutlineVersion", 1)
             if (after != null) put("after", after)
         }
+        if (!includeCoverage) return load(false)
+        return try {
+            load(true)
+        } catch (_: UnsupportedCoverage) {
+            load(false)
+        } catch (error: DeliveryStatus) {
+            // An older Convex deployment rejects the optional argument with
+            // a function or validator error. The old query keeps the same rights checks.
+            if (error.code != 400 && error.code != 560) throw error
+            load(false)
+        }
+    }
 
     suspend fun locate(arabicDigest: String, target: Map<String, String>): LayeredPassageLocation? =
         query("locateLayeredPassage", 4096) {
@@ -300,6 +317,12 @@ internal class LayeredContentClient private constructor(
             .parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)).jsonObject
         val value = result["value"]
         if (result["status"]?.jsonPrimitive?.content != "success" || value == null) {
+            if (name == "listLayeredLocales" && result["errorMessage"]?.jsonPrimitive?.content?.contains(
+                    "Object contains extra field `includeCoverage` that is not in the validator."
+                ) == true
+            ) {
+                throw UnsupportedCoverage()
+            }
             throw IOException("Layered query failed")
         }
         return LayeredContent.json.decodeFromString<Value>(value.toString())
@@ -314,6 +337,7 @@ internal class LayeredContentClient private constructor(
         if (account?.isCurrent?.invoke() == false) throw denied()
     }
 
+    private class UnsupportedCoverage : IOException("Publisher coverage is not supported")
     private class AccessRejected : IOException("Layered account access was rejected")
     private class DeliveryStatus(val code: Int) :
         IOException("Layered delivery failed (HTTP $code)")
