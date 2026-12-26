@@ -35,16 +35,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
@@ -128,6 +133,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -155,7 +161,9 @@ import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.HadithlyWordmark
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.LocalWadiScene
+import com.hadithly.app.core.theme.rememberDockBackdrop
 import com.hadithly.app.core.theme.rememberMotionAllowed
+import com.hadithly.app.core.theme.rootTabScrollEdge
 import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.activity.localReadingTrendPreviewAllowed
 import com.hadithly.app.features.activity.rememberReadingTrendPreview
@@ -246,13 +254,14 @@ internal fun ProfileScreen(onClose: () -> Unit, onShowSignIn: () -> Unit) {
         animationSpec = tween(if (motion) 180 else 0),
         label = "profile bars background"
     )
-    // The scenic backdrop already fades into the page background; a second fixed
-    // veil changes contrast as rows scroll beneath it and differs from Library.
     AnimatedContent(
         targetState = page,
-        modifier = Modifier.fillMaxSize().background(
-            childBackground
-        ).safeDrawingPadding(),
+        modifier = Modifier.fillMaxSize().background(childBackground)
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+                )
+            ),
         transitionSpec = {
             if (!motion) {
                 fadeIn(tween(0)) togetherWith fadeOut(tween(0))
@@ -272,42 +281,57 @@ internal fun ProfileScreen(onClose: () -> Unit, onShowSignIn: () -> Unit) {
         },
         label = "profile navigation"
     ) { route ->
-        when (route) {
-            ProfilePage.Hub -> ProfileHub(
-                user = user,
-                verifiedOwner = owner,
-                confirmedGuest = confirmedGuest,
-                scroll = hubScroll,
-                tier = if (member) "pro" else null, showAiUsage = owner != null || confirmedGuest,
-                onClose = onClose, onSignIn = onShowSignIn,
-                onAiUsage = {
-                    usageTarget =
-                        owner?.takeIf {
-                            it == currentLibrarySession()
-                        }?.let { AiUsageTarget.Account(it) }
-                            ?: AiUsageTarget.Guest.takeIf {
-                                confirmedGuest &&
-                                    currentLibrarySession() == null &&
-                                    Clerk.session == null
-                            }
-                },
-                onOpen = { destination -> page = ProfilePage.Detail(destination) },
-                onSettings = { page = ProfilePage.Settings }, onAppIcon = {
+        Box(
+            Modifier.fillMaxSize().then(
+                if (route == ProfilePage.Hub) {
+                    Modifier
+                } else {
+                    Modifier.windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
+                    )
+                }
+            ),
+            propagateMinConstraints = true
+        ) {
+            when (route) {
+                ProfilePage.Hub -> ProfileHub(
+                    user = user,
+                    verifiedOwner = owner,
+                    confirmedGuest = confirmedGuest,
+                    scroll = hubScroll,
+                    topInset = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding(),
+                    tier = if (member) "pro" else null,
+                    showAiUsage = owner != null || confirmedGuest,
+                    onClose = onClose, onSignIn = onShowSignIn,
+                    onAiUsage = {
+                        usageTarget =
+                            owner?.takeIf {
+                                it == currentLibrarySession()
+                            }?.let { AiUsageTarget.Account(it) }
+                                ?: AiUsageTarget.Guest.takeIf {
+                                    confirmedGuest &&
+                                        currentLibrarySession() == null &&
+                                        Clerk.session == null
+                                }
+                    },
+                    onOpen = { destination -> page = ProfilePage.Detail(destination) },
+                    onSettings = { page = ProfilePage.Settings }, onAppIcon = {
+                        page =
+                            ProfilePage.AppIcon
+                    }, onWidgets = { showWidgets = true },
+                    onSubscription = openPlus
+                )
+                ProfilePage.Settings -> SettingsScreen(onClose = {
+                    page = ProfilePage.Hub
+                }, onShowSignIn = onShowSignIn)
+                ProfilePage.AppIcon -> AppIconPickerScreen(onBack = {
+                    page = ProfilePage.Hub
+                }, onUpgrade = openPlus, subscriptionStatus = plan)
+                is ProfilePage.Detail -> SettingsDestinationScreen(route.destination, {
                     page =
-                        ProfilePage.AppIcon
-                }, onWidgets = { showWidgets = true },
-                onSubscription = openPlus
-            )
-            ProfilePage.Settings -> SettingsScreen(onClose = {
-                page = ProfilePage.Hub
-            }, onShowSignIn = onShowSignIn)
-            ProfilePage.AppIcon -> AppIconPickerScreen(onBack = {
-                page = ProfilePage.Hub
-            }, onUpgrade = openPlus, subscriptionStatus = plan)
-            is ProfilePage.Detail -> SettingsDestinationScreen(route.destination, {
-                page =
-                    ProfilePage.Hub
-            }, onShowSignIn)
+                        ProfilePage.Hub
+                }, onShowSignIn)
+            }
         }
     }
     if (showWidgets) {
@@ -370,6 +394,7 @@ private fun ProfileHub(
     verifiedOwner: LibrarySyncSession?,
     confirmedGuest: Boolean,
     scroll: androidx.compose.foundation.ScrollState,
+    topInset: Dp,
     tier: String?,
     showAiUsage: Boolean,
     onClose: () -> Unit,
@@ -385,11 +410,12 @@ private fun ProfileHub(
     val context = LocalContext.current
     val view = LocalView.current
     val tap = { view.performAppHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
+    val blur = rememberDockBackdrop()
     Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(
-                scroll
-            ).padding(horizontal = 20.dp).padding(top = 40.dp, bottom = 28.dp),
+            Modifier.fillMaxSize().rootTabScrollEdge(blur, topInset).verticalScroll(scroll)
+                .padding(horizontal = 20.dp).padding(top = topInset + 40.dp, bottom = 28.dp)
+                .testTag("profile.hubScroll"),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             key(verifiedOwner) {
@@ -517,8 +543,8 @@ private fun ProfileHub(
                 tap()
                 onClose()
             },
-            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(44.dp)
-                .wadiGlass(CircleShape, strength = .74f).testTag("settings.root.back")
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = topInset + 8.dp, end = 8.dp)
+                .size(44.dp).wadiGlass(CircleShape, strength = .74f).testTag("settings.root.back")
         ) {
             Icon(
                 Icons.Filled.Close,

@@ -105,7 +105,6 @@ import com.hadithly.app.core.theme.WadiScene
 import com.hadithly.app.core.theme.rememberMotionAllowed
 import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.library.CollectionCover
-import java.text.Collator
 import java.time.format.TextStyle
 import java.time.temporal.WeekFields
 import java.util.Locale
@@ -296,35 +295,13 @@ internal fun AccountBooks(modifier: Modifier = Modifier) {
     }
 }
 
-internal fun orderedLanguages(): List<Pair<String, String>> {
+internal fun orderedLanguages(
+    context: android.content.Context? = null
+): List<Pair<String, String>> {
     val system = Resources.getSystem().configuration.locales
-    val locale = system[0] ?: Locale.ENGLISH
-    val supported = SupportedLanguages.all
-    val offered = buildList {
-        add(locale.language)
-        val region = locale.country
-        if (region.isNotEmpty()) {
-            if (region == "KZ") addAll(listOf("kk", "ru", "en"))
-            val regional = android.icu.util.ULocale.getAvailableLocales().asSequence()
-                .filter { it.country == region }.map { it.language }.toSet()
-            addAll(regional.sorted())
-        }
-        for (index in 1 until system.size()) add(system[index].language)
-        add("en")
-    }.distinct()
-    val collator = Collator.getInstance(locale)
-    return supported.sortedWith(
-        compareBy<Pair<String, String>> {
-            offered.indexOf(it.first.substringBefore('-')).let { rank ->
-                if (rank <
-                    0
-                ) {
-                    Int.MAX_VALUE
-                } else {
-                    rank
-                }
-            }
-        }.thenComparator { l, r -> collator.compare(l.second, r.second) }
+    val preferred = (0 until system.size()).map { system[it].toLanguageTag() }
+    return PreviewLanguagePolicy.releasedOrder(
+        PreviewLanguagePolicy.cachedSuggestions(context, preferred, system[0]?.country)
     )
 }
 

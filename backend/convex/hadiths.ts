@@ -9,6 +9,7 @@ import {
   licenseTermsValidator,
   cachedPassageAuthenticity,
   providerValidator,
+  READER_COLLECTIONS,
 } from "./lib/contentPolicy";
 import type { AuthenticityClaim } from "./lib/contentPolicy";
 import {
@@ -16,7 +17,18 @@ import {
   canonicalPositionParam,
   parseCanonicalHadithPath,
 } from "./lib/canonicalLinks";
-import { orderSunnahNowVolume } from "./lib/sunnahNow";
+import { chunkReaderItems, orderSunnahNowVolume, readerHadithCharacters } from "./lib/sunnahNow";
+import {
+  collectLegacyReaderVolume,
+  getLegacyReaderLayout,
+  invalidateLegacyReaderLayouts,
+  LEGACY_READER_LAYOUT_SEMANTICS_VERSION,
+  readerVolumeAddress,
+  readerVolumeDigestLine,
+  sameReaderVolumeProjection,
+} from "./lib/legacyReaderVolume";
+import type { ReaderVolumeAddress } from "./lib/legacyReaderVolume";
+import { READER_PAGINATION_VERSION } from "./lib/readingPositions";
 import { isRTLLocale } from "./lib/preferences";
 import { publicTranslationAvailable } from "./lib/evidencePublication";
 import { isLocalContentBackend } from "./lib/developmentContent";
@@ -72,6 +84,7 @@ export const upsertPage = internalMutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const ids = [];
+    const changedVolumes = new Map<string, ReaderVolumeAddress>();
     const licenseIds = new Map<string, Id<"licenseRecords">>();
     for (const item of args.items) {
       const { licenseRecord, ...currentItem } = item;
@@ -109,12 +122,22 @@ export const upsertPage = internalMutation({
         sourceUpdatedAt: currentItem.sourceUpdatedAt ?? now,
       };
       if (existing) {
+        if (existing.provider === "sunnah_now" && (existing.volumeId !== undefined || snapshot.volumeId !== undefined)) {
+          const current = currentHadith(existing);
+          const next = currentHadith({ ...snapshot, _id: existing._id, _creationTime: existing._creationTime });
+          if (!sameReaderVolumeProjection(current, next)) {
+            collectLegacyReaderVolume(changedVolumes, existing);
+            collectLegacyReaderVolume(changedVolumes, next);
+          }
+        }
         await ctx.db.replace(existing._id, snapshot);
         ids.push(existing._id);
       } else {
+        collectLegacyReaderVolume(changedVolumes, snapshot);
         ids.push(await ctx.db.insert("hadiths", snapshot));
       }
     }
+    await invalidateLegacyReaderLayouts(ctx, changedVolumes);
     return ids;
   },
 });
@@ -174,6 +197,111 @@ export const listByVolume = internalQuery({
     return args.provider === "sunnah_now" ? orderSunnahNowVolume(rows) : rows.sort(
       (left, right) => Number(left.providerHadithId) - Number(right.providerHadithId),
     );
+  },
+});
+
+const readerVolumeItem = v.object({
+  _id: v.id("hadiths"),
+  provider: providerValidator,
+  canonicalId: v.string(),
+  providerHadithId: v.string(),
+  collectionSlug: v.string(),
+  volumeId: v.optional(v.string()),
+  chapterId: v.optional(v.string()),
+  arabicText: v.string(),
+  englishText: v.optional(v.string()),
+  narrator: v.optional(v.string()),
+  narratorAr: v.optional(v.string()),
+  referenceDisplay: v.string(),
+  collectionName: v.string(),
+  bookName: v.optional(v.string()),
+  chapterName: v.optional(v.string()),
+  authenticity: authenticityClaimValidator,
+});
+
+export const getLegacyReaderVolumePage = internalQuery({
+  args: {
+    ...readerVolumeAddress,
+    expectedCount: v.number(),
+    requestedPage: v.number(),
+    pageSize: v.number(),
+    targetHadithNumber: v.optional(v.string()),
+  },
+  returns: v.union(v.null(), v.object({
+    items: v.array(readerVolumeItem),
+    page: v.number(),
+    totalPages: v.number(),
+    hasMore: v.boolean(),
+    contentVersion: v.string(),
+  })),
+  handler: async (ctx, args) => {
+    if (!Number.isFinite(args.pageSize)) return null;
+    const layout = await getLegacyReaderLayout(ctx, args);
+    if (layout?.paginationVersion !== READER_PAGINATION_VERSION ||
+        layout.semanticsVersion !== LEGACY_READER_LAYOUT_SEMANTICS_VERSION ||
+        layout.passages.length !== args.expectedCount) return null;
+    const pages = chunkReaderItems(layout.passages, args.pageSize, passage => passage.characters);
+    const targetHadithNumber = args.targetHadithNumber;
+    const targetIndex = targetHadithNumber
+      ? pages.findIndex(page => page.some(passage => passage.providerHadithId === targetHadithNumber))
+      : -1;
+    if (targetHadithNumber && targetIndex < 0) {
+      const target = await ctx.db.query("hadiths").withIndex("by_provider_ref", q =>
+        q.eq("provider", "sunnah_now").eq("collectionSlug", args.collectionSlug)
+          .eq("providerHadithId", targetHadithNumber),
+      ).unique();
+      if (target?.volumeId === args.volumeId) return null;
+      if (target) throw new Error("Requested hadith unavailable in this volume");
+    }
+
+    const page = targetIndex < 0 ? args.requestedPage : targetIndex + 1;
+    const pageIndex = Math.max(0, page - 1);
+    const entries = pages[pageIndex] ?? [];
+    const rows = await Promise.all(entries.map(entry => ctx.db.get("hadiths", entry.id)));
+    const items: HadithDocument[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (row?.provider !== "sunnah_now" || row.collectionSlug !== args.collectionSlug ||
+          row.volumeId !== args.volumeId || row.providerHadithId !== entries[i].providerHadithId ||
+          readerHadithCharacters(row) !== entries[i].characters) return null;
+      items.push(currentHadith(row));
+    }
+    return { items, page, totalPages: pages.length, hasMore: pageIndex < pages.length - 1, contentVersion: layout.contentVersion };
+  },
+});
+
+export const materializeLegacyReaderVolume = internalMutation({
+  args: readerVolumeAddress,
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    if (!READER_COLLECTIONS.some(slug => slug === args.collectionSlug)) return false;
+    const outline = await ctx.db.query("collectionOutlines").withIndex("by_collection_slug", q =>
+      q.eq("collectionSlug", args.collectionSlug),
+    ).unique();
+    const expected = outline?.volumes.find(volume => volume.volumeId === args.volumeId)?.hadithCount ?? 0;
+    if (!Number.isSafeInteger(expected) || expected < 1 || expected > 2048) return false;
+    const result = await ctx.db.query("hadiths").withIndex("by_collection_volume", q =>
+      q.eq("provider", "sunnah_now").eq("collectionSlug", args.collectionSlug).eq("volumeId", args.volumeId),
+    ).paginate({ cursor: null, numItems: expected + 1, maximumRowsRead: expected + 1, maximumBytesRead: 4 * 1024 * 1024 });
+    if (!result.isDone || result.pageStatus === "SplitRequired" || result.page.length !== expected ||
+        new Set(result.page.map(row => row.providerHadithId)).size !== expected ||
+        !result.page.every(row => /^\d+(?:\.\d+)*$/.test(row.providerHadithId))) return false;
+    const items = orderSunnahNowVolume(result.page.map(currentHadith));
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(items.map(readerVolumeDigestLine).join("")));
+    const contentVersion = "cv1:" + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+    const fields = {
+      ...args,
+      paginationVersion: READER_PAGINATION_VERSION,
+      semanticsVersion: LEGACY_READER_LAYOUT_SEMANTICS_VERSION,
+      contentVersion,
+      passages: items.map(row => ({
+        id: row._id, providerHadithId: row.providerHadithId, characters: readerHadithCharacters(row),
+      })),
+    };
+    const existing = await getLegacyReaderLayout(ctx, args);
+    if (existing) await ctx.db.replace(existing._id, fields);
+    else await ctx.db.insert("legacyReaderVolumeLayouts", fields);
+    return true;
   },
 });
 

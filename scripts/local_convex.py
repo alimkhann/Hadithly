@@ -15,6 +15,9 @@ PROFILE = Path.home() / ".config/hadithly/local-convex.json"
 CLOUD_DEVELOPMENT = "https://festive-cobra-664.eu-west-1.convex.cloud"
 PRODUCTION = "https://giddy-ox-648.eu-west-1.convex.cloud"
 LAYERED_EDGE_DEV_SITE = "https://festive-cobra-664.eu-west-1.convex.site"
+LAYERED_EDGE_PROD_SITE = "https://giddy-ox-648.eu-west-1.convex.site"
+PRODUCTION_CLERK_ISSUER = "clerk.hadithly.app"
+PRODUCTION_CLERK_KEY = "pk_live_" + base64.b64encode((PRODUCTION_CLERK_ISSUER + "$").encode("ascii")).decode("ascii").rstrip("=")
 PRIVATE = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 
 
@@ -109,6 +112,28 @@ def configure_testflight_beta(settings, endpoint, env):
         settings["LayeredEdgeConvexSiteOrigin"] = edge
 
 
+def configure_production_edge(settings, endpoint, configuration, env):
+    enabled = env.get("HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED", "") or "NO"
+    site = env.get("HADITHLY_LAYERED_EDGE_PRODUCTION_SITE_ORIGIN", "")
+    cohort = env.get("HADITHLY_LAYERED_EDGE_PRODUCTION_COHORT_APPROVAL", "")
+    if enabled == "NO" and not site and not cohort:
+        return
+    if (
+        enabled != "YES"
+        or configuration != "Release"
+        or endpoint != PRODUCTION
+        or site != LAYERED_EDGE_PROD_SITE
+        or env.get("CLERK_PUBLISHABLE_KEY") != PRODUCTION_CLERK_KEY
+        or env.get("APP_ATTEST_ENVIRONMENT") != "production"
+        or env.get("HADITHLY_LAYERED_EDGE_CONVEX_SITE_ORIGIN")
+        or not re.fullmatch(r"[0-9a-f]{64}", cohort)
+        or bool({"DEBUG", "FAWAZ_PREVIEW", "DIAGNOSTICS_VERIFICATION"} & set(env.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "").split()))
+    ):
+        raise ValueError("Production edge requires the exact release and reviewed cohort.")
+    settings["LayeredEdgeProductionEnabled"] = "YES"
+    settings["LayeredEdgeProductionSiteOrigin"] = site
+
+
 def ios():
     source = Path(os.environ["SCRIPT_INPUT_FILE_0"])
     target = Path(os.environ["SCRIPT_OUTPUT_FILE_0"])
@@ -116,6 +141,9 @@ def ios():
     override = os.environ.get("CONVEX_URL", "")
     configuration = os.environ["CONFIGURATION"]
     settings.pop("LayeredEdgeConvexSiteOrigin", None)
+    settings.pop("LayeredEdgeProductionEnabled", None)
+    settings.pop("LayeredEdgeProductionSiteOrigin", None)
+    configure_production_edge(settings, override, configuration, os.environ)
     if configuration == "Debug":
         if os.environ.get("HADITHLY_RELEASE_CHANNEL") == "external-beta":
             settings["HadithlyReleaseChannel"] = "external-beta"
@@ -133,7 +161,7 @@ def ios():
         settings["NSLocalNetworkUsageDescription"] = "Connect to the local Hadithly development server."
     elif configuration == "TestFlightBeta":
         configure_testflight_beta(settings, override, os.environ)
-    elif override != PRODUCTION:
+    elif override != PRODUCTION or os.environ.get("HADITHLY_LAYERED_EDGE_CONVEX_SITE_ORIGIN"):
         raise ValueError
     if (
         configuration == "TestFlightBeta"
@@ -160,7 +188,7 @@ def main():
         else:
             ios()
     except (OSError, ValueError, KeyError, TypeError) as error:
-        if isinstance(error, ValueError) and str(error).startswith("TestFlightBeta "):
+        if isinstance(error, ValueError) and str(error).startswith(("TestFlightBeta ", "Production edge ")):
             sys.exit(str(error))
         sys.exit("Invalid Hadithly Convex configuration. Check the build override and private local profile.")
 

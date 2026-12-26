@@ -232,8 +232,8 @@ struct RootView: View {
 
     private func initializeFunctionalLocale() async {
         #if DEBUG
-        guard AppMode.isFunctionalLocalPreview, !onboardingCompleted else { return }
-        if functionalLocaleInitialized {
+        guard AppMode.isFunctionalLocalPreview else { return }
+        if onboardingCompleted || functionalLocaleInitialized {
             functionalLanguageSuggestions = SupportedLanguages.websiteSuggestions()
             functionalLocaleReady = true
         }
@@ -241,7 +241,7 @@ struct RootView: View {
         guard !Task.isCancelled else { return }
         let suggestions = network.isEmpty ? SupportedLanguages.websiteSuggestions() : network
         functionalLanguageSuggestions = suggestions
-        if !functionalLocaleInitialized, let code = suggestions.first {
+        if !onboardingCompleted, !functionalLocaleInitialized, let code = suggestions.first {
             environment.preferences.setUILocale(code)
             environment.preferences.setTranslationLocale(code)
             environment.preferences.setReadingTextMode(code == "ar" ? .arabic : .both)

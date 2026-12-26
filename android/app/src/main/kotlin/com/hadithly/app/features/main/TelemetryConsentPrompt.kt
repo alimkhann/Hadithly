@@ -46,6 +46,7 @@ import com.hadithly.app.R
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.paletteSwitchColors
 
 internal fun shouldOfferTelemetryConsent(
     pending: Boolean,
@@ -205,6 +206,6 @@ private fun ConsentOption(
             color = colors.textPrimary,
             modifier = Modifier.weight(1f)
         )
-        Switch(checked = enabled, onCheckedChange = null)
+        Switch(checked = enabled, onCheckedChange = null, colors = paletteSwitchColors())
     }
 }

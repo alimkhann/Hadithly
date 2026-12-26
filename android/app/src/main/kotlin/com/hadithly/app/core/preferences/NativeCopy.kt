@@ -537,6 +537,8 @@ private fun nativeCopyResource(source: String): Int? = when (source) {
     "No subscription plans are available right now." -> R.string.native_22c5a063d631
     "Purchase could not be completed. Try again." -> R.string.native_c8496fa28c59
     "Restore failed. Use the original Hadithly account and store account, then try again." -> R.string.native_92fdb74afecf
+    "No active Hadithly+ purchase was found for this Hadithly account. " +
+        "Use the account that purchased Hadithly+." -> R.string.native_11825b8342af
     "No active Pro purchase was found for this Hadithly account. Use the account that purchased Pro." -> R.string.native_11825b8342af
     "Your subscription could not be checked. Try Restore purchases again shortly." -> R.string.native_76d71b7e58ff
     "Purchase state could not be read. Contact support; reading remains available." -> R.string.native_ccc99c31e5d2
@@ -650,6 +652,7 @@ internal val runtimeCopyKeys = listOf(
     "No subscription plans are available right now.",
     "Purchase could not be completed. Try again.",
     "Restore failed. Use the original Hadithly account and store account, then try again.",
+    "No active Hadithly+ purchase was found for this Hadithly account. Use the account that purchased Hadithly+.",
     "No active Pro purchase was found for this Hadithly account. Use the account that purchased Pro.",
     "Your subscription could not be checked. Try Restore purchases again shortly.",
     "Purchase state could not be read. Contact support; reading remains available.",

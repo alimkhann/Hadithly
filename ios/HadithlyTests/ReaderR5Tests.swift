@@ -207,6 +207,34 @@ final class ReaderR5Tests: XCTestCase {
         XCTAssertFalse(provider.contains("AI translation"), provider)
     }
 
+    func testCopySelectionUsesVisibleBodyAndItsActualProvenance() {
+        let row = hadith()
+        let ai = ReaderTranslation(
+            translationId: "ai", translation: "Generated", confidence: nil, riskFlags: [], glossaryNotes: [],
+            source: "gemini_ai", sourceLabel: "Hadithly AI", aiModel: nil, groundingUsed: false, citations: [],
+            sourceReferenceUrl: nil, cached: true)
+        let locale = Locale(identifier: "en")
+        func visible(_ language: String, _ enabled: Bool) -> ReaderCopyTranslation? {
+            ReaderShare.visibleTranslation(
+                for: row, language: language, visible: enabled, loaded: ai,
+                curated: nil, draft: nil, opened: nil, now: 1, locale: locale)
+        }
+        XCTAssertEqual(visible("en", true), .init(text: row.englishText!, source: "Sunnah.now", isAI: false))
+        XCTAssertEqual(visible("ru", true), .init(text: "Generated", source: "Hadithly AI", isAI: true))
+        XCTAssertNil(visible("ru", false))
+        XCTAssertNil(visible("ar", true))
+        XCTAssertEqual(
+            CopyAttribution.line(collection: "Book", id: nil, source: "Publisher", isAI: false, locale: locale),
+            "— Book · Publisher")
+        XCTAssertTrue(
+            row.matchesSavedEntry(id: "sunnah_now", collection: "bukhari", number: "57", provider: "sunnah_now"))
+        XCTAssertFalse(
+            row.matchesSavedEntry(id: "sunnah_now", collection: "muslim", number: "57", provider: "sunnah_now"))
+        XCTAssertFalse(
+            row.matchesSavedEntry(id: "sunnah_now", collection: "bukhari", number: "57", provider: "sunnah_com"))
+        XCTAssertFalse(row.matchesSavedEntry(id: "different", collection: "bukhari", number: "57", provider: nil))
+    }
+
     func testCopyNeverIncludesURL() {
         let text = ReaderShare.copyText(
             for: hadith(),
