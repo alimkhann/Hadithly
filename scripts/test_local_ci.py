@@ -327,6 +327,16 @@ class NativeQualityTests(unittest.TestCase):
             runner.run_quality("android", ("head", "base"), self.args)
         self.assertFalse(any(cmd.args[0] == "npm" for cmd in self.run.call_args_list))
 
+    def test_shared_suite_leaves_room_for_concurrent_typecheck(self):
+        for cpus, workers in [(None, "1"), (1, "1"), (4, "3"), (12, "4")]:
+            self.run.reset_mock()
+            with patch.object(os, "cpu_count", return_value=cpus):
+                runner.run_quality("all", ("head", "base"), self.args)
+            for cmd in self.run.call_args_list:
+                if cmd.args[0] == "uv":
+                    expected = workers if cmd.args[4] == "shared" else None
+                    self.assertEqual(cmd.kwargs["env"].get("VITEST_MAX_WORKERS"), expected)
+
     def test_full_runs_each_group_on_the_same_base(self):
         runner.run_quality("all", ("head", "base"), self.args)
         self.assertEqual(self.groups(), ["shared", "android", "ios"])
