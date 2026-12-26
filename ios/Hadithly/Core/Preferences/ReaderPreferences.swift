@@ -299,7 +299,7 @@ struct ReaderPreferences: Codable, Equatable {
     var readerTheme: ReaderTheme = .system
     var usesSeparateReaderTheme: Bool = false
     var arabicFont: ArabicFont = .system
-    var arabicFontSize: Double = 26
+    var arabicFontSize: Double = Self.defaultArabicFontSize
     var translationFontSize: Double = 16
     var translationFont: TranslationFont = .system
     var automaticTranslationChoice: Bool?
@@ -329,7 +329,7 @@ struct ReaderPreferences: Codable, Equatable {
         readerTheme = try container.decodeIfPresent(ReaderTheme.self, forKey: .readerTheme) ?? legacyTheme
         usesSeparateReaderTheme = try container.decodeIfPresent(Bool.self, forKey: .usesSeparateReaderTheme) ?? false
         arabicFont = ArabicFont(decoding: try container.decodeIfPresent(String.self, forKey: .arabicFont))
-        arabicFontSize = try container.decodeIfPresent(Double.self, forKey: .arabicFontSize) ?? 26
+        arabicFontSize = try container.decodeIfPresent(Double.self, forKey: .arabicFontSize) ?? Self.defaultArabicFontSize
         translationFontSize = min(22, max(14, try container.decodeIfPresent(Double.self, forKey: .translationFontSize) ?? 16))
         translationFont = TranslationFont(decoding: try container.decodeIfPresent(String.self, forKey: .translationFont))
         arabicVisible = try container.decodeIfPresent(Bool.self, forKey: .arabicVisible) ?? true

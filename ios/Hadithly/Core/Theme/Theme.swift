@@ -109,7 +109,7 @@ enum Theme {
     static func arabic(_ size: CGFloat, _ font: ArabicFont = .system) -> Font {
         switch font {
         case .system:
-            .system(size: size, weight: .medium)
+            .system(size: size, weight: .regular)
         case .amiri:
             .custom("Amiri-Regular", size: size)
         case .scheherazadeNew:
@@ -117,6 +117,11 @@ enum Theme {
         case .notoNaskhArabic:
             .custom("NotoNaskhArabic-Regular", size: size)
         }
+    }
+
+    /// Comfortable leading for fully vocalized Arabic while retaining the reader's spacing control.
+    static func readerArabicLineSpacing(_ size: CGFloat, spacing: Int = 0) -> CGFloat {
+        size * 0.4 * (1 + CGFloat(spacing) / 100)
     }
 
     static func translation(_ size: CGFloat, _ font: TranslationFont = .system) -> Font {

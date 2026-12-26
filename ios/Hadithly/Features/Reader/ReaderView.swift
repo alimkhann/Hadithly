@@ -3639,14 +3639,14 @@ struct ReaderArabicText: View {
             if justified {
                 ReaderJustifiedText(
                     text: text, font: .arabic(font), size: size * textScale, bold: false,
-                    lineSpacing: size * 0.75 * (1 + Double(spacing) / 100), tracking: 0, wordSpacing: wordSpacing,
+                    lineSpacing: Theme.readerArabicLineSpacing(size, spacing: spacing), tracking: 0, wordSpacing: wordSpacing,
                     color: color, rightToLeft: true)
             } else {
                 readerWordSpacedText(text, tracking: 0, wordSpacing: wordSpacing)
             }
         }
         .font(Theme.arabic(size, font))
-        .lineSpacing(size * 0.75 * (1 + Double(spacing) / 100))
+        .lineSpacing(Theme.readerArabicLineSpacing(size, spacing: spacing))
         .multilineTextAlignment(.leading)
         .foregroundStyle(color)
         .fixedSize(horizontal: false, vertical: true)

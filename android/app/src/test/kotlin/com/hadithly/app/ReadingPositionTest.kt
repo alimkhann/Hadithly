@@ -71,18 +71,18 @@ class ReadingPositionTest {
             widthClass = ReadingWidthClass.COMPACT,
             paginationVersion = 1.0,
         )
-        assertEquals("ls1:324f02d0222d25b14b33ac33e3f409d48d042d041e38bdf9b987b93a29ba7442", base.signature)
-        assertEquals("ls1:5e6477f966a2823a901d1c220b3b49996345a4faf2a666ba4320f7ff3e5e997d", base.copy(arabicMargin = 12, translationMargin = 16).signature)
+        assertEquals("ls1:16d26ea0d358b9843eff2a8f80ed4ece08f9be8805156771f4e41c608a9539b4", base.signature)
+        assertEquals("ls1:15b60a09baf606c6101ef65b5fa32d5346c116d44463b592a9e05e8c31e7878f", base.copy(arabicMargin = 12, translationMargin = 16).signature)
         assertNotEquals(base.signature, base.copy(paginationVersion = 2.0).signature)
         val custom = base.copy(arabicBold = true, arabicSpacing = -20, translationBold = true, translationSpacing = 40)
-        assertEquals("ls1:3dc3bf86fd4d116ffe9d59e5532ae9acd4b10c6da4de10db9424aa2cb94f7867", custom.signature)
+        assertEquals("ls1:85ae3490fac02a56a73e52d06c00e9eb40a98eacb442cbb761f84651615a610d", custom.signature)
         assertNotEquals(base.signature, custom.signature)
         assertNotEquals(base.signature, base.copy(translationMargin = 12).signature)
         assertNotEquals(base.signature, base.copy(translationTracking = 8).signature)
         assertNotEquals(base.signature, base.copy(translationWordSpacing = 24).signature)
-        assertEquals("ls1:ab78f84d4b04c2011f6bac355af370962ed42d215130c19fd13baab92ddc2721", base.copy(translationJustified = true).signature)
-        assertEquals("ls1:55b8520f19a94dde67b6fa4f01c41f9cb2c86c9449fb5c4d6b615524209819c3", base.copy(arabicJustified = true).signature)
-        assertEquals("ls1:93a03a87ea9480e94b16c62f0bf4f979102c3ad01cc9a244fd23e05edc43631d", base.copy(arabicWordSpacing = 24).signature)
+        assertEquals("ls1:2ecd596afab53619a75b90dac164bf227493847c6079313bfb34217c791581a6", base.copy(translationJustified = true).signature)
+        assertEquals("ls1:c4587fe5b41fcbf06788dfc6d937458439f0709499fcc766b1fb4e8321398e40", base.copy(arabicJustified = true).signature)
+        assertEquals("ls1:e373c261f45d59eeb23d570ee083cdff1741faddac95a6ad02bff544064937de", base.copy(arabicWordSpacing = 24).signature)
         assertNotEquals(base.signature, base.copy(arabicMargin = 12).signature)
         assertNotEquals(base.copy(arabicMargin = 12).signature, base.copy(translationMargin = 12).signature)
     }
@@ -93,7 +93,7 @@ class ReadingPositionTest {
         val otherFont = large.copy(translationFontId = "literata")
         assertNotEquals(small.signature, large.signature)
         assertNotEquals(large.signature, otherFont.signature)
-        assertEquals("ls1:389ae8670db5f8169ecaf67324ffaa6df9c8c2a4fadfdad80a22f511d4519dd8", otherFont.signature)
+        assertEquals("ls1:8cc7438e3f746be405f64554287b0ced2c93551bc2f2f2b951b9b147a52616b0", otherFont.signature)
         val legacy = position(layoutSignature = "ls1:7bfbec6f3b66f12f662f28de140565cff6e4b521c0cd3f1c6deac9fb49b31b0d")
         val page = ReadingPositionPage(legacy.pageKey, legacy.displayPageIndex, listOf(ReadingPositionAnchorLocation(legacy.anchor, "1", "10")))
         for (signature in listOf(small.signature, large.signature, otherFont.signature)) {

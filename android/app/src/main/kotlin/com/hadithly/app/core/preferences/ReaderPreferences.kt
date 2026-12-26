@@ -214,7 +214,7 @@ data class ReaderPreferences(
     val usesSeparateReaderTheme: Boolean = false,
     @Serializable(with = ArabicFontSerializer::class)
     val arabicFont: ArabicFont = ArabicFont.SYSTEM,
-    val arabicFontSize: Float = 26f,
+    val arabicFontSize: Float = DEFAULT_ARABIC_FONT_SIZE,
     val translationFontSize: Float = DEFAULT_TRANSLATION_FONT_SIZE,
     @Serializable(with = TranslationFontSerializer::class)
     val translationFont: TranslationFont = TranslationFont.SYSTEM,
@@ -230,7 +230,7 @@ data class ReaderPreferences(
         const val SCHEMA_VERSION = 2
         const val MIN_ARABIC_FONT_SIZE = 18f
         const val MAX_ARABIC_FONT_SIZE = 40f
-        const val DEFAULT_ARABIC_FONT_SIZE = 26f
+        const val DEFAULT_ARABIC_FONT_SIZE = 24f
         const val DEFAULT_TRANSLATION_FONT_SIZE = 16f
 
         /** The accessible Arabic type ladder behind the A−/A+ stepper. */
@@ -255,7 +255,9 @@ data class ReaderPreferences(
             typography.arabicMargin.toString(),
             typography.translationBold.toString(), typography.translationSpacing.toString(),
             typography.translationMargin.toString(), typography.translationTracking.toString(), typography.translationWordSpacing.toString(), typography.translationJustified.toString(), typography.arabicJustified.toString(), typography.arabicWordSpacing.toString(),
-        ).joinToString("|") + if (showPublisherExplanations) "|publisher-explanations" else ""
+        ).joinToString("|") +
+            (if (arabicVisible) "|readerArabicStyle=2" else "") +
+            (if (showPublisherExplanations) "|publisher-explanations" else "")
 }
 
 object ReaderPreferencesValidator {
