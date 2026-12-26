@@ -350,14 +350,7 @@ struct LibraryView: View {
                     .contentShape(Theme.Shape.panel)
                 }
                 .buttonStyle(QuietPressStyle())
-                .modifier(
-                    EditionActions(
-                        available: book.editions.count > 1, showCoverage: { openCoverage(book, downloads: false) },
-                        showDownloads: { openCoverage(book, downloads: true) }
-                    ) {
-                        editionPicker = EditionPicker(id: book.id)
-                    }
-                )
+                .modifier(editionActions(for: book))
                 .modifier(CatalogPagination(group: book, cursor: nextLayeredPage(index, groups.count)))
                 .accessibilityIdentifier("library.collection.\(book.primary.slug)")
                 .frame(maxWidth: 540)
@@ -433,14 +426,7 @@ struct LibraryView: View {
         }
         .buttonStyle(QuietPressStyle())
         .accessibilityLabel(name)
-        .modifier(
-            EditionActions(
-                available: group.editions.count > 1, showCoverage: { openCoverage(group, downloads: false) },
-                showDownloads: { openCoverage(group, downloads: true) }
-            ) {
-                editionPicker = EditionPicker(id: group.id)
-            }
-        )
+        .modifier(editionActions(for: group))
         .accessibilityIdentifier("library.collection.\(group.id)")
     }
 
@@ -465,21 +451,28 @@ struct LibraryView: View {
         }
         .buttonStyle(QuietPressStyle())
         .accessibilityLabel(name)
-        .modifier(
-            EditionActions(
-                available: group.editions.count > 1, showCoverage: { openCoverage(group, downloads: false) },
-                showDownloads: { openCoverage(group, downloads: true) }
-            ) {
-                editionPicker = EditionPicker(id: group.id)
-            }
-        )
+        .modifier(editionActions(for: group))
         .accessibilityIdentifier("library.collection.\(group.id)")
+    }
+
+    private func editionActions(for group: LibraryEditionGroup) -> EditionActions {
+        let store = environment.offline
+        let supportsCoverage =
+            libraryScopeCurrent && group.routeSlugs.contains(where: store.isLayeredCollection)
+            && store.isLayeredCollection(readingSelection(group).edition.slug)
+        return EditionActions(
+            available: group.editions.count > 1,
+            showCoverage: supportsCoverage ? { openCoverage(group, downloads: false) } : nil,
+            showDownloads: { openCoverage(group, downloads: true) },
+            showEditions: { editionPicker = EditionPicker(id: group.id) }
+        )
     }
 
     private func openCoverage(_ group: LibraryEditionGroup, downloads: Bool) {
         guard libraryScopeCurrent else { return }
-        readingRouteTask?.cancel()
         let edition = readingSelection(group).edition
+        guard downloads || environment.offline.isLayeredCollection(edition.slug) else { return }
+        readingRouteTask?.cancel()
         coveragePicker = CoveragePicker(
             collection: edition.slug, name: group.title,
             edition: edition.source, owner: library.actionScope, downloads: downloads)
@@ -487,7 +480,7 @@ struct LibraryView: View {
 
     private struct EditionActions: ViewModifier {
         let available: Bool
-        let showCoverage: () -> Void
+        let showCoverage: (() -> Void)?
         let showDownloads: () -> Void
         let showEditions: () -> Void
 
@@ -495,12 +488,14 @@ struct LibraryView: View {
             content
                 .contextMenu {
                     if available { Button("Choose an edition", action: showEditions) }
-                    Button("Translation coverage", systemImage: "chart.bar.xaxis", action: showCoverage)
+                    if let showCoverage {
+                        Button("Translation coverage", systemImage: "chart.bar.xaxis", action: showCoverage)
+                    }
                     Button("Manage downloads", systemImage: "arrow.down.circle", action: showDownloads)
                 }
                 .accessibilityActions {
                     if available { Button("Choose an edition", action: showEditions) }
-                    Button("Translation coverage", action: showCoverage)
+                    if let showCoverage { Button("Translation coverage", action: showCoverage) }
                     Button("Manage downloads", action: showDownloads)
                 }
         }
@@ -1548,14 +1543,8 @@ private struct CollectionCoverageSheet: View {
                             Text("Installed editions only").appFont(.caption).foregroundStyle(palette.textSecondary)
                         }
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 14) {
-                                legend("Published", tint: publishedInk)
-                                legend("AI translation", tint: aiInk)
-                            }
-                            HStack(spacing: 14) {
-                                legend("Missing", tint: palette.divider)
-                                legend("Not measured", tint: unknownInk)
-                            }
+                            legendPair(("Published", publishedInk), ("AI translation", aiInk))
+                            legendPair(("Missing", palette.divider), ("Not measured", unknownInk))
                         }
                         Text("AI and missing coverage are not measured yet.").appFont(.caption)
                             .foregroundStyle(palette.textSecondary)
@@ -1605,6 +1594,21 @@ private struct CollectionCoverageSheet: View {
         locale.localizedString(forIdentifier: code) ?? SupportedLanguages.language(for: code).name
     }
 
+    private func legendPair(
+        _ first: (LocalizedStringKey, Color), _ second: (LocalizedStringKey, Color)
+    ) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                legend(first.0, tint: first.1)
+                legend(second.0, tint: second.1)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                legend(first.0, tint: first.1)
+                legend(second.0, tint: second.1)
+            }
+        }
+    }
+
     private func legend(_ label: LocalizedStringKey, tint: Color) -> some View {
         HStack(spacing: 6) {
             Circle().fill(tint).frame(width: 8, height: 8).accessibilityHidden(true)
@@ -1636,7 +1640,30 @@ private struct CollectionCoverageSheet: View {
             .frame(height: 9)
             .accessibilityHidden(true)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: languageName(language)))
+        .accessibilityValue(Text(verbatim: spokenCoverage(row)))
+    }
+
+    private func spokenCoverage(_ row: CollectionCoverageSplit) -> String {
+        let counts: [(label: String, count: String)] =
+            if let ai = row.aiExclusive, let missing = row.missing {
+                [
+                    ("Published", countLabel(row)),
+                    ("AI translation", ai.formatted(.number.locale(locale))),
+                    ("Missing", missing.formatted(.number.locale(locale))),
+                ]
+            } else if row.published == 0 && !row.publishedExact {
+                [("Not measured", row.total.formatted(.number.locale(locale)))]
+            } else {
+                [
+                    ("Published", countLabel(row)),
+                    ("Not measured", row.unmeasured.formatted(.number.locale(locale))),
+                ]
+            }
+        return counts.map {
+            AppLocalization.format("%@: %@", locale: locale, AppLocalization.string($0.label, locale: locale), $0.count)
+        }.formatted(.list(type: .and).locale(locale))
     }
 
     private func countLabel(_ row: CollectionCoverageSplit) -> String {
