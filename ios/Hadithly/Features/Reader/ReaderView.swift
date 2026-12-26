@@ -2746,12 +2746,43 @@ struct ReaderPageView: View {
             })
     }
 
+    private func chapterHeader(for hadith: ReaderHadith, publishedTitle: String?) -> some View {
+        let localized = preferences.translationVisible ? publishedTitle : nil
+        let arabic =
+            localized != nil
+            ? hadith.chapterName
+            : ReaderChapterLine.arabicTitle(
+                forChapterId: hadith.chapterId, in: model.volumes, volumeId: context.volume.volumeId)
+        return ReaderChapterHeader(
+            title: ReaderChapterLine.displayTitle(
+                title: localized ?? hadith.chapterName ?? "", arabicTitle: arabic,
+                arabicVisible: preferences.arabicVisible,
+                translationVisible: preferences.translationVisible && model.language != "ar"),
+            arabicTitle: arabic, arabicVisible: preferences.arabicVisible, palette: palette,
+            typeScale: preferences.headingTypeScale, arabicTypeScale: preferences.arabicTypeScale)
+    }
+
     private func measureRow(_ candidate: ReaderSizingRow) -> some View {
-        HadithBlock(
-            model: model, hadith: candidate.hadith, translationState: candidate.publication.translation,
-            language: model.language, arabicFontSize: arabicFontSize, preferences: preferences, palette: palette,
-            onRetry: {}, onShowPaywall: {}, isActivePage: true, sizingPublication: candidate.publication
-        )
+        let opensChapter = ReaderChapterBoundaries.openingIndices(in: hadiths + [candidate.hadith])
+            .contains(hadiths.count)
+        let publishedTitle: String? =
+            if case .available(let block)? = candidate.publication.main, block.locale == model.language,
+                block.expiresAt > Date.now.timeIntervalSince1970 * 1000
+            {
+                block.chapterTitle
+            } else { nil }
+
+        return VStack(spacing: Theme.Spacing.md) {
+            if opensChapter {
+                chapterHeader(for: candidate.hadith, publishedTitle: publishedTitle)
+            }
+            HadithBlock(
+                model: model, hadith: candidate.hadith, translationState: candidate.publication.translation,
+                language: model.language, arabicFontSize: arabicFontSize, preferences: preferences, palette: palette,
+                onRetry: {}, onShowPaywall: {}, isActivePage: true, sizingPublication: candidate.publication
+            )
+        }
+        .padding(.top, Theme.Spacing.xl)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGSize.self) {
             $0.size
@@ -3101,28 +3132,9 @@ struct ReaderPageView: View {
                             ForEach(Array(hadiths.enumerated()), id: \.element.internalId) { index, hadith in
                                 if chapterOpenings.contains(index) {
                                     VStack(spacing: Theme.Spacing.md) {
-                                        let localized =
-                                            preferences.translationVisible
-                                            ? model.displayedTranslation(for: hadith)?.chapterTitle : nil
-                                        let arabic =
-                                            localized != nil
-                                            ? hadith.chapterName
-                                            : ReaderChapterLine.arabicTitle(
-                                                forChapterId: hadith.chapterId, in: model.volumes,
-                                                volumeId: context.volume.volumeId)
-                                        ReaderChapterHeader(
-                                            title: ReaderChapterLine.displayTitle(
-                                                title: localized ?? hadith.chapterName ?? "", arabicTitle: arabic,
-                                                arabicVisible: preferences.arabicVisible,
-                                                translationVisible: preferences.translationVisible
-                                                    && model.language != "ar"
-                                            ),
-                                            arabicTitle: arabic,
-                                            arabicVisible: preferences.arabicVisible,
-                                            palette: palette,
-                                            typeScale: preferences.headingTypeScale,
-                                            arabicTypeScale: preferences.arabicTypeScale
-                                        )
+                                        chapterHeader(
+                                            for: hadith,
+                                            publishedTitle: model.displayedTranslation(for: hadith)?.chapterTitle)
                                         hadithRow(hadith)
                                     }
                                     .background(chapterAnchor(hadith))

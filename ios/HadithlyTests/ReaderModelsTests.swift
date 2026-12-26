@@ -394,14 +394,15 @@ final class ReaderModelsTests: XCTestCase {
     }
 
     func testMeasuredWindowRetainsExactPassageIdentityAndStopsAtEditionBoundaries() throws {
-        func passage(_ number: Int, volume: String = "v", version: String = "a", id: String? = nil) -> ReaderPageResult
-        {
+        func passage(
+            _ number: Int, volume: String = "v", version: String = "a", id: String? = nil, chapter: String? = nil
+        ) -> ReaderPageResult {
             let canonical = id ?? "canonical-\(number)"
             let row = ReaderHadith(
                 _id: canonical, provider: "layered", canonicalId: canonical, providerHadithId: canonical,
                 collectionSlug: "work", volumeId: volume, chapterId: nil, arabicText: "نص",
                 englishText: nil, narrator: nil, referenceDisplay: "Ref. \(number)", collectionName: "Book",
-                chapterName: nil,
+                chapterName: chapter,
                 authenticity: ReaderAuthenticity(
                     kind: "unverified", normalizedGrade: nil, claimScope: "none", sourceLabel: "Print",
                     sourceName: "Publisher", sourceUrl: "https://example.org", verificationMethod: "unavailable"),
@@ -443,6 +444,26 @@ final class ReaderModelsTests: XCTestCase {
                 access: access, generation: generation, account: account, revision: 1, epoch: 1,
                 index: index, origin: origin, channels: .init(arabic: true, translation: true))
         }
+        let nearLimit = measured(340, 4_700)
+        let chapterStart = passage(17, chapter: "First")
+        let nextChapter = passage(18, chapter: "Second")
+        let sameChapter = passage(18, chapter: "First")
+        var boundaryWindow = try XCTUnwrap(ReaderPassageWindow(chapterStart))
+        XCTAssertTrue(ReaderChapterBoundaries.openingIndices(in: chapterStart.items + nextChapter.items).contains(1))
+        XCTAssertFalse(ReaderChapterBoundaries.openingIndices(in: chapterStart.items + sameChapter.items).contains(1))
+        let chapterProbe = try XCTUnwrap(boundaryWindow.probe(nextChapter, for: request(), layout: nearLimit))
+        let plainRowHeight = 60 + Double(Theme.Spacing.xl)
+        let openingRowHeight = plainRowHeight + 44 + Double(Theme.Spacing.md)
+        XCTAssertFalse(
+            boundaryWindow.append(
+                chapterProbe, measured: chapterProbe.measured(width: 320, height: openingRowHeight),
+                current: request(), layout: nearLimit))
+        let sameProbe = try XCTUnwrap(boundaryWindow.probe(sameChapter, for: request(), layout: nearLimit))
+        XCTAssertTrue(
+            boundaryWindow.append(
+                sameProbe, measured: sameProbe.measured(width: 320, height: plainRowHeight),
+                current: request(), layout: nearLimit))
+
         let layout = measured(340, 340)
         let initial = try XCTUnwrap(window.probe(passage(18), for: request(), layout: layout))
         let initialSize = initial.measured(width: 320, height: 290)
