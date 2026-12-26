@@ -450,6 +450,22 @@ def require_current(pr, candidate):
         raise ValueError("The PR head or main changed during verification.")
 
 
+def check_ios_destination(simulator, env):
+    from quality import XCODE_BUILD
+
+    version = run("xcodebuild", "-version", capture=True, env=env)
+    if f"Build version {XCODE_BUILD}" not in version.splitlines():
+        raise ValueError(f"Select Xcode build {XCODE_BUILD} before running iOS quality.")
+    listing = run("xcrun", "simctl", "list", "devices", "available", "--json", capture=True, env=env)
+    if not any(
+        device.get("udid", "").lower() == simulator.lower()
+        for runtime, devices in json.loads(listing).get("devices", {}).items()
+        if ".iOS-" in runtime
+        for device in devices
+    ):
+        raise ValueError("Choose an available iOS simulator UDID with xcrun simctl list devices available.")
+
+
 def run_quality(scope, candidate, args):
     _, base = candidate
     groups = ("shared", "android", "ios") if scope == "all" else (scope,)
@@ -458,6 +474,8 @@ def run_quality(scope, candidate, args):
     with check_lock("local-ci.lock", "Another Hadithly local quality run holds the device lock."):
         configure_fixtures(scope)
         env = check_environment()
+        if "ios" in groups:
+            check_ios_destination(args.ios_simulator, env)
         if "android" in groups:
             env["JAVA_HOME"] = android_java_home()
         run("npm", "ci", "--prefix", "backend", env=env)
@@ -531,7 +549,18 @@ def main():
     action.add_argument("--verify-squash", nargs=2, metavar=("COMMIT_SHA", "REVIEWED_TREE"))
     parser.add_argument("--ios-simulator", help="iPhone 18 Pro simulator UDID for iOS checks")
     parser.add_argument("--full", action="store_true", help="Run the full quality suite")
-    parser.add_argument("--ios-derived-data", type=Path, help="Optional local Xcode build cache")
+    from quality import XCODE_BUILD
+
+    cache = parser.add_mutually_exclusive_group()
+    cache.add_argument(
+        "--ios-derived-data", type=Path,
+        default=Path.home() / "Library" / "Caches" / "Hadithly" / f"DerivedData-{XCODE_BUILD}",
+        help="Override the local CI cache for this Xcode build",
+    )
+    cache.add_argument(
+        "--ios-worktree-cache", dest="ios_derived_data", action="store_const", const=None,
+        help="Use Xcode's default per-project DerivedData location",
+    )
     args = parser.parse_args()
     try:
         if args.check_squash_message is not None:

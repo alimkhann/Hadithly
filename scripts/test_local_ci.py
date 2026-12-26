@@ -298,8 +298,24 @@ class BackendLockTests(unittest.TestCase):
             self.check({"resolved": origin, "integrity": integrity}, version=2)
 
 
+class DestinationTests(unittest.TestCase):
+    def test_available_ios_device(self):
+        version = f"Xcode 27.2\nBuild version {quality.XCODE_BUILD}\n"
+        devices = {"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-0": [{"udid": "ABC"}]}}
+        with patch.object(runner, "run", side_effect=[version, json.dumps(devices)]):
+            runner.check_ios_destination("abc", {})
+
+    def test_reject_wrong_build_and_unavailable_or_non_ios_device(self):
+        version = f"Build version {quality.XCODE_BUILD}"
+        devices = {"devices": {"com.apple.CoreSimulator.SimRuntime.watchOS-27-0": [{"udid": "ABC"}]}}
+        for replies in [["Build version old"], [version, json.dumps(devices)], [version, '{"devices": {}}']]:
+            with patch.object(runner, "run", side_effect=replies), self.assertRaises(ValueError):
+                runner.check_ios_destination("ABC", {})
+
+
 class NativeQualityTests(unittest.TestCase):
     def setUp(self):
+        self.destination = self.enterContext(patch.object(runner, "check_ios_destination"))
         self.args = argparse.Namespace(pr=3, ios_simulator="sim", ios_derived_data=None)
         self.enterContext(patch.object(runner, "configure_fixtures"))
         home = self.enterContext(tempfile.TemporaryDirectory())
@@ -315,11 +331,19 @@ class NativeQualityTests(unittest.TestCase):
     def test_android_uses_linux_jdk_and_runs_privacy_guard(self):
         with patch.dict(os.environ, LANG="en_US.UTF-8", LC_ALL="C.UTF-8"):
             runner.run_quality("android", ("head", "base"), self.args)
+        self.destination.assert_not_called()
         self.assertEqual(self.groups(), ["android"])
         env = self.run.call_args.kwargs["env"]
         self.assertEqual(env["JAVA_HOME"], "/tools/jdk")
         self.assertEqual(env.get("LC_ALL"), "C.UTF-8")
         self.assertTrue(any("convex/evidenceCases.test.ts" in cmd.args for cmd in self.run.call_args_list))
+
+    def test_invalid_destination_stops_before_install_and_builds(self):
+        self.destination.side_effect = ValueError("unavailable")
+        for scope in ("ios", "all"):
+            with self.assertRaisesRegex(ValueError, "unavailable"):
+                runner.run_quality(scope, ("head", "base"), self.args)
+        self.run.assert_not_called()
 
     def test_wrong_linux_jdk_stops_before_install(self):
         self.run.return_value = "javac 22"
@@ -595,6 +619,23 @@ class StatusTests(unittest.TestCase):
         self.args.full = True
         runner.verify(self.args)
         self.quality.assert_called_once_with("all", ("head", "base"), self.args)
+
+
+class CacheArgumentTests(unittest.TestCase):
+    def test_cache_default_override_and_isolation(self):
+        default = Path.home() / "Library" / "Caches" / "Hadithly" / f"DerivedData-{quality.XCODE_BUILD}"
+        for flags, expected in [
+            ([], default),
+            (["--ios-derived-data", "custom"], Path("custom")),
+            (["--ios-worktree-cache"], None),
+        ]:
+            with (
+                patch.object(sys, "argv", ["local-ci.py", "--pr", "3", *flags]),
+                patch.object(runner, "verify") as verify,
+                patch.object(sys, "dont_write_bytecode"),
+            ):
+                runner.main()
+                self.assertEqual(verify.call_args.args[0].ios_derived_data, expected)
 
 
 if __name__ == "__main__":
