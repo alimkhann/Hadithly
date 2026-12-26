@@ -116,6 +116,22 @@ final class ReaderModelsTests: XCTestCase {
         }
     }
 
+    func testResumeRoutesByAnchorRatherThanPrintedReferenceLabel() throws {
+        let position = try XCTUnwrap(
+            ReadingPosition.legacy(
+                collectionSlug: "bukhari", providerHadithId: "57", volumeId: "2", updatedAt: 1_000))
+        let ref = HadithRef(
+            hadithId: "source-ref", collectionSlug: "bukhari", collectionName: "Bukhari",
+            volumeId: "1", hadithNumber: "812", arabicText: "", englishText: nil,
+            referenceDisplay: "Bukhari 812", provider: "sunnah_now")
+        let entry = ProgressEntry(
+            collectionSlug: "bukhari", hadith: ref, position: position, updatedAt: Date(timeIntervalSince1970: 1))
+        let target = try XCTUnwrap(ContinueWidgetRoute.target(from: [entry]))
+        XCTAssertEqual(target.hadithNumber, "57")
+        XCTAssertEqual(target.volumeId, "2")
+        XCTAssertEqual(target.position, position)
+    }
+
     func testAuthoritativeCatalogNeverInventsUnavailableStandardRoutesAndUsesCanonicalArtwork() throws {
         let admitted = [
             ("fawaz-ara-abudawud", "Abu Dawud"), ("fawaz-ara-muslim", "Muslim"),

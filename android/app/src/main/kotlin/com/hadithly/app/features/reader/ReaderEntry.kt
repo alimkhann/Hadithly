@@ -134,8 +134,8 @@ data class ReaderOpenTarget(
             return ReaderOpenTarget(
                 slug = entry.collectionSlug,
                 name = hadith.collectionName,
-                volumeId = hadith.volumeId,
-                hadithNumber = hadith.hadithNumber,
+                volumeId = position?.volumeId ?: hadith.volumeId,
+                hadithNumber = position?.anchor?.providerHadithId ?: hadith.hadithNumber,
                 source = ReaderTargetSource.CONTINUE_READING,
                 position = position,
                 entryOrigin = origin
