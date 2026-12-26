@@ -1094,7 +1094,7 @@ private fun TranslationLanguageDestination() {
 }
 
 @Composable
-private fun LanguageList(
+internal fun LanguageList(
     selection: String,
     prefix: String,
     pageTitle: String,
