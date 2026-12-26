@@ -306,14 +306,20 @@ def github_heading_anchors(content):
     return suffixes.keys()
 
 
-def check_document_links(base, head):
-    paths = run("git", "diff", "--name-only", "--no-renames", "--diff-filter=AM", "-z", base, head, capture=True)
-    for name in paths.split("\0"):
-        if not name.endswith(".md"):
-            continue
-        patch = run("git", "diff", "--no-renames", "--unified=0", base, head, "--", name, capture=True)
-        for line in patch.splitlines():
-            if not line.startswith("+") or line.startswith("+++"):
+def added_document_links(base, head):
+    diff = run(
+        "git", "diff", "--raw", "-z", "--patch", "--no-color", "--no-ext-diff",
+        "--no-renames", "--diff-filter=AM", "--unified=0", base, head, "--", "*.md", capture=True,
+    )
+    if not diff:
+        return
+    records, separator, patches = diff.partition("\0\0")
+    if not separator:
+        raise ValueError("Missing Markdown diff records.")
+    names = records.split("\0")[1::2]
+    for name, patch in zip(names, re.split(r"^diff --git ", patches, flags=re.MULTILINE)[1:], strict=True):
+        for line in patch.split("\n"):
+            if not line.startswith("+") or line.startswith("+++ "):
                 continue
             for link in LINK.findall(line):
                 parts = urlsplit(link)
@@ -321,15 +327,32 @@ def check_document_links(base, head):
                     continue
                 relative = PurePosixPath(name).parent / unquote(parts.path) if parts.path else name
                 target = os.path.normpath(relative)
+                if "\0" in target:
+                    raise ValueError(f"{name} links to an invalid repository path {link}.")
                 ref = f"{head}:{target}" if target != "." else f"{head}^{{tree}}"
-                try:
-                    run("git", "cat-file", "-e", ref)
-                except subprocess.CalledProcessError as error:
-                    raise ValueError(f"{name} links to missing repository path {link}.") from error
-                if parts.fragment and target.endswith(".md"):
-                    content = run("git", "show", ref, capture=True)
-                    if unquote(parts.fragment) not in github_heading_anchors(content):
-                        raise ValueError(f"{name} links to missing Markdown heading {link}.")
+                anchor = unquote(parts.fragment) if target.endswith(".md") else ""
+                yield name, link, ref, anchor
+
+
+def check_document_links(base, head):
+    links = list(added_document_links(base, head))
+    if not links:
+        return
+    refs = list(dict.fromkeys(ref for _, _, ref, _ in links))
+    types = subprocess.run(
+        ["git", "cat-file", "-Z", "--batch-check=%(objecttype)"],
+        input="\0".join(refs) + "\0", cwd=ROOT, text=True, capture_output=True, check=True,
+    ).stdout.removesuffix("\0").split("\0")
+    present = {ref for ref, kind in zip(refs, types, strict=True) if kind in {"blob", "tree"}}
+    headings = {}
+    for name, link, ref, anchor in links:
+        if ref not in present:
+            raise ValueError(f"{name} links to missing repository path {link}.")
+        if anchor:
+            if ref not in headings:
+                headings[ref] = github_heading_anchors(run("git", "show", ref, capture=True))
+            if anchor not in headings[ref]:
+                raise ValueError(f"{name} links to missing Markdown heading {link}.")
 
 
 def check_backend_lock(base, head):
