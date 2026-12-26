@@ -2,6 +2,7 @@
 """Verify that local CI selects and reports the required scope."""
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -661,17 +662,36 @@ class CircleSplitReceiptTests(unittest.TestCase):
         self.pipeline_path = f"pipeline/{self.pipeline}"
         self.jobs_path = f"workflow/{self.workflow}/job"
         self.definition_path = f"projects/{runner.SPLIT_PROJECT_ID}/pipeline-definitions/{self.definition}"
-        self.compiled = "jobs:\n" + "".join(
-            f'  proof_{group}:\n    environment:\n      PILOT_PR: "{self.pr}"\n'
-            f'      PILOT_HEAD: "{self.head}"\n      PILOT_BASE: "{self.base}"\n'
-            for group in ("shared", "android", "ios")
-        )
+        self.compiled_graph = {
+            "version": 2, "workflows": {"version": 2, runner.SPLIT_WORKFLOW: {
+                "jobs": [f"proof_{group}" for group in runner.SPLIT_GROUPS]}}, "jobs": {},
+        }
+        normalized = deepcopy(self.compiled_graph)
+        command_digests = {}
+        for group in runner.SPLIT_GROUPS:
+            env = {"PILOT_MODE": "split", "PILOT_GROUP": group, "PILOT_PR": str(self.pr),
+                   "PILOT_HEAD": self.head, "PILOT_BASE": self.base, "PILOT_ANDROID_SDK_LICENSES": "owner-approved"}
+            command = f"bash verified-helper {group}\n"
+            preamble = "#!/bin/bash --login -eo pipefail\n" if group == "ios" else "#!/bin/bash -eo pipefail\n"
+            command_digests[group] = hashlib.sha256((preamble + command).encode()).hexdigest()
+            job = {"resource_class": "small", "environment": [{key: value} for key, value in env.items()],
+                   "steps": [{"run": {"name": f"Verify immutable helper and run stock {group} quality proof",
+                                      "command": command, "no_output_timeout": "30m"}}]}
+            self.compiled_graph["jobs"][f"proof_{group}"] = job
+            normalized_job = deepcopy(job)
+            normalized_job["environment"] = {**env, "PILOT_PR": "__HADITHLY_PR__",
+                                             "PILOT_HEAD": "__HADITHLY_HEAD__", "PILOT_BASE": "__HADITHLY_BASE__"}
+            normalized_job["steps"][0]["run"]["command"] = {
+                "bytes": len(command.encode()), "command_sha256": hashlib.sha256(command.encode()).hexdigest()}
+            normalized["jobs"][f"proof_{group}"] = normalized_job
+        self.compiled = json.dumps(self.compiled_graph)
         pins = {
             "definition": self.definition, "revision": self.revision,
-            "source_sha256": "15383a5e324d61531541624a785cc7072be2f9f877f829fe9ed5102abbfdae85", "compiled_sha256": "a48b8bb0f00cac1b2a2b92fc68283c1e311ffddcfd64eed11a933c7d1d305484",
+            "source_sha256": "15383a5e324d61531541624a785cc7072be2f9f877f829fe9ed5102abbfdae85",
+            "compiled_sha256": hashlib.sha256(json.dumps(normalized, sort_keys=True, separators=(",", ":"),
+                                                         ensure_ascii=True).encode()).hexdigest(),
+            "compiled_bindings": 3, "step_command_sha256": command_digests,
         }
-        pins["compiled_bindings"] = 3
-        pins["step_command_sha256"] = {'shared': 'be4d07257b15273b4c964bc8290b68772fd9fc1c33e87c9c24acac2e0ea70609', 'android': '58092c6d8449e3395eb636e5a69233af9787b38e9f14d29be30730961e7df431', 'ios': '22cdd501679ccd89bebcdc004d33daa23e8f2315814bfd2e3a7d1bb4a341e8e2'}
         self.enterContext(patch.object(runner, "SPLIT_APPROVED_CONFIG", pins))
         project = runner.SPLIT_PROJECT_SLUG
         repo_url = f"https://github.com/{runner.REPO}"
@@ -681,6 +701,7 @@ class CircleSplitReceiptTests(unittest.TestCase):
                     "provider": "github_oauth", "repo": {"full_name": runner.REPO},
                     "file_path": ".circleci/config.yml",
                 },
+                "checkout_source": {"provider": "github_oauth", "repo": {"full_name": runner.REPO}},
             },
             self.pipeline_path: {
                 "id": self.pipeline, "number": 17, "project_slug": project, "state": "created", "errors": [],
@@ -734,17 +755,46 @@ class CircleSplitReceiptTests(unittest.TestCase):
                     "workflow": {"id": self.workflow},
                 }, "attributes": {
                     "name": job["name"], "type": "build", "phase": "ended", "outcome": "succeeded",
-                    "started_at": job["started_at"], "ended_at": job["stopped_at"], "errors": [], "warnings": [],
+                    "executor": "macos" if group == "ios" else "machine", "started_at": job["started_at"], "ended_at": job["stopped_at"], "errors": [], "warnings": [],
                     "parallel_executions": [{"steps": [
-                        {"num": 0, "name": "Spin up environment", "type": "setup", "is_insignificant": True},
-                        {"num": 1, "name": f"Verify immutable helper and run stock {group} quality proof",
+                        {"num": 0, "name": "Spin up environment", "type": "setup", "is_insignificant": False,
+                         "phase": "ended", "outcome": "succeeded", "started_at": "2026-12-26T20:01:58Z",
+                         "ended_at": "2026-12-26T20:01:59Z"},
+                        {"num": 99, "name": "Preparing environment variables", "type": "environment",
+                         "is_insignificant": False, "phase": "ended", "outcome": "succeeded",
+                         "started_at": "2026-12-26T20:02:00Z", "ended_at": "2026-12-26T20:02:01Z"},
+                        {"num": 101, "name": f"Verify immutable helper and run stock {group} quality proof",
                          "type": "run", "is_insignificant": False, "phase": "ended", "outcome": "succeeded",
-                         "command": f"bash verified-helper {group}", "exit_code": 0,
+                         "command": ("#!/bin/bash --login -eo pipefail\n" if group == "ios" else
+                                     "#!/bin/bash -eo pipefail\n") + f"bash verified-helper {group}\n", "exit_code": 0,
                          "started_at": "2026-12-26T20:03:00Z", "ended_at": "2026-12-26T20:18:00Z"},
                     ]}],
                 },
             }}
-        self.fetch = Mock(side_effect=lambda path: deepcopy(self.responses[path]))
+        def group(rows):
+            return {"items": rows, "total_count": len(rows), "is_truncated": False,
+                    "count_by_phase": {"ended": len(rows)}, "count_by_outcome": {"succeeded": len(rows)}}
+
+        rows = [{"id": job["id"], "name": job["name"], "number": job["job_number"], "type": "build",
+                 "phase": "ended", "outcome": "succeeded", "started_at": job["started_at"],
+                 "ended_at": job["stopped_at"]} for job in self.responses[self.jobs_path]["items"]]
+        self.v3_jobs_path = "v3/jobs?filter%5Bworkflow_id%5D=" + self.workflow
+        self.responses[self.v3_jobs_path] = {"data": [
+            {"id": item["id"], "attributes": {key: value for key, value in item.items() if key != "id"},
+             "references": {"project": {"id": runner.SPLIT_PROJECT_ID}, "run": {"id": self.pipeline},
+                            "workflow": {"id": self.workflow}}} for item in rows]}
+        self.search_path = "v3/runs/search"
+        self.responses[self.search_path] = {"data": [{
+            "id": self.pipeline, "references": {"project": {"id": runner.SPLIT_PROJECT_ID},
+                                                "pipeline": {"id": self.definition}},
+            "attributes": {"number": 17, "phase": "ended", "current_outcome": "succeeded",
+                           "created_at": "2026-12-26T20:00:00Z", "workflows": group([{
+                               "id": self.workflow, "name": runner.SPLIT_WORKFLOW, "phase": "ended",
+                               "outcome": "succeeded", "created_at": "2026-12-26T20:01:00Z",
+                               "ended_at": "2026-12-26T20:20:00Z", "jobs": group(rows),
+                           }])},
+        }]}
+        self.fetch = Mock(side_effect=lambda path, body=None: deepcopy(self.responses[path]))
 
     def receipt(self):
         return runner.verify_circleci_split(self.pr, (self.head, self.base), self.pipeline, self.fetch, self.now)
@@ -752,18 +802,85 @@ class CircleSplitReceiptTests(unittest.TestCase):
     def test_exact_completed_graph_returns_three_real_group_receipts(self):
         self.assertEqual(self.receipt(), {"shared": 101, "android": 102, "ios": 103})
 
-    def test_retained_inactive_definitions_need_a_distinct_approved_compiled_pin(self):
-        additional = "".join(
-            f'  {group}:\n    environment:\n      PILOT_PR: "{self.pr}"\n'
-            f'      PILOT_HEAD: "{self.head}"\n      PILOT_BASE: "{self.base}"\n'
-            for group in ("proof", "linux_targeted")
-        )
-        self.responses[f"{self.pipeline_path}/config"]["compiled"] += additional
+    def test_retained_inactive_definitions_are_not_the_approved_compiled_graph(self):
+        altered = deepcopy(self.compiled_graph)
+        altered["jobs"]["proof"] = deepcopy(altered["jobs"]["proof_shared"])
+        self.responses[f"{self.pipeline_path}/config"]["compiled"] = json.dumps(altered)
         with self.assertRaises(ValueError):
             self.receipt()
-        pins = {**runner.SPLIT_APPROVED_CONFIG, "compiled_bindings": 5, "compiled_sha256": "c6b9c7efe796c4ec73547bb2904b0e2ed5d1054c9d3ad5e697ab839bb07785d9"}
-        with patch.object(runner, "SPLIT_APPROVED_CONFIG", pins):
-            self.assertEqual(self.receipt(), {"shared": 101, "android": 102, "ios": 103})
+
+    def test_compiled_duplicate_environment_and_changed_command_never_pass(self):
+        for edit in (
+            lambda graph: graph["jobs"]["proof_shared"]["environment"].append({"PILOT_HEAD": self.head}),
+            lambda graph: graph["jobs"]["proof_shared"]["environment"].append({"SECRET": "extra"}),
+            lambda graph: graph["jobs"]["proof_shared"]["steps"][0]["run"].update(command="true"),
+            lambda graph: graph["jobs"]["proof_shared"]["steps"][0]["run"].update(shell="/bin/sh"),
+        ):
+            with self.subTest(edit=edit):
+                altered = deepcopy(self.compiled_graph)
+                edit(altered)
+                self.responses[f"{self.pipeline_path}/config"]["compiled"] = json.dumps(altered)
+                with self.assertRaises(ValueError):
+                    self.receipt()
+
+    def test_compiled_yaml_parser_or_missing_dependency_fails_safely(self):
+        try:
+            import yaml
+        except ImportError:
+            with self.assertRaisesRegex(ValueError, "requires PyYAML"):
+                runner.split_load_compiled("version: 2\n")
+            return
+        self.responses[f"{self.pipeline_path}/config"]["compiled"] = yaml.safe_dump(self.compiled_graph)
+        self.assertEqual(self.receipt(), {"shared": 101, "android": 102, "ios": 103})
+        for malformed in ("version: 2\nversion: 3\n", "one: &one 2\ntwo: *one\n", "one: !!str 2\n"):
+            with self.subTest(malformed=malformed), self.assertRaises(ValueError):
+                runner.split_load_compiled(malformed)
+
+    def test_shell_preamble_digest_is_derived_not_an_independent_claim(self):
+        changed = {**runner.SPLIT_APPROVED_CONFIG, "step_command_sha256": {
+            **runner.SPLIT_APPROVED_CONFIG["step_command_sha256"], "ios": "f" * 64}}
+        with patch.object(runner, "SPLIT_APPROVED_CONFIG", changed), self.assertRaises(ValueError):
+            self.receipt()
+
+    def test_missing_v2_terminal_is_only_allowed_with_complete_v3_graph(self):
+        del self.responses[self.jobs_path]["next_page_token"]
+        del self.responses[f"{self.pipeline_path}/workflow"]["next_page_token"]
+        del self.responses[self.pipeline_path]["trigger_parameters"]
+        self.assertEqual(self.receipt(), {"shared": 101, "android": 102, "ios": 103})
+        nested = self.responses[self.search_path]["data"][0]["attributes"]["workflows"]
+        del nested["is_truncated"]
+        with self.assertRaises(ValueError):
+            self.receipt()
+
+    def test_nested_counts_and_approvals_cannot_be_missing_or_contradictory(self):
+        for edit in (
+            lambda root: root.update(total_count=2),
+            lambda root: root.update(is_truncated=True),
+            lambda root: root["items"][0]["jobs"].update(is_truncated=True),
+            lambda root: root["items"][0]["jobs"].update(total_count=4),
+            lambda root: root["items"][0]["jobs"]["items"][2].update(type="approval"),
+            lambda root: root["items"][0].update(pending_approvals={"total_count": 1, "items": [{}], "is_truncated": False}),
+            lambda root: root["items"][0].update(auto_rerun={"number": 1}),
+        ):
+            with self.subTest(edit=edit):
+                original = deepcopy(self.responses[self.search_path])
+                edit(self.responses[self.search_path]["data"][0]["attributes"]["workflows"])
+                with self.assertRaises(ValueError):
+                    self.receipt()
+                self.responses[self.search_path] = original
+
+    def test_workflow_scoped_v3_jobs_match_exact_ids_and_times(self):
+        original = deepcopy(self.responses[self.v3_jobs_path])
+        for edit in (
+            lambda rows: rows.pop(),
+            lambda rows: rows[2]["references"]["run"].update(id=self.workflow),
+            lambda rows: rows[2]["attributes"].update(ended_at="2026-12-26T20:18:00Z"),
+        ):
+            with self.subTest(edit=edit):
+                self.responses[self.v3_jobs_path] = deepcopy(original)
+                edit(self.responses[self.v3_jobs_path]["data"])
+                with self.assertRaises(ValueError):
+                    self.receipt()
 
     def test_provider_parameters_serialized_as_strings_are_bound(self):
         self.responses[self.pipeline_path]["trigger_parameters"]["run_pilot"] = "true"
@@ -800,7 +917,7 @@ class CircleSplitReceiptTests(unittest.TestCase):
             (self.pipeline_path, ("created_at",), "2026-12-24T20:00:00Z"),
             (f"{self.pipeline_path}/values", ("pipeline.definition.id",), self.workflow),
             (f"{self.pipeline_path}/config", ("source",), self.source + "# changed"),
-            (f"{self.pipeline_path}/config", ("compiled",), self.compiled + "# changed"),
+            (f"{self.pipeline_path}/config", ("compiled",), self.compiled.replace('"resource_class": "small"', '"resource_class": "large"')),
             (f"{self.pipeline_path}/config", ("compiled",), self.compiled.replace(self.head, self.base)),
             (f"{self.pipeline_path}/config", ("setup-config",), "dynamic setup"),
             (f"{self.pipeline_path}/workflow", ("items",), []),
@@ -851,9 +968,10 @@ class CircleSplitReceiptTests(unittest.TestCase):
             (("data", "references", "pipeline", "id"), self.workflow),
             (("data", "attributes", "parallel_executions", 0, "steps", 0, "name"), "Enable SSH"),
             (("data", "attributes", "parallel_executions", 0, "steps", 1, "command"), "true"),
-            (("data", "attributes", "parallel_executions", 0, "steps", 1, "exit_code"), 1),
-            (("data", "attributes", "parallel_executions", 0, "steps", 1, "outcome"), "not_run"),
-            (("data", "attributes", "parallel_executions", 0, "steps", 1, "auto_rerun"), {"number": 1}),
+            (("data", "attributes", "parallel_executions", 0, "steps", 2, "command"), "true"),
+            (("data", "attributes", "parallel_executions", 0, "steps", 2, "exit_code"), 1),
+            (("data", "attributes", "parallel_executions", 0, "steps", 2, "outcome"), "not_run"),
+            (("data", "attributes", "parallel_executions", 0, "steps", 2, "auto_rerun"), {"number": 1}),
             (("data", "attributes", "parallel_executions", 0, "steps"), []),
         ]
         for path, value in case_paths:
@@ -963,6 +1081,20 @@ class SplitReadTransportTests(unittest.TestCase):
             self.assertEqual(request.full_url, f"https://circleci.com/api/v3/jobs/{CircleSplitReceiptTests.pipeline}")
             self.assertEqual(request.get_header("Authorization"), "Bearer synthetic-read-token")
             self.assertIsNone(request.get_header("Circle-token"))
+            search = {"scope": {"project_ids": [runner.SPLIT_PROJECT_ID],
+                                 "from": "2026-12-26T20:00:00Z", "to": "2026-12-26T20:02:00Z"},
+                      "filter": "pipeline.number == 17", "order_by": "", "page": {"limit": 1, "cursor": ""},
+                      "include": ["workflows.jobs", "workflows.pending_approvals"]}
+            fetch("v3/runs/search", search)
+            request = opener.open.call_args.args[0]
+            self.assertEqual(request.get_method(), "POST")
+            self.assertEqual(request.full_url, "https://circleci.com/api/v3/runs/search")
+            self.assertEqual(request.get_header("Authorization"), "Bearer synthetic-read-token")
+            self.assertEqual(json.loads(request.data), search)
+            with self.assertRaises(ValueError):
+                fetch("v3/runs", search)
+            with self.assertRaises(ValueError):
+                fetch("v3/runs/search", {**search, "filter": ""})
             opener.open.side_effect = OSError("synthetic-read-token must not leak")
             with self.assertRaises(ValueError) as error:
                 fetch("pipeline/fixture")
