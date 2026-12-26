@@ -257,6 +257,31 @@ class DocumentLinkTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "missing Markdown heading"):
                     runner.check_document_links(self.base, self.commit())
 
+    def test_batch_checks_nested_paths_and_reads_each_heading_target_once(self):
+        nested = self.root / "more docs"
+        nested.mkdir()
+        (nested / "ملف.md").write_text("[Root](../) [Target](../target.md#verified-heading)\n")
+        (self.root / "README.md").write_text(
+            "[Folder](more%20docs/) [Page](more%20docs/ملف.md) [Again](target.md#verified-heading)\n"
+        )
+        head = self.commit()
+        with patch.object(runner.subprocess, "run", wraps=subprocess.run) as run:
+            runner.check_document_links(self.base, head)
+        self.assertEqual([cmd.args[0][1] for cmd in run.call_args_list], ["diff", "cat-file", "show"])
+
+    def test_batch_handles_newlines_and_reports_correct_source(self):
+        (self.root / "two\nlines.md").write_text("# Two\n")
+        (self.root / "README.md").write_text("[Two](two%0Alines.md#two)\n")
+        runner.check_document_links(self.base, self.commit())
+        (self.root / "target.md").write_text("[Bad](absent.md)\n")
+        with self.assertRaisesRegex(ValueError, "target.md links to missing repository path absent.md"):
+            runner.check_document_links(self.base, self.commit())
+
+    def test_link_cannot_inject_batch_query(self):
+        (self.root / "README.md").write_text("[Bad](target.md%00README.md)\n")
+        with self.assertRaisesRegex(ValueError, "invalid repository path"):
+            runner.check_document_links(self.base, self.commit())
+
     def test_ignored_local_link_fails(self):
         (self.root / "local-config.md").write_text("# Local only\n")
         (self.root / "README.md").write_text("[Config](local-config.md)\n")
