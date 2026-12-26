@@ -14,9 +14,12 @@ type Context = QueryCtx | MutationCtx;
 type Resolved = { reading: FirstReadingDocument; validUntil: number | null };
 const MAX_DEFAULTS = 4;
 
-async function resolve(ctx: Context, hadithId: Id<"hadiths">, source: FirstReadingSource, locale: FirstReadingLocale, budget: PublicationReadBudget): Promise<Resolved | null> {
+type DailySource = { source: FirstReadingSource; translation?: Doc<"translations"> };
+
+async function resolve(ctx: Context, hadithId: Id<"hadiths">, source: FirstReadingSource, locale: FirstReadingLocale, budget: PublicationReadBudget,
+  known?: { hadith: Doc<"hadiths">; translation?: Doc<"translations"> }): Promise<Resolved | null> {
   if (!budget.spend(2)) return null;
-  const hadith = await ctx.db.get(hadithId);
+  const hadith = known?.hadith._id === hadithId ? known.hadith : await ctx.db.get(hadithId);
   const license = hadith?.licenseRecordId ? await ctx.db.get(hadith.licenseRecordId) : null;
   if (!hadith?.arabicText.trim() || !hadith.authenticity || license?.terms.kind !== "verified" || !license.terms.permitsDisplay) return null;
   const authenticity = passageAuthenticity(hadith, hadith.authenticity);
@@ -38,7 +41,7 @@ async function resolve(ctx: Context, hadithId: Id<"hadiths">, source: FirstReadi
     return locale === "en" && hadith.englishText?.trim() ? { reading: { ...base, text: { kind: "translation", text: hadith.englishText, language: locale, sourceLabel: license.sourceName, sourceUrl: reference, credits, isAI: false } }, validUntil: null } : null;
   }
   if (!budget.spend(1)) return null;
-  const row = await ctx.db.get(source.translationId);
+  const row = known?.translation?._id === source.translationId ? known.translation : await ctx.db.get(source.translationId);
   if (!row || row.hadithId !== hadithId || row.language !== locale || !row.content.trim() || !row.isDefault) return null;
   if (!budget.spend(1)) return null;
   const digest = await textDigest(row.content);
@@ -104,23 +107,23 @@ export const get = query({
       referenceDisplay: dailyHadith.referenceDisplay, hasExactText: false,
     } : null;
     if (dailyHadith) {
-      const sources: FirstReadingSource[] = [];
+      const sources: DailySource[] = [];
       if (locale === "ar") {
-        sources.push({ kind: "arabic_original" });
+        sources.push({ source: { kind: "arabic_original" } });
       } else if (locale === "en" && dailyHadith.englishText?.trim()) {
-        sources.push({ kind: "provider_english" });
+        sources.push({ source: { kind: "provider_english" } });
       } else {
         const rows = await ctx.db.query("translations").withIndex("by_hadith_language_default", q =>
           q.eq("hadithId", dailyHadith._id).eq("language", locale).eq("isDefault", true)).take(MAX_DEFAULTS + 1);
         if (rows.length <= MAX_DEFAULTS) {
           for (const row of rows.sort(compareTranslationSources)) {
             const source = automaticSource(row);
-            if (source) sources.push(source);
+            if (source) sources.push({ source, translation: row });
           }
         }
       }
-      for (const source of sources) {
-        const exact = await resolve(ctx, dailyHadith._id, source, locale, budget);
+      for (const { source, translation } of sources) {
+        const exact = await resolve(ctx, dailyHadith._id, source, locale, budget, { hadith: dailyHadith, translation });
         if (exact) return { kind: "ready", locale, origin: "daily", ...exact, daily: daily ? { ...daily, hasExactText: true } : null };
       }
     }

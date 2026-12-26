@@ -106,6 +106,33 @@ test("a translated starter preserves today's exact canonical identity", async ()
   exportFixture("daily-ru", dailyResult);
 });
 
+test.each(["ar", "en", "ru"] as const)("Daily first reading reuses its exact selected source in %s", async locale => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-27T10:00:00.000Z"));
+  const f = await setup(), hadithId = await f.hadith("71");
+  const translationId = locale === "ru" ? await f.translated(hadithId, "ru") : null;
+  await f.t.run(ctx => ctx.db.insert("dailySelections", { timezone, localDate: localDateInTimezone(Date.now(), timezone), hadithId, createdAt: 1 }));
+  const runtime = Reflect.get(globalThis, "Convex") as { asyncSyscall: (operation: string, args: string) => Promise<string> };
+  const calls = vi.spyOn(runtime, "asyncSyscall");
+  const call = () => f.t.query(get, { translationLocale: locale, timezone });
+  try {
+    expect(await call()).toMatchObject({ kind: "ready", origin: "daily", locale, validUntil: null,
+      reading: { canonicalId: "sunnah_now:bukhari:71", arabicText: "نص 71",
+        text: { text: locale === "ar" ? "نص 71" : locale === "en" ? "Existing English 71" : "Exact ru translation", language: locale, isAI: locale === "ru" } },
+      daily: { canonicalId: "sunnah_now:bukhari:71", hasExactText: true } });
+    const ids = calls.mock.calls.filter(([operation]) => operation === "1.0/get").map(([, args]) => (JSON.parse(args) as { id: string }).id);
+    const reads = { hadith: ids.filter(id => id === hadithId).length,
+      ...(translationId ? { translation: ids.filter(id => id === translationId).length } : {}) };
+    expect(reads).toEqual(locale === "ru" ? { hadith: 2, translation: 0 } : { hadith: 1 });
+  } finally {
+    calls.mockRestore();
+  }
+  await f.t.run(ctx => ctx.db.patch(f.licenseId, { terms: { kind: "unverified" } }));
+  expect(await call()).toMatchObject({ kind: "unavailable", daily: { canonicalId: "sunnah_now:bukhari:71", hasExactText: false } });
+  vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
+  expect(await call()).toMatchObject({ kind: "unavailable", daily: null });
+});
+
 test("changed text and withdrawn permission cannot survive prepared references", async () => {
   const f = await setup(), hadithId = await f.hadith("1");
   await f.t.mutation(prepare, { locale: "en", rank: 0, hadithId, source: { kind: "provider_english" } });
