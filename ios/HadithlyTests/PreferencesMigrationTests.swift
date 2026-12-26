@@ -163,7 +163,8 @@ final class PreferencesMigrationTests: XCTestCase {
         var emissions = 0
         store.onPreferencesChanged = { _ in emissions += 1 }
         let originalTimestamp = store.preferences.updatedAt
-        store.setArabicType(font: .system, size: ReaderPreferences.defaultArabicFontSize, bold: true, spacing: 35, margin: 13, justified: true, wordSpacing: 24)
+        let defaultSize = ReaderPreferences.defaultArabicFontSize
+        store.setArabicType(font: .system, size: defaultSize, bold: true, spacing: 35, margin: 13, justified: true, wordSpacing: 24)
         store.setTranslationType(font: .system, size: 16, bold: true, spacing: -30, margin: 25, tracking: 8, wordSpacing: 24, justified: true)
         XCTAssertEqual(emissions, 0)
         XCTAssertEqual(store.preferences.updatedAt, originalTimestamp)
@@ -174,9 +175,9 @@ final class PreferencesMigrationTests: XCTestCase {
         XCTAssertEqual(store.preferences.localTypography.translationSpacing, -20)
         XCTAssertEqual(store.preferences.localTypography.translationWordSpacing, 24)
         XCTAssertTrue(store.preferences.localTypography.translationJustified)
-        store.setArabicType(font: .system, size: ReaderPreferences.defaultArabicFontSize, justified: false)
+        store.setArabicType(font: .system, size: defaultSize, justified: false)
         XCTAssertTrue(store.preferences.localTypography.translationJustified)
-        store.setArabicType(font: .system, size: ReaderPreferences.defaultArabicFontSize, justified: true)
+        store.setArabicType(font: .system, size: defaultSize, justified: true)
         XCTAssertEqual(store.preferences.localTypography.translationTracking, 8)
         XCTAssertEqual(store.preferences.localTypography.translationMargin, 24)
 
