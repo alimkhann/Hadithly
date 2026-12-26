@@ -123,6 +123,11 @@ class UserLibraryModel private constructor(
     enum class LoadState { Loading, Ready, Failed }
     private val _loadState = MutableStateFlow(LoadState.Loading)
     val loadState: StateFlow<LoadState> = _loadState
+    private val _progressLoadState = MutableStateFlow(LoadState.Loading)
+    val progressLoadState: StateFlow<LoadState> = _progressLoadState
+    private val _positionsComplete = MutableStateFlow(false)
+    /** Ready can include just a local projected position; only a full base proves absence. */
+    val positionsComplete: StateFlow<Boolean> = _positionsComplete
 
     private val _savedItems = MutableStateFlow<List<SavedItemEntry>>(emptyList())
     val savedItems: StateFlow<List<SavedItemEntry>> = _savedItems
@@ -147,6 +152,7 @@ class UserLibraryModel private constructor(
     private var subscriptions: MutableList<Job> = mutableListOf()
     private var subscriptionsActive = false
     private var retriesLeft = 5
+    private var hydrationDeadline: Job? = null
 
     fun refresh() {
         val session = currentSession()
@@ -155,11 +161,39 @@ class UserLibraryModel private constructor(
             unsubscribe(); scopedSession = session; scopedOwner = owner; retriesLeft = 5
         }
         if (session == null) { launchGuestOperation { loadGuestData() }; return }
-        if (owner == null) { _loadState.value = LoadState.Loading; return }
+        scheduleHydrationDeadline(session, epoch)
+        if (owner == null) return
         scope.launch { reloadAccount(owner) }
         if (subscriptionsActive) return
         subscriptionsActive = true
         subscribeAll(owner, session, epoch)
+    }
+
+    /** Retry missing snapshots, without throwing away an already-known local projection. */
+    fun retryLoading() {
+        hydrationDeadline?.cancel()
+        hydrationDeadline = null
+        if (_loadState.value == LoadState.Failed) _loadState.value = LoadState.Loading
+        if (_progressLoadState.value == LoadState.Failed) _progressLoadState.value = LoadState.Loading
+        unsubscribeJobs()
+        subscriptionsActive = false
+        retriesLeft = 5
+        refresh()
+    }
+
+    private fun scheduleHydrationDeadline(session: LibrarySyncSession, capturedEpoch: String) {
+        if (hydrationDeadline?.isActive == true ||
+            (_loadState.value != LoadState.Loading && _progressLoadState.value != LoadState.Loading)
+        ) return
+        // Authentication can spend up to 15 seconds restoring Convex; allow it
+        // to recover without showing an unbounded skeleton if the owner never opens.
+        hydrationDeadline = scope.launch {
+            delay(18_000)
+            if (epoch == capturedEpoch && currentSession() == session) {
+                if (_loadState.value == LoadState.Loading) _loadState.value = LoadState.Failed
+                if (_progressLoadState.value == LoadState.Loading) _progressLoadState.value = LoadState.Failed
+            }
+        }
     }
 
     fun partitionChanged(owner: LibrarySyncOwner) { scope.launch { reloadAccount(owner) } }
@@ -174,9 +208,16 @@ class UserLibraryModel private constructor(
             _bookmarks.value = value.items.mapNotNull { item -> item.bookmarkCreatedAt?.let { SavedEntry(item.hadithId, it, hadith = item.hadith) } }
             _favorites.value = value.items.mapNotNull { item -> item.favoriteCreatedAt?.let { SavedEntry(item.hadithId, it, hadith = item.hadith) } }
             _notes.value = value.items.mapNotNull { item -> item.noteContent?.let { SavedEntry(item.hadithId, item.noteCreatedAt ?: item.createdAt, item.noteUpdatedAt ?: item.updatedAt, it, item.hadith) } }
-            _loadState.value = if (value.hasSavedBase || value.items.isNotEmpty()) LoadState.Ready else LoadState.Loading
+            if (value.hasSavedBase || value.items.isNotEmpty()) _loadState.value = LoadState.Ready
+            _positionsComplete.value = value.hasPositionsBase
+            if (value.hasPositionsBase || value.progress.isNotEmpty()) _progressLoadState.value = LoadState.Ready
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { if (epoch == capturedEpoch) _loadState.value = LoadState.Failed }
+        catch (_: Exception) {
+            if (epoch == capturedEpoch) {
+                if (_loadState.value == LoadState.Loading) _loadState.value = LoadState.Failed
+                if (_progressLoadState.value == LoadState.Loading) _progressLoadState.value = LoadState.Failed
+            }
+        }
     }
 
     private fun folderReference(id: String?): SyncFolderReference = when {
@@ -379,7 +420,7 @@ class UserLibraryModel private constructor(
                     if (matches(owner, session, capturedEpoch)) account?.sync?.wake()
                 }
             } } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { subscriptionFailed(owner, session, capturedEpoch) }
+            catch (_: Exception) { subscriptionFailed(owner, session, capturedEpoch, _loadState) }
         })
         subscriptions.add(scope.launch {
             try { reads.positionsSnapshot().collect { value ->
@@ -387,12 +428,15 @@ class UserLibraryModel private constructor(
                 guestData.cachePositionsSnapshot(value, owner)
                 if (matches(owner, session, capturedEpoch)) reloadAccount(owner)
             } } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { subscriptionFailed(owner, session, capturedEpoch) }
+            catch (_: Exception) { subscriptionFailed(owner, session, capturedEpoch, _progressLoadState) }
         })
     }
-    private fun subscriptionFailed(owner: LibrarySyncOwner, session: LibrarySyncSession, capturedEpoch: String) {
+    private fun subscriptionFailed(
+        owner: LibrarySyncOwner, session: LibrarySyncSession, capturedEpoch: String,
+        sourceState: MutableStateFlow<LoadState>
+    ) {
         if (!matches(owner, session, capturedEpoch)) return
-        if (_savedItems.value.isEmpty()) _loadState.value = LoadState.Failed
+        if (sourceState.value == LoadState.Loading) sourceState.value = LoadState.Failed
         subscriptionsActive = false
         if (retriesLeft-- <= 0) return
         scope.launch { delay(1_500); if (matches(owner, session, capturedEpoch)) refresh() }
@@ -400,7 +444,11 @@ class UserLibraryModel private constructor(
     private fun unsubscribeJobs() { subscriptions.forEach { it.cancel() }; subscriptions.clear() }
     private fun unsubscribe() {
         epoch = java.util.UUID.randomUUID().toString()
+        hydrationDeadline?.cancel(); hydrationDeadline = null
         unsubscribeJobs(); subscriptionsActive = false
+        _loadState.value = LoadState.Loading
+        _progressLoadState.value = LoadState.Loading
+        _positionsComplete.value = false
         _savedItems.value = emptyList(); _folders.value = emptyList(); _bookmarks.value = emptyList(); _favorites.value = emptyList(); _notes.value = emptyList(); _progress.value = emptyList()
         undoActions.clear(); undo.clear()
     }
@@ -413,7 +461,12 @@ class UserLibraryModel private constructor(
             if (isSignedIn() || epoch != capturedEpoch) return@async false
             try { block(); true }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { _lastWriteFailed.value = true; _loadState.value = LoadState.Failed; false }
+            catch (_: Exception) {
+                _lastWriteFailed.value = true
+                if (_loadState.value == LoadState.Loading) _loadState.value = LoadState.Failed
+                if (_progressLoadState.value == LoadState.Loading) _progressLoadState.value = LoadState.Failed
+                false
+            }
         }
     }
 
@@ -456,6 +509,8 @@ class UserLibraryModel private constructor(
         _folders.value = snapshot.savedFolders.map { SavedFolder(it.localId, it.name, it.createdAt) }
         rebuildGuestSavedItems(snapshot.savedMemberships)
         _loadState.value = LoadState.Ready
+        _positionsComplete.value = true
+        _progressLoadState.value = LoadState.Ready
     }
 
     private fun rebuildGuestSavedItems(memberships: List<GuestSavedMembership> = emptyList()) {

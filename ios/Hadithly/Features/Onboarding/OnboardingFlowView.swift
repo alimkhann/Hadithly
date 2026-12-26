@@ -1,8 +1,10 @@
 import SwiftUI
+import UIKit
 import UserNotifications
+import AVFoundation
 
 enum OnboardingStep: Int, CaseIterable {
-    // Never renumber persisted steps. Declaration order is the actual journey.
+    // Never renumber persisted steps. New experimental screens append IDs.
     case welcome = 0
     case language = 1
     case appearance = 4
@@ -10,13 +12,23 @@ enum OnboardingStep: Int, CaseIterable {
     case goal = 6
     case reminder = 5
     case account = 3
+    case intent = 7
+    case source = 8
+    case dailyGoal = 9
 
-    var index: Int { Self.allCases.firstIndex(of: self) ?? 0 }
-    var next: OnboardingStep { Self.allCases[min(Self.allCases.count - 1, index + 1)] }
-    var previous: OnboardingStep { Self.allCases[max(0, index - 1)] }
+    static let originalJourney: [Self] = [
+        .welcome, .language, .appearance, .demonstration, .goal, .reminder, .account
+    ]
+    static let extendedJourney: [Self] = [
+        .welcome, .language, .intent, .source, .appearance, .demonstration,
+        .dailyGoal, .goal, .reminder, .account
+    ]
 }
 
 struct OnboardingFlowView: View {
+    #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+    @ObservedObject private var livePreview = LivePreviewObserver.shared
+    #endif
     var firstReadingSource: ((String) -> AsyncThrowingStream<FirstReadingResult, Error>)? = nil
     #if DEBUG
     var replayLanguage: Binding<String>? = nil
@@ -33,20 +45,92 @@ struct OnboardingFlowView: View {
     @Environment(\.colorScheme) private var systemScheme
     @AppStorage("onboarding.la2.step") private var storedStep = 0
     @AppStorage("onboarding.la2.visited") private var visited = 0
+    @AppStorage("onboarding.languageRequestSession") private var languageRequestSession = ""
     @AppStorage("notifications.onboardingPromptPending") private var notificationPromptPending = false
     @State private var movingBack = false
+    @State private var pageVisible = true
+    @State private var pageEntering = true
+    @State private var welcomeCTAVisible = false
+    @State private var welcomeCTAReady = false
+    @State private var backButtonShown = false
+    @State private var ctaEntering = true
+    @State private var ctaProgress = 1.0
+    @State private var ctaAvailableVisual = true
+    @State private var accountGuestSpace = false
+    @State private var footerHeight: CGFloat = 104
+    @State private var welcomeFooterHeight: CGFloat = 104
+    @State private var welcomeShelfFrame = CGRect.zero
+    @State private var themeShelfFrame = CGRect.zero
+    @State private var socialSource: OnboardingSocialSource?
+    @AppStorage("onboarding.explicitDailyGoal") private var explicitDailyGoal = false
+    @State private var goalInputEditing = false
+    @State private var goalKeyboardExit = false
+    @State private var keyboardVisible = false
+    @State private var notificationSettingsReturn = false
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @AppStorage("onboarding.readingMinutes") private var minutes = 5
+    @State private var previewNotificationStatus: UNAuthorizationStatus = .notDetermined
+    @State private var previewNotificationAttemptFailed = false
+    @State private var previewNotificationRequestID: UUID?
+    private var previewNotificationDenied: Bool { previewNotificationStatus == .denied }
+    @State private var wordmarkVisible = false
+    @State private var backdropVisible = false
+    @State private var audioFinished = false
+    @State private var welcomeAudioActivated = false
+    @State private var completingAccount = false
+    @State private var completionTask: Task<Void, Never>?
+    @State private var furthestStepIndex = 0
+    @ScaledMetric(relativeTo: .title2) private var onboardingWordmarkWidth = 137.0
+    @State private var transitionPending = false
+    @State private var queuedBack = false
+    @State private var pageTransitionTask: Task<Void, Never>?
+    @State private var intent: Set<OnboardingIntent> = []
+    @AppStorage("onboarding.localIntentCodes") private var localIntentCodes = ""
+    @AppStorage("onboarding.localAcquisition") private var localAcquisition = ""
+    @AppStorage("onboarding.localSocialSource") private var localSocialSource = ""
+    @State private var acquisition: OnboardingAcquisition?
+    @State private var hasEnteredOnboarding = false
+    @AppStorage("onboarding.readingWeekdays") private var readingWeekdays = 0b1111111
+    @AppStorage("onboarding.readingWeekdaysMondayFirst") private var readingWeekdaysMondayFirst = false
     @State private var previewScene: ReaderPreset?
     @State private var completedCreation: Bool?
-    @State private var translationDraft: TranslationDisclosure?
     @State private var showingSignIn = false
     @State private var reading = FirstReadingPhase.loading
     @State private var retry = 0
     @State private var recordedReading = false
+    @State private var seenPreviewAILocales: Set<String> = []
     @State private var askingPermission = false
     @State private var openReading: ReaderOpenTarget?
     @Namespace private var readerEntry
+    @Namespace private var authMorph
 
-    private var step: OnboardingStep { OnboardingStep(rawValue: storedStep) ?? .welcome }
+    private var journey: [OnboardingStep] {
+        usesExtendedJourney ? OnboardingStep.extendedJourney : OnboardingStep.originalJourney
+    }
+    private var isProductOnboarding: Bool {
+        !extendedPreview && firstReadingSource == nil && replayLanguage == nil
+    }
+    private var usesExtendedJourney: Bool { extendedPreview || isProductOnboarding }
+    private var step: OnboardingStep {
+        // The saved step is cleared on completion, but the retained scenery
+        // view must not jump back to Welcome while Home is mounting beneath it.
+        if completingAccount { return .account }
+        let value = OnboardingStep(rawValue: storedStep) ?? .welcome
+        return journey.contains(value) ? value : .welcome
+    }
+    private var stepIndex: Int { journey.firstIndex(of: step) ?? 0 }
+    private var nextStep: OnboardingStep { journey[min(journey.count - 1, stepIndex + 1)] }
+    private var previousStep: OnboardingStep { journey[max(0, stepIndex - 1)] }
+    private var extendedPreview: Bool {
+        #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+        return AppMode.isFunctionalLocalPreview || (AutomationContext.allows("-NativeFinishingFixture") &&
+            ["welcome", "intent", "source", "reading-language", "daily-goal", "weekly-goal", "reading-demo", "onboarding-notifications", "onboarding-account"]
+                .contains(AutomationContext.finishingScreen ?? ""))
+        #else
+        return false
+        #endif
+    }
     private var preferences: ReaderPreferences { environment.preferences.preferences }
     private var scene: ReaderPreset { previewScene ?? preferences.appScenery(systemDark: systemScheme == .dark) }
     private var currentPalette: ReaderPalette { .resolved(scene, dark: true) }
@@ -55,10 +139,19 @@ struct OnboardingFlowView: View {
     }
 
     private var readingLocale: String? {
-        step == .appearance || step == .demonstration ? translationLocale : nil
+        !extendedPreview && (step == .appearance || step == .demonstration) ? translationLocale : nil
     }
 
     var body: some View {
+        #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+        return AnyView(livePreviewContent)
+        #else
+        return livePreviewContent
+        #endif
+    }
+
+    @ViewBuilder
+    var livePreviewContent: some View {
         NavigationStack {
             GeometryReader { screen in
                 let insets = screen.safeAreaInsets
@@ -67,32 +160,128 @@ struct OnboardingFlowView: View {
                 let spread = ReadingStage.showsSpread(
                     size: screen.size, regularWidth: widthClass == .regular,
                     accessibility: typeSize.isAccessibilitySize, division: division)
-                if step == .welcome && spread {
-                    WideWelcomeView(position: $welcomePosition, division: division) { footer }
-                        .transition(stepTransition)
-                } else {
-                    VStack(spacing: 0) {
-                        if step != .welcome { header.frame(maxWidth: ReadingStage.column).zIndex(1) }
-                        page
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .id(step)
-                            .transition(stepTransition)
-                        footer.frame(maxWidth: ReadingStage.column).zIndex(1)
+                ZStack(alignment: .top) {
+                    if #available(iOS 18.0, *), cinematicJourney {
+                        CinematicWelcomeView(
+                            scene: scene, returning: hasEnteredOnboarding || step != .welcome,
+                            pageActive: step == .welcome && !transitionPending && pageVisible,
+                            onWordmarkReady: revealWordmark,
+                            onBackdropReady: revealBackdrop,
+                            onExplore: { welcomeAudioActivated = true },
+                            onActionsReady: { welcomeCTAReady = true },
+                            onShelfFrameChanged: { welcomeShelfFrame = $0 }
+                        ) { Color.clear.frame(height: welcomeFooterHeight) }
+                            .environment(\.onboardingPageProgress, step == .welcome && pageVisible ? 1 : 0)
+                            .allowsHitTesting(step == .welcome && !transitionPending)
+                            .accessibilityHidden(step != .welcome)
                     }
-                    .padding(.leading, division.flatMap { $0.lowerBound < $0.upperBound ? $0.upperBound : nil } ?? 0)
-                    .environment(\.onboardingMidpoint, midpoint)
+                    if !cinematicJourney || step != .welcome {
+                        if step == .welcome && spread {
+                            WideWelcomeView(position: $welcomePosition, division: division) { footer }
+                                .transition(stepTransition)
+                        } else {
+                            VStack(spacing: 0) {
+                                if step != .welcome {
+                                    header.frame(maxWidth: ReadingStage.column)
+                                        .modifier(OnboardingCompletionBeat(leaving: completingAccount, index: 0))
+                                        .zIndex(1)
+                                }
+                                page
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .id(step)
+                                    .transition(sequencedJourney ? .identity : stepTransition)
+                                    .environment(\.onboardingPageProgress, sequencedJourney ? (pageVisible ? 1 : 0) : nil)
+                                    .modifier(OnboardingPageMotion(visible: !sequencedJourney || pageVisible, reduced: reducedMotion, sequenced: sequencedJourney))
+                                    .accessibilityHidden(sequencedJourney && (!pageVisible || transitionPending))
+                                    .allowsHitTesting(!transitionPending)
+                                if cinematicJourney {
+                                    Color.clear.frame(height: step == .account ? max(230, footerHeight) : footerHeight)
+                                        .accessibilityHidden(true)
+                                } else {
+                                    footer
+                                        .frame(maxWidth: ReadingStage.column)
+                                        .modifier(OnboardingPageMotion(visible: !sequencedJourney || pageVisible, reduced: reducedMotion))
+                                        .allowsHitTesting(!transitionPending)
+                                        .zIndex(1)
+                                }
+                            }
+                            .padding(.leading, division.flatMap { $0.lowerBound < $0.upperBound ? $0.upperBound : nil } ?? 0)
+                            .environment(\.onboardingMidpoint, midpoint)
+                        }
+                    }
+                    if cinematicJourney {
+                        Image("HadithlyWordmark")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: min(onboardingWordmarkWidth, screen.size.width * 0.68))
+                            .padding(.top, Theme.Spacing.xl)
+                            .opacity(wordmarkVisible || step != .welcome ? 1 : 0)
+                            .offset(y: wordmarkVisible || step != .welcome || reducedMotion ? 0 : 12)
+                            .blur(radius: wordmarkVisible || step != .welcome || reducedMotion ? 0 : 11)
+                            .accessibilityLabel(Text(verbatim: "Hadithly"))
+                            .accessibilityHidden(!wordmarkVisible && step == .welcome)
+                            .allowsHitTesting(false)
+                            .modifier(OnboardingCompletionBeat(leaving: completingAccount, index: 0))
+                            .zIndex(2)
+                    }
                 }
+                .overlay(alignment: .bottom) {
+                    if cinematicJourney {
+                        persistentFooter
+                            .frame(maxWidth: ReadingStage.column)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                if height > 0 {
+                                    footerHeight = height
+                                    if step == .welcome { welcomeFooterHeight = height }
+                                }
+                            }
+                            .modifier(OnboardingPageMotion(visible: step == .welcome ? welcomeCTAVisible : (extendedPreview || pageVisible), reduced: reducedMotion))
+                            .allowsHitTesting(!transitionPending && (step != .welcome || welcomeCTAReady))
+                            .accessibilityHidden(transitionPending || (step == .welcome && !welcomeCTAReady))
+                    }
+                }
+                .coordinateSpace(name: "hadithly.onboarding.navigation")
+                .contentShape(Rectangle())
+                .simultaneousGesture(edgeNavigation(width: screen.size.width))
             }
-            .animation(reducedMotion ? nil : .smooth(duration: 0.32), value: storedStep)
-            .animation(reducedMotion ? nil : .snappy(duration: 0.36), value: showingSignIn)
+            .animation(reducedMotion || sequencedJourney ? nil : .smooth(duration: 0.32), value: storedStep)
+            .animation(reducedMotion ? nil : .smooth(duration: 0.42), value: showingSignIn)
+            .animation(reducedMotion ? nil : .smooth(duration: 0.32), value: previewNotificationStatus)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                keyboardVisible = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+                keyboardVisible = false
+            }
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active, notificationSettingsReturn else { return }
+                notificationSettingsReturn = false
+                guard step == .reminder else { return }
+                Task { await requestPreviewNotifications(returning: true) }
+            }
+            .task(id: step) {
+                guard extendedPreview, step == .reminder, replayLanguage == nil else { return }
+                let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+                guard !Task.isCancelled, step == .reminder, !askingPermission else { return }
+                previewNotificationStatus = status
+            }
             .background {
                 ZStack {
-                    WadiRumBackdrop(theme: .dark, scene: scene)
-                        .id(scene)
-                        .transition(reducedMotion ? .opacity : .scenicWave)
+                    if cinematicJourney {
+                        Color.black
+                        OnboardingAnimatedBackdrop(
+                            scene: scene, visible: backdropVisible || step != .welcome,
+                            audioEnabled: (welcomeAudioActivated || extendedPreview) && !showingSignIn && !audioFinished)
+                            .opacity(backdropVisible || step != .welcome ? 1 : 0)
+                            .animation(reducedMotion ? nil : .easeInOut(duration: 1.95), value: backdropVisible)
+                    } else {
+                        WadiRumBackdrop(theme: .dark, scene: scene)
+                            .id(scene)
+                            .transition(reducedMotion ? .opacity : .scenicWave)
+                    }
                 }
                 .ignoresSafeArea()
-                .animation(reducedMotion ? nil : .easeOut(duration: 0.58), value: scene)
+                .animation(reducedMotion || sequencedJourney ? nil : .easeOut(duration: 0.58), value: scene)
             }
             .foregroundStyle(currentPalette.textPrimary)
             .environment(\.readerPalette, currentPalette)
@@ -105,49 +294,186 @@ struct OnboardingFlowView: View {
             )
             .readerEntryCover(item: $openReading, in: readerEntry)
             .onAppear {
+                if UUID(uuidString: languageRequestSession) == nil {
+                    languageRequestSession = UUID().uuidString.lowercased()
+                }
                 notificationPromptPending = false
+                if isProductOnboarding && !readingWeekdaysMondayFirst {
+                    readingWeekdays = ((readingWeekdays & 1) << 6) | ((readingWeekdays & 0b1111111) >> 1)
+                    readingWeekdaysMondayFirst = true
+                }
+                if usesExtendedJourney && replayLanguage == nil {
+                    intent = Set(localIntentCodes.split(separator: ",").compactMap { OnboardingIntent(rawValue: String($0)) })
+                    acquisition = OnboardingAcquisition(rawValue: localAcquisition)
+                    socialSource = OnboardingSocialSource(rawValue: localSocialSource)
+                }
+                furthestStepIndex = stepIndex
+                ctaAvailableVisual = primaryChoiceReady
+                accountGuestSpace = step == .account
+                if cinematicJourney && step != .welcome {
+                    wordmarkVisible = true; backdropVisible = true
+                    welcomeCTAVisible = true; welcomeCTAReady = true; backButtonShown = true
+                }
                 recordStep()
             }
-            .onChange(of: storedStep) { _, _ in recordStep() }
+            .onChange(of: intent) { _, value in
+                if usesExtendedJourney && replayLanguage == nil { localIntentCodes = value.map(\.rawValue).sorted().joined(separator: ",") }
+            }
+            .onChange(of: acquisition) { _, value in
+                if usesExtendedJourney && replayLanguage == nil { localAcquisition = value?.rawValue ?? "" }
+            }
+            .onChange(of: socialSource) { _, value in
+                if usesExtendedJourney && replayLanguage == nil { localSocialSource = value?.rawValue ?? "" }
+            }
+            .onChange(of: primaryChoiceReady) { _, value in
+                withAnimation(reducedMotion ? nil : .easeInOut(duration: 0.28)) {
+                    ctaAvailableVisual = value
+                }
+            }
+            .onChange(of: storedStep) { _, _ in
+                if step != .reminder {
+                    notificationSettingsReturn = false
+                    previewNotificationAttemptFailed = false
+                    if previewNotificationRequestID != nil {
+                        previewNotificationRequestID = nil
+                        askingPermission = false
+                    }
+                }
+                furthestStepIndex = max(furthestStepIndex, stepIndex)
+                recordStep()
+            }
+            .onDisappear { pageTransitionTask?.cancel() }
         }
     }
 
     private var header: some View {
-        HStack {
-            OnboardingBackButton(closing: showingSignIn) {
-                if showingSignIn { cancelSignIn() } else { move(to: step.previous) }
-            }
-            .disabled(askingPermission)
-            Spacer(minLength: Theme.Spacing.lg)
-            HStack(spacing: Theme.Spacing.xs) {
-                ForEach(OnboardingStep.allCases, id: \.self) { item in
-                    Capsule()
-                        .fill(currentPalette.interactive.opacity(item.index <= step.index ? 1 : 0.23))
-                        .frame(width: 18, height: 4)
+        ZStack {
+            HStack {
+                OnboardingBackButton(closing: showingSignIn) {
+                    navigateBack()
+                }
+                .disabled(askingPermission && !extendedPreview)
+                .allowsHitTesting(!transitionPending || (pageEntering && pageVisible))
+                .accessibilityHidden(transitionPending && (!pageEntering || !pageVisible))
+                .modifier(OnboardingPageMotion(visible: !cinematicJourney || backButtonShown, reduced: reducedMotion))
+                Spacer(minLength: Theme.Spacing.lg)
+                if !sequencedJourney {
+                    HStack(spacing: Theme.Spacing.xs) {
+                        ForEach(journey, id: \.self) { item in
+                            Capsule()
+                                .fill(currentPalette.interactive.opacity((journey.firstIndex(of: item) ?? 0) <= stepIndex ? 1 : 0.23))
+                                .frame(width: 18, height: 4)
+                        }
+                    }
+                    .accessibilityHidden(true)
                 }
             }
-            .accessibilityHidden(true)
         }
+        .frame(minHeight: 44)
         .padding(.horizontal, Theme.Spacing.xl)
+        .padding(.top, sequencedJourney ? Theme.Spacing.sm : 0)
     }
 
     @ViewBuilder private var page: some View {
         switch step {
         case .welcome: WelcomeView(position: $welcomePosition)
+        case .intent: OnboardingIntentPage(selection: $intent)
+        case .source: OnboardingAcquisitionPage(selection: $acquisition, socialSource: $socialSource)
         case .language:
             LanguagePickerView(
                 selection: replayLanguage
                     ?? Binding(
-                        get: { preferences.uiLocale },
-                        set: { environment.preferences.setUILocale($0) }
+                        get: { extendedPreview ? translationLocale : preferences.uiLocale },
+                        set: { code in
+                            if usesExtendedJourney {
+                                environment.preferences.setUILocale(code)
+                                environment.preferences.setTranslationLocale(code)
+                                environment.preferences.setReadingTextMode(code == "ar" ? .arabic : .both)
+                            } else {
+                                environment.preferences.setUILocale(code)
+                            }
+                        }
                     ),
-                title: "App language"
+                title: usesExtendedJourney ? "la2.language" : "App language",
+                onboardingRequestID: (extendedPreview || isProductOnboarding) && !languageRequestSession.isEmpty ? languageRequestSession : nil,
+                redEarthPresentation: isProductOnboarding
             )
             .padding(.top, Theme.Spacing.lg - Theme.Spacing.md)
         case .appearance:
-            OnboardingAppearance(selection: Binding(get: { scene }, set: { previewScene = $0 }))
+            OnboardingAppearance(selection: Binding(get: { scene }, set: { previewScene = $0 }),
+                                 onShelfFrameChanged: { themeShelfFrame = $0 })
         case .demonstration:
-            FirstReadingContent(
+            #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+            if extendedPreview {
+                PreviewFirstReadingPage(
+                    language: replayLanguage ?? Binding(
+                        get: { preferences.translationLocale },
+                        set: { environment.preferences.setTranslationLocale($0) }
+                    ),
+                    mode: Binding(
+                        get: { preferences.readingTextMode },
+                        set: { environment.preferences.setReadingTextMode($0) }
+                    ),
+                    seenAI: $seenPreviewAILocales
+                )
+            } else {
+                standardFirstReading
+            }
+            #else
+            standardFirstReading
+            #endif
+        case .dailyGoal:
+            CenteredOnboardingPage(title: "Set your daily reading goal", identifier: "onboarding.dailyGoal",
+                                   keyboardCompact: goalInputEditing || goalKeyboardExit) {
+                OnboardingMinuteGoalInput(minutes: Binding(
+                    get: { minutes },
+                    set: {
+                        minutes = $0
+                        if extendedPreview { explicitDailyGoal = true }
+                    }
+                ), keyboardActive: $goalInputEditing)
+            }
+        case .goal:
+            OnboardingWeeklyGoal(showsMinutes: !usesExtendedJourney, onSelectionChanged: {
+                if extendedPreview { explicitDailyGoal = true }
+            })
+        case .reminder:
+            #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+            if extendedPreview {
+                CenteredOnboardingPage(title: "Daily hadith", identifier: "onboarding.notifications") {
+                    OnboardingNotificationPreview(
+                        hadith: PreviewFirstReadingSample.displayedPreviewText(for: translationLocale),
+                        minutes: minutes,
+                        source: PreviewFirstReadingSample.reference,
+                        scene: scene
+                    )
+                }
+            } else {
+                OnboardingReminder()
+            }
+            #else
+            OnboardingReminder()
+            #endif
+        case .account:
+            OnboardingPage(staggerChildren: false) {
+                Text("la2.account_title").appFont(.largeTitle, weight: .bold).accessibilityAddTraits(.isHeader)
+                    .modifier(OnboardingStagger(index: 0, count: 3))
+                    .modifier(OnboardingCompletionBeat(leaving: completingAccount, index: 1))
+                Text("la2.account_body").appFont(.body)
+                    .modifier(OnboardingStagger(index: 1, count: 3))
+                    .modifier(OnboardingCompletionBeat(leaving: completingAccount, index: 2))
+                Spacer(minLength: Theme.Spacing.lg)
+                AccountShelfArt()
+                    .frame(maxWidth: .infinity)
+                    .modifier(OnboardingStagger(index: 2, count: 3))
+                    .modifier(OnboardingCompletionBeat(leaving: completingAccount, index: 3))
+                Spacer(minLength: Theme.Spacing.lg)
+            }
+        }
+    }
+
+    private var standardFirstReading: some View {
+        FirstReadingContent(
                 store: replayLanguage == nil ? environment.preferences : nil,
                 phase: reading.forLocale(translationLocale),
                 onRetry: { retry += 1 },
@@ -163,30 +489,210 @@ struct OnboardingFlowView: View {
                     }
                 }
             )
-        case .goal: OnboardingWeeklyGoal()
-        case .reminder: OnboardingReminder()
-        case .account:
-            OnboardingPage {
-                Text("la2.account_title").appFont(.largeTitle, weight: .bold).accessibilityAddTraits(.isHeader)
-                Text("la2.account_body").appFont(.body)
-                if replayLanguage == nil, !showingSignIn, let choice = environment.preferences.translationDisclosure() {
-                    AutomaticTranslationControl(
-                        store: environment.preferences, prefix: "onboarding",
-                        draft: Binding(
-                            get: { translationDraft?.enabled ?? choice.enabled },
-                            set: { translationDraft?.enabled = $0 }
-                        )
-                    )
-                    .onAppear {
-                        if translationDraft == nil { translationDraft = choice }
-                    }
-                }
-                Spacer(minLength: Theme.Spacing.lg)
-                AccountShelfArt(expanded: showingSignIn)
-                    .frame(maxWidth: .infinity)
-                Spacer(minLength: Theme.Spacing.lg)
+    }
+
+    private var cinematicJourney: Bool {
+        if #available(iOS 18.0, *) {
+            if extendedPreview { return true }
+            return !AutomationContext.isActive && !AppMode.isPrivatePreview
+                && firstReadingSource == nil && replayLanguage == nil && widthClass != .regular
+        }
+        return false
+    }
+
+    private var sequencedJourney: Bool { extendedPreview || cinematicJourney }
+
+    private func revealWordmark() {
+        guard !wordmarkVisible else { return }
+        withAnimation(reducedMotion ? nil : .timingCurve(0.25, 0.46, 0.3, 1, duration: 0.70)) {
+            wordmarkVisible = true
+        }
+        withAnimation(reducedMotion ? nil : .timingCurve(0.25, 0.46, 0.3, 1, duration: 0.70).delay(0.70)) {
+            welcomeCTAVisible = true
+        }
+    }
+
+    private func revealBackdrop() { backdropVisible = true }
+
+    private func primaryTitleKey(for step: OnboardingStep) -> String {
+        switch step {
+        case .welcome: "la2.get_started"
+        case .account: replayLanguage == nil ? "la2.sign_in" : "End preview"
+        case .reminder: replayLanguage != nil ? "la2.continue" : onboardingNotificationTitle(previewNotificationStatus)
+        default: "la2.continue"
+        }
+    }
+
+    private var persistentPrimaryTitle: LocalizedStringKey { LocalizedStringKey(primaryTitleKey(for: step)) }
+
+    private var primaryChoiceReady: Bool {
+        switch step {
+        case .intent: !intent.isEmpty
+        case .source: acquisition != nil && (acquisition != .social || socialSource != nil)
+        default: true
+        }
+    }
+
+    private var primaryCanActivate: Bool {
+        primaryChoiceReady && !transitionPending && !askingPermission
+            && (step != .welcome || welcomeCTAReady)
+    }
+
+    private func requestPreviewNotifications(returning: Bool = false) async {
+        guard step == .reminder, !askingPermission, !transitionPending else { return }
+        let requestID = UUID()
+        previewNotificationRequestID = requestID
+        askingPermission = true
+        let fallback = Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            guard step == .reminder, previewNotificationRequestID == requestID else { return }
+            previewNotificationAttemptFailed = true
+        }
+        defer {
+            fallback.cancel()
+            if previewNotificationRequestID == requestID {
+                askingPermission = false
+                previewNotificationRequestID = nil
             }
         }
+        let session = currentLibrarySession()
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        guard step == .reminder, previewNotificationRequestID == requestID, !Task.isCancelled else { return }
+        previewNotificationStatus = status
+
+        if status == .denied {
+            if !returning, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                notificationSettingsReturn = true
+                openURL(url) { accepted in
+                    if !accepted { notificationSettingsReturn = false }
+                }
+            }
+            return
+        }
+        if onboardingNotificationsGranted(status) {
+            recordOnboardingNotificationPermission(environment, session: session, refreshRegistration: true)
+            move(to: .account)
+            return
+        }
+        guard !returning else { return }
+        previewNotificationAttemptFailed = false
+        #if DEBUG
+        if AppMode.isFunctionalLocalPreview { print("Functional preview: requesting notification permission") }
+        #endif
+        let granted: Bool
+        if AutomationContext.isActive {
+            granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        } else {
+            granted = await environment.push.requestAuthorizationAndRegister()
+        }
+        guard step == .reminder, previewNotificationRequestID == requestID, !Task.isCancelled else { return }
+        previewNotificationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        guard step == .reminder, previewNotificationRequestID == requestID, !Task.isCancelled else { return }
+        #if DEBUG
+        if AppMode.isFunctionalLocalPreview {
+            print("Functional preview: notification permission returned granted=\(granted), status=\(previewNotificationStatus.rawValue)")
+        }
+        #endif
+        if onboardingNotificationsGranted(previewNotificationStatus) {
+            recordOnboardingNotificationPermission(environment, session: session, refreshRegistration: false)
+            move(to: .account)
+        } else {
+            previewNotificationAttemptFailed = true
+        }
+    }
+
+    private var persistentPrimaryIdentifier: String {
+        step == .welcome ? (welcomeCTAReady ? "onboarding.getStarted" : "onboarding.preparingStart") : step == .account && replayLanguage == nil ? "onboarding.signIn" : "onboarding.continue"
+    }
+
+    private func activatePersistentPrimary() {
+        guard primaryCanActivate else { return }
+        switch step {
+        case .account:
+            if replayLanguage != nil { onComplete() }
+            else {
+                completedCreation = nil
+                environment.analytics.record(.onboardingStepAuthStarted)
+                showingSignIn = true
+            }
+        case .reminder:
+            if replayLanguage != nil { move(to: .account) }
+            else { Task { await requestPreviewNotifications() } }
+        default:
+            if replayLanguage == nil && step == .welcome { environment.analytics.startOnboarding() }
+            if replayLanguage == nil && step == .appearance { environment.preferences.setAppScene(scene, dark: true) }
+            move(to: nextStep)
+        }
+    }
+
+    @ViewBuilder private var persistentFooter: some View {
+        Group {
+        if !extendedPreview && step != .welcome {
+            footer
+        } else if step == .account && showingSignIn {
+            footer
+                .transition(.opacity.combined(with: .offset(y: reducedMotion ? 0 : 12)))
+        } else {
+            VStack(spacing: 0) {
+                if step == .reminder && replayLanguage == nil && !onboardingNotificationsGranted(previewNotificationStatus)
+                    && (previewNotificationDenied || previewNotificationAttemptFailed) {
+                    secondary("Skip") {
+                        environment.clearOnboardingNotificationGrant()
+                        move(to: nextStep)
+                    }
+                    .accessibilityIdentifier("onboarding.notNow")
+                    .padding(.bottom, Theme.Spacing.sm)
+                    .transition(.opacity.combined(with: .offset(y: reducedMotion ? 0 : 8)))
+                }
+                OnboardingPrimaryButton(persistentPrimaryTitle,
+                    wave: OnboardingCTAWave(progress: ctaProgress, entering: ctaEntering, reduced: reducedMotion),
+                    available: primaryChoiceReady,
+                    appearanceAvailable: ctaAvailableVisual,
+                    action: activatePersistentPrimary)
+                    .modifier(OnboardingAuthPrimaryMorph(namespace: step == .account && !reducedMotion ? authMorph : nil))
+                    .modifier(OnboardingCompletionBeat(leaving: completingAccount, index: 4))
+                    .accessibilityIdentifier(persistentPrimaryIdentifier)
+                    .allowsHitTesting(primaryCanActivate)
+                    .disabled(!primaryChoiceReady)
+                if step == .account && replayLanguage == nil {
+                    secondary("la2.guest") { finish(.onboardingCompletedGuest, audience: .guest) }
+                        .accessibilityIdentifier("onboarding.guest")
+                        .modifier(OnboardingPageMotion(visible: accountGuestSpace && pageVisible, reduced: reducedMotion))
+                        .modifier(OnboardingCompletionBeat(leaving: completingAccount, index: 5))
+                        .frame(height: accountGuestSpace ? 44 : 0)
+                        .padding(.top, accountGuestSpace ? Theme.Spacing.sm : 0)
+                        .accessibilityHidden(!accountGuestSpace)
+                        .allowsHitTesting(accountGuestSpace && !transitionPending)
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.xl)
+            .padding(.top, Theme.Spacing.xl)
+            .padding(.bottom, Theme.Spacing.xl)
+        }
+        }
+        .animation(reducedMotion ? nil : .smooth(duration: 0.38), value: step == .account)
+    }
+
+    private func edgeNavigation(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 24, coordinateSpace: .named("hadithly.onboarding.navigation"))
+            .onEnded { gesture in
+                guard sequencedJourney, width > 0 else { return }
+                let dx = gesture.translation.width
+                guard abs(dx) > 52, abs(dx) > abs(gesture.translation.height) * 1.6 else { return }
+                if step == .welcome && welcomeShelfFrame.contains(gesture.startLocation) { return }
+                if step == .appearance && themeShelfFrame.contains(gesture.startLocation) { return }
+                let rtl = layoutDirection == .rightToLeft
+                let leading = rtl ? gesture.startLocation.x >= width - 28 : gesture.startLocation.x <= 28
+                let trailing = rtl ? gesture.startLocation.x <= 28 : gesture.startLocation.x >= width - 28
+                let forwardMotion = rtl ? dx > 0 : dx < 0
+                if leading && !forwardMotion && stepIndex > 0 {
+                    AppHaptics.impact(.soft)
+                    navigateBack()
+                } else if !transitionPending && trailing && forwardMotion && stepIndex < furthestStepIndex && !showingSignIn && primaryChoiceReady {
+                    AppHaptics.impact(.soft)
+                    move(to: nextStep)
+                }
+            }
     }
 
     @ViewBuilder private var footer: some View {
@@ -203,11 +709,17 @@ struct OnboardingFlowView: View {
                     SignInView(
                         onAuthenticated: {
                             let captured = currentLibrarySession()
-                            await environment.completeSignIn()
+                            if !AppMode.isFunctionalLocalPreview { await environment.completeSignIn() }
+                            guard !Task.isCancelled else { return }
                             guard let captured, currentLibrarySession() == captured else {
                                 environment.analytics.record(.onboardingStepAuthFailed)
                                 return
                             }
+                            #if DEBUG
+                            if AppMode.isFunctionalLocalPreview {
+                                print("Functional preview auth: verified current Clerk session; starting local handoff")
+                            }
+                            #endif
                             finish(
                                 completedCreation == true
                                     ? .onboardingCompletedAccountNew
@@ -217,8 +729,10 @@ struct OnboardingFlowView: View {
                         }, onDismiss: cancelSignIn, onCreationResult: { completedCreation = $0 },
                         onAuthenticationFailure: {
                             environment.analytics.record(.onboardingStepAuthFailed)
-                        }, embeddedInNavigation: true, providersOnly: true
+                        }, embeddedInNavigation: true, providersOnly: true,
+                        onboardingMorphNamespace: cinematicJourney && !reducedMotion ? authMorph : nil
                     )
+                    .modifier(OnboardingCompletionBeat(leaving: completingAccount, index: 5))
                     .transition(.opacity.combined(with: .offset(y: reducedMotion ? 0 : 16)))
                 } else {
                     VStack(spacing: Theme.Spacing.sm) {
@@ -228,13 +742,69 @@ struct OnboardingFlowView: View {
                             showingSignIn = true
                         }
                         .accessibilityIdentifier("onboarding.signIn")
+                        .modifier(OnboardingCompletionBeat(leaving: completingAccount, index: 4))
                         secondary("la2.guest") { finish(.onboardingCompletedGuest, audience: .guest) }
                             .accessibilityIdentifier("onboarding.guest")
+                            .modifier(OnboardingCompletionBeat(leaving: completingAccount, index: 5))
                     }
                     .transition(.opacity)
                 }
             case .reminder:
                 ReminderActions(busy: $askingPermission) { move(to: .account) }
+            case .intent, .source:
+                VStack(spacing: Theme.Spacing.sm) {
+                    OnboardingPrimaryButton("la2.continue") {
+                        guard primaryChoiceReady else { return }
+                        move(to: nextStep)
+                    }
+                    .disabled(!primaryChoiceReady)
+                    .accessibilityIdentifier("onboarding.continue")
+                    if isProductOnboarding {
+                        secondary("Not now") {
+                            if step == .intent { intent = [] }
+                            else { acquisition = nil; socialSource = nil }
+                            move(to: nextStep)
+                        }
+                        .accessibilityIdentifier("onboarding.skipSurvey")
+                    }
+                }
+            case .dailyGoal where isProductOnboarding:
+                VStack(spacing: Theme.Spacing.sm) {
+                    OnboardingPrimaryButton("la2.continue") { move(to: nextStep) }
+                        .accessibilityIdentifier("onboarding.continue")
+                    secondary("Not now") {
+                        explicitDailyGoal = false
+                        move(to: .reminder)
+                    }
+                    .accessibilityIdentifier("onboarding.skipGoal")
+                }
+            case .goal where isProductOnboarding:
+                VStack(spacing: Theme.Spacing.sm) {
+                    OnboardingPrimaryButton("Save") {
+                        guard ReadingGoal(minutes: minutes, weekdays: readingWeekdays).isValid else { return }
+                        explicitDailyGoal = true
+                        move(to: nextStep)
+                    }
+                    .disabled(!ReadingGoal(minutes: minutes, weekdays: readingWeekdays).isValid)
+                    .accessibilityIdentifier("onboarding.continue")
+                    secondary("Not now") {
+                        explicitDailyGoal = false
+                        move(to: nextStep)
+                    }
+                    .accessibilityIdentifier("onboarding.skipGoal")
+                }
+            case .goal where extendedPreview:
+                VStack(spacing: Theme.Spacing.sm) {
+                    OnboardingPrimaryButton("la2.continue") {
+                        move(to: nextStep)
+                    }
+                    .accessibilityIdentifier("onboarding.continue")
+                    secondary("Not now") {
+                        readingWeekdays = 0
+                        move(to: nextStep)
+                    }
+                    .accessibilityIdentifier("onboarding.skipGoal")
+                }
             default:
                 let title: LocalizedStringKey = step == .welcome ? "la2.get_started" : "la2.continue"
                 OnboardingPrimaryButton(title) {
@@ -242,7 +812,7 @@ struct OnboardingFlowView: View {
                     if replayLanguage == nil && step == .appearance {
                         environment.preferences.setAppScene(scene, dark: true)
                     }
-                    move(to: step.next)
+                    move(to: nextStep)
                 }
                 .accessibilityIdentifier(step == .welcome ? "onboarding.getStarted" : "onboarding.continue")
             }
@@ -252,7 +822,18 @@ struct OnboardingFlowView: View {
         .padding(.bottom, step == .reminder || step == .account ? Theme.Spacing.sm : Theme.Spacing.xl)
     }
 
+    private func navigateBack() {
+        guard !completingAccount else { return }
+        if showingSignIn { cancelSignIn(); return }
+        if transitionPending {
+            if pageEntering && pageVisible { queuedBack = true }
+            return
+        }
+        move(to: previousStep)
+    }
+
     private func cancelSignIn() {
+        guard !completingAccount else { return }
         environment.analytics.record(.onboardingStepAuthCancelled)
         showingSignIn = false
     }
@@ -266,9 +847,93 @@ struct OnboardingFlowView: View {
     }
 
     private func move(to destination: OnboardingStep) {
-        movingBack = destination.index < step.index
-        if replayLanguage == nil { previewScene = nil }
-        storedStep = destination.rawValue
+        guard step != destination, !transitionPending else { return }
+        if AppMode.isFunctionalLocalPreview, replayLanguage == nil, step == .goal,
+            destination == nextStep, readingWeekdays != 0 {
+            explicitDailyGoal = true
+        }
+        if step == .reminder, previewNotificationRequestID != nil {
+            previewNotificationRequestID = nil
+            askingPermission = false
+        }
+        if sequencedJourney && (keyboardVisible || (step == .dailyGoal && goalInputEditing)) {
+            if step == .dailyGoal { goalKeyboardExit = true }
+            goalInputEditing = false
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            transitionPending = true
+            pageTransitionTask?.cancel()
+            pageTransitionTask = Task { @MainActor in
+                do { try await Task.sleep(for: .milliseconds(330)) } catch { return }
+                keyboardVisible = false
+                transitionPending = false
+                move(to: destination)
+            }
+            return
+        }
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        movingBack = (journey.firstIndex(of: destination) ?? 0) < stepIndex
+        if step == .welcome && destination != .welcome { hasEnteredOnboarding = true }
+        if !sequencedJourney {
+            if replayLanguage == nil { previewScene = nil }
+            storedStep = destination.rawValue
+            return
+        }
+        pageTransitionTask?.cancel()
+        transitionPending = true
+        var reset = Transaction()
+        reset.disablesAnimations = true
+        let changesTitle = primaryTitleKey(for: step) != primaryTitleKey(for: destination)
+        if changesTitle {
+            withTransaction(reset) { ctaEntering = false; ctaProgress = 0 }
+        }
+        withTransaction(reset) { pageEntering = false }
+        let exitDuration = reducedMotion ? 0.12 : OnboardingRouteTiming.total(entering: false, groups: routeGroupCount(step))
+        let entryDuration = reducedMotion ? 0.18 : OnboardingRouteTiming.total(entering: true, groups: routeGroupCount(destination))
+        if changesTitle {
+            withAnimation(.easeOut(duration: reducedMotion ? 0.12 : 0.24)) { ctaProgress = 1 }
+        }
+        withAnimation(.linear(duration: exitDuration)) {
+            pageVisible = false
+            if destination == .welcome { backButtonShown = false }
+            if destination != .account { accountGuestSpace = false }
+        }
+        pageTransitionTask = Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(exitDuration)) } catch { return }
+            withTransaction(reset) {
+                if !extendedPreview && replayLanguage == nil { previewScene = nil }
+                storedStep = destination.rawValue
+                pageEntering = true
+                goalKeyboardExit = false
+                if changesTitle {
+                    ctaEntering = true; ctaProgress = 0
+                }
+            }
+            do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+            if changesTitle {
+                withAnimation(.easeOut(duration: reducedMotion ? 0.18 : 0.28).delay(reducedMotion ? 0 : 0.10)) {
+                    ctaProgress = 1
+                }
+            }
+            withAnimation(.linear(duration: entryDuration)) {
+                pageVisible = true
+                if destination != .welcome { backButtonShown = true }
+                if destination == .account { accountGuestSpace = true }
+                ctaAvailableVisual = primaryChoiceReady
+            }
+            do { try await Task.sleep(for: .seconds(entryDuration)) } catch { return }
+            transitionPending = false
+            if queuedBack {
+                queuedBack = false
+                navigateBack()
+            }
+        }
+    }
+
+    private func routeGroupCount(_ step: OnboardingStep) -> Int {
+        switch step {
+        case .welcome, .appearance, .dailyGoal, .goal, .reminder: 2
+        case .language, .intent, .source, .demonstration, .account: 3
+        }
     }
 
     private func recordStep() {
@@ -281,27 +946,191 @@ struct OnboardingFlowView: View {
         case .language: environment.analytics.record(.onboardingStepLanguageViewed)
         case .demonstration: environment.analytics.record(.onboardingStepDemoViewed)
         case .account: environment.analytics.record(.onboardingStepEntryViewed)
-        case .appearance, .goal, .reminder: break
+        case .appearance: environment.analytics.record(.onboardingStepOrderedAppearance)
+        case .intent: environment.analytics.record(.onboardingStepOrderedIntent)
+        case .source: environment.analytics.record(.onboardingStepOrderedSource)
+        case .dailyGoal: environment.analytics.record(.onboardingStepOrderedDailyGoal)
+        case .goal: environment.analytics.record(.onboardingStepOrderedWeeklyGoal)
+        case .reminder: environment.analytics.record(.onboardingStepOrderedReminder)
         }
         if step != .welcome { environment.analytics.startOnboarding() }
     }
 
     private func finish(_ metric: AnalyticsMetric, audience: AutomaticTranslationAudience) {
-        if let translationDraft {
-            environment.preferences.acceptTranslationDisclosure(translationDraft, for: audience)
+        guard !completingAccount else { return }
+        // First make the sequence non-interruptible. Do not change footer heights,
+        // selection, scenery or account controls during the reverse reveal.
+        pageTransitionTask?.cancel()
+        transitionPending = true
+        pageEntering = false
+        queuedBack = false
+        audioFinished = true
+        completingAccount = true
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+
+        completionTask = Task { @MainActor in
+            let exit = reducedMotion ? 0.12 : OnboardingRouteTiming.total(
+                entering: false, groups: OnboardingCompletionBeat.groups)
+            do { try await Task.sleep(for: .seconds(exit)) } catch { return }
+
+            // The visual delay must not finish a different account after a
+            // concurrent sign-out/session change.
+            if case .account(let captured) = audience, currentLibrarySession() != captured {
+                environment.analytics.record(.onboardingStepAuthFailed)
+                completingAccount = false
+                transitionPending = false
+                audioFinished = false
+                completionTask = nil
+                return
+            }
+            // Keep the exact account/guest transaction on the existing completion
+            // path. Root retains this already-hidden account view only for scenery.
+            if replayLanguage == nil, (AppMode.isFunctionalLocalPreview || isProductOnboarding), explicitDailyGoal {
+                let goal = ReadingGoal(minutes: minutes, weekdays: readingWeekdays)
+                if !goal.isValid || environment.commitOnboardingGoal(goal, audience: audience) {
+                    explicitDailyGoal = false
+                }
+            }
+            environment.analytics.completeOnboarding(metric)
+            storedStep = 0
+            visited = 0
+            languageRequestSession = ""
+            if isProductOnboarding {
+                localIntentCodes = ""
+                localAcquisition = ""
+                localSocialSource = ""
+            }
+            completionTask = nil
+            onComplete()
+            if AppMode.isFunctionalLocalPreview, case .account(let captured) = audience {
+                // The verified session owns the device-local reading goal first;
+                // only then proceed with the same captured-account backend sync.
+                environment.scheduleLocalSignInSync(for: captured)
+            }
         }
-        environment.analytics.completeOnboarding(metric)
-        storedStep = 0
-        visited = 0
-        onComplete()
+    }
+}
+
+enum OnboardingRouteTiming {
+    static let exitDuration = 0.28
+    static let exitStagger = 0.065
+    static let entryDuration = 0.36
+    static let entryStagger = 0.085
+
+    static func total(entering: Bool, groups: Int) -> Double {
+        let interval = entering ? entryStagger : exitStagger
+        return (entering ? entryDuration : exitDuration) + Double(max(0, groups - 1)) * interval
+    }
+
+    static func animation(entering: Bool, index: Int, count: Int) -> Animation {
+        let order = entering ? index : count - 1 - index
+        let interval = entering ? entryStagger : exitStagger
+        return .timingCurve(0.25, 0.46, 0.3, 1, duration: entering ? entryDuration : exitDuration)
+            .delay(Double(max(0, order)) * interval)
+    }
+}
+
+private struct OnboardingCompletionBeat: ViewModifier {
+    static let groups = 6
+    let leaving: Bool
+    let index: Int
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(leaving ? 0 : 1)
+            .offset(y: leaving && !reduced ? 12 : 0)
+            .blur(radius: leaving && !reduced ? 5 : 0)
+            .animation(reduced ? .easeOut(duration: 0.12) : OnboardingRouteTiming.animation(
+                entering: !leaving, index: index, count: Self.groups), value: leaving)
+            .allowsHitTesting(!leaving)
+            .accessibilityHidden(leaving)
+    }
+}
+
+private struct OnboardingPageProgressKey: EnvironmentKey {
+    static let defaultValue: Double? = nil
+}
+
+extension EnvironmentValues {
+    var onboardingPageProgress: Double? {
+        get { self[OnboardingPageProgressKey.self] }
+        set { self[OnboardingPageProgressKey.self] = newValue }
+    }
+}
+
+struct OnboardingStagger: ViewModifier {
+    let index: Int
+    let count: Int
+    @Environment(\.onboardingPageProgress) private var progress
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let progress {
+            let visible = progress > 0.5
+            content
+                .opacity(visible ? 1 : 0)
+                .offset(y: visible || reduced ? 0 : 12)
+                .blur(radius: visible || reduced ? 0 : 5)
+                .animation(reduced ? .easeOut(duration: visible ? 0.18 : 0.12)
+                           : OnboardingRouteTiming.animation(entering: visible, index: index, count: count),
+                           value: visible)
+        } else {
+            content
+        }
+    }
+}
+
+private struct OnboardingElementReveal: AnimatableModifier {
+    var progress: Double
+    let reduced: Bool
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let local = min(1, max(0, progress))
+        let eased = reduced ? local : 1 - pow(1 - local, 2.1)
+        return content
+            .opacity(eased)
+            .offset(y: reduced ? 0 : 12 * (1 - eased))
+            .blur(radius: reduced ? 0 : 5 * (1 - eased))
+    }
+}
+
+private struct OnboardingPageMotion: ViewModifier {
+    let visible: Bool
+    let reduced: Bool
+    var sequenced = false
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if sequenced {
+            content
+        } else {
+            content.modifier(OnboardingElementReveal(
+                progress: visible ? 1 : 0, reduced: reduced))
+        }
     }
 }
 
 private struct OnboardingBackButton: View {
+    #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+    @ObservedObject private var livePreview = LivePreviewObserver.shared
+    #endif
     let closing: Bool
     let action: () -> Void
 
     var body: some View {
+        #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+        return AnyView(livePreviewContent)
+        #else
+        return livePreviewContent
+        #endif
+    }
+
+    @ViewBuilder
+    var livePreviewContent: some View {
         Group {
             if #available(iOS 26.0, *) {
                 button.buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
@@ -309,13 +1138,15 @@ private struct OnboardingBackButton: View {
                 button.buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(.large)
             }
         }
-        .frame(minWidth: 44, minHeight: 44)
         .accessibilityLabel(closing ? LocalizedStringKey("Close") : "la2.back")
         .accessibilityIdentifier(closing ? "signin.close" : "onboarding.back")
     }
 
     private var button: some View {
-        Button(action: action) {
+        Button {
+            AppHaptics.impact(.soft)
+            action()
+        } label: {
             Image(systemName: closing ? "xmark" : "chevron.backward")
                 .font(.body.weight(.semibold))
                 .frame(width: 20, height: 20)
@@ -324,7 +1155,10 @@ private struct OnboardingBackButton: View {
 }
 
 @MainActor private func secondary(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
+    Button {
+        AppHaptics.impact(.soft)
+        action()
+    } label: {
         Text(title)
             .appFont(.body, weight: .medium)
             .frame(maxWidth: .infinity, minHeight: 44)
@@ -333,25 +1167,111 @@ private struct OnboardingBackButton: View {
     .buttonStyle(.plain)
 }
 
+struct OnboardingCTAWave: AnimatableModifier {
+    var progress: Double
+    let entering: Bool
+    let reduced: Bool
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let hidden = entering ? 1 - progress : progress
+        let feather = 0.15
+        let edge = progress * (1 + 2 * feather) - feather
+        let a = min(1, max(0, edge - feather))
+        let b = min(1, max(0, edge + feather))
+        return content
+            .padding(10)
+            .opacity(reduced ? 1 - hidden : (hidden >= 1 ? 0 : 1))
+            .offset(y: reduced ? 0 : 6 * hidden)
+            .blur(radius: reduced ? 0 : 3.5 * hidden)
+            .mask {
+                if reduced { Color.white }
+                else {
+                    LinearGradient(stops: [
+                        .init(color: entering ? .white : .clear, location: 0),
+                        .init(color: entering ? .white : .clear, location: a),
+                        .init(color: entering ? .clear : .white, location: b),
+                        .init(color: entering ? .clear : .white, location: 1)
+                    ], startPoint: UnitPoint(x: 0, y: 0.5), endPoint: UnitPoint(x: 1, y: 0.5))
+                }
+            }
+            .padding(-10)
+    }
+}
+
+private struct OnboardingAuthPrimaryMorph: ViewModifier {
+    let namespace: Namespace.ID?
+    @ViewBuilder func body(content: Content) -> some View {
+        if let namespace {
+            content.matchedGeometryEffect(id: "onboarding.auth.primary", in: namespace)
+        } else {
+            content
+        }
+    }
+}
+
 struct OnboardingPrimaryButton: View {
+    #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+    @ObservedObject private var livePreview = LivePreviewObserver.shared
+    #endif
     @Environment(\.readerPalette) private var palette
     let title: LocalizedStringKey
+    var wave: OnboardingCTAWave?
+    var available: Bool
+    var appearanceAvailable: Bool?
     let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
-    init(_ title: LocalizedStringKey, action: @escaping () -> Void) { self.title = title; self.action = action }
+    init(_ title: LocalizedStringKey, wave: OnboardingCTAWave? = nil, available: Bool = true, appearanceAvailable: Bool? = nil, action: @escaping () -> Void) {
+        self.title = title; self.wave = wave; self.available = available
+        self.appearanceAvailable = appearanceAvailable; self.action = action
+    }
 
     var body: some View {
+        #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+        return AnyView(livePreviewContent)
+        #else
+        return livePreviewContent
+        #endif
+    }
+
+    private func activate() {
+        guard available else { return }
+        AppHaptics.impact(.soft)
+        action()
+    }
+
+    @ViewBuilder
+    var livePreviewContent: some View {
         if #available(iOS 26.0, *) {
-            Button(action: action) {
-                Text(title).appFont(.headline).frame(maxWidth: .infinity, minHeight: 39)
+            Button(action: activate) {
+                Text(title).appFont(.headline)
+                    .modifier(wave ?? OnboardingCTAWave(progress: 1, entering: true, reduced: true))
+                    .frame(maxWidth: .infinity, minHeight: 39)
+                    .padding(.vertical, 9)
+                    .foregroundStyle((appearanceAvailable ?? available) ? palette.onInteractive : palette.textSecondary)
+                    .background {
+                        Capsule().fill(palette.interactive.opacity(0.22))
+                        Capsule().fill(palette.interactive.opacity(0.94))
+                            .opacity((appearanceAvailable ?? available) ? 1 : 0)
+                    }
+                    .glassEffect(.regular.interactive(), in: Capsule())
+                    .contentShape(Capsule())
             }
-            .buttonStyle(.glassProminent)
-            .buttonBorderShape(.capsule)
-            .tint(palette.interactive.opacity(0.85))
-            .foregroundStyle(palette.onInteractive)
+            .buttonStyle(.plain)
+            .animation(reducedMotion ? nil : .easeInOut(duration: 0.28), value: appearanceAvailable ?? available)
+            .accessibilityLabel(Text(title))
+            .disabled(!available)
         } else {
-            Button(action: action) { Text(title) }
+            Button(action: activate) {
+                Text(title).modifier(wave ?? OnboardingCTAWave(progress: 1, entering: true, reduced: true))
+            }
                 .buttonStyle(PrimaryActionStyle())
+                .accessibilityLabel(Text(title))
         }
     }
 }
@@ -386,11 +1306,22 @@ private struct FeatheredScroll<Content: View>: View {
 }
 
 private struct OnboardingPage<Content: View>: View {
+    var staggerChildren = true
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         FeatheredScroll { viewport in
-            VStack(alignment: .leading, spacing: Theme.Spacing.md, content: content)
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                if #available(iOS 18.0, *), staggerChildren {
+                    Group(subviews: content()) { subviews in
+                        ForEach(Array(subviews.enumerated()), id: \.element.id) { index, subview in
+                            subview.modifier(OnboardingStagger(index: index, count: subviews.count))
+                        }
+                    }
+                } else {
+                    content()
+                }
+            }
                 .padding(.vertical, Theme.Spacing.lg)
                 .frame(maxWidth: .infinity, minHeight: viewport, alignment: .topLeading)
                 .padding(.horizontal, Theme.Spacing.xl)
@@ -416,28 +1347,39 @@ extension EnvironmentValues {
 private struct CenteredOnboardingPage<Card: View>: View {
     let title: LocalizedStringKey
     let identifier: String
+    var keyboardCompact = false
     @ViewBuilder let card: () -> Card
     @Environment(\.onboardingMidpoint) private var midpoint
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         GeometryReader { page in
             let target = midpoint.map { $0 - page.frame(in: .global).minY } ?? page.size.height / 2
             FeatheredScroll { height in
-                CenteredCardLayout(midpoint: target, viewport: height) {
+                CenteredCardLayout(midpoint: target, viewport: height, keyboardCompact: keyboardCompact) {
                     Text(title)
                         .appFont(.largeTitle, weight: .bold)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier(identifier + ".title")
+                        .modifier(OnboardingStagger(index: 0, count: 2))
                     card()
+                        .environment(\.onboardingIllustrationHeight, height - 82)
                         .frame(maxWidth: .infinity)
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("onboarding.centerPanel")
+                        .modifier(OnboardingStagger(index: 1, count: 2))
                 }
                 .padding(.horizontal, Theme.Spacing.xl)
                 .frame(maxWidth: ReadingStage.column)
                 .frame(maxWidth: .infinity)
             }
+            // Keep the compact card stationary above the keyboard. Large text or
+            // an unusually short viewport can still scroll to reach its controls.
+            .scrollDisabled(keyboardCompact && !typeSize.isAccessibilitySize && page.size.height > 246)
+            .animation(reducedMotion ? nil : .easeOut(duration: 0.24), value: keyboardCompact)
+            .scrollDismissesKeyboard(keyboardCompact ? .never : .automatic)
         }
     }
 }
@@ -445,13 +1387,15 @@ private struct CenteredOnboardingPage<Card: View>: View {
 private struct CenteredCardLayout: Layout {
     let midpoint: CGFloat
     let viewport: CGFloat
+    var keyboardCompact = false
 
     private func position(width: CGFloat, subviews: Subviews) -> (top: CGFloat, height: CGFloat) {
         let proposal = ProposedViewSize(width: width, height: nil)
         let heading = subviews[0].sizeThatFits(proposal).height
         let card = subviews[1].sizeThatFits(proposal).height
         // Long readings and large text become normal scroll content below the title.
-        let top = max(heading + Theme.Spacing.lg + Theme.Spacing.xl, midpoint - card / 2)
+        let minimumTop = heading + Theme.Spacing.lg + (keyboardCompact ? Theme.Spacing.md : Theme.Spacing.xl)
+        let top = keyboardCompact ? minimumTop : max(minimumTop, midpoint - card / 2)
         return (top, max(viewport, top + card + Theme.Spacing.lg))
     }
 
@@ -469,10 +1413,22 @@ private struct CenteredCardLayout: Layout {
 }
 
 struct AccountShelfArt: View {
+    #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+    @ObservedObject private var livePreview = LivePreviewObserver.shared
+    #endif
     var expanded = false
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
     var body: some View {
+        #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+        return AnyView(livePreviewContent)
+        #else
+        return livePreviewContent
+        #endif
+    }
+
+    @ViewBuilder
+    var livePreviewContent: some View {
         ZStack {
             ForEach([2, 3, 1], id: \.self) { position in
                 let side: CGFloat = position == 1 ? 0 : (position == 2 ? -1 : 1)
@@ -488,20 +1444,34 @@ struct AccountShelfArt: View {
 }
 
 private struct OnboardingAppearance: View {
+    #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+    @ObservedObject private var livePreview = LivePreviewObserver.shared
+    #endif
     @Binding var selection: ReaderPreset
+    var onShelfFrameChanged: (CGRect) -> Void = { _ in }
 
     var body: some View {
-        OnboardingPage {
-            Text("Choose a theme").appFont(.largeTitle, weight: .bold).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: Theme.Spacing.lg)
+        #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+        return AnyView(livePreviewContent)
+        #else
+        return livePreviewContent
+        #endif
+    }
+
+    @ViewBuilder
+    var livePreviewContent: some View {
+        CenteredOnboardingPage(title: "Choose a theme", identifier: "onboarding.appearance") {
             ScenicThemePicker(selection: $selection)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("hadithly.onboarding.navigation")) } action: { onShelfFrameChanged($0) }
                 .padding(.horizontal, -Theme.Spacing.xl)
-            Spacer(minLength: Theme.Spacing.lg)
         }
     }
 }
 
 struct ScenicThemePicker: View {
+    #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+    @ObservedObject private var livePreview = LivePreviewObserver.shared
+    #endif
     @Binding var selection: ReaderPreset
     @State private var centered: ReaderPreset?
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
@@ -509,69 +1479,94 @@ struct ScenicThemePicker: View {
     @ScaledMetric(relativeTo: .headline) private var labelHeight: CGFloat = 44
 
     private let identifierPrefix: String
+    private let compact: Bool
 
-    init(selection: Binding<ReaderPreset>, identifierPrefix: String = "onboarding.theme") {
+    init(selection: Binding<ReaderPreset>, identifierPrefix: String = "onboarding.theme", compact: Bool = false) {
         self.identifierPrefix = identifierPrefix
+        self.compact = compact
         _selection = selection
         _centered = State(initialValue: selection.wrappedValue)
     }
 
     var body: some View {
+        #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+        return AnyView(livePreviewContent)
+        #else
+        return livePreviewContent
+        #endif
+    }
+
+    @ViewBuilder
+    var livePreviewContent: some View {
         GeometryReader { viewport in
-            let width = min(166, viewport.size.width * 0.44)
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(ReaderPreset.allCases, id: \.self) { preset in
-                        Button {
-                            withAnimation(reducedMotion ? nil : .snappy(duration: 0.32)) {
-                                centered = preset
+            let width = compact ? min(100, viewport.size.width * 0.27) : min(166, viewport.size.width * 0.44)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(ReaderPreset.allCases, id: \.self) { preset in
+                            Button {
+                                withAnimation(reducedMotion ? nil : .smooth(duration: 0.36)) {
+                                    centered = preset
+                                }
                                 selection = preset
+                            } label: {
+                                preview(preset, width: width)
                             }
-                        } label: {
-                            preview(preset, width: width)
-                        }
-                        .buttonStyle(.plain)
-                        .id(preset)
-                        .accessibilityLabel(Text(preset.sceneName))
-                        .accessibilityAddTraits(preset == selection ? .isSelected : [])
-                        .accessibilityIdentifier("\(identifierPrefix).\(preset.rawValue)")
-                        .scrollTransition(.interactive, axis: .horizontal) { [reducedMotion] content, phase in
-                            content
-                                .scaleEffect(reducedMotion || phase.isIdentity ? 1 : 0.83)
-                                .opacity(phase.isIdentity ? 1 : 0.77)
+                            .buttonStyle(.plain)
+                            .id(preset)
+                            .accessibilityLabel(Text(LocalizedStringKey(preset.sceneName)))
+                            .accessibilityAddTraits(preset == selection ? .isSelected : [])
+                            .accessibilityIdentifier("\(identifierPrefix).\(preset.rawValue)")
+                            .scrollTransition(.interactive, axis: .horizontal) { [reducedMotion] content, phase in
+                                content
+                                    .scaleEffect(reducedMotion || phase.isIdentity ? 1 : 0.83)
+                                    .opacity(phase.isIdentity ? 1 : 0.77)
+                            }
                         }
                     }
+                    .scrollTargetLayout()
                 }
-                .scrollTargetLayout()
+                .contentMargins(.horizontal, max(0, (viewport.size.width - width) / 2), for: .scrollContent)
+                .scrollIndicators(.hidden)
+                .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+                .scrollPosition(id: $centered, anchor: .center)
+                .modifier(ScenicSelection(selection: $selection, centered: $centered))
+                .onAppear {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        centered = selection
+                        proxy.scrollTo(selection, anchor: .center)
+                    }
+                }
+                .onChange(of: selection) { _, next in
+                    if next != centered { centered = next }
+                }
+                .appSelectionFeedback(trigger: selection)
             }
-            .contentMargins(.horizontal, max(0, (viewport.size.width - width) / 2), for: .scrollContent)
-            .scrollIndicators(.hidden)
-            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
-            .scrollPosition(id: $centered, anchor: .center)
-            .modifier(ScenicSelection(selection: $selection, centered: $centered))
-            .onChange(of: selection) { _, next in
-                if next != centered { centered = next }
-            }
-            .sensoryFeedback(.selection, trigger: selection)
         }
-        .frame(height: 212 + labelHeight)
+        .frame(height: (compact ? 82 : 212) + labelHeight)
     }
 
     private func preview(_ preset: ReaderPreset, width: CGFloat) -> some View {
         let selected = preset == selection
-        let shape = RoundedRectangle(cornerRadius: 27, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: compact ? 19 : 27, style: .continuous)
         return VStack(spacing: 8) {
             Image(preset.sceneAsset)
                 .resizable().scaledToFill()
-                .frame(width: width - 10, height: 194)
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .frame(width: width - 10, height: compact ? 64 : 194)
+                .clipShape(RoundedRectangle(cornerRadius: compact ? 14 : 22, style: .continuous))
                 .padding(5)
-                .background(.thinMaterial, in: shape)
+                .modifier(OnboardingInteractiveGlass(shape: shape, selected: selected))
                 .overlay {
-                    shape.strokeBorder(palette.textPrimary.opacity(selected ? 0.94 : 0.19), lineWidth: selected ? 2 : 1)
+                    shape.strokeBorder(palette.interactive.opacity(selected ? 0.68 : 0), lineWidth: 1.5)
+                        .allowsHitTesting(false)
                 }
-            Text(preset.sceneName)
-                .appFont(.headline)
+                .animation(reducedMotion ? nil : .easeOut(duration: 0.22), value: selected)
+            Text(LocalizedStringKey(preset.sceneName))
+                .appFont(compact ? .caption : .headline)
+                .foregroundStyle(selected ? palette.textPrimary : palette.textSecondary)
+                .animation(reducedMotion ? nil : .easeOut(duration: 0.22), value: selected)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
                 .frame(width: width, height: labelHeight)
@@ -643,7 +1638,630 @@ private struct ScenicWave: AnimatableModifier {
     }
 }
 
+private enum OnboardingIntent: String, CaseIterable {
+    case habit, understanding, collections, search
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .habit: "Read every day"
+        case .understanding: "Learn the Sunnah"
+        case .collections: "Study a collection"
+        case .search: "Find a specific hadith"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .habit: "calendar"
+        case .understanding: "book.pages"
+        case .collections: "books.vertical"
+        case .search: "magnifyingglass"
+        }
+    }
+}
+
+private enum OnboardingAcquisition: String, CaseIterable {
+    case store, social, search, ai, recommendation, other
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .store: "App Store"
+        case .social: "Social media"
+        case .search: "Web search"
+        case .ai: "AI recommendation"
+        case .recommendation: "Friends"
+        case .other: "Other"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .store: "ReferralAppStore"
+        case .social: "person.2.crop.square.stack.fill"
+        case .search: "globe"
+        case .ai: "brain.head.profile"
+        case .recommendation: "person.2.fill"
+        case .other: "ellipsis"
+        }
+    }
+}
+
+private struct OnboardingIntentPage: View {
+    @Binding var selection: Set<OnboardingIntent>
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        OnboardingPage(staggerChildren: false) {
+            Text("How do you want to use Hadithly?")
+                .appFont(.largeTitle, weight: .bold)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("onboarding.intent.title")
+                .modifier(OnboardingStagger(index: 0, count: 3))
+            LazyVGrid(columns: Array(
+                repeating: GridItem(.flexible(), spacing: Theme.Spacing.md),
+                count: typeSize.isAccessibilitySize ? 1 : 2
+            ), spacing: Theme.Spacing.md) {
+                ForEach(Array(OnboardingIntent.allCases.enumerated()), id: \.element) { index, option in
+                    let selected = selection.contains(option)
+                    OnboardingChoice(title: option.title, symbol: option.symbol, selected: selected, square: true) {
+                        if selected { selection.remove(option) }
+                        else { selection.insert(option) }
+                    }
+                    .accessibilityIdentifier("onboarding.intent.\(option.rawValue)")
+                    .modifier(OnboardingStagger(index: index < 2 ? 1 : 2, count: 3))
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+private enum OnboardingSocialSource: String, CaseIterable {
+    case tiktok, instagram, x, threads, youtube, facebook, other
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .tiktok: "TikTok"
+        case .instagram: "Instagram"
+        case .x: "X"
+        case .threads: "Threads"
+        case .youtube: "YouTube"
+        case .facebook: "Facebook"
+        case .other: "Other"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .tiktok: "ReferralTiktok"
+        case .instagram: "ReferralInstagram"
+        case .x: "ReferralX"
+        case .threads: "ReferralThreads"
+        case .youtube: "ReferralYoutube"
+        case .facebook: "ReferralFacebook"
+        case .other: "ellipsis"
+        }
+    }
+}
+
+private struct OnboardingAcquisitionPage: View {
+    @Binding var selection: OnboardingAcquisition?
+    @Binding var socialSource: OnboardingSocialSource?
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @State private var displayedSocial = false
+    @State private var reservedSocialSpace = false
+    @State private var backVisible = false
+    @State private var contentsVisible = true
+    @State private var switching = false
+    @State private var initialized = false
+    @State private var panelTask: Task<Void, Never>?
+
+    private var rowCount: Int {
+        reservedSocialSpace ? OnboardingSocialSource.allCases.count : OnboardingAcquisition.allCases.count
+    }
+
+    var body: some View {
+        OnboardingPage(staggerChildren: false) {
+            Text(displayedSocial ? "Which social media?" : "Where did you discover Hadithly?")
+                .appFont(.largeTitle, weight: .bold)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("onboarding.source.title")
+                .modifier(OnboardingElementReveal(progress: contentsVisible ? 1 : 0, reduced: reducedMotion))
+                .modifier(OnboardingStagger(index: 0, count: 3))
+                .padding(.bottom, Theme.Spacing.md)
+            VStack(spacing: Theme.Spacing.md) {
+                HStack {
+                    Button {
+                        showSocial(false)
+                    } label: {
+                        Label("Social media", systemImage: "chevron.backward")
+                            .appFont(.subheadline, weight: .medium)
+                            .padding(.horizontal, Theme.Spacing.md)
+                            .frame(minHeight: 44)
+                            .modifier(OnboardingInteractiveGlass(shape: Capsule(), selected: false))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(OnboardingChoicePressStyle())
+                    .modifier(OnboardingElementReveal(progress: backVisible ? 1 : 0, reduced: reducedMotion))
+                    .allowsHitTesting(backVisible && !switching)
+                    .accessibilityHidden(!backVisible)
+                    .accessibilityIdentifier("onboarding.social.back")
+                    Spacer()
+                }
+                .frame(height: reservedSocialSpace ? 44 : 0)
+                .padding(.bottom, reservedSocialSpace ? 0 : -Theme.Spacing.md)
+                .allowsHitTesting(reservedSocialSpace)
+                .modifier(OnboardingStagger(index: 1, count: 3))
+                ForEach(0..<rowCount, id: \.self) { index in
+                    referralRow(at: index)
+                        .modifier(OnboardingStagger(index: index < (rowCount + 1) / 2 ? 1 : 2, count: 3))
+                }
+            }
+            .allowsHitTesting(!switching)
+            .accessibilityHidden(switching)
+        }
+        .onAppear {
+            guard !initialized else { return }
+            initialized = true
+            displayedSocial = selection == .social
+            reservedSocialSpace = displayedSocial
+            backVisible = displayedSocial
+        }
+        .onDisappear { panelTask?.cancel() }
+    }
+
+    private func referralRow(at index: Int) -> some View {
+        let social = displayedSocial ? OnboardingSocialSource.allCases[index] : nil
+        let source = !displayedSocial && index < OnboardingAcquisition.allCases.count
+            ? OnboardingAcquisition.allCases[index] : nil
+        let active = social != nil || source != nil
+        return OnboardingChoice(
+            title: social?.title ?? source?.title ?? "",
+            symbol: social?.symbol ?? source?.symbol ?? "ellipsis",
+            selected: social.map { socialSource == $0 } ?? source.map { selection == $0 } ?? false,
+            brand: (social != nil && social != .other) || source == .store,
+            contentsVisible: contentsVisible && active
+        ) {
+            if let social { socialSource = social }
+            else if let source {
+                if source == .social { showSocial(true) }
+                else { selection = source; socialSource = nil }
+            }
+        }
+        .accessibilityIdentifier(social.map { "onboarding.social.\($0.rawValue)" }
+            ?? source.map { "onboarding.source.\($0.rawValue)" } ?? "onboarding.source.placeholder")
+        .accessibilityHidden(!active)
+    }
+
+    private func showSocial(_ show: Bool) {
+        guard !switching, displayedSocial != show else { return }
+        AppHaptics.impact(.soft)
+        selection = show ? .social : nil
+        socialSource = nil
+        if reducedMotion {
+            displayedSocial = show; reservedSocialSpace = show; backVisible = show
+            return
+        }
+        switching = true
+        panelTask?.cancel()
+        panelTask = Task { @MainActor in
+            do {
+                if show {
+                    withAnimation(.smooth(duration: 0.25)) { reservedSocialSpace = true }
+                    try await Task.sleep(for: .milliseconds(230))
+                } else {
+                    withAnimation(.easeOut(duration: 0.16)) { backVisible = false }
+                    try await Task.sleep(for: .milliseconds(135))
+                }
+                withAnimation(.easeIn(duration: 0.17)) { contentsVisible = false }
+                try await Task.sleep(for: .milliseconds(170))
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    displayedSocial = show
+                }
+                if !show {
+                    withAnimation(.smooth(duration: 0.25)) { reservedSocialSpace = false }
+                }
+                withAnimation(.easeOut(duration: 0.24)) { contentsVisible = true }
+                try await Task.sleep(for: .milliseconds(190))
+                if show { withAnimation(.easeOut(duration: 0.22)) { backVisible = true } }
+                switching = false
+            } catch {
+                switching = false
+            }
+        }
+    }
+}
+
+private struct OnboardingChoice: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    let selected: Bool
+    var square = false
+    var brand = false
+    var contentsVisible = true
+    let action: () -> Void
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var tile: Bool { square && !typeSize.isAccessibilitySize }
+
+    var body: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24), action)
+        } label: {
+            Group {
+                if tile {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                        Spacer(minLength: 0)
+                        titleLabel
+                            .appFont(.headline, weight: .semibold)
+                    }
+                    .padding(Theme.Spacing.lg)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .aspectRatio(1, contentMode: .fit)
+                } else {
+                    HStack(spacing: Theme.Spacing.md) {
+                        titleLabel.appFont(.headline, weight: .medium)
+                        Spacer(minLength: Theme.Spacing.xs)
+                    }
+                    .padding(Theme.Spacing.lg)
+                    .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                }
+            }
+            .foregroundStyle(palette.textPrimary)
+            .background {
+                GeometryReader { geometry in
+                    engraving
+                        .opacity(contentsVisible ? 1 : 0)
+                        .frame(width: geometry.size.width, height: geometry.size.height,
+                               alignment: tile ? .topTrailing : .trailing)
+                        .clipShape(Theme.Shape.panel)
+                }
+            }
+            .modifier(OnboardingInteractiveGlass(shape: Theme.Shape.panel, selected: selected))
+            .contentShape(Theme.Shape.panel)
+        }
+        .buttonStyle(OnboardingChoicePressStyle())
+        .accessibilityLabel(Text(title))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .appSelectionFeedback(trigger: selected)
+    }
+
+    private var titleLabel: some View {
+        Text(title)
+            .fixedSize(horizontal: false, vertical: true)
+            .modifier(OnboardingElementReveal(progress: contentsVisible ? 1 : 0, reduced: reduceMotion))
+    }
+
+    private var engraving: some View {
+        let size: CGFloat = tile ? 114 : brand ? 58 : 76
+        let icon = brand ? Image(symbol).renderingMode(.template) : Image(systemName: symbol)
+        return icon
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size, alignment: .center)
+            .foregroundStyle(palette.textPrimary.opacity(selected ? 0.46 : 0.19))
+            .shadow(color: palette.textPrimary.opacity(selected ? 0.19 : 0.07), radius: 0.3, x: 0, y: -1)
+            .shadow(color: palette.background.opacity(0.40), radius: 1.5, x: 1, y: 1)
+            .offset(x: tile ? 18 : 13, y: tile ? -16 : 0)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: selected)
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+    }
+}
+
+struct OnboardingInteractiveGlass<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let selected: Bool
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if reduceTransparency || contrast == .increased {
+            content.background(shape.fill(selected ? palette.interactiveSoft : palette.surfaceElevated))
+                .overlay(shape.strokeBorder(selected ? palette.interactive : palette.divider, lineWidth: selected ? 1.5 : 0.5))
+        } else if #available(iOS 26.0, *) {
+            content
+                .glassEffect(.regular.tint(palette.surface.opacity(selected ? 0.20 : 0.12)).interactive(), in: shape)
+        } else {
+            content.background(.regularMaterial, in: shape)
+                .overlay(shape.strokeBorder(selected ? palette.interactive : palette.divider, lineWidth: selected ? 1.5 : 0.5))
+        }
+    }
+}
+
+struct OnboardingGoalGlass<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let selected: Bool
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if reduceTransparency {
+            content.background(shape.fill(selected ? .white : palette.surfaceElevated))
+        } else if #available(iOS 26.0, *) {
+            content
+                .background { shape.fill(.white).opacity(selected ? 0.96 : 0) }
+                .glassEffect(.regular.tint(selected ? .white.opacity(0.14) : palette.surface.opacity(0.12)).interactive(), in: shape)
+        } else {
+            content
+                .background(.regularMaterial, in: shape)
+                .background { shape.fill(.white).opacity(selected ? 1 : 0) }
+                .overlay(shape.strokeBorder(palette.divider, lineWidth: 0.5))
+        }
+    }
+}
+
+private struct OnboardingChoicePressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+        if #available(iOS 26.0, *) { configuration.label }
+        else {
+            configuration.label
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.975 : 1)
+                .opacity(configuration.isPressed ? 0.88 : 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: configuration.isPressed)
+        }
+    }
+}
+
+/// One player for the whole post-welcome journey. A new queue is only made
+/// when the landscape changes; the static backdrop stays available until
+/// the video layer has decoded its first frame.
+private struct OnboardingAnimatedBackdrop: View {
+    let scene: ReaderPreset
+    let visible: Bool
+    let audioEnabled: Bool
+    @StateObject private var playback = OnboardingMovie()
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @State private var interrupted = false
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.accessibilityReduceTransparency) private var reducedTransparency
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("scenery.app.image") private var showsImage = true
+    @AppStorage("scenery.app.dim") private var dim = 0.0
+
+    private struct PlaybackKey: Equatable {
+        let scene: ReaderPreset
+        let enabled: Bool
+    }
+
+    private var enabled: Bool { !reducedMotion && !reducedTransparency && !lowPower && showsImage && !AppMode.isPrivatePreview }
+    private var active: Bool { enabled && visible && scenePhase == .active && !interrupted }
+
+    var body: some View {
+        ZStack {
+            WadiRumBackdrop(theme: .dark, scene: scene)
+            if enabled {
+                ForEach(playback.layers) { layer in
+                    let layerPalette = ReaderPalette.resolved(layer.scene, dark: true)
+                    OnboardingMovieSurface(player: layer.player) { ready in
+                        playback.setReady(ready, for: layer.player)
+                    }
+                    .overlay {
+                        layerPalette.background.opacity(min(1, max(0, dim)))
+                        LinearGradient(stops: [
+                            .init(color: layerPalette.background.opacity(0.40), location: 0),
+                            .init(color: layerPalette.background.opacity(0.14), location: 0.44),
+                            .init(color: layerPalette.background.opacity(0.90), location: 1)
+                        ], startPoint: .top, endPoint: .bottom)
+                    }
+                    .opacity(layer.player === playback.player ? (playback.ready ? 1 : 0) : 1)
+                    .animation(reducedMotion ? nil : .easeInOut(duration: 0.48), value: playback.ready)
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task(id: PlaybackKey(scene: scene, enabled: enabled)) {
+            if enabled {
+                playback.configure(scene)
+                playback.setActive(active, sound: audioEnabled)
+            } else {
+                playback.setActive(false, sound: false)
+            }
+        }
+        .onChange(of: active) { _, value in
+            playback.setActive(value, sound: audioEnabled)
+        }
+        .onChange(of: audioEnabled) { _, value in
+            playback.setActive(active, sound: value)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let kind = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            switch kind {
+            case .began: interrupted = true
+            case .ended:
+                let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                if AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) { interrupted = false }
+            @unknown default: break
+            }
+        }
+        .onDisappear { playback.end() }
+    }
+}
+
+/// Bundle-only in distributed builds. The owner's staged media can override
+/// packaged assets only in explicitly compiled local preview builds.
+enum OnboardingMediaResource {
+    static func movieName(for scene: ReaderPreset) -> String {
+        switch scene {
+        case .original: "WadiRum"
+        case .paper: "ErgChebbi"
+        case .quiet: "AlAhsa"
+        case .classic: "Petra"
+        case .bold: "Sinai"
+        case .serene: "Musandam"
+        }
+    }
+
+    static func url(name: String, extension ext: String, subdirectory: String? = nil) -> URL? {
+        #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+        if AppMode.isFunctionalLocalPreview || AutomationContext.isActive,
+           let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            let override = documents.appendingPathComponent("LivePreviewMedia", isDirectory: true)
+                .appendingPathComponent(name).appendingPathExtension(ext)
+            if FileManager.default.fileExists(atPath: override.path) { return override }
+        }
+        #endif
+        return Bundle.main.url(forResource: name, withExtension: ext, subdirectory: subdirectory)
+    }
+}
+
+@MainActor
+private final class OnboardingMovie: ObservableObject {
+    struct MovieLayer: Identifiable {
+        let player: AVQueuePlayer
+        let scene: ReaderPreset
+        var id: ObjectIdentifier { ObjectIdentifier(player) }
+    }
+
+    @Published private(set) var player: AVQueuePlayer?
+    @Published private(set) var previous: MovieLayer?
+    @Published private(set) var ready = false
+    private var looper: AVPlayerLooper?
+    private var previousLooper: AVPlayerLooper?
+    private var landscape: ReaderPreset?
+    private var retirement: Task<Void, Never>?
+    var layers: [MovieLayer] {
+        var result = previous.map { [$0] } ?? []
+        if let player, let landscape { result.append(MovieLayer(player: player, scene: landscape)) }
+        return result
+    }
+    private let audio = WelcomeAmbientAudio()
+    private var preparedAudio = false
+
+    func configure(_ scene: ReaderPreset) {
+        guard landscape != scene || player == nil else { return }
+        let name = OnboardingMediaResource.movieName(for: scene)
+        if !preparedAudio {
+            preparedAudio = true
+            if let url = OnboardingMediaResource.url(name: "hadithly-ambiment", extension: "m4a") {
+                audio.prepare(url: url)
+            }
+        }
+        guard let url = OnboardingMediaResource.url(name: name, extension: "mp4", subdirectory: "onboarding-media") else {
+            player?.pause()
+            looper?.disableLooping()
+            player = nil
+            previous = nil
+            looper = nil
+            previousLooper = nil
+            landscape = scene
+            ready = false
+            return
+        }
+        retirement?.cancel()
+        if ready, let player, let landscape {
+            previousLooper?.disableLooping()
+            previous?.player.pause()
+            previous = MovieLayer(player: player, scene: landscape)
+            previousLooper = looper
+        } else {
+            player?.pause()
+            looper?.disableLooping()
+        }
+        looper = nil
+        ready = false
+        let queue = AVQueuePlayer()
+        queue.isMuted = true
+        looper = AVPlayerLooper(player: queue, templateItem: AVPlayerItem(url: url))
+        landscape = scene
+        player = queue
+        NSLog("Hadithly onboarding movie: configured %@", name)
+    }
+
+    func setActive(_ active: Bool, sound: Bool) {
+        if active {
+            player?.play()
+            if sound { audio.play(fadeDuration: 1.95) }
+            else { audio.fadeOut() }
+        } else {
+            player?.pause()
+            previous?.player.pause()
+            audio.pause()
+        }
+    }
+
+    func end() {
+        player?.pause()
+        previous?.player.pause()
+        audio.fadeOut()
+    }
+
+    func setReady(_ value: Bool, for source: AVQueuePlayer) {
+        guard player === source, ready != value else { return }
+        ready = value
+        if value {
+            NSLog("Hadithly onboarding movie: first frame ready")
+            retirement?.cancel()
+            retirement = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .milliseconds(530)) } catch { return }
+                guard let self, self.player === source, self.ready else { return }
+                self.previous?.player.pause()
+                self.previousLooper?.disableLooping()
+                self.previous = nil
+                self.previousLooper = nil
+            }
+        }
+    }
+}
+
+private struct OnboardingMovieSurface: UIViewRepresentable {
+    let player: AVQueuePlayer
+    let onReady: (Bool) -> Void
+
+    final class Surface: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var video: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+
+    final class Coordinator {
+        var observation: NSKeyValueObservation?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> Surface {
+        let view = Surface()
+        view.backgroundColor = .clear
+        view.video.videoGravity = .resizeAspectFill
+        view.video.player = player
+        let callback = onReady
+        context.coordinator.observation = view.video.observe(\.isReadyForDisplay, options: [.initial, .new]) { layer, _ in
+            let ready = layer.isReadyForDisplay
+            DispatchQueue.main.async { callback(ready) }
+        }
+        return view
+    }
+
+    func updateUIView(_ view: Surface, context: Context) {
+        if view.video.player !== player { view.video.player = player }
+    }
+
+    static func dismantleUIView(_ view: Surface, coordinator: Coordinator) {
+        coordinator.observation?.invalidate()
+        view.video.player = nil
+    }
+}
+
 private struct OnboardingWeeklyGoal: View {
+    var showsMinutes = true
+    var onSelectionChanged: () -> Void = {}
+    #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+    @ObservedObject private var livePreview = LivePreviewObserver.shared
+    #endif
     // A private device-side choice only. It doesn't schedule extra notifications.
     @AppStorage("onboarding.readingWeekdays") private var weekdays = 0b1111111
     @AppStorage("onboarding.readingMinutes") private var minutes = 5
@@ -651,29 +2269,41 @@ private struct OnboardingWeeklyGoal: View {
     @Environment(\.locale) private var locale
     @Environment(\.readerPalette) private var palette
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     private var localizedCalendar: Calendar {
         var result = calendar
         result.locale = locale
         return result
     }
     private var orderedDays: [Int] {
-        (0..<7).map { (calendar.firstWeekday - 1 + $0) % 7 }
+        (0..<7).map { (localizedCalendar.firstWeekday - 1 + $0) % 7 }
     }
 
     var body: some View {
+        #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+        return AnyView(livePreviewContent)
+        #else
+        return livePreviewContent
+        #endif
+    }
+
+    @ViewBuilder
+    var livePreviewContent: some View {
         CenteredOnboardingPage(title: "Choose your reading days", identifier: "onboarding.goal") {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                Stepper(value: $minutes, in: 1...60) {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        Text("Minutes per day").appFont(.headline)
-                        Text(minutes, format: .number)
-                            .appFont(.largeTitle, weight: .semibold)
-                            .monospacedDigit()
-                            .contentTransition(.numericText())
+                if showsMinutes {
+                    Stepper(value: $minutes, in: 1...60) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                            Text("Minutes per day").appFont(.headline)
+                            Text(minutes, format: .number)
+                                .appFont(.largeTitle, weight: .semibold)
+                                .monospacedDigit()
+                                .contentTransition(.numericText())
+                        }
                     }
+                    .accessibilityIdentifier("onboarding.readingMinutes")
+                    Divider()
                 }
-                .accessibilityIdentifier("onboarding.readingMinutes")
-                Divider()
                 HStack {
                     Text("Reading days").appFont(.headline)
                     Spacer()
@@ -696,34 +2326,71 @@ private struct OnboardingWeeklyGoal: View {
     }
 
     private func dayButton(_ day: Int) -> some View {
-        let flag = 1 << day
+        let flag = 1 << (showsMinutes ? day : (day + 6) % 7)
         let active = weekdays & flag != 0
         return Button {
             // Zero is a valid preference: no goal.
             weekdays ^= flag
+            onSelectionChanged()
         } label: {
             Text(localizedCalendar.veryShortStandaloneWeekdaySymbols[day])
                 .appFont(.headline)
-                .foregroundStyle(active ? palette.onInteractive : palette.textPrimary)
+                .foregroundStyle(active ? .black : palette.textPrimary)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background {
-                    Circle().fill(active ? palette.interactive : palette.interactiveSoft)
-                }
-                .contentShape(Rectangle())
+                .modifier(OnboardingGoalGlass(shape: Circle(), selected: active))
+                .contentShape(Circle())
+                .animation(reducedMotion ? nil : .easeOut(duration: 0.16), value: active)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(OnboardingChoicePressStyle())
         .accessibilityLabel(Text(localizedCalendar.standaloneWeekdaySymbols[day]))
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityIdentifier("onboarding.day.\(day)")
-        .sensoryFeedback(.selection, trigger: active)
+        .appSelectionFeedback(trigger: active)
     }
 }
 
 private struct OnboardingReminder: View {
+    #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+    @ObservedObject private var livePreview = LivePreviewObserver.shared
+    #endif
     var body: some View {
+        #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+        return AnyView(livePreviewContent)
+        #else
+        return livePreviewContent
+        #endif
+    }
+
+    @ViewBuilder
+    var livePreviewContent: some View {
         CenteredOnboardingPage(title: "Daily hadith", identifier: "onboarding.notifications") {
             DailyReminderCard(signedIn: false)
         }
+    }
+}
+
+private func onboardingNotificationsGranted(_ status: UNAuthorizationStatus) -> Bool {
+    status == .authorized || status == .provisional || status == .ephemeral
+}
+
+private func onboardingNotificationTitle(_ status: UNAuthorizationStatus) -> String {
+    if onboardingNotificationsGranted(status) { return "la2.continue" }
+    return status == .denied ? "Open Settings" : "Allow notifications"
+}
+
+@MainActor
+private func recordOnboardingNotificationPermission(
+    _ environment: AppEnvironment, session: LibrarySyncSession?, refreshRegistration: Bool
+) {
+    guard !AutomationContext.isActive, currentLibrarySession() == session else { return }
+    OnboardingNotificationGrant.record(subject: session?.subject)
+    Task { @MainActor in
+        guard currentLibrarySession() == session else { return }
+        if refreshRegistration {
+            _ = await environment.push.requestAuthorizationAndRegister()
+        }
+        guard session != nil, currentLibrarySession() == session else { return }
+        await environment.completeSignIn()
     }
 }
 
@@ -733,12 +2400,12 @@ private struct ReminderActions: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
-    @State private var denied = false
+    @State private var authorizationStatus: UNAuthorizationStatus = .notDetermined
     @State private var returningFromSettings = false
 
     var body: some View {
         VStack(spacing: Theme.Spacing.sm) {
-            OnboardingPrimaryButton(denied ? "Open Settings" : "Allow notifications") {
+            OnboardingPrimaryButton(LocalizedStringKey(onboardingNotificationTitle(authorizationStatus))) {
                 guard !busy else { return }
                 busy = true
                 Task { await request() }
@@ -753,7 +2420,7 @@ private struct ReminderActions: View {
         .disabled(busy)
         .task {
             guard !AutomationContext.isActive else { return }
-            denied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+            authorizationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, returningFromSettings, !busy else { return }
@@ -766,24 +2433,34 @@ private struct ReminderActions: View {
     private func request(returning: Bool = false) async {
         defer { busy = false }
         guard !AutomationContext.isActive else {
-            denied = true
+            authorizationStatus = .denied
             return
         }
+        let session = currentLibrarySession()
         let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        guard !Task.isCancelled else { return }
+        authorizationStatus = status
         if status == .denied {
-            denied = true
             if !returning, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
                 returningFromSettings = true
-                openURL(url)
+                openURL(url) { accepted in
+                    if !accepted { returningFromSettings = false }
+                }
             }
             return
         }
-        let subject = currentLibrarySession()?.subject
-        if await environment.push.requestAuthorizationAndRegister() {
-            await environment.acceptOnboardingNotificationGrant(subject: subject)
+        if onboardingNotificationsGranted(status) {
+            recordOnboardingNotificationPermission(environment, session: session, refreshRegistration: true)
             advance()
-        } else {
-            denied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+            return
+        }
+        guard !returning else { return }
+        let granted = await environment.push.requestAuthorizationAndRegister()
+        guard !Task.isCancelled else { return }
+        authorizationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        if granted, onboardingNotificationsGranted(authorizationStatus), !Task.isCancelled {
+            recordOnboardingNotificationPermission(environment, session: session, refreshRegistration: false)
+            advance()
         }
     }
 }
@@ -956,6 +2633,9 @@ struct OnboardingTranslationView: View {
 }
 
 struct FirstReadingContent: View {
+    #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+    @ObservedObject private var livePreview = LivePreviewObserver.shared
+    #endif
     @Environment(\.locale) private var locale
     var store: PreferencesStore? = nil
     let phase: FirstReadingPhase
@@ -967,6 +2647,15 @@ struct FirstReadingContent: View {
     @State private var detailsVisible = false
 
     var body: some View {
+        #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+        return AnyView(livePreviewContent)
+        #else
+        return livePreviewContent
+        #endif
+    }
+
+    @ViewBuilder
+    var livePreviewContent: some View {
         CenteredOnboardingPage(title: "First reading", identifier: "onboarding.firstReading") {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 if let store {
@@ -1106,6 +2795,9 @@ struct FirstReadingContent: View {
 }
 
 private struct FirstReadingTranslation: View {
+    #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+    @ObservedObject private var livePreview = LivePreviewObserver.shared
+    #endif
     let item: FirstReadingDocument
     @Environment(\.readerPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1113,6 +2805,15 @@ private struct FirstReadingTranslation: View {
     @State private var finished = false
 
     var body: some View {
+        #if DEBUG && (targetEnvironment(simulator) || HADITHLY_DEVICE_LIVE_PREVIEW)
+        return AnyView(livePreviewContent)
+        #else
+        return livePreviewContent
+        #endif
+    }
+
+    @ViewBuilder
+    var livePreviewContent: some View {
         Group {
             if reduceMotion || finished {
                 passage

@@ -1,6 +1,7 @@
 package com.hadithly.app.core.offline
 
 import com.hadithly.app.BuildConfig
+import com.hadithly.app.core.data.MeaningSearchReceipt
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.SocketException
@@ -8,6 +9,8 @@ import java.net.URI
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -142,11 +145,18 @@ internal class LayeredContentClient private constructor(
             put("outlineShard", outlineShard)
         }
 
-    suspend fun meaningLocales(digest: String): List<String> {
-        if (apiOrigin.scheme != "http" || apiOrigin.host !in setOf("localhost", "127.0.0.1")) {
-            return emptyList()
+    // The factories already validate the configured endpoint pair; the server still grants
+    // semantic access for this exact account, manifest and locale.
+    fun permitsMeaningRequest(access: LayeredAccess, now: Long = System.currentTimeMillis()): Boolean =
+        permits(access) && access.allowsReading(now) &&
+            (apiOrigin.scheme == "http" || (apiOrigin.scheme == "https" && account != null))
+
+    suspend fun meaningLocales(access: LayeredAccess): List<String> {
+        if (!permitsMeaningRequest(access)) return emptyList()
+        val locales = query<List<String>>("getMeaningLocales", 256) {
+            put("arabicManifestSHA256", access.manifestSHA256)
         }
-        return query("getMeaningLocales", 256) { put("arabicManifestSHA256", digest) }
+        return locales.takeIf { permitsMeaningRequest(access) }.orEmpty()
     }
 
     @kotlinx.serialization.Serializable
@@ -154,23 +164,34 @@ internal class LayeredContentClient private constructor(
         val manifestSHA256: String,
         val canonicalId: String,
         val number: Int,
-        val expiresAt: Double
+        val expiresAt: Double,
+        val meaningReceipt: String
     )
 
-    suspend fun meaning(query: String, locale: String, digest: String): MeaningHit? {
-        if (apiOrigin.scheme != "http" || apiOrigin.host !in setOf("localhost", "127.0.0.1")) {
-            return null
-        }
+    suspend fun meaning(query: String, locale: String, access: LayeredAccess): MeaningHit? {
+        if (!permitsMeaningRequest(access)) return null
         val body = buildJsonObject {
             put("query", query)
             put("locale", locale)
-            put("manifestSHA256", digest)
+            put("manifestSHA256", access.manifestSHA256)
         }
         val builder = Request.Builder().url(siteOrigin.resolve("/content/meaning").toString())
             .post(body.toString().toRequestBody("application/json".toMediaType()))
         localQaKey(apiOrigin)?.let { builder.header("X-Hadithly-Local-QA", it) }
         val bytes = request(builder.build(), 1024)
+        if (!permitsMeaningRequest(access)) return null
         return LayeredContent.json.decodeFromString<MeaningHit?>(bytes.decodeToString())
+            ?.takeIf { LayeredContent.isDigest(it.meaningReceipt) }
+    }
+
+    suspend fun validateMeaningAccess(access: LayeredAccess, receipt: MeaningSearchReceipt): Boolean {
+        if (!permitsMeaningRequest(access) || !receipt.isValid) return false
+        val approved = query<Boolean>("validateMeaningAccess", 256) {
+            put("arabicManifestSHA256", access.manifestSHA256)
+            put("locale", receipt.locale)
+            put("meaningReceipt", receipt.value)
+        }
+        return approved && permitsMeaningRequest(access)
     }
 
     suspend fun searchIndexes(
@@ -209,7 +230,30 @@ internal class LayeredContentClient private constructor(
         if (!permits(arabic) || !permits(layer)) throw denied()
         val parts = listOf(arabic.manifestSHA256, layer.manifestSHA256, receipt.sha256)
         require(parts.all(LayeredContent::isDigest) && receipt.isValid(2 * 1024 * 1024))
-        val url = siteOrigin.resolve("/content/layered/" + parts.joinToString("/"))
+        val path = "/content/layered/" + parts.joinToString("/")
+        val direct = directDevArtifactOrigin(
+            siteOrigin, BuildConfig.LAYERED_EDGE_DEV_SITE,
+            account != null && BuildConfig.DEBUG && !BuildConfig.AUTOMATION &&
+                BuildConfig.CLERK_PUBLISHABLE_KEY.startsWith("pk_test_")
+        )
+        if (direct != null) {
+            val bytes = try {
+                request(Request.Builder().url(direct.resolve(path).toString()).build(), receipt.byteSize)
+            } catch (status: DeliveryStatus) {
+                if (status.code != 404 && status.code != 503) throw status
+                null
+            } catch (error: IOException) {
+                if (!isLayeredNetworkUnavailable(error)) throw error
+                null
+            }
+            if (bytes != null) {
+                receipt.verify(bytes)
+                return bytes
+            }
+            currentCoroutineContext().ensureActive()
+            requireCurrentAccount()
+        }
+        val url = siteOrigin.resolve(path)
         val artifact = Request.Builder().url(url.toString())
         localQaKey(apiOrigin)?.let { artifact.header("X-Hadithly-Local-QA", it) }
         val bytes = request(artifact.build(), receipt.byteSize)
@@ -256,6 +300,7 @@ internal class LayeredContentClient private constructor(
     }
 
     private class AccessRejected : IOException("Layered account access was rejected")
+    private class DeliveryStatus(val code: Int) : IOException("Layered delivery failed (HTTP $code)")
 
     private fun denied() = IOException("Layered account access is unavailable")
 
@@ -287,9 +332,7 @@ internal class LayeredContentClient private constructor(
                         response.use {
                             if (it.code == 403) throw AccessRejected()
                             if (!it.isSuccessful) {
-                                throw IOException(
-                                    "Layered delivery failed (HTTP ${it.code})"
-                                )
+                                throw DeliveryStatus(it.code)
                             }
                             val source = checkNotNull(it.body).source()
                             if (source.request(
@@ -309,6 +352,13 @@ internal class LayeredContentClient private constructor(
     companion object {
         private val hostedDomain = Regex("^[a-z0-9-]+(?:\\.[a-z0-9-]+)?\\.convex\\.cloud$")
         private val bearer = Regex("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")
+
+        internal fun directDevArtifactOrigin(site: URI, configured: String?, enabled: Boolean): URI? {
+            val developmentSite = "https://festive-cobra-664.eu-west-1.convex.site"
+            if (!enabled || configured != developmentSite || site.toString() != developmentSite) return null
+            return URI("https://content-dev.hadithly.app")
+        }
+
 
         private fun localQaKey(origin: URI): String? = BuildConfig.LOCAL_QA_KEY.takeIf {
             BuildConfig.DEBUG && !BuildConfig.AUTOMATION && origin.scheme == "http" &&

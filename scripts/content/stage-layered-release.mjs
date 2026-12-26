@@ -131,7 +131,8 @@ async function hostedRegistry(project, require, deployment, cloud, existingR2, o
       }
       const response = await client.fetch(url, {
         method: "PUT", body, redirect: "error", signal: AbortSignal.timeout(30_000),
-        headers: { "If-None-Match": "*", "Content-Type": contentType },
+        headers: { "If-None-Match": "*", "Content-Type": contentType,
+          "x-amz-checksum-sha256": Buffer.from(receipt.sha256, "hex").toString("base64") },
         aws: { allHeaders: true },
       });
       await response.body?.cancel();

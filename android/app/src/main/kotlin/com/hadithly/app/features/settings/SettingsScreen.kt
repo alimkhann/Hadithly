@@ -2,7 +2,27 @@
 
 package com.hadithly.app.features.settings
 
+import com.hadithly.app.features.auth.ConnectedAuthProviderMarks
+import com.hadithly.app.feedbackSettingsAccess
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.filled.AccessibilityNew
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material.icons.filled.Feedback
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.filled.Shield
+import com.hadithly.app.core.theme.rememberMotionAllowed
 import android.Manifest
+import android.view.HapticFeedbackConstants
+import com.hadithly.app.core.settings.performAppHapticFeedback
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -10,6 +30,7 @@ import android.provider.Settings as SystemSettings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,7 +38,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,17 +51,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Help
+import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Mail
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
@@ -62,6 +90,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import com.hadithly.app.core.theme.rememberReaderSheetSurface
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -82,19 +114,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -103,9 +139,14 @@ import com.clerk.api.Clerk
 import com.clerk.api.network.model.error.ClerkErrorResponse
 import com.clerk.api.network.serialization.ClerkResult
 import com.clerk.api.user.User
-import com.clerk.api.user.update
 import com.hadithly.app.BuildConfig
+import com.hadithly.app.features.activity.localReadingTrendPreviewAllowed
+import com.hadithly.app.features.activity.ReadingTrendPreview
+import com.hadithly.app.features.activity.rememberReadingTrendPreview
+import androidx.compose.material3.FilterChip
 import com.hadithly.app.R
+import com.hadithly.app.features.activity.LocalGuestReadingActivity
+import com.hadithly.app.features.activity.ReadingActivitySheet
 import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.LibrarySyncSession
 import com.hadithly.app.core.data.LibraryWriteContext
@@ -138,10 +179,6 @@ import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.insetPanel
 import com.hadithly.app.core.theme.paletteSwitchColors
 import com.hadithly.app.core.theme.wadiGlass
-import com.hadithly.app.features.activity.LocalGuestReadingActivity
-import com.hadithly.app.features.activity.ReadingActivitySheet
-import com.hadithly.app.features.main.RootTabHeading
-import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.onboarding.SceneryPicker
 import com.hadithly.app.features.onboarding.SearchableLanguages
@@ -167,214 +204,217 @@ import kotlinx.serialization.json.Json
 fun SettingsScreen(onClose: (() -> Unit)? = null, onShowSignIn: () -> Unit) {
     var route by remember { mutableStateOf<SettingsDestination?>(null) }
     val rootScrollState = rememberScrollState()
+    val motion = rememberMotionAllowed()
     BackHandler(enabled = route != null || onClose != null) {
         if (route != null) route = null else onClose?.invoke()
     }
-    val destination = route
-    val guestActivity = LocalGuestReadingActivity.current
-    LaunchedEffect(guestActivity, destination) {
-        if (destination == SettingsDestination.ACTIVITY) {
-            if (guestActivity == null) route = null else guestActivity.refresh()
+    AnimatedContent(targetState = route, transitionSpec = {
+        if (!motion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+        else {
+            val direction = if (targetState == null) -1 else 1
+            (fadeIn(tween(180)) + slideInHorizontally(tween(250)) { direction * it / 9 }) togetherWith
+                (fadeOut(tween(140)) + slideOutHorizontally(tween(250)) { -direction * it / 12 })
         }
-    }
-    if (destination == null || destination == SettingsDestination.ACTIVITY) {
-        SettingsRoot(
-            scrollState = rootScrollState,
-            onOpen = { route = it },
-            onShowSignIn = onShowSignIn,
-            onClose = onClose
-        )
-        if (guestActivity != null && destination == SettingsDestination.ACTIVITY) {
-            ReadingActivitySheet(
-                progress = guestActivity.progress,
-                storageUnavailable = guestActivity.storageUnavailable,
-                optOutPending = guestActivity.optOutPending,
-                resetPending = guestActivity.resetPending,
-                onGoal = guestActivity::setGoal,
-                onTracking = guestActivity::setTracking,
-                onReset = guestActivity::reset,
-                onDismiss = { route = null }
-            )
-        }
-    } else {
-        SettingsDestinationScreen(destination = destination, onBack = { route = null }, onShowSignIn = onShowSignIn)
+    }, label = "settings navigation") { destination ->
+        if (destination == null) SettingsRoot(rootScrollState, { route = it }, onShowSignIn, onClose)
+        else SettingsDestinationScreen(destination, { route = null }, onShowSignIn)
     }
 }
 
 @Composable
-private fun SettingsDestinationScreen(
+internal fun SettingsDestinationScreen(
     destination: SettingsDestination,
     onBack: () -> Unit,
     onShowSignIn: () -> Unit,
 ) {
     val colors = LocalHadithlyColors.current
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(
-                horizontal = Spacing.xs,
-                vertical = Spacing.xs
-            )
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = nativeText("Back"), tint = colors.textPrimary)
-            }
-            Text(destination.localizedTitle(), style = ChromeType.title, color = colors.textPrimary)
+    var acknowledgements by remember(destination) { mutableStateOf(false) }
+    val back = { if (acknowledgements) acknowledgements = false else onBack() }
+    BackHandler(enabled = acknowledgements) { acknowledgements = false }
+    Column(Modifier.fillMaxSize().background(colors.background)) {
+        IconButton(onClick = back, modifier = Modifier.padding(start = 8.dp).size(44.dp).wadiGlass(CircleShape, strength = .74f).testTag("settings.destination.back")) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = nativeText("Back"), tint = colors.textPrimary)
         }
+        Text(if (acknowledgements) stringResource(R.string.profile_acknowledgements) else destination.localizedTitle(), style = ChromeType.rootHeading, color = colors.textPrimary,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
         when (destination) {
             SettingsDestination.ACTIVITY -> Unit
-            SettingsDestination.PROFILE -> ProfileDestination(onBack)
             SettingsDestination.APPEARANCE -> AppearanceDestination()
             SettingsDestination.APP_LANGUAGE -> AppLanguageDestination()
             SettingsDestination.HADITH_TRANSLATION -> TranslationLanguageDestination()
             SettingsDestination.READING_AND_TYPE -> ReadingTypeDestination()
+            SettingsDestination.ACCESSIBILITY -> AccessibilityDestination()
             SettingsDestination.OFFLINE_STORAGE -> OfflineStorageDestination()
-            SettingsDestination.NOTIFICATIONS -> NotificationDestination()
+            SettingsDestination.NOTIFICATIONS -> NotificationDestination(onShowSignIn)
             SettingsDestination.SUBSCRIPTION -> SubscriptionDestination()
             SettingsDestination.PRIVACY_AND_DATA -> PrivacyDataDestination(onShowSignIn)
             SettingsDestination.HELP_AND_SUPPORT -> HelpSupportDestination()
-            SettingsDestination.ABOUT_AND_LEGAL -> AboutLegalDestination()
+            SettingsDestination.ABOUT_AND_LEGAL -> if (acknowledgements) AcknowledgementsDestination() else AboutLegalDestination { acknowledgements = true }
         }
     }
 }
 
 @Composable
-private fun SettingsRoot(
-    scrollState: ScrollState,
-    onOpen: (SettingsDestination) -> Unit,
-    onShowSignIn: () -> Unit,
-    onClose: (() -> Unit)? = null
-) {
+private fun SettingsRoot(scrollState: ScrollState, onOpen: (SettingsDestination) -> Unit,
+                         onShowSignIn: () -> Unit, onClose: (() -> Unit)? = null) {
     val app = rememberApp()
     val colors = LocalHadithlyColors.current
+    val context = LocalContext.current
     val preferences by app.preferences.preferences.collectAsStateWithLifecycle()
-    val syncSummary by app.session.syncSummary.collectAsStateWithLifecycle()
     val activeSession by Clerk.sessionFlow.collectAsStateWithLifecycle()
-    val signedIn = activeSession?.status == com.clerk.api.session.Session.SessionStatus.ACTIVE
-    val subscriptionTier = observeSettingsPlan(activeSession?.planOwner()).status?.subscriptionTier
+    val owner = activeSession?.planOwner()?.takeIf { it == currentLibrarySession() }
     val notificationsOn by app.settings.dailyNotificationEnabled.collectAsStateWithLifecycle()
     val notificationTime by app.settings.dailyNotificationTime.collectAsStateWithLifecycle()
-    val notificationsStatus = if (!signedIn) null else if (notificationsOn) notificationTime else nativeText("Off")
-    Column(
-        verticalArrangement = Arrangement.spacedBy(Spacing.md),
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(mainTabContentPadding(PaddingValues(Spacing.lg)))
-    ) {
-        if (onClose == null) {
-            RootTabHeading(
-                stringResource(R.string.app_settings),
-                Modifier.padding(bottom = Spacing.xs)
-            )
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose, modifier = Modifier.testTag("settings.root.back")) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        nativeText("Back"),
-                        tint = colors.textPrimary
-                    )
-                }
-                RootTabHeading(stringResource(R.string.app_settings), Modifier.weight(1f))
-            }
+    val showTabLabels by app.settings.showTabLabels.collectAsStateWithLifecycle()
+    val hapticsEnabled by app.settings.hapticsEnabled.collectAsStateWithLifecycle()
+    val usageSharing by app.analytics.sharing.collectAsStateWithLifecycle()
+    var crashConsent by remember { mutableStateOf(com.hadithly.app.core.diagnostics.CrashReporting.hasConsent) }
+    val feedback = feedbackSettingsAccess()
+    val accessIntent = remember { Intent(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS) }
+    val canOpenAccess = remember(context) { accessIntent.resolveActivity(context.packageManager) != null }
+    Column(Modifier.fillMaxSize().background(colors.background)) {
+        if (onClose != null) IconButton(onClick = onClose, modifier = Modifier.padding(start = 8.dp).size(44.dp)
+            .wadiGlass(CircleShape, strength = .74f).testTag("profile.settings.back")) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, nativeText("Back"), tint = colors.textPrimary)
         }
-        if (signedIn) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .wadiGlass()
-                    .clickable { onOpen(SettingsDestination.PROFILE) }
-                    .testTag(SettingsDestination.PROFILE.testTag)
-                    .padding(Spacing.lg)
-            ) {
-                ProfileBadge(Modifier.size(44.dp))
-                Spacer(Modifier.size(12.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(accountName(), style = ChromeType.section, color = colors.textPrimary)
-                    val email = Clerk.user?.emailAddresses?.firstOrNull { it.id == Clerk.user?.primaryEmailAddressId }?.emailAddress
-                    Text(
-                        email ?: nativeText("View profile, picture, and name"),
-                        style = ChromeType.caption,
-                        color = colors.textSecondary
-                    )
-                }
-                Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary)
-            }
-            syncSummary?.let { SettingsSyncNotice() }
-        } else {
-            CardColumn {
-                Row(
-                    Modifier.fillMaxWidth().clickable(
-                        onClick = onShowSignIn
-                    ).padding(vertical = Spacing.sm).testTag("settings.signin"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-                ) {
-                    Icon(Icons.Filled.Person, null, tint = colors.textSecondary, modifier = Modifier.size(32.dp))
-                    Column(
-                        Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-                    ) {
-                        Text(
-                            nativeText("Sign in"),
-                            style = ChromeType.section,
-                            color = colors.textPrimary
-                        )
-                        Text(
-                            nativeText("Sync bookmarks and notes across devices."),
-                            style = ChromeType.label,
-                            color = colors.textSecondary
-                        )
-                    }
-                    Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary)
-                }
-            }
-        }
-
-        SettingsGroup(
-            header = "Reading",
-            rows = listOfNotNull(
-                SettingsDestination.APPEARANCE to
-                    com.hadithly.app.core.theme.LocalWadiScene.current.title,
+        Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(horizontal = 20.dp).padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(stringResource(R.string.app_settings), style = ChromeType.rootHeading, color = colors.textPrimary,
+                modifier = Modifier.padding(bottom = 2.dp))
+            SettingsGroup(stringResource(R.string.profile_general), listOf(
+                SettingsDestination.NOTIFICATIONS to if (owner == null) null else if (notificationsOn) notificationTime else nativeText("Off"),
+                SettingsDestination.OFFLINE_STORAGE to null,
+            ), onOpen)
+            SettingsGroup(stringResource(R.string.settings_reading), listOf(
                 SettingsDestination.APP_LANGUAGE to languageName(preferences.uiLocale),
                 SettingsDestination.HADITH_TRANSLATION to languageName(preferences.translationLocale),
                 SettingsDestination.READING_AND_TYPE to null,
-                LocalGuestReadingActivity.current?.let { SettingsDestination.ACTIVITY to null }
-            ),
-            onOpen,
-        )
-        SettingsGroup(
-            header = "Library",
-            rows = listOf(
-                SettingsDestination.OFFLINE_STORAGE to null,
-                SettingsDestination.NOTIFICATIONS to notificationsStatus,
-                SettingsDestination.SUBSCRIPTION to nativeText(SettingsSubscription.displayName(subscriptionTier)),
-            ),
-            onOpen,
-        )
-        com.hadithly.app.BetaFeedbackSettings()
-        SettingsGroup(
-            header = "Support",
-            rows = listOf(
-                SettingsDestination.PRIVACY_AND_DATA to null,
-                SettingsDestination.HELP_AND_SUPPORT to null,
-                SettingsDestination.ABOUT_AND_LEGAL to null,
-            ),
-            onOpen,
-        )
-
-        Spacer(Modifier.size(16.dp))
+            ), onOpen)
+            Column(Modifier.fillMaxWidth()) {
+                SettingsGroupHeader(stringResource(R.string.profile_personalization))
+                Column(Modifier.fillMaxWidth().profileMenuSurface()) {
+                    if (canOpenAccess) {
+                        ProfileNavigationRow(SettingsDestination.ACCESSIBILITY.localizedTitle(), Icons.Filled.AccessibilityNew,
+                            "settings.accessibility") { onOpen(SettingsDestination.ACCESSIBILITY) }
+                        ProfileRowDivider()
+                    }
+                    CompactSettingsSwitch(stringResource(R.string.settings_haptics_enabled), Icons.Filled.Vibration,
+                        hapticsEnabled, "settings.appearance.haptics", app.settings::setHapticsEnabled)
+                    ProfileRowDivider()
+                    CompactSettingsSwitch(stringResource(R.string.settings_show_tab_labels), Icons.AutoMirrored.Filled.Label,
+                        showTabLabels, "settings.appearance.showTabLabels", app.settings::setShowTabLabels)
+                }
+            }
+            Column(Modifier.fillMaxWidth()) {
+                SettingsGroupHeader(stringResource(R.string.profile_support_legal))
+                Column(Modifier.fillMaxWidth().profileMenuSurface()) {
+                    if (feedback != null) {
+                        ProfileNavigationRow(stringResource(R.string.feedback_manual_title), Icons.Filled.Feedback,
+                            "settings.row.feedback", onClick = feedback.feedback)
+                        ProfileRowDivider()
+                        ProfileNavigationRow(stringResource(R.string.beta_send), Icons.Filled.Feedback, "settings.row.betaFeedback", onClick = feedback.report)
+                        ProfileRowDivider()
+                        CompactSettingsSwitch(stringResource(R.string.beta_shake), Icons.Filled.Vibration, feedback.enabled, "settings.feedback.shake", feedback.setEnabled)
+                        ProfileRowDivider()
+                    }
+                    ProfileNavigationRow(SettingsDestination.HELP_AND_SUPPORT.localizedTitle(), Icons.AutoMirrored.Filled.Help, SettingsDestination.HELP_AND_SUPPORT.testTag) { onOpen(SettingsDestination.HELP_AND_SUPPORT) }
+                    ProfileRowDivider()
+                    CompactSettingsSwitch(stringResource(R.string.la2_usage), Icons.Filled.BarChart, usageSharing, "settings.usageStatistics", app.analytics::setSharing)
+                    ProfileRowDivider()
+                    CompactSettingsSwitch(stringResource(R.string.diagnostics_consent), Icons.Filled.BugReport, crashConsent, "settings.crashReports") {
+                        com.hadithly.app.core.diagnostics.CrashReporting.setConsent(it)
+                        crashConsent = com.hadithly.app.core.diagnostics.CrashReporting.hasConsent
+                    }
+                    ProfileRowDivider()
+                    ProfileNavigationRow(SettingsDestination.PRIVACY_AND_DATA.localizedTitle(), Icons.Filled.Shield, SettingsDestination.PRIVACY_AND_DATA.testTag) { onOpen(SettingsDestination.PRIVACY_AND_DATA) }
+                    ProfileRowDivider()
+                    ProfileNavigationRow(SettingsDestination.ABOUT_AND_LEGAL.localizedTitle(), Icons.Filled.Info, SettingsDestination.ABOUT_AND_LEGAL.testTag) { onOpen(SettingsDestination.ABOUT_AND_LEGAL) }
+                }
+            }
+            if (localReadingTrendPreviewAllowed) {
+                val (preview, selectPreview) = rememberReadingTrendPreview()
+                Column(Modifier.fillMaxWidth()) {
+                    SettingsGroupHeader("Debug")
+                    Column(Modifier.fillMaxWidth().profileMenuSurface().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Plan preview", style = ChromeType.body, color = colors.textPrimary)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ReadingTrendPreview.entries.forEach { option ->
+                                FilterChip(selected = preview == option, onClick = { selectPreview(option) },
+                                    label = { Text(option.title) }, modifier = Modifier.testTag("debug.readingPlan.${option.name}"))
+                            }
+                        }
+                        Text("Local UI only. Billing and quotas stay unchanged.", style = ChromeType.caption, color = colors.textSecondary)
+                    }
+                }
+            }
+            if (owner != null) key(owner) { SettingsAccountActions(owner) }
+            else TextButton(onClick = onShowSignIn, modifier = Modifier.testTag("settings.signin")) { Text(nativeText("Sign in")) }
+        }
     }
 }
 
 @Composable
-private fun accountName(): String {
-    val user = Clerk.user
-    val full = listOfNotNull(user?.firstName?.trim(), user?.lastName?.trim())
-        .filter { it.isNotEmpty() }.joinToString(" ")
-    return settingsAccountLabel(full.ifEmpty { user?.username })
+private fun CompactSettingsSwitch(title: String, icon: ImageVector, checked: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+    val colors = LocalHadithlyColors.current
+    val view = LocalView.current
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).toggleable(checked, role = androidx.compose.ui.semantics.Role.Switch,
+        onValueChange = { view.performAppHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); onChange(it) })
+        .testTag(tag).padding(horizontal = 16.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Icon(icon, null, tint = colors.textPrimary, modifier = Modifier.size(20.dp))
+        Text(title, style = ChromeType.body.copy(fontSize = 16.sp), color = colors.textPrimary, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = null, colors = paletteSwitchColors())
+    }
+}
+
+@Composable
+private fun SettingsAccountActions(owner: LibrarySyncSession) {
+    val colors = LocalHadithlyColors.current
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    val user by Clerk.userFlow.collectAsStateWithLifecycle()
+    val email = user?.takeIf { it.id == owner.subject && currentLibrarySession() == owner }
+        ?.let { account -> account.emailAddresses?.firstOrNull { it.id == account.primaryEmailAddressId }?.emailAddress }
+    var confirm by remember(owner) { mutableStateOf(false) }
+    var busy by remember(owner) { mutableStateOf(false) }
+    var failed by remember(owner) { mutableStateOf(false) }
+    var deleting by remember(owner) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().profileMenuSurface().heightIn(min = 60.dp)
+            .clickable(enabled = !busy && !deleting, role = androidx.compose.ui.semantics.Role.Button) {
+                if (currentLibrarySession() == owner) {
+                    view.performAppHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    confirm = true
+                }
+            }.testTag("settings.signout").padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(21.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(nativeText("Sign out"), style = ChromeType.body, color = colors.textPrimary)
+                email?.let { Text(it, style = ChromeType.caption, color = colors.textSecondary) }
+            }
+        }
+        AccountDeletionSection(owner, busy, deleting, compact = true) { deleting = it }
+        if (failed) Text(nativeText("Please try again."), color = colors.textSecondary, style = ChromeType.caption)
+    }
+    if (confirm) SettingsAccountConfirmSheet(
+        title = stringResource(R.string.profile_signout_title),
+        icon = Icons.AutoMirrored.Filled.ExitToApp,
+        busy = busy,
+        onDismiss = { if (!busy) confirm = false },
+        message = { Text(stringResource(R.string.profile_signout_message), style = ChromeType.body, color = colors.textSecondary) },
+        action = nativeText("Sign out"),
+        onConfirm = signout@{
+            if (currentLibrarySession() != owner || busy) { confirm = false; return@signout }
+            busy = true; failed = false
+            scope.launch {
+                try { Clerk.auth.signOut(sessionId = owner.id); failed = currentLibrarySession() == owner }
+                catch (error: CancellationException) { throw error }
+                catch (_: Exception) { if (currentLibrarySession() == owner) failed = true }
+                finally { busy = false; confirm = false }
+            }
+        }
+    )
 }
 
 private fun languageName(code: String): String? =
@@ -382,187 +422,85 @@ private fun languageName(code: String): String? =
 
 @Composable
 private fun SettingsGroup(header: String, rows: List<Pair<SettingsDestination, String?>>, onOpen: (SettingsDestination) -> Unit) {
-    val colors = LocalHadithlyColors.current
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth()) {
         SettingsGroupHeader(header)
-        Column(modifier = Modifier.fillMaxWidth().insetPanel()) {
+        Column(Modifier.fillMaxWidth().profileMenuSurface()) {
             rows.forEachIndexed { index, (destination, detail) ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpen(destination) }
-                        .testTag(destination.testTag)
-                        .heightIn(min = 68.dp)
-                        .padding(horizontal = Spacing.lg, vertical = Spacing.md)
-                ) {
-                    SettingsIcon(destination)
-                    Spacer(Modifier.size(14.dp))
-                    Text(
-                        destination.localizedTitle(),
-                        style = ChromeType.body,
-                        color = colors.textPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    detail?.let { Text(it, style = ChromeType.label, color = colors.textSecondary) }
-                    Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
-                }
-                if (index < rows.lastIndex) {
-                    HorizontalDivider(
-                        color = colors.textPrimary.copy(alpha = .14f),
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = 52.dp)
-                    )
-                }
+                ProfileNavigationRow(destination.localizedTitle(), settingsIcon(destination), destination.testTag, detail) { onOpen(destination) }
+                if (index < rows.lastIndex) ProfileRowDivider()
             }
         }
     }
 }
 
-@Composable
-private fun SettingsIcon(destination: SettingsDestination) {
-    val colors = LocalHadithlyColors.current
-    val icon: ImageVector = when (destination) {
-        SettingsDestination.ACTIVITY -> Icons.AutoMirrored.Filled.MenuBook
-        SettingsDestination.PROFILE -> Icons.Filled.Person
-        SettingsDestination.APPEARANCE -> Icons.Filled.Palette
-        SettingsDestination.APP_LANGUAGE -> Icons.Filled.Language
-        SettingsDestination.HADITH_TRANSLATION -> Icons.AutoMirrored.Filled.MenuBook
-        SettingsDestination.READING_AND_TYPE -> Icons.Filled.TextFields
-        SettingsDestination.OFFLINE_STORAGE -> Icons.Filled.Download
-        SettingsDestination.NOTIFICATIONS -> Icons.Filled.Notifications
-        SettingsDestination.SUBSCRIPTION -> Icons.Filled.Star
-        SettingsDestination.PRIVACY_AND_DATA -> Icons.Filled.Lock
-        SettingsDestination.HELP_AND_SUPPORT -> Icons.Filled.Help
-        SettingsDestination.ABOUT_AND_LEGAL -> Icons.Filled.Info
-    }
-    Box(
-        Modifier.size(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, null, tint = colors.textPrimary, modifier = Modifier.size(20.dp))
-    }
+private fun settingsIcon(destination: SettingsDestination): ImageVector = when (destination) {
+    SettingsDestination.ACTIVITY -> Icons.AutoMirrored.Filled.MenuBook
+    SettingsDestination.APPEARANCE -> Icons.Filled.Palette
+    SettingsDestination.APP_LANGUAGE -> Icons.Filled.Language
+    SettingsDestination.HADITH_TRANSLATION -> Icons.AutoMirrored.Filled.MenuBook
+    SettingsDestination.READING_AND_TYPE -> Icons.Filled.TextFields
+    SettingsDestination.ACCESSIBILITY -> Icons.Filled.AccessibilityNew
+    SettingsDestination.OFFLINE_STORAGE -> Icons.Filled.Download
+    SettingsDestination.NOTIFICATIONS -> Icons.Filled.Notifications
+    SettingsDestination.SUBSCRIPTION -> Icons.Filled.Star
+    SettingsDestination.PRIVACY_AND_DATA -> Icons.Filled.Lock
+    SettingsDestination.HELP_AND_SUPPORT -> Icons.AutoMirrored.Filled.Help
+    SettingsDestination.ABOUT_AND_LEGAL -> Icons.Filled.Info
 }
 
+/** Reports only Android accessibility values we can actually read; all changes stay in system settings. */
 @Composable
-private fun ProfileBadge(modifier: Modifier = Modifier) {
+private fun AccessibilityDestination() {
+    val context = LocalContext.current
     val colors = LocalHadithlyColors.current
-    Box(modifier.background(colors.surfaceElevated, CircleShape), contentAlignment = Alignment.Center) {
-        val initial = accountName().trim().firstOrNull()?.uppercase() ?: "H"
-        Text(initial.toString(), style = ChromeType.section, color = colors.textSecondary)
+    val configuration = LocalConfiguration.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var revision by remember { mutableStateOf(0) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) revision++ }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val scale = configuration.fontScale.takeIf { it.isFinite() && it > 0f }
+    val adjustment = if (Build.VERSION.SDK_INT >= 31) configuration.fontWeightAdjustment.takeUnless { it == Int.MAX_VALUE } else null
+    val reducedMotion = remember(context, revision) {
+        runCatching { SystemSettings.Global.getFloat(context.contentResolver, SystemSettings.Global.ANIMATOR_DURATION_SCALE) == 0f }.getOrNull()
+    }
+    val highContrast = remember(context, revision) {
+        runCatching { SystemSettings.Secure.getInt(context.contentResolver, "high_text_contrast_enabled") != 0 }.getOrNull()
+    }
+    val on = nativeText("On")
+    val off = nativeText("Off")
+    val values = listOfNotNull(
+        scale?.let { nativeText("Text size") to java.text.NumberFormat.getPercentInstance().format(it.toDouble()) },
+        adjustment?.let { nativeText("Bold text") to if (it > 0) on else off },
+        reducedMotion?.let { stringResource(R.string.profile_reduce_motion) to if (it) on else off },
+        highContrast?.let { stringResource(R.string.profile_increase_contrast) to if (it) on else off },
+    )
+    val intent = remember { Intent(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS) }
+    ScrollColumn {
+        Text(stringResource(R.string.profile_system_accessibility), style = ChromeType.body, color = colors.textSecondary)
+        if (values.isNotEmpty()) Column(Modifier.fillMaxWidth().insetPanel()) {
+            values.forEachIndexed { index, (label, value) ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, style = ChromeType.body, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                    Text(value, style = ChromeType.label, color = colors.textSecondary)
+                }
+                if (index < values.lastIndex) HorizontalDivider(Modifier.padding(start = 16.dp), thickness = .5.dp,
+                    color = colors.textPrimary.copy(alpha = .09f))
+            }
+        }
+        com.hadithly.app.core.theme.PrimaryAction(
+            stringResource(R.string.profile_open_system_accessibility),
+            onClick = { runCatching { context.startActivity(intent) } },
+            modifier = Modifier.fillMaxWidth().testTag("settings.accessibility.openSystem"),
+            enabled = intent.resolveActivity(context.packageManager) != null,
+        )
     }
 }
 
 // ── Profile ────────────────────────────────────────────────────────────────
-
-@Composable
-private fun ProfileDestination(onBack: () -> Unit) {
-    val session = Clerk.sessionFlow.collectAsStateWithLifecycle().value
-    val owner = remember { currentLibrarySession() }
-    val user = session?.user
-    if (owner == null || user == null || session.id != owner.id || user.id != owner.subject ||
-        session.status != com.clerk.api.session.Session.SessionStatus.ACTIVE
-    ) {
-        LaunchedEffect(Unit) { onBack() }
-        return
-    }
-    val colors = LocalHadithlyColors.current
-    val scope = rememberCoroutineScope()
-    var firstName by remember { mutableStateOf(user.firstName.orEmpty()) }
-    var lastName by remember { mutableStateOf(user.lastName.orEmpty()) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var deletingAccount by remember { mutableStateOf(false) }
-
-    ScrollColumn {
-        CardColumn {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                ProfileBadge(Modifier.size(56.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(accountName(), style = ChromeType.section, color = colors.textPrimary)
-                    val email = user.emailAddresses?.firstOrNull {
-                        it.id ==
-                            user.primaryEmailAddressId
-                    }?.emailAddress
-                    email?.let {
-                        Text(it, style = ChromeType.caption, color = colors.textSecondary)
-                    }
-                    if (!user.hasImage) {
-                        Text(
-                            nativeText("Avatar is set by your sign-in method."),
-                            style = ChromeType.caption,
-                            color = colors.textSecondary
-                        )
-                    }
-                }
-            }
-        }
-        CardColumn {
-            Text(nativeText("Name"), style = ChromeType.section, color = colors.textPrimary)
-            OutlinedTextField(
-                value = firstName,
-                onValueChange = {
-                    firstName = it
-                },
-                label = { Text(nativeText("First name")) },
-                singleLine = true,
-                enabled =
-                !busy && !deletingAccount
-            )
-            OutlinedTextField(
-                value = lastName,
-                onValueChange = {
-                    lastName = it
-                },
-                label = { Text(nativeText("Last name")) },
-                singleLine = true,
-                enabled =
-                !busy && !deletingAccount
-            )
-            Button(
-                enabled = !busy && !deletingAccount,
-                onClick = {
-                    busy = true
-                    notice = null
-                    scope.launch {
-                        if (currentLibrarySession() != owner) return@launch
-                        val result = user.update(
-                            User.UpdateParams(
-                                firstName = firstName.trim(),
-                                lastName = lastName.trim()
-                            )
-                        )
-                        if (currentLibrarySession() != owner) return@launch
-                        busy = false
-                        notice = if (result is ClerkResult.Success<*>) ProfileNotice.NAME_SAVED.source else ProfileNotice.NAME_FAILED.source
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().testTag("settings.profile.saveName"),
-            ) { Text(nativeText("Save name")) }
-        }
-        TextButton(
-            enabled = !busy && !deletingAccount,
-            onClick = {
-                busy = true
-                notice = null
-                scope.launch {
-                    if (currentLibrarySession() != owner) return@launch
-                    Clerk.auth.signOut(sessionId = owner.id)
-                    if (currentLibrarySession() == owner) {
-                        busy = false
-                        notice = ProfileNotice.RETRY.source
-                    }
-                }
-            },
-            modifier = Modifier.testTag("settings.signout")
-        ) { Text(nativeText("Sign out"), color = colors.textPrimary) }
-        AccountDeletionSection(owner, busy, deletingAccount) { deletingAccount = it }
-        notice?.let { ProfileStatusNotice(it) }
-    }
-}
 
 // ── Appearance / languages / reading ───────────────────────────────────────
 
@@ -585,10 +523,30 @@ internal fun AppearanceOptions(
     onAppTheme: (ReaderTheme) -> Unit,
     onSeparateReaderTheme: (Boolean) -> Unit,
     onReaderTheme: (ReaderTheme) -> Unit,
+    showTabLabels: Boolean? = null,
+    onShowTabLabels: ((Boolean) -> Unit)? = null,
+    hapticsEnabled: Boolean? = null,
+    onHapticsEnabled: ((Boolean) -> Unit)? = null,
 ) {
     val colors = LocalHadithlyColors.current
     ScrollColumn {
         SceneryControls(false, preferences.appTheme, onAppTheme)
+        if (showTabLabels != null && onShowTabLabels != null || hapticsEnabled != null && onHapticsEnabled != null) {
+            CardColumn {
+                if (showTabLabels != null && onShowTabLabels != null) {
+                    PreferenceSwitch(
+                        stringResource(R.string.settings_show_tab_labels), showTabLabels,
+                        "settings.appearance.showTabLabels", onShowTabLabels
+                    )
+                }
+                if (hapticsEnabled != null && onHapticsEnabled != null) {
+                    PreferenceSwitch(
+                        stringResource(R.string.settings_haptics_enabled), hapticsEnabled,
+                        "settings.appearance.haptics", onHapticsEnabled
+                    )
+                }
+            }
+        }
         CardColumn {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -602,11 +560,7 @@ internal fun AppearanceOptions(
             ) {
                 Column(Modifier.weight(1f).padding(end = Spacing.md)) {
                     Text(nativeText("Use a separate reader appearance"), color = colors.textPrimary)
-                    Text(
-                        nativeText("When off, the reader follows app appearance."),
-                        style = ChromeType.caption,
-                        color = colors.textSecondary
-                    )
+
                 }
                 Switch(
                     checked = preferences.usesSeparateReaderTheme,
@@ -623,6 +577,7 @@ internal fun AppearanceOptions(
 
 @Composable
 private fun SceneryControls(reader: Boolean, theme: ReaderTheme, onTheme: (ReaderTheme) -> Unit) {
+    val colors = LocalHadithlyColors.current
     val scenery = if (reader) LocalReaderScenery.current else LocalAppScenery.current
     val update = LocalEditScenery.current
     val store = rememberApp().preferences
@@ -639,32 +594,24 @@ private fun SceneryControls(reader: Boolean, theme: ReaderTheme, onTheme: (Reade
             }
         }
     }
-    Text(
-        nativeText(if (reader) "Reader appearance" else "App appearance"),
-        style = ChromeType.section
-    )
-    CompositionLocalProvider(
-        LocalWadiScene provides scenery.scene,
-        LocalWadiSelect provides change
-    ) {
-        Box(Modifier.fillMaxWidth().height(328.dp)) { SceneryPicker(theme, onTheme) }
-    }
+    if (reader) Text(nativeText("Reader appearance"), style = ChromeType.section, color = colors.textPrimary)
+    var adjustment by remember(scenery.dim) { androidx.compose.runtime.mutableFloatStateOf(scenery.dim) }
+    AppearanceStudio(reader, theme, scenery.copy(dim = adjustment), change, onTheme)
     CardColumn {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(nativeText("Background image"), modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.profile_background_image), color = colors.textPrimary, modifier = Modifier.weight(1f))
             Switch(scenery.visible, onCheckedChange = {
                 update(reader, scenery.copy(visible = it))
-            }, colors = paletteSwitchColors())
+            }, modifier = Modifier.testTag(if (reader) "settings.appearance.reader.background" else "settings.appearance.background"),
+                colors = paletteSwitchColors())
         }
         if (scenery.visible) {
-            var adjustment by remember(scenery.dim) {
-                androidx.compose.runtime.mutableFloatStateOf(scenery.dim)
-            }
-            Text(nativeText("Dimming"))
+            Text(stringResource(R.string.profile_dimming), color = colors.textPrimary)
             Slider(
                 value = adjustment,
                 onValueChange = { adjustment = it },
-                onValueChangeFinished = { update(reader, scenery.copy(dim = adjustment)) }
+                onValueChangeFinished = { update(reader, scenery.copy(dim = adjustment)) },
+                modifier = Modifier.testTag(if (reader) "settings.appearance.reader.dimming" else "settings.appearance.dimming")
             )
         }
     }
@@ -702,29 +649,30 @@ private fun TranslationLanguageDestination() {
 @Composable
 private fun LanguageList(selection: String, prefix: String, onSelect: (String) -> Unit) {
     val colors = LocalHadithlyColors.current
-    SearchableLanguages(prefix, Spacing.lg, onSelect) { languages, _, choose ->
+    val locale = LocalConfiguration.current.locales[0]
+    val view = LocalView.current
+    SearchableLanguages(prefix, 20.dp, onSelect) { languages, _, choose ->
         ScrollColumn {
-            CardColumn {
-                languages.forEach { (code, name) ->
+            Column(Modifier.fillMaxWidth().insetPanel()) {
+                languages.forEachIndexed { index, (code, name) ->
                     key(code) {
-                        SettingsSingleChoiceRow(
-                            label = name,
-                            flag = SupportedLanguages.flag(code),
-                            selected = code == selection,
-                            onClick = { choose(code) },
-                            modifier = Modifier.testTag("$prefix.$code")
-                        )
+                        val selected = code == selection
+                        val localName = remember(code, locale) { java.util.Locale.forLanguageTag(code).getDisplayName(locale) }
+                        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp)
+                            .selectable(selected = selected, role = androidx.compose.ui.semantics.Role.RadioButton,
+                                onClick = { view.performAppHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); choose(code) })
+                            .testTag("$prefix.$code").padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(name, style = ChromeType.body, color = colors.textPrimary)
+                                if (!localName.equals(name, ignoreCase = true)) Text(localName, style = ChromeType.caption, color = colors.textSecondary)
+                            }
+                            if (selected) Icon(Icons.Filled.CheckCircle, null, modifier = Modifier.size(21.dp), tint = colors.interactive)
+                        }
+                        if (index < languages.lastIndex) HorizontalDivider(Modifier.padding(start = 16.dp), thickness = .5.dp,
+                            color = colors.textPrimary.copy(alpha = .06f))
                     }
                 }
-                Text(
-                    pluralStringResource(
-                        R.plurals.settings_languages_available,
-                        languages.size,
-                        languages.size
-                    ),
-                    style = ChromeType.caption,
-                    color = colors.textSecondary
-                )
             }
         }
     }
@@ -734,7 +682,8 @@ private fun LanguageList(selection: String, prefix: String, onSelect: (String) -
 internal fun AutomaticTranslationControl(
     choice: Boolean,
     prefix: String,
-    onChange: (Boolean) -> Unit
+    onChange: (Boolean) -> Unit,
+    compact: Boolean = false,
 ) {
     PreferenceSection(null) {
         PreferenceSwitch(
@@ -749,12 +698,18 @@ internal fun AutomaticTranslationControl(
         val label = nativeText(
             "AI translations are labeled and may contain errors. Source details appear when available."
         )
-        Text(
-            "$disclosure $label",
-            style = ChromeType.caption,
-            color = LocalHadithlyColors.current.textSecondary,
-            modifier = Modifier.padding(horizontal = Spacing.lg).padding(bottom = Spacing.md)
-        )
+        if (compact) {
+            var expanded by remember { mutableStateOf(false) }
+            Text(label, style = ChromeType.caption, color = LocalHadithlyColors.current.textSecondary,
+                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
+            TextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text(stringResource(R.string.profile_translation_details))
+                Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, modifier = Modifier.size(18.dp))
+            }
+            if (expanded) Text(disclosure, style = ChromeType.caption, color = LocalHadithlyColors.current.textSecondary,
+                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp))
+        } else Text("$disclosure $label", style = ChromeType.caption, color = LocalHadithlyColors.current.textSecondary,
+            modifier = Modifier.padding(horizontal = Spacing.lg).padding(bottom = Spacing.md))
     }
 }
 
@@ -779,7 +734,8 @@ private fun ReadingTypeDestination() {
         AutomaticTranslationControl(
             preferences.automaticTranslationChoice == true,
             "settings",
-            store::setAutomaticTranslation
+            store::setAutomaticTranslation,
+            compact = true,
         )
         PreferenceSection("Reading direction") {
             ReadingDirection.entries.forEach { direction ->
@@ -912,11 +868,7 @@ private fun OfflineStorageDestination() {
                     Text(it, style = ChromeType.caption, color = colors.textSecondary)
                 }
             store.lastError?.let { OfflineStatusNotice(it) }
-            Text(
-                nativeText("Base Arabic files plus a translation pack for your language. Every file is checksummed and licensed before it activates. The previous copy stays readable until the replacement and your saved positions check out."),
-                    style = ChromeType.caption,
-                color = colors.textSecondary,
-            )
+
         }
         CardColumn {
                 Text(
@@ -1360,157 +1312,121 @@ private fun offlineStatusLine(
 // ── Notifications (ported from the pre-S1 card) ────────────────────────────
 
 @Composable
-private fun NotificationDestination() {
+private fun NotificationDestination(onShowSignIn: () -> Unit) {
     val app = rememberApp()
     val colors = LocalHadithlyColors.current
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
-    val signedIn = (Clerk.sessionFlow.collectAsStateWithLifecycle().value?.status == com.clerk.api.session.Session.SessionStatus.ACTIVE)
+    val session by Clerk.sessionFlow.collectAsStateWithLifecycle()
+    val owner = session?.planOwner()?.takeIf { it == currentLibrarySession() }
     val enabled by app.settings.dailyNotificationEnabled.collectAsStateWithLifecycle()
     val time by app.settings.dailyNotificationTime.collectAsStateWithLifecycle()
     val pushState by app.push.state.collectAsStateWithLifecycle()
     val notificationSyncFailed by app.session.notificationSyncFailed.collectAsStateWithLifecycle()
-    var showTimePicker by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
+    var draftEnabled by remember(owner, enabled) { mutableStateOf(enabled) }
+    var draftTime by remember(owner, time) { mutableStateOf(time) }
+    var showTimePicker by remember(owner) { mutableStateOf(false) }
+    var status by remember(owner) { mutableStateOf<String?>(null) }
+    var saving by remember(owner) { mutableStateOf(false) }
+    var permissionOwner by remember { mutableStateOf<LibrarySyncSession?>(null) }
+    val dirty = draftEnabled != enabled || draftTime != time
 
-    fun persist(nextEnabled: Boolean, nextTime: String = time) {
+    fun persist(captured: LibrarySyncSession, nextEnabled: Boolean, nextTime: String) {
+        if (saving || captured != currentLibrarySession()) return
+        saving = true; status = null
         app.session.cancelOnboardingNotificationGrant()
         scope.launch {
-            runCatching {
+            try {
+                if (captured != currentLibrarySession()) return@launch
+                if (nextEnabled) app.push.requestAndSaveToken()
                 val current = app.preferences.preferences.value
-                app.repository.setDailyNotification(
-                    nextEnabled,
-                    nextTime,
-                    DevicePushProfile(
-                        timezoneId = PushNotificationManager.timezoneId(),
-                        uiLocale = current.uiLocale,
-                        translationLocale = current.translationLocale,
-                    ),
-                )
-            }.onSuccess {
+                app.repository.setDailyNotification(nextEnabled, nextTime, DevicePushProfile(
+                    timezoneId = PushNotificationManager.timezoneId(),
+                    uiLocale = current.uiLocale, translationLocale = current.translationLocale
+                ))
+                if (captured != currentLibrarySession()) return@launch
                 app.settings.setDailyNotificationEnabled(nextEnabled)
                 app.settings.setDailyNotificationTime(nextTime)
-            }.onFailure { status = it.message ?: "Could not save notification settings." }
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) { if (captured == currentLibrarySession()) status = "Could not save notification settings." }
+            finally { if (captured == currentLibrarySession()) saving = false }
         }
     }
-
-    fun enableNotifications() {
-        app.push.requestAndSaveToken()
-        persist(true)
-        status = "Registering this device…"
-    }
-
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) enableNotifications() else {
-            app.settings.setDailyNotificationEnabled(false)
+        val captured = permissionOwner
+        permissionOwner = null
+        if (captured == null || captured != currentLibrarySession()) return@rememberLauncherForActivityResult
+        if (granted) persist(captured, true, draftTime)
+        else {
+            draftEnabled = false
             status = "Notifications are not allowed in system settings."
         }
     }
 
-    ScrollColumn {
-        CardColumn {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Filled.Notifications, null, tint = colors.textSecondary)
-                Text(
-                    stringResource(R.string.app_daily_hadith),
-                    style = ChromeType.section,
-                    color = colors.textPrimary
-                )
-            }
-            if (!signedIn) {
-                Text(
-                    nativeText("Sign in to receive the daily hadith on this device."),
-                    style = ChromeType.label,
-                    color = colors.textSecondary
-                )
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (owner == null) {
+                Text(nativeText("Sign in to receive the daily hadith on this device."), style = ChromeType.body, color = colors.textSecondary)
+                com.hadithly.app.core.theme.PrimaryAction(nativeText("Sign in"), onClick = onShowSignIn, modifier = Modifier.fillMaxWidth())
             } else {
+                Column(Modifier.fillMaxWidth().insetPanel()) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        .toggleable(draftEnabled, enabled = app.push.isConfigured && !saving, role = androidx.compose.ui.semantics.Role.Switch,
+                            onValueChange = { next ->
+                                view.performAppHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                draftEnabled = next; status = null
+                            }).testTag("settings.notificationsToggle").padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Icon(Icons.Filled.Notifications, null, tint = colors.textPrimary, modifier = Modifier.size(21.dp))
+                        Text(stringResource(R.string.app_daily_hadith), style = ChromeType.body, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                        Switch(checked = draftEnabled, enabled = app.push.isConfigured && !saving,
+                            onCheckedChange = null, colors = paletteSwitchColors())
+                    }
+                    if (draftEnabled && app.push.isConfigured) {
+                        ProfileRowDivider()
+                        ProfileNavigationRow(nativeText("Time"), Icons.Filled.AccessTime, "settings.notificationsTime",
+                            draftTime) { if (!saving) showTimePicker = true }
+                    }
+                }
+                if (!app.push.isConfigured) Text(stringResource(R.string.profile_notifications_unavailable), style = ChromeType.caption, color = colors.textSecondary)
                 if (notificationSyncFailed) {
-                    Text(nativeText("Could not save notification settings. Please try again."), color = colors.textSecondary)
-                    TextButton(onClick = { app.session.retryOnboardingNotificationGrant() }) { Text(nativeText("Retry")) }
+                    Text(nativeText("Could not save notification settings. Please try again."), style = ChromeType.caption, color = colors.textSecondary)
+                    TextButton(onClick = { if (owner == currentLibrarySession()) app.session.retryOnboardingNotificationGrant() }) { Text(nativeText("Retry")) }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            nativeText("Send me a hadith every day"),
-                            style = ChromeType.label,
-                            color = colors.textPrimary
-                        )
-                        val stateLine = status ?: when (val currentPushState = pushState) {
-                            PushRegistrationState.NotConfigured -> "Add Firebase configuration to enable FCM in this build."
-                            PushRegistrationState.Registered -> "This device is registered."
-                            is PushRegistrationState.Failed -> currentPushState.message
-                            else -> null
-                        }
-                        stateLine?.let {
-                            Text(
-                                runtimeNoticeText(
-                                    it,
-                                    "Could not register this device. Check your connection and try again."
-                                ),
-                                style = ChromeType.caption,
-                                color = colors.textSecondary
-                            )
-                        }
-                    }
-                    Switch(
-                        checked = enabled,
-                        enabled = app.push.isConfigured,
-                        onCheckedChange = { checked ->
-                            if (!checked) {
-                                status = null
-                                persist(false)
-                            } else if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                enableNotifications()
-                            }
-                        },
-                        colors = paletteSwitchColors(),
-                        modifier = Modifier.testTag("settings.notificationsToggle"),
-                    )
-                }
-                if (enabled) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().background(
-                            colors.surfaceElevated,
-                            ChromeShapes.control
-                        ).clickable {
-                            showTimePicker =
-                                true
-                        }.testTag("settings.notificationsTime").padding(Spacing.lg)
-                    ) {
-                        Text(
-                            nativeText("Time"),
-                            style = ChromeType.label,
-                            color = colors.textPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(time, style = ChromeType.tabular, color = colors.accent)
-                    }
-                }
+                val stateLine = status ?: (pushState as? PushRegistrationState.Failed)?.message
+                stateLine?.let { Text(runtimeNoticeText(it, "Could not register this device. Check your connection and try again."),
+                    style = ChromeType.caption, color = colors.textSecondary) }
             }
         }
+        if (owner != null) com.hadithly.app.core.theme.PrimaryAction(
+            nativeText("Save"), modifier = Modifier.fillMaxWidth().testTag("settings.notificationsSave"),
+            enabled = dirty && (!draftEnabled || app.push.isConfigured) && !saving && permissionOwner == null,
+            busy = saving,
+            onClick = {
+                if (owner != currentLibrarySession()) return@PrimaryAction
+                view.performAppHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                if (draftEnabled && Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    permissionOwner = owner
+                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else persist(owner, draftEnabled, draftTime)
+            }
+        )
     }
 
     if (showTimePicker) {
-        val parts = time.split(":").mapNotNull(String::toIntOrNull)
+        val parts = draftTime.split(":").mapNotNull(String::toIntOrNull)
         val picker = rememberTimePickerState(initialHour = parts.getOrElse(0) { 8 }, initialMinute = parts.getOrElse(1) { 0 }, is24Hour = true)
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    val next = "%02d:%02d".format(picker.hour, picker.minute)
-                    persist(enabled, next)
-                    showTimePicker = false
-                }) { Text(nativeText("Done"), color = colors.accent) }
-            },
+            confirmButton = { TextButton(onClick = {
+                draftTime = String.format(java.util.Locale.ROOT, "%02d:%02d", picker.hour, picker.minute)
+                showTimePicker = false
+            }) { Text(nativeText("Done"), color = colors.accent) } },
             dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text(nativeText("Cancel"), color = colors.textSecondary) } },
-            text = { TimePicker(state = picker) },
-            containerColor = colors.surface,
+            text = { TimePicker(state = picker) }, containerColor = colors.surface,
         )
     }
 }
@@ -1522,13 +1438,13 @@ private fun com.clerk.api.session.Session.planOwner(): LibrarySyncSession? {
     return LibrarySyncSession(id, user?.id ?: return null)
 }
 
-private data class SettingsPlan(
+internal data class SettingsPlan(
     val status: SubscriptionStatusResult? = null,
     val failed: Boolean = false
 )
 
 @Composable
-private fun observeSettingsPlan(session: LibrarySyncSession?, retry: Int = 0): SettingsPlan {
+internal fun observeSettingsPlan(session: LibrarySyncSession?, retry: Int = 0): SettingsPlan {
     val app = rememberApp()
     val auth by app.repository.authState.collectAsStateWithLifecycle()
     var plan by remember(session, retry) { mutableStateOf(SettingsPlan()) }
@@ -1639,11 +1555,7 @@ private fun SubscriptionDestination() {
                 TextButton(onClick = { uriHandler.openUri(if (status?.store == "app_store") "https://apps.apple.com/account/subscriptions" else SettingsLinks.PLAY_SUBSCRIPTIONS) }) {
                     Text(nativeText("Manage subscription"), color = colors.textSecondary)
                 }
-                Text(
-                    androidx.compose.ui.res.stringResource(com.hadithly.app.R.string.q2_manage),
-                    style = ChromeType.caption,
-                    color = colors.textSecondary
-                )
+                SettingsDisclosure(stringResource(R.string.profile_details), stringResource(R.string.q2_manage), inset = false)
                 purchaseState.errorMessage?.let {
                     Text(
                         runtimeNoticeText(it),
@@ -1667,13 +1579,19 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
     val scope = rememberCoroutineScope()
     val activeSession = Clerk.sessionFlow.collectAsStateWithLifecycle().value
     val signedIn = activeSession?.status == com.clerk.api.session.Session.SessionStatus.ACTIVE
+    val owner = activeSession?.planOwner()?.takeIf { it == currentLibrarySession() }
+    var deletingAccount by remember(owner) { mutableStateOf(false) }
     var showExportConfirm by remember { mutableStateOf(false) }
     var exportScope by remember { mutableStateOf<LibraryWriteContext?>(null) }
     var exporting by remember { mutableStateOf(false) }
     var exportNotice by remember { mutableStateOf<String?>(null) }
-    var deletingAccount by remember { mutableStateOf(false) }
-    var crashConsent by remember { mutableStateOf(com.hadithly.app.core.diagnostics.CrashReporting.hasConsent) }
-    val usageSharing by app.analytics.sharing.collectAsStateWithLifecycle()
+
+    val activity = LocalGuestReadingActivity.current
+    val clerkReady by Clerk.isInitialized.collectAsStateWithLifecycle()
+    val guest = clerkReady && activeSession == null && Clerk.user == null && currentLibrarySession() == null
+    val readingScopeValid = if (owner != null) activity?.ownsVerifiedSession(owner) == true
+        else guest && activity?.ownsVerifiedGuest() == true
+    var showReadingPrivacy by remember(owner, guest, readingScopeValid) { mutableStateOf(false) }
 
     LaunchedEffect(activeSession?.id, activeSession?.user?.id) {
         exportScope = null; exportNotice = null; showExportConfirm = false
@@ -1720,36 +1638,15 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
     }
 
     ScrollColumn {
-        CardColumn {
-            Row(verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .toggleable(value = usageSharing, role = androidx.compose.ui.semantics.Role.Switch,
-                        onValueChange = { app.analytics.setSharing(it) }).testTag("settings.usageStatistics")) {
-                Text(stringResource(R.string.la2_usage), modifier = Modifier.weight(1f), color = colors.textPrimary)
-                Switch(checked = usageSharing, onCheckedChange = null,
-                    colors = paletteSwitchColors())
+        SettingsDisclosure(stringResource(R.string.la2_usage), nativeText(
+            "Share basic app statistics to help improve Hadithly. Your reading text, notes and account details are never included. Turning this off clears pending statistics."), tag = "settings.privacy.analytics")
+        SettingsDisclosure(stringResource(R.string.diagnostics_consent), nativeText(
+            "Crash reports help us fix problems. They never include your reading text, notes or account details. Turning this off clears pending reports on this device."), tag = "settings.privacy.crash")
+        if (readingScopeValid && activity != null) CardColumn {
+            TextButton(onClick = { activity.refresh(); showReadingPrivacy = true },
+                modifier = Modifier.fillMaxWidth().testTag("settings.privacy.reading")) {
+                Text(stringResource(R.string.activity_track), color = colors.textPrimary)
             }
-            Text(nativeText("Share basic app statistics to help improve Hadithly. Your reading text, notes and account details are never included. Turning this off clears pending statistics."), color = colors.textSecondary)
-        }
-        CardColumn {
-            Row(verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .toggleable(value = crashConsent, role = androidx.compose.ui.semantics.Role.Switch,
-                        onValueChange = { enabled ->
-                            com.hadithly.app.core.diagnostics.CrashReporting.setConsent(enabled)
-                            crashConsent = com.hadithly.app.core.diagnostics.CrashReporting.hasConsent
-                        }).testTag("settings.crashReports")) {
-                Text(stringResource(R.string.diagnostics_consent), modifier = Modifier.weight(1f), color = colors.textPrimary)
-                Switch(checked = crashConsent, onCheckedChange = null,
-                    colors = paletteSwitchColors())
-            }
-            Text(
-                nativeText(
-                    "Crash reports help us fix problems. They never include your reading text, notes or account details. Turning this off clears pending reports on this device."
-                ),
-                style = ChromeType.label,
-                color = colors.textSecondary
-            )
         }
         CardColumn {
             Text(nativeText("Your data"), style = ChromeType.section, color = colors.textPrimary)
@@ -1796,13 +1693,8 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
                 ) { Text(nativeText("Sign in"), fontWeight = FontWeight.SemiBold) }
             }
         }
-        if (signedIn) {
-            currentLibrarySession()?.let { session ->
-                AccountDeletionSection(session, exporting || showExportConfirm, deletingAccount) {
-                    deletingAccount =
-                        it
-                }
-            }
+        owner?.let { account ->
+            AccountDeletionSection(account, exporting || showExportConfirm, deletingAccount) { deletingAccount = it }
         }
         CardColumn {
             PolicyRow(title = "Privacy Policy", onClick = { uriHandler.openUri(SettingsLinks.PRIVACY) })
@@ -1814,6 +1706,13 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
             )
         }
     }
+
+    if (showReadingPrivacy && activity != null && readingScopeValid) ReadingActivitySheet(
+        progress = activity.progress, storageUnavailable = activity.storageUnavailable,
+        optOutPending = activity.optOutPending, resetPending = activity.resetPending,
+        onTracking = activity::setTracking, onReset = activity::reset, onDismiss = { showReadingPrivacy = false },
+        account = activity.isAccount, privacyOnly = true,
+    )
 
     if (showExportConfirm) {
         AlertDialog(
@@ -1848,6 +1747,7 @@ private fun AccountDeletionSection(
     owner: LibrarySyncSession,
     busy: Boolean,
     deleting: Boolean,
+    compact: Boolean = false,
     onDeletingChange: (Boolean) -> Unit
 ) {
     val app = rememberApp()
@@ -1855,17 +1755,15 @@ private fun AccountDeletionSection(
     val scope = rememberCoroutineScope()
     var pending by remember(owner) { mutableStateOf<LibrarySyncSession?>(null) }
     var error by remember(owner) { mutableStateOf<String?>(null) }
-    CardColumn {
-        TextButton(
-            enabled = !busy && !deleting,
+    val deleteControl: @Composable () -> Unit = {
+        TextButton(enabled = !busy && !deleting,
             onClick = { pending = currentLibrarySession()?.takeIf { it == owner } },
-            modifier = Modifier.testTag("settings.deleteAccount")
-        ) {
-            Text(
-                nativeText(if (deleting) "Deleting…" else "Delete account"),
-                color = SemanticInk.error.on(colors.surface)
-            )
+            modifier = Modifier.fillMaxWidth().testTag("settings.deleteAccount")) {
+            Text(nativeText(if (deleting) "Deleting…" else "Delete account"), color = SemanticInk.error.on(colors.surface))
         }
+    }
+    if (compact) deleteControl() else CardColumn {
+        deleteControl()
         AccountDeletionWarning(style = ChromeType.caption, color = colors.textSecondary)
     }
     if (pending != null || deleting) {
@@ -1920,35 +1818,73 @@ internal fun AccountDeletionWarning(
 @Composable
 internal fun AccountDeletionConfirmation(deleting: Boolean, onDismiss: () -> Unit, onDelete: () -> Unit) {
     val colors = LocalHadithlyColors.current
-    AlertDialog(
-        onDismissRequest = { if (!deleting) onDismiss() },
-        title = { Text(nativeText(SettingsDeletionCopy.TITLE), modifier = Modifier.testTag("settings.deletionTitle")) },
-        text = {
-            Column(
-                Modifier.testTag(
-                    "settings.deletionDialogText"
-                ).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                Text(nativeText(SettingsDeletionCopy.MESSAGE), modifier = Modifier.testTag("settings.deletionMessage"))
-                AccountDeletionWarning()
+    SettingsAccountConfirmSheet(
+        title = nativeText(SettingsDeletionCopy.TITLE),
+        titleTag = "settings.deletionTitle",
+        icon = Icons.Filled.DeleteOutline,
+        busy = deleting,
+        destructive = true,
+        action = nativeText("Delete account and data"),
+        confirmTag = "settings.confirmDeletion",
+        cancelTag = "settings.cancelDeletion",
+        onDismiss = onDismiss,
+        onConfirm = onDelete,
+        message = {
+            Column(Modifier.testTag("settings.deletionDialogText"), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                Text(nativeText(SettingsDeletionCopy.MESSAGE), modifier = Modifier.testTag("settings.deletionMessage"),
+                    style = ChromeType.body, color = colors.textSecondary)
+                AccountDeletionWarning(style = ChromeType.body, color = colors.textSecondary)
             }
-        },
-        confirmButton = {
-            TextButton(enabled = !deleting, onClick = onDelete, modifier = Modifier.testTag("settings.confirmDeletion")) {
-                Text(
-                    nativeText("Delete account and data"),
-                    color = SemanticInk.error.on(colors.surface)
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(enabled = !deleting, onClick = onDismiss, modifier = Modifier.testTag("settings.cancelDeletion")) {
-                Text(nativeText("Cancel"), color = colors.textSecondary)
-            }
-        },
-        containerColor = colors.surface,
+        }
     )
+}
+
+@Composable
+private fun SettingsAccountConfirmSheet(
+    title: String, icon: ImageVector, busy: Boolean, action: String,
+    onDismiss: () -> Unit, onConfirm: () -> Unit,
+    message: @Composable () -> Unit,
+    destructive: Boolean = false,
+    titleTag: String = "settings.signoutTitle",
+    confirmTag: String = "settings.confirmSignout",
+    cancelTag: String = "settings.cancelSignout",
+) {
+    val colors = LocalHadithlyColors.current
+    val view = LocalView.current
+    val maxMessageHeight = (LocalConfiguration.current.screenHeightDp * .40f).dp
+    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, dragHandle = null,
+        containerColor = rememberReaderSheetSurface(),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,
+            confirmValueChange = { !busy || it != SheetValue.Hidden })) {
+        BackHandler(enabled = busy) {}
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(42.dp).wadiGlass(CircleShape, strength = .74f), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = if (destructive) colors.destructive else colors.textPrimary, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onDismiss, enabled = !busy, modifier = Modifier.size(44.dp)) {
+                    Icon(Icons.Filled.Close, nativeText("Close"), tint = colors.textPrimary)
+                }
+            }
+            Text(title, style = ChromeType.title.copy(fontWeight = FontWeight.Bold), color = colors.textPrimary,
+                modifier = Modifier.testTag(titleTag))
+            Column(Modifier.fillMaxWidth().heightIn(max = maxMessageHeight).verticalScroll(rememberScrollState())) {
+                message()
+            }
+            Button(onClick = {
+                view.performAppHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onConfirm()
+            }, enabled = !busy, shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(confirmTag),
+                colors = ButtonDefaults.buttonColors(containerColor = if (destructive) Color(0xFFB91C1C) else colors.interactive,
+                    contentColor = if (destructive) Color.White else colors.onInteractive)) { Text(action, fontWeight = FontWeight.SemiBold) }
+            Button(onClick = onDismiss, enabled = !busy, shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated, contentColor = colors.textPrimary),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(cancelTag)) { Text(nativeText("Cancel")) }
+        }
+    }
 }
 
 @Composable
@@ -1974,95 +1910,104 @@ private fun PolicyRow(title: String, onClick: () -> Unit, modifier: Modifier = M
 
 @Composable
 internal fun HelpSupportDestination() {
-    val colors = LocalHadithlyColors.current
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
+    fun contact(subject: String, body: String? = null) {
+        val uri = android.net.Uri.parse("mailto:${SettingsLinks.SUPPORT_EMAIL}").buildUpon()
+            .appendQueryParameter("subject", subject).apply { body?.let { appendQueryParameter("body", it) } }.build()
+        runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+    val translationHint = nativeText("Include the collection and hadith number.")
     ScrollColumn {
-        CardColumn {
-            PolicyRow(title = "FAQ & guides", onClick = { uriHandler.openUri(SettingsLinks.SUPPORT) })
-            PolicyRow(
-                title = "Contact support",
-                onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:${SettingsLinks.SUPPORT_EMAIL}?subject=Hadithly%20support"))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    }
-                },
-                modifier = Modifier.testTag("settings.help.contact"),
-            )
-            Text(
-                SettingsLinks.SUPPORT_EMAIL,
-                style = ChromeType.caption,
-                color = colors.textSecondary
-            )
-            PolicyRow(
-                title = "Report a translation issue",
-                onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:${SettingsLinks.SUPPORT_EMAIL}?subject=Translation%20issue"))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    }
-                },
-            )
-            Text(
-                nativeText("Include the collection and hadith number."),
-                style = ChromeType.caption,
-                color = colors.textSecondary
-            )
-            PolicyRow(
-                title = "Share Hadithly",
-                onClick = {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, SettingsLinks.SHARE_URL)
-                    }
-                    runCatching {
-                        context.startActivity(Intent.createChooser(send, "Share Hadithly").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }
-                },
-                modifier = Modifier.testTag("settings.help.share"),
-            )
+        Column(Modifier.fillMaxWidth().insetPanel()) {
+            ProfileNavigationRow(nativeText("FAQ & guides"), Icons.AutoMirrored.Filled.Help, "settings.help.faq") { uriHandler.openUri(SettingsLinks.SUPPORT) }
+            ProfileRowDivider()
+            ProfileNavigationRow(nativeText("Contact support"), Icons.Filled.Mail, "settings.help.contact") { contact("Hadithly support") }
+            ProfileRowDivider()
+            ProfileNavigationRow(nativeText("Report a translation issue"), Icons.Filled.Translate, "settings.help.translation") { contact("Translation issue", translationHint) }
+            ProfileRowDivider()
+            ProfileNavigationRow(stringResource(R.string.profile_share_friends), Icons.Filled.Share, "settings.help.share", external = true) {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, SettingsLinks.shareMessage(context))
+                }
+                runCatching { context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
         }
     }
 }
 
 @Composable
-private fun AboutLegalDestination() {
+private fun AboutLegalDestination(onAcknowledgements: () -> Unit) {
+    val colors = LocalHadithlyColors.current
+    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    val icon = remember(context) {
+        runCatching { context.getDrawable(LauncherIconController(context).current()?.iconResource ?: R.mipmap.ic_launcher)
+            ?.toBitmap(256, 256)?.asImageBitmap() }.getOrNull()
+    }
+    ScrollColumn {
+        Column(Modifier.fillMaxWidth().padding(vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (icon != null) Image(icon, null, Modifier.size(108.dp).clip(RoundedCornerShape(25.dp)))
+            HadithlyWordmark(color = colors.textPrimary, modifier = Modifier.width(128.dp))
+            Text("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = ChromeType.caption, color = colors.textSecondary)
+        }
+        Column(Modifier.fillMaxWidth().insetPanel()) {
+            ProfileNavigationRow(nativeText("Terms of Use"), Icons.Filled.Description, "settings.about.terms") { uriHandler.openUri(SettingsLinks.TERMS) }
+            ProfileRowDivider()
+            ProfileNavigationRow(nativeText("Privacy Policy"), Icons.Filled.Lock, "settings.about.privacy") { uriHandler.openUri(SettingsLinks.PRIVACY) }
+            ProfileRowDivider()
+            ProfileNavigationRow(stringResource(R.string.profile_acknowledgements), Icons.Filled.Info, "settings.about.acknowledgements", onClick = onAcknowledgements)
+        }
+    }
+}
+
+@Composable
+private fun AcknowledgementsDestination() {
     val colors = LocalHadithlyColors.current
     val uriHandler = LocalUriHandler.current
     ScrollColumn {
         CardColumn {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    HadithlyWordmark(
-                        color = colors.textPrimary,
-                        modifier = Modifier.width(with(LocalDensity.current) { 107.sp.toDp() })
-                    )
-                }
-                Text(
-                    "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                    style = ChromeType.caption,
-                    color = colors.textSecondary
-                )
-            }
-            Text(
-                nativeText("A quiet reader for the seven major hadith collections. Arabic text is licensed from its sources; AI translations are always labeled."),
-                style = ChromeType.label,
-                color = colors.textSecondary,
-            )
+            Text("Ambiment", style = ChromeType.section, color = colors.textPrimary)
+            Text("Kevin MacLeod", style = ChromeType.label, color = colors.textSecondary)
+            PolicyRow("CC BY 4.0", { uriHandler.openUri("https://creativecommons.org/licenses/by/4.0/") })
         }
         CardColumn {
-            PolicyRow(title = "Privacy Policy", onClick = { uriHandler.openUri(SettingsLinks.PRIVACY) })
-            PolicyRow(title = "Terms of Use", onClick = { uriHandler.openUri(SettingsLinks.TERMS) })
+            Text("Samsung S26 Ultra – Sagar Modi (@modis1761)", style = ChromeType.section, color = colors.textPrimary)
+            Text(stringResource(R.string.profile_model_modified), style = ChromeType.label, color = colors.textSecondary)
+            PolicyRow("CC BY 4.0", { uriHandler.openUri("https://creativecommons.org/licenses/by/4.0/") })
+        }
+        CardColumn {
+            Text("Sora, Literata, Noto Sans, Noto Naskh Arabic, Amiri, Scheherazade New", style = ChromeType.label, color = colors.textPrimary)
+            PolicyRow("SIL OFL 1.1", { uriHandler.openUri("https://openfontlicense.org/") })
+        }
+        CardColumn {
+            Text("MaterialGlass – Rikin Marfatia", style = ChromeType.label, color = colors.textPrimary)
+            PolicyRow("MIT", { uriHandler.openUri("https://opensource.org/license/mit") })
+        }
+        CardColumn {
+            PolicyRow(stringResource(R.string.profile_acknowledgements), { uriHandler.openUri("https://hadithly.app/credits/") })
         }
     }
 }
 
 // ── Shared layout ──────────────────────────────────────────────────────────
+
+@Composable
+private fun SettingsDisclosure(title: String, detail: String, inset: Boolean = true, tag: String = "settings.disclosure") {
+    val colors = LocalHadithlyColors.current
+    var expanded by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().then(if (inset) Modifier.insetPanel().padding(horizontal = 16.dp) else Modifier)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { expanded = !expanded }.testTag(tag),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = ChromeType.label, color = colors.textPrimary, modifier = Modifier.weight(1f))
+            Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = colors.textSecondary)
+        }
+        if (expanded) Text(detail, style = ChromeType.label, color = colors.textSecondary,
+            modifier = Modifier.padding(bottom = 14.dp))
+    }
+}
 
 @Composable
 private fun ScrollColumn(
@@ -2074,7 +2019,7 @@ private fun ScrollColumn(
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
         modifier = Modifier.fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(mainTabContentPadding(PaddingValues(Spacing.lg))),
+            .padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 28.dp),
         content = content,
     )
 }
@@ -2084,7 +2029,7 @@ private fun CardColumn(content: @Composable androidx.compose.foundation.layout.C
     val colors = LocalHadithlyColors.current
     Column(
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
-        modifier = Modifier.fillMaxWidth().wadiGlass().padding(Spacing.lg),
+        modifier = Modifier.fillMaxWidth().insetPanel().padding(horizontal = 16.dp, vertical = 14.dp),
         content = content,
     )
 }
@@ -2132,13 +2077,13 @@ internal fun SettingsSingleChoiceRow(
 }
 
 @Composable
-private fun SettingsDestination.localizedTitle(): String = stringResource(when (this) {
+internal fun SettingsDestination.localizedTitle(): String = stringResource(when (this) {
     SettingsDestination.ACTIVITY -> R.string.activity_activity
-    SettingsDestination.PROFILE -> R.string.settings_profile
     SettingsDestination.APPEARANCE -> R.string.settings_appearance
     SettingsDestination.APP_LANGUAGE -> R.string.settings_app_language
     SettingsDestination.HADITH_TRANSLATION -> R.string.settings_hadith_translation
     SettingsDestination.READING_AND_TYPE -> R.string.settings_reading_type
+    SettingsDestination.ACCESSIBILITY -> R.string.profile_accessibility
     SettingsDestination.OFFLINE_STORAGE -> R.string.settings_offline_storage
     SettingsDestination.NOTIFICATIONS -> R.string.settings_notifications
     SettingsDestination.SUBSCRIPTION -> R.string.settings_subscription
@@ -2233,13 +2178,10 @@ internal fun settingsAccountLabel(name: String?): String = name ?: nativeText("A
 internal fun SettingsGroupHeader(source: String) {
     Text(
         nativeText(source),
-        style = ChromeType.label,
+        style = ChromeType.caption,
         fontWeight = FontWeight.Medium,
         color = LocalHadithlyColors.current.textSecondary,
-        modifier = Modifier.padding(
-            horizontal = Spacing.lg,
-            vertical = Spacing.sm
-        ).testTag("settings.group.header")
+        modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 7.dp).testTag("settings.group.header")
     )
 }
 

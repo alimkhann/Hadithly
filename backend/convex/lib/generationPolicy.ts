@@ -41,8 +41,19 @@ export function monthlyGenerationSpendPolicy(now: number) {
   return { start, next, monthKey: String(start), limit, budgetMicroUsd, freeLimit };
 }
 
+/** These publishers' current permissions exclude AI processing, including references.
+ * Metadata is not an authorization: every other source still needs its existing exact grant. */
+export function aiProcessingProhibited(...metadata: (string | undefined)[]): boolean {
+  return metadata.some(value => {
+    if (!value) return false;
+    const normalized = value.trim().toLowerCase();
+    if (/(^|[.\-_/\s])(hadeethenc|islamhouse|islamcontent|rowad|nauan)([.\-_/\s]|$)/.test(normalized)) return true;
+    return false;
+  });
+}
+
 export function generationSourceAllowed(hadith: Doc<"hadiths">): boolean {
-  return !!hadith.arabicText.trim() && new TextEncoder().encode(untrustedProviderDataBlock(hadith)).byteLength <= 64_000;
+  return !aiProcessingProhibited(hadith.collectionSlug, hadith.collectionName) && !!hadith.arabicText.trim() && new TextEncoder().encode(untrustedProviderDataBlock(hadith)).byteLength <= 64_000;
 }
 const locales = new Set(["en", "ar", "ru", "kk", "ky", "uz", "tr", "id", "ur", "fr", "es-419", "pt-BR", "sw", "hi", "bn", "de", "it", "pl", "uk", "fa", "ms", "ha", "so", "zh-Hans", "ja", "ko"]);
 
@@ -77,12 +88,13 @@ export function generationLimit(user: SubscriptionFields, now: number): 5 | 100 
 export function rollingAllowance(input: { now: number; limit: number; successes: number[]; reservations: number[] }) {
   const successes = input.successes.filter(time => time > input.now - WINDOW_MS && time <= input.now);
   const reservations = input.reservations.filter(time => time > input.now);
-  const releases = [...successes.map(time => time + WINDOW_MS), ...reservations].sort((a, b) => a - b);
+  const creditReleases = successes.map(time => time + WINDOW_MS).sort((a, b) => a - b);
+  const releases = [...creditReleases, ...reservations].sort((a, b) => a - b);
   const count = releases.length;
   return { limit: input.limit, used: successes.length, reserved: reservations.length,
     remaining: Math.max(0, input.limit - count),
     retryAt: count >= input.limit ? releases[count - input.limit] ?? null : null,
-    windowMs: WINDOW_MS };
+    nextCreditAt: creditReleases[0] ?? null, windowMs: WINDOW_MS };
 }
 
 export const generationFailureReason = v.union(v.literal("service_unavailable"), v.literal("provider_error"),

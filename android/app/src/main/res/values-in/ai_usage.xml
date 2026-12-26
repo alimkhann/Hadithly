@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_usage_title">Penggunaan AI</string>
+    <string name="ai_usage_guest">Masuk untuk melihat kuota terjemahan AI Anda.</string>
+    <string name="ai_usage_preview">Pratinjau lokal saja. Ini bukan penggunaan Anda yang sebenarnya.</string>
+    <string name="ai_usage_remaining">Tersisa</string>
+    <string name="ai_usage_limit">Batas</string>
+    <string name="ai_usage_used">Terpakai</string>
+    <string name="ai_usage_pending">Tertunda</string>
+    <string name="ai_usage_rolling">%1$d hari terakhir</string>
+    <string name="ai_usage_available_again">Tersedia lagi</string>
+    <string name="ai_usage_next_credit">Kredit berikutnya kembali</string>
+    <string name="ai_usage_time_unknown">Waktu pemulihan tidak tersedia.</string>
+    <string name="ai_usage_cached">Terjemahan tersimpan tidak memakai kredit.</string>
+    <string name="ai_usage_loading">Memuat…</string>
+    <string name="ai_usage_unavailable">Kuota tidak dapat dimuat.</string>
+    <string name="ai_usage_sign_in">Masuk</string>
+    <string name="ai_usage_upgrade">Jelajahi Hadithly+</string>
+    <string name="ai_usage_retry">Coba lagi</string>
+</resources>

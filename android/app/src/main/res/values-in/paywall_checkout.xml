@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paywall_welcome">Selamat datang di Hadithly+</string>
+    <string name="paywall_thanks">Terima kasih telah mendukung Hadithly.</string>
+    <string name="paywall_preview_no_change">Hanya pratinjau. Langganan tidak berubah.</string>
+    <string name="paywall_preview_no_payment">Hanya pratinjau. Tidak ada pembayaran.</string>
+    <string name="paywall_confirming">Mengonfirmasi langganan Anda…</string>
+    <string name="paywall_connecting_play">Menghubungkan ke Google Play…</string>
+    <string name="paywall_continue">Lanjutkan</string>
+    <string name="paywall_preview_success">Pratinjau keberhasilan</string>
+    <string name="paywall_back_to_plans">Kembali ke paket</string>
+    <string name="paywall_preview_purchase">Pratinjau pembelian</string>
+    <string name="paywall_local_preview">Pratinjau langganan lokal. Harga dan pembelian memerlukan versi Google Play.</string>
+</resources>

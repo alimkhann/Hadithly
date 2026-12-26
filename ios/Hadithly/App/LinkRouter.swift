@@ -75,13 +75,25 @@ struct CanonicalHadithLink: Equatable, Identifiable {
 final class LinkRouter {
     private(set) var pendingLink: CanonicalHadithLink?
     private(set) var pendingContinueRequest: UUID?
+    private(set) var pendingActivityWidget: ReadingWidgetDestination?
+    private(set) var pendingPlusWidget: UUID?
 
     /// Handles an inbound URL. Returns whether it was a canonical link so
     /// debug surfaces can distinguish "ignored" from "queued".
     @discardableResult
     func handle(_ url: URL) -> Bool {
+        if let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           parts.scheme == "com.hadithly.app", parts.host == "plus", parts.path.isEmpty,
+           parts.query == nil, parts.fragment == nil, parts.user == nil, parts.password == nil, parts.port == nil {
+            pendingPlusWidget = UUID()
+            return true
+        }
+        if let activity = ReadingWidgetDestination.parse(url) {
+            pendingActivityWidget = activity
+            return true
+        }
         if url.scheme == "com.hadithly.app", url.host == "continue" {
-            pendingContinueRequest = UUID()
+            requestContinue()
             return true
         }
         if url.scheme == "com.hadithly.app", url.host == "daily" {
@@ -101,6 +113,15 @@ final class LinkRouter {
         pendingLink = nil
         return link
     }
+
+    func consumeActivityWidget() -> ReadingWidgetDestination? {
+        defer { pendingActivityWidget = nil }
+        return pendingActivityWidget
+    }
+
+    func consumePlusWidget() { pendingPlusWidget = nil }
+
+    func requestContinue() { pendingContinueRequest = UUID() }
 
     func consumeContinueRequest() -> Bool {
         guard pendingContinueRequest != nil else { return false }

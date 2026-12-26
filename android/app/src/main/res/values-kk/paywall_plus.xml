@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paywall_widget_colors">Оқу виджеттері</string>
+    <string name="paywall_widget_colors_detail">Басты экранға оқуды жалғастыруды, күндік және апталық мақсаттарды, оқу тұрақтылығын қосыңыз.</string>
+    <string name="paywall_features">Hadithly+ мүмкіндіктері</string>
+    <string name="paywall_support_development">Hadithly дамуына қолдау көрсетіңіз</string>
+    <string name="paywall_reading_free">Оқу тегін қалады.</string>
+    <string name="paywall_details_expanded">Ашық</string>
+    <string name="paywall_details_collapsed">Жабық</string>
+    <string name="paywall_translation_scope">Рұқсат етілген хадис мәтіндері мен баспагерлердің бар түсіндірмелері үшін. Дайын аудармалар лимитті пайдаланбайды. Жаңа аудармалар қолжетімсіз болуы мүмкін.</string>
+    <string name="paywall_app_icons">Қолданба белгішелері</string>
+    <string name="paywall_app_icons_detail">Тақырыбыңызға сәйкес белгішені таңдаңыз.</string>
+</resources>

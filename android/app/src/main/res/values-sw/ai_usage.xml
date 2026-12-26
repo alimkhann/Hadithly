@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_usage_title">Matumizi ya AI</string>
+    <string name="ai_usage_guest">Ingia ili kuona kikomo chako cha tafsiri za AI.</string>
+    <string name="ai_usage_preview">Onyesho la ndani tu. Haya si matumizi yako halisi.</string>
+    <string name="ai_usage_remaining">Zilizobaki</string>
+    <string name="ai_usage_limit">Kikomo</string>
+    <string name="ai_usage_used">Zilizotumika</string>
+    <string name="ai_usage_pending">Zinashughulikiwa</string>
+    <string name="ai_usage_rolling">Siku %1$d zilizopita</string>
+    <string name="ai_usage_available_again">Inapatikana tena</string>
+    <string name="ai_usage_next_credit">Salio lijalo linarejeshwa</string>
+    <string name="ai_usage_time_unknown">Muda wa kurejesha haupatikani.</string>
+    <string name="ai_usage_cached">Tafsiri zilizohifadhiwa hazitumii salio.</string>
+    <string name="ai_usage_loading">Inapakia…</string>
+    <string name="ai_usage_unavailable">Imeshindwa kupakia kikomo.</string>
+    <string name="ai_usage_sign_in">Ingia</string>
+    <string name="ai_usage_upgrade">Gundua Hadithly+</string>
+    <string name="ai_usage_retry">Jaribu tena</string>
+</resources>

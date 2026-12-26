@@ -23,7 +23,7 @@
     <string name="la2_usage" formatted="false">نجی استعمال کے اعدادوشمار شیئر کریں</string>
     <string name="la2_usage_explanation">مجموعی نتائج Convex کے ذریعے PostHog EU کو بھیجے جاتے ہیں۔ متن، حدیث کا ہدف، اکاؤنٹ یا آلے کی شناخت نہیں۔ بند کرنے سے زیر التوا اعدادوشمار مٹ جاتے ہیں۔ شائع شدہ مجموعے آپ کو شناخت نہیں کرتے۔</string>
     <string name="la2_more_translations">مزید AI ترجمے</string>
-    <string name="la2_allowance">گزشتہ مسلسل 7 دنوں میں 5 مفت یا Pro کے ساتھ 100 نئے ترجمے۔ منظور شدہ اور محفوظ ترجمے مفت رہتے ہیں۔</string>
+    <string name="la2_allowance">گزشتہ مسلسل 7 دنوں میں 5 مفت یا Hadithly+ کے ساتھ 100 نئے ترجمے۔ منظور شدہ اور محفوظ ترجمے مفت رہتے ہیں۔</string>
     <string name="la2_monthly">ماہانہ</string>
     <string name="la2_annual">سالانہ</string>
     <string name="la2_subscribe_monthly">ماہانہ رکنیت لیں</string>
@@ -35,8 +35,10 @@
     <string name="la2_privacy">رازداری</string>
     <string name="la2_terms">شرائط</string>
     <string name="la2_renewal">سبسکرپشن خود بخود تجدید ہوتی ہے۔ اپنے اسٹور اکاؤنٹ میں اس کا نظم کریں یا منسوخ کریں۔</string>
-    <string name="la2_checking">Pro رسائی کی جانچ…</string>
+    <string name="la2_checking">Hadithly+ رسائی کی جانچ…</string>
     <string name="la2_cancelled">خریداری منسوخ۔ آپ پڑھنا جاری رکھ سکتے ہیں۔</string>
-    <string name="la2_pending">ادائیگی زیر التوا ہے۔ اسٹور کی تصدیق پر Pro کھلے گا۔</string>
+    <string name="la2_pending">ادائیگی زیر التوا ہے۔ اسٹور کی تصدیق پر Hadithly+ کھلے گا۔</string>
     <!-- UI-polish locale entries are generated drafts; native review pending. -->
+    <string name="paywall_free_cached">موجودہ اور محفوظ شدہ تراجم مفت رہتے ہیں۔</string>
+    <string name="paywall_own_devices">آپ کے اپنے آلات</string>
 </resources>

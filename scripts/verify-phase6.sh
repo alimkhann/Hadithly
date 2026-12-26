@@ -14,9 +14,9 @@ if [[ -z "$hadithly_java_home" ]] && command -v /usr/libexec/java_home >/dev/nul
   hadithly_java_home="$(/usr/libexec/java_home -v 21 2>/dev/null || true)"
 fi
 if [[ -n "$hadithly_java_home" ]]; then
-  (cd "$hadithly_root/android" && JAVA_HOME="$hadithly_java_home" ./gradlew testDebugUnitTest assembleDebug assembleRelease)
+  (cd "$hadithly_root/android" && JAVA_HOME="$hadithly_java_home" ./gradlew -PhadithlyQaRelease=true testDebugUnitTest assembleDebug assembleRelease)
 else
-  (cd "$hadithly_root/android" && ./gradlew testDebugUnitTest assembleDebug assembleRelease)
+  (cd "$hadithly_root/android" && ./gradlew -PhadithlyQaRelease=true testDebugUnitTest assembleDebug assembleRelease)
 fi
 
 echo "iOS: regenerate project, build, and unit tests"

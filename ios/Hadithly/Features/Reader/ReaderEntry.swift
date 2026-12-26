@@ -109,19 +109,25 @@ extension DailyReaderTarget {
 
 @MainActor
 enum GuestReaderEntry {
-    static func position(in environment: AppEnvironment) -> GuestLayeredReadingPosition? {
+    static func positions(in environment: AppEnvironment) -> [GuestLayeredReadingPosition] {
         let store = environment.offline
         let preferences = environment.preferences.preferences
-        guard store.permitsLocalLayeredDiscovery, Clerk.shared.session == nil, currentLibrarySession() == nil,
-            let receipt = store.readableGuestLayeredPosition,
-            receipt.language == preferences.translationLocale,
-            receipt.showsArabic == (preferences.arabicVisible || receipt.language == "ar"),
-            (receipt.translation != nil) == (preferences.translationVisible && receipt.language != "ar")
-        else { return nil }
-        let key = PublishedReadingProfile.key(
-            reference: LibraryEditionGroup.workID(for: receipt.collection), subject: nil)
-        let profile = PublishedReadingProfile.restored(key: key, referenceEdition: receipt.collection)
-        return profile.acceptsGuestPosition(receipt) ? receipt : nil
+        guard store.permitsLocalLayeredDiscovery, Clerk.shared.session == nil, currentLibrarySession() == nil
+        else { return [] }
+        return store.readableGuestLayeredPositions.filter { receipt in
+            guard receipt.language == preferences.translationLocale,
+                  receipt.showsArabic == (preferences.arabicVisible || receipt.language == "ar"),
+                  (receipt.translation != nil) == (preferences.translationVisible && receipt.language != "ar")
+            else { return false }
+            let key = PublishedReadingProfile.key(
+                reference: LibraryEditionGroup.workID(for: receipt.collection), subject: nil)
+            let profile = PublishedReadingProfile.restored(key: key, referenceEdition: receipt.collection)
+            return profile.acceptsGuestPosition(receipt)
+        }
+    }
+
+    static func position(in environment: AppEnvironment, collection: String? = nil) -> GuestLayeredReadingPosition? {
+        positions(in: environment).first { collection == nil || $0.collection == collection }
     }
 }
 
@@ -137,6 +143,7 @@ extension EnvironmentValues {
 
 enum ReaderEntrySource: Hashable {
     case todayCollection(String)
+    case homeRecommendation(String, slot: Int)
     case libraryCollection(String)
     case daily
     case continueReading(String)

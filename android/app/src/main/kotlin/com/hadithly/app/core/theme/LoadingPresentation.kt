@@ -12,11 +12,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalContext
@@ -63,10 +65,10 @@ fun rememberMotionAllowed(): Boolean {
 }
 
 @Composable
-private fun shimmerProgress(animated: Boolean, duration: Int = InterfaceMotion.SHIMMER): Float? {
+internal fun rememberSkeletonShimmer(animated: Boolean = true, duration: Int = InterfaceMotion.SHIMMER): State<Float>? {
     if (!animated || !rememberMotionAllowed()) return null
     val transition = rememberInfiniteTransition(label = "loading shimmer")
-    return transition.animateFloat(0f, 1f, infiniteRepeatable(tween(duration, easing = LinearEasing)), label = "shimmer position").value
+    return transition.animateFloat(0f, 1f, infiniteRepeatable(tween(duration, easing = LinearEasing)), label = "shimmer position")
 }
 
 private fun ContentDrawScope.highlight(progress: Float, color: Color) {
@@ -82,18 +84,37 @@ fun ContentSkeleton(
     animated: Boolean = true,
     label: String = nativeText("Loading…"),
     modifier: Modifier = Modifier,
+    arabicVisible: Boolean = true,
+    translationVisible: Boolean = true,
+    translationRTL: Boolean = false,
+    arabicLineHeight: Dp = 42.dp
 ) {
     val colors = LocalHadithlyColors.current
-    val progress = shimmerProgress(animated)
+    val progress = rememberSkeletonShimmer(animated)
     val accessibleLabel = nativeText(label)
     Column(modifier.testTag("loading.skeleton").clearAndSetSemantics { contentDescription = accessibleLabel }) {
         when (kind) {
             SkeletonKind.Compact -> SkeletonLines(listOf(.78f, .48f), 7.dp, 7.dp, progress)
             SkeletonKind.Paragraph -> SkeletonLines(listOf(.96f, .88f, .63f), 11.dp, 10.dp, progress)
-            SkeletonKind.Daily -> Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
-                SkeletonLines(listOf(.48f), 10.dp, 0.dp, progress)
-                SkeletonLines(listOf(.94f, .86f, .58f), 18.dp, 18.dp, progress)
-                SkeletonLines(listOf(.96f, .84f, .64f), 11.dp, 10.dp, progress)
+            SkeletonKind.Daily -> Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                // Real Daily card has the source/reference row above independently
+                // directed paragraphs, not one generic LTR placeholder block.
+                Row(Modifier.fillMaxWidth().height(42.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    SkeletonBlock(Modifier.size(8.dp), progress)
+                    SkeletonBlock(Modifier.fillMaxWidth(.48f).height(10.dp), progress)
+                }
+                if (arabicVisible) {
+                    val bar = (arabicLineHeight * .42f).coerceIn(12.dp, 24.dp)
+                    SkeletonLines(listOf(.94f, .86f, .58f), bar,
+                        (arabicLineHeight - bar).coerceAtLeast(8.dp), progress,
+                        alignment = AbsoluteAlignment.Right, tag = "loading.daily.arabic")
+                }
+                if (translationVisible) {
+                    SkeletonLines(listOf(.96f, .84f, .64f), 11.dp, 11.dp, progress,
+                        alignment = if (translationRTL) AbsoluteAlignment.Right else AbsoluteAlignment.Left,
+                        tag = "loading.daily.translation")
+                }
             }
             SkeletonKind.Rows -> Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 repeat(3) {
@@ -108,22 +129,41 @@ fun ContentSkeleton(
 }
 
 @Composable
-private fun SkeletonLines(widths: List<Float>, height: Dp, gap: Dp, progress: Float?) {
+internal fun SkeletonBlock(
+    modifier: Modifier,
+    progress: State<Float>?,
+    shape: Shape = ChromeShapes.pill
+) {
     val colors = LocalHadithlyColors.current
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
-        widths.forEach { fraction ->
-            Box(
-                Modifier
-                    .fillMaxWidth(fraction)
-                    .height(height)
-                    .clip(ChromeShapes.pill)
-                    .background(colors.surfaceElevated)
-                    .drawWithContent {
-                        drawContent()
-                        if (progress != null) {
-                            highlight(progress, colors.interactive.copy(alpha = .12f))
-                        }
-                    }
+    Box(
+        modifier.clip(shape).background(colors.surfaceElevated).drawWithContent {
+            drawContent()
+            // Read the animation in draw, not composition: frame updates repaint
+            // shapes without remeasuring or rebuilding the screen.
+            progress?.value?.let { highlight(it, colors.interactive.copy(alpha = .12f)) }
+        }
+    )
+}
+
+@Composable
+internal fun SkeletonLines(
+    widths: List<Float>,
+    height: Dp,
+    gap: Dp,
+    progress: State<Float>?,
+    alignment: Alignment.Horizontal = Alignment.Start,
+    tag: String? = null
+) {
+    Column(
+        Modifier.fillMaxWidth().then(if (tag != null) Modifier.testTag(tag) else Modifier),
+        verticalArrangement = Arrangement.spacedBy(gap),
+        horizontalAlignment = alignment
+    ) {
+        widths.forEachIndexed { index, fraction ->
+            SkeletonBlock(
+                Modifier.fillMaxWidth(fraction).height(height)
+                    .then(if (tag != null) Modifier.testTag("$tag.$index") else Modifier),
+                progress
             )
         }
     }

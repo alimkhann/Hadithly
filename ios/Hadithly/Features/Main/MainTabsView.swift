@@ -1,5 +1,7 @@
 import SwiftUI
+import Observation
 import ClerkKit
+import UIKit
 
 enum OnboardingNotificationPrompt {
     static func shouldRequest(pending: Bool, todayVisible: Bool, routePending: Bool) -> Bool {
@@ -47,6 +49,52 @@ enum ContinueWidgetRoute {
         return .library(entry, hadith)
     }
 
+    static func snapshot(
+        for destination: Destination?, locale: String,
+        summaries: [String: LibraryModel.ProgressSummary],
+        renderedExcerpt: ContinueWidgetExcerptBinding? = nil,
+        readingLanguage: String? = nil, showsArabic: Bool = true, showsTranslation: Bool = true
+    ) -> WidgetContinueSnapshot? {
+        func excerpt(for target: ContinueWidgetExcerptBinding.Target, updatedAt: Double) -> WidgetContinueExcerpt? {
+            guard let renderedExcerpt, renderedExcerpt.target == target, renderedExcerpt.updatedAt == updatedAt,
+                  renderedExcerpt.excerpt.visible(at: .now),
+                  (renderedExcerpt.excerpt.language == "ar" ? showsArabic : showsTranslation && renderedExcerpt.excerpt.language == readingLanguage)
+            else { return nil }
+            return renderedExcerpt.excerpt
+        }
+        switch destination {
+        case .guest(let position):
+            return WidgetContinueSnapshot(
+                    reference: LibraryEditionGroup.collectionDisplayReference(for: position.collection, original: position.collectionName, reference: position.reference), progressFraction: nil, progressOrdinal: nil, progressTotal: nil,
+                    locale: locale, updatedAt: Date(timeIntervalSince1970: position.updatedAt / 1_000),
+                    excerpt: excerpt(for: .guest(collection: position.collection, canonicalID: position.canonicalID,
+                                                 manifestDigest: position.arabic.manifestDigest), updatedAt: position.updatedAt))
+        case .library(let entry, let hadith):
+            // Printed numbers are not edition ordinals. Only the exact legacy
+            // anchor scheme with a verified count can furnish a progress meter.
+            let anchor = entry.position?.anchor
+            let progress: ContinueReadingProgress? =
+                hadith.collectionSlug == entry.collectionSlug
+                && anchor?.collectionSlug == entry.collectionSlug
+                && anchor?.provider == "sunnah_now"
+                ? ContinueReadingProgress(ordinal: anchor?.providerHadithId, total: summaries[entry.collectionSlug]?.totalHadiths)
+                : nil
+            return WidgetContinueSnapshot(
+                    reference: LibraryEditionGroup.collectionDisplayReference(for: hadith.collectionSlug, original: hadith.collectionName, reference: hadith.referenceDisplay),
+                    progressFraction: progress?.fraction, progressOrdinal: progress?.ordinal,
+                    progressTotal: progress?.total, locale: locale, updatedAt: entry.updatedAt,
+                    excerpt: entry.position.flatMap {
+                        excerpt(for: .library($0.anchor, contentVersion: $0.contentVersion), updatedAt: $0.updatedAt)
+                    })
+        case .unavailable(let target):
+            return WidgetContinueSnapshot(
+                    reference: "", progressFraction: nil, progressOrdinal: nil, progressTotal: nil, locale: locale,
+                    updatedAt: Date(timeIntervalSince1970: target.position.updatedAt / 1_000), isUnavailable: true)
+        case nil:
+            return nil
+        }
+    }
+
     static func target(
         from entries: [ProgressEntry], guest: GuestLayeredReadingPosition? = nil,
         unavailable: [SyncPositionsSnapshotUnavailableTargetsItem] = []
@@ -64,6 +112,18 @@ enum LibraryPublisherTopicRouteGate {
     }
 }
 
+enum ProfileReadingRequestGate {
+    /// Capture the scope before dismissal begins. A fresh session for the same
+    /// person is still a different scope, just as an account/guest switch is.
+    static func permits(captured: ReadingActivityScope?, current: ReadingActivityScope) -> Bool {
+        captured == nil || captured == current
+    }
+}
+
+enum ProfileEntrySource: Hashable {
+    case avatar
+}
+
 struct MainTabsView: View {
     private enum TodayDestination: Hashable {
         case settings
@@ -74,17 +134,32 @@ struct MainTabsView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.readerPalette) private var palette
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.homeHandoffVisible) private var homeHandoffVisible
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @AppStorage("notifications.onboardingPromptPending") private var notificationPromptPending = false
+    @AppStorage(AppInterfacePreferences.showTabLabelsKey) private var showTabLabels = false
 
     @Namespace private var readerEntryNamespace
     @State private var readerTarget: ReaderOpenTarget?
     @State private var topicRouteEpoch = UUID()
     @State private var selection = Self.initialSelection
+    @State private var tabScenery = TabSceneryTransition(selection: Self.initialSelection)
     @State private var continueRequestPending = false
-    @State private var continueRequestSubject: String?
+    @State private var continueRequestScope: ReadingActivityScope?
+    @State private var dailyShortcutRequest: UUID?
+    @State private var activityWidgetRequest: ReadingWidgetDestination?
+    @State private var deferredActivityScope: ReadingActivityScope?
+    @Environment(Clerk.self) private var shortcutClerk: Clerk?
+    private var shortcutScope: ReadingActivityScope? { currentReadingActivityScope(shortcutClerk) }
+    private let shortcutInbox = ReadingShortcutInbox.shared
     @State private var showUnavailableContinue = false
     @State private var todayAppeared = false
     @State private var todayPath = Self.initialTodayPath
+    @State private var showingProfile = false
+    @State private var profilePresentationActive = false
+    @State private var homePlusEntry: ReadingActivityScope?
+    @State private var deferredShortcutScope: ReadingActivityScope?
+    @State private var deferredContinueScope: ReadingActivityScope?
 
     private static var initialTodayPath: NavigationPath {
         var path = NavigationPath()
@@ -112,15 +187,47 @@ struct MainTabsView: View {
             && ProcessInfo.processInfo.environment["FINISH_SCREEN"]?.hasPrefix("wadi-") == true
     }
 
+    private var homePlusScope: ReadingActivityScope? {
+        HomePlusMotionPolicy.isVisible(scope: shortcutScope, confirmedPlus: environment.purchases.hasProEntitlement,
+                                       privatePreview: AppMode.isPrivatePreview) ? shortcutScope : nil
+    }
+
+    private var homePlusVisible: Bool {
+        selection == 0 && todayAppeared && todayPath.isEmpty && homeHandoffVisible == nil
+            && scenePhase == .active && !profilePresentationActive && !showSignIn
+            && readerTarget == nil && !readerRoutePending
+    }
+
     @ViewBuilder private var todayTab: some View {
         #if DEBUG
         if isWadiDashboardPreview {
-            TodayView(readerEntry: readerEntry, openSettings: openSettings, previewState: "wadi")
+            TodayView(readerEntry: readerEntry, openSettings: openSettings, previewState: "wadi",
+                      homePlusScope: homePlusScope ?? .guest, homePlusVisible: homePlusVisible, openPlus: openHomePlus)
         } else {
-            TodayView(readerEntry: readerEntry, openSettings: openSettings)
+            TodayView(readerEntry: readerEntry, openSettings: openSettings,
+                      homePlusScope: homePlusScope, homePlusVisible: homePlusVisible, openPlus: openHomePlus)
         }
         #else
-        TodayView(readerEntry: readerEntry, openSettings: openSettings)
+        TodayView(readerEntry: readerEntry, openSettings: openSettings,
+                  homePlusScope: homePlusScope, homePlusVisible: homePlusVisible, openPlus: openHomePlus)
+        #endif
+    }
+
+    private func openHomePlus(_ requested: ReadingActivityScope) -> Bool {
+        #if FAWAZ_PREVIEW
+        return false
+        #else
+        // This is the second fence, after the ripple. An account or route can
+        // change during those 300ms; do not deliver the action to another owner.
+        guard HomePlusMotionPolicy.permits(requested: requested, current: currentReadingActivityScope(shortcutClerk),
+                                         confirmedPlus: environment.purchases.hasProEntitlement,
+                                         homeVisible: homePlusVisible), !AppMode.isPrivatePreview else { return false }
+        topicRouteEpoch = UUID()
+        homePlusEntry = requested
+        profilePresentationActive = true
+        if requested == .guest { showSignIn = true }
+        showingProfile = true
+        return true
         #endif
     }
 
@@ -137,14 +244,14 @@ struct MainTabsView: View {
 
     private var readerRoutePending: Bool {
         environment.links.pendingLink != nil || environment.links.pendingContinueRequest != nil
-            || continueRequestPending
+            || continueRequestPending || shortcutInbox.pending != nil || environment.links.pendingActivityWidget != nil
     }
 
     private func openLibraryTopic(_ target: ReaderOpenTarget, issued: UUID) {
         guard target.installedTopicLanding != nil,
             LibraryPublisherTopicRouteGate.permits(
                 issued: issued, current: topicRouteEpoch, library: selection == 1,
-                active: scenePhase == .active, settings: selection == 0 && !todayPath.isEmpty,
+                active: scenePhase == .active, settings: profilePresentationActive || (selection == 0 && !todayPath.isEmpty),
                 signIn: showSignIn, readerOpen: readerTarget != nil, routePending: readerRoutePending)
         else { return }
         openReader(target)
@@ -152,7 +259,7 @@ struct MainTabsView: View {
 
     private var notificationPromptReady: Bool {
         let todayVisible =
-            scenePhase == .active && todayAppeared && selection == 0 && !showSignIn && readerTarget == nil
+            homeHandoffVisible == nil && scenePhase == .active && todayAppeared && selection == 0 && !showSignIn && !profilePresentationActive && readerTarget == nil
         return OnboardingNotificationPrompt.shouldRequest(
             pending: notificationPromptPending,
             todayVisible: todayVisible,
@@ -161,14 +268,22 @@ struct MainTabsView: View {
     }
 
     private func openSettings() {
-        guard todayPath.isEmpty else { return }
+        guard todayPath.isEmpty, !profilePresentationActive else { return }
         topicRouteEpoch = UUID()
+        #if FAWAZ_PREVIEW
         todayPath.append(TodayDestination.settings)
+        #else
+        homePlusEntry = nil
+        profilePresentationActive = true
+        showingProfile = true
+        #endif
     }
 
     private var todayStack: some View {
         NavigationStack(path: $todayPath) {
             todayTab
+                .environment(\.dailyShortcutRequest, $dailyShortcutRequest)
+                .environment(\.activityWidgetRequest, $activityWidgetRequest)
                 .navigationDestination(for: TodayDestination.self) { destination in
                     switch destination {
                     case .settings: settingsDestination
@@ -176,6 +291,14 @@ struct MainTabsView: View {
                 }
                 .onAppear { todayAppeared = true }
                 .onDisappear { todayAppeared = false }
+                .background {
+                    if let homeHandoffVisible {
+                        HomeTabBarHandoff(visible: homeHandoffVisible, reduced: reducedMotion)
+                            .frame(width: 0, height: 0)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
         }
     }
 
@@ -198,12 +321,12 @@ struct MainTabsView: View {
             #if DEBUG
             if isWadiDashboardPreview && ProcessInfo.processInfo.environment["FINISH_SCREEN"] != "wadi-saved-populated"
             {
-                SavedView(readerEntry: readerEntry, previewState: .ready, openLibrary: { selection = 1 })
+                SavedView(readerEntry: readerEntry, previewState: .ready, openLibrary: { selectTab(1) })
             } else {
-                SavedView(readerEntry: readerEntry, openLibrary: { selection = 1 })
+                SavedView(readerEntry: readerEntry, openLibrary: { selectTab(1) })
             }
             #else
-            SavedView(readerEntry: readerEntry, openLibrary: { selection = 1 })
+            SavedView(readerEntry: readerEntry, openLibrary: { selectTab(1) })
             #endif
         }
     }
@@ -223,10 +346,30 @@ struct MainTabsView: View {
         #endif
     }
 
+    #if !FAWAZ_PREVIEW
+    @ViewBuilder private var profileDestination: some View {
+        let profile = ProfileHubView(showSignIn: $showSignIn)
+        if #available(iOS 18, *), !reducedMotion {
+            profile.navigationTransition(.zoom(sourceID: ProfileEntrySource.avatar, in: readerEntryNamespace))
+        } else {
+            profile
+        }
+    }
+    #endif
+
+    private func selectTab(_ value: Int) {
+        tabScenery.select(value, reduceMotion: reducedMotion)
+        selection = value
+    }
+
+    private var tabSelection: Binding<Int> {
+        Binding(get: { selection }, set: selectTab)
+    }
+
     @available(iOS 18.0, *)
     private var adaptableTabs: some View {
-        TabView(selection: $selection) {
-            Tab("Home", systemImage: "sun.max", value: 0) { todayStack }
+        TabView(selection: tabSelection) {
+            Tab("Home", systemImage: "house", value: 0) { todayStack }
             Tab("Library", systemImage: "books.vertical", value: 1) { libraryStack }
             Tab("Saved", systemImage: "bookmark", value: 2) { savedStack }
         }
@@ -240,8 +383,8 @@ struct MainTabsView: View {
         } else if #available(iOS 18.0, *) {
             adaptableTabs
         } else {
-            TabView(selection: $selection) {
-                todayStack.tabItem { Label("Home", systemImage: "sun.max") }.tag(0)
+            TabView(selection: tabSelection) {
+                todayStack.tabItem { Label("Home", systemImage: "house") }.tag(0)
                 libraryStack.tabItem { Label("Library", systemImage: "books.vertical") }.tag(1)
                 savedStack.tabItem { Label("Saved", systemImage: "bookmark") }.tag(2)
             }
@@ -250,8 +393,17 @@ struct MainTabsView: View {
 
     var body: some View {
         tabs
+            .environment(\.compactMainTabBar, true)
+            .environment(\.showMainTabLabels, showTabLabels)
+            .environment(\.tabSceneryTransition, tabScenery)
             .tint(palette.interactive)
-            .onChange(of: selection) { _, _ in topicRouteEpoch = UUID() }
+            .onChange(of: selection) { _, value in
+                tabScenery.select(value, reduceMotion: reducedMotion)
+                topicRouteEpoch = UUID()
+            }
+            .onChange(of: reducedMotion) { _, value in
+                if value { tabScenery.finish() }
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { topicRouteEpoch = UUID() }
             }
@@ -262,12 +414,66 @@ struct MainTabsView: View {
         .readerEntryCover(item: $readerTarget, in: readerEntryNamespace) { FawazReaderEntry(target: $0) }
         #else
         .readerEntryCover(item: $readerTarget, in: readerEntryNamespace)
+        .fullScreenCover(isPresented: $showingProfile, onDismiss: {
+            profilePresentationActive = false
+            homePlusEntry = nil
+            showSignIn = false
+            consumePendingLink()
+            consumeContinueWidget()
+            resolveContinueWidgetRequest()
+            consumeReadingShortcut()
+            consumeActivityWidget()
+        }) {
+            Group {
+                switch homePlusEntry {
+                case .guest?:
+                    SignInView(onAuthenticated: {
+                        await environment.completeSignIn()
+                        guard showingProfile, homePlusEntry == .guest else { return }
+                        showSignIn = false
+                        if let current = currentReadingActivityScope(shortcutClerk),
+                           case .localAccount = current {
+                            homePlusEntry = current
+                        } else { showingProfile = false }
+                    }, onDismiss: { showingProfile = false })
+                case .localAccount(let owner)?:
+                    HomePlusEntryDestination(owner: owner)
+                case nil:
+                    profileDestination
+                }
+            }
+            .modifier(BetaFeedbackHost())
+        }
+        .transaction(value: showingProfile) { transaction in
+            guard homePlusEntry == nil else { return }
+            if reducedMotion {
+                transaction.disablesAnimations = true
+            } else if #unavailable(iOS 18) {
+                transaction.disablesAnimations = true
+            }
+        }
         .task {
             environment.library.refresh()
             writeContinueWidget()
             consumePendingLink()
             consumeContinueWidget()
+            consumeReadingShortcut()
+            consumeActivityWidget()
         }
+        .onChange(of: shortcutInbox.pending) { _, _ in consumeReadingShortcut() }
+        .onChange(of: shortcutScope) { _, _ in
+            writeContinueWidget()
+            resolveContinueWidgetRequest()
+            consumeContinueWidget()
+            consumeReadingShortcut()
+            consumeActivityWidget()
+        }
+        .onChange(of: scenePhase) { _, _ in consumeReadingShortcut(); consumeActivityWidget() }
+        .onChange(of: environment.links.pendingActivityWidget) { _, _ in consumeActivityWidget() }
+        .onChange(of: environment.links.pendingPlusWidget, initial: true) { _, _ in consumePremiumWidget() }
+        .onChange(of: homePlusVisible) { _, _ in consumePremiumWidget() }
+
+        .onChange(of: showSignIn) { _, _ in consumeReadingShortcut(); consumeActivityWidget() }
         .task(id: notificationPromptReady) {
             guard notificationPromptReady else { return }
             await Task.yield()
@@ -280,6 +486,15 @@ struct MainTabsView: View {
                 }
             }
         }
+        .onChange(of: homeHandoffVisible) { _, value in
+            if value == nil {
+                consumePendingLink()
+                consumeContinueWidget()
+                resolveContinueWidgetRequest()
+                consumeReadingShortcut()
+                consumeActivityWidget()
+            }
+        }
         .onChange(of: environment.links.pendingLink) { _, newValue in
             guard newValue != nil else { return }
             consumePendingLink()
@@ -288,12 +503,13 @@ struct MainTabsView: View {
             guard newValue != nil else { return }
             consumeContinueWidget()
         }
-        .task(id: environment.offline.guestLayeredPosition?.collection) {
+        .task(id: environment.offline.guestLayeredPositions.map(\.collection)) {
             let store = environment.offline
-            guard store.permitsLocalLayeredDiscovery, currentLibrarySession() == nil,
-                let receipt = store.guestLayeredPosition
-            else { return }
-            await store.updateLayeredInstallStatus(receipt.collection)
+            guard store.permitsLocalLayeredDiscovery, currentLibrarySession() == nil else { return }
+            for receipt in store.guestLayeredPositions {
+                guard !Task.isCancelled, currentLibrarySession() == nil else { return }
+                await store.updateLayeredInstallStatus(receipt.collection)
+            }
         }
         .onChange(of: guestContinue) { _, _ in
             writeContinueWidget()
@@ -308,6 +524,9 @@ struct MainTabsView: View {
         } message: {
             Text(WidgetContinueSnapshot.unavailableMessage(locale: environment.preferences.preferences.uiLocale))
         }
+        .onChange(of: environment.library.positionsComplete) { _, _ in resolveContinueWidgetRequest() }
+        .onChange(of: environment.library.positionsLoadState) { _, _ in resolveContinueWidgetRequest() }
+        .onChange(of: environment.library.continueWidgetExcerpt) { _, _ in writeContinueWidget() }
         .onChange(of: environment.library.progress) { _, _ in
             writeContinueWidget()
             resolveContinueWidgetRequest()
@@ -321,35 +540,135 @@ struct MainTabsView: View {
         // The reader shortcut sheet's EDIT affordance dismisses the reader
         // and lands here on the Saved tab.
         .onReceive(NotificationCenter.default.publisher(for: .hadithlyOpenSavedTab)) { _ in
-            selection = 2
+            selectTab(2)
         }
         #endif
     }
 
     private func consumePendingLink() {
+        guard homeHandoffVisible == nil else { return }
+        if profilePresentationActive {
+            if environment.links.pendingLink != nil { showingProfile = false }
+            return
+        }
         guard let link = environment.links.consumePending() else { return }
         openReader(.link(link))
     }
 
+    private func consumePremiumWidget() {
+        guard environment.links.pendingPlusWidget != nil, !AppMode.isPrivatePreview,
+              homeHandoffVisible == nil, !showSignIn, scenePhase == .active,
+              !profilePresentationActive, readerTarget == nil, !readerRoutePending,
+              let scope = shortcutScope else { return }
+        if selection != 0 {
+            selectTab(0)
+            return
+        }
+        guard homePlusVisible else { return }
+        // Already-verified Plus users may have tapped a stale locked snapshot.
+        // Refresh their actual access rather than present an unnecessary offer.
+        if environment.purchases.hasProEntitlement {
+            environment.links.consumePlusWidget()
+            environment.updateReadingWidget(scope: scope)
+        } else if openHomePlus(scope) {
+            environment.links.consumePlusWidget()
+        }
+    }
+
+    private func consumeActivityWidget() {
+        guard homeHandoffVisible == nil, !showSignIn, scenePhase == .active,
+              let scope = shortcutScope, environment.links.pendingActivityWidget != nil else { return }
+        if profilePresentationActive {
+            if deferredActivityScope == nil { deferredActivityScope = scope }
+            showingProfile = false
+            return
+        }
+        let captured = deferredActivityScope
+        deferredActivityScope = nil
+        guard let destination = environment.links.consumeActivityWidget(),
+              ProfileReadingRequestGate.permits(captured: captured, current: scope) else { return }
+        topicRouteEpoch = UUID()
+        readerTarget = nil
+        todayPath = NavigationPath()
+        selectTab(0)
+        activityWidgetRequest = destination
+    }
+
+    private func consumeReadingShortcut() {
+        guard homeHandoffVisible == nil, !showSignIn, scenePhase == .active,
+              let scope = shortcutScope, shortcutInbox.pending != nil else { return }
+        // Do not consume a foreground intent while a cover is still mounted.
+        // Its onDismiss will revalidate the current account before resolving.
+        if profilePresentationActive {
+            if deferredShortcutScope == nil { deferredShortcutScope = scope }
+            showingProfile = false
+            return
+        }
+        let captured = deferredShortcutScope
+        deferredShortcutScope = nil
+        guard let shortcut = shortcutInbox.take(active: scenePhase == .active, verified: shortcutScope != nil),
+              ProfileReadingRequestGate.permits(captured: captured, current: scope) else { return }
+        topicRouteEpoch = UUID()
+        readerTarget = nil
+        todayPath = NavigationPath()
+        selectTab(shortcut.tab)
+        continueRequestPending = false
+        continueRequestScope = nil
+        dailyShortcutRequest = nil
+        activityWidgetRequest = nil
+        switch shortcut {
+        case .daily:
+            dailyShortcutRequest = UUID()
+        case .resume:
+            // Same route as Continue Reading widget; refresh clears old account state before resolution.
+            environment.links.requestContinue()
+            consumeContinueWidget()
+        case .library, .saved:
+            break
+        case .goal:
+            activityWidgetRequest = .goal
+        }
+    }
+
     private func consumeContinueWidget() {
-        guard environment.links.consumeContinueRequest() else { return }
+        guard homeHandoffVisible == nil else { return }
+        if profilePresentationActive {
+            if environment.links.pendingContinueRequest != nil {
+                if deferredContinueScope == nil { deferredContinueScope = shortcutScope }
+                showingProfile = false
+            }
+            return
+        }
+        guard let scope = shortcutScope, environment.links.consumeContinueRequest() else { return }
+        let captured = deferredContinueScope
+        deferredContinueScope = nil
+        guard ProfileReadingRequestGate.permits(captured: captured, current: scope) else { return }
         topicRouteEpoch = UUID()
         continueRequestPending = true
-        continueRequestSubject = currentLibrarySession()?.subject
+        continueRequestScope = scope
         environment.library.refresh()
         resolveContinueWidgetRequest()
     }
 
     private func resolveContinueWidgetRequest() {
-        guard continueRequestPending else { return }
-        if let subject = continueRequestSubject, subject != currentLibrarySession()?.subject {
+        guard homeHandoffVisible == nil, !profilePresentationActive, continueRequestPending else { return }
+        if continueRequestScope != shortcutScope {
             continueRequestPending = false
-            continueRequestSubject = nil
+            continueRequestScope = nil
             return
         }
-        guard let destination = continueDestination else { return }
+        guard let destination = continueDestination else {
+            // Keep pending while the exact scoped progress is loading; a completed empty
+            // snapshot intentionally lands on Home rather than inventing a position.
+            if environment.library.positionsComplete || environment.library.positionsLoadState == .failed {
+                continueRequestPending = false
+                continueRequestScope = nil
+                showUnavailableContinue = environment.library.positionsLoadState == .failed
+            }
+            return
+        }
         continueRequestPending = false
-        continueRequestSubject = nil
+        continueRequestScope = nil
         if case .unavailable = destination {
             showUnavailableContinue = true
         } else if let target = destination.target {
@@ -368,31 +687,23 @@ struct MainTabsView: View {
     }
 
     private func writeContinueWidget() {
-        let locale = environment.preferences.preferences.uiLocale
-        switch continueDestination {
-        case .guest(let position):
-            WidgetSnapshotStore.saveContinue(
-                WidgetContinueSnapshot(
-                    reference: position.reference, progressFraction: nil, progressOrdinal: nil, progressTotal: nil,
-                    locale: locale, updatedAt: Date(timeIntervalSince1970: position.updatedAt / 1_000)))
-        case .library(let entry, let hadith):
-            let summary = environment.widgetProgress.progressSummaries[entry.collectionSlug]
-            let ordinal = Double(hadith.hadithNumber ?? "")
-            let total = summary?.totalHadiths
-            let fraction = ordinal.flatMap { read in total.map { max(0, min(1, read / $0)) } }
-            WidgetSnapshotStore.saveContinue(
-                WidgetContinueSnapshot(
-                    reference: hadith.referenceDisplay, progressFraction: fraction,
-                    progressOrdinal: ordinal.map(Int.init),
-                    progressTotal: total.map(Int.init), locale: locale, updatedAt: entry.updatedAt))
-        case .unavailable(let target):
-            WidgetSnapshotStore.saveContinue(
-                WidgetContinueSnapshot(
-                    reference: "", progressFraction: nil, progressOrdinal: nil, progressTotal: nil, locale: locale,
-                    updatedAt: Date(timeIntervalSince1970: target.position.updatedAt / 1_000), isUnavailable: true))
-        case nil:
+        let library = environment.library
+        guard let scope = shortcutScope, environment.permitsReadingActivity(scope),
+              library.isActionCurrent(library.actionScope) else {
             WidgetSnapshotStore.saveContinue(nil)
+            return
         }
+        let destination = ContinueWidgetRoute.destination(
+            from: library.progress, guest: scope == .guest ? guestContinue : nil,
+            unavailable: library.unavailableTargets)
+        let summaries = environment.widgetProgress.progressScope == library.actionScope
+            ? environment.widgetProgress.progressSummaries : [:]
+        WidgetSnapshotStore.saveContinue(ContinueWidgetRoute.snapshot(
+            for: destination, locale: environment.preferences.preferences.uiLocale,
+            summaries: summaries, renderedExcerpt: library.continueWidgetExcerpt,
+            readingLanguage: environment.preferences.preferences.translationLocale,
+            showsArabic: environment.preferences.preferences.arabicVisible,
+            showsTranslation: environment.preferences.preferences.translationVisible))
     }
 
 }
@@ -431,6 +742,122 @@ extension GeometryProxy {
     }
 }
 
+/// The glass system tab bar must keep its safe-area geometry while the
+/// preceding Home content appears. A zero-layout UIKit host controls only the
+/// public UITabBar's opacity and translation; it never hides/replaces it.
+private struct HomeTabBarHandoff: UIViewControllerRepresentable {
+    let visible: Bool
+    let reduced: Bool
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.configure(visible: visible, reduced: reduced)
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.configure(visible: visible, reduced: reduced)
+    }
+
+    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
+        controller.restore()
+    }
+
+    final class Controller: UIViewController {
+        private var desiredVisible = false
+        private var reduced = false
+        private var appliedVisible: Bool?
+        private weak var managedBar: UITabBar?
+        private var originalAlpha: CGFloat = 1
+        private var originalTransform = CGAffineTransform.identity
+        private var animator: UIViewPropertyAnimator?
+
+        override func loadView() {
+            let host = UIView()
+            host.backgroundColor = .clear
+            host.isUserInteractionEnabled = false
+            host.accessibilityElementsHidden = true
+            view = host
+        }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            if parent != nil { apply() }
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            apply()
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            apply()
+        }
+
+        func configure(visible: Bool, reduced: Bool) {
+            desiredVisible = visible
+            self.reduced = reduced
+            apply()
+        }
+
+        private func apply() {
+            guard let bar = tabBarController?.tabBar, !bar.isHidden else { return }
+            if managedBar !== bar {
+                restore()
+                managedBar = bar
+                originalAlpha = bar.alpha
+                originalTransform = bar.transform
+                // If UIKit attaches after the first SwiftUI update, still start
+                // from the hidden geometry rather than jump directly to visible.
+                UIView.performWithoutAnimation {
+                    bar.alpha = 0
+                    if !reduced { bar.transform = originalTransform.translatedBy(x: 0, y: 12) }
+                }
+            }
+            guard appliedVisible != desiredVisible else { return }
+            appliedVisible = desiredVisible
+            animator?.stopAnimation(true)
+            animator = nil
+            if !desiredVisible {
+                UIView.performWithoutAnimation {
+                    bar.alpha = 0
+                    if !reduced {
+                        bar.transform = originalTransform.translatedBy(x: 0, y: 12)
+                    }
+                }
+            } else {
+                // Last Home group, with the same interval as its SwiftUI peers.
+                let alpha = originalAlpha
+                let transform = originalTransform
+                let animator = UIViewPropertyAnimator(
+                    duration: reduced ? 0.18 : OnboardingRouteTiming.entryDuration,
+                    curve: .easeOut
+                ) {
+                    bar.alpha = alpha
+                    bar.transform = transform
+                }
+                self.animator = animator
+                animator.startAnimation(afterDelay: reduced ? 0 :
+                    Double(HomeHandoffBeat.groups - 1) * OnboardingRouteTiming.entryStagger)
+            }
+        }
+
+        func restore() {
+            animator?.stopAnimation(true)
+            animator = nil
+            if let bar = managedBar {
+                UIView.performWithoutAnimation {
+                    bar.alpha = originalAlpha
+                    bar.transform = originalTransform
+                }
+            }
+            managedBar = nil
+            appliedVisible = nil
+        }
+    }
+}
+
 struct DashboardBackdrop: View {
     @Environment(\.readerPalette) private var palette
 
@@ -439,9 +866,118 @@ struct DashboardBackdrop: View {
     }
 }
 
+enum ScenicTab: Int {
+    case home, library, saved
+}
+
+struct TabSceneryPose: Equatable {
+    var fraction: CGFloat
+    var visibility: Double
+    var offset: CGFloat
+    var opacity: Double
+
+    static func settled(_ tab: ScenicTab, offset: CGFloat = 0) -> Self {
+        switch tab {
+        case .home: .init(fraction: 0.56, visibility: 0.64, offset: offset, opacity: 1)
+        case .library: .init(fraction: 0.50, visibility: 0.56, offset: offset, opacity: 1)
+        case .saved: .init(fraction: 0.56, visibility: 0.64, offset: 0, opacity: 0)
+        }
+    }
+
+    func interpolated(to other: Self, progress: Double) -> Self {
+        let t = min(1, max(0, progress))
+        return .init(
+            fraction: fraction + (other.fraction - fraction) * CGFloat(t),
+            visibility: visibility + (other.visibility - visibility) * t,
+            offset: offset + (other.offset - offset) * CGFloat(t),
+            opacity: opacity + (other.opacity - opacity) * t)
+    }
+}
+
+@MainActor
+@Observable
+final class TabSceneryTransition {
+    private(set) var selected: ScenicTab
+    private(set) var animating = false
+    private var offsets: [ScenicTab: CGFloat] = [:]
+    private var origin: TabSceneryPose
+    private var target: TabSceneryPose
+    private var began: Date = .distantPast
+    @ObservationIgnored private var settleTask: Task<Void, Never>?
+    static let duration: Double = 0.32
+
+    init(selection: Int) {
+        let tab = ScenicTab(rawValue: selection) ?? .home
+        let pose = TabSceneryPose.settled(tab)
+        selected = tab
+        origin = pose
+        target = pose
+    }
+
+    func pose(at date: Date) -> TabSceneryPose {
+        guard animating else { return target }
+        let t = min(1, max(0, date.timeIntervalSince(began) / Self.duration))
+        return origin.interpolated(to: target, progress: 1 - pow(1 - t, 3))
+    }
+
+    func select(_ selection: Int, reduceMotion: Bool) {
+        guard let tab = ScenicTab(rawValue: selection), tab != selected else { return }
+        settleTask?.cancel()
+        let now = Date()
+        let current = pose(at: now)
+        selected = tab
+        var next = TabSceneryPose.settled(tab, offset: offsets[tab] ?? 0)
+        origin = current
+        if tab == .saved {
+            next = current
+            next.opacity = 0
+        } else if current.opacity <= 0.001 {
+            origin = next
+            origin.opacity = 0
+        }
+        target = next
+        began = now
+        animating = !reduceMotion && origin != target
+        if animating {
+            settleTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Self.duration))
+                guard !Task.isCancelled else { return }
+                self?.finish()
+            }
+        }
+    }
+
+    func finish() {
+        settleTask?.cancel()
+        settleTask = nil
+        animating = false
+        origin = target
+    }
+
+    func recordOffset(_ offset: CGFloat, tab: ScenicTab) {
+        guard tab != .saved else { return }
+        if offsets[tab] != offset { offsets[tab] = offset }
+        if selected == tab, target.offset != offset {
+            target.offset = offset
+            if !animating { origin = target }
+        }
+    }
+}
+
+private struct TabSceneryTransitionKey: EnvironmentKey {
+    static let defaultValue: TabSceneryTransition? = nil
+}
+
+extension EnvironmentValues {
+    var tabSceneryTransition: TabSceneryTransition? {
+        get { self[TabSceneryTransitionKey.self] }
+        set { self[TabSceneryTransitionKey.self] = newValue }
+    }
+}
+
 extension View {
-    func scenicHeader(library: Bool = false) -> some View {
-        modifier(ScenicHeader(library: library))
+    func scenicHeader(_ tab: ScenicTab = .home) -> some View {
+        modifier(ScenicHeader(tab: tab))
     }
 }
 
@@ -459,12 +995,29 @@ struct ScenicScroll {
     }
 }
 
+/// Single landscape mask shared by Home and its first-entry alignment.
+func homeSceneryMaskStops(visibility: Double = 0.64, progress: Double = 1) -> [Gradient.Stop] {
+    func shade(_ target: Double) -> Color {
+        .black.opacity(1 - progress + progress * target)
+    }
+    return [
+        .init(color: shade(visibility), location: 0),
+        .init(color: shade(visibility), location: 0.44),
+        .init(color: shade(visibility * 0.82), location: 0.64),
+        .init(color: shade(visibility * 0.33), location: 0.83),
+        .init(color: shade(0), location: 0.99),
+        .init(color: shade(0), location: 1)
+    ]
+}
+
 private struct ScenicHeader: ViewModifier {
-    let library: Bool
+    let tab: ScenicTab
     @Environment(\.readerPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var offset: CGFloat = 0
+    @Environment(\.homeHandoffSceneryFrame) private var handoffSceneryFrame
+    @Environment(\.tabSceneryTransition) private var transition
 
     @ViewBuilder func body(content: Content) -> some View {
         if reduceTransparency || AppMode.isPrivatePreview {
@@ -475,6 +1028,7 @@ private struct ScenicHeader: ViewModifier {
                     min(640, max(-280, geometry.contentOffset.y + geometry.contentInsets.top)).rounded()
                 } action: { _, value in
                     offset = value
+                    transition?.recordOffset(value, tab: tab)
                 }
                 .background { landscape }
         } else {
@@ -484,8 +1038,27 @@ private struct ScenicHeader: ViewModifier {
 
     private var landscape: some View {
         GeometryReader { frame in
-            let height = min(640, frame.size.height * (library ? 0.50 : 0.56))
-            let scroll = ScenicScroll(offset: offset, height: height, reduceMotion: reduceMotion)
+            if let transition, transition.selected == tab {
+                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !transition.animating)) { timeline in
+                    landscapeImage(frame: frame, pose: transition.pose(at: timeline.date),
+                                   tracksHomeHandoff: tab == .home && !transition.animating)
+                }
+            } else {
+                landscapeImage(frame: frame, pose: .settled(tab, offset: offset),
+                               tracksHomeHandoff: tab == .home && transition == nil)
+            }
+        }
+        .background(palette.background)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func landscapeImage(frame: GeometryProxy, pose: TabSceneryPose, tracksHomeHandoff: Bool) -> some View {
+        if pose.opacity > 0 || tab != .saved {
+            let height = min(640, frame.size.height * pose.fraction)
+            let scroll = ScenicScroll(offset: pose.offset, height: height, reduceMotion: reduceMotion)
             WadiRumBackdrop(unshaded: true)
                 .overlay {
                     if !reduceMotion && scroll.opacity > 0 {
@@ -495,28 +1068,23 @@ private struct ScenicHeader: ViewModifier {
                     }
                 }
                 .frame(width: frame.size.width, height: height)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { bounds in
+                    if tracksHomeHandoff, bounds.width > 0, bounds.height > 0,
+                       let handoffSceneryFrame, handoffSceneryFrame.wrappedValue != bounds {
+                        handoffSceneryFrame.wrappedValue = bounds
+                    }
+                }
                 .compositingGroup()
                 .mask {
-                    let visibility = library ? 0.56 : 0.64
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black.opacity(visibility), location: 0),
-                            .init(color: .black.opacity(visibility), location: 0.44),
-                            .init(color: .black.opacity(visibility * 0.82), location: 0.64),
-                            .init(color: .black.opacity(visibility * 0.33), location: 0.83),
-                            .init(color: .clear, location: 0.99),
-                            .init(color: .clear, location: 1),
-                        ], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(stops: homeSceneryMaskStops(visibility: pose.visibility),
+                                   startPoint: .top, endPoint: .bottom)
                 }
                 .scaleEffect(scroll.scale, anchor: .top)
                 .offset(y: scroll.translation)
-                .opacity(scroll.opacity)
+                .opacity(scroll.opacity * pose.opacity)
         }
-        .background(palette.background)
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
+
 }
 
 private struct ScenicAir: View {

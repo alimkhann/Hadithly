@@ -1,5 +1,6 @@
 package com.hadithly.app.features.today
 
+import com.hadithly.app.features.library.collectionDisplayReference
 import android.content.ClipData
 import android.content.Intent
 import androidx.compose.animation.Crossfade
@@ -8,7 +9,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +38,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import com.hadithly.app.core.theme.rememberReaderSheetSurface
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,11 +47,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -68,10 +74,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.clerk.api.Clerk
 import com.hadithly.app.R
 import com.hadithly.app.core.data.Collections
+import com.hadithly.app.core.data.CollectionProgressSummary
 import com.hadithly.app.core.data.DailyHadith
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.ReaderEntryPassage
@@ -82,6 +88,7 @@ import com.hadithly.app.core.links.CanonicalHadithUrl
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.session.currentLibrarySession
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.ContentSkeleton
@@ -93,15 +100,24 @@ import com.hadithly.app.core.theme.QuietEmptyState
 import com.hadithly.app.core.theme.ReaderPalettes
 import com.hadithly.app.core.theme.SkeletonKind
 import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.core.theme.homeCardSurface
 import com.hadithly.app.core.theme.rememberStrongGlassContrast
-import com.hadithly.app.features.library.LibraryViewModel
+import com.hadithly.app.core.theme.rememberMotionAllowed
+import com.hadithly.app.features.activity.HomeReadingGoals
+import com.hadithly.app.features.activity.HomeReadingCalendar
 import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
+import com.hadithly.app.features.onboarding.automationFirstReading
+import kotlinx.coroutines.flow.firstOrNull
 import com.hadithly.app.features.reader.ReaderGrade
 import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.ReaderShare
 import com.hadithly.app.features.reader.gradeDotColor
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
+import android.text.format.DateFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -110,7 +126,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
+import kotlin.math.roundToInt
 /** Legacy character heuristic, retained for compatibility. DailyCard uses its rendered text layout. */
 object TodayContentPolicy {
     const val COLLAPSED_CHARACTER_LIMIT = 680
@@ -122,10 +142,49 @@ private const val DAILY_PREVIEW_LINE_LIMIT = 7
 
 private const val DAILY_CACHE_KEY = "today.daily-hadith.cache.v1"
 
+private data class DailyLoadKey(
+    val refresh: Int, val locale: String, val arabic: Boolean, val translation: Boolean,
+    val preview: String?, val date: LocalDate, val zone: String,
+)
+
+@Composable
+private fun TodayHeaderDate(uiLocale: String, color: Color, visible: Boolean = true) {
+    val locale = remember(uiLocale) { Locale.forLanguageTag(uiLocale) }
+    val now by produceState(Date(), visible) {
+        if (!visible) return@produceState
+        value = Date()
+        while (true) {
+            delay(60_000L)
+            value = Date()
+        }
+    }
+    val date = remember(now, locale) {
+        SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEEMMMMd"), locale).format(now)
+    }
+    Text(
+        date,
+        style = ChromeType.label,
+        color = color,
+        modifier = Modifier.testTag("today.date")
+    )
+}
+
 @Composable
 internal fun todayGreeting(name: String?): String {
     val display = name?.trim()?.takeIf { it.isNotEmpty() }
     return if (display == null) nativeText("As-salamu alaykum") else nativeText("As-salamu alaykum, %@", display)
+}
+
+private class HomeGoalScrollAnchor {
+    var viewport: LayoutCoordinates? = null
+    var goal: LayoutCoordinates? = null
+
+    fun target(current: Int, max: Int, inset: Int): Int? {
+        val from = viewport?.takeIf { it.isAttached } ?: return null
+        val to = goal?.takeIf { it.isAttached } ?: return null
+        return (current + from.localPositionOf(to, Offset.Zero).y.roundToInt() - inset)
+            .coerceIn(0, max)
+    }
 }
 
 @Composable
@@ -133,101 +192,168 @@ fun TodayScreen(
     onOpenTarget: (ReaderOpenTarget) -> Unit,
     previewState: String? = null,
     onOpenShelf: (ReaderOpenTarget) -> Unit = onOpenTarget,
-    onOpenSettings: (() -> Unit)? = null
+    onOpenSettings: (() -> Unit)? = null,
+    readingWidgetRequest: com.hadithly.app.core.widgets.ReadingWidgetRequest? = null,
+    onReadingWidgetConsumed: () -> Unit = {},
+    onOpenPlus: ((com.hadithly.app.core.data.LibrarySyncSession?) -> Unit)? = null,
+    plusLaunchPending: Boolean = false,
+    plusVisible: Boolean = true,
+    onProfileOrigin: ((com.hadithly.app.features.reader.ReaderEntryOrigin?) -> Unit)? = null,
+    onProfileReturnOrigin: ((com.hadithly.app.features.reader.ReaderEntryOrigin?) -> Unit)? = null,
+    foregroundVisible: Boolean = true,
 ) {
     val app = rememberApp()
     val homeColors = LocalHadithlyColors.current
     val preferences by app.preferences.preferences.collectAsStateWithLifecycle()
     val progress by app.library.progress.collectAsStateWithLifecycle()
-    val guestProgress by app.guestContinue.entry.collectAsStateWithLifecycle()
+    val positionsState by app.library.progressLoadState.collectAsStateWithLifecycle()
+    val guestProgress by app.guestContinue.recentEntries.collectAsStateWithLifecycle()
+    val guestHistoryReady by app.guestContinue.recentReady.collectAsStateWithLifecycle()
+    val authReady by Clerk.isInitialized.collectAsStateWithLifecycle()
+    val session by Clerk.sessionFlow.collectAsStateWithLifecycle()
     val catalogRevision by app.offline.revision.collectAsStateWithLifecycle()
-    val libraryModel: LibraryViewModel = viewModel()
-    val summaries by libraryModel.summaries.collectAsStateWithLifecycle()
-    val progressLoading by libraryModel.loading.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val dailyColors = homeColors
     val wadiFixture = com.hadithly.app.core.theme.LocalWadiFixtures.current
-    var daily by remember { mutableStateOf<DailyHadith?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var failed by remember { mutableStateOf(false) }
-    var offline by remember { mutableStateOf(false) }
+    val fixture = wadiFixture || com.hadithly.app.BuildConfig.DEBUG && previewState != null
+    val confirmedGuest = authReady && session == null && Clerk.user == null
+    val authKnown = confirmedGuest || currentLibrarySession() != null
+    val readingOwner = app.library.actionScope
+    val currentScope = authKnown && app.library.isActionCurrent(readingOwner)
+    val purchaseState by app.purchases.state.collectAsStateWithLifecycle()
+    val plusOwner = currentLibrarySession()
+    val plusEntitled = purchaseState.hasProEntitlement && plusOwner?.let(app.purchases::hasVerifiedProFor) == true
+    var authTimedOut by remember(currentScope) { mutableStateOf(false) }
+    LaunchedEffect(currentScope, foregroundVisible) {
+        if (foregroundVisible && !currentScope) { delay(18_000); authTimedOut = true }
+    }
+    val scopedProgress = if (currentScope) validHomeReadingEntries(progress) else emptyList()
+    // The Home card can render an exact reference without collection-total data.
+    // Request the summary stream only for visible account reading positions where
+    // the existing numeric progress proof can actually use it.
+    val summaryOwner = readingOwner.takeIf {
+        !fixture && currentLibrarySession() != null &&
+            scopedProgress.sortedByDescending { entry -> entry.updatedAt }
+                .distinctBy { entry -> com.hadithly.app.features.library.libraryWorkIdentity(entry.collectionSlug) }
+                .take(3).any { entry ->
+                    val anchor = entry.position?.anchor
+                    entry.hadith != null && anchor?.provider == "sunnah_now" &&
+                        anchor.providerHadithId.isNotEmpty() && anchor.providerHadithId.all { digit -> digit in '0'..'9' }
+                }
+    }
+    val summaryState by produceState<Pair<String?, Map<String, CollectionProgressSummary>>>(
+        null to emptyMap(), summaryOwner, foregroundVisible
+    ) {
+        if (value.first != summaryOwner) value = null to emptyMap()
+        if (summaryOwner == null || !foregroundVisible) return@produceState
+        try {
+            app.repository.subscribe<List<CollectionProgressSummary>>("library:listCollectionProgressSummaries")
+                .collect { result ->
+                    if (app.library.isActionCurrent(summaryOwner)) value = summaryOwner to result.associateBy { it.collectionSlug }
+                }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { value = null to emptyMap() }
+    }
+    val summaries = summaryState.second.takeIf { summaryState.first == summaryOwner && summaryOwner != null }.orEmpty()
+    var daily by remember(preferences.translationLocale, previewState) { mutableStateOf<DailyHadith?>(null) }
+    var loading by remember(preferences.translationLocale, previewState) { mutableStateOf(true) }
+    var failed by remember(preferences.translationLocale, previewState) { mutableStateOf(false) }
+    var offline by remember(preferences.translationLocale, previewState) { mutableStateOf(false) }
     var reloadKey by remember { mutableStateOf(0) }
 
-    LaunchedEffect(reloadKey, preferences.translationLocale, preferences.arabicVisible, preferences.translationVisible, previewState) {
+    val dailyLoadKey = DailyLoadKey(reloadKey, preferences.translationLocale, preferences.arabicVisible,
+        preferences.translationVisible, previewState, LocalDate.now(ZoneId.systemDefault()), ZoneId.systemDefault().id)
+    var completedDailyLoad by remember { mutableStateOf<DailyLoadKey?>(null) }
+    LaunchedEffect(dailyLoadKey, foregroundVisible) {
+        if (!foregroundVisible || completedDailyLoad == dailyLoadKey) return@LaunchedEffect
         if (wadiFixture && preferences.translationLocale == "en") {
-            val example = withContext(Dispatchers.IO) {
-                context.assets.open("first-reading/wadi-en.json").bufferedReader().use {
-                    Json.decodeFromString<com.hadithly.app.core.data.FirstReadingResult>(
-                        it.readText()
+            val example = app.automationFirstReading("en", true)?.firstOrNull() as?
+                com.hadithly.app.core.data.FirstReadingResult.Ready
+            if (example != null) {
+                daily = with(example.reading) {
+                    DailyHadith(
+                        "wadi-local-sample", provider, canonicalId, providerHadithId, collectionSlug,
+                        collectionName, volumeId, arabicText, text.text,
+                        com.hadithly.app.core.data.DailyTranslation(
+                            text.text,
+                            text.language,
+                            "fixture",
+                            text.sourceLabel,
+                            false
+                        ),
+                        referenceDisplay, authenticity
                     )
-                } as com.hadithly.app.core.data.FirstReadingResult.Ready
+                }
+                loading = false
+                completedDailyLoad = dailyLoadKey
+                return@LaunchedEffect
             }
-            daily = with(example.reading) {
-                DailyHadith(
-                    "wadi-local-sample", provider, canonicalId, providerHadithId, collectionSlug,
-                    collectionName, volumeId, arabicText, text.text,
-                    com.hadithly.app.core.data.DailyTranslation(
-                        text.text,
-                        text.language,
-                        "fixture",
-                        text.sourceLabel,
-                        false
-                    ),
-                    referenceDisplay, authenticity
-                )
-            }
-            loading = false
-            return@LaunchedEffect
         }
         if (com.hadithly.app.BuildConfig.DEBUG && previewState != null) {
             loading = previewState == "loading"
             failed = previewState == "failure"
             daily = if (previewState == "ready") dailyInterfaceExample() else null
             offline = false
+            completedDailyLoad = dailyLoadKey
             return@LaunchedEffect
         }
         val widgetObservation = app.observeDailyWidgetRefresh(preferences)
         val dailyCacheKey = "$DAILY_CACHE_KEY:${LocalDate.now(ZoneId.systemDefault())}:${ZoneId.systemDefault().id}:${preferences.translationLocale}"
         loading = daily == null
-        runCatching { app.repository.getDailyHadith(preferences.translationLocale) }
+        runCatching { withTimeout(18_000) { app.repository.getDailyHadith(preferences.translationLocale) } }
             .onSuccess { result ->
                 daily = result
-                if (result != null) context.getSharedPreferences("hadithly", 0).edit()
-                    .putString(dailyCacheKey, Json.encodeToString(DailyHadith.serializer(), result)).apply()
+                if (result != null) withContext(Dispatchers.IO) {
+                    context.getSharedPreferences("hadithly", 0).edit()
+                        .putString(dailyCacheKey, Json.encodeToString(DailyHadith.serializer(), result)).apply()
+                }
                 failed = false; offline = false
             }
             .onFailure { error ->
-                if (error is CancellationException) throw error
-                val cached = context.getSharedPreferences("hadithly", 0).getString(dailyCacheKey, null)
-                    ?.let { encoded -> runCatching { Json.decodeFromString(DailyHadith.serializer(), encoded) }.getOrNull() }
+                if (error is CancellationException && error !is TimeoutCancellationException) throw error
+                currentCoroutineContext().ensureActive()
+                val cached = withContext(Dispatchers.IO) {
+                    context.getSharedPreferences("hadithly", 0).getString(dailyCacheKey, null)
+                        ?.let { encoded -> runCatching { Json.decodeFromString(DailyHadith.serializer(), encoded) }.getOrNull() }
+                }
                 if (cached != null) {
                     daily = cached
                     offline = true; failed = false
                 } else failed = true
             }
         currentCoroutineContext().ensureActive()
-        if (!failed) {
-            app.scheduleDailyWidgetRefresh(preferences, offline, widgetObservation)?.join()
-        }
         loading = false
+        if (!failed) {
+            // The widget refresh has its own lifecycle and cannot hold the Home skeleton.
+            app.scheduleDailyWidgetRefresh(preferences, offline, widgetObservation)
+        }
+        completedDailyLoad = dailyLoadKey
     }
 
-    LaunchedEffect(Unit) {
-        if (wadiFixture ||
-            com.hadithly.app.BuildConfig.DEBUG && previewState != null
-        ) {
-            return@LaunchedEffect
-        }
+    val entryWarmPlan = ReaderPrefetch.entryPlan(scopedProgress)
+    val warmKey = readingOwner to entryWarmPlan
+    var completedWarm by remember { mutableStateOf<Pair<String, List<ReaderPrefetch.EntryFetch>>?>(null) }
+    LaunchedEffect(warmKey, foregroundVisible) {
+        if (!foregroundVisible || completedWarm == warmKey || fixture || entryWarmPlan.isEmpty() ||
+            !app.library.isActionCurrent(readingOwner)) return@LaunchedEffect
         withContext(Dispatchers.IO) {
-            ReaderPrefetch.warmEntryCache(app.repository, app.library.progress.value, app.readerPages)
+            ReaderPrefetch.warmEntryCache(app.repository, scopedProgress, app.readerPages)
         }
+        completedWarm = warmKey
     }
 
+    val homeScroll = rememberScrollState()
+    val goalAnchor = remember { HomeGoalScrollAnchor() }
+    val scrollScope = rememberCoroutineScope()
+    val motionAllowed = rememberMotionAllowed()
+    val safeGoalInset = mainTabContentPadding(PaddingValues(top = Spacing.lg)).calculateTopPadding()
+    val goalInset = with(LocalDensity.current) { safeGoalInset.roundToPx() }
     Column(
         verticalArrangement = Arrangement.spacedBy(28.dp),
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .onGloballyPositioned { goalAnchor.viewport = it }
+            .verticalScroll(homeScroll)
             .padding(mainTabContentPadding())
     ) {
         Column(
@@ -239,7 +365,22 @@ fun TodayScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
             ) {
-                Box(
+                if (onOpenPlus != null) HomePlusWordmark(
+                    modifier = Modifier.weight(1f),
+                    available = currentScope && plusVisible,
+                    entitled = plusEntitled,
+                    pending = plusLaunchPending,
+                    authority = readingOwner to plusOwner,
+                    onOpenPlus = {
+                        val nowOwner = currentLibrarySession()
+                        val stillGuest = Clerk.isInitialized.value && Clerk.session == null && Clerk.user == null
+                        if (app.library.isActionCurrent(readingOwner) && nowOwner == plusOwner &&
+                            (nowOwner != null || stillGuest) &&
+                            nowOwner?.let(app.purchases::hasVerifiedProFor) != true) {
+                            onOpenPlus(nowOwner)
+                        }
+                    }
+                ) else Box(
                     modifier = Modifier.weight(1f).heightIn(min = 44.dp)
                         .semantics(mergeDescendants = true) { heading() }
                         .testTag("today.homeHeading"),
@@ -252,69 +393,126 @@ fun TodayScreen(
                         contentDescription = stringResource(R.string.app_today)
                     )
                 }
-                if (onOpenSettings != null) TodaySettingsButton(onOpenSettings)
+                TodayReadingGoalButton(preferences.uiLocale) {
+                    val destination = goalAnchor.target(homeScroll.value, homeScroll.maxValue, goalInset)
+                    if (destination != null) scrollScope.launch {
+                        if (motionAllowed) homeScroll.animateScrollTo(destination, tween(InterfaceMotion.REVEAL))
+                        else homeScroll.scrollTo(destination)
+                    }
+                }
+                if (onOpenSettings != null) TodaySettingsButton(onOpenSettings, onProfileOrigin, onProfileReturnOrigin)
             }
-            val name = Clerk.user?.username?.takeIf { it.isNotBlank() }
-                ?: Clerk.user?.firstName?.takeIf { it.isNotBlank() }
-            Text(
-                todayGreeting(name),
-                style = ChromeType.label,
-                color = homeColors.textSecondary,
-                modifier = Modifier.testTag("today.greeting")
+            TodayHeaderDate(preferences.uiLocale, homeColors.textPrimary.copy(alpha = 0.92f), foregroundVisible)
+        }
+        val unavailableLabel = stringResource(R.string.continue_passage_unavailable)
+        val readerRows = remember(catalogRevision, fixture) {
+            com.hadithly.app.features.library.readerCatalogRows(
+                app.offline.curatedCollections(), !fixture && app.offline.usesAuthoritativeReaderCatalog
             )
         }
-        val readingOwner = app.library.actionScope
-        val latest = lastHomeReadingEntry(progress)
-        val guest = guestProgress?.takeIf {
-            !wadiFixture && previewState == null &&
-                it.position.updatedAt.toDouble() > (latest?.updatedAt ?: 0.0) &&
-                app.guestContinue.targetFor(it) != null
-        }
-        val collectionName = remember(guest, catalogRevision) {
-            guest?.position?.collectionId?.let { collection ->
-                app.offline.curatedCollections().firstOrNull { it.first == collection }?.second
-                    ?: Collections.all.firstOrNull { it.first == collection }?.second
-            }
-        }
-        when {
-            guest != null && collectionName != null -> HomeContinueSection(
-                slug = guest.position.collectionId,
-                collectionName = collectionName,
-                cardTag = "today.guestContinue"
-            ) { origin ->
-                app.guestContinue.targetFor(guest)?.let { exact ->
-                    onOpenTarget(
-                        ReaderOpenTarget.guestResume(exact, collectionName, guest.epoch)
-                            .copy(entryOrigin = origin)
-                    )
-                }
-            }
-            latest?.isUnavailable == true -> Column(
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                modifier = Modifier.padding(horizontal = Spacing.lg)
-            ) {
-                SectionTitle(nativeText("Continue reading"), homeColors)
-                Text(
-                    stringResource(R.string.continue_passage_unavailable),
-                    style = ChromeType.body,
-                    color = homeColors.textSecondary,
-                    modifier = Modifier.testTag("today.continueUnavailable")
+        val knownCollections = readerRows.toMap()
+        val accountCards = scopedProgress.mapNotNull { entry ->
+            val hadith = entry.hadith
+            if (entry.isUnavailable || (!fixture && app.offline.usesAuthoritativeReaderCatalog &&
+                    entry.collectionSlug !in knownCollections)) {
+                val work = com.hadithly.app.features.library.libraryWorkIdentity(entry.collectionSlug)
+                HomeReadingCard(
+                    slug = entry.collectionSlug,
+                    collectionName = Collections.all.firstOrNull { it.first == work }?.second
+                        ?: app.offline.curatedCollections().firstOrNull { it.first == entry.collectionSlug }?.second
+                        ?: unavailableLabel,
+                    cardTag = "continue.card.${entry.collectionSlug}",
+                    updatedAt = entry.updatedAt,
+                    unavailable = true,
+                    reference = unavailableLabel
                 )
-            }
-            latest != null -> {
-                val hadith = latest.hadith
-                if (hadith != null && ReaderOpenTarget.resume(latest) != null) {
-                    HomeContinueSection(
-                        slug = latest.collectionSlug,
-                        collectionName = hadith.collectionName,
-                        reference = hadith.referenceDisplay,
-                        progress = homeReadingProgress(latest, summaries[latest.collectionSlug]),
-                        cardTag = "continue.card.${latest.collectionSlug}"
-                    ) { origin ->
+            } else if (hadith != null && ReaderOpenTarget.resume(entry) != null) {
+                HomeReadingCard(
+                    slug = entry.collectionSlug,
+                    collectionName = hadith.collectionName,
+                    cardTag = "continue.card.${entry.collectionSlug}",
+                    updatedAt = entry.updatedAt,
+                    reference = hadith.referenceDisplay,
+                    progress = homeReadingProgress(entry, summaries[entry.collectionSlug]),
+                    onOpen = { origin ->
                         if (app.library.isActionCurrent(readingOwner)) {
-                            ReaderOpenTarget.resume(latest, origin)?.let(onOpenTarget)
+                            ReaderOpenTarget.resume(entry, origin)?.let(onOpenTarget)
                         }
                     }
+                )
+            } else null
+        }
+        val guestCards = if (fixture || !confirmedGuest) emptyList() else guestProgress.mapNotNull { guest ->
+            val exact = app.guestContinue.targetFor(guest) ?: return@mapNotNull null
+            val name = knownCollections[exact.collectionId] ?: return@mapNotNull null
+            HomeReadingCard(
+                slug = exact.collectionId,
+                collectionName = name,
+                cardTag = "today.guestContinue.${exact.collectionId}",
+                updatedAt = exact.updatedAt.toDouble(),
+                onOpen = { origin ->
+                    app.guestContinue.targetFor(guest)?.let { current ->
+                        onOpenTarget(ReaderOpenTarget.guestResume(current, name, guest.epoch).copy(entryOrigin = origin))
+                    }
+                }
+            )
+        }
+        val hiddenHistory = !fixture && app.offline.usesAuthoritativeReaderCatalog &&
+            accountCards.any { it.unavailable }
+        val recent = recentHomeReadingCards((accountCards + guestCards).filterNot {
+            !fixture && app.offline.usesAuthoritativeReaderCatalog && it.unavailable
+        })
+        val readingCards = recent.ifEmpty {
+            if (hiddenHistory) emptyList() else availableHomeStartCollections(readerRows).map { (work, slug, name) ->
+                HomeReadingCard(
+                    slug = slug,
+                    collectionName = name,
+                    cardTag = "today.startReading.$work",
+                    onOpen = if (fixture || currentScope) { origin ->
+                        if (app.library.isActionCurrent(readingOwner)) {
+                            onOpenShelf(ReaderOpenTarget.collection(slug, name, emptyList(), origin))
+                        }
+                    } else null
+                )
+            }
+        }
+        val historyLoading = !fixture && recent.isEmpty() && (
+            (!currentScope && !authTimedOut) ||
+                (currentScope && positionsState == UserLibraryModel.LoadState.Loading) ||
+                (confirmedGuest && !guestHistoryReady)
+            )
+        val historyFailed = !fixture && recent.isEmpty() && !historyLoading &&
+            (!currentScope || positionsState == UserLibraryModel.LoadState.Failed)
+        if (historyLoading) {
+            HomeReadingCarouselSkeleton()
+        } else {
+            if (hiddenHistory && recent.isEmpty()) {
+                Text(unavailableLabel, modifier = Modifier.padding(horizontal = Spacing.lg),
+                    style = ChromeType.caption, color = homeColors.textSecondary)
+            } else if (readingCards.isEmpty() && !fixture && app.offline.usesAuthoritativeReaderCatalog && readerRows.isEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(nativeText("No collections available"), color = homeColors.textSecondary)
+                    TextButton(onClick = { scrollScope.launch { app.offline.refreshContentCatalog() } }) {
+                        Text(nativeText("Try again"))
+                    }
+                }
+            }
+            HomeReadingCarousel(
+                label = if (recent.isEmpty()) stringResource(R.string.home_start_reading) else nativeText("Continue reading"),
+                cards = readingCards
+            )
+            if (historyFailed) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(nativeText("Progress unavailable"), style = ChromeType.caption, color = homeColors.textSecondary)
+                    TextButton(onClick = {
+                        app.library.retryLoading()
+                        scrollScope.launch { app.session.completeSignIn() }
+                    }) { Text(nativeText("Try again"), color = homeColors.interactive) }
                 }
             }
         }
@@ -332,7 +530,7 @@ fun TodayScreen(
             )
             Crossfade(
                 targetState = dailyPresentation,
-                animationSpec = tween(InterfaceMotion.REVEAL),
+                animationSpec = if (motionAllowed) tween(InterfaceMotion.REVEAL) else snap(),
                 label = "Daily content reveal",
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg)
             ) { presentation ->
@@ -349,7 +547,11 @@ fun TodayScreen(
                         ContentSkeleton(
                             SkeletonKind.Daily,
                             label = nativeText("Bringing today's hadith…"),
-                            modifier = Modifier.testTag("today.dailyLoading")
+                            modifier = Modifier.testTag("today.dailyLoading"),
+                            arabicVisible = preferences.arabicVisible,
+                            translationVisible = preferences.translationVisible,
+                            translationRTL = LocaleFallback.isRTL(preferences.translationLocale),
+                            arabicLineHeight = with(LocalDensity.current) { (preferences.arabicFontSize * 1.75f).sp.toDp() }
                         )
                     }
                     DailyPresentation.Failed -> CardShell(homeColors) {
@@ -374,14 +576,21 @@ fun TodayScreen(
                 }
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            SectionTitle(
-                stringResource(R.string.app_library),
-                homeColors,
-                Modifier.padding(horizontal = Spacing.lg)
-            )
-            TodayCollectionShelf(progress, summaries, progressLoading, onOpenShelf)
-        }
+        val resume = (recent.firstOrNull() ?: readingCards.firstOrNull())?.onOpen
+        HomeReadingGoals(
+            uiLocale = preferences.uiLocale,
+            onKeepReading = resume?.takeUnless { historyLoading }?.let { open -> { open(null) } },
+            modifier = Modifier.padding(horizontal = Spacing.lg)
+                .onGloballyPositioned { goalAnchor.goal = it },
+            widgetRequest = readingWidgetRequest?.takeIf { it.route != com.hadithly.app.core.widgets.ReadingWidgetRoute.Consistency }?.nonce,
+            onWidgetConsumed = onReadingWidgetConsumed,
+        )
+        HomeReadingCalendar(
+            uiLocale = preferences.uiLocale,
+            modifier = Modifier.padding(horizontal = Spacing.lg),
+            widgetRequest = readingWidgetRequest?.takeIf { it.route == com.hadithly.app.core.widgets.ReadingWidgetRoute.Consistency }?.nonce,
+            onWidgetConsumed = onReadingWidgetConsumed,
+        )
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -550,7 +759,7 @@ internal fun DailyCard(
                         )
                     )
                     Text(
-                        hadith.readingReference ?: hadith.collectionName,
+                        collectionDisplayReference(hadith.collectionSlug, hadith.collectionName, hadith.readingReference.orEmpty()),
                         style = ChromeType.caption,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.textPrimary,
@@ -610,7 +819,7 @@ internal fun DailyCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(origin.modifier)
-                .dailyPanel(colors, rememberStrongGlassContrast())
+                .homeCardSurface(colors, rememberStrongGlassContrast())
                 .animateContentSize(
                     if (motionAllowed) {
                         tween(com.hadithly.app.core.theme.InterfaceMotion.STEP)
@@ -649,7 +858,7 @@ internal fun DailyCard(
     }
     if (pendingRemoval != null) AlertDialog(onDismissRequest = { pendingRemoval = null }, title = { Text(nativeText("Remove saved item?")) }, text = { Text(nativeText("You can undo this action from the message at the top.")) }, confirmButton = { TextButton(onClick = { if (pendingRemoval == "bookmark") toggleBookmark() else toggleFavorite(); pendingRemoval = null }) { Text(nativeText("Remove")) } }, dismissButton = { Column { TextButton(onClick = { app.savedSafety.confirmsRemoval = false; if (pendingRemoval == "bookmark") toggleBookmark() else toggleFavorite(); pendingRemoval = null }) { Text(nativeText("Remove and don't ask again")) }; TextButton(onClick = { pendingRemoval = null }) { Text(nativeText("Cancel")) } } })
     if (sourceSheet) {
-        ModalBottomSheet(onDismissRequest = { sourceSheet = false }, containerColor = colors.surface) {
+        ModalBottomSheet(onDismissRequest = { sourceSheet = false }, containerColor = rememberReaderSheetSurface()) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 modifier = Modifier.fillMaxWidth().padding(Spacing.xl).testTag("today.sourceSheet")
@@ -681,23 +890,8 @@ internal fun DailyCard(
     if (note) AlertDialog(onDismissRequest = { note = false }, title = { Text(nativeText("Note")) }, text = { OutlinedTextField(noteText, { noteText = it }) }, confirmButton = { TextButton(onClick = { library.saveNote(reference, noteText); note = false }) { Text(nativeText("Save")) } }, dismissButton = { TextButton(onClick = { note = false }) { Text(nativeText("Cancel")) } })
 }
 
-private fun Modifier.dailyPanel(colors: HadithlyColors, opaque: Boolean): Modifier =
-    clip(ChromeShapes.panel)
-        .background(
-            if (opaque) {
-                colors.surface
-            } else {
-                lerp(
-                    colors.surface,
-                    colors.textPrimary,
-                    .038f
-                ).copy(alpha = .94f)
-            }
-        )
-        .border(.65.dp, colors.textPrimary.copy(alpha = .09f), ChromeShapes.panel)
-
 @Composable private fun CardShell(colors: HadithlyColors, content: @Composable () -> Unit) = Box(
-    Modifier.fillMaxWidth().dailyPanel(colors, rememberStrongGlassContrast()).padding(Spacing.lg)
+    Modifier.fillMaxWidth().homeCardSurface(colors, rememberStrongGlassContrast()).padding(Spacing.lg)
 ) {
     content()
 }

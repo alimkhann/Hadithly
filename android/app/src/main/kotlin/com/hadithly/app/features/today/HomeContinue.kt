@@ -1,25 +1,41 @@
 package com.hadithly.app.features.today
 
+import com.hadithly.app.features.library.collectionDisplayTitle
+import android.view.accessibility.AccessibilityManager
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -27,25 +43,56 @@ import com.hadithly.app.core.data.CollectionProgressSummary
 import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.data.latestContinueEntry
-import com.hadithly.app.core.preferences.nativeText
-import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
-import com.hadithly.app.core.theme.wadiGlass
+import com.hadithly.app.core.theme.SkeletonBlock
+import com.hadithly.app.core.theme.rememberSkeletonShimmer
+import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.features.library.CollectionCover
 import com.hadithly.app.features.library.LIBRARY_COVER_ASPECT
+import com.hadithly.app.features.library.libraryWorkIdentity
 import com.hadithly.app.features.library.ProgressSlot
 import com.hadithly.app.features.reader.ReaderEntryOrigin
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
+import kotlin.math.abs
+
+internal fun validHomeReadingEntries(progress: List<ProgressEntry>): List<ProgressEntry> =
+    progress.filter { entry ->
+        entry.position?.anchor?.collectionSlug == entry.collectionSlug &&
+            (entry.isUnavailable || entry.hadith?.collectionSlug == entry.collectionSlug)
+    }
 
 internal fun lastHomeReadingEntry(progress: List<ProgressEntry>): ProgressEntry? =
-    latestContinueEntry(
-        progress.filter { entry ->
-            entry.position?.anchor?.collectionSlug == entry.collectionSlug &&
-                (entry.isUnavailable || entry.hadith?.collectionSlug == entry.collectionSlug)
-        }
-    )
+    latestContinueEntry(validHomeReadingEntries(progress))
+
+internal data class HomeReadingCard(
+    val slug: String,
+    val collectionName: String,
+    val cardTag: String,
+    val updatedAt: Double = 0.0,
+    val unavailable: Boolean = false,
+    val reference: String? = null,
+    val progress: CollectionProgressSummary? = null,
+    val onOpen: ((ReaderEntryOrigin?) -> Unit)? = null
+)
+
+internal fun recentHomeReadingCards(cards: List<HomeReadingCard>): List<HomeReadingCard> =
+    cards.sortedWith(compareByDescending<HomeReadingCard> { it.updatedAt }.thenByDescending { it.unavailable })
+        .distinctBy { libraryWorkIdentity(it.slug) }.take(3)
+
+internal val homeStartCollections = listOf(
+    "bukhari" to "Sahih al-Bukhari",
+    "muslim" to "Sahih Muslim",
+    "abu-dawood" to "Sunan Abu Dawud"
+)
+
+internal fun availableHomeStartCollections(rows: List<Pair<String, String>>): List<Triple<String, String, String>> {
+    val works = com.hadithly.app.features.library.libraryWorkCards(rows).associateBy { it.tag }
+    return homeStartCollections.mapNotNull { (work, label) ->
+        works[work]?.defaultEdition?.let { Triple(work, it.slug, label) }
+    }
+}
 
 internal fun homeReadingProgress(
     entry: ProgressEntry,
@@ -77,68 +124,147 @@ internal fun homeReadingProgress(
 private val HomeCoverWidth = 212.dp
 
 @Composable
-internal fun HomeContinueSection(
-    slug: String,
-    collectionName: String,
-    cardTag: String,
-    reference: String? = null,
-    progress: CollectionProgressSummary? = null,
-    onOpen: (ReaderEntryOrigin?) -> Unit
-) {
-    val colors = LocalHadithlyColors.current
-    val continueLabel = nativeText("Continue reading")
-    val position = Collections.all.indexOfFirst { it.first == slug } + 1
-    val origin = rememberReaderCardOrigin(5.dp)
-    val coverWidth = if (LocalDensity.current.fontScale > 1.5f) 200.dp else HomeCoverWidth
+internal fun HomeReadingCarouselSkeleton(modifier: Modifier = Modifier) {
+    val shimmer = rememberSkeletonShimmer()
+    val label = nativeText("Loading reading progress")
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
+        modifier.fillMaxWidth().testTag("today.readingCarouselLoading")
+            .clearAndSetSemantics { contentDescription = label },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
-        Text(
-            continueLabel,
-            style = ChromeType.section,
-            color = colors.textPrimary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.semantics { heading() }
-        )
+        SkeletonBlock(Modifier.fillMaxWidth(.36f).height(20.dp), shimmer)
+        BoxWithConstraints(Modifier.fillMaxWidth().clipToBounds()) {
+            val width = minOf(maxWidth * .58f, HomeCoverWidth)
+            val height = width / LIBRARY_COVER_ASPECT
+            Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
+                // Same measured cover width and side peeks as the real pager.
+                for (side in listOf(-1, 1)) {
+                    SkeletonBlock(
+                        Modifier.offset(x = (width + 12.dp) * side.toFloat())
+                            .size(width, height).graphicsLayer {
+                                scaleX = .86f; scaleY = .86f; alpha = .75f
+                            },
+                        shimmer,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(5.dp)
+                    )
+                }
+                SkeletonBlock(Modifier.size(width, height), shimmer,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(5.dp))
+            }
+        }
+        SkeletonBlock(Modifier.fillMaxWidth(.46f).height(20.dp), shimmer)
+    }
+}
+
+@Composable
+internal fun HomeReadingCarousel(
+    label: String,
+    cards: List<HomeReadingCard>,
+    modifier: Modifier = Modifier
+) {
+    if (cards.isEmpty()) return
+    val colors = LocalHadithlyColors.current
+    val identity = cards.map { it.slug }
+    val finite = LocalContext.current.getSystemService(AccessibilityManager::class.java)
+        ?.isTouchExplorationEnabled == true
+    key(identity, finite) {
+        val count = cards.size
+        val loop = count > 1 && !finite
+        val pager = rememberPagerState(initialPage = if (loop) count * 500 else 0) {
+            if (loop) count * 1001 else count
+        }
+        // A manual carousel on Home must not move a book the reader is trying to open.
+        LaunchedEffect(pager, loop, count) {
+            if (!loop) return@LaunchedEffect
+            snapshotFlow { pager.settledPage }.collect { page ->
+                if (page < count || page >= pager.pageCount - count) {
+                    pager.scrollToPage(count * 500 + page % count)
+                }
+            }
+        }
         Column(
-            modifier = Modifier.widthIn(max = coverWidth).fillMaxWidth().testTag(cardTag)
-                .clickable(onClickLabel = continueLabel, role = Role.Button) {
-                    onOpen(origin.capture())
-                },
+            modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
-            val artwork = Modifier.fillMaxWidth().aspectRatio(LIBRARY_COVER_ASPECT)
-                .testTag("today.continueCover").then(origin.modifier)
-            if (position > 0) {
-                CollectionCover(position, artwork)
-            } else {
-                Box(artwork.wadiGlass(ChromeShapes.control), contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.MenuBook,
-                        contentDescription = null,
-                        modifier = Modifier.size(40.dp),
-                        tint = colors.textSecondary
-                    )
-                }
-            }
             Text(
-                collectionName,
+                label,
                 style = ChromeType.section,
                 color = colors.textPrimary,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() }
             )
-            if (progress != null) {
-                ProgressSlot(progress, loading = false, modifier = Modifier.fillMaxWidth())
-            } else if (!reference.isNullOrBlank()) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val width = minOf(maxWidth * .58f, HomeCoverWidth)
+                HorizontalPager(
+                    pager,
+                    contentPadding = PaddingValues(horizontal = (maxWidth - width) / 2),
+                    pageSpacing = 12.dp,
+                    flingBehavior = PagerDefaults.flingBehavior(
+                        state = pager, pagerSnapDistance = PagerSnapDistance.atMost(1)
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("today.readingCarousel")
+                ) { page ->
+                    val card = cards[page % count]
+                    val centered = page == pager.currentPage
+                    val tag = if (centered) card.cardTag else "${card.cardTag}.peek.$page"
+                    val origin = rememberReaderCardOrigin(5.dp)
+                    val artwork = Modifier.fillMaxWidth().aspectRatio(LIBRARY_COVER_ASPECT)
+                        .testTag(if (centered) "today.continueCover" else "$tag.cover")
+                        .then(origin.modifier)
+                    Box(
+                        modifier = Modifier.width(width)
+                            .then(
+                                if (centered) Modifier.semantics { contentDescription = card.collectionName }
+                                else Modifier.semantics { hideFromAccessibility() }
+                            )
+                            .testTag(tag)
+                            .then(
+                                if (card.onOpen != null) Modifier.clickable(
+                                    onClickLabel = label, role = Role.Button
+                                ) { card.onOpen.invoke(origin.capture()) }
+                                else Modifier
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(Modifier.fillMaxWidth().graphicsLayer {
+                            val distance = abs(page - pager.currentPage - pager.currentPageOffsetFraction)
+                                .coerceIn(0f, 1f)
+                            val scale = 1f - .14f * distance
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = 1f - .25f * distance
+                        }) {
+                            CollectionCover(card.slug, artwork)
+                        }
+                    }
+                }
+                // Only the centered book gets a title and reading detail, as in the welcome shelf.
+            }
+            val current = cards[pager.settledPage % count]
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
                 Text(
-                    reference,
-                    style = ChromeType.caption,
-                    color = colors.textSecondary,
+                    collectionDisplayTitle(current.slug, current.collectionName),
+                    style = ChromeType.section,
+                    color = colors.textPrimary,
                     textAlign = TextAlign.Center
                 )
+                if (current.progress != null) {
+                    ProgressSlot(current.progress, loading = false, modifier = Modifier.width(HomeCoverWidth))
+                } else if (!current.reference.isNullOrBlank()) {
+                    Text(
+                        current.reference,
+                        style = ChromeType.caption,
+                        color = colors.textSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = if (current.unavailable) Modifier.testTag("today.continueUnavailable") else Modifier
+                    )
+                }
             }
         }
     }

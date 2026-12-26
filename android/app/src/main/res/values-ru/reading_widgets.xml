@@ -1,0 +1,17 @@
+<resources>
+    <string name="widget_reading_consistency">Регулярность чтения</string>
+    <string name="widget_reading_goal_description">Цель и прогресс чтения за сегодня.</string>
+    <string name="widget_reading_consistency_description">Дни чтения в этом месяце.</string>
+    <string name="widget_reading_open">Откройте Hadithly, чтобы увидеть активность чтения.</string>
+    <string name="widget_goal_minutes">%1$s / %2$s мин</string>
+    <string name="widget_reading_minutes">%1$s мин</string>
+    <string name="widget_days_read">Дней чтения: %1$s</string>
+    <string name="widget_appearance">Внешний вид</string>
+    <string name="widget_appearance_system">Система</string>
+    <string name="widget_appearance_gold">Золото</string>
+    <string name="widget_appearance_teal">Бирюза</string>
+    <string name="widget_weekly_goal">Цель на неделю</string>
+    <string name="widget_weekly_description">Следите за целью чтения на этой неделе.</string>
+    <string name="widget_weekly_days">%1$s / %2$s дн.</string>
+    <string name="widget_requires_plus">Доступно с Hadithly+</string>
+</resources>

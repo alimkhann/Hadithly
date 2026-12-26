@@ -1,5 +1,5 @@
 <resources>
-    <string name="activity_activity">مطالعے کی سرگرمی</string>
+    <string name="activity_activity">اعداد و شمار</string>
     <string name="activity_goal">مطالعے کا ہدف</string>
     <string name="activity_today">آج کا مطالعہ</string>
     <string name="activity_goal_met">ہدف پورا ہوا</string>
@@ -15,7 +15,7 @@
     <string name="activity_remove">ہدف ہٹائیں</string>
     <string name="activity_reset">سرگرمی صاف کریں</string>
     <string name="activity_reset_detail">مطالعے کا وقت اور ہدف حذف ہو جائیں گے۔ محفوظ کردہ مواد اور مطالعے کا مقام برقرار رہیں گے۔</string>
-    <string name="activity_purpose">صرف ریڈر میں فعال مطالعے کا وقت شمار ہوتا ہے۔ طویل وقفے شمار نہیں ہوتے۔</string>
+    <string name="activity_purpose">صرف کھلی مطالعے کی اسکرین پر گزرا وقت شمار ہوتا ہے۔ 90 سیکنڈ تک کوئی عمل نہ ہونے، ایپ پس منظر میں جانے یا اسکرین لاک ہونے پر ٹائمر رک جاتا ہے۔</string>
     <string name="activity_guest">مہمان کی سرگرمی صرف اسی آلے پر رہتی ہے۔</string>
     <string name="activity_skip">ابھی نہیں</string>
     <string name="activity_minutes">روزانہ منٹ</string>
@@ -24,4 +24,24 @@
     <string name="activity_decrease">منٹ گھٹائیں</string>
     <string name="activity_storage_error">اس آلے پر مطالعے کا ریکارڈ پڑھا یا محفوظ نہیں کیا جا سکا۔</string>
     <string name="activity_opt_out_pending">مطالعے کے وقت کا ریکارڈ عارضی طور پر رک گیا ہے۔ اسے بند کرنے کی تبدیلی محفوظ نہیں ہو سکی۔ ایپ بند کرنے سے پہلے دوبارہ کوشش کریں۔</string>
+    <string name="activity_calendar">مطالعے کا کیلنڈر</string>
+    <string name="activity_previous_month">پچھلا مہینہ</string>
+    <string name="activity_next_month">اگلا مہینہ</string>
+    <string name="activity_future_date">آئندہ تاریخ</string>
+    <string name="activity_no_reading">مطالعہ ریکارڈ نہیں ہوا</string>
+    <string name="activity_reading_time">مطالعے کا وقت</string>
+    <string name="activity_trend_title">مطالعے کے رجحانات</string>
+    <string name="activity_trend_7_days">7 دن</string>
+    <string name="activity_trend_30_days">30 دن</string>
+    <string name="activity_trend_period">موازنے کی مدت</string>
+    <string name="activity_trend_last_7">گزشتہ 7 دن</string>
+    <string name="activity_trend_previous_7">اس سے پہلے کے 7 دن</string>
+    <string name="activity_trend_last_30">گزشتہ 30 دن</string>
+    <string name="activity_trend_previous_30">اس سے پہلے کے 30 دن</string>
+    <string name="activity_trend_unlock">Hadithly+ کے ساتھ موازنہ</string>
+    <string name="activity_trend_compare">مختلف مدتوں میں اپنے مطالعے کا موازنہ کریں۔</string>
+    <string name="activity_trend_local">اس آلے پر ریکارڈ شدہ۔ آج شامل نہیں ہے۔</string>
+    <string name="activity_joined_hadithly">Hadithly میں شامل ہوئے</string>
+    <string name="activity_began">مطالعے کی سرگرمی شروع ہوئی</string>
+    <string name="activity_before_join">Hadithly میں شامل ہونے سے پہلے</string>
 </resources>

@@ -361,7 +361,7 @@ data class LayeredPublisherDetails(
 }
 
 private val primaryNumberSchemes = setOf(
-    "fawaz", "sunnah-now", "hadeethenc", "mhashim6", "openiti-edition-number",
+    "fawaz", "sunnah-now", "sunnah-com", "hadeethenc", "mhashim6", "openiti-edition-number",
     "rowad-kk-forty", "nauan-riyadh-2015", "mukhtasar-print", "tajrid-print"
 )
 

@@ -14,10 +14,7 @@ REPO = HERE.parent.parent
 IOS = REPO / "ios/Hadithly"
 ASSETS = IOS / "Resources/Assets.xcassets"
 SPLASH = IOS / "App/ScenicLaunch.swift"
-PREFS = IOS / "Core/Preferences/ReaderPreferences.swift"
-PALETTE = IOS / "Core/Theme/ReaderPalette.swift"
 HOST = HERE / "SplashHost.swift"
-SCENES = ("original", "paper", "quiet", "classic", "bold", "serene")
 
 
 def between(source, start, stop):
@@ -26,29 +23,23 @@ def between(source, start, stop):
 
 
 def make_swift():
-    launch = between(SPLASH.read_text(), "private struct LaunchArtwork", "\nextension ReaderPreset {")
+    launch = between(SPLASH.read_text(), "struct WebsiteWordmarkPreloader:", "\nextension ReaderPreset {")
     launch = re.sub(r'\bImage\(', 'assetImage(', launch)
-    if launch.count("assetImage(") != 3:
-        raise ValueError("The production splash image calls changed. Update the asset bridge before rendering.")
-    presets = between(PREFS.read_text(), "    var sceneName: String {", "    func sceneTheme(")
-    colors = between(PALETTE.read_text(), "struct ReaderPalette:", "    static func resolvedApp(") + "\n}"
-    cases = ", ".join(SCENES)
-    return f"{HOST.read_text()}\n\nenum ReaderPreset: String, CaseIterable {{\n    case {cases}\n{presets}\n}}\n\n{colors}\n\n{launch}\n"
+    if launch.count("assetImage(") != 1:
+        raise ValueError("The wordmark image call changed. Update the asset bridge.")
+    return f"{HOST.read_text()}\n\n{launch}\n"
 
 
 def assets_in_use():
-    scene_assets = between(SPLASH.read_text(), "    private var artwork: String {", "    private var breeze:")
-    names = re.findall(r'"([^"]+)"', scene_assets)
-    for name in names + ["ScenicDrift", "HadithlyWordmark"]:
-        dataset = ASSETS / f"{name}.imageset"
-        contents = dataset / "Contents.json"
-        yield contents
-        for entry in json.loads(contents.read_text())["images"]:
-            if "filename" in entry:
-                yield dataset / entry["filename"]
+    dataset = ASSETS / "HadithlyWordmark.imageset"
+    contents = dataset / "Contents.json"
+    yield contents
+    for entry in json.loads(contents.read_text())["images"]:
+        if "filename" in entry:
+            yield dataset / entry["filename"]
 
 
-def render(out, scratch, scene, phase, size):
+def render(out, scratch, phase, size):
     generated = make_swift()
     signature = hashlib.sha256(generated.encode()).hexdigest()
     binary, stamp = scratch / "splash", scratch / "signature"
@@ -57,14 +48,13 @@ def render(out, scratch, scene, phase, size):
         source.write_text(generated)
         subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", str(source), "-o", str(binary)], check=True)
         stamp.write_text(signature)
-    subprocess.run([str(binary), str(ASSETS), str(out), scene, str(phase), str(size[0]), str(size[1])], check=True)
+    subprocess.run([str(binary), str(ASSETS), str(out), str(phase), str(size[0]), str(size[1])], check=True)
     print(out, flush=True)
 
 
 def main():
     p = argparse.ArgumentParser(description="Render Hadithly splash artwork from current SwiftUI source, without an app build or simulator.")
     p.add_argument("--output", type=Path, default=Path(tempfile.gettempdir()) / "hadithly-splash-preview.png")
-    p.add_argument("--scene", choices=("all", *SCENES), default="all")
     p.add_argument("--phase", type=float, default=0.82)
     p.add_argument("--size", nargs=2, type=int, default=(198, 430), metavar=("WIDTH", "HEIGHT"))
     p.add_argument("--watch", action="store_true", help="Re-render after a source or image edit. Ctrl-C to stop.")
@@ -78,11 +68,11 @@ def main():
         previous = None
         while True:
             try:
-                inputs = [SPLASH, PREFS, PALETTE, HOST, *assets_in_use()]
+                inputs = [SPLASH, HOST, *assets_in_use()]
                 fingerprint = tuple((path, path.stat().st_mtime_ns) for path in inputs)
                 if fingerprint != previous:
                     previous = fingerprint
-                    render(out, Path(scratch), a.scene, a.phase, a.size)
+                    render(out, Path(scratch), a.phase, a.size)
             except (OSError, ValueError, subprocess.CalledProcessError) as error:
                 print(error, file=sys.stderr, flush=True)
                 if not a.watch:

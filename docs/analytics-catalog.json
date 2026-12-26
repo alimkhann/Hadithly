@@ -13,6 +13,12 @@
       "auth_cancelled",
       "ordered_started",
       "ordered_language",
+      "ordered_intent",
+      "ordered_source",
+      "ordered_appearance",
+      "ordered_daily_goal",
+      "ordered_weekly_goal",
+      "ordered_reminder",
       "ordered_demo",
       "ordered_entry",
       "ordered_completed",
@@ -23,7 +29,12 @@
       "account_new",
       "account_existing",
       "first_reader_success",
-      "account_unknown"
+      "account_unknown",
+      "activation_under_5m",
+      "activation_under_30m",
+      "activation_later_or_resumed",
+      "reading_return_d1",
+      "reading_return_d7"
     ],
     "reader_open_result": [
       "guest_started",

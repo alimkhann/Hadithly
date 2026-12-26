@@ -29,6 +29,12 @@ internal fun android.content.res.Resources.nativeText(source: String, vararg arg
 }
 
 private fun nativeCopyResource(source: String): Int? = when (source) {
+    "Profile photo" -> R.string.profile_avatar_title
+    "Initials" -> R.string.profile_avatar_initials
+    "Default icon" -> R.string.profile_avatar_default
+    "Choose photo" -> R.string.profile_avatar_choose
+    "Google photo" -> R.string.profile_avatar_google
+
     "Community" -> R.string.reader_community_source
     "Text and translations" -> R.string.unified_text_and_translations
     "Reading language" -> R.string.unified_reading_language
@@ -384,6 +390,7 @@ private fun nativeCopyResource(source: String): Int? = when (source) {
     "Report a translation issue" -> R.string.native_5221d9b4843b
     "Share Hadithly" -> R.string.native_399914d1ad28
     "Folder" -> R.string.native_74ccd4330384
+    "No collections available" -> R.string.native_79ffdedd4cc0
     "No results" -> R.string.native_a43619f32117
     "Search is unavailable" -> R.string.native_ca3f2b79e2c1
     "Search this collection" -> R.string.native_24987507acda
@@ -564,7 +571,7 @@ private fun nativeCopyResource(source: String): Int? = when (source) {
     "Show less" -> R.string.native_94ea9b1d33a0
     "Read more" -> R.string.native_83b794145c0c
     "Free" -> R.string.native_f411a1fb6275
-    "Pro trial" -> R.string.native_4324e45c8fce
+    "Pro trial", "Hadithly+ trial" -> R.string.native_4324e45c8fce
     "Account" -> R.string.native_7e1b0d5641f2
     "Confirm it is you before exporting your data." -> R.string.native_babf2e231130
     "Notifications are not configured for this build." -> R.string.native_8feb4f467a2d

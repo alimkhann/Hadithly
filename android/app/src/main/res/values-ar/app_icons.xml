@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_app_icon">أيقونة التطبيق</string>
+    <string name="app_icon_default">وادي رم</string>
+    <string name="app_icon_current">الأيقونة الحالية</string>
+    <string name="app_icon_apply">تغيير الأيقونة</string>
+    <string name="app_icon_unknown">غير معروف</string>
+    <string name="app_icon_failed">تعذر تغيير أيقونة التطبيق. حاول مجددًا.</string>
+    <string name="app_icon_erg_chebbi">عرق الشبي</string>
+    <string name="app_icon_al_ahsa">الأحساء</string>
+    <string name="app_icon_petra">البتراء</string>
+    <string name="app_icon_sinai">سيناء</string>
+    <string name="app_icon_musandam">ساحل مسندم</string>
+</resources>

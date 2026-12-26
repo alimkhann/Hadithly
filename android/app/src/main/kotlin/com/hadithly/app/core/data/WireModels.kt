@@ -391,6 +391,12 @@ data class SubscriptionStatusResult(
  * provider English only). Defaults keep decoding tolerant; blank queries
  * never reach the backend (the repository returns [] first).
  */
+data class MeaningSearchReceipt(val locale: String, val value: String) {
+    val isValid: Boolean
+        get() = locale.isNotEmpty() && locale.toByteArray().size <= 35 &&
+            com.hadithly.app.core.offline.LayeredContent.isDigest(value)
+}
+
 @Serializable
 data class EnglishSearchResult(
     val hadithId: String = "",
@@ -405,5 +411,6 @@ data class EnglishSearchResult(
     @kotlinx.serialization.Transient internal val searchLocale: String? = null,
     @kotlinx.serialization.Transient internal val searchDigest: String? = null,
     @kotlinx.serialization.Transient internal val searchDeadline: Double? = null,
+    @kotlinx.serialization.Transient internal val meaningReceipt: MeaningSearchReceipt? = null,
     @Transient internal val topicCaptions: Map<String, String> = emptyMap()
 )

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_usage_title">AI usage</string>
+    <string name="ai_usage_guest">Sign in to see your AI translation allowance.</string>
+    <string name="ai_usage_preview">Local preview only. Not your actual usage.</string>
+    <string name="ai_usage_remaining">Remaining</string>
+    <string name="ai_usage_limit">Limit</string>
+    <string name="ai_usage_used">Used</string>
+    <string name="ai_usage_pending">Pending</string>
+    <string name="ai_usage_rolling">Rolling %1$d days</string>
+    <string name="ai_usage_available_again">Available again</string>
+    <string name="ai_usage_next_credit">Next credit returns</string>
+    <string name="ai_usage_time_unknown">Next return time unavailable.</string>
+    <string name="ai_usage_cached">Cached translations do not use credits.</string>
+    <string name="ai_usage_loading">Loading usage…</string>
+    <string name="ai_usage_unavailable">Could not load your allowance.</string>
+    <string name="ai_usage_sign_in">Sign in</string>
+    <string name="ai_usage_upgrade">Explore Hadithly+</string>
+    <string name="ai_usage_retry">Try again</string>
+</resources>

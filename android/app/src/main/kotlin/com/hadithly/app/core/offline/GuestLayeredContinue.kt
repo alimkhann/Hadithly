@@ -103,14 +103,25 @@ internal class GuestLayeredContinueStore(noBackupDirectory: File, backendNamespa
     private val record = File(noBackupDirectory, "guest-layered-continue-v1-$namespaceDigest.json")
 
     @Synchronized
-    fun read(): GuestLayeredContinue? {
-        if (record.length() !in 1L..MAX_BYTES) return null
+    fun read(): GuestLayeredContinue? = readRecent().firstOrNull()
+
+    @Synchronized
+    fun readRecent(): List<GuestLayeredContinue> {
+        if (record.length() !in 1L..MAX_BYTES) return emptyList()
         return try {
-            Json.decodeFromString<GuestLayeredContinue>(record.readText())
+            val encoded = record.readText()
+            // Existing single-position records are migrated lazily, with no change to their receipt.
+            val positions = if (encoded.trimStart().startsWith('[')) {
+                Json.decodeFromString<List<GuestLayeredContinue>>(encoded)
+            } else {
+                listOf(Json.decodeFromString<GuestLayeredContinue>(encoded))
+            }
+            positions.sortedByDescending { it.updatedAt }.distinctBy { it.collectionId }
+                .take(MAX_RECENT)
         } catch (_: IOException) {
-            null
+            emptyList()
         } catch (_: IllegalArgumentException) {
-            null
+            emptyList()
         }
     }
 
@@ -122,11 +133,18 @@ internal class GuestLayeredContinueStore(noBackupDirectory: File, backendNamespa
             true
         }
     ): Boolean {
-        if (read()?.updatedAt?.let { it >= position.updatedAt } == true) return false
+        val prior = readRecent()
+        if (prior.firstOrNull()?.updatedAt?.let { it >= position.updatedAt } == true) return false
+        val recent = (listOf(position) + prior.filterNot { it.collectionId == position.collectionId })
+            .take(MAX_RECENT)
         val pending = File(record.path + ".pending")
         try {
             pending.outputStream().use { out ->
-                out.write(Json.encodeToString(position).encodeToByteArray())
+                val encoded = if (recent.size == 1) Json.encodeToString(position)
+                    else Json.encodeToString(recent)
+                val bytes = encoded.encodeToByteArray()
+                if (bytes.size > MAX_BYTES) throw IOException("Guest reading history exceeds its size limit")
+                out.write(bytes)
                 out.fd.sync()
             }
             return commit {
@@ -143,6 +161,7 @@ internal class GuestLayeredContinueStore(noBackupDirectory: File, backendNamespa
     }
 
     private companion object {
-        const val MAX_BYTES = 2048L
+        const val MAX_RECENT = 8
+        const val MAX_BYTES = 16_416L
     }
 }

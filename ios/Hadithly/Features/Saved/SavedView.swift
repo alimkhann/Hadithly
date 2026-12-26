@@ -62,7 +62,8 @@ struct SavedView: View {
                     if !library.folders.isEmpty { folders }
                     if visible.isEmpty {
                         emptyContent
-                            .frame(minHeight: max(0, viewport.size.height * (library.folders.isEmpty ? 0.74 : 0.50)))
+                            .frame(minHeight: max(0, viewport.size.height * (library.folders.isEmpty ? 0.74 : 0.50)),
+                                   alignment: sourceItems.isEmpty && currentLoadState == .loading ? .top : .center)
                     }
                     ForEach(visible) { row in
                         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -93,7 +94,7 @@ struct SavedView: View {
             library.refresh()
         }
         .appTabTitle("Saved")
-        .background { DashboardBackdrop() }
+        .scenicHeader(.saved)
         .onChange(of: library.actionScope) { _, _ in
             order = .recent
             pendingRemoval = nil; pendingRemovalScope = nil; undoNotice = nil
@@ -195,7 +196,7 @@ struct SavedView: View {
     @ViewBuilder
     private var emptyContent: some View {
         if sourceItems.isEmpty && currentLoadState == .loading {
-            ContentSkeleton(kind: .rows, label: "Loading saved items")
+            ContentSkeleton(kind: .savedRows, label: "Loading saved items")
                 .padding(.top, Theme.Spacing.lg)
         } else if sourceItems.isEmpty && currentLoadState == .failed {
             ContentUnavailableView {

@@ -21,6 +21,48 @@ class GuestReadingCoordinatorTest {
         val selectedSessionBlocksGuest: Boolean = false
     )
 
+    @Test fun widgetSnapshotFollowsVerifiedAccountAndClearsWithoutForegroundHost() {
+        var now = ReadingMoment(0, 0, ZoneOffset.UTC)
+        var auth: String? = "A"
+        var renderedOwner: Any? = null
+        var renderedProgress: ReadingProgress? = null
+        val coordinator = GuestReadingCoordinator(
+            activity = ReadingActivity(folder.root) { now },
+            authScope = { auth },
+            accountKey = { it as String },
+            onReadingWidget = { owner, progress, _, _ -> renderedOwner = owner; renderedProgress = progress },
+            isGuest = { true }
+        )
+        val host = GuestReadingHost(coordinator, requiresTopResume = false)
+        host.attach(Any())
+        host.resumed(true)
+        val a = checkNotNull(host.access)
+        assertTrue(a.setGoal(ReadingGoal(1, 127)))
+        val reader = Any()
+        a.readerVisible(reader, true)
+        now = now.copy(wall = 8_000, uptime = 8_000)
+        a.checkpoint(reader)
+        assertEquals("A", renderedOwner)
+        assertEquals(8_000L, renderedProgress?.todayMillis)
+        host.resumed(false)
+        assertEquals("A", renderedOwner)
+        auth = "B"
+        coordinator.authPublicationChanged()
+        assertNull(renderedOwner)
+        assertNull(renderedProgress)
+        host.resumed(true)
+        assertEquals("B", renderedOwner)
+        assertEquals(0L, renderedProgress?.todayMillis)
+        auth = "A"
+        coordinator.authPublicationChanged()
+        assertEquals("A", renderedOwner)
+        assertEquals(8_000L, renderedProgress?.todayMillis)
+        auth = null
+        coordinator.authPublicationChanged()
+        assertNull(renderedOwner)
+        assertNull(renderedProgress)
+    }
+
     @Test fun onlyCurrentTopHostAndReaderCanUpdateOneLedger() {
         var now = ReadingMoment(0, 0, ZoneOffset.UTC)
         var sdkClient = ClerkClientSnapshot("guest-client")

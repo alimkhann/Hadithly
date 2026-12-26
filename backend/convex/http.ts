@@ -1,8 +1,9 @@
 import { httpAction } from "./_generated/server";
 import { searchMeaning } from "./semantic";
 import { httpRouter } from "convex/server";
-import { deliverLayeredArtifact } from "./lib/layeredContentHttp";
-import { LAYERED_ARTIFACT_PATH } from "./lib/layeredRelease";
+import { submitLocalFeedback, reserveHostedFeedback, commitHostedFeedback, abandonHostedFeedback } from "./feedbackHttp";
+import { authorizeLayeredEdgeArtifact, deliverLayeredArtifact } from "./lib/layeredContentHttp";
+import { LAYERED_ARTIFACT_PATH, LAYERED_EDGE_ACCESS_PATH } from "./lib/layeredRelease";
 import { internal } from "./_generated/api";
 import {
   authorizeRevenueCatWebhook,
@@ -53,8 +54,13 @@ const revenueCatWebhook = httpAction(async (ctx, request) => {
 });
 
 export const http = httpRouter();
+http.route({ path: "/feedback/v1/report", method: "POST", handler: submitLocalFeedback });
+http.route({ path: "/feedback/v1/control/reserve", method: "POST", handler: reserveHostedFeedback });
+http.route({ path: "/feedback/v1/control/commit", method: "POST", handler: commitHostedFeedback });
+http.route({ path: "/feedback/v1/control/abandon", method: "POST", handler: abandonHostedFeedback });
 http.route({ path: "/content/meaning", method: "POST", handler: searchMeaning });
 http.route({ pathPrefix: LAYERED_ARTIFACT_PATH, method: "GET", handler: deliverLayeredArtifact });
+http.route({ pathPrefix: LAYERED_EDGE_ACCESS_PATH, method: "GET", handler: authorizeLayeredEdgeArtifact });
 http.route({ path: "/content/v2/access", method: "POST", handler: httpAction(async (ctx, request) => {
   const reply = (status: number) => new Response(null, { status, headers: { "Cache-Control": "no-store" } });
   const identity = await ctx.auth.getUserIdentity();

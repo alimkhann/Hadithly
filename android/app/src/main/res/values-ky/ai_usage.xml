@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_usage_title">ЖИ колдонуу</string>
+    <string name="ai_usage_guest">ЖИ котормолорунун лимитин көрүү үчүн кириңиз.</string>
+    <string name="ai_usage_preview">Жергиликтүү алдын ала көрүү. Бул чыныгы колдонуу эмес.</string>
+    <string name="ai_usage_remaining">Калды</string>
+    <string name="ai_usage_limit">Чек</string>
+    <string name="ai_usage_used">Колдонулду</string>
+    <string name="ai_usage_pending">Аткарылууда</string>
+    <string name="ai_usage_rolling">Акыркы %1$d күн</string>
+    <string name="ai_usage_available_again">Кайра жеткиликтүү</string>
+    <string name="ai_usage_next_credit">Кийинки котормо жеткиликтүү</string>
+    <string name="ai_usage_time_unknown">Калыбына келүү убактысы белгисиз.</string>
+    <string name="ai_usage_cached">Даяр котормолор лимитти коротпойт.</string>
+    <string name="ai_usage_loading">Жүктөлүүдө…</string>
+    <string name="ai_usage_unavailable">Лимит жүктөлгөн жок.</string>
+    <string name="ai_usage_sign_in">Кирүү</string>
+    <string name="ai_usage_upgrade">Hadithly+ жөнүндө</string>
+    <string name="ai_usage_retry">Кайталоо</string>
+</resources>

@@ -6,7 +6,7 @@ import type { Infer } from "convex/values";
 import type { ActionCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
-import { allowUnattestedDevelopment, isNamedDevelopmentDeployment, integrityProof } from "../generationIntegrity";
+import { allowUnattestedDevelopment, allowDevelopmentAppAttest, integrityProof } from "../generationIntegrity";
 import { localAutomaticFixture } from "../lib/v2Generation";
 import { validPlayIntegrity } from "../lib/playIntegrity";
 
@@ -39,7 +39,7 @@ export async function verifyGenerationProof(ctx: ActionCtx, input: {
       const bundleIdentifier = process.env.APP_ATTEST_BUNDLE_ID, teamIdentifier = process.env.APP_ATTEST_TEAM_ID;
       if (!bundleIdentifier || !teamIdentifier || proof.keyId.length > 200) throw new Error("AI_INTEGRITY_REQUIRED");
       if (credential) {
-        if (!proof.assertion || proof.attestation) throw new Error("Invalid assertion");
+        if (!proof.assertion || proof.attestation || credential.environment === "development" && !allowDevelopmentAppAttest()) throw new Error("Invalid assertion");
         const verified: unknown = verifyAssertion({ assertion: proofBytes(proof.assertion), payload, publicKey: credential.publicKey,
           bundleIdentifier, teamIdentifier, signCount: credential.signCount });
         if (!record(verified) || typeof verified.signCount !== "number" || !Number.isSafeInteger(verified.signCount)) throw new Error("Invalid counter");
@@ -48,10 +48,11 @@ export async function verifyGenerationProof(ctx: ActionCtx, input: {
       } else {
         if (!proof.attestation || proof.assertion) throw new Error("Invalid attestation");
         const verified: unknown = verifyAttestation({ attestation: proofBytes(proof.attestation), challenge: payload, keyId: proof.keyId,
-          bundleIdentifier, teamIdentifier, allowDevelopmentEnvironment: isNamedDevelopmentDeployment() });
-        if (!record(verified) || typeof verified.publicKey !== "string" || verified.keyId !== proof.keyId) throw new Error("Invalid attestation");
+          bundleIdentifier, teamIdentifier, allowDevelopmentEnvironment: allowDevelopmentAppAttest() });
+        if (!record(verified) || typeof verified.publicKey !== "string" || verified.keyId !== proof.keyId ||
+          verified.environment !== "development" && verified.environment !== "production") throw new Error("Invalid attestation");
         await ctx.runMutation(internal.generationIntegrity.consumeVerified, { challengeId: challenge._id,
-          credential: { keyId: proof.keyId, publicKey: verified.publicKey, signCount: 0 } });
+          credential: { keyId: proof.keyId, publicKey: verified.publicKey, signCount: 0, environment: verified.environment } });
       }
       return { signal: "app_attest", verifiedGenerationKey: challenge.generationKey };
     }

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_usage_title">AI का उपयोग</string>
+    <string name="ai_usage_guest">AI अनुवाद की सीमा देखने के लिए साइन इन करें।</string>
+    <string name="ai_usage_preview">केवल स्थानीय पूर्वावलोकन। यह आपका वास्तविक उपयोग नहीं है।</string>
+    <string name="ai_usage_remaining">शेष</string>
+    <string name="ai_usage_limit">सीमा</string>
+    <string name="ai_usage_used">उपयोग किया</string>
+    <string name="ai_usage_pending">प्रगति पर</string>
+    <string name="ai_usage_rolling">पिछले %1$d दिन</string>
+    <string name="ai_usage_available_again">फिर उपलब्ध</string>
+    <string name="ai_usage_next_credit">अगला क्रेडिट मिलेगा</string>
+    <string name="ai_usage_time_unknown">क्रेडिट लौटने का समय उपलब्ध नहीं है।</string>
+    <string name="ai_usage_cached">पहले से उपलब्ध अनुवाद क्रेडिट नहीं लेते।</string>
+    <string name="ai_usage_loading">लोड हो रहा है…</string>
+    <string name="ai_usage_unavailable">सीमा लोड नहीं हो सकी।</string>
+    <string name="ai_usage_sign_in">साइन इन करें</string>
+    <string name="ai_usage_upgrade">Hadithly+ देखें</string>
+    <string name="ai_usage_retry">फिर कोशिश करें</string>
+</resources>

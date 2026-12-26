@@ -58,7 +58,7 @@ internal data class LayeredGenerationStatus(
     val result: Result? = null
 ) {
     @Serializable
-    data class Result(val content: String, val expiresAt: Double)
+    data class Result(val content: String, val expiresAt: Double, val model: String? = null)
 }
 
 internal interface LayeredGenerationTransport {

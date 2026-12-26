@@ -122,6 +122,18 @@ enum AppBarTypography {
         return font
     }
 
+    static func installInitialFonts(category: UIContentSizeCategory) {
+        let font = fonts(for: category)
+        let navigation = UINavigationBar.appearance()
+        navigation.titleTextAttributes = [.font: font.inline]
+        navigation.largeTitleTextAttributes = [.font: font.large]
+        let tab = UITabBarItem.appearance()
+        tab.setTitleTextAttributes([.font: font.tab], for: .normal)
+        tab.setTitleTextAttributes([.font: font.selectedTab], for: .selected)
+        tab.setTitleTextAttributes([.font: font.tab], for: .disabled)
+        tab.setTitleTextAttributes([.font: font.selectedTab], for: .focused)
+    }
+
     static func apply(category: UIContentSizeCategory, to bar: UINavigationBar) {
         let font = fonts(for: category)
         func styled(_ original: UINavigationBarAppearance) -> UINavigationBarAppearance? {
@@ -183,21 +195,88 @@ enum AppBarTypography {
     }
 }
 
+enum AppInterfacePreferences {
+    static let showTabLabelsKey = "ui.showTabLabels.v1"
+    static let hapticsKey = "ui.hapticsEnabled.v1"
+}
+
+private struct CompactMainTabBarKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private struct MainTabLabelsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var compactMainTabBar: Bool {
+        get { self[CompactMainTabBarKey.self] }
+        set { self[CompactMainTabBarKey.self] = newValue }
+    }
+
+    var showMainTabLabels: Bool {
+        get { self[MainTabLabelsKey.self] }
+        set { self[MainTabLabelsKey.self] = newValue }
+    }
+}
+
+@MainActor
+enum CompactMainTabBar {
+    private static let names = ["Home", "Library", "Saved"]
+    static let itemWidth: CGFloat = 56
+    static let itemSpacing: CGFloat = 6
+
+    static func shouldUseCompact(isPhone: Bool, isCompactWidth: Bool, showLabels: Bool) -> Bool {
+        isPhone && isCompactWidth && !showLabels
+    }
+
+    static func apply(to bar: UITabBar, compact: Bool, locale: Locale) {
+        guard let items = bar.items, items.count == names.count else { return }
+        if compact {
+            if bar.itemPositioning != .centered { bar.itemPositioning = .centered }
+            if bar.itemWidth != itemWidth { bar.itemWidth = itemWidth }
+            if bar.itemSpacing != itemSpacing { bar.itemSpacing = itemSpacing }
+        } else if bar.itemPositioning == .centered, bar.itemWidth == itemWidth, bar.itemSpacing == itemSpacing {
+            bar.itemPositioning = .automatic
+            bar.itemWidth = 0
+            bar.itemSpacing = 0
+        }
+        for (item, name) in zip(items, names) {
+            let title = AppLocalization.string(name, locale: locale)
+            if item.accessibilityLabel != title { item.accessibilityLabel = title }
+            if compact {
+                if item.title != nil { item.title = nil }
+            } else if item.title != title {
+                item.title = title
+            }
+        }
+    }
+}
+
 private struct AppBarTypographyBridge: UIViewControllerRepresentable {
     let category: UIContentSizeCategory
     let tabs: Bool
+    let compactMainTabBar: Bool
+    let showMainTabLabels: Bool
+    let locale: Locale
 
     func makeUIViewController(context: Context) -> Controller { Controller() }
 
     func updateUIViewController(_ controller: Controller, context: Context) {
         controller.category = category
         controller.tabs = tabs
+        controller.compactMainTabBar = compactMainTabBar
+        controller.showMainTabLabels = showMainTabLabels
+        controller.locale = locale
         controller.apply()
     }
 
     final class Controller: UIViewController {
         var category: UIContentSizeCategory = .large
         var tabs = false
+        var compactMainTabBar = false
+        var showMainTabLabels = false
+        var locale = Locale.current
 
         override func loadView() {
             view = UIView(frame: .zero)
@@ -214,6 +293,11 @@ private struct AppBarTypographyBridge: UIViewControllerRepresentable {
             apply()
         }
 
+        override func viewWillLayoutSubviews() {
+            super.viewWillLayoutSubviews()
+            apply()
+        }
+
         override func viewDidLayoutSubviews() {
             super.viewDidLayoutSubviews()
             apply()
@@ -226,6 +310,13 @@ private struct AppBarTypographyBridge: UIViewControllerRepresentable {
             }
             if tabs, let bar = tabBarController?.tabBar {
                 AppBarTypography.apply(category: category, to: bar)
+                if compactMainTabBar {
+                    let compact = CompactMainTabBar.shouldUseCompact(
+                        isPhone: bar.traitCollection.userInterfaceIdiom == .phone,
+                        isCompactWidth: bar.traitCollection.horizontalSizeClass == .compact,
+                        showLabels: showMainTabLabels)
+                    CompactMainTabBar.apply(to: bar, compact: compact, locale: locale)
+                }
             }
         }
     }
@@ -233,11 +324,15 @@ private struct AppBarTypographyBridge: UIViewControllerRepresentable {
 
 private struct AppBarTypographyModifier: ViewModifier {
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.compactMainTabBar) private var compactMainTabBar
+    @Environment(\.showMainTabLabels) private var showMainTabLabels
+    @Environment(\.locale) private var locale
     let tabs: Bool
 
     func body(content: Content) -> some View {
         content.background {
-            AppBarTypographyBridge(category: UIContentSizeCategory(dynamicType), tabs: tabs)
+            AppBarTypographyBridge(category: UIContentSizeCategory(dynamicType), tabs: tabs,
+                                   compactMainTabBar: compactMainTabBar, showMainTabLabels: showMainTabLabels, locale: locale)
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)

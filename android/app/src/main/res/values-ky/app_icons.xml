@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_app_icon">Колдонмонун сөлөкөтү</string>
+    <string name="app_icon_default">Вади-Рам</string>
+    <string name="app_icon_current">Учурдагы сөлөкөт</string>
+    <string name="app_icon_apply">Сөлөкөттү өзгөртүү</string>
+    <string name="app_icon_unknown">Белгисиз</string>
+    <string name="app_icon_failed">Сөлөкөттү өзгөртүү мүмкүн болбоду. Кайра аракет кылыңыз.</string>
+    <string name="app_icon_erg_chebbi">Эрг-Шебби</string>
+    <string name="app_icon_al_ahsa">Аль-Ахса</string>
+    <string name="app_icon_petra">Петра</string>
+    <string name="app_icon_sinai">Синай</string>
+    <string name="app_icon_musandam">Мусандам жээги</string>
+</resources>

@@ -464,6 +464,26 @@ class OfflineStore(
             ).distinctBy { it.first }
     }
 
+    /** Metadata-only current exact guest receipt check; opening still verifies the passage/index. */
+    internal fun guestLibraryPositionCurrent(receipt: GuestLayeredContinue): Boolean {
+        if (!permitsLocalLayeredDiscovery || !layeredScopeIsCurrent || layeredSession != null ||
+            currentLayeredSession() != null || layeredInstallation?.isDenied(receipt.manifestSHA256) != false ||
+            receipt.translation?.let { layeredInstallation?.isDenied(it.manifestSHA256) != false } == true
+        ) return false
+        val now = System.currentTimeMillis()
+        val installed = installedLayered[receipt.collectionId]
+        if (installed != null && receipt.matchesBase(
+                installed.arabic.manifest.collectionId, installed.arabic.manifest.edition.editionId,
+                installed.arabic.access, now
+            ) && installed.arabicContentSHA256 == receipt.arabicContentSHA256
+        ) return true
+        return layeredCatalog.any {
+            it.protectedAccountSubject == null && it.offlineAccessUntil > now &&
+                it.collectionId == receipt.collectionId && it.editionId == receipt.editionId &&
+                it.manifestSHA256 == receipt.manifestSHA256
+        }
+    }
+
     fun isLayeredCollection(slug: String): Boolean = layeredScopeIsCurrent &&
         (
             layeredCatalog.any { it.collectionId == slug } || installedLayered.containsKey(
@@ -471,6 +491,10 @@ class OfflineStore(
             ) ||
                 retainedLayeredCollections.any { it.first == slug }
             )
+
+    internal val usesAuthoritativeReaderCatalog: Boolean
+        get() = publishedContentProvider != null || layeredGuestClient != null ||
+            layeredHostedApi != null || layeredDevelopmentAccountApi != null
 
     internal val permitsLocalLayeredDiscovery: Boolean
         get() = layeredHostedApi == null && layeredClient != null
@@ -673,6 +697,59 @@ class OfflineStore(
             }
         }
         return null
+    }
+
+    /** Installed artifacts only. Do not call the normal location resolver: it can
+     * request a missing alias remotely. A mismatched revision/page fails closed. */
+    internal data class ContinuePreviewPage(val row: ReaderHadith, val session: LayeredReaderSession)
+    internal suspend fun installedContinuePreview(
+        position: com.hadithly.app.core.data.ReadingPosition?, guest: GuestLayeredContinue?,
+        locale: String, preferredDigest: String?, referenceHint: String
+    ): ContinuePreviewPage? {
+        if (!layeredScopeIsCurrent || (position == null) == (guest == null)) return null
+        val installation = layeredInstallation ?: return null
+        val client = layeredClient ?: return null
+        val collection = position?.anchor?.collectionSlug ?: guest?.collectionId ?: return null
+        val candidates = if (guest != null) listOf(collection) else
+            (listOf(referenceHint, collection) + curatedCollections().map { it.first }.filter {
+                com.hadithly.app.features.library.libraryWorkIdentity(it) == com.hadithly.app.features.library.libraryWorkIdentity(collection)
+            }).distinct().take(8)
+        var matched: LayeredSelection? = null
+        for (candidate in candidates) {
+            if (com.hadithly.app.features.library.libraryWorkIdentity(candidate) != com.hadithly.app.features.library.libraryWorkIdentity(collection)) continue
+            val selected = installation.active(candidate, locale, preferredDigest) ?: continue
+            if (position != null && position.contentVersion != "cv1:layered:" + selected.arabicContentSHA256) continue
+            if (guest != null && selected.arabic.access.manifestSHA256 != guest.manifestSHA256) continue
+            matched = selected
+            break
+        }
+        val selection = matched ?: return null
+        if (!client.permits(selection.arabic.access) || selection.translation?.let { !client.permits(it.access) } == true) return null
+        val location = if (position != null) {
+            if (position.contentVersion != "cv1:layered:" + selection.arabicContentSHA256) return null
+            installation.savedAlias(position.anchor, selection.arabic.access)
+                ?.takeIf { it.legacyAnchor == position.anchor && it.volumeId == position.volumeId }
+        } else {
+            val target = guest ?: return null
+            if (target.arabicContentSHA256 != selection.arabicContentSHA256 ||
+                !target.matchesBase(collection, selection.arabic.manifest.edition.editionId, selection.arabic.access, System.currentTimeMillis())) return null
+            installation.installedCanonicalLocation(target.canonicalId, selection.arabic, target.volumeId)?.takeIf(target::matchesLocation)
+        } ?: return null
+        val reader = LayeredReaderSession(selection, installation, client, appVersion, source = LayeredReaderSession.Source.OFFLINE_RECEIPT)
+        val page = reader.page(location.volumeId, 0, location)
+        if (position != null && (position.pageKey != page.pageKey || position.contentVersion != page.contentVersion)) return null
+        val row = page.items.singleOrNull() ?: return null
+        if (position != null && row.layeredLegacyAnchor != position.anchor || guest != null && !guest.matchesPassage(row)) return null
+        if (!layeredScopeIsCurrent || client !== layeredClient || installation !== layeredInstallation || !reader.isCurrentAccount()) return null
+        return ContinuePreviewPage(row, reader)
+    }
+
+    internal fun allowsContinueWidgetExcerpt(base: String, translation: String?, expiresAt: Long): Boolean {
+        if (!layeredScopeIsCurrent || expiresAt <= System.currentTimeMillis()) return false
+        val installation = layeredInstallation ?: return false
+        val client = layeredClient ?: return false
+        return runCatching { client.requireCurrentAccount() }.isSuccess &&
+            !installation.isDenied(base) && (translation == null || !installation.isDenied(translation))
     }
 
     internal suspend fun openLayeredReader(
@@ -1087,7 +1164,13 @@ class OfflineStore(
         val arabicCount: Int?,
         val translatedCount: Int?,
         val availableOffline: Boolean
-    )
+    ) {
+        // The requested locale is a preference, not evidence that its layer exists.
+        val hasVerifiedTranslation: Boolean
+            get() = locale != "ar" && arabicCount != null && translatedCount != null &&
+                translatedCount in 1..arabicCount
+        val displayLocale: String get() = if (hasVerifiedTranslation) locale else "ar"
+    }
 
     internal fun layeredLibraryAvailability(
         slug: String,

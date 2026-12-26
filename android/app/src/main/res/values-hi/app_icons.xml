@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_app_icon">ऐप आइकन</string>
+    <string name="app_icon_default">वादी रम</string>
+    <string name="app_icon_current">मौजूदा आइकन</string>
+    <string name="app_icon_apply">आइकन बदलें</string>
+    <string name="app_icon_unknown">अज्ञात</string>
+    <string name="app_icon_failed">ऐप आइकन नहीं बदल सका। फिर से कोशिश करें।</string>
+    <string name="app_icon_erg_chebbi">एर्ग चेब्बी</string>
+    <string name="app_icon_al_ahsa">अल अहसा</string>
+    <string name="app_icon_petra">पेट्रा</string>
+    <string name="app_icon_sinai">सिनाई</string>
+    <string name="app_icon_musandam">मुसंदम तट</string>
+</resources>

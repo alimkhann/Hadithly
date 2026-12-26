@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_start_reading">O‘qishni boshlash</string>
+    <string name="home_reading_goals">O‘qish maqsadlari</string>
+    <string name="home_keep_reading">O‘qishni davom ettirish</string>
+    <string name="home_goal_of">%1$s maqsadingizdan</string>
+    <string name="home_activity_unavailable">O‘qish statistikasi hozir mavjud emas.</string>
+    <string name="home_activity_local">O‘qish statistikasi faqat shu qurilmada qoladi.</string>
+</resources>

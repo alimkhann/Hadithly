@@ -6,6 +6,558 @@ final class NativeFinishingUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
     override func tearDownWithError() throws { XCUIApplication().terminate(); XCUIApplication(bundleIdentifier: "com.apple.Preferences").terminate() }
 
+    func testLiveOnboardingAdditionalLocaleTapAndScroll() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NativeFinishingFixture", "-IsolatedReaderFixture", "-NoLiveInjection"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "reading-language",
+                                 "FINISH_THEME": "dark", "FINISH_LOCALE": "en"]
+        app.launch()
+        let search = app.textFields["onboarding.language.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 12))
+        let next = app.buttons["onboarding.continue"]
+        XCTAssertTrue(next.exists)
+        let original = next.label
+        search.tap()
+        search.typeText("German")
+        let german = app.buttons["onboarding.language.de"]
+        XCTAssertTrue(german.waitForExistence(timeout: 8))
+        german.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in next.label != original }, object: nil
+        )], timeout: 8), .completed)
+        let germanLabel = next.label
+        capture("live-extra-german-selected", app)
+        let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.70))
+        let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.38))
+        lower.press(forDuration: 0.1, thenDragTo: upper)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in next.label != germanLabel }, object: nil
+        )], timeout: 12), .completed)
+        capture("live-extra-language-scroll-committed", app)
+    }
+
+    func testLiveOnboardingOrderAndSettledWelcomeBack() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NativeFinishingFixture", "-IsolatedReaderFixture", "-WadiLaunchSplash",
+                               "-WadiFirstReadingDelay", "-NoLiveInjection"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "welcome",
+                                 "FINISH_THEME": "dark", "FINISH_LOCALE": "en"]
+        app.launch()
+        let start = app.buttons["onboarding.getStarted"]
+        let flight = app.buttons["onboarding.flight"]
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in flight.exists && flight.isHittable }, object: nil
+        )], timeout: 40), .completed)
+        flight.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in start.exists && start.isEnabled && start.isHittable && !flight.exists }, object: nil
+        )], timeout: 15), .completed)
+        // The live scene keeps updating during XCTest; tap the settled
+        // physical CTA center instead of asking XCTest to scroll a control.
+        start.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let search = app.textFields["onboarding.language.search"]
+        if !search.waitForExistence(timeout: 6) {
+            capture("live-after-first-tap", app)
+            if start.exists && start.isHittable {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.875)).tap()
+            }
+        }
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        capture("live-reading-language-first", app)
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.015, dy: 0.52))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: 0.52))
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.52))
+        left.press(forDuration: 0.05, thenDragTo: center)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in start.exists && start.isHittable }, object: nil
+        )], timeout: 12), .completed)
+        XCTAssertFalse(flight.exists)
+        capture("live-settled-welcome-return", app)
+        right.press(forDuration: 0.05, thenDragTo: center)
+        XCTAssertTrue(start.exists, "A swipe across a book must stay in the carousel")
+        XCTAssertFalse(search.exists)
+        let rightBelowShelf = app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: 0.77))
+        let centerBelowShelf = app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.77))
+        rightBelowShelf.press(forDuration: 0.05, thenDragTo: centerBelowShelf)
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        right.press(forDuration: 0.05, thenDragTo: center)
+        XCTAssertTrue(search.exists)
+        search.tap()
+        search.typeText("Russian")
+        let russian = app.buttons["onboarding.language.ru"]
+        XCTAssertTrue(russian.waitForExistence(timeout: 8))
+        russian.tap()
+        let next = app.buttons["onboarding.continue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 8))
+        next.tap()
+        XCTAssertTrue(element("onboarding.intent.title", app).waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "onboarding.intent.")).count, 4)
+        capture("live-intent", app)
+        XCTAssertFalse(next.isEnabled)
+        app.buttons["onboarding.intent.habit"].tap()
+        XCTAssertTrue(next.isEnabled)
+        next.tap()
+        XCTAssertTrue(element("onboarding.source.title", app).waitForExistence(timeout: 8))
+        capture("live-source", app)
+        app.buttons["onboarding.source.social"].tap()
+        XCTAssertTrue(app.buttons["onboarding.social.instagram"].waitForExistence(timeout: 6))
+        app.buttons["onboarding.social.instagram"].tap()
+        let socialBack = app.buttons["onboarding.social.back"]
+        XCTAssertTrue(socialBack.waitForExistence(timeout: 8))
+        socialBack.tap()
+        XCTAssertTrue(app.buttons["onboarding.source.social"].waitForExistence(timeout: 8))
+        XCTAssertFalse(next.isEnabled)
+        app.buttons["onboarding.source.social"].tap()
+        XCTAssertTrue(app.buttons["onboarding.social.instagram"].waitForExistence(timeout: 8))
+        app.buttons["onboarding.social.instagram"].tap()
+        next.tap()
+        XCTAssertTrue(app.buttons["onboarding.theme.original"].waitForExistence(timeout: 8))
+        next.tap()
+        XCTAssertTrue(element("onboarding.dailyText", app).waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["onboarding.reference"].exists)
+        capture("live-reading-language-applied", app)
+        app.buttons["onboarding.readingLanguage"].tap()
+        XCTAssertTrue(app.buttons["onboarding.readingLanguage"].exists)
+        capture("live-first-reading-language-menu", app)
+    }
+
+    func testLiveLanguageRequestCatalogAndDailyGoalInput() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NativeFinishingFixture", "-IsolatedReaderFixture", "-NoLiveInjection"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "reading-language",
+                                 "FINISH_THEME": "dark", "FINISH_LOCALE": "en"]
+        app.launch()
+        let search = app.textFields["onboarding.language.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 12))
+        search.tap()
+        search.typeText("Tatar")
+        let request = app.buttons["onboarding.language.request"]
+        XCTAssertTrue(request.waitForExistence(timeout: 8))
+        request.tap()
+        let tatar = app.buttons["languageRequest.option.tt"]
+        XCTAssertTrue(tatar.waitForExistence(timeout: 8))
+        tatar.tap()
+        XCTAssertTrue(app.buttons["languageRequest.send"].isEnabled)
+        capture("live-real-language-request", app)
+        app.terminate()
+
+        app.launchEnvironment["FINISH_SCREEN"] = "daily-goal"
+        app.launch()
+        let goal = app.buttons["onboarding.dailyMinutes"]
+        XCTAssertTrue(goal.waitForExistence(timeout: 10))
+        goal.tap()
+        let field = app.textFields["onboarding.dailyMinutes.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let existing = field.value as? String ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count) + "165")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(goal.waitForExistence(timeout: 6))
+        XCTAssertEqual(goal.value as? String, "2h 45m")
+        capture("live-daily-goal-hours", app)
+        goal.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        capture("live-daily-goal-keyboard", app)
+        app.buttons["onboarding.continue"].tap()
+        XCTAssertTrue(element("onboarding.goal.title", app).waitForExistence(timeout: 8))
+        XCTAssertFalse(field.exists)
+        capture("live-weekdays-after-keyboard", app)
+    }
+
+    func testLiveFirstReadingNotificationAndAccountScreens() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NativeFinishingFixture", "-IsolatedReaderFixture", "-NoLiveInjection"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "reading-demo",
+                                 "FINISH_THEME": "dark", "FINISH_LOCALE": "ru"]
+        app.launch()
+        let reference = app.buttons["onboarding.reference"]
+        XCTAssertTrue(reference.waitForExistence(timeout: 12))
+        XCTAssertEqual(reference.value as? String, "Sahih al-Bukhari 69")
+        let reading = element("onboarding.dailyText", app)
+        let arabic = "يسروا ولا تعسروا"
+        let russian = "Облегчайте, а не затрудняйте"
+        func waitForReading(ar: Bool, tr: Bool) {
+            let expected = NSPredicate { _, _ in
+                reading.exists && reading.label.contains(arabic) == ar && reading.label.contains(russian) == tr
+            }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: expected, object: nil)], timeout: 8), .completed)
+        }
+        waitForReading(ar: true, tr: true)
+        app.buttons["onboarding.readingText.translation"].tap()
+        waitForReading(ar: false, tr: true)
+        app.buttons["onboarding.readingText.arabic"].tap()
+        waitForReading(ar: true, tr: false)
+        app.buttons["onboarding.readingText.both"].tap()
+        waitForReading(ar: true, tr: true)
+        capture("live-first-reading-russian", app)
+        app.buttons["onboarding.readingLanguage"].tap()
+        let search = app.textFields["onboarding.readingLanguage.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        search.tap()
+        search.typeText("Portuguese")
+        let portugal = app.buttons["onboarding.readingLanguage.pt-PT"]
+        XCTAssertTrue(portugal.waitForExistence(timeout: 8))
+        portugal.tap()
+        capture("live-first-reading-portuguese", app)
+        app.terminate()
+
+        app.launchEnvironment["FINISH_SCREEN"] = "onboarding-notifications"
+        app.launchEnvironment["FINISH_LOCALE"] = "en"
+        app.launch()
+        XCTAssertTrue(element("onboarding.notifications.title", app).waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["onboarding.continue"].isEnabled)
+        XCTAssertFalse(app.buttons["onboarding.notNow"].exists)
+        capture("live-notifications-illustration", app)
+        app.terminate()
+
+        app.launchEnvironment["FINISH_SCREEN"] = "onboarding-account"
+        app.launch()
+        let signIn = app.buttons["onboarding.signIn"]
+        let guest = app.buttons["onboarding.guest"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 12))
+        XCTAssertTrue(guest.exists)
+        XCTAssertGreaterThan(guest.frame.minY, signIn.frame.minY)
+        capture("live-auth-entry", app)
+        signIn.tap()
+        XCTAssertTrue(app.buttons["signin.apple"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["signin.google"].exists)
+        capture("live-auth-providers", app)
+    }
+
+    func testFunctionalLocalAccountHandoff() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HADITHLY_FUNCTIONAL_LOCAL_QA"] == "1",
+                          "Requires the separately installed private functional preview.")
+        let app = XCUIApplication(bundleIdentifier: "com.hadithly.live-preview.functional")
+        app.launchArguments = ["-ShowLocalOnboardingAccount"]
+        app.launch()
+        let guest = app.buttons["onboarding.guest"]
+        XCTAssertTrue(guest.waitForExistence(timeout: 20))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: guest)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 12), .completed)
+        capture("functional-local-account-before-handoff", app)
+        guest.tap()
+        XCTAssertTrue(element("today.homeHeading", app).waitForExistence(timeout: 20))
+        let books = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ OR identifier BEGINSWITH %@",
+                                                       "today.startCard.", "today.continueCard."))
+        XCTAssertTrue(books.firstMatch.waitForExistence(timeout: 20))
+        capture("functional-local-account-home-handoff", app)
+        let goalRing = app.buttons["today.readingGoalRing"]
+        XCTAssertTrue(goalRing.waitForExistence(timeout: 15))
+        XCTAssertTrue(goalRing.isHittable)
+        XCTAssertTrue(app.buttons["today.settings"].isHittable)
+        goalRing.tap()
+        let keepReading = app.buttons["home.readingGoals.keepReading"]
+        let goalReached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"),
+                                                    object: keepReading)
+        let result = XCTWaiter.wait(for: [goalReached], timeout: 5)
+        capture("functional-local-home-goals-shortcut", app)
+        if result != .completed {
+            let hierarchy = XCTAttachment(string: app.debugDescription)
+            hierarchy.name = "goal-shortcut-hierarchy"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+        }
+        XCTAssertEqual(result, .completed)
+        XCTAssertTrue(element("home.readingGoals", app).isHittable)
+        XCTAssertFalse(app.buttons["settings.close"].exists)
+    }
+
+    func testFunctionalLocalProfileReadingSheetsUseTheActualGuestLedger() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HADITHLY_FUNCTIONAL_LOCAL_QA"] == "1",
+                          "Requires the separately installed private functional preview.")
+        let app = XCUIApplication(bundleIdentifier: "com.hadithly.live-preview.functional")
+        app.launchArguments = ["-ShowLocalOnboardingAccount"]
+        app.launch()
+        let guest = app.buttons["onboarding.guest"]
+        XCTAssertTrue(guest.waitForExistence(timeout: 20))
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hittable == true"), object: guest)], timeout: 12), .completed)
+        guest.tap()
+        XCTAssertTrue(app.buttons["today.settings"].waitForExistence(timeout: 20))
+        app.buttons["today.settings"].tap()
+        XCTAssertTrue(app.buttons["profile.avatar.signin"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["settings.row.activity"].exists, "Home owns reading statistics")
+        let close = app.buttons["activity.close"]
+        XCTAssertFalse(app.buttons["profile.readingGoals"].exists, "Home owns the goal editor")
+        let settings = app.buttons["profile.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let tracking = app.buttons["settings.row.readingTracking"]
+        XCTAssertTrue(tracking.waitForExistence(timeout: 10), "Tracking and privacy controls remain available in Settings")
+        tracking.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        XCTAssertTrue(element("activity.trackingSettings", app).exists)
+        XCTAssertTrue(element("activity.tracking", app).exists)
+        capture("functional-local-profile-tracking", app)
+        close.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["profile.close"].waitForExistence(timeout: 10))
+        app.buttons["profile.close"].tap()
+    }
+
+    func testFunctionalLocalFeedbackIsDistinctFromIssueReport() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HADITHLY_FUNCTIONAL_LOCAL_QA"] == "1",
+                          "Requires the separately installed private functional preview.")
+        let app = XCUIApplication(bundleIdentifier: "com.hadithly.live-preview.functional")
+        app.launch()
+        let profile = app.buttons["today.settings"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 20), "Use the dedicated completed-onboarding QA state")
+        profile.tap()
+        let feedback = app.buttons["profile.feedback"]
+        for _ in 0..<5 where !feedback.isHittable { app.swipeUp() }
+        XCTAssertTrue(feedback.isHittable)
+        feedback.tap()
+        XCTAssertTrue(app.textFields["feedback.subject"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element("feedback.message", app).waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["betaFeedback.submit"].isEnabled)
+        XCTAssertFalse(app.buttons["betaFeedback.addImage"].exists)
+        XCTAssertFalse(app.buttons["betaFeedback.addVideo"].exists)
+        capture("functional-feedback-empty", app)
+        let close = app.buttons["betaFeedback.close"]
+        XCTAssertTrue(close.exists)
+        close.tap()
+        XCTAssertTrue(feedback.waitForExistence(timeout: 10))
+    }
+
+    func testFunctionalLocalCompactTabs() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HADITHLY_FUNCTIONAL_LOCAL_QA"] == "1",
+                          "Requires the separately installed private functional preview.")
+        let app = XCUIApplication(bundleIdentifier: "com.hadithly.live-preview.functional")
+        app.launch()
+        let tabs = app.tabBars
+        let home = tabs.buttons["Home"]
+        let library = tabs.buttons["Library"]
+        let saved = tabs.buttons["Saved"]
+        XCTAssertTrue(home.waitForExistence(timeout: 20))
+        for tab in [home, library, saved] {
+            let hit = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: tab)
+            XCTAssertEqual(XCTWaiter.wait(for: [hit], timeout: 10), .completed)
+        }
+
+        library.tap()
+        XCTAssertTrue(element("library.layoutToggle", app).waitForExistence(timeout: 12))
+        XCTAssertTrue(library.isSelected)
+        capture("functional-local-compact-library", app)
+
+        saved.tap()
+        XCTAssertTrue(element("saved.filter", app).waitForExistence(timeout: 12))
+        XCTAssertTrue(saved.isSelected)
+        capture("functional-local-compact-saved", app)
+
+        home.tap()
+        XCTAssertTrue(element("today.homeHeading", app).waitForExistence(timeout: 12))
+        XCTAssertTrue(home.isSelected)
+        capture("functional-local-compact-home", app)
+    }
+
+    func testFunctionalLocalGoogleProviderEntry() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HADITHLY_FUNCTIONAL_LOCAL_QA"] == "1",
+                          "Requires the separately installed private functional preview.")
+        let app = XCUIApplication(bundleIdentifier: "com.hadithly.live-preview.functional")
+        app.launchArguments = ["-ShowLocalOnboardingAccount"]
+        app.launch()
+        let signIn = app.buttons["onboarding.signIn"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 20))
+        let ready = NSPredicate(format: "hittable == true")
+        expectation(for: ready, evaluatedWith: signIn)
+        waitForExpectations(timeout: 10)
+        signIn.tap()
+        let google = app.buttons["signin.google"]
+        guard google.waitForExistence(timeout: 8) else {
+            throw XCTSkip("An existing session is offered instead of a new provider attempt.")
+        }
+        google.tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let continuation = springboard.buttons["Continue"]
+        if continuation.waitForExistence(timeout: 5) { continuation.tap() }
+        // Observe the first external page without entering credentials or selecting an account.
+        Thread.sleep(forTimeInterval: 5)
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "functional-local-google-provider-entry"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testFunctionalLocalGuestOnboarding() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HADITHLY_FUNCTIONAL_LOCAL_QA"] == "1",
+                          "Requires the separately installed private functional preview.")
+        let app = XCUIApplication(bundleIdentifier: "com.hadithly.live-preview.functional")
+        app.launch()
+        defer { app.terminate() }
+        let home = element("today.homeHeading", app)
+        if home.waitForExistence(timeout: 3) {
+            throw XCTSkip("Use a fresh dedicated functional simulator app to test first entry.")
+        }
+        let flight = app.buttons["onboarding.flight"]
+        let start = app.buttons["onboarding.getStarted"]
+        XCTAssertTrue(flight.waitForExistence(timeout: 45))
+        flight.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        start.tap()
+        let search = app.textFields["onboarding.language.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 12))
+        search.tap()
+        search.typeText("English")
+        let english = app.buttons["onboarding.language.en"]
+        XCTAssertTrue(english.waitForExistence(timeout: 8))
+        english.tap()
+        let next = app.buttons["onboarding.continue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 8))
+        next.tap()
+        let habit = app.buttons["onboarding.intent.habit"]
+        XCTAssertTrue(habit.waitForExistence(timeout: 12))
+        habit.tap()
+        next.tap()
+        let store = app.buttons["onboarding.source.store"]
+        XCTAssertTrue(store.waitForExistence(timeout: 12))
+        store.tap()
+        next.tap()
+        XCTAssertTrue(app.buttons["onboarding.theme.original"].waitForExistence(timeout: 12))
+        next.tap()
+        XCTAssertTrue(app.buttons["onboarding.reference"].waitForExistence(timeout: 12))
+        next.tap()
+        XCTAssertTrue(app.buttons["onboarding.dailyMinutes"].waitForExistence(timeout: 12))
+        next.tap()
+        XCTAssertTrue(element("onboarding.goal.title", app).waitForExistence(timeout: 12))
+        next.tap()
+        XCTAssertTrue(element("onboarding.notifications.title", app).waitForExistence(timeout: 12))
+        next.tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let testGrant = ProcessInfo.processInfo.environment["HADITHLY_TEST_NOTIFICATION_GRANT"] == "1"
+        let guest = app.buttons["onboarding.guest"]
+        if testGrant {
+            let allow = springboard.buttons["Allow"]
+            if allow.waitForExistence(timeout: 6) { allow.tap() }
+            XCTAssertTrue(guest.waitForExistence(timeout: 12))
+            app.buttons["onboarding.back"].tap()
+            XCTAssertTrue(element("onboarding.notifications.title", app).waitForExistence(timeout: 12))
+            XCTAssertTrue(next.waitForExistence(timeout: 8))
+            XCTAssertEqual(next.label, "Continue")
+            XCTAssertFalse(app.buttons["onboarding.notNow"].exists)
+            app.buttons["onboarding.back"].tap()
+            XCTAssertTrue(element("onboarding.goal.title", app).waitForExistence(timeout: 12))
+            next.tap()
+            XCTAssertTrue(element("onboarding.notifications.title", app).waitForExistence(timeout: 12))
+            next.tap()
+            XCTAssertTrue(guest.waitForExistence(timeout: 12))
+            capture("functional-local-notification-granted-return", app)
+            return
+        }
+        let decline = springboard.buttons["Don’t Allow"]
+        if decline.waitForExistence(timeout: 6) { decline.tap() }
+        else if springboard.buttons["Don't Allow"].exists { springboard.buttons["Don't Allow"].tap() }
+        let skip = app.buttons["onboarding.notNow"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 12))
+        skip.tap()
+        XCTAssertTrue(guest.waitForExistence(timeout: 12))
+        guest.tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 20))
+        capture("functional-local-guest-home", app)
+        let books = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ OR identifier BEGINSWITH %@",
+                                                       "today.startCard.", "today.continueCard."))
+        XCTAssertTrue(books.firstMatch.waitForExistence(timeout: 20))
+    }
+
+    func testFunctionalLocalNotificationsResume() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HADITHLY_FUNCTIONAL_LOCAL_QA"] == "1",
+                          "Requires the separately installed private functional preview at the saved weekly goal, notification or account step.")
+        let app = XCUIApplication(bundleIdentifier: "com.hadithly.live-preview.functional")
+        app.launch()
+        defer { app.terminate() }
+        let title = element("onboarding.notifications.title", app)
+        let next = app.buttons["onboarding.continue"]
+        let guest = app.buttons["onboarding.guest"]
+        let weekly = element("onboarding.goal.title", app)
+        let skip = app.buttons["onboarding.notNow"]
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["Allow"]
+        let deny = springboard.buttons.matching(NSPredicate(format: "label IN %@", ["Don’t Allow", "Don't Allow"])).firstMatch
+        continueAfterFailure = false
+        let wantsGrant = ProcessInfo.processInfo.environment["HADITHLY_TEST_NOTIFICATION_GRANT"] == "1"
+        let initial = NSPredicate { _, _ in title.exists || guest.exists || weekly.exists }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: initial, object: app)], timeout: 15),
+                       .completed, "The persisted weekly goal, reminder or account screen must reopen")
+        let ready = NSPredicate { _, _ in
+            next.exists && next.isHittable && next.isEnabled
+                && ["Allow notifications", "Continue", "Open Settings"].contains(next.label)
+        }
+        func waitForEnabled(_ button: XCUIElement, on screen: XCUIElement) {
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                screen.exists && screen.isHittable && button.exists && button.isHittable && button.isEnabled
+            }, object: button)], timeout: 10), .completed)
+        }
+        func moveByTap(_ button: XCUIElement, from screen: XCUIElement, to destination: XCUIElement, route: String) {
+            waitForEnabled(button, on: screen)
+            button.tap()
+            if destination.waitForExistence(timeout: 5) { return }
+            print("Functional notification resume: \(route) accessibility tap missed; retrying center")
+            waitForEnabled(button, on: screen)
+            button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(destination.waitForExistence(timeout: 8), "\(route) failed after center retry")
+        }
+        func verifyGrantedReminder() {
+            XCTAssertTrue(title.waitForExistence(timeout: 12))
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                next.exists && next.isHittable && next.isEnabled && next.label == "Continue"
+            }, object: next)], timeout: 10), .completed)
+            XCTAssertFalse(skip.exists)
+            print("Functional notification resume: granted Continue / no Skip")
+        }
+        if weekly.exists {
+            XCTAssertTrue(wantsGrant, "Weekly resume is only for the already granted flow")
+            moveByTap(next, from: weekly, to: title, route: "initial weekly → reminder")
+            verifyGrantedReminder()
+            moveByTap(next, from: title, to: guest, route: "initial reminder → account")
+        } else if guest.exists {
+            XCTAssertTrue(wantsGrant, "A skipped flow must start from the reminder to prove its denial handling")
+            print("Functional notification resume: account already persisted; verifying actual grant through Back")
+        } else {
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: next)], timeout: 10),
+                           .completed, "Notification primary must be ready")
+            print("Functional notification resume: initial label=\(next.label), skip=\(skip.exists)")
+            if next.label == "Open Settings" {
+                XCTAssertFalse(wantsGrant, "This persisted app is already denied; grant must use an authorized or undecided isolated app")
+                XCTAssertTrue(skip.exists)
+            } else {
+                next.tap()
+                let outcome = NSPredicate { _, _ in guest.exists || allow.exists || deny.exists || skip.exists }
+                let beforeFallback = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: outcome, object: app)], timeout: 6)
+                print("Functional notification resume: button tap result=\(beforeFallback.rawValue), guest=\(guest.exists), allow=\(allow.exists), deny=\(deny.exists), skip=\(skip.exists)")
+                if beforeFallback != .completed {
+                    XCTAssertTrue(next.exists && next.isHittable && next.isEnabled)
+                    next.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                    let afterFallback = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: outcome, object: app)], timeout: 6)
+                    print("Functional notification resume: center tap result=\(afterFallback.rawValue), guest=\(guest.exists), allow=\(allow.exists), deny=\(deny.exists), skip=\(skip.exists)")
+                }
+                if wantsGrant, allow.exists {
+                    allow.tap()
+                } else if !wantsGrant, deny.exists {
+                    deny.tap()
+                }
+            }
+        }
+        if wantsGrant {
+            guard guest.waitForExistence(timeout: 12) else {
+                capture("functional-notification-no-grant", app)
+                XCTFail("Notification permission was not granted or the onboarding did not advance; skip=\(skip.exists)")
+                return
+            }
+            let back = app.buttons["onboarding.back"]
+            moveByTap(back, from: guest, to: title, route: "account → reminder")
+            verifyGrantedReminder()
+            moveByTap(back, from: title, to: weekly, route: "reminder → weekly")
+            moveByTap(next, from: weekly, to: title, route: "weekly → reminder")
+            verifyGrantedReminder()
+            moveByTap(next, from: title, to: guest, route: "reminder → account")
+            waitForEnabled(guest, on: guest)
+            capture("functional-notification-resume-granted", app)
+        } else {
+            XCTAssertTrue(skip.waitForExistence(timeout: 12), "An unsuccessful or denied permission request must offer Skip")
+            skip.tap()
+            XCTAssertTrue(guest.waitForExistence(timeout: 12))
+            capture("functional-notification-resume-skipped", app)
+        }
+    }
+
     func testFirstReadingAbsenceOffersLanguageChoiceWithoutFalseContent() {
         let app = launch("first-reading-unavailable-ru", theme: "light", locale: "ru")
         let choose = app.buttons["onboarding.chooseReadingLanguage"]
@@ -163,8 +715,55 @@ final class NativeFinishingUITests: XCTestCase {
         app.buttons["paywall.monthly"].tap()
         XCTAssertTrue(app.buttons["paywall.monthly"].isSelected)
         XCTAssertTrue(app.staticTexts["$24.99"].exists)
+        XCTAssertTrue(app.buttons["paywall.subscribe"].exists)
         annual.tap()
         XCTAssertTrue(annual.isSelected)
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["paywall.subscribe"].exists)
+        XCTAssertTrue(app.buttons["paywall.close"].isHittable)
+    }
+
+    func testPaywallPlateGestureAndFixedGlassClose() {
+        let app = launch("paywall-total")
+        let close = app.buttons["paywall.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["paywall.annual"].waitForExistence(timeout: 10))
+        let closeFrame = close.frame
+        capture("paywall-plate-front", app)
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.18))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.18))
+        left.press(forDuration: 0.05, thenDragTo: right)
+        capture("paywall-plate-reverse", app)
+        right.press(forDuration: 0.05, thenDragTo: left)
+        capture("paywall-plate-return", app)
+        app.buttons["paywall.monthly"].tap()
+        XCTAssertTrue(app.buttons["paywall.monthly"].isSelected)
+        app.swipeUp()
+        XCTAssertTrue(close.isHittable)
+        XCTAssertEqual(close.frame.minY, closeFrame.minY, accuracy: 3)
+        capture("paywall-plate-scrolled", app)
+    }
+
+    func testPaywallPreviewCheckoutCancelAndWelcome() {
+        let app = launch("paywall-checkout-preview")
+        let continueButton = app.buttons["paywall.subscribe"]
+        XCTAssertTrue(continueButton.waitForExistence(timeout: 30))
+        continueButton.tap()
+        XCTAssertTrue(app.buttons["paywall.previewSuccess"].waitForExistence(timeout: 10))
+        let oldActionHidden = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !continueButton.exists || !continueButton.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [oldActionHidden], timeout: 4), .completed)
+        capture("checkout-preview-contacting", app)
+        app.buttons["Back to plans"].tap()
+        XCTAssertTrue(continueButton.waitForExistence(timeout: 10))
+        continueButton.tap()
+        app.buttons["paywall.previewSuccess"].tap()
+        XCTAssertTrue(app.buttons["paywall.welcomeContinue"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Welcome to Hadithly+"].exists)
+        capture("checkout-preview-welcome", app)
+        app.buttons["paywall.welcomeContinue"].tap()
+        XCTAssertTrue(continueButton.waitForExistence(timeout: 10))
     }
 
     func testWelcomeDetectsSystemLanguageBeforeAnySelection() {
@@ -371,6 +970,17 @@ final class NativeFinishingUITests: XCTestCase {
             row.tap()
             XCTAssertTrue(element(destination, app).waitForExistence(timeout: 8), route)
             capture("review-settings-" + route, app)
+            if route == "readingAndType" {
+                let automatic = app.switches["settings.automaticTranslation"]
+                let before = automatic.value as? String
+                let details = element("settings.automaticTranslation.details", app)
+                for _ in 0..<4 where !details.isHittable { app.swipeUp() }
+                XCTAssertTrue(details.isHittable)
+                details.tap()
+                XCTAssertTrue(app.staticTexts["AI translations are labeled and may contain errors. Source details appear when available."].waitForExistence(timeout: 5))
+                XCTAssertEqual(automatic.value as? String, before)
+                details.tap()
+            }
             let back = app.navigationBars.firstMatch.buttons.firstMatch
             XCTAssertTrue(back.waitForExistence(timeout: 4), route)
             guard back.exists else { return }
@@ -512,7 +1122,24 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertTrue(element("finishing.complete", app).waitForExistence(timeout: 5))
     }
 
-    func testAvatarOpensSettingsAndSignInCancelRestoresSettings() {
+    func testProfileAvatarZoomOpensAndReturnsToHome() {
+        let app = launch("settings-auth", theme: "dark")
+        let avatar = app.buttons["today.settings"]
+        XCTAssertTrue(avatar.waitForExistence(timeout: 15))
+        let before = avatar.frame
+        capture("profile-zoom-home", app)
+        avatar.tap()
+        let close = app.buttons["profile.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        capture("profile-zoom-open", app)
+        close.tap()
+        XCTAssertTrue(avatar.waitForExistence(timeout: 10))
+        XCTAssertTrue(avatar.isHittable)
+        XCTAssertEqual(avatar.frame.minY, before.minY, accuracy: 3)
+        capture("profile-zoom-return", app)
+    }
+
+    func testAvatarOpensProfileAndSignInCancelRestoresProfile() {
         let app = launch("settings-auth", theme: "light")
         let settings = app.buttons["today.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
@@ -523,10 +1150,104 @@ final class NativeFinishingUITests: XCTestCase {
         app.buttons["signin.close"].tap()
         XCTAssertTrue(app.buttons["settings.signin"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["settings.signin"].isHittable)
-        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["profile.close"].waitForExistence(timeout: 5))
+        app.buttons["profile.close"].tap()
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
         XCTAssertTrue(app.tabBars.buttons["Home"].isSelected)
+    }
+
+    func testProfileHasSeparateSettingsAndRealWidgetRoutes() {
+        let app = launch("settings-auth", theme: "dark")
+        let profile = app.buttons["today.settings"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 10))
+        profile.tap()
+        let settings = app.buttons["profile.settings"]
+        for _ in 0..<4 where !settings.isHittable { app.swipeUp() }
+        XCTAssertTrue(settings.isHittable)
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        let haptics = app.switches["settings.appearance.haptics"]
+        for _ in 0..<6 where !haptics.isHittable { app.swipeUp() }
+        XCTAssertTrue(haptics.isHittable)
+        XCTAssertTrue(app.switches["settings.appearance.showTabLabels"].exists)
+        XCTAssertFalse(app.buttons["settings.deleteAccount"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        let widgets = app.buttons["profile.widgets"]
+        for _ in 0..<4 where !widgets.isHittable { app.swipeDown() }
+        XCTAssertTrue(widgets.isHittable)
+        widgets.tap()
+        XCTAssertTrue(app.navigationBars["Widgets"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["profile.widgets.close"].exists)
+        let picker = app.segmentedControls["profile.widgets.surface"]
+        XCTAssertTrue(picker.exists)
+        picker.buttons["Lock Screen"].tap()
+        XCTAssertTrue(app.buttons["profile.widgets.close"].exists)
+        app.buttons["profile.widgets.close"].tap()
+        XCTAssertTrue(app.buttons["profile.close"].waitForExistence(timeout: 5))
+        app.buttons["profile.close"].tap()
+        XCTAssertTrue(profile.waitForExistence(timeout: 5))
+    }
+
+    func testProfileIconThemePreviewDoesNotApplyWithoutVerifiedPlus() throws {
+        let app = launch("settings-auth", theme: "dark")
+        let profile = app.buttons["today.settings"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 15))
+        profile.tap()
+        let picker = app.buttons["settings.appearance.icon"]
+        try XCTSkipUnless(picker.waitForExistence(timeout: 5), "Alternate icons unavailable on this simulator")
+        picker.tap()
+        let paper = app.buttons["settings.appearance.icon.paper"]
+        for _ in 0..<3 where !paper.isHittable { app.swipeLeft() }
+        XCTAssertTrue(paper.isHittable)
+        paper.tap()
+        XCTAssertTrue(app.buttons["settings.appearance.icon.upgrade"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["settings.appearance.icon.apply"].exists)
+        capture("icon-premium-preview-without-apply", app)
+        app.buttons["Back"].tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+    }
+
+    func testWidgetGalleryKeepsHeadingAndPreviewDoesNotOpenPaywall() {
+        let app = launch("settings-auth", theme: "dark")
+        let profile = app.buttons["today.settings"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 10))
+        profile.tap()
+        let widgets = app.buttons["profile.widgets"]
+        for _ in 0..<4 where !widgets.isHittable { app.swipeUp() }
+        XCTAssertTrue(widgets.isHittable)
+        widgets.tap()
+        let title = element("profile.widgets.page.title", app)
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let start = title.frame.minY
+        let first = element("profile.widgets.face.0", app)
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        first.swipeLeft()
+        XCTAssertTrue(element("profile.widgets.face.1", app).waitForExistence(timeout: 5))
+        XCTAssertEqual(title.frame.minY, start, accuracy: 2)
+        XCTAssertTrue(title.label.contains("Daily"))
+        XCTAssertFalse(app.buttons["profile.widgets.seePlus"].exists)
+        let medium = element("profile.widgets.face.1", app)
+        medium.swipeLeft()
+        let large = element("profile.widgets.face.2", app)
+        XCTAssertTrue(large.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["profile.widgets.seePlus"].exists)
+        large.swipeLeft()
+        XCTAssertTrue(element("profile.widgets.face.3", app).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["profile.widgets.seePlus"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["profile.widgets.close"].exists)
+        XCTAssertEqual(title.frame.minY, start, accuracy: 2)
+        capture("widget-gallery-paid-preview", app)
+        let picker = app.segmentedControls["profile.widgets.surface"]
+        picker.buttons["Lock Screen"].tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["profile.widgets.seePlus"].exists)
+        picker.buttons["Home Screen"].tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["profile.widgets.seePlus"].exists)
+        XCTAssertFalse(app.buttons["profile.widgets.appearance.neutral"].exists)
+        app.buttons["profile.widgets.close"].tap()
+        XCTAssertTrue(widgets.waitForExistence(timeout: 5))
     }
 
     func testLegacyAccountRecoveryCanCloseWithoutSubmitting() {
@@ -565,7 +1286,7 @@ final class NativeFinishingUITests: XCTestCase {
             XCTAssertTrue(annual.isSelected)
             XCTAssertTrue(app.staticTexts["paywall.quotaReason"].exists)
             XCTAssertTrue(app.staticTexts["$2.08"].exists)
-            XCTAssertFalse(app.staticTexts["$24.99"].exists)
+            XCTAssertTrue(app.staticTexts["$24.99"].exists)
             app.buttons["paywall.monthly"].tap()
             XCTAssertTrue(app.buttons["paywall.monthly"].isSelected)
             annual.tap()
@@ -590,7 +1311,7 @@ final class NativeFinishingUITests: XCTestCase {
         let monthlyPrice = app.staticTexts["$2.99"]
         for _ in 0..<6 where !readableViewport.contains(monthlyPrice.frame) { app.swipeUp() }
         XCTAssertTrue(readableViewport.contains(monthlyPrice.frame))
-        XCTAssertFalse(app.staticTexts["$24.99"].exists)
+        XCTAssertTrue(app.staticTexts["$24.99"].exists)
         capture("paywall-prototype-large-rtl-monthly", app)
     }
 

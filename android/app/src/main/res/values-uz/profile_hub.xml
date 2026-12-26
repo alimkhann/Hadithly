@@ -1,0 +1,24 @@
+<resources>
+    <string name="profile_member_since">%1$s dan beri aʼzo</string>
+    <string name="profile_widgets">Vidjetlar</string>
+    <string name="profile_plus_detail">Ko‘proq AI tarjimalari va Hadithly’ni qo‘llab-quvvatlash</string>
+    <string name="profile_add_widget">Vidjet qo‘shish</string>
+    <string name="profile_widget_instruction">Vidjet qo‘shish uchun bosh ekranni bosib turing.</string>
+    <string name="profile_general">Umumiy</string>
+    <string name="profile_personalization">Shaxsiylashtirish</string>
+    <string name="profile_support_legal">Yordam va huquqiy maʼlumotlar</string>
+    <string name="profile_accessibility">Maxsus imkoniyatlar</string>
+    <string name="profile_signout_title">Hadithly’dan chiqasizmi?</string>
+    <string name="profile_signout_message">Hisobingiz saqlanadi. Qayta kirishingiz mumkin.</string>
+    <string name="profile_change_avatar">Rasmni o‘zgartirish</string>
+    <string name="profile_avatar_updated">Rasm yangilandi</string>
+    <string name="profile_avatar_failed">Rasmni yangilab bo‘lmadi. Qayta urinib ko‘ring.</string>
+    <string name="profile_reduce_motion">Harakatni kamaytirish</string>
+    <string name="profile_increase_contrast">Kontrastni oshirish</string>
+    <string name="profile_system_accessibility">Hadithly qurilmangizning maxsus imkoniyat sozlamalaridan foydalanadi.</string>
+    <string name="profile_open_system_accessibility">Android sozlamalarini ochish</string>
+    <string name="profile_translation_details">Tarjima tafsilotlari</string>
+    <string name="profile_widget_small">Kichik</string>
+    <string name="profile_widget_medium">Oʻrtacha</string>
+    <string name="profile_notifications_unavailable">Bu versiyada bildirishnomalar mavjud emas.</string>
+</resources>

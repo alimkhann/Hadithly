@@ -248,6 +248,7 @@ final class DevelopmentContentUITests: XCTestCase {
         let app = launch(seedEnglish: true)
         defer { app.terminate() }
         app.buttons["today.settings"].tap()
+        app.enterSettingsFromProfile()
         let storage = app.buttons["settings.row.offlineStorage"]
         reveal(storage, in: app)
         storage.tap()
@@ -255,6 +256,9 @@ final class DevelopmentContentUITests: XCTestCase {
         let download = collection.buttons["settings.offline.bukhari.download"]
         XCTAssertTrue(download.waitForExistence(timeout: 15))
         XCTAssertEqual(download.label, "Download Arabic")
+        if app.buttons["profile.close"].exists || app.tabBars.buttons["Library"].isHittable == false {
+            app.closeProfileHub()
+        }
         app.tabBars.buttons["Library"].tap()
         let row = app.buttons["library.collection.bukhari"]
         reveal(row, in: app)
@@ -290,6 +294,7 @@ final class DevelopmentContentUITests: XCTestCase {
         let app = launch(seedEnglish: true)
         defer { app.terminate() }
         app.buttons["today.settings"].tap()
+        app.enterSettingsFromProfile()
         let storage = app.buttons["settings.row.offlineStorage"]
         reveal(storage, in: app)
         storage.tap()
@@ -392,6 +397,7 @@ final class DevelopmentContentUITests: XCTestCase {
         let settings = launch()
         defer { settings.terminate() }
         settings.buttons["today.settings"].tap()
+        settings.enterSettingsFromProfile()
         let storage = settings.buttons["settings.row.offlineStorage"]
         reveal(storage, in: settings)
         storage.tap()
@@ -428,6 +434,7 @@ final class DevelopmentContentUITests: XCTestCase {
         let settings = launch()
         defer { settings.terminate() }
         settings.buttons["today.settings"].tap()
+        settings.enterSettingsFromProfile()
         let storage = settings.buttons["settings.row.offlineStorage"]
         reveal(storage, in: settings)
         storage.tap()
@@ -520,6 +527,7 @@ final class DevelopmentContentUITests: XCTestCase {
         let slug = "synthetic-catalog-fixture"
         let app = launch(seedEnglish: true)
         app.buttons["today.settings"].tap()
+        app.enterSettingsFromProfile()
         let storage = app.buttons["settings.row.offlineStorage"]
         reveal(storage, in: app)
         storage.tap()
@@ -685,6 +693,7 @@ final class DevelopmentContentUITests: XCTestCase {
     private func downloadCollection(_ slug: String, profile: Bool = false) {
         let app = launch()
         app.buttons["today.settings"].tap()
+        app.enterSettingsFromProfile()
         let storage = app.buttons["settings.row.offlineStorage"]
         reveal(storage, in: app)
         storage.tap()

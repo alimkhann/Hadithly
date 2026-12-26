@@ -33,3 +33,50 @@ class PaywallPricingTest {
         assertNull(PaywallPricing.annualSavingsPercent(2_990_000, null, 24_990_000, "USD"))
     }
 }
+
+class PlateLightMotionTest {
+    @org.junit.Test fun touchTracksBothAxesAndReturnsToTiltTarget() {
+        val left = PlateLightMotion.touchTarget(0f, 0f, 300f, 150f)
+        val right = PlateLightMotion.touchTarget(300f, 150f, 300f, 150f)
+        org.junit.Assert.assertEquals(-.98f, left.x, .00001f)
+        org.junit.Assert.assertEquals(.98f, right.x, .00001f)
+        org.junit.Assert.assertEquals(-.88f, left.y, .00001f)
+        org.junit.Assert.assertEquals(.88f, right.y, .00001f)
+        var value = right
+        repeat(120) { value = PlateLightMotion.approach(value, PlateLightMotion.neutral, 1f / 30f) }
+        org.junit.Assert.assertEquals(PlateLightMotion.neutral.x, value.x, .001f)
+        org.junit.Assert.assertEquals(PlateLightMotion.neutral.y, value.y, .001f)
+    }
+    @org.junit.Test fun sweepAndTiltStayBoundedWithoutOvershooting() {
+        org.junit.Assert.assertEquals(PlateLightMotion.sweepOrigin, PlateLightMotion.sweep(0f))
+        org.junit.Assert.assertEquals(PlateLightMotion.neutral.x, PlateLightMotion.sweep(1f).x, .00001f)
+        val origin = PlateLightPoint(.1f, -.2f)
+        org.junit.Assert.assertEquals(PlateLightMotion.neutral, PlateLightMotion.target(origin, origin))
+        val extreme = PlateLightMotion.target(PlateLightPoint(10f,-10f), PlateLightPoint(0f,0f))
+        org.junit.Assert.assertEquals(.88f, extreme.x, .00001f)
+        org.junit.Assert.assertEquals(-.82f, extreme.y, .00001f)
+        var current = PlateLightMotion.neutral
+        repeat(120) {
+            val next = PlateLightMotion.approach(current, extreme, 1f/30f)
+            org.junit.Assert.assertTrue(next.x >= current.x && next.x <= extreme.x)
+            current = next
+        }
+        org.junit.Assert.assertEquals(extreme.x, current.x, .001f)
+    }
+}
+
+class PaywallOpeningMotionTest {
+    @org.junit.Test fun plateLeadsAndRibbonArrivesLastWithExactSettledState() {
+        org.junit.Assert.assertEquals(0f, PaywallOpeningMotion.dock(.30f), .00001f)
+        org.junit.Assert.assertTrue(PaywallOpeningMotion.dock(.62f) > 0f)
+        org.junit.Assert.assertEquals(0f, PaywallOpeningMotion.plans(.62f), .00001f)
+        org.junit.Assert.assertTrue(PaywallOpeningMotion.plans(.84f) > 0f)
+        org.junit.Assert.assertEquals(1f, PaywallOpeningMotion.dock(.84f), .00001f)
+        org.junit.Assert.assertEquals(0f, PaywallOpeningMotion.ribbon(1f), .00001f)
+        val settled = PaywallOpeningMotion.duration
+        org.junit.Assert.assertEquals(1f, PaywallOpeningMotion.plans(settled), .00001f)
+        org.junit.Assert.assertEquals(1f, PaywallOpeningMotion.features(settled), .00001f)
+        org.junit.Assert.assertEquals(1f, PaywallOpeningMotion.footer(settled), .00001f)
+        org.junit.Assert.assertEquals(1f, PaywallOpeningMotion.ribbon(settled), .00001f)
+    }
+}

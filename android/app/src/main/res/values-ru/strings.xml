@@ -94,10 +94,10 @@
     <string name="settings_privacy_data" formatted="false">Конфиденциальность и данные</string>
     <string name="settings_help_support" formatted="false">Помощь и поддержка</string>
     <string name="settings_about_legal" formatted="false">О приложении и правовая информация</string>
-    <string name="q2_quota" formatted="false">Бесплатный план включает 5 новых переводов ИИ за любые 7 дней, а Pro — 100. Кэшированные переводы не расходуют лимит. Чтение и сохранённые материалы остаются бесплатными. Новые переводы ИИ могут быть временно недоступны.</string>
-    <string name="q2_devices" formatted="false">Используйте Pro на собственных устройствах iOS и Android с одним аккаунтом Hadithly. Семейный доступ отключён.</string>
-    <string name="q2_manage" formatted="false">Управляйте оплатой в магазине, где совершили покупку. Восстанавливайте покупки с исходным аккаунтом Hadithly. Pro работает на ваших устройствах iOS и Android; семейный доступ отключён.</string>
-    <string name="q2_wait" formatted="false">Лимит Pro возвращается, когда прежние переводы выходят из семидневного окна. Кэшированные переводы и чтение остаются доступными.</string>
+    <string name="q2_quota" formatted="false">Бесплатный план включает 5 новых переводов ИИ за любые 7 дней, а Hadithly+ — 100. Кэшированные переводы не расходуют лимит. Чтение и сохранённые материалы остаются бесплатными. Новые переводы ИИ могут быть временно недоступны.</string>
+    <string name="q2_devices" formatted="false">Используйте Hadithly+ на собственных устройствах iOS и Android с одним аккаунтом Hadithly. Семейный доступ отключён.</string>
+    <string name="q2_manage" formatted="false">Управляйте оплатой в магазине, где совершили покупку. Восстанавливайте покупки с исходным аккаунтом Hadithly. Hadithly+ работает на ваших устройствах iOS и Android; семейный доступ отключён.</string>
+    <string name="q2_wait" formatted="false">Лимит Hadithly+ возвращается, когда прежние переводы выходят из семидневного окна. Кэшированные переводы и чтение остаются доступными.</string>
     <string name="diagnostics_consent" formatted="false">Отправлять отчёты о сбоях</string>
     <string name="diagnostics_privacy" formatted="false">Необязательно. Отправляет в Sentry обезличенные сведения о сбоях и сборке. Текст чтения и данные аккаунта не передаются. Отчёты удаляются через 30 дней. При отключении ожидающие отчёты на этом устройстве удаляются.</string>
     <plurals name="settings_languages_available">
@@ -128,6 +128,8 @@
     <string name="reader_opening_empty_page">На этой странице нет доступных хадисов</string>
     <string name="reader_search_online">Онлайн</string>
     <string name="library_choose_edition">Выберите издание</string>
+    <string name="settings_haptics_enabled">Тактильный отклик</string>
+    <string name="settings_show_tab_labels">Показывать названия вкладок</string>
     <string name="library_standard_edition">Стандартное издание</string>
     <string name="library_fawaz_arabic_edition">Fawaz · арабское издание %1$d</string>
     <string name="unified_text_and_translations">Текст и переводы</string>
@@ -166,4 +168,10 @@
     <string name="unified_fallback_source">Из другого проверенного издания</string>
     <string name="unified_multiple_assessments">Несколько оценок</string>
     <string name="unified_no_assessment">Оценка не указана</string>
+    <string name="profile_acknowledgements">Благодарности</string>
+    <string name="profile_model_modified">Освещение, кадрирование и материалы изменены.</string>
+    <string name="profile_details">Подробнее</string>
+    <string name="profile_background_image">Фоновое изображение</string>
+    <string name="profile_dimming">Затемнение</string>
+    <string name="profile_guest">Гость</string>
 </resources>

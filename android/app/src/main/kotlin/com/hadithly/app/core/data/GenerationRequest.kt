@@ -15,7 +15,15 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 @Serializable
-data class TranslationAllowance(val limit: Double, val remaining: Double, val retryAt: Double? = null)
+data class TranslationAllowance(
+    val limit: Double,
+    val remaining: Double,
+    val retryAt: Double? = null,
+    val used: Double? = null,
+    val reserved: Double? = null,
+    val windowMs: Double? = null,
+    val nextCreditAt: Double? = null
+)
 
 @Serializable
 data class CuratedTranslationLookup(val canonicalId: String, val outcome: CuratedTranslationState)

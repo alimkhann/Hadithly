@@ -310,7 +310,7 @@ struct LayeredPassage: Decodable, Sendable {
     }
 
     static let primaryNumberSchemes: Set<String> = [
-        "fawaz", "sunnah-now", "hadeethenc", "mhashim6", "openiti-edition-number",
+        "fawaz", "sunnah-now", "sunnah-com", "hadeethenc", "mhashim6", "openiti-edition-number",
         "rowad-kk-forty", "nauan-riyadh-2015", "mukhtasar-print", "tajrid-print",
     ]
 
@@ -771,11 +771,19 @@ struct LayeredContentClient: Sendable {
         return access
     }
 
-    func meaningLocales(digest: String) async throws -> [String] {
-        guard apiOrigin.scheme == "http", ["localhost", "127.0.0.1"].contains(apiOrigin.host) else { return [] }
+    // Construction already validates the configured origin and its paired .site endpoint.
+    // Meaning is never enabled by the client; even a current receipt still needs the server grant.
+    func permitsMeaningRequest(_ access: LayeredAccess, at now: Date = .now) -> Bool {
+        permits(access) && access.allowsReading(at: now)
+            && (apiOrigin.scheme == "http" || (apiOrigin.scheme == "https" && account != nil))
+    }
+
+    func meaningLocales(access: LayeredAccess) async throws -> [String] {
+        guard permitsMeaningRequest(access) else { return [] }
         var arguments = argumentsForVersion
-        arguments["arabicManifestSHA256"] = digest
-        return try await query("getMeaningLocales", arguments: arguments, limit: 256, timeout: 2)
+        arguments["arabicManifestSHA256"] = access.manifestSHA256
+        let locales: [String] = try await query("getMeaningLocales", arguments: arguments, limit: 256, timeout: 2)
+        return permitsMeaningRequest(access) ? locales : []
     }
 
     struct MeaningHit: Decodable {
@@ -783,10 +791,11 @@ struct LayeredContentClient: Sendable {
         let canonicalId: String
         let number: Int
         let expiresAt: Double
+        let meaningReceipt: String
     }
 
-    func meaning(query: String, locale: String, digest: String) async throws -> MeaningHit? {
-        guard apiOrigin.scheme == "http", ["localhost", "127.0.0.1"].contains(apiOrigin.host) else { return nil }
+    func meaning(query: String, locale: String, access: LayeredAccess) async throws -> MeaningHit? {
+        guard permitsMeaningRequest(access) else { return nil }
         var request = URLRequest(
             url: siteOrigin.appendingPathComponent("content/meaning"), cachePolicy: .reloadIgnoringLocalCacheData,
             timeoutInterval: 6)
@@ -794,12 +803,26 @@ struct LayeredContentClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(Self.localQaKey(for: apiOrigin), forHTTPHeaderField: "X-Hadithly-Local-QA")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "query": query, "locale": locale, "manifestSHA256": digest,
+            "query": query, "locale": locale, "manifestSHA256": access.manifestSHA256,
         ])
         let bytes = try await URLSessionOfflineTransport.fetchBounded(
             authorize(request), limit: 1024, exactLength: false)
         try await requireCurrentAccount()
-        return try JSONDecoder().decode(MeaningHit?.self, from: bytes)
+        guard permitsMeaningRequest(access),
+            let hit = try JSONDecoder().decode(MeaningHit?.self, from: bytes),
+            LayeredContent.isDigest(hit.meaningReceipt)
+        else { return nil }
+        return hit
+    }
+
+    func validateMeaningAccess(access: LayeredAccess, receipt: MeaningSearchReceipt) async throws -> Bool {
+        guard permitsMeaningRequest(access), receipt.isValid else { return false }
+        var arguments = argumentsForVersion
+        arguments["arabicManifestSHA256"] = access.manifestSHA256
+        arguments["locale"] = receipt.locale
+        arguments["meaningReceipt"] = receipt.value
+        let approved: Bool = try await query("validateMeaningAccess", arguments: arguments, limit: 256, timeout: 2)
+        return approved && permitsMeaningRequest(access)
     }
 
     func searchIndexes(arabic: LayeredAccess, translation: String?, locale: String) async throws
@@ -871,11 +894,45 @@ struct LayeredContentClient: Sendable {
         return try await query("getLayeredContents", arguments: arguments, limit: 128 * 1024)
     }
 
+    static func directDevArtifactOrigin(site: URL, configured: String?, enabled: Bool) -> URL? {
+        let developmentSite = "https://festive-cobra-664.eu-west-1.convex.site"
+        guard enabled, configured == developmentSite, site.absoluteString == developmentSite
+        else { return nil }
+        return URL(string: "https://content-dev.hadithly.app")
+    }
+
     func artifact(_ receipt: LayeredArtifact, arabic: LayeredAccess, layer: LayeredAccess) async throws -> Data {
         guard permits(arabic), permits(layer) else { throw LayeredInstallation.Failure.denied }
         let parts = [arabic.manifestSHA256, layer.manifestSHA256, receipt.sha256]
         guard parts.allSatisfy(LayeredContent.isDigest), receipt.isValid(limit: 2 * 1024 * 1024) else {
             throw LayeredContentError.invalidArtifact
+        }
+        #if DEBUG
+        let edgeBuildPermitted = true
+        #else
+        let edgeBuildPermitted = Bundle.main.object(forInfoDictionaryKey: "HadithlyReleaseChannel") as? String == "testflight-beta"
+            && Bundle.main.object(forInfoDictionaryKey: "ProtectedCorpusEnabled") as? String == "YES"
+        #endif
+        if account != nil, let direct = Self.directDevArtifactOrigin(
+            site: siteOrigin,
+            configured: Bundle.main.object(forInfoDictionaryKey: "LayeredEdgeConvexSiteOrigin") as? String,
+            enabled: edgeBuildPermitted && (Bundle.main.object(forInfoDictionaryKey: "ClerkPublishableKey") as? String)?.hasPrefix("pk_test_") == true
+        ) {
+            let url = parts.reduce(direct.appendingPathComponent("content/layered")) { $0.appendingPathComponent($1) }
+            let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+            do {
+                let bytes = try await URLSessionOfflineTransport.fetchBounded(
+                    authorize(request), limit: receipt.byteSize, exactLength: true)
+                try await requireCurrentAccount()
+                try receipt.verify(bytes)
+                return bytes
+            } catch OfflineDownloadError.httpStatus(let status) where status == 404 || status == 503 {
+                // A fresh grant check on the old route is still required, including revoked requests.
+            } catch let error as URLError where error.code != .cancelled {
+                // The opt-in edge deployment may not yet be reachable.
+            }
+            try Task.checkCancellation()
+            try await requireCurrentAccount()
         }
         let url = parts.reduce(siteOrigin.appendingPathComponent("content/layered")) { result, part in
             result.appendingPathComponent(part)
@@ -1089,5 +1146,55 @@ struct RecentLayeredWindow: Codable, Sendable {
         guard index.indices.contains(location.row), index[location.row].canonicalId == location.canonicalId,
             pageKey.map({ $0 == "pg1:layered:" + index[location.row].sha256 }) != false
         else { throw LayeredContentError.invalidArtifact }
+    }
+}
+
+
+enum GuestLayeredPositionHistory {
+    static let limit = 8
+    static let maximumReceiptBytes = 2048
+    static let maximumBytes = limit * (maximumReceiptBytes + 1) + 2
+
+    private static func eligible(_ position: GuestLayeredReadingPosition) -> Bool {
+        guard position.isValid, let bytes = try? JSONEncoder().encode(position) else { return false }
+        return bytes.count <= maximumReceiptBytes
+    }
+
+    private static func normalized(_ positions: [GuestLayeredReadingPosition]) -> [GuestLayeredReadingPosition] {
+        var seen = Set<String>()
+        return Array(positions.filter(eligible).sorted {
+            if $0.updatedAt != $1.updatedAt { return $0.updatedAt > $1.updatedAt }
+            return $0.collection < $1.collection
+        }.filter { seen.insert($0.collection).inserted }.prefix(limit))
+    }
+
+    static func decode(_ bytes: Data) -> [GuestLayeredReadingPosition] {
+        guard bytes.count <= maximumBytes else { return [] }
+        if bytes.count <= maximumReceiptBytes,
+           let single = try? JSONDecoder().decode(GuestLayeredReadingPosition.self, from: bytes) {
+            return normalized([single])
+        }
+        guard let positions = try? JSONDecoder().decode([GuestLayeredReadingPosition].self, from: bytes),
+              positions.count <= limit
+        else { return [] }
+        return normalized(positions)
+    }
+
+    static func encode(_ positions: [GuestLayeredReadingPosition]) -> Data? {
+        guard !positions.isEmpty, normalized(positions) == positions else { return nil }
+        let bytes = positions.count == 1
+            ? try? JSONEncoder().encode(positions[0])
+            : try? JSONEncoder().encode(positions)
+        return bytes.flatMap { $0.count <= maximumBytes ? $0 : nil }
+    }
+
+    static func inserting(_ position: GuestLayeredReadingPosition, into history: [GuestLayeredReadingPosition])
+        -> [GuestLayeredReadingPosition]?
+    {
+        guard eligible(position),
+              history.first(where: { $0.collection == position.collection }).map({ position.updatedAt > $0.updatedAt }) != false
+        else { return nil }
+        let next = normalized(history + [position])
+        return next == history ? nil : next
     }
 }

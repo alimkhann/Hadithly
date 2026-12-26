@@ -23,7 +23,7 @@
     <string name="la2_usage" formatted="false">Делиться обезличенной статистикой</string>
     <string name="la2_usage_explanation">Общие результаты передаются через Convex в PostHog EU без текстов, ссылок на хадисы и идентификаторов аккаунта или устройства. Отключение удаляет ожидающую статистику. Опубликованные итоги не идентифицируют вас.</string>
     <string name="la2_more_translations">Больше переводов ИИ</string>
-    <string name="la2_allowance">5 новых переводов бесплатно или 100 с Pro за скользящие 7 дней. Готовые и одобренные переводы бесплатны.</string>
+    <string name="la2_allowance">5 новых переводов бесплатно или 100 с Hadithly+ за скользящие 7 дней. Готовые и одобренные переводы бесплатны.</string>
     <string name="la2_monthly">Ежемесячно</string>
     <string name="la2_annual">Ежегодно</string>
     <string name="la2_subscribe_monthly">Подписаться на месяц</string>
@@ -35,8 +35,10 @@
     <string name="la2_privacy">Конфиденциальность</string>
     <string name="la2_terms">Условия</string>
     <string name="la2_renewal">Подписка продлевается автоматически. Управлять ей и отменить её можно в аккаунте магазина.</string>
-    <string name="la2_checking">Проверяем доступ Pro…</string>
+    <string name="la2_checking">Проверяем доступ Hadithly+…</string>
     <string name="la2_cancelled">Покупка отменена. Можно продолжить чтение.</string>
-    <string name="la2_pending">Платёж ожидает подтверждения. Pro появится после подтверждения магазина.</string>
+    <string name="la2_pending">Платёж ожидает подтверждения. Hadithly+ появится после подтверждения магазина.</string>
     <!-- UI-polish locale entries are generated drafts; native review pending. -->
+    <string name="paywall_free_cached">Существующие и сохранённые переводы остаются бесплатными.</string>
+    <string name="paywall_own_devices">Ваши устройства</string>
 </resources>

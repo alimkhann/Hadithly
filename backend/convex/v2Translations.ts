@@ -11,7 +11,7 @@ import { admitEvidenceRequest } from "./lib/evidenceAdmission";
 import { APPEAL_WINDOW_MS } from "./lib/evidenceCasePolicy";
 import { v2ReviewBudget } from "./lib/evidenceReviewPolicy";
 import { retainedEvidenceAvailable, PublicationReadBudget } from "./lib/evidencePublication";
-import { GENERATION_MODEL, LEASE_MS, translationLocaleApproved } from "./lib/generationPolicy";
+import { aiProcessingProhibited, GENERATION_MODEL, LEASE_MS, translationLocaleApproved } from "./lib/generationPolicy";
 import { V2_GENERATION_ENABLED, supportsV2GenerationLocale } from "./lib/v2Generation";
 import {
   approvedTranslationScope,
@@ -158,6 +158,11 @@ async function approvedComparisonReview(
     ? review : null;
 }
 
+function sourceProcessingProhibited(release: Doc<"contentReleases">): boolean {
+  return aiProcessingProhibited(release.collectionSlug, release.collectionName, release.licenseSourceKey,
+    ...release.editions.filter(edition => edition.locale === "ar").map(edition => edition.edition));
+}
+
 function processingReceipts(ctx: QueryCtx, sourceId: Id<"v2TranslationSources">, locale: string, receipt: string) {
   return ctx.db.query("v2TranslationProcessingGrants").withIndex("by_source_account_locale_receipt", q =>
     q.eq("sourceId", sourceId).eq("layeredAccount", undefined).eq("locale", locale).eq("termsReceipt", receipt),
@@ -173,14 +178,14 @@ export const recordProcessingGrant = internalMutation({
   handler: async (ctx, { collectionSlug, contentVersion, canonicalId, locale, termsReceipt, permitsPrivateDisplay, comparison, expiresAt }) => {
     const release = await activeAuthorizedRelease(ctx, collectionSlug, contentVersion);
     const source = release && await sourceFor(ctx, release._id, canonicalId);
-    if (!release || !source || !supportsV2GenerationLocale(locale) || source.publishedLocales.includes(locale) ||
+    if (!release || sourceProcessingProhibited(release) || !source || !supportsV2GenerationLocale(locale) || source.publishedLocales.includes(locale) ||
       !/^[0-9a-f]{64}$/.test(termsReceipt) || !Number.isSafeInteger(expiresAt) ||
       expiresAt <= Date.now() || expiresAt > release.offlineAccessUntil) {
       throw new Error("INVALID_V2_TRANSLATION_PROCESSING_GRANT");
     }
     if (comparison) {
       const review = await approvedComparisonReview(ctx, source, comparison, expiresAt);
-      if (comparison.locale === locale || !releaseHasComparison(release, source, comparison) ||
+      if (comparison.locale === locale || aiProcessingProhibited(comparison.edition) || !releaseHasComparison(release, source, comparison) ||
         !sha256.test(comparison.termsReceipt) || !review || review.decisionReceipt === termsReceipt) {
         throw new Error("INVALID_V2_TRANSLATION_COMPARISON_GRANT");
       }
@@ -220,7 +225,7 @@ export async function processingContextFor(
   if (!contentDeliveryOrigin() || !isTranslationCanonicalId(canonicalId) || !exactTranslationLocale(locale)) return null;
   const release = await activeAuthorizedRelease(ctx, collectionSlug, contentVersion);
   const source = release && await sourceFor(ctx, release._id, canonicalId);
-  if (!source || source.publishedLocales.includes(locale)) return null;
+  if (!release || sourceProcessingProhibited(release) || !source || source.publishedLocales.includes(locale)) return null;
   return processingGrantForSource(ctx, source, locale);
 }
 
@@ -233,7 +238,7 @@ async function processingGrantForSource(ctx: QueryCtx, source: Doc<"v2Translatio
   if ((await processingReceipts(ctx, source._id, locale, grant.termsReceipt)).length !== 1) return null;
   const stored = grant.comparison;
   const comparison = stored?.reviewId && { ...stored, reviewId: stored.reviewId };
-  if (stored && (!comparison || !await approvedComparisonReview(ctx, source, comparison, grant.expiresAt))) return null;
+  if (stored && (aiProcessingProhibited(stored.edition) || !comparison || !await approvedComparisonReview(ctx, source, comparison, grant.expiresAt))) return null;
   return {
     grantId: grant._id, originalKey: source.originalKey, originalRevision: source.originalRevision, expiresAt: grant.expiresAt,
     ...(comparison ? { comparison } : {}),

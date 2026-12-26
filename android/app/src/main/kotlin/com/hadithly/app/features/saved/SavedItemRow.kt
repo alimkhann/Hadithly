@@ -2,6 +2,7 @@
 
 package com.hadithly.app.features.saved
 
+import com.hadithly.app.features.library.collectionDisplayReference
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -140,7 +141,7 @@ fun SharedSavedItemRow(
                     stateDescription = savedStates
                 }.testTag("saved.open.${item.hadithId}").padding(vertical = Spacing.sm)
             ) {
-                Text(ref.referenceDisplay.ifBlank { ref.collectionName }, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(collectionDisplayReference(ref.collectionSlug, ref.collectionName, ref.referenceDisplay), fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                     verticalAlignment = Alignment.CenterVertically

@@ -1,20 +1,53 @@
 import ClerkKit
 import SwiftUI
 
-struct ReaderSheetMaterial: View {
-    @Environment(\.readerPalette) private var palette
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+/// A scroll-activated material at the real top edge of app-owned sheets.
+/// Fixed headers and hit targets remain outside the blur; no mask clips text
+/// at rest and accessible high-contrast/opaque presentation stays unchanged.
+struct SheetTopEdgeBlur: ViewModifier {
+    let height: CGFloat
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorSchemeContrast) private var contrast
+    @State private var scrolled = false
 
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 18, *), !opaque, contrast != .increased {
+            content
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.contentInsets.top > 2
+                } action: { _, next in
+                    withAnimation(reduced ? nil : .easeOut(duration: 0.16)) { scrolled = next }
+                }
+                .overlay(alignment: .top) {
+                    Rectangle().fill(.ultraThinMaterial)
+                        .mask {
+                            LinearGradient(stops: [.init(color: .black, location: 0),
+                                                    .init(color: .black.opacity(0.65), location: 0.32),
+                                                    .init(color: .clear, location: 1)],
+                                           startPoint: .top, endPoint: .bottom)
+                        }
+                        .frame(height: height)
+                        .opacity(scrolled ? 1 : 0)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+        } else { content }
+    }
+}
+
+extension View {
+    func sheetTopEdgeBlur(height: CGFloat = 25) -> some View { modifier(SheetTopEdgeBlur(height: height)) }
+
+    @ViewBuilder func nativeSheetTopEdgeBlur() -> some View {
+        if #available(iOS 26, *) { self.scrollEdgeEffectStyle(.soft, for: .top) }
+        else { self }
+    }
+}
+
+struct ReaderSheetMaterial: View {
     var body: some View {
-        if reduceTransparency || contrast == .increased {
-            palette.background
-        } else {
-            Rectangle()
-                .fill(.thinMaterial)
-                .overlay(palette.background.opacity(palette.isDark ? 0.86 : 0.92))
-                .environment(\.colorScheme, palette.isDark ? .dark : .light)
-        }
+        SheetGlassSurface(shape: Rectangle(), reader: true)
     }
 }
 
@@ -489,7 +522,7 @@ struct CollectionOutlineSheet: View {
             model.isLayeredReading && presentsFawazBooks(model.currentPageHadiths.first, volumes: model.volumes)
         ReaderSheetChrome(
             title: "Contents",
-            subtitle: model.collectionName,
+            subtitle: LibraryEditionGroup.collectionDisplayTitle(for: model.collectionSlug, original: model.collectionName),
             palette: palette,
 
             closeIdentifier: "reader.contents.close",
@@ -560,6 +593,7 @@ struct CollectionOutlineSheet: View {
                     .listStyle(.insetGrouped)
                     .contentMargins(.top, Theme.Spacing.sm, for: .scrollContent)
                     .scrollContentBackground(.hidden)
+                    .sheetTopEdgeBlur()
                 }
             }
         }
@@ -865,6 +899,7 @@ struct ReaderSettingsSheet: View {
                 language: readingLanguage,
                 publishedLocales: publishedLocales
             )
+                .nativeSheetTopEdgeBlur()
                 .appNavigationTitle("Settings")
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: ReaderPreferencePanel.self) { panel in
@@ -877,6 +912,7 @@ struct ReaderSettingsSheet: View {
                                 publishedLocales: publishedLocales)
                         }
                     }
+                    .nativeSheetTopEdgeBlur()
                     .toolbar { closeControl }
             }
             .toolbar {
@@ -913,6 +949,7 @@ struct TranslationCitationsSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView { TranslationSourceDetails(translation: translation).padding(Theme.Spacing.lg) }
+                .sheetTopEdgeBlur()
                 .navigationTitle("Sources")
                 .appBarTypography()
                 .navigationBarTitleDisplayMode(.inline)
@@ -1229,7 +1266,7 @@ struct ReaderSearchSheet: View {
     var body: some View {
         ReaderSheetChrome(
             title: "Search",
-            subtitle: collectionName,
+            subtitle: LibraryEditionGroup.collectionDisplayTitle(for: collectionSlug, original: collectionName),
             palette: palette,
 
             closeIdentifier: "reader.search.close",
@@ -1412,7 +1449,7 @@ struct ReaderSearchSheet: View {
                     Text("By meaning").textCase(nil)
                 }
             }
-        }.listStyle(.plain).scrollContentBackground(.hidden)
+        }.listStyle(.plain).scrollContentBackground(.hidden).sheetTopEdgeBlur()
     }
 
     static func highlightedSnippet(_ snippet: String, query: String, palette: ReaderPalette) -> AttributedString {
@@ -1563,7 +1600,7 @@ struct ReaderSavedShortcutSheet: View {
                 let visible = entries
                 if !library.folders.isEmpty { folderControl }
                 if library.savedItems.isEmpty && library.loadState == .loading {
-                    ContentSkeleton(kind: .rows, label: "Loading saved items").padding(.top, Theme.Spacing.lg)
+                    ContentSkeleton(kind: .savedRows, label: "Loading saved items").padding(.top, Theme.Spacing.lg)
                 } else if library.savedItems.isEmpty && library.loadState == .failed {
                     VStack(spacing: Theme.Spacing.md) {
                         Text("Saved items could not load").appFont(.subheadline).foregroundStyle(palette.textSecondary)
@@ -1580,6 +1617,7 @@ struct ReaderSavedShortcutSheet: View {
                         }
                         .padding(.vertical, Theme.Spacing.xs)
                     }
+                    .sheetTopEdgeBlur()
                 }
             }
             .padding(.horizontal, Theme.Spacing.lg)

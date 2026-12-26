@@ -183,6 +183,66 @@ final class LayeredContentTests: XCTestCase {
         #endif
     }
 
+    func testPrivateDirectDevArtifactOriginRequiresExactDeploymentAndExplicitOptIn() throws {
+        let site = try XCTUnwrap(URL(string: "https://festive-cobra-664.eu-west-1.convex.site"))
+        XCTAssertEqual(LayeredContentClient.directDevArtifactOrigin(
+            site: site, configured: site.absoluteString, enabled: true)?.absoluteString,
+            "https://content-dev.hadithly.app")
+        for config in [nil, "", "https://other.convex.site", "https://festive-cobra-664.eu-west-1.convex.site.evil.invalid"] {
+            XCTAssertNil(LayeredContentClient.directDevArtifactOrigin(site: site, configured: config, enabled: true))
+        }
+        XCTAssertNil(LayeredContentClient.directDevArtifactOrigin(site: site, configured: site.absoluteString, enabled: false))
+        let local = try XCTUnwrap(URL(string: "http://127.0.0.1:3211"))
+        XCTAssertNil(LayeredContentClient.directDevArtifactOrigin(site: local, configured: local.absoluteString, enabled: true))
+    }
+
+    func testMeaningTransportAcceptsValidatedOriginsOnlyWithExactLiveReceipt() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let digest = String(repeating: "a", count: 64)
+        let expires = now.addingTimeInterval(60).timeIntervalSince1970 * 1000
+        let own = LayeredAccess(manifestSHA256: digest, expiresAt: expires, protectedAccountSubject: "one")
+        let foreign = LayeredAccess(manifestSHA256: digest, expiresAt: expires, protectedAccountSubject: "two")
+        let publicReceipt = LayeredAccess(manifestSHA256: digest, expiresAt: expires)
+        let expired = LayeredAccess(manifestSHA256: digest, expiresAt: now.timeIntervalSince1970 * 1000,
+                                    protectedAccountSubject: "one")
+        let malformed = LayeredAccess(manifestSHA256: "not-a-digest", expiresAt: expires, protectedAccountSubject: "one")
+        let account = LayeredContentClient.Account(sessionID: "test", subject: "one",
+            isCurrent: { true }, token: { XCTFail("Policy checks must not request tokens"); return nil })
+        let hosted = try XCTUnwrap(LayeredContentClient(accountAPI: URL(string: "https://example.convex.cloud"), account: account))
+        XCTAssertTrue(hosted.permitsMeaningRequest(own, at: now))
+        for denied in [foreign, publicReceipt, expired, malformed] {
+            XCTAssertFalse(hosted.permitsMeaningRequest(denied, at: now))
+        }
+
+        let guest = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:18754")))
+        XCTAssertTrue(guest.permitsMeaningRequest(publicReceipt, at: now))
+        XCTAssertFalse(guest.permitsMeaningRequest(own, at: now))
+        #if DEBUG
+        let lan = try XCTUnwrap(LayeredContentClient(accountAPI: URL(string: "http://192.168.1.4:3298"), account: account))
+        XCTAssertTrue(lan.permitsMeaningRequest(own, at: now))
+        XCTAssertTrue(lan.permitsMeaningRequest(publicReceipt, at: now))
+        XCTAssertFalse(lan.permitsMeaningRequest(foreign, at: now))
+        #endif
+        XCTAssertNil(LayeredContentClient(accountAPI: URL(string: "https://example.convex.cloud.invalid"), account: account))
+        XCTAssertNil(LayeredContentClient(localAPI: URL(string: "https://example.convex.cloud")))
+
+        let deniedLocales = try await hosted.meaningLocales(access: foreign)
+        let deniedHit = try await guest.meaning(query: "synthetic query", locale: "en", access: own)
+        XCTAssertTrue(deniedLocales.isEmpty)
+        XCTAssertNil(deniedHit)
+
+        let staleAccount = LayeredContentClient.Account(sessionID: "stale", subject: "one",
+            isCurrent: { false }, token: { XCTFail("A stale session must never acquire a token"); return nil })
+        let stale = try XCTUnwrap(LayeredContentClient(accountAPI: URL(string: "https://example.convex.cloud"), account: staleAccount))
+        let live = LayeredAccess(manifestSHA256: digest, expiresAt: Date.now.addingTimeInterval(60).timeIntervalSince1970 * 1000,
+                                 protectedAccountSubject: "one")
+        do {
+            _ = try await stale.meaningLocales(access: live)
+            XCTFail("A stale session must not send a request")
+        } catch LayeredInstallation.Failure.denied {}
+        catch { XCTFail("Unexpected failure: \(error)") }
+    }
+
     func testPinnedBukhariReaderOpenAndDeferredContents() async throws {
         try XCTSkipUnless(
             ProcessInfo.processInfo.environment["HAD73_REAL_BUKHARI"] == "1",
@@ -699,6 +759,11 @@ extension LayeredContentTests {
         XCTAssertEqual(number(("fawaz", "8"), ("fawaz", "8")), "8")
         XCTAssertNil(number(("fawaz", "8"), ("sunnah-now", "8")))
         XCTAssertEqual(number(("sunnah-now", "0")), "0")
+        XCTAssertEqual(number(("sunnah-com", "12a"), ("sunnah-com-book", "1")), "12a")
+        XCTAssertEqual(number(("sunnah-com", "003"), ("sunnah-com", "003")), "003")
+        XCTAssertNil(number(("sunnah-com", "12a"), ("sunnah-now", "12a")))
+        XCTAssertNil(number(("sunnah-com", "12a"), ("sunnah-com", "12b")))
+        XCTAssertNil(number(("sunnah-com-book", "1")))
         XCTAssertEqual(number(("hadeethenc", "1751")), "1751")
         XCTAssertEqual(number(("turath-index", "2"), ("mukhtasar-print", "005.1")), "005.1")
         XCTAssertNil(number(("tajrid-print", "1"), ("tajrid-print", "2")))
@@ -1149,13 +1214,67 @@ final class GuestLayeredReadingPositionTests: XCTestCase {
         XCTAssertNil(OfflineStore(rootURL: root).guestLayeredPosition)
     }
 
-    private func position(_ base: AuthorizedLayer, _ russian: AuthorizedLayer) -> GuestLayeredReadingPosition {
+    @MainActor
+    func testGuestReceiptHistoryMigratesSingleAndRetainsNewestDistinctCollections() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let api = try XCTUnwrap(URL(string: "http://127.0.0.1:31410"))
+        let ar = layer("ar", digest: "a")
+        let ru = layer("ru", digest: "b")
+        let first = position(ar, ru, collection: "work-a", timestamp: 100)
+        let second = position(ar, ru, collection: "work-b", timestamp: 200)
+        let reopened = position(ar, ru, collection: "work-a", timestamp: 300)
+        let store = OfflineStore(rootURL: root, layeredLocalAPI: api)
+        store.storeGuestLayeredPosition(first)
+        XCTAssertEqual(GuestLayeredPositionHistory.decode(try JSONEncoder().encode(first)), [first])
+        store.storeGuestLayeredPosition(second)
+        store.storeGuestLayeredPosition(reopened)
+        store.storeGuestLayeredPosition(first)
+        XCTAssertEqual(store.guestLayeredPositions, [reopened, second])
+        XCTAssertEqual(store.guestLayeredPosition, reopened)
+        let restored = OfflineStore(rootURL: root, layeredLocalAPI: api)
+        XCTAssertEqual(restored.guestLayeredPositions, [reopened, second])
+        XCTAssertEqual(restored.guestLayeredPosition, reopened)
+        XCTAssertTrue(restored.readableGuestLayeredPositions.isEmpty)
+    }
+
+    @MainActor
+    func testHomeHistoryPreservesAnExactOlderGuestReceiptAsItsOwnTarget() throws {
+        let ar = layer("ar", digest: "a")
+        let ru = layer("ru", digest: "b")
+        let first = position(ar, ru, collection: "bukhari", timestamp: 100)
+        let second = position(ar, ru, collection: "muslim", timestamp: 200)
+        let records = HomeReadingHistory.recent(entries: [], guest: [first, second])
+        XCTAssertEqual(records.map(\.slug), ["muslim", "bukhari"])
+        XCTAssertEqual(records.map { $0.target.guestPosition }, [second, first])
+        XCTAssertTrue(records.allSatisfy { $0.target.position == nil })
+    }
+
+    func testGuestReceiptHistoryBoundsStoredReceiptsAndRejectsOversizedInput() throws {
+        let ar = layer("ar", digest: "a")
+        let ru = layer("ru", digest: "b")
+        var history: [GuestLayeredReadingPosition] = []
+        for index in 1...11 {
+            let receipt = position(ar, ru, collection: "work-\(index)", timestamp: Double(index))
+            history = try XCTUnwrap(GuestLayeredPositionHistory.inserting(receipt, into: history))
+        }
+        XCTAssertEqual(history.count, GuestLayeredPositionHistory.limit)
+        XCTAssertEqual(history.map(\.collection), (4...11).reversed().map { "work-\($0)" })
+        let encoded = try XCTUnwrap(GuestLayeredPositionHistory.encode(history))
+        XCTAssertEqual(GuestLayeredPositionHistory.decode(encoded), history)
+        XCTAssertTrue(GuestLayeredPositionHistory.decode(Data(repeating: 0, count: GuestLayeredPositionHistory.maximumBytes + 1)).isEmpty)
+    }
+
+    private func position(
+        _ base: AuthorizedLayer, _ russian: AuthorizedLayer,
+        collection: String = "test-work", timestamp: Double? = nil
+    ) -> GuestLayeredReadingPosition {
         .init(
-            collection: "test-work", collectionName: "Test work", reference: "Test work · 1",
+            collection: collection, collectionName: "Test work", reference: "Test work · 1",
             canonicalID: "test-passage", volumeID: "volume-1", indexDigest: String(repeating: "2", count: 64),
             arabicContentDigest: String(repeating: "3", count: 64), arabic: .init(base), translation: .init(russian),
             language: "ru", showsArabic: true, rawOffset: 48, normalizedOffset: 0.25,
-            layoutSignature: "ls1:test", updatedAt: now.timeIntervalSince1970 * 1_000)
+            layoutSignature: "ls1:test", updatedAt: timestamp ?? now.timeIntervalSince1970 * 1_000)
     }
 
     private func selection(

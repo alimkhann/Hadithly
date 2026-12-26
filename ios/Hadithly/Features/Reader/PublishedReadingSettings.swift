@@ -87,6 +87,7 @@ struct PublishedReadingSettings: View {
             .listRowBackground(ReaderSheetRow())
         }
         .scrollContentBackground(.hidden)
+        .nativeSheetTopEdgeBlur()
         .navigationTitle("Text and translations")
         .appBarTypography()
         .alert(
@@ -203,6 +204,7 @@ struct ReaderTranslationChoices: View {
                 .listRowBackground(ReaderSheetRow())
             }
             .scrollContentBackground(.hidden)
+        .nativeSheetTopEdgeBlur()
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if reader.isLayeredReading, reader.language != "ar", query.isEmpty {
                     PublishedSourceMenu(reader: reader)

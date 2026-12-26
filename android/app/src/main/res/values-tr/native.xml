@@ -22,7 +22,7 @@
     <string name="native_3740fd6cbdff">Bu koleksiyon açılamadı</string>
     <string name="native_3ea7835d6d78">Bu cihazda günlük hadisi almak için giriş yapın</string>
     <string name="native_48f0d3d397d4">Çıkış yap</string>
-    <string name="native_4f543e452064">Hadithly Pro etkin</string>
+    <string name="native_4f543e452064">Hadithly+ etkin</string>
     <string name="native_50deba1f29ea">Aboneliğinizi görmek için giriş yapın. Satın almalar tüm cihazlarınızda Hadithly hesabınıza bağlı kalır.</string>
     <string name="native_5457393ebfcc">Henüz İngilizce çeviri yok.</string>
     <string name="native_58d330f27985">Yedi büyük hadis koleksiyonu için sakin bir okuyucu. Arapça metin kaynaklarından lisanslıdır; AI çevirileri her zaman belirtilir.</string>
@@ -245,7 +245,7 @@
     <string name="native_24987507acda" formatted="false">Bu koleksiyonda ara</string>
     <string name="native_e1b6f1196ef1" formatted="false">Sayfa başlangıcı</string>
     <string name="native_df2cdb48632f" formatted="false">Uygulama ayarlarını aç</string>
-    <string name="native_34afebd0f332" formatted="false">Bu hesapta Pro etkin</string>
+    <string name="native_34afebd0f332" formatted="false">Bu hesapta Hadithly+ etkin</string>
     <string name="native_a8103c04d748" formatted="false">Dışa aktarma dosyasını paylaş</string>
     <string name="native_4787eaf7c938" formatted="false">Yasal bilgiler</string>
     <string name="native_33c8e8de41c3" formatted="false">Doğrulanmadı</string>
@@ -369,7 +369,7 @@
     <string name="native_22c5a063d631" formatted="false">Şu anda abonelik planı yok.</string>
     <string name="native_c8496fa28c59" formatted="false">Satın alma tamamlanamadı. Yeniden deneyin.</string>
     <string name="native_92fdb74afecf" formatted="false">Geri yükleme başarısız. İlk Hadithly ve mağaza hesaplarını kullanıp yeniden deneyin.</string>
-    <string name="native_11825b8342af" formatted="false">Bu Hadithly hesabında etkin Pro satın alması bulunamadı. Pro\'yu satın alan hesabı kullanın.</string>
+    <string name="native_11825b8342af" formatted="false">Bu Hadithly hesabında etkin Hadithly+ satın alması bulunamadı. Hadithly+\'yu satın alan hesabı kullanın.</string>
     <string name="native_76d71b7e58ff" formatted="false">Aboneliğiniz denetlenemedi. Kısa süre sonra satın almaları geri yüklemeyi deneyin.</string>
     <string name="native_ccc99c31e5d2" formatted="false">Satın alma durumu okunamadı. Destekle iletişime geçin; okumaya devam edebilirsiniz.</string>
     <string name="native_8f225162c5a6" formatted="false">Bu derlemede abonelikler yapılandırılmamış.</string>
@@ -408,7 +408,7 @@
     <string name="native_94ea9b1d33a0" formatted="false">Daha az göster</string>
     <string name="native_83b794145c0c" formatted="false">Devamını oku</string>
     <string name="native_f411a1fb6275" formatted="false">Ücretsiz</string>
-    <string name="native_4324e45c8fce" formatted="false">Pro denemesi</string>
+    <string name="native_4324e45c8fce" formatted="false">Hadithly+ denemesi</string>
     <string name="native_7e1b0d5641f2" formatted="false">Hesap</string>
     <string name="native_babf2e231130" formatted="false">Verilerinizi dışa aktarmadan önce kimliğinizi doğrulayın.</string>
     <string name="native_8feb4f467a2d" formatted="false">Bu derlemede bildirimler yapılandırılmamış.</string>
@@ -462,4 +462,10 @@
     <string name="native_7dd48750a7fe" formatted="false">İndirilen metinde ara</string>
     <string name="native_7e706061399a" formatted="false">Metinde arama yapmak için bu koleksiyonu indirin.</string>
     <string name="native_72a68ca0d46f" formatted="false">Bir kelime, ifade veya basılı numara arayın.</string>
+    <string name="native_79ffdedd4cc0" formatted="false">Kullanılabilir derleme yok</string>
+    <string name="profile_avatar_title" formatted="false">Profil fotoğrafı</string>
+    <string name="profile_avatar_initials" formatted="false">Baş harfler</string>
+    <string name="profile_avatar_default" formatted="false">Varsayılan simge</string>
+    <string name="profile_avatar_choose" formatted="false">Fotoğraf seç</string>
+    <string name="profile_avatar_google" formatted="false">Google fotoğrafı</string>
 </resources>

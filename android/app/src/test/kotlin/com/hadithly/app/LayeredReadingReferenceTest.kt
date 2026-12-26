@@ -65,6 +65,16 @@ class LayeredReadingReferenceTest {
     }
 
     @Test
+    fun officialSunnahComUsesExactPrintedLabelAndRejectsConflictingProviderSchemes() {
+        val official = PrintedNumber("sunnah-com", "12a")
+        assertEquals("12a", passage(official, PrintedNumber("sunnah-com-book", "1")).primaryPrintedNumber)
+        assertEquals("003", passage(PrintedNumber("sunnah-com", "003"), PrintedNumber("sunnah-com", "003")).primaryPrintedNumber)
+        assertNull(passage(official, PrintedNumber("sunnah-now", "12a")).primaryPrintedNumber)
+        assertNull(passage(official, PrintedNumber("sunnah-com", "12b")).primaryPrintedNumber)
+        assertNull(passage(PrintedNumber("sunnah-com-book", "1")).primaryPrintedNumber)
+    }
+
+    @Test
     fun oneNumberIsPresentationOnlyAndDoesNotChangeTheWireOrCitation() {
         val hadith = hadith("8")
         val translation = ReaderTranslation(

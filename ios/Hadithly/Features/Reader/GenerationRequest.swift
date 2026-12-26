@@ -10,6 +10,43 @@ struct TranslationAllowance: Decodable, Equatable {
     let retryAt: Double?
 }
 
+/// The profile reads the same rolling allowance used by generation.
+struct ProfileAIAllowance: Decodable, Equatable {
+    let limit: Double
+    let remaining: Double
+    let used: Double?
+    let reserved: Double?
+    let retryAt: Double?
+    let nextCreditAt: Double?
+    let windowMs: Double?
+
+    var isValid: Bool {
+        func count(_ value: Double) -> Bool {
+            value.isFinite && value >= 0 && value <= 100_000 && value.rounded() == value
+        }
+        guard count(limit), limit > 0, count(remaining), remaining <= limit,
+              used.map(count) ?? true, reserved.map(count) ?? true else { return false }
+        if let used, let reserved, remaining != max(0, limit - used - reserved) { return false }
+        return true
+    }
+
+    var remainingFraction: Double { isValid ? remaining / limit : 0 }
+
+    var nextDate: Date? {
+        let value = remaining == 0 ? retryAt : nextCreditAt
+        guard let value, value.isFinite, value > 0 else { return nil }
+        return Date(timeIntervalSince1970: value / 1000)
+    }
+    #if DEBUG
+    static func preview(plan: DebugPlan, consumed: Int) -> Self? {
+        guard plan != .account else { return nil }
+        let count = min(plan.limit, max(0, consumed))
+        return Self(limit: Double(plan.limit), remaining: Double(plan.limit - count), used: Double(count),
+                    reserved: 0, retryAt: nil, nextCreditAt: nil, windowMs: 7 * 86_400_000)
+    }
+    #endif
+}
+
 struct ReaderDefaultTranslation: Decodable {
     let hadithInternalId: String
     let translation: StoredReaderTranslation?
@@ -64,9 +101,9 @@ enum GenerationRequest {
     ) async throws -> String {
         guard isCurrent(), Clerk.shared.user?.id == expectedSubject else { throw CancellationError() }
         var base: [String: ConvexEncodable?] = ["target": target.arguments, "expectedSubject": expectedSubject]
-        if automatic { base["automatic"] = true }
+        if automatic { base["background"] = true }
         var existing: String?
-        let credentials = try await proof(automatic: automatic) { keyId in
+        let credentials = try await proof { keyId in
             guard isCurrent() else { throw CancellationError() }
             var request = base
             if let keyId { request["keyId"] = keyId }
@@ -93,15 +130,8 @@ enum GenerationRequest {
     }
 
     private static func proof(
-        automatic: Bool = false,
         begin: (String?) async throws -> GenerationChallenge?
     ) async throws -> [String: ConvexEncodable?]? {
-        if automatic {
-            guard let challenge = try await begin(nil) else { return nil }
-            guard challenge.allowUnavailable else { throw GenerationRequestError.integrity }
-            let unavailable: [String: ConvexEncodable?] = ["kind": "unavailable"]
-            return ["challengeId": challenge.challengeId, "proof": unavailable]
-        }
         let service = DCAppAttestService.shared
         guard let accountId = Clerk.shared.user?.id else { throw GenerationRequestError.signIn }
         let storageKey = "q1.appAttest.\(accountId)"

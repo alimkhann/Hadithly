@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,10 +14,11 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -52,6 +54,8 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.LocalizedPreview
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -60,6 +64,31 @@ import org.junit.Test
 class RootTabScaffoldTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun tabLabelPreferenceKeepsSelectedTabAndNormalDockHeight() {
+        var showLabels by mutableStateOf(false)
+        var selected by mutableIntStateOf(1)
+        compose.setContent {
+            LocalizedPreview(ReaderTheme.DARK, "en") {
+                RootTabScaffold(selected = selected, onSelect = { selected = it }, showLabels = showLabels) {
+                    Box(Modifier.fillMaxSize())
+                }
+            }
+        }
+        compose.onNode(hasTestTag("tabs.library")).assertIsSelected()
+        val compact = bounds("tabs.bar")
+        compose.onNode(hasTestTag("tabs.library.label"), useUnmergedTree = true).assertDoesNotExist()
+        compose.runOnIdle { showLabels = true }
+        compose.onNode(hasTestTag("tabs.library.label"), useUnmergedTree = true).assertExists()
+        compose.onNode(hasTestTag("tabs.library")).assertIsSelected()
+        assertEquals(compact.height, bounds("tabs.bar").height, 1f)
+        compose.onNode(hasTestTag("tabs.saved")).performClick()
+        compose.onNode(hasTestTag("tabs.saved")).assertIsSelected()
+        compose.runOnIdle { showLabels = false }
+        compose.onNode(hasTestTag("tabs.saved.label"), useUnmergedTree = true).assertDoesNotExist()
+        compose.onNode(hasTestTag("tabs.saved")).assertIsSelected()
+    }
 
     @Test
     fun scrollViewportExtendsBehindDockButFinalActionClearsIt() {
@@ -132,6 +161,43 @@ class RootTabScaffoldTest {
     }
 
     @Test
+    fun topInsetBelongsToScrollableContentNotTheViewport() {
+        lateinit var list: LazyListState
+        lateinit var scope: CoroutineScope
+        compose.setContent {
+            LocalizedPreview(ReaderTheme.DARK, "en") {
+                list = rememberLazyListState()
+                scope = rememberCoroutineScope()
+                RootTabScaffold(
+                    selected = 0, onSelect = {},
+                    contentWindowInsets = WindowInsets(top = 24.dp)
+                ) {
+                    LazyColumn(
+                        state = list,
+                        modifier = Modifier.fillMaxSize().testTag("edge.list"),
+                        contentPadding = mainTabContentPadding()
+                    ) {
+                        items((0..10).toList()) { row ->
+                            Box(Modifier.fillMaxWidth().height(80.dp).testTag("edge.row.$row"))
+                        }
+                    }
+                }
+            }
+        }
+        val viewport = bounds("edge.list")
+        val safe = with(compose.density) { 24.dp.toPx() }
+        val start = bounds("edge.row.0")
+        assertEquals(viewport.top + safe, start.top, 1.5f)
+        compose.runOnIdle {
+            scope.launch { list.scrollToItem(0, (safe / 2).toInt()) }
+        }
+        compose.waitForIdle()
+        val moved = bounds("edge.row.0")
+        assertTrue(moved.top < viewport.top + safe)
+        assertTrue(moved.top > viewport.top)
+    }
+
+    @Test
     fun realUnderlayTintAndMaterialSelectionKeepAccessibleTargets() {
         compose.setContent {
             LocalizedPreview(ReaderTheme.DARK, "en") {
@@ -148,9 +214,9 @@ class RootTabScaffoldTest {
         val image = compose.onRoot().captureToImage().asAndroidBitmap()
         val dock = bounds("tabs.bar")
         with(compose.density) {
-            assertEquals(62.dp.toPx(), dock.height, 1.5f)
+            assertEquals(54.dp.toPx(), dock.height, 1.5f)
             val viewport = bounds("tabs.viewport")
-            assertEquals(minOf(280.dp.toPx(), viewport.width - 40.dp.toPx()), dock.width, 1.5f)
+            assertEquals(minOf(244.dp.toPx(), viewport.width - 40.dp.toPx()), dock.width, 1.5f)
             assertEquals(viewport.center.x, dock.center.x, 1.5f)
         }
         val y = (dock.top + dock.height * 0.46f).toInt()
@@ -167,6 +233,12 @@ class RootTabScaffoldTest {
         assertEquals(Color.White, Color(image.getPixel(gutterX, appGap)))
         assertPillEncloses("tabs.library")
 
+        for ((tag, title) in listOf("today" to "Home", "library" to "Library", "saved" to "Saved")) {
+            compose.onNode(hasTestTag("tabs.$tag")).assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(title))
+            )
+            compose.onNode(hasTestTag("tabs.$tag.label"), useUnmergedTree = true).assertDoesNotExist()
+        }
         val minimumTarget = with(compose.density) { 48.dp.toPx() }
         for (tag in listOf("tabs.today", "tabs.library", "tabs.saved")) {
             val target = bounds(tag)
@@ -362,8 +434,10 @@ class RootTabScaffoldTest {
     private fun setRtlLargeDock(commits: MutableList<Int>) {
         compose.setContent {
             LocalizedPreview(ReaderTheme.DARK, "ar") {
-                val density = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                DeviceConfigurationOverride(
+                    DeviceConfigurationOverride.ForcedSize(DpSize(176.dp, 375.dp)) then
+                        DeviceConfigurationOverride.FontScale(2f)
+                ) {
                     var tab by remember { mutableIntStateOf(0) }
                     RootTabScaffold(selected = tab, onSelect = {
                         commits += it
@@ -385,14 +459,12 @@ class RootTabScaffoldTest {
         assertEquals(inset, cell.right - pill.right, 1.5f)
         assertEquals(inset, pill.top - cell.top, 1.5f)
         assertEquals(inset, cell.bottom - pill.bottom, 1.5f)
-        for (element in listOf(exact("icon"), exact("label"))) {
-            assertTrue(
-                "Pill encloses icon and label",
-                element.left >= pill.left &&
-                    element.right <= pill.right && element.top >= pill.top &&
-                    element.bottom <= pill.bottom
-            )
-        }
+        val icon = exact("icon")
+        assertTrue(
+            "Pill encloses icon",
+            icon.left >= pill.left && icon.right <= pill.right &&
+                icon.top >= pill.top && icon.bottom <= pill.bottom
+        )
     }
 
     private fun bounds(tag: String): Rect =

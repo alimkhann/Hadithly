@@ -45,13 +45,17 @@ private struct ShimmerSweep: ViewModifier {
     }
 }
 
-enum SkeletonKind { case paragraph, article, daily, rows, compact }
+enum SkeletonKind { case paragraph, article, daily, rows, compact, homeReading, savedRows, progressLine }
 
 struct ContentSkeleton: View {
     var kind: SkeletonKind = .paragraph
     var animated = true
     var label: LocalizedStringKey = "Loading…"
+    var arabicVisible = true
+    var translationVisible = true
+    var translationRTL = false
     @Environment(\.readerPalette) private var palette
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         shapes
@@ -64,6 +68,8 @@ struct ContentSkeleton: View {
 
     @ViewBuilder private var shapes: some View {
         switch kind {
+        case .progressLine:
+            Capsule().frame(width: 190, height: 4)
         case .compact:
             lines(widths: [0.78, 0.48], height: 7, spacing: 7)
         case .paragraph:
@@ -76,9 +82,46 @@ struct ContentSkeleton: View {
             }
         case .daily:
             VStack(alignment: .leading, spacing: 22) {
-                lines(widths: [0.48], height: 10, spacing: 0)
-                lines(widths: [0.94, 0.86, 0.58], height: 18, spacing: 18)
-                lines(widths: [0.96, 0.84, 0.64], height: 11, spacing: 10)
+                lines(widths: [0.48], height: 10, spacing: 0).frame(height: 44, alignment: .center)
+                if arabicVisible {
+                    lines(widths: [0.94, 0.86, 0.58], height: 18, spacing: 18)
+                        .environment(\.layoutDirection, .rightToLeft)
+                }
+                if translationVisible {
+                    lines(widths: [0.96, 0.84, 0.64], height: 11, spacing: 10)
+                        .environment(\.layoutDirection, translationRTL ? .rightToLeft : .leftToRight)
+                }
+            }
+        case .homeReading:
+            VStack(spacing: Theme.Spacing.sm) {
+                GeometryReader { geometry in
+                    let width = min(geometry.size.width * 0.43, geometry.size.height * 0.65)
+                    HStack(spacing: Theme.Spacing.md) {
+                        RoundedRectangle(cornerRadius: 7).frame(width: width, height: geometry.size.height - 12).scaleEffect(0.82)
+                        RoundedRectangle(cornerRadius: 7).frame(width: width, height: geometry.size.height - 12)
+                        RoundedRectangle(cornerRadius: 7).frame(width: width, height: geometry.size.height - 12).scaleEffect(0.82)
+                    }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
+                }
+                .frame(height: typeSize.isAccessibilitySize ? 240 : 222)
+                .padding(.horizontal, -Theme.Spacing.lg)
+                Capsule().frame(width: 190, height: 4)
+                Capsule().frame(width: 126, height: 12)
+                Capsule().frame(width: 96, height: 9)
+            }
+        case .savedRows:
+            VStack(spacing: Theme.Spacing.md) {
+                ForEach(0..<3) { _ in
+                    HStack(spacing: Theme.Spacing.sm) {
+                        lines(widths: [0.76, 0.28], height: 10, spacing: 8)
+                        Circle().frame(width: 22, height: 22).padding(.horizontal, 11)
+                        Circle().frame(width: 20, height: 20).padding(.horizontal, 12)
+                    }
+                    .frame(minHeight: 44)
+                    .padding(Theme.Spacing.lg)
+                    .background { DashboardGlass() }
+                }
             }
         case .rows:
             VStack(spacing: 20) {

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_launcher_home">Ana ekran</string>
+    <string name="widget_premium_preview">Hadithly+ görünüm önizlemesi</string>
+    <string name="widget_see_plus">Hadithly+’ı gör</string>
+    <string name="widget_add_standard">Standart widget ekle</string>
+    <string name="widget_apply_appearance">Görünümü uygula</string>
+    <string name="widget_resize_launcher">Ekledikten sonra ana ekranda widget boyutunu değiştirin.</string>
+    <string name="profile_widget_large">Büyük</string>
+    <string name="widget_example">Örnek</string>
+</resources>

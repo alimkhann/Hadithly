@@ -19,6 +19,7 @@ final class OfflineStorageUITests: XCTestCase {
         let settingsTab = app.buttons["today.settings"]
         XCTAssertTrue(settingsTab.waitForExistence(timeout: timeout))
         settingsTab.tap()
+        app.enterSettingsFromProfile()
 
         var offlineRow = app.buttons["settings.row.offlineStorage"]
         var found = offlineRow.waitForExistence(timeout: 5)

@@ -241,7 +241,7 @@ final class PurchaseManager {
             errorMessage =
                 active || !restoring
                 ? nil
-                : "No active Pro purchase was found for this Hadithly account. Use the account that purchased Pro."
+                : "No active Hadithly+ purchase was found for this Hadithly account. Use the account that purchased Hadithly+."
             return active
         } catch {
             guard verificationRevision == check, gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) else {

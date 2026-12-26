@@ -23,7 +23,7 @@
     <string name="la2_usage" formatted="false">Bagikan statistik penggunaan privat</string>
     <string name="la2_usage_explanation">Hasil agregat dikirim melalui Convex ke PostHog EU. Tanpa teks bacaan, target, identitas akun atau perangkat. Menonaktifkan menghapus statistik tertunda. Total yang diterbitkan tidak mengidentifikasi Anda.</string>
     <string name="la2_more_translations">Lebih banyak terjemahan AI</string>
-    <string name="la2_allowance">5 terjemahan baru gratis atau 100 dengan Pro dalam 7 hari berjalan. Terjemahan yang disetujui dan tersimpan tetap gratis.</string>
+    <string name="la2_allowance">5 terjemahan baru gratis atau 100 dengan Hadithly+ dalam 7 hari berjalan. Terjemahan yang disetujui dan tersimpan tetap gratis.</string>
     <string name="la2_monthly">Bulanan</string>
     <string name="la2_annual">Tahunan</string>
     <string name="la2_subscribe_monthly">Berlangganan bulanan</string>
@@ -35,8 +35,10 @@
     <string name="la2_privacy">Privasi</string>
     <string name="la2_terms">Ketentuan</string>
     <string name="la2_renewal">Langganan diperpanjang otomatis. Kelola atau batalkan di akun toko Anda.</string>
-    <string name="la2_checking">Memeriksa akses Pro…</string>
+    <string name="la2_checking">Memeriksa akses Hadithly+…</string>
     <string name="la2_cancelled">Pembelian dibatalkan. Anda dapat terus membaca.</string>
-    <string name="la2_pending">Pembayaran tertunda. Pro terbuka setelah toko mengonfirmasi.</string>
+    <string name="la2_pending">Pembayaran tertunda. Hadithly+ terbuka setelah toko mengonfirmasi.</string>
     <!-- UI-polish locale entries are generated drafts; native review pending. -->
+    <string name="paywall_free_cached">Terjemahan yang ada dan tersimpan tetap gratis.</string>
+    <string name="paywall_own_devices">Perangkat Anda</string>
 </resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_launcher_home">Skrini ya mwanzo</string>
+    <string name="widget_premium_preview">Onyesho la mwonekano wa Hadithly+</string>
+    <string name="widget_see_plus">Angalia Hadithly+</string>
+    <string name="widget_add_standard">Ongeza wijeti ya kawaida</string>
+    <string name="widget_apply_appearance">Tumia mwonekano</string>
+    <string name="widget_resize_launcher">Badilisha ukubwa wa wijeti kwenye skrini ya mwanzo baada ya kuiongeza.</string>
+    <string name="profile_widget_large">Kubwa</string>
+    <string name="widget_example">Mfano</string>
+</resources>

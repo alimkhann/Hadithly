@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_app_icon">অ্যাপ আইকন</string>
+    <string name="app_icon_default">ওয়াদি রাম</string>
+    <string name="app_icon_current">বর্তমান আইকন</string>
+    <string name="app_icon_apply">আইকন পরিবর্তন করুন</string>
+    <string name="app_icon_unknown">অজানা</string>
+    <string name="app_icon_failed">অ্যাপ আইকন পরিবর্তন করা যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="app_icon_erg_chebbi">এরগ চেবি</string>
+    <string name="app_icon_al_ahsa">আল আহসা</string>
+    <string name="app_icon_petra">পেত্রা</string>
+    <string name="app_icon_sinai">সিনাই</string>
+    <string name="app_icon_musandam">মুসান্দাম উপকূল</string>
+</resources>

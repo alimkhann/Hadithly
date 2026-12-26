@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -63,6 +64,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -74,9 +76,14 @@ import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.data.SavedItemEntry
 import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.session.currentLibrarySession
+import com.clerk.api.Clerk
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.core.theme.SkeletonBlock
+import com.hadithly.app.core.theme.SkeletonLines
+import com.hadithly.app.core.theme.rememberSkeletonShimmer
 import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.main.RootTabHeading
 import com.hadithly.app.features.main.mainTabContentPadding
@@ -84,6 +91,7 @@ import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 internal enum class SavedFilter(val titleRes: Int, val key: String) {
@@ -134,9 +142,22 @@ internal fun SavedScreen(
     val context = LocalContext.current
     val colors = LocalHadithlyColors.current
     val preferences by app.preferences.preferences.collectAsStateWithLifecycle()
-    val saved by app.library.savedItems.collectAsStateWithLifecycle()
-    val loadState by app.library.loadState.collectAsStateWithLifecycle()
-    val folders by app.library.folders.collectAsStateWithLifecycle()
+    val savedSnapshot by app.library.savedItems.collectAsStateWithLifecycle()
+    val modelLoadState by app.library.loadState.collectAsStateWithLifecycle()
+    val folderSnapshot by app.library.folders.collectAsStateWithLifecycle()
+    val authReady by Clerk.isInitialized.collectAsStateWithLifecycle()
+    val session by Clerk.sessionFlow.collectAsStateWithLifecycle()
+    val authKnown = (authReady && session == null && Clerk.user == null) || currentLibrarySession() != null
+    val current = authKnown && app.library.isActionCurrent(actionScope)
+    var authTimedOut by remember(current) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(current) {
+        if (!current) { delay(18_000); authTimedOut = true }
+    }
+    val saved = if (current) savedSnapshot else emptyList()
+    val folders = if (current) folderSnapshot else emptyList()
+    val loadState = if (current) modelLoadState else if (authTimedOut)
+        com.hadithly.app.core.data.UserLibraryModel.LoadState.Failed
+    else com.hadithly.app.core.data.UserLibraryModel.LoadState.Loading
     val bookmarkRemoved = stringResource(R.string.saved_bookmark_removed)
     val favoriteRemoved = stringResource(R.string.saved_favorite_removed)
     val noteDeleted = stringResource(R.string.saved_note_deleted)
@@ -287,11 +308,7 @@ internal fun SavedScreen(
             saved.isEmpty() &&
                 loadState == com.hadithly.app.core.data.UserLibraryModel.LoadState.Loading -> {
                 item(key = "saved-loading") {
-                    com.hadithly.app.core.theme.ContentSkeleton(
-                        com.hadithly.app.core.theme.SkeletonKind.Rows,
-                        label = "Loading saved items",
-                        modifier = Modifier.padding(top = Spacing.xl)
-                    )
+                    SavedRowsSkeleton()
                 }
             }
             saved.isEmpty() &&
@@ -299,7 +316,10 @@ internal fun SavedScreen(
                 item(key = "saved-load-error") {
                     Column(Modifier.padding(top = Spacing.xxl)) {
                         Text(nativeText("Saved items could not load"), color = colors.textPrimary)
-                        TextButton(onClick = app.library::refresh) {
+                        TextButton(onClick = {
+                            app.library.retryLoading()
+                            writeScope.launch { app.session.completeSignIn() }
+                        }) {
                             Text(nativeText("Try again"), color = colors.interactive)
                         }
                     }
@@ -379,6 +399,34 @@ internal fun SavedScreen(
 }
 
 @Composable
+internal fun SavedRowsSkeleton(modifier: Modifier = Modifier) {
+    val shimmer = rememberSkeletonShimmer()
+    val label = nativeText("Loading saved items")
+    Column(
+        modifier.fillMaxWidth().testTag("saved.rowsLoading")
+            .clearAndSetSemantics { contentDescription = label },
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+    ) {
+        repeat(3) {
+            Row(
+                Modifier.fillMaxWidth().wadiGlass().padding(Spacing.md),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f).heightIn(min = 48.dp),
+                    verticalArrangement = Arrangement.Center) {
+                    SkeletonLines(listOf(.78f, .39f), 10.dp, Spacing.sm, shimmer)
+                }
+                repeat(2) {
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        SkeletonBlock(Modifier.size(18.dp, 7.dp), shimmer)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun SavedScrollableContent(
     filter: SavedFilter,
     onFilterSelect: (SavedFilter) -> Unit,
@@ -388,11 +436,13 @@ internal fun SavedScrollableContent(
     content: LazyListScope.(Dp) -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val viewportHeight = maxHeight
+        val padding = mainTabContentPadding(PaddingValues(Spacing.lg))
+        val safeTop = (padding.calculateTopPadding() - Spacing.lg).coerceAtLeast(0.dp)
+        val viewportHeight = (maxHeight - safeTop).coerceAtLeast(0.dp)
         LazyColumn(
             state = state,
             modifier = Modifier.fillMaxSize().testTag("saved.list"),
-            contentPadding = mainTabContentPadding(PaddingValues(Spacing.lg)),
+            contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             item(key = "saved-toolbar", contentType = "heading") {
@@ -419,7 +469,7 @@ internal fun SavedScrollableContent(
         if (filterBelowHeading) {
             SavedFolderAction(
                 onCreateFolder,
-                Modifier.align(Alignment.TopEnd).padding(top = Spacing.lg, end = Spacing.lg)
+                Modifier.align(Alignment.TopEnd).padding(top = padding.calculateTopPadding(), end = Spacing.lg)
             )
         }
     }

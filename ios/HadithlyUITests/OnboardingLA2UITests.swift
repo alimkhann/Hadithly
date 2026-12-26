@@ -47,14 +47,26 @@ final class OnboardingLA2UITests: XCTestCase {
         XCTAssertEqual(next.frame.minY, welcomeCTA, accuracy: 1)
         let languageCTA = next.frame.minY
         next.tap()
+        let skipSurvey = app.buttons["onboarding.skipSurvey"]
+        XCTAssertTrue(app.staticTexts["onboarding.intent.title"].waitForExistence(timeout: 6))
+        XCTAssertFalse(next.isEnabled, "Without a selection, the optional survey uses Not now")
+        XCTAssertTrue(skipSurvey.waitForExistence(timeout: 5))
+        skipSurvey.tap()
+        XCTAssertTrue(app.staticTexts["onboarding.source.title"].waitForExistence(timeout: 6))
+        XCTAssertFalse(next.isEnabled)
+        skipSurvey.tap()
         XCTAssertTrue(app.buttons["onboarding.theme.original"].waitForExistence(timeout: 5))
         next.tap()
         XCTAssertTrue(waitForOnboardingDailyResult(app))
         XCTAssertEqual(next.frame.minY, languageCTA, accuracy: 1)
         let demo = XCTAttachment(screenshot: app.screenshot()); demo.name = "LA2 daily hadith"; demo.lifetime = .keepAlways; add(demo)
         next.tap()
-        XCTAssertTrue(app.buttons["onboarding.day.1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["onboarding.dailyGoal.title"].waitForExistence(timeout: 6))
         next.tap()
+        XCTAssertTrue(app.buttons["onboarding.day.1"].waitForExistence(timeout: 5))
+        let skipGoal = app.buttons["onboarding.skipGoal"]
+        XCTAssertTrue(skipGoal.exists)
+        skipGoal.tap()
         XCTAssertTrue(app.buttons["onboarding.notNow"].waitForExistence(timeout: 5))
         app.buttons["onboarding.notNow"].tap()
         let signIn = app.buttons["onboarding.signIn"]

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_launcher_home">الشاشة الرئيسية</string>
+    <string name="widget_premium_preview">معاينة مظهر Hadithly+</string>
+    <string name="widget_see_plus">عرض Hadithly+</string>
+    <string name="widget_add_standard">إضافة الأداة القياسية</string>
+    <string name="widget_apply_appearance">تطبيق المظهر</string>
+    <string name="widget_resize_launcher">غيّر حجم الأداة على الشاشة الرئيسية بعد إضافتها.</string>
+    <string name="profile_widget_large">كبير</string>
+    <string name="widget_example">مثال</string>
+</resources>

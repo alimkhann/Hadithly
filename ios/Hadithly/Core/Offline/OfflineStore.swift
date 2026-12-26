@@ -90,7 +90,8 @@ final class OfflineStore {
         guestLayeredPositionURL?.deletingLastPathComponent().appendingPathComponent("recent-window-v1.json")
     }
     private var latestRecentCapture = Date.distantPast
-    private(set) var guestLayeredPosition: GuestLayeredReadingPosition?
+    private(set) var guestLayeredPositions: [GuestLayeredReadingPosition] = []
+    var guestLayeredPosition: GuestLayeredReadingPosition? { guestLayeredPositions.first }
     private let layeredHostedAPI: URL?
     private let layeredHostedAccount: @MainActor () -> LayeredContentClient.Account?
     private var layeredSession: LibrarySyncSession?
@@ -178,11 +179,11 @@ final class OfflineStore {
             guestLayeredPositionURL = nil
         }
         if let url = guestLayeredPositionURL,
-            let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, (1...2048).contains(size),
-            let bytes = try? Data(contentsOf: url), bytes.count == size,
-            let receipt = try? JSONDecoder().decode(GuestLayeredReadingPosition.self, from: bytes), receipt.isValid
+            let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            (1...GuestLayeredPositionHistory.maximumBytes).contains(size),
+            let bytes = try? Data(contentsOf: url), bytes.count == size
         {
-            guestLayeredPosition = receipt
+            guestLayeredPositions = GuestLayeredPositionHistory.decode(bytes)
         }
         if let layeredCatalogURL, let bytes = try? Data(contentsOf: layeredCatalogURL), bytes.count <= 256 * 1024 {
             layeredCatalog = (try? JSONDecoder().decode([LayeredCatalogPage.Item].self, from: bytes)) ?? []
@@ -474,6 +475,7 @@ final class OfflineStore {
         if layeredScopeIsCurrent {
             collections += layeredCatalog.filter {
                 $0.offlineAccessUntil > Date.now.timeIntervalSince1970 * 1000
+                    && layeredClient?.permits(subject: $0.protectedAccountSubject) == true
             }.map { ($0.collectionId, $0.collectionName) }
             for slug in installedLayered.keys.sorted() {
                 if let active = readableInstall(slug) {
@@ -492,6 +494,10 @@ final class OfflineStore {
         layeredScopeIsCurrent
             && (layeredCatalog.contains { $0.collectionId == slug } || installedLayered[slug] != nil
                 || retainedLayeredCollections.contains { $0.slug == slug })
+    }
+
+    var usesAuthoritativeReaderCatalog: Bool {
+        publishedContentProvider != nil || layeredLocalAPI != nil || layeredHostedAPI != nil
     }
 
     var permitsLocalLayeredDiscovery: Bool { layeredHostedAPI == nil && layeredClient != nil }
@@ -538,6 +544,12 @@ final class OfflineStore {
         let translated: Int?
         let total: Int
         let downloaded: Bool
+
+        /// The requested locale is only a preference until an exact layer is verified.
+        func displayLocale(requested: String) -> String {
+            guard requested != "ar", let translated, translated > 0, translated <= total else { return "ar" }
+            return requested
+        }
     }
 
     func readingInstallIdentity(_ slug: String) -> String? {
@@ -579,42 +591,53 @@ final class OfflineStore {
         return .init(translated: nil, total: total, downloaded: false)
     }
 
-    var readableGuestLayeredPosition: GuestLayeredReadingPosition? {
-        guard permitsLocalLayeredDiscovery, currentLibrarySession() == nil, let position = guestLayeredPosition,
-            let base = readableInstall(position.collection), let installer = layeredInstallation
-        else { return nil }
-        let pack = position.translation.flatMap { edition in
-            installedTranslationSlots(position.collection).first {
-                $0.isCompatible && $0.arabicDigest == position.arabic.manifestDigest
-                    && $0.current?.access.manifestSHA256 == edition.manifestDigest
-                    && !installer.isDenied(edition.manifestDigest)
-            }?.current
+    var readableGuestLayeredPositions: [GuestLayeredReadingPosition] {
+        guard permitsLocalLayeredDiscovery, currentLibrarySession() == nil, let installer = layeredInstallation
+        else { return [] }
+        let now = Date()
+        return guestLayeredPositions.filter { position in
+            guard let base = readableInstall(position.collection) else { return false }
+            let pack = position.translation.flatMap { edition in
+                installedTranslationSlots(position.collection).first {
+                    $0.isCompatible && $0.arabicDigest == position.arabic.manifestDigest
+                        && $0.current?.access.manifestSHA256 == edition.manifestDigest
+                        && !installer.isDenied(edition.manifestDigest)
+                }?.current
+            }
+            return position.matches(
+                .init(
+                    arabic: base.arabic, arabicContentSHA256: base.arabicContentSHA256,
+                    translation: pack, artifactPath: base.artifactPath), now: now)
         }
-        return position.matches(
-            .init(
-                arabic: base.arabic, arabicContentSHA256: base.arabicContentSHA256,
-                translation: pack, artifactPath: base.artifactPath), now: Date()
-        ) ? position : nil
     }
 
-    /// This receipt is outside the guest import/outbox and is never promoted to a shared position.
+    var readableGuestLayeredPosition: GuestLayeredReadingPosition? {
+        readableGuestLayeredPositions.first
+    }
+
     func storeGuestLayeredPosition(_ position: GuestLayeredReadingPosition) {
         guard permitsLocalLayeredDiscovery, layeredScopeIsCurrent, currentLibrarySession() == nil,
-            let url = guestLayeredPositionURL, position.isValid,
-            guestLayeredPosition.map({ position.updatedAt > $0.updatedAt }) != false,
-            let bytes = try? JSONEncoder().encode(position), bytes.count <= 2048
+            let next = GuestLayeredPositionHistory.inserting(position, into: guestLayeredPositions)
         else { return }
+        persistGuestLayeredPositions(next)
+    }
+
+    private func persistGuestLayeredPositions(_ positions: [GuestLayeredReadingPosition]) {
+        guard let url = guestLayeredPositionURL else { return }
         do {
-            try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try bytes.write(to: url, options: [.atomic, .completeFileProtection])
-            var protected = url
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try protected.setResourceValues(values)
-            guestLayeredPosition = position
-        } catch {
-            // A failed local write cannot create an in-memory Continue target.
-        }
+            if positions.isEmpty {
+                if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }
+            } else {
+                guard let bytes = GuestLayeredPositionHistory.encode(positions) else { return }
+                try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try bytes.write(to: url, options: [.atomic, .completeFileProtection])
+                var protected = url
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try protected.setResourceValues(values)
+            }
+            guestLayeredPositions = positions
+        } catch {}
     }
 
     func openLayeredReader(
@@ -625,7 +648,7 @@ final class OfflineStore {
         let translationDigest = guestPosition?.translation?.manifestDigest
         let installedLocale = guestPosition != nil && translationDigest == nil ? nil : locale
         if let guestPosition {
-            guard currentLibrarySession() == nil, guestPosition == readableGuestLayeredPosition else { return nil }
+            guard currentLibrarySession() == nil, readableGuestLayeredPositions.contains(guestPosition) else { return nil }
         }
         let installed = try await layeredInstallation.active(
             collection: slug, locale: installedLocale, translationDigest: translationDigest)
@@ -866,9 +889,8 @@ final class OfflineStore {
         do {
             try await layeredInstallation.remove(collection: slug)
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
-            if guestLayeredPosition?.collection == slug, currentLibrarySession() == nil {
-                if let guestLayeredPositionURL { try? fileManager.removeItem(at: guestLayeredPositionURL) }
-                guestLayeredPosition = nil
+            if guestLayeredPositions.contains(where: { $0.collection == slug }), currentLibrarySession() == nil {
+                persistGuestLayeredPositions(guestLayeredPositions.filter { $0.collection != slug })
             }
             await refreshRetainedLayeredCollections()
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }

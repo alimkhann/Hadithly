@@ -1,0 +1,17 @@
+<resources>
+    <string name="widget_reading_consistency">Okuma düzeni</string>
+    <string name="widget_reading_goal_description">Bugünkü okuma hedefi ve ilerleme.</string>
+    <string name="widget_reading_consistency_description">Bu ay okuduğunuz günler.</string>
+    <string name="widget_reading_open">Okuma etkinliğini görmek için Hadithly’yi açın.</string>
+    <string name="widget_goal_minutes">%1$s / %2$s dk</string>
+    <string name="widget_reading_minutes">%1$s dk</string>
+    <string name="widget_days_read">Okunan gün: %1$s</string>
+    <string name="widget_appearance">Görünüm</string>
+    <string name="widget_appearance_system">Sistem</string>
+    <string name="widget_appearance_gold">Altın</string>
+    <string name="widget_appearance_teal">Turkuaz</string>
+    <string name="widget_weekly_goal">Haftalık hedef</string>
+    <string name="widget_weekly_description">Bu haftaki okuma hedefinizi görün.</string>
+    <string name="widget_weekly_days">%1$s / %2$s gün</string>
+    <string name="widget_requires_plus">Hadithly+ ile kullanılabilir</string>
+</resources>

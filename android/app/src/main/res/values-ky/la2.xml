@@ -23,7 +23,7 @@
     <string name="la2_usage" formatted="false">Жеке колдонуу статистикасын бөлүшүү</string>
     <string name="la2_usage_explanation">Топтолгон жыйынтыктар Convex аркылуу PostHog EU менен бөлүшүлөт. Окуу тексти, максаттар, аккаунт же түзмөк аныктагычы жөнөтүлбөйт. Өчүрүү күтүлүп жаткан статистиканы тазалайт. Жарыяланган жыйынтыктар сизди аныктай албайт.</string>
     <string name="la2_more_translations">Көбүрөөк AI котормолору</string>
-    <string name="la2_allowance">Жылып турган 7 күндө 5 жаңы котормо акысыз же Pro менен 100. Бекитилген жана кэштелген котормолор акысыз бойдон калат.</string>
+    <string name="la2_allowance">Жылып турган 7 күндө 5 жаңы котормо акысыз же Hadithly+ менен 100. Бекитилген жана кэштелген котормолор акысыз бойдон калат.</string>
     <string name="la2_monthly">Ай сайын</string>
     <string name="la2_annual">Жыл сайын</string>
     <string name="la2_subscribe_monthly">Ай сайын жазылуу</string>
@@ -35,8 +35,10 @@
     <string name="la2_privacy">Купуялуулук</string>
     <string name="la2_terms">Шарттар</string>
     <string name="la2_renewal">Жазылуу автоматтык түрдө узартылат. Аны дүкөндөгү аккаунтуңуздан башкарып же токтото аласыз.</string>
-    <string name="la2_checking">Pro мүмкүнчүлүгү текшерилүүдө…</string>
+    <string name="la2_checking">Hadithly+ мүмкүнчүлүгү текшерилүүдө…</string>
     <string name="la2_cancelled">Сатып алуу жокко чыгарылды. Окууну уланта аласыз.</string>
-    <string name="la2_pending">Төлөм күтүлүүдө. Дүкөн ырастагандан кийин Pro ачылат.</string>
+    <string name="la2_pending">Төлөм күтүлүүдө. Дүкөн ырастагандан кийин Hadithly+ ачылат.</string>
     <!-- UI-polish locale entries are generated drafts; native review pending. -->
+    <string name="paywall_free_cached">Учурдагы жана кэштелген котормолор акысыз бойдон калат.</string>
+    <string name="paywall_own_devices">Өз түзмөктөрүңүз</string>
 </resources>

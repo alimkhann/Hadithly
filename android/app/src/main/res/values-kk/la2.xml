@@ -23,7 +23,7 @@
     <string name="la2_usage" formatted="false">Жеке пайдалану статистикасын бөлісу</string>
     <string name="la2_usage_explanation">Жинақталған нәтижелер Convex арқылы PostHog EU-ға жіберіледі. Мәтін, оқу нысанасы, тіркелгі не құрылғы сәйкестігі берілмейді. Өшіру күтудегі статистиканы жояды. Жарияланған жиынтық сізді анықтамайды.</string>
     <string name="la2_more_translations">Көбірек ЖИ аудармасы</string>
-    <string name="la2_allowance">Соңғы 7 күнде 5 тегін немесе Pro-мен 100 жаңа аударма. Бекітілген және сақталған аудармалар тегін.</string>
+    <string name="la2_allowance">Соңғы 7 күнде 5 тегін немесе Hadithly+-мен 100 жаңа аударма. Бекітілген және сақталған аудармалар тегін.</string>
     <string name="la2_monthly">Ай сайын</string>
     <string name="la2_annual">Жыл сайын</string>
     <string name="la2_subscribe_monthly">Айлық жазылым</string>
@@ -35,8 +35,10 @@
     <string name="la2_privacy">Құпиялылық</string>
     <string name="la2_terms">Шарттар</string>
     <string name="la2_renewal">Жазылым автоматты түрде жаңартылады. Оны дүкендегі аккаунтыңыздан басқаруға немесе тоқтатуға болады.</string>
-    <string name="la2_checking">Pro қолжетімділігі тексерілуде…</string>
+    <string name="la2_checking">Hadithly+ қолжетімділігі тексерілуде…</string>
     <string name="la2_cancelled">Сатып алу тоқтатылды. Оқуды жалғастыра аласыз.</string>
-    <string name="la2_pending">Төлем күтілуде. Pro дүкен растағаннан кейін ашылады.</string>
+    <string name="la2_pending">Төлем күтілуде. Hadithly+ дүкен растағаннан кейін ашылады.</string>
     <!-- UI-polish locale entries are generated drafts; native review pending. -->
+    <string name="paywall_free_cached">Бар және кэште сақталған аудармалар тегін қалады.</string>
+    <string name="paywall_own_devices">Өз құрылғыларыңыз</string>
 </resources>

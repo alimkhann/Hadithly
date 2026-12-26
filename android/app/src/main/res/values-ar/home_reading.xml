@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_start_reading">ابدأ القراءة</string>
+    <string name="home_reading_goals">أهداف القراءة</string>
+    <string name="home_keep_reading">متابعة القراءة</string>
+    <string name="home_goal_of">من هدفك البالغ %1$s</string>
+    <string name="home_activity_unavailable">نشاط القراءة غير متاح الآن.</string>
+    <string name="home_activity_local">يبقى نشاط القراءة على هذا الجهاز فقط.</string>
+</resources>

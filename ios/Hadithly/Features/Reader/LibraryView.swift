@@ -1,3 +1,4 @@
+import ClerkKit
 import RealityKit
 import SwiftUI
 
@@ -9,6 +10,7 @@ struct LibraryView: View {
 
     @Environment(AppEnvironment.self) private var environment
     @Environment(UserLibraryModel.self) private var library
+    @Environment(Clerk.self) private var clerk: Clerk?
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -17,6 +19,7 @@ struct LibraryView: View {
     #endif
 
     @State private var presentation: Presentation = .grid
+    @State private var scopeTimedOut = false
     @State private var model = LibraryModel()
     @State private var shelfFocus = 3
     @State private var wideGrid = false
@@ -79,7 +82,9 @@ struct LibraryView: View {
         #if FAWAZ_PREVIEW
         LibraryEditionGroup.visible(preview.collections, groupEditions: false)
         #else
-        LibraryEditionGroup.visible(ReaderModels.collections + environment.offline.curatedCollections)
+        LibraryEditionGroup.visible(LibraryEditionGroup.readerRows(
+            admitted: environment.offline.curatedCollections,
+            authoritativeCatalog: environment.offline.usesAuthoritativeReaderCatalog))
         #endif
     }
 
@@ -115,6 +120,13 @@ struct LibraryView: View {
                     }
                 }
                 #endif
+                if groups.isEmpty && environment.offline.usesAuthoritativeReaderCatalog {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        Text("No collections available").foregroundStyle(Theme.textSecondary)
+                        Button("Try again") { Task { await environment.offline.refreshContentCatalog() } }
+                    }
+                    .accessibilityIdentifier("library.catalogUnavailable")
+                }
                 Group {
                     switch presentation {
                     case .grid:
@@ -151,7 +163,7 @@ struct LibraryView: View {
             wideGrid = $0
         }
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.step), value: presentation)
-        .scenicHeader(library: true)
+        .scenicHeader(.library)
         .appTabTitle("Library")
         .overlay(alignment: .topTrailing) {
             layoutToggle(allowsShelf: !AppMode.isPrivatePreview && !groups.isEmpty)
@@ -201,14 +213,21 @@ struct LibraryView: View {
         .onChange(of: groups.map(\.id)) { _, visibleWorks in
             if let picker = editionPicker, !visibleWorks.contains(picker.id) { editionPicker = nil }
         }
-        .task {
+        .task(id: libraryScopeCurrent) {
+            scopeTimedOut = false
+            if !libraryScopeCurrent {
+                try? await Task.sleep(for: .seconds(18))
+                if !Task.isCancelled { scopeTimedOut = true }
+            }
+        }
+        .task(id: library.actionScope) {
             guard !AppMode.isPrivatePreview else { return }
 #if DEBUG
             if isPreview { return }
             #endif
             await environment.offline.refreshContentCatalog()
             library.refresh()
-            model.start(convex: environment.convex)
+            if currentLibrarySession() != nil { model.start(convex: environment.convex, scope: library.actionScope) }
             ReaderPrefetch.warmEntry(
                 convex: environment.convex,
                 target: ReaderPrefetchTargets.entryTarget(progress: library.continueReading), pages: environment.readerPages
@@ -357,9 +376,7 @@ struct LibraryView: View {
     }
 
     private func cover(for group: LibraryEditionGroup, position: Int) -> CollectionCover {
-        if AppMode.isPrivatePreview { return .catalog(slug: group.primary.slug, position: position) }
-        guard let book = ShelfBook.match(group) else { return CollectionCover(position: position, showsArtwork: false) }
-        return CollectionCover(position: book.position)
+        return .catalog(slug: group.primary.slug, position: position, boardOnly: true)
     }
 
     private func collectionGridItem(_ group: LibraryEditionGroup, position: Int) -> some View {
@@ -372,18 +389,18 @@ struct LibraryView: View {
                     .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 200 : .infinity)
                     .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
                     .frame(maxWidth: .infinity)
-                CollectionTitle(number: position, name: name)
+                CollectionTitle(name: name)
                 collectionCaption(group)
             }
         }
         .buttonStyle(QuietPressStyle())
-        .accessibilityLabel("\(position). \(name)")
+        .accessibilityLabel(name)
         .modifier(
             EditionActions(available: group.editions.count > 1) {
                 editionPicker = EditionPicker(id: group.id)
             }
         )
-        .accessibilityIdentifier("library.collection.\(slug)")
+        .accessibilityIdentifier("library.collection.\(group.id)")
     }
 
     private func collectionListItem(_ group: LibraryEditionGroup, position: Int) -> some View {
@@ -396,7 +413,7 @@ struct LibraryView: View {
                     .frame(width: 56, height: 82)
                     .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    CollectionTitle(number: position, name: name, typeStyle: .body)
+                    CollectionTitle(name: name, typeStyle: .body)
                     collectionCaption(group)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -406,13 +423,13 @@ struct LibraryView: View {
             .contentShape(Theme.Shape.panel)
         }
         .buttonStyle(QuietPressStyle())
-        .accessibilityLabel("\(position). \(name)")
+        .accessibilityLabel(name)
         .modifier(
             EditionActions(available: group.editions.count > 1) {
                 editionPicker = EditionPicker(id: group.id)
             }
         )
-        .accessibilityIdentifier("library.collection.\(slug)")
+        .accessibilityIdentifier("library.collection.\(group.id)")
     }
 
     private struct EditionActions: ViewModifier {
@@ -447,8 +464,13 @@ struct LibraryView: View {
         let store = environment.offline
         let standardMatches = store.isLayeredCollection(group.id) || preferences.translationVisible
         let offlineBase = store.layeredCatalogOffline ? routes.first { store.readableInstall($0) != nil } : nil
+        let guest = libraryScopeCurrent && isConfirmedGuest
+            ? GuestReaderEntry.positions(in: environment).first { routes.contains($0.collection) } : nil
+        let recentSlug: String? = if let guest, guest.updatedAt > (recent?.updatedAt.millisecondsSinceEpoch ?? 0) {
+            guest.collection
+        } else { recent?.collectionSlug }
         let edition = group.readingEdition(
-            language: language, preferred: preferred, recent: recent?.collectionSlug,
+            language: language, preferred: preferred, recent: recentSlug,
             supportsStandard: standardMatches, offlineBase: offlineBase
         ) { slug in
             let scoped = PublishedReadingProfile.restored(key: key, referenceEdition: slug)
@@ -474,7 +496,7 @@ struct LibraryView: View {
         readerEntry.open(
             .collection(
                 slug: edition.slug, name: edition.name, progress: library.progress(for: edition.slug),
-                origin: .libraryCollection(coverSlug), guestPosition: GuestReaderEntry.position(in: environment)
+                origin: .libraryCollection(coverSlug), guestPosition: GuestReaderEntry.position(in: environment, collection: edition.slug)
             ))
     }
 
@@ -511,6 +533,7 @@ struct LibraryView: View {
                     }
                     .accessibilityIdentifier("library.edition.\(edition.slug)")
                 }
+                .nativeSheetTopEdgeBlur()
                 .accessibilityIdentifier("library.editions")
                 .navigationTitle(group.primary.name)
                 .appBarTypography()
@@ -531,16 +554,8 @@ struct LibraryView: View {
             Text("\(count) editions").appFont(.caption2).foregroundStyle(Theme.textSecondary)
         }
         #else
-        let (edition, language, preference) = readingSelection(group)
+        let (edition, _, _) = readingSelection(group)
         progressSlot(summary(for: edition.slug))
-        if environment.offline.isLayeredCollection(edition.slug) {
-            PublishedCoverageCaption(
-                slug: edition.slug,
-                language: language,
-                subject: currentLibrarySession()?.subject,
-                preference: preference,
-                store: environment.offline)
-        }
         #endif
     }
 
@@ -557,98 +572,148 @@ struct LibraryView: View {
         default: AppLocalization.string("Progress unavailable", locale: locale)
         }
         return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            if summary == nil && model.isLoading {
+            if summary == nil && positionsLoading {
                 ContentSkeleton(kind: .compact, label: "Loading reading progress")
             } else {
-            GeometryReader { proxy in
-                Capsule().fill(Theme.surfaceElevated)
                 if let fraction = progressFraction(summary) {
-                    Capsule().fill(Theme.accent).frame(width: proxy.size.width * fraction)
+                    GeometryReader { proxy in
+                        Capsule().fill(Theme.surfaceElevated)
+                        Capsule().fill(Theme.accent).frame(width: proxy.size.width * fraction)
+                    }
+                    .frame(height: 3)
+                } else {
+                    Color.clear.frame(height: 3).accessibilityHidden(true)
                 }
-            }
-            .frame(height: 3)
                 Text(label).appFont(.caption2).foregroundStyle(Theme.textSecondary)
             }
         }
     }
 
     private func progressFraction(_ summary: LibraryModel.ProgressSummary?) -> CGFloat? {
+        if summary?.state == "unopened" { return 0 }
+        if summary?.state == "completed" { return 1 }
         guard summary?.state == "in_progress", let read = summary?.readOrdinal,
               let total = summary?.totalHadiths, total > 0 else { return nil }
         return min(1, max(0, read / total))
     }
 
+    private var isConfirmedGuest: Bool {
+        clerk?.isLoaded == true && clerk?.session == nil && clerk?.user == nil
+    }
+
+    private var libraryScopeCurrent: Bool {
+        (isConfirmedGuest || currentLibrarySession() != nil) && library.isActionCurrent(library.actionScope)
+    }
+
+    private var positionsLoading: Bool {
+#if DEBUG
+        if isPreview { return model.isLoading }
+#endif
+        return libraryScopeCurrent ? library.positionsLoadState == .loading : !scopeTimedOut
+    }
+
     private func summary(for slug: String) -> LibraryModel.ProgressSummary? {
-        if let progress = library.progress(for: slug), model.progressSummaries[slug]?.state == "unopened" {
-            return .init(collectionSlug: slug, state: "in_progress", totalHadiths: model.progressSummaries[slug]?.totalHadiths, readOrdinal: Double(progress.hadith?.hadithNumber ?? "") )
+#if DEBUG
+        if isPreview { return model.progressSummaries[slug] }
+#endif
+        guard libraryScopeCurrent else { return nil }
+        let summary = currentLibrarySession() != nil && model.progressScope == library.actionScope
+            ? model.progressSummaries[slug] : nil
+        let progress = library.progress(for: slug)
+        let unavailable = library.unavailableTargets.first { $0.position.anchor.collectionSlug == slug }
+        let guest = isConfirmedGuest
+            ? environment.offline.guestLayeredPositions.first { $0.collection == slug } : nil
+        let validGuest = guest.map { GuestReaderEntry.positions(in: environment).contains($0) } ?? false
+        let position: LibraryPositionEvidence
+        if let guest, guest.updatedAt > (progress?.updatedAt.millisecondsSinceEpoch ?? 0),
+           guest.updatedAt > (unavailable?.position.updatedAt ?? 0) {
+            position = validGuest ? .exact : .stale
+        } else if let unavailable,
+                  unavailable.position.updatedAt >= (progress?.updatedAt.millisecondsSinceEpoch ?? 0) {
+            position = .stale
+        } else if let progress {
+            position = progress.hadith?.collectionSlug == slug && progress.position?.anchor.collectionSlug == slug ? .exact : .stale
+        } else {
+            position = .absent
         }
-        return model.progressSummaries[slug]
+        return LibraryModel.ProgressSummary.resolved(
+            slug: slug, summary: summary, position: position, ready: library.positionsLoadState == .ready && library.positionsComplete)
+    }
+
+}
+
+/// Library covers already carry the full book title. Keep ordinary captions
+/// one line; use a trailing feather only when native text exceeds that line.
+enum LibraryTitleFade {
+    private static let firstStrong = try? NSRegularExpression(
+        pattern: #"(?<left>\p{Bidi_Class=L})|(?<right>\p{Bidi_Class=R}|\p{Bidi_Class=AL})"#)
+
+    static func direction(for title: String, fallback: LayoutDirection) -> LayoutDirection {
+        guard let firstStrong,
+              let match = firstStrong.firstMatch(in: title, range: NSRange(title.startIndex..., in: title))
+        else { return fallback }
+        return match.range(withName: "right").location == NSNotFound ? .leftToRight : .rightToLeft
+    }
+
+    static func opaqueFraction(width: CGFloat) -> CGFloat {
+        guard width > 0 else { return 1 }
+        return 1 - min(22 / width, 0.25)
     }
 }
 
 struct CollectionTitle: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    let number: Int
+    @Environment(\.layoutDirection) private var layoutDirection
     let name: String
     var typeStyle: AppTypography.Style = .subheadline
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
-            Text("\(number)")
-                .appFont(.caption, monospacedDigits: true)
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize()
-            Text(name)
-                .appFont(typeStyle, weight: .semibold)
-                .foregroundStyle(Theme.textPrimary)
-                .multilineTextAlignment(.leading)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .accessibilityElement(children: .combine)
+
+    private var text: some View {
+        Text(verbatim: name)
+            .appFont(typeStyle, weight: .semibold)
+            .foregroundStyle(Theme.textPrimary)
     }
-}
 
-
-private struct PublishedCoverageCaption: View {
-    let slug: String
-    let language: String
-    let subject: String?
-    let preference: PublishedLayerChoice?
-    let store: OfflineStore
-    @State private var coverage: OfflineStore.ReaderCoverage?
-    private var scope: [String] {
-        [
-            slug, language, subject ?? "", preference?.digest ?? preference?.editionId ?? "",
-            preference?.revision ?? "",
-            store.readingCatalogDigest(slug) ?? "", store.readingInstallIdentity(slug) ?? "",
-        ]
+    private var direction: LayoutDirection {
+        LibraryTitleFade.direction(for: name, fallback: layoutDirection)
     }
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            Text(verbatim: language.uppercased())
-            if let coverage, let count = coverage.translated {
-                Text("· \(count.formatted()) / \(coverage.total.formatted())")
-                    .accessibilityLabel("\(count) of \(coverage.total) passages")
-                Image(systemName: coverage.downloaded ? "arrow.down.circle.fill" : "icloud")
-                    .accessibilityLabel(coverage.downloaded ? "Downloaded" : "Not downloaded")
+        Group {
+            if dynamicTypeSize >= .xxxLarge {
+                text.multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("· Coverage not loaded")
+                ViewThatFits(in: .horizontal) {
+                    text.lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    // A normally laid out (hidden) line establishes intrinsic height.
+                    // Only the second candidate needs feathering; no ellipsis is drawn.
+                    text.lineLimit(1).hidden()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(alignment: .leading) {
+                            text.lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                        }
+                        .clipped()
+                        .mask {
+                            GeometryReader { bounds in
+                                LinearGradient(stops: [
+                                    .init(color: .black, location: 0),
+                                    .init(color: .black, location: LibraryTitleFade.opaqueFraction(width: bounds.size.width)),
+                                    .init(color: .clear, location: 1),
+                                ], startPoint: UnitPoint(x: direction == .rightToLeft ? 1 : 0, y: 0.5),
+                                   endPoint: UnitPoint(x: direction == .rightToLeft ? 0 : 1, y: 0.5))
+                            }
+                        }
+                }
             }
         }
-        .appFont(.caption2)
-        .foregroundStyle(Theme.textSecondary)
-        .task(id: scope) {
-            coverage = nil
-            let result = await store.readingCoverage(slug, language: language, preferred: preference)
-            guard !Task.isCancelled else { return }
-            coverage = result
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.layoutDirection, direction)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: name))
     }
 }
 
-private struct ShelfBook: Hashable {
+struct ShelfBook: Hashable {
     private static let artwork = [
         ("bukhari", "bukhari"), ("muslim", "muslim"), ("sunan-nasai", "sunan_nasai"),
         ("abu-dawood", "abu_dawood"), ("tirmidhi", "tirmidhi"), ("ibn-majah", "ibn_majah"),
@@ -657,6 +722,11 @@ private struct ShelfBook: Hashable {
     let position: Int
     let name: String
     let title: String
+    var artworkKey: String? = nil
+
+    @MainActor var cover: CollectionCover {
+        artworkKey.map { .catalog(slug: $0) } ?? CollectionCover(position: position)
+    }
 
     static func wrapped(_ turn: Int, count: Int) -> Int {
         guard count > 0 else { return 0 }
@@ -664,12 +734,12 @@ private struct ShelfBook: Hashable {
     }
 
     static func match(_ group: LibraryEditionGroup) -> Self? {
-        guard
-            let index = artwork.firstIndex(where: { header in
-                group.editions.contains { $0.slug == header.0 }
-            })
-        else { return nil }
-        return Self(position: index + 1, name: artwork[index].1, title: group.title)
+        if let position = CatalogBookArtwork.legacyPosition(for: group.primary.slug), artwork.indices.contains(position - 1) {
+            return Self(position: position, name: artwork[position - 1].1, title: group.title)
+        }
+        guard let entry = CatalogBookArtwork.entry(for: group.primary.slug), entry.isGenerated,
+              CatalogBookArtwork.assetURL(for: entry, texture: true) != nil else { return nil }
+        return Self(position: 0, name: entry.key, title: group.title, artworkKey: entry.key)
     }
 }
 
@@ -711,7 +781,7 @@ private struct LibraryShelfStage: View {
                         }
                         .allowsHitTesting(false)
                 } else {
-                    CollectionCover(position: books[index].position)
+                    books[index].cover
                         .padding(.vertical, Theme.Spacing.lg)
                 }
             }
@@ -934,9 +1004,9 @@ private struct LibraryShelfScene: View {
                 var models: [Entity] = []
                 for book in books {
                     try Task.checkCancellation()
-                    models.append(try await Self.book(book))
+                    models.append(try await ShelfBookModels.book(book))
                 }
-                let copies = max(3, Int(ceil(17 / Double(models.count))))
+                let copies = max(1, Int(ceil(17 / Double(models.count))))
                 for cycle in 0..<copies {
                     for model in models {
                         shelf.addChild(cycle == 0 ? model : model.clone(recursive: true))
@@ -953,35 +1023,103 @@ private struct LibraryShelfScene: View {
                 ShelfLights.apply(to: lights, scenery: scenery, dark: palette.isDark)
             }
         } placeholder: {
-            CollectionCover(position: books[ShelfBook.wrapped(focus, count: books.count)].position)
+            books[ShelfBook.wrapped(focus, count: books.count)].cover
                 .padding(.vertical, Theme.Spacing.lg)
         }
     }
 
-    private static let jacketCache = NSCache<NSURL, Entity>()
+}
 
-    private static func jacket(at url: URL) async throws -> Entity {
-        if let model = jacketCache.object(forKey: url as NSURL) { return model.clone(recursive: true) }
+@MainActor
+@available(iOS 18.0, *)
+enum ShelfBookModels {
+    private static let jacketCache = NSCache<NSURL, Entity>()
+    private static let litJacketCache = NSCache<NSURL, Entity>()
+    private static let authoredJackets = NSCache<NSString, Entity>()
+
+    private static func jacket(at url: URL, lit: Bool) async throws -> Entity {
+        let cache = lit ? litJacketCache : jacketCache
+        if let model = cache.object(forKey: url as NSURL) { return model.clone(recursive: true) }
         let model = try await Entity(contentsOf: url)
-        ShelfPrintedFinish.apply(to: model)
-        jacketCache.setObject(model, forKey: url as NSURL)
+        if lit { ShelfMatteFinish.apply(to: model) } else { ShelfPrintedFinish.apply(to: model) }
+        cache.setObject(model, forKey: url as NSURL)
         return model.clone(recursive: true)
     }
 
-    private static func book(_ binding: ShelfBook) async throws -> Entity {
-        guard
-            let url = Bundle.main.url(
-                forResource: "front_" + binding.name,
-                withExtension: "usdz", subdirectory: "WadiBooks")
-        else { throw CocoaError(.fileNoSuchFile) }
+    private static func authoredJacket(_ entry: CatalogBookArtwork.Entry, lit: Bool) async throws -> Entity {
+        let cacheKey = "\(entry.key):\(lit)" as NSString
+        if let model = authoredJackets.object(forKey: cacheKey) { return model.clone(recursive: true) }
+        guard let template = Bundle.main.url(forResource: "front_bukhari", withExtension: "usdz", subdirectory: "WadiBooks"),
+              let url = CatalogBookArtwork.assetURL(for: entry, texture: true),
+              let image = UIImage(contentsOfFile: url.path)?.cgImage else { throw CocoaError(.fileNoSuchFile) }
+        let model = try await Entity(contentsOf: template)
+        let texture = try await TextureResource(image: image, options: .init(semantic: .color))
+        let cloth = entry.clothHex.map { UIColor(Color(hex: $0)) } ?? .darkGray
+        guard paint(model, texture: texture, cloth: cloth, lit: lit) else { throw CocoaError(.fileReadCorruptFile) }
+        authoredJackets.setObject(model, forKey: cacheKey)
+        authoredJackets.countLimit = 12
+        return model.clone(recursive: true)
+    }
+
+    /// The template has a single printed front material, dark cloth, and separate warm paper.
+    /// Replace only the printed material and dark cloth; retain real page geometry/material.
+    private static func paint(_ entity: Entity, texture: TextureResource, cloth: UIColor, lit: Bool) -> Bool {
+        var replaced = false
+        if var model = entity.components[ModelComponent.self] {
+            model.materials = model.materials.map { original in
+                guard var material = original as? PhysicallyBasedMaterial else { return original }
+                if material.baseColor.texture != nil {
+                    replaced = true
+                    if !lit {
+                        var print = UnlitMaterial()
+                        print.color = .init(texture: .init(texture))
+                        return print
+                    }
+                    material.baseColor = .init(texture: .init(texture))
+                    ShelfMatteFinish.configure(&material)
+                } else {
+                    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+                    if material.baseColor.tint.getRed(&red, green: &green, blue: &blue, alpha: &alpha),
+                       max(red, max(green, blue)) < 0.35 {
+                        material.baseColor = .init(tint: cloth)
+                        ShelfMatteFinish.configure(&material)
+                    }
+                }
+                return material
+            }
+            entity.components.set(model)
+        }
+        for child in entity.children {
+            if paint(child, texture: texture, cloth: cloth, lit: lit) { replaced = true }
+        }
+        return replaced
+    }
+
+    static func book(_ binding: ShelfBook, lit: Bool = false) async throws -> Entity {
         let book = Entity()
-        let jacket = try await Self.jacket(at: url)
+        let jacket: Entity
+        if let key = binding.artworkKey, let entry = CatalogBookArtwork.entry(for: key) {
+            jacket = try await authoredJacket(entry, lit: lit)
+        } else {
+            guard let url = Bundle.main.url(forResource: "front_" + binding.name, withExtension: "usdz", subdirectory: "WadiBooks")
+            else { throw CocoaError(.fileNoSuchFile) }
+            jacket = try await Self.jacket(at: url, lit: lit)
+        }
         jacket.scale *= 1.0 / 3.0
         book.addChild(jacket)
         guard let image = ShelfBinding.texture(for: binding) else { throw CocoaError(.fileReadCorruptFile) }
         let texture = try await TextureResource(image: image, options: .init(semantic: .color))
-        var cloth = UnlitMaterial()
-        cloth.color = .init(texture: .init(texture))
+        let cloth: any RealityKit.Material
+        if lit {
+            var material = PhysicallyBasedMaterial()
+            material.baseColor = .init(texture: .init(texture))
+            ShelfMatteFinish.configure(&material)
+            cloth = material
+        } else {
+            var material = UnlitMaterial()
+            material.color = .init(texture: .init(texture))
+            cloth = material
+        }
         let strip = ModelEntity(
             mesh: .generatePlane(width: 0.170, height: 1, cornerRadius: 0.004),
             materials: [cloth])
@@ -994,7 +1132,7 @@ private struct LibraryShelfScene: View {
 
 @MainActor
 @available(iOS 18.0, *)
-private enum ShelfLights {
+enum ShelfLights {
     static let name = "Library shelf lights"
     static let keyPosition: SIMD3<Float> = [-1.55, 2.2, 2.3]
 
@@ -1024,6 +1162,31 @@ private enum ShelfLights {
                 fill.components.set(DirectionalLightComponent(color: colors.fill, intensity: fillIntensity))
             }
         }
+    }
+}
+
+/// The printed book jackets are matte dielectrics, not coated plastic.
+/// Keep the USDZ's original sRGB texture and ink colors; suppress reflected
+/// white glare before changing the artwork or using an unlit shader.
+@MainActor
+private enum ShelfMatteFinish {
+    static func configure(_ material: inout PhysicallyBasedMaterial) {
+        material.roughness = .init(floatLiteral: 0.92)
+        material.specular = .init(floatLiteral: 0.08)
+        material.metallic = .init(floatLiteral: 0)
+        material.clearcoat = .init(floatLiteral: 0)
+    }
+
+    static func apply(to entity: Entity) {
+        if var model = entity.components[ModelComponent.self] {
+            model.materials = model.materials.map { original in
+                guard var material = original as? PhysicallyBasedMaterial else { return original }
+                configure(&material)
+                return material
+            }
+            entity.components.set(model)
+        }
+        for child in entity.children { apply(to: child) }
     }
 }
 
@@ -1058,7 +1221,8 @@ private enum ShelfBinding {
         format.scale = 1
         let size = CGSize(width: 144, height: 848)
         let ink: UIColor = book.name == "muslim" ? .black : .white
-        let base = cloth[book.name].map { UIColor(Color(hex: $0)) } ?? .darkGray
+        let authoredCloth = book.artworkKey.flatMap { CatalogBookArtwork.entry(for: $0)?.clothHex }
+        let base = (authoredCloth ?? cloth[book.name]).map { UIColor(Color(hex: $0)) } ?? .darkGray
         return UIGraphicsImageRenderer(size: size, format: format).image { canvas in
             let context = canvas.cgContext
             base.setFill()
@@ -1120,6 +1284,7 @@ private struct InstalledTopicsSheet: View {
                                 .disabled(opening)
                                 .accessibilityIdentifier("library.publisherTopic.passage.\(passage.id)")
                             }
+                            .nativeSheetTopEdgeBlur()
                             .navigationTitle(topic.category.title)
                             .appBarTypography()
                         } label: {
@@ -1132,6 +1297,7 @@ private struct InstalledTopicsSheet: View {
                         }
                         .accessibilityIdentifier("library.publisherTopic.\(topic.id)")
                     }
+                    .nativeSheetTopEdgeBlur()
                 } else if loading {
                     ProgressView()
                 } else {

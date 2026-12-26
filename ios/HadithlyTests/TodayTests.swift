@@ -2,27 +2,67 @@ import XCTest
 @testable import Hadithly
 
 final class TodayTests: XCTestCase {
-    @MainActor
-    func testContinueCoverUsesOnlyTheExactEdition() {
-        for (index, collection) in ReaderModels.collections.enumerated() {
-            XCTAssertEqual(ContinueReadingHero.coverPosition(for: collection.slug), index + 1)
-        }
-        XCTAssertEqual(ContinueReadingHero.coverPosition(for: "samt-bukhari"), 0)
-        XCTAssertEqual(ContinueReadingHero.coverPosition(for: "samt-muwatta-malik"), 0)
+    func testHomePlusMotionAndRoutingNeverCarryAnotherAccountOrActiveEntitlement() {
+        let guest = ReadingActivityScope.guest
+        let a = ReadingActivityScope.localAccount(.init(id: "a-session", subject: "A"))
+        let renewed = ReadingActivityScope.localAccount(.init(id: "a-new", subject: "A"))
+        let b = ReadingActivityScope.localAccount(.init(id: "b-session", subject: "B"))
+        XCTAssertTrue(HomePlusMotionPolicy.isVisible(scope: guest, confirmedPlus: false, privatePreview: false))
+        XCTAssertTrue(HomePlusMotionPolicy.isVisible(scope: a, confirmedPlus: false, privatePreview: false))
+        XCTAssertFalse(HomePlusMotionPolicy.isVisible(scope: a, confirmedPlus: true, privatePreview: false))
+        XCTAssertFalse(HomePlusMotionPolicy.isVisible(scope: nil, confirmedPlus: false, privatePreview: false))
+        XCTAssertFalse(HomePlusMotionPolicy.isVisible(scope: guest, confirmedPlus: false, privatePreview: true))
+        XCTAssertTrue(HomePlusMotionPolicy.permits(requested: a, current: a, confirmedPlus: false, homeVisible: true))
+        XCTAssertFalse(HomePlusMotionPolicy.permits(requested: a, current: b, confirmedPlus: false, homeVisible: true))
+        XCTAssertFalse(HomePlusMotionPolicy.permits(requested: a, current: renewed, confirmedPlus: false, homeVisible: true))
+        XCTAssertFalse(HomePlusMotionPolicy.permits(requested: guest, current: a, confirmedPlus: false, homeVisible: true))
+        XCTAssertFalse(HomePlusMotionPolicy.permits(requested: a, current: a, confirmedPlus: true, homeVisible: true))
+        XCTAssertFalse(HomePlusMotionPolicy.permits(requested: a, current: a, confirmedPlus: false, homeVisible: false))
+        XCTAssertTrue(HomePlusMotionPolicy.allowsMotion(reduced: false, lowPower: false, homeVisible: true))
+        XCTAssertFalse(HomePlusMotionPolicy.allowsMotion(reduced: true, lowPower: false, homeVisible: true))
+        XCTAssertFalse(HomePlusMotionPolicy.allowsMotion(reduced: false, lowPower: true, homeVisible: true))
+        XCTAssertFalse(HomePlusMotionPolicy.allowsMotion(reduced: false, lowPower: false, homeVisible: false))
+        XCTAssertLessThanOrEqual(HomePlusMotionPolicy.tapDuration, 0.35)
+        XCTAssertEqual(HomePlusMotionPolicy.revealHold, 0.10)
+        XCTAssertLessThanOrEqual(HomePlusMotionPolicy.tapDuration + HomePlusMotionPolicy.revealHold, 0.42)
+        XCTAssertEqual(142 * HomePlusMotionPolicy.visibleWordmarkRatio, 17.24, accuracy: 0.01)
     }
 
-    func testContinueHeroSelectsNewestUsableEntryAndHidesAnEmptyHistory() {
-        let hadith = HadithRef(
-            hadithId: "h1", collectionSlug: "bukhari", collectionName: "Sahih al-Bukhari",
-            volumeId: "v1", hadithNumber: "1", arabicText: "", englishText: nil,
-            referenceDisplay: "Sahih al-Bukhari 1")
-        let earlier = ProgressEntry(
-            collectionSlug: "bukhari", hadith: hadith, updatedAt: Date(timeIntervalSince1970: 1))
-        let newest = ProgressEntry(collectionSlug: "bukhari", hadith: hadith, updatedAt: Date(timeIntervalSince1970: 2))
-        let missing = ProgressEntry(collectionSlug: "muslim", hadith: nil, updatedAt: Date(timeIntervalSince1970: 3))
-        XCTAssertNil(ContinueReadingHero.newest(in: []))
-        XCTAssertNil(ContinueReadingHero.newest(in: [missing]))
-        XCTAssertEqual(ContinueReadingHero.newest(in: [missing, earlier, newest]), newest)
+    @MainActor
+    func testHomeCoverUsesArtworkForTheActualWork() {
+        for (index, collection) in ReaderModels.collections.enumerated() {
+            XCTAssertEqual(HomeReadingHistory.coverPosition(for: collection.slug), index + 1)
+        }
+        XCTAssertEqual(HomeReadingHistory.coverPosition(for: "samt-bukhari"), 1)
+        XCTAssertEqual(HomeReadingHistory.coverPosition(for: "fawaz-bukhari"), 1)
+        XCTAssertEqual(HomeReadingHistory.coverPosition(for: "samt-muwatta-malik"), 0)
+    }
+
+    @MainActor
+    func testHomeHistoryKeepsThreeDistinctWorksByRecencyAndExactReaderPositions() throws {
+        func entry(_ slug: String, _ time: Double, _ hadith: String) throws -> ProgressEntry {
+            let date = Date(timeIntervalSince1970: time)
+            let position = try XCTUnwrap(ReadingPosition.legacy(
+                collectionSlug: slug, providerHadithId: hadith, volumeId: "1",
+                updatedAt: date.millisecondsSinceEpoch))
+            return ProgressEntry(
+                collectionSlug: slug,
+                hadith: HadithRef(hadithId: slug + ":" + hadith, collectionSlug: slug, collectionName: slug,
+                    volumeId: "1", hadithNumber: hadith, arabicText: "", englishText: nil, referenceDisplay: hadith),
+                position: position, updatedAt: date)
+        }
+        let bukhari = try entry("bukhari", 60, "89")
+        let bukhariOther = try entry("samt-bukhari", 70, "90")
+        let muslim = try entry("muslim", 50, "25")
+        let dawud = try entry("abu-dawood", 40, "11")
+        let old = try entry("tirmidhi", 30, "17")
+        let missing = ProgressEntry(collectionSlug: "ibn-majah", hadith: nil, updatedAt: .now)
+        let recent = HomeReadingHistory.recent(entries: [muslim, bukhari, old, bukhariOther, missing, dawud], guest: [])
+        XCTAssertEqual(recent.map(\.slug), ["samt-bukhari", "muslim", "abu-dawood"])
+        XCTAssertEqual(recent.map { $0.target.position }, [bukhariOther.position, muslim.position, dawud.position])
+        XCTAssertTrue(recent.allSatisfy { $0.target.guestPosition == nil })
+        XCTAssertEqual(HomeReadingHistory.recommendations, ["bukhari", "muslim", "abu-dawood"])
+        XCTAssertTrue(HomeReadingHistory.recent(entries: [missing], guest: []).isEmpty)
     }
 
     func testContinueHeroProgressRequiresAVerifiedWholeHadithOrdinalAndTotal() throws {
@@ -68,6 +108,43 @@ final class TodayTests: XCTestCase {
         let reduced = ScenicScroll(offset: 400, height: 400, reduceMotion: true)
         XCTAssertEqual(reduced.translation, 0)
         XCTAssertEqual(reduced.opacity, 0)
+    }
+
+    @MainActor
+    func testTabSceneryPreservesOriginalProfilesAndSavedOnlyFades() {
+        let motion = TabSceneryTransition(selection: ScenicTab.home.rawValue)
+        motion.recordOffset(80, tab: .home)
+        motion.recordOffset(30, tab: .library)
+        let home = motion.pose(at: Date())
+        XCTAssertEqual(home.fraction, 0.56)
+        XCTAssertEqual(home.visibility, 0.64)
+        motion.select(ScenicTab.library.rawValue, reduceMotion: false)
+        let library = motion.pose(at: Date().addingTimeInterval(1))
+        XCTAssertEqual(library.fraction, 0.50)
+        XCTAssertEqual(library.visibility, 0.56)
+        XCTAssertEqual(library.offset, 30)
+        motion.finish()
+        motion.select(ScenicTab.saved.rawValue, reduceMotion: false)
+        let saved = motion.pose(at: Date().addingTimeInterval(1))
+        XCTAssertEqual(saved.fraction, library.fraction)
+        XCTAssertEqual(saved.visibility, library.visibility)
+        XCTAssertEqual(saved.offset, library.offset)
+        XCTAssertEqual(saved.opacity, 0)
+        motion.finish()
+        motion.select(ScenicTab.home.rawValue, reduceMotion: true)
+        XCTAssertFalse(motion.animating)
+        XCTAssertEqual(motion.pose(at: Date()), home)
+    }
+
+    func testTabSceneryInterpolatesProfilesWithoutChangingEndpoints() {
+        let home = TabSceneryPose.settled(.home, offset: 80)
+        let library = TabSceneryPose.settled(.library, offset: 30)
+        XCTAssertEqual(home.interpolated(to: library, progress: 0), home)
+        XCTAssertEqual(home.interpolated(to: library, progress: 1), library)
+        let inBetween = home.interpolated(to: library, progress: 0.5)
+        XCTAssertEqual(inBetween.fraction, 0.53, accuracy: 0.0001)
+        XCTAssertEqual(inBetween.visibility, 0.60, accuracy: 0.0001)
+        XCTAssertEqual(inBetween.offset, 55, accuracy: 0.0001)
     }
 
     func testOnboardingNotificationPromptOnlyOnUncoveredToday() {

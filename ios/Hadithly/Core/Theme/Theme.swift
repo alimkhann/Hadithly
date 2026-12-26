@@ -48,6 +48,10 @@ enum Theme {
         static let panel = RoundedRectangle(cornerRadius: 20, style: .continuous)
     }
 
+    enum Paywall {
+        static let selectedGlow = [Color(hex: "37634D"), Color(hex: "213E32"), Color(hex: "14291F")]
+    }
+
     enum Typography {
         static let actionSymbol = Font.body.weight(.medium)
     }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_app_icon">Значок приложения</string>
+    <string name="app_icon_default">Вади-Рам</string>
+    <string name="app_icon_current">Текущий значок</string>
+    <string name="app_icon_apply">Изменить значок</string>
+    <string name="app_icon_unknown">Неизвестно</string>
+    <string name="app_icon_failed">Не удалось изменить значок. Попробуйте ещё раз.</string>
+    <string name="app_icon_erg_chebbi">Эрг-Шебби</string>
+    <string name="app_icon_al_ahsa">Аль-Ахса</string>
+    <string name="app_icon_petra">Петра</string>
+    <string name="app_icon_sinai">Синай</string>
+    <string name="app_icon_musandam">Побережье Мусандам</string>
+</resources>

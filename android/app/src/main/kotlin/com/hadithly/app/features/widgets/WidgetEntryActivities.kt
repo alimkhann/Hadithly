@@ -43,7 +43,19 @@ class ContinueWidgetEntryActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         startActivity(Intent(this, MainActivity::class.java).apply {
-            putExtra("widgetContinue", true)
+            putExtra("widgetContinue", hasVerifiedWidgetAccess(application as HadithlyApplication))
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        })
+        finish()
+    }
+}
+
+class ReadingWidgetEntryActivity : Activity() {
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        val route = com.hadithly.app.core.widgets.ReadingWidgetRoute.fromAction(intent.action)
+        if (route != null) startActivity(Intent(this, MainActivity::class.java).apply {
+            if (hasVerifiedWidgetAccess(application as HadithlyApplication)) action = route.action
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         })
         finish()

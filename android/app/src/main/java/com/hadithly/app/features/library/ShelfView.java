@@ -20,6 +20,8 @@ public final class ShelfView extends TextureView implements TextureView.SurfaceT
     private final Listener listener;
     private String[] titles = {};
     private int[] covers = {};
+    private String[] authoredTextures = {};
+    private int[] clothColors = {};
     private Typeface spineTypeface = Typeface.DEFAULT;
     private ShelfRenderer renderer;
     private VelocityTracker tracker;
@@ -37,19 +39,21 @@ public final class ShelfView extends TextureView implements TextureView.SurfaceT
         setClickable(true);
     }
 
-    public void bind(String[] titles, int[] covers, int selected, boolean rtl, boolean animated, Typeface spineTypeface) {
-        if (titles.length == 0 || covers.length != titles.length) throw new IllegalArgumentException("Invalid catalog");
+    public void bind(String[] titles, int[] covers, String[] authoredTextures, int[] clothColors, int selected, boolean rtl, boolean animated, Typeface spineTypeface) {
+        if (titles.length == 0 || covers.length != titles.length || authoredTextures.length != titles.length || clothColors.length != titles.length) throw new IllegalArgumentException("Invalid catalog");
         this.animated = animated;
-        boolean reload = this.titles != titles || this.covers != covers || !this.spineTypeface.equals(spineTypeface);
+        boolean reload = this.titles != titles || this.covers != covers || this.authoredTextures != authoredTextures || this.clothColors != clothColors || !this.spineTypeface.equals(spineTypeface);
         if (!reload && this.rtl == rtl) return;
         this.rtl = rtl;
         if (reload) {
             cancelGlide();
             this.titles = titles;
             this.covers = covers;
+            this.authoredTextures = authoredTextures;
+            this.clothColors = clothColors;
             this.spineTypeface = spineTypeface;
             cursor = active = ShelfPose.wrap(selected, titles.length);
-            if (renderer != null) renderer.catalog(titles, covers, spineTypeface);
+            if (renderer != null) renderer.catalog(titles, covers, authoredTextures, clothColors, spineTypeface);
         }
         update(cursor);
     }
@@ -59,7 +63,7 @@ public final class ShelfView extends TextureView implements TextureView.SurfaceT
                 () -> post(() -> { if (getSurfaceTexture() == texture) listener.unavailable(); }));
         renderer.resize(width, height);
         renderer.seek(cursor, rtl);
-        renderer.catalog(titles, covers, spineTypeface);
+        renderer.catalog(titles, covers, authoredTextures, clothColors, spineTypeface);
     }
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int width, int height) {
         if (renderer != null) renderer.resize(width, height);

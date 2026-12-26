@@ -6,6 +6,49 @@ import XCTest
 /// exist with English, Arabic, and Urdu localizations, and the plural fixture
 /// carries the Arabic plural categories.
 final class LocalizationCatalogTests: XCTestCase {
+    func testProviderHistoryPrefersClerkAndOnlyUsesLocalReceiptWhenAbsent() {
+        XCTAssertEqual(AuthProviderBrand.lastUsed(strategy: .oauth(.google), locallyProven: "apple"), .google)
+        XCTAssertEqual(AuthProviderBrand.lastUsed(strategy: .oauth(.apple), locallyProven: "google"), .apple)
+        XCTAssertEqual(AuthProviderBrand.lastUsed(strategy: .idToken(.apple), locallyProven: ""), .apple)
+        XCTAssertNil(AuthProviderBrand.lastUsed(strategy: .password, locallyProven: "google"))
+        XCTAssertNil(AuthProviderBrand.lastUsed(strategy: .unknown("unrecognized"), locallyProven: "google"))
+        XCTAssertEqual(AuthProviderBrand.lastUsed(strategy: nil, locallyProven: "apple"), .apple)
+        XCTAssertNil(AuthProviderBrand.lastUsed(strategy: nil, locallyProven: ""))
+    }
+
+    func testConnectedProviderMarksRequireVerifiedExternalAccountAndDeduplicate() {
+        func external(_ provider: String, _ status: Verification.Status?) -> ExternalAccount {
+            ExternalAccount(id: provider, identificationId: provider, provider: provider,
+                providerUserId: "fixture", emailAddress: "reader@example.invalid", approvedScopes: "",
+                publicMetadata: .object([:]), verification: status.map { Verification(status: $0) })
+        }
+        XCTAssertEqual(AuthProviderBrand.connected(from: [
+            external("oauth_google", .verified), external("google", .verified),
+            external("oauth_apple", .unverified), external("oauth_github", .verified),
+            external("apple", nil)
+        ]), [.google])
+        XCTAssertEqual(AuthProviderBrand.connected(from: [
+            external("oauth_google", .verified), external("oauth_apple", .verified)
+        ]), [.apple, .google])
+        XCTAssertEqual(AuthProviderBrand.connected(from: []), [])
+    }
+
+    @MainActor
+    func testProviderAttemptLeaseRejectsConcurrentAndStaleRelease() {
+        let lease = ProviderAttemptLease()
+        let first = UUID(), next = UUID()
+        XCTAssertTrue(lease.begin(first))
+        XCTAssertFalse(lease.begin(next))
+        lease.finish(next)
+        XCTAssertEqual(lease.owner, first)
+        lease.finish(first)
+        XCTAssertTrue(lease.begin(next))
+        lease.finish(first)
+        XCTAssertEqual(lease.owner, next)
+        lease.finish(next)
+        XCTAssertNil(lease.owner)
+    }
+
     func testAuthFailureSelectionUsesCodesAndNeverProviderText() throws {
         let cases: [(String, AuthFailureMessage)] = [
             ("form_password_incorrect", .password), ("form_code_incorrect", .code), ("totp_incorrect_code", .code),

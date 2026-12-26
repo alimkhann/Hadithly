@@ -95,8 +95,8 @@ final class TranslationQ1UITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Translation allowance used"].exists)
         XCTAssertTrue(app.staticTexts["reader.translationRetryAt"].firstMatch.exists)
         plans.tap()
-        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 8))
-        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["paywall.close"].waitForExistence(timeout: 8))
+        app.buttons["paywall.close"].tap()
         XCTAssertTrue(plans.waitForExistence(timeout: 8))
     }
 
@@ -196,20 +196,21 @@ final class TranslationQ1UITests: XCTestCase {
         let plans = app.buttons["reader.quotaPaywall"]
         XCTAssertTrue(plans.waitForExistence(timeout: 10))
         plans.tap()
+        for _ in 0..<5 where !app.staticTexts["5"].isHittable { app.swipeUp() }
         XCTAssertTrue(
             app.staticTexts.matching(NSPredicate(format: "label == %@", "New AI translations per rolling 7 days."))
                 .firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["5"].exists)
         XCTAssertTrue(app.staticTexts["100"].exists)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", "Use Pro on your own iOS and Android devices with the same Hadithly account. Family Sharing is off.")).firstMatch.exists)
-        app.buttons["paywall.more"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", "Use Hadithly+ on your own iOS and Android devices with the same Hadithly account. Family Sharing is off.")).firstMatch.exists)
+        for _ in 0..<6 where !app.buttons["paywall.restore"].isHittable { app.swipeUp() }
         XCTAssertTrue(app.buttons["paywall.restore"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Weekly"].exists)
         let restore = app.buttons["paywall.restore"]
         if !restore.isHittable { app.swipeUp() }
         restore.tap()
         XCTAssertTrue(app.staticTexts["Use your original Hadithly account to finish or restore this purchase."].waitForExistence(timeout: 5))
-        app.buttons["Close"].tap()
+        app.buttons["paywall.close"].tap()
         XCTAssertTrue(plans.waitForExistence(timeout: 5))
     }
 }

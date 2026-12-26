@@ -29,3 +29,16 @@ private fun scenicStops(strength: Float) = listOf(
     .99f to 0f,
     1f to 0f
 )
+
+/** Interpolate the original crop and veil, not two independently rendered scenery layers. */
+internal fun rootSceneryHeight(viewportHeight: Float, libraryBlend: Float): Float =
+    lerpScenery(WadiBackdropProfile.Home.height(viewportHeight),
+        WadiBackdropProfile.Library.height(viewportHeight), libraryBlend)
+
+internal fun rootSceneryStops(libraryBlend: Float, dim: Float): List<Pair<Float, Float>> =
+    WadiBackdropProfile.Home.stops.zip(WadiBackdropProfile.Library.stops).map { (home, library) ->
+        home.first to lerpScenery(home.second, library.second, libraryBlend) * (1f - dim.coerceIn(0f, 1f))
+    }
+
+private fun lerpScenery(start: Float, end: Float, fraction: Float): Float =
+    start + (end - start) * fraction.coerceIn(0f, 1f)

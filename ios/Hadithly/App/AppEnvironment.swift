@@ -1,4 +1,5 @@
 import Combine
+import CryptoKit
 import Foundation
 import ConvexMobile
 import ClerkConvex
@@ -13,6 +14,7 @@ struct AppConfig {
     let privacyPolicyURL: URL?
     let termsOfUseURL: URL?
     let protectedCorpusEnabled: Bool
+    let languageRequestsEnabled: Bool
     let isExternalTestFlight: Bool
 
     static func hasBackendEndpoint(_ endpoint: String) -> Bool {
@@ -23,6 +25,31 @@ struct AppConfig {
         let host = hostName.hasSuffix(".") ? String(hostName.dropLast()) : hostName
         return !host.isEmpty && host != "invalid" && !host.hasSuffix(".invalid")
     }
+
+    #if DEBUG && HADITHLY_FUNCTIONAL_LOCAL_PREVIEW
+    private static func isValidOptionalOwnerQaKey(_ value: Any?) -> Bool {
+        guard let value else { return true }
+        guard let key = value as? String else { return false }
+        return key.utf8.count == 64 && key.allSatisfy { $0.isHexDigit && !$0.isUppercase }
+    }
+
+    private static func isFunctionalPreviewEndpoint(_ endpoint: String) -> Bool {
+        guard let url = URLComponents(string: endpoint), url.scheme == "http",
+            url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+            url.path.isEmpty, let port = url.port, (1024..<65535).contains(port), let host = url.host
+        else { return false }
+        #if targetEnvironment(simulator)
+        if host == "127.0.0.1" { return true }
+        #endif
+        let address = host.split(separator: ".", omittingEmptySubsequences: false)
+        let octets = address.compactMap { UInt8($0) }
+        guard address.count == 4, octets.count == 4, octets.map(String.init).joined(separator: ".") == host else {
+            return false
+        }
+        return octets[0] == 10 || (octets[0] == 172 && (16...31).contains(octets[1])) ||
+            (octets[0] == 192 && octets[1] == 168)
+    }
+    #endif
 
     init(infoDictionary: [String: Any]? = Bundle.main.infoDictionary) {
         let info = infoDictionary ?? [:]
@@ -37,17 +64,38 @@ struct AppConfig {
                     + "Copy ios/Secrets.xcconfig.example to ios/Secrets.xcconfig."
             )
         }
+        #if DEBUG && HADITHLY_FUNCTIONAL_LOCAL_PREVIEW
+        guard Bundle.main.bundleIdentifier == "com.hadithly.live-preview.functional",
+            Self.isFunctionalPreviewEndpoint(convexURL),
+            clerkPublishableKey.hasPrefix("pk_test_"),
+            (info["RevenueCatAPIKey"] as? String ?? "").isEmpty,
+            (info["DiagnosticsDSN"] as? String ?? "").isEmpty,
+            info["ProtectedCorpusEnabled"] as? String == "NO",
+            Self.isValidOptionalOwnerQaKey(info["LocalQaKey"])
+        else {
+            fatalError("The functional preview requires its own bundle and a local Development configuration.")
+        }
+        #endif
         self.convexURL = convexURL
         self.clerkPublishableKey = clerkPublishableKey
         self.revenueCatAPIKey = info["RevenueCatAPIKey"] as? String ?? ""
         self.privacyPolicyURL = (info["PrivacyPolicyURL"] as? String).flatMap(URL.init(string:))
         self.termsOfUseURL = (info["TermsOfUseURL"] as? String).flatMap(URL.init(string:))
         self.protectedCorpusEnabled = info["ProtectedCorpusEnabled"] as? String == "YES"
+        self.languageRequestsEnabled = info["LanguageRequestsEnabled"] as? String == "YES"
         self.isExternalTestFlight = info["HadithlyReleaseChannel"] as? String == "testflight-beta"
     }
 }
 
 enum AppMode {
+    static let isFunctionalLocalPreview: Bool = {
+        #if DEBUG && HADITHLY_FUNCTIONAL_LOCAL_PREVIEW
+        true
+        #else
+        false
+        #endif
+    }()
+
     static let isPrivatePreview: Bool = {
         #if FAWAZ_PREVIEW
         true
@@ -105,6 +153,7 @@ final class AppEnvironment {
     let savedSafety: SavedSafetyPreferences
     let offline: OfflineStore
     let widgetProgress = LibraryModel()
+    let readingActivity = ReadingActivity()
     private let dailyWidgetWrites = DailyWidgetWriteFence()
     let links = LinkRouter()
 
@@ -114,6 +163,13 @@ final class AppEnvironment {
     private(set) var notificationSyncFailed = false
 
     private var authStateCancellable: AnyCancellable?
+    @ObservationIgnored private var localSignInSync: (id: UUID, session: LibrarySyncSession, task: Task<Void, Never>)?
+    @ObservationIgnored private var widgetAccessOwner: LibrarySyncSession?
+    @ObservationIgnored private var widgetAccessPurchaseRevision: Int?
+    @ObservationIgnored private var widgetAccessExpiry: Date?
+    @ObservationIgnored private var widgetAccessVerification: Task<Void, Never>?
+    @ObservationIgnored private var widgetAccessRetryAt: Date?
+
 
     init(config: AppConfig = AppConfig(), guestData: GuestDataStore? = nil) {
         // A rotation fixture may run in the installed app's container on a paired phone.
@@ -135,7 +191,9 @@ final class AppEnvironment {
         if AutomationContext.allows("-LA1SyntheticCrash") { CrashReporting.shared.setConsent(true) }
         #endif
         #if DEBUG
-        if !AppMode.isPrivatePreview, !AutomationContext.isActive || AutomationContext.allows("-LA1SyntheticCrash") {
+        if !AppMode.isPrivatePreview, !AppMode.isFunctionalLocalPreview,
+            !AutomationContext.isActive || AutomationContext.allows("-LA1SyntheticCrash")
+        {
             CrashReporting.shared.startIfConsented()
         }
         #else
@@ -160,8 +218,19 @@ final class AppEnvironment {
             }
         }
         self.config = config
+        #if DEBUG || DIAGNOSTICS_VERIFICATION
+        let analyticsFixture = config.convexURL == "https://example.invalid"
+            && config.clerkPublishableKey == "pk_test_" + Data("example.invalid$".utf8).base64EncodedString()
+            && !AppMode.isFunctionalLocalPreview && !AppMode.isPrivatePreview
+        let analyticsDefaults = analyticsFixture ? UserDefaults(suiteName: "hadithly.analytics.fixture")! : defaults
+        let analyticsAllowed = analyticsFixture
+        #else
+        let analyticsDefaults = defaults
+        let analyticsAllowed = !AppMode.isPrivatePreview
+        #endif
         self.analytics = UsageStatistics(
-            cloudURL: dataURL, defaults: defaults, collectionAllowed: !config.isExternalTestFlight)
+            cloudURL: dataURL, defaults: analyticsDefaults,
+            collectionAllowed: analyticsAllowed && !config.isExternalTestFlight)
         self.guestData = guestData ?? GuestDataStore(inMemory: isolatedReading)
         if !AppMode.isPrivatePreview {
             Clerk.configure(
@@ -169,7 +238,7 @@ final class AppEnvironment {
                 options: isolatedReading
                     ? .init(
                         telemetryEnabled: false, keychainConfig: .init(service: fixtureNamespace), proxyUrl: dataURL)
-                    : .init(telemetryEnabled: !config.isExternalTestFlight))
+                    : .init(telemetryEnabled: !config.isExternalTestFlight && !AppMode.isFunctionalLocalPreview))
         }
         self.purchases = PurchaseManager(
             apiKey: isolatedReading ? "" : config.revenueCatAPIKey,
@@ -178,7 +247,9 @@ final class AppEnvironment {
         let store = PreferencesStore(userDefaults: defaults)
         self.preferences = store
         self.readerExperience = ReaderExperiencePreferences(defaults: defaults)
-        if !isolatedReading { WidgetSnapshotStore.saveUILocale(store.preferences.uiLocale) }
+        if !isolatedReading {
+            WidgetSnapshotStore.saveUILocale(store.preferences.uiLocale)
+        }
         self.savedSafety = SavedSafetyPreferences(defaults: defaults)
         #if FAWAZ_PREVIEW
         self.convex = ConvexClientWithAuth(deploymentUrl: dataURL, authProvider: PrivatePreviewAuthProvider())
@@ -375,9 +446,13 @@ final class AppEnvironment {
             Self.offlineAnchors(for: slug, library: library, content: offline?.installedCuratedManifest(for: slug))
         }
         self.push = PushNotificationManager.shared
-        if !isolatedReading { self.widgetProgress.start(convex: convex) }
+        if !isolatedReading, currentLibrarySession() != nil {
+            self.widgetProgress.start(convex: convex, scope: library.actionScope)
+        } else {
+            self.widgetProgress.stop()
+        }
         self.push.uploadHandler = { [weak self] token in
-            guard !isolatedReading, let self, Clerk.shared.session != nil else { return }
+            guard !isolatedReading, !AppMode.isFunctionalLocalPreview, let self, Clerk.shared.session != nil else { return }
             let prefs = self.preferences.preferences
             let tzOffsetMinutes = Double(-TimeZone.current.secondsFromGMT() / 60)
             try? await self.convex.mutation(
@@ -408,6 +483,10 @@ final class AppEnvironment {
             self.startDailyWidgetRefresh()
         }
 
+        if !isolatedReading {
+            readingActivity.invalidateWidgetSnapshot = { WidgetSnapshotStore.saveReadingActivity(nil) }
+        }
+
         // Personal-data subscriptions must follow the Convex session: a
         // subscription opened before authentication errors and stays empty.
         if !AppMode.isPrivatePreview {
@@ -434,37 +513,223 @@ final class AppEnvironment {
     /// Completion never clears the guest store.
     func completeSignIn() async {
         guard let session = currentLibrarySession() else { return }
+        if AppMode.isFunctionalLocalPreview {
+            // The local onboarding route and restored-session observer may arrive
+            // together. Join one owned sync rather than write twice.
+            if let task = scheduleLocalSignInSync(for: session) { await task.value }
+        } else {
+            await performSignInSync(session)
+        }
+    }
+
+    /// A verified Clerk session may enter the local app while its backend
+    /// synchronization is unavailable. This never grants corpus/purchase access.
+    @discardableResult
+    func scheduleLocalSignInSync(for session: LibrarySyncSession) -> Task<Void, Never>? {
+        guard AppMode.isFunctionalLocalPreview, currentLibrarySession() == session else { return nil }
+        if let active = localSignInSync, active.session == session { return active.task }
+        localSignInSync?.task.cancel()
+        let id = UUID()
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.traceLocalSignInSync("background sync started")
+            defer {
+                if self.localSignInSync?.id == id { self.localSignInSync = nil }
+                self.traceLocalSignInSync("background sync ended")
+            }
+            await self.performSignInSync(session)
+        }
+        localSignInSync = (id, session, task)
+        return task
+    }
+
+    private func traceLocalSignInSync(_ stage: String) {
+        #if DEBUG
+        if AppMode.isFunctionalLocalPreview { print("Functional preview account sync: \(stage)") }
+        #endif
+    }
+
+    private func localSyncMayContinue(_ session: LibrarySyncSession) -> Bool {
+        currentLibrarySession() == session && (!AppMode.isFunctionalLocalPreview || !Task.isCancelled)
+    }
+
+    private func performSignInSync(_ session: LibrarySyncSession) async {
+        guard localSyncMayContinue(session) else { return }
         let pendingNotification = OnboardingNotificationGrant.claim(subject: session.subject)
-        guard await waitForConvexAuthentication(), currentLibrarySession() == session else {
-            if pendingNotification && currentLibrarySession() == session { notificationSyncFailed = true }
+        traceLocalSignInSync("waiting for Convex authentication")
+        guard await waitForConvexAuthentication(), localSyncMayContinue(session) else {
+            if pendingNotification && localSyncMayContinue(session) { notificationSyncFailed = true }
+            if AppMode.isFunctionalLocalPreview && localSyncMayContinue(session) {
+                lastSyncSummary = String(localized: "Saved items could not load")
+            }
+            traceLocalSignInSync("Convex authentication unavailable or session changed")
             return
         }
+        traceLocalSignInSync("activating library sync")
         await librarySync.activate(session)
-        guard currentLibrarySession() == session, librarySync.owner?.subject == session.subject else {
-            if pendingNotification && currentLibrarySession() == session { notificationSyncFailed = true }
+        guard localSyncMayContinue(session), librarySync.owner?.subject == session.subject else {
+            if pendingNotification && localSyncMayContinue(session) { notificationSyncFailed = true }
             return
         }
         do {
             let context = try librarySync.captureWriteContext()
             let capability = try librarySync.capability(for: context)
+            traceLocalSignInSync("ensuring account")
             let _: String? = try await convex.mutation("users:ensureCurrentUser", with: ["capability": capability,
                 "preferredLanguage": preferences.preferences.translationLocale,
                 "readerPreferences": Self.wireDict(for: preferences.preferences)])
-            guard currentLibrarySession() == session else { return }
+            guard localSyncMayContinue(session) else { return }
+            traceLocalSignInSync("adopting preferences")
             await adoptServerPreferences(capability: capability, session: session)
-            guard currentLibrarySession() == session else { return }
+            guard localSyncMayContinue(session) else { return }
+            traceLocalSignInSync("reconciling purchase identity")
             await purchases.logIn(appUserID: session.subject)
-            guard currentLibrarySession() == session else { return }
+            guard localSyncMayContinue(session) else { return }
             lastSyncSummary = nil
             library.refresh()
+            traceLocalSignInSync("syncing notifications")
             await push.uploadTokenIfNeeded()
+            if AppMode.isFunctionalLocalPreview && !localSyncMayContinue(session) { return }
             await syncOnboardingNotification(session: session)
+            traceLocalSignInSync("sync complete")
         } catch {
-            if currentLibrarySession() == session {
+            if localSyncMayContinue(session) {
                 lastSyncSummary = String(localized: "Saved items could not load")
                 if pendingNotification { notificationSyncFailed = true }
             }
+            traceLocalSignInSync("sync unavailable")
         }
+    }
+
+    /// A pending durable account deletion withholds all local reading stats,
+    /// including across relaunch. An unreadable deletion ledger fails closed.
+    private static func legacyReadingWidgetAppearanceKey(_ subject: String) -> String {
+        let digest = SHA256.hash(data: Data(subject.utf8)).map { String(format: "%02x", $0) }.joined()
+        return "readingWidget.appearance.v1.\(digest)"
+    }
+
+    var canCustomizeReadingWidgets: Bool {
+        guard case .localAccount(let session)? = currentReadingActivityScope(Clerk.shared),
+              session == currentLibrarySession(), permitsReadingActivity(.localAccount(session)) else { return false }
+        return purchases.hasProEntitlement
+    }
+
+    var currentWidgetAppearance: ReadingWidgetAppearance {
+        switch preferences.preferences.appScenery(systemDark: false) {
+        case .original: .wadiRum
+        case .paper: .ergChebbi
+        case .quiet: .alAhsa
+        case .classic: .petra
+        case .bold: .sinai
+        case .serene: .musandam
+        }
+    }
+
+    var currentWidgetShowsScenery: Bool {
+        UserDefaults.standard.object(forKey: "scenery.app.image") as? Bool ?? true
+    }
+
+    func updateWidgetStyle() {
+        guard readingActivity.invalidateWidgetSnapshot != nil else { return }
+        WidgetSnapshotStore.saveWidgetStyle(.init(appearance: currentWidgetAppearance, showsScenery: currentWidgetShowsScenery))
+    }
+
+    func updateReadingWidget(scope: ReadingActivityScope?) {
+        guard readingActivity.invalidateWidgetSnapshot != nil else { return }
+        updateWidgetStyle()
+        guard let scope, permitsReadingActivity(scope), currentReadingActivityScope(Clerk.shared) == scope else {
+            clearWidgetPremiumAccess()
+            WidgetSnapshotStore.saveReadingActivity(nil)
+            return
+        }
+        updateWidgetAccess(scope: scope)
+        // Styling is shared across all widget providers, independently from
+        // reading history. Never persist an unbounded paid color in a snapshot.
+        WidgetSnapshotStore.saveReadingActivity(readingActivity.widgetSnapshot(scope: scope, locale: preferences.preferences.uiLocale))
+    }
+
+    private func clearWidgetPremiumAccess() {
+        widgetAccessVerification?.cancel()
+        widgetAccessVerification = nil
+        widgetAccessOwner = nil
+        widgetAccessPurchaseRevision = nil
+        widgetAccessExpiry = nil
+        widgetAccessRetryAt = nil
+        if readingActivity.invalidateWidgetSnapshot != nil { WidgetSnapshotStore.savePremiumWidgetAccess(nil) }
+    }
+
+    private func widgetAccessIsCurrent(_ session: LibrarySyncSession, revision: Int) -> Bool {
+        widgetAccessOwner == session && widgetAccessPurchaseRevision == revision &&
+            purchases.operationRevision == revision && currentLibrarySession() == session &&
+            currentReadingActivityScope(Clerk.shared) == .localAccount(session) && canCustomizeReadingWidgets
+    }
+
+    private func publishWidgetAccess() {
+        guard let owner = widgetAccessOwner, let revision = widgetAccessPurchaseRevision,
+              widgetAccessIsCurrent(owner, revision: revision),
+              let expiry = widgetAccessExpiry, expiry > .now else {
+            WidgetSnapshotStore.savePremiumWidgetAccess(nil)
+            return
+        }
+        WidgetSnapshotStore.savePremiumWidgetAccess(.init(expiresAt: expiry))
+    }
+
+    private func updateWidgetAccess(scope: ReadingActivityScope) {
+        guard case .localAccount(let session) = scope, canCustomizeReadingWidgets else {
+            clearWidgetPremiumAccess()
+            return
+        }
+        let revision = purchases.operationRevision
+        if widgetAccessOwner != session || widgetAccessPurchaseRevision != revision {
+            clearWidgetPremiumAccess()
+            widgetAccessOwner = session
+            widgetAccessPurchaseRevision = revision
+        }
+        publishWidgetAccess()
+        guard widgetAccessVerification == nil, widgetAccessRetryAt.map({ $0 <= .now }) ?? true else { return }
+        // Only one owner-scoped status stream. It gates the paid widget types
+        // independently of the chosen device appearance.
+        widgetAccessVerification = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let stream = self.convex.subscribe(to: "subscriptions:getStatus", yielding: SubscriptionStatus.self)
+                for try await status in stream.values {
+                    guard !Task.isCancelled, self.widgetAccessIsCurrent(session, revision: revision) else { return }
+                    let now = Date.now.timeIntervalSince1970 * 1000
+                    if status.accountId == session.subject, status.subscriptionTier == "pro",
+                       let expiry = status.entitlementExpiresAt, expiry.isFinite, expiry > now {
+                        self.widgetAccessExpiry = Date(timeIntervalSince1970: expiry / 1000)
+                    } else {
+                        self.widgetAccessExpiry = nil
+                    }
+                    self.publishWidgetAccess()
+                }
+            } catch {
+                guard !Task.isCancelled, self.widgetAccessIsCurrent(session, revision: revision) else { return }
+            }
+            guard !Task.isCancelled, self.widgetAccessIsCurrent(session, revision: revision) else { return }
+            // Keep an already verified, finite grant valid offline until its
+            // actual expiry. A server "free" event clears it immediately.
+            self.widgetAccessVerification = nil
+            self.widgetAccessRetryAt = .now.addingTimeInterval(30)
+            self.publishWidgetAccess()
+        }
+    }
+
+    func permitsReadingActivity(_ scope: ReadingActivityScope) -> Bool {
+        guard case .localAccount(let session) = scope else { return true }
+        guard currentLibrarySession() == session else { return false }
+        do {
+            return try guestData.deletionPhase(subject: session.subject, namespace: config.convexURL) == nil
+        } catch {
+            return false
+        }
+    }
+
+    func commitOnboardingGoal(_ goal: ReadingGoal, audience: AutomaticTranslationAudience) -> Bool {
+        guard let scope = currentReadingActivityScope(Clerk.shared),
+              permitsReadingActivity(scope) else { return false }
+        return readingActivity.commitOnboardingGoal(goal, audience: audience, verifiedScope: scope)
     }
 
     func acceptOnboardingNotificationGrant(subject: String?) async {
@@ -502,22 +767,39 @@ final class AppEnvironment {
     }
 
     func accountSessionChanged(from previousSubject: String?, to nextSubject: String?) {
+        clearWidgetPremiumAccess()
+        if case .localAccount(let bound)? = readingActivity.boundScope, currentLibrarySession() != bound {
+            readingActivity.unbind()
+        }
+        if let active = localSignInSync, currentLibrarySession() != active.session {
+            active.task.cancel()
+            localSignInSync = nil
+        }
         if let previousSubject, let nextSubject, previousSubject != nextSubject { analytics.clearPending() }
         purchases.clearAccount()
         notificationSyncFailed = false
         SettingsExport.clearTemporaryFiles()
         librarySync.deactivate()
         library.refresh()
+        widgetProgress.stop()
+        if currentLibrarySession() != nil {
+            widgetProgress.start(convex: convex, scope: library.actionScope)
+        }
     }
 
     /// Rendering is invalidated before account-specific background work stops.
     func handleSignOut() {
+        clearWidgetPremiumAccess()
+        if case .localAccount? = readingActivity.boundScope { readingActivity.unbind() }
+        localSignInSync?.task.cancel()
+        localSignInSync = nil
         offline.layeredAccountChanged()
         notificationSyncFailed = false
         SettingsExport.clearTemporaryFiles()
         librarySync.deactivate()
         analytics.clearPending()
         library.refresh()
+        widgetProgress.stop()
         purchases.logOut()
     }
 
@@ -529,7 +811,11 @@ final class AppEnvironment {
         let flow = LibraryAccountDeletion(store: guestData, namespace: config.convexURL,
             currentSession: currentLibrarySession,
             invalidate: { [self] in
+                clearWidgetPremiumAccess()
                 analytics.setSharing(false); SettingsExport.clearTemporaryFiles()
+                if case .localAccount(let bound)? = readingActivity.boundScope, bound == captured {
+                    readingActivity.unbind()
+                }
                 librarySync.deactivate(); library.refresh()
             }, prepare: {
                 try await client.mutation("users:prepareAccountDeletion", with: [:])
@@ -537,6 +823,10 @@ final class AppEnvironment {
                 try await client.mutation("users:deleteCurrentUser", with: ["authorization": authorization])
             }, cleanup: { subject in
                 try EvidenceLocalDrafts.clear(for: subject)
+                guard self.readingActivity.delete(account: ReadingActivityScope.accountStorageKey(subject)) else {
+                    throw LibrarySyncFailure.storeUnavailable
+                }
+                UserDefaults.standard.removeObject(forKey: Self.legacyReadingWidgetAppearanceKey(subject))
                 self.preferences.clearAutomaticTranslation(subject: subject)
                 UserDefaults.standard.removeObject(forKey: "q1.appAttest.\(subject)")
             }, deleteIdentity: { expected in
@@ -583,6 +873,27 @@ final class AppEnvironment {
         return Task { await refreshDailyWidget(request) }
     }
 
+    /// Match the existing dailyReadingReference backend contract; never derive a
+    /// new printed number or change the exact Reader tap target.
+    private func dailyWidgetDisplayReference(_ payload: DailyWidgetPayload) -> String {
+        guard let target = payload.readerTarget,
+            target.reference.kind == "provider",
+            target.reference.collectionSlug == payload.collectionSlug,
+            target.reference.providerHadithId == payload.providerHadithId,
+            target.canonicalId == "\(target.reference.provider):\(payload.collectionSlug):\(payload.providerHadithId)"
+        else { return payload.reference }
+        let title = LibraryEditionGroup.collectionDisplayTitle(for: payload.collectionSlug, original: payload.reference)
+        guard title != payload.reference else { return payload.reference }
+        let id = payload.providerHadithId
+        let canonical = "sunnah_now:\(payload.collectionSlug):\(id)"
+        if target.reference.provider == "sunnah_now", target.canonicalId == canonical,
+            id.range(of: "^[1-9][0-9]{0,11}$", options: .regularExpression) != nil {
+            let suffix = " · \(id)"
+            return payload.reference.hasSuffix(suffix) ? title + suffix : payload.reference
+        }
+        return title
+    }
+
     private func refreshDailyWidget(_ request: DailyWidgetWriteFence.Request) async {
         defer { dailyWidgetWrites.finish(request) }
         guard dailyWidgetWrites.isCurrent(request, projection: dailyWidgetProjection) else { return }
@@ -598,7 +909,7 @@ final class AppEnvironment {
                 ]
             )
             dailyWidgetWrites.applyIfCurrent(request, projection: dailyWidgetProjection) {
-                let snapshot = payload?.snapshot()
+                let snapshot = payload.map { $0.snapshot(displayReference: dailyWidgetDisplayReference($0)) }
                 guard snapshot.map(projection.matches) ?? true else { return }
                 WidgetSnapshotStore.saveDaily(snapshot)
             }
@@ -705,6 +1016,7 @@ final class AppEnvironment {
 
     private func waitForConvexAuthentication(timeout: TimeInterval = 15) async -> Bool {
         for _ in 0..<Int(timeout * 4) {
+            if AppMode.isFunctionalLocalPreview && Task.isCancelled { return false }
             if case .authenticated = await currentAuthState() {
                 return true
             }
@@ -729,4 +1041,13 @@ func currentLibrarySession() -> LibrarySyncSession? {
     guard !AppMode.isPrivatePreview else { return nil }
     guard let session = Clerk.shared.session, session.status == .active, let subject = session.user?.id else { return nil }
     return .init(id: session.id, subject: subject)
+}
+
+@MainActor
+func currentReadingActivityScope(_ clerk: Clerk?) -> ReadingActivityScope? {
+    guard let clerk else { return nil }
+    return ReadingActivityScope.verified(
+        loaded: clerk.isLoaded, privateFixture: AppMode.isPrivatePreview,
+        activeSession: currentLibrarySession(),
+        publishedSessionID: clerk.session?.id, publishedUserSubject: clerk.user?.id)
 }

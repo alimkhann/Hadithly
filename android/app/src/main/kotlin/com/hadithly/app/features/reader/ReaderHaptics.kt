@@ -2,6 +2,7 @@ package com.hadithly.app.features.reader
 
 import android.view.HapticFeedbackConstants
 import android.view.View
+import com.hadithly.app.core.settings.performAppHapticFeedback
 
 /**
  * R6 reader fix round: restrained, native haptics. Every trigger point in
@@ -36,5 +37,5 @@ object ReaderHaptics {
 
     /** Performs the mapped constant on [view]; returns the platform result. */
     fun perform(view: View, kind: ReaderHapticKind): Boolean =
-        view.performHapticFeedback(constantFor(kind))
+        view.performAppHapticFeedback(constantFor(kind))
 }

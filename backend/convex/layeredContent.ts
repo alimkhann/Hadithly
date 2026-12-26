@@ -12,8 +12,9 @@ import {
 } from "./lib/layeredRelease";
 import { type LayeredSearchIndex, layeredSearchIndex, requireSearchPermissionRef, validateLayeredSearchIndex } from "./lib/layeredSearch";
 import { isLocalContentBackend } from "./lib/developmentContent";
-import { dailyMaximum, meaningWorker, meaningIndex } from "./lib/semanticSearch";
+import { dailyMaximum, hostedMeaningApproval, meaningWorker, meaningIndex, type MeaningWorkerBinding } from "./lib/semanticSearch";
 import { canonicalJson } from "./lib/offlineDumps";
+import { describeArtifact } from "./lib/layeredContent";
 
 export function findLayer(ctx: QueryCtx, digest: string) {
   return ctx.db.query("layeredContentReleases")
@@ -193,13 +194,22 @@ export async function readLayeredCatalog(ctx: QueryCtx, after: string | undefine
   const rows = await catalogPointers(ctx, after ?? "", reader.identity?.tokenIdentifier, hosted);
   const pointers = new Map(rows.map(row => [row.collectionSlug, row]));
   const collections = new Set(pointers.keys());
+  const invitedPointers = new Map<string, Id<"layeredContentReleases">>();
+  if (hosted && reader.identity?.tokenIdentifier) {
+    const invited = await ctx.db.query("layeredReaderCatalog").withIndex("by_reader_collection", q =>
+      q.eq("tokenIdentifier", reader.identity!.tokenIdentifier).gt("collectionId", after ?? "")).take(layeredCatalogPageSize + 1);
+    for (const row of invited) {
+      collections.add(row.collectionId);
+      invitedPointers.set(row.collectionId, row.releaseId);
+    }
+  }
   for (const slug of reader.localGrants?.values() ?? []) {
     if (slug > (after ?? "")) collections.add(slug);
   }
   const page = [...collections].sort().slice(0, layeredCatalogPageSize);
   const items = await Promise.all(page.map(async slug => {
     const row = pointers.get(slug) ?? await findPointer(ctx, slug);
-    if (!row?.layeredActive) return null;
+    if (!row?.layeredActive || hosted && !pointers.has(slug) && invitedPointers.get(slug) !== row.layeredArabicReleaseId) return null;
     const layer = await readableLayer(ctx, await loaded(ctx, row.layeredArabicReleaseId), reader, now);
     if (!layer || layer.release.manifest.kind !== "base") return null;
     const { collectionId, collectionName, edition, passageCount } = layer.release.manifest;
@@ -373,12 +383,32 @@ function findLayeredSearch(ctx: QueryCtx, digest: string) {
 }
 
 export async function authorizedMeaning(ctx: QueryCtx, digest: string, key?: string) {
-  if (!meaningIndex(digest) || !isLocalContentBackend(process.env.CONVEX_CLOUD_URL)) return null;
+  const meaning = meaningIndex(digest);
+  const local = isLocalContentBackend(process.env.CONVEX_CLOUD_URL);
+  const hosted = layeredHostedAccountOnly();
+  const worker = meaningWorker();
+  if (!meaning || !worker || !local && !hosted || hosted && (key !== undefined || !(await ctx.auth.getUserIdentity())?.subject)) return null;
   const layers = await readInstalledLayers(ctx, key, digest);
   if (!layers) return null;
   const index = await findLayeredSearch(ctx, digest);
   if (!index?.stagedAt || index.withdrawnAt !== undefined || index.grantId !== layers.arabic.release.grantId) return null;
-  return layers.arabic;
+  const approval = local ? null : hostedMeaningApproval({
+    manifestSHA256: digest, grantId: layers.arabic.release.grantId, readerGrantId: layers.arabic.grantId,
+    indexSHA256: index.index.indexSHA256, lexicalPermissionRef: index.permissionRef,
+  }, Date.now());
+  if (hosted && !approval) return null;
+  const binding: MeaningWorkerBinding | null = approval ? {
+    workerVersion: approval.workerVersion, vectorMutation: approval.vectorMutation,
+    vectorCount: approval.vectorCount, modelRevision: approval.modelRevision,
+  } : null;
+  const { sha256: meaningReceipt } = await describeArtifact(new TextEncoder().encode(canonicalJson({
+    manifestSHA256: digest, grantId: layers.arabic.release.grantId, readerGrantId: layers.arabic.grantId, grantExpiresAt: layers.arabic.access.expiresAt,
+    lexicalIndex: index.index.indexSHA256, lexicalPermissionRef: index.permissionRef,
+    workerHost: worker.host, local, approval,
+  })));
+  return { layer: layers.arabic, locales: approval?.locales ?? meaning.locales,
+    expiresAt: approval?.expiresAt ?? layers.arabic.access.expiresAt, meaningReceipt, binding, workerHost: worker.host };
+
 }
 
 export async function nextMeaningRequest(ctx: QueryCtx) {
@@ -391,9 +421,19 @@ export const getMeaningLocales = query({
   args: { localQaKey, schemaVersion: v.literal(3), arabicManifestSHA256: v.string() },
   returns: v.array(v.string()),
   handler: async (ctx, { localQaKey, arabicManifestSHA256 }) => {
-    const index = meaningIndex(arabicManifestSHA256);
-    if (!index || !meaningWorker() || !await authorizedMeaning(ctx, arabicManifestSHA256, localQaKey)) return [];
-    return (await nextMeaningRequest(ctx)).requests <= dailyMaximum ? [...index.locales] : [];
+    if (!meaningWorker()) return [];
+    const approval = await authorizedMeaning(ctx, arabicManifestSHA256, localQaKey);
+    return approval && (await nextMeaningRequest(ctx)).requests <= dailyMaximum ? [...approval.locales] : [];
+  },
+});
+
+export const validateMeaningAccess = query({
+  args: { localQaKey, schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), locale: v.string(), meaningReceipt: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { localQaKey, arabicManifestSHA256, locale, meaningReceipt }) => {
+    if (!SHA256.test(meaningReceipt)) return false;
+    const approval = await authorizedMeaning(ctx, arabicManifestSHA256, localQaKey);
+    return approval?.meaningReceipt === meaningReceipt && approval.locales.includes(locale);
   },
 });
 

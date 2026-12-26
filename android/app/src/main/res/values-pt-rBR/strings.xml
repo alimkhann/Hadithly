@@ -94,10 +94,10 @@
     <string name="settings_privacy_data" formatted="false">Privacidade e dados</string>
     <string name="settings_help_support" formatted="false">Ajuda e suporte</string>
     <string name="settings_about_legal" formatted="false">Sobre e informações legais</string>
-    <string name="q2_quota" formatted="false">O plano gratuito inclui 5 novas traduções por IA em quaisquer 7 dias; o Pro inclui 100. Traduções em cache não consomem a cota. A leitura e os itens salvos continuam gratuitos. Novas traduções por IA podem ficar temporariamente indisponíveis.</string>
-    <string name="q2_devices" formatted="false">Use o Pro nos seus próprios dispositivos iOS e Android com a mesma conta Hadithly. Compartilhamento Familiar está desativado.</string>
-    <string name="q2_manage" formatted="false">Gerencie a cobrança na loja onde comprou. Restaure com sua conta Hadithly original. O Pro funciona nos seus dispositivos iOS e Android; Compartilhamento Familiar está desativado.</string>
-    <string name="q2_wait" formatted="false">Sua cota Pro volta quando as traduções anteriores saem da janela de 7 dias. Traduções em cache e leitura continuam disponíveis.</string>
+    <string name="q2_quota" formatted="false">O plano gratuito inclui 5 novas traduções por IA em quaisquer 7 dias; o Hadithly+ inclui 100. Traduções em cache não consomem a cota. A leitura e os itens salvos continuam gratuitos. Novas traduções por IA podem ficar temporariamente indisponíveis.</string>
+    <string name="q2_devices" formatted="false">Use o Hadithly+ nos seus próprios dispositivos iOS e Android com a mesma conta Hadithly. Compartilhamento Familiar está desativado.</string>
+    <string name="q2_manage" formatted="false">Gerencie a cobrança na loja onde comprou. Restaure com sua conta Hadithly original. O Hadithly+ funciona nos seus dispositivos iOS e Android; Compartilhamento Familiar está desativado.</string>
+    <string name="q2_wait" formatted="false">Sua cota Hadithly+ volta quando as traduções anteriores saem da janela de 7 dias. Traduções em cache e leitura continuam disponíveis.</string>
     <string name="diagnostics_consent" formatted="false">Enviar relatórios de falhas</string>
     <string name="diagnostics_privacy" formatted="false">Opcional. Envia falhas e informações de compilação redigidas ao Sentry. Não inclui texto de leitura nem dados da conta. Os relatórios expiram após 30 dias. Desativar remove os relatórios pendentes deste dispositivo.</string>
     <plurals name="settings_languages_available">
@@ -160,6 +160,14 @@
     <string name="unified_multiple_assessments">Multiple assessments</string>
     <string name="unified_no_assessment">No assessment supplied</string>
     <string name="library_choose_edition">Choose an edition</string>
+    <string name="settings_haptics_enabled">Resposta tátil</string>
+    <string name="settings_show_tab_labels">Mostrar nomes das abas</string>
     <string name="library_standard_edition">Standard edition</string>
     <string name="library_fawaz_arabic_edition">Fawaz · Arabic edition %1$d</string>
+    <string name="profile_acknowledgements">Agradecimentos</string>
+    <string name="profile_model_modified">Iluminação, enquadramento e materiais adaptados.</string>
+    <string name="profile_details">Detalhes</string>
+    <string name="profile_background_image">Imagem de fundo</string>
+    <string name="profile_dimming">Escurecimento</string>
+    <string name="profile_guest">Visitante</string>
 </resources>

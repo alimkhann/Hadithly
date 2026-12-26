@@ -15,6 +15,7 @@ final class LibraryModel {
         let readOrdinal: Double?
     }
     private(set) var isLoading = true
+    private(set) var progressScope: UUID?
     private(set) var progressSummaries: [String: ProgressSummary] = [:]
 
     private var cancellables: Set<AnyCancellable> = []
@@ -36,19 +37,59 @@ final class LibraryModel {
     }
 #endif
 
-    func start(convex: ConvexClientWithAuth<String>) {
-        guard cancellables.isEmpty else { return }
+    func stop() {
+        cancellables.removeAll()
+        progressScope = nil
+        progressSummaries = [:]
+        isLoading = false
+    }
+
+    func start(convex: ConvexClientWithAuth<String>, scope: UUID) {
+        guard progressScope != scope else { return }
+        cancellables.removeAll()
+        progressScope = scope
+        progressSummaries = [:]
+        isLoading = true
+        // A reconnecting subscription may never complete. Keep listening for
+        // real summaries, but don't show indeterminate bars indefinitely.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(12))
+            if self?.progressScope == scope { self?.isLoading = false }
+        }
         convex.subscribe(
             to: "library:listCollectionProgressSummaries",
             with: [:],
             yielding: [ProgressSummary].self
         )
         .receive(on: DispatchQueue.main)
-        .sink(receiveCompletion: { [weak self] _ in self?.isLoading = false }, receiveValue: { [weak self] summaries in
+        .sink(receiveCompletion: { [weak self] _ in
+            if self?.progressScope == scope { self?.isLoading = false }
+        }, receiveValue: { [weak self] summaries in
+            guard self?.progressScope == scope else { return }
             self?.isLoading = false
             self?.progressSummaries = Dictionary(uniqueKeysWithValues: summaries.map { ($0.collectionSlug, $0) })
         })
         .store(in: &cancellables)
+    }
+}
+
+enum LibraryPositionEvidence: Equatable {
+    case absent, exact, stale
+}
+
+extension LibraryModel.ProgressSummary {
+    /// Real collection summaries keep their numbers. A local position establishes
+    /// that reading began, never its ordinal or total.
+    static func resolved(slug: String, summary: Self?, position: LibraryPositionEvidence, ready: Bool) -> Self? {
+        let authoritative = summary.flatMap { $0.collectionSlug == slug ? $0 : nil }
+        if let authoritative, ["in_progress", "completed", "stale"].contains(authoritative.state) { return authoritative }
+        switch position {
+        case .exact: return .init(collectionSlug: slug, state: "in_progress", totalHadiths: nil, readOrdinal: nil)
+        case .stale: return .init(collectionSlug: slug, state: "stale", totalHadiths: nil, readOrdinal: nil)
+        case .absent:
+            if authoritative?.state == "unopened" { return authoritative }
+            return ready ? .init(collectionSlug: slug, state: "unopened", totalHadiths: nil, readOrdinal: nil) : authoritative
+        }
     }
 }
 
@@ -64,6 +105,7 @@ struct LibraryEditionGroup: Identifiable {
             case "mhashim": "mhashim6"
             case "fawaz", "fawazAlternate": "Fawaz"
             case "standard": "Sunnah.now"
+            case "sunnah_com": "Sunnah.com"
             default: name
             }
         }
@@ -106,7 +148,7 @@ struct LibraryEditionGroup: Identifiable {
         "reader.work." + PublishedReadingProfile.key(reference: work, subject: subject)
     }
 
-    var title: String { Self.titles[id] ?? primary.name }
+    var title: String { Self.titles[id] ?? Self.collectionDisplayTitle(for: primary.slug, original: primary.name) }
     var routeSlugs: [String] { editions.map(\.slug) }
     var mayHaveUnloadedEditions: Bool {
         Self.works.first { $0.workId == id }?.editions.contains { !routeSlugs.contains($0.slug) } == true
@@ -136,8 +178,85 @@ struct LibraryEditionGroup: Identifiable {
     private static let titles = Dictionary(uniqueKeysWithValues: works.map { ($0.workId, $0.title) })
     private static let defaults = Dictionary(
         uniqueKeysWithValues: works.compactMap { w in w.preferredSlug.map { (w.workId, $0) } })
+    // BEGIN collection display titles (generated; scripts/content/collection_titles.py)
+    static func collectionDisplayTitle(for slug: String, original: String) -> String {
+        switch slug {
+        case "bukhari", "samt-bukhari", "mhashim6-bukhari", "fawaz-ara-bukhari", "fawaz-ara-bukhari1", "sunnah-com-bukhari": return "Sahih al-Bukhari"
+        case "muslim", "sahih-muslim", "samt-muslim", "mhashim6-muslim", "fawaz-ara-muslim", "fawaz-ara-muslim1", "sunnah-com-muslim": return "Sahih Muslim"
+        case "nasai", "sunan-nasai", "samt-nasai", "samt-sunan-nasai", "mhashim6-nasai", "fawaz-ara-nasai", "fawaz-ara-nasai1", "sunnah-com-nasai": return "Sunan an-Nasa'i"
+        case "abudawud", "abu-dawood", "samt-abudawud", "samt-abu-dawood", "mhashim6-abu-dawud", "fawaz-ara-abudawud", "fawaz-ara-abudawud1", "sunnah-com-abudawud": return "Sunan Abu Dawud"
+        case "tirmidhi", "samt-tirmidhi", "mhashim6-tirmidhi", "fawaz-ara-tirmidhi", "fawaz-ara-tirmidhi1", "sunnah-com-tirmidhi": return "Jami` at-Tirmidhi"
+        case "ibnmajah", "ibn-majah", "samt-ibnmajah", "samt-ibn-majah", "mhashim6-ibn-majah", "fawaz-ara-ibnmajah", "fawaz-ara-ibnmajah1", "sunnah-com-ibnmajah": return "Sunan Ibn Majah"
+        case "malik", "muwatta-malik", "samt-malik", "samt-muwatta-malik", "mhashim6-muwatta", "fawaz-ara-malik", "fawaz-ara-malik1", "sunnah-com-malik": return "Muwatta Malik"
+        case "darimi", "samt-darimi", "mhashim6-darimi": return "Sunan al-Darimi"
+        case "ahmad", "musnad-ahmad", "samt-ahmad", "mhashim6-musnad-ahmad", "sunnah-com-ahmad": return "Musnad Ahmad"
+        case "fawaz-ara-dehlawi", "fawaz-ara-dehlawi1", "sunnah-com-shahwaliullah40": return "Forty Hadith of Shah Waliullah Dehlawi"
+        case "nawawi40", "fawaz-ara-nawawi", "fawaz-ara-nawawi1", "sunnah-com-nawawi40": return "Forty Hadith of an-Nawawi"
+        case "qudsi40", "fawaz-ara-qudsi", "fawaz-ara-qudsi1", "sunnah-com-qudsi40": return "Forty Hadith Qudsi"
+        case "mishkat", "mishkat-al-masabih", "sunnah-com-mishkat": return "Mishkat al-Masabih"
+        case "abdurrazzaq", "samt-abdurrazzaq": return "Musannaf Abd al-Razzaq"
+        case "samt-abuyala": return "Musnad Abu Ya'la"
+        case "adab", "samt-adabmufrad", "sunnah-com-adab": return "Al-Adab al-Mufrad"
+        case "bayhaqi", "samt-bayhaqi": return "Al-Sunan al-Kubra (al-Bayhaqi)"
+        case "samt-bazzar": return "Musnad al-Bazzar"
+        case "daraqutni", "samt-daraqutni": return "Sunan al-Daraqutni"
+        case "hakim", "samt-hakim": return "Al-Mustadrak (al-Hakim)"
+        case "samt-humaydi": return "Musnad al-Humaydi"
+        case "ibnabishayba", "samt-ibnabishaybah": return "Musannaf Ibn Abi Shaybah"
+        case "ibnhibban", "samt-ibnhibban": return "Sahih Ibn Hibban"
+        case "samt-ibnjarud": return "Al-Muntaqa (Ibn al-Jarud)"
+        case "ibnkhuzayma", "samt-ibnkhuzaymah": return "Sahih Ibn Khuzaymah"
+        case "nasaikubra", "samt-nasaikubra": return "Al-Sunan al-Kubra (an-Nasa'i)"
+        case "samt-tabaraniawsat": return "Al-Mu'jam al-Awsat (at-Tabarani)"
+        case "samt-tabaranikabir": return "Al-Mu'jam al-Kabir (at-Tabarani)"
+        case "samt-tabaranisaghir": return "Al-Mu'jam al-Saghir (at-Tabarani)"
+        case "samt-tahawi": return "Sharh Ma'ani al-Athar (at-Tahawi)"
+        case "samt-tayalisi": return "Musnad al-Tayalisi"
+        case "shamail", "sunnah-com-shamail": return "Ash-Shama'il al-Muhammadiyah"
+        case "riyadussalihin", "riyadh-jaguar16-v1", "sunnah-com-riyadussalihin": return "Riyad as-Salihin"
+        case "bulugh", "sunnah-com-bulugh": return "Bulugh al-Maram"
+        case "forty", "sunnah-com-forty": return "Collections of Forty"
+        case "hisn", "sunnah-com-hisn": return "Hisn al-Muslim"
+        case "virtues", "sunnah-com-virtues": return "Special Virtues of the Qur'an's Chapters and Verses"
+        case "hadeethenc", "hadeethenc-pilot": return "Encyclopedia of Prophetic Hadiths"
+        case "rowad-nawawi-appendix": return "Forty Hadith Appendix (Ibn Rajab)"
+        case "sunnah-com-thulathiyyat": return "Three-Narrator Ahadith"
+        default: return original
+        }
+    }
+    // END collection display titles
+
+    /// UI only; retain the publisher's full original reference for copy, source and sync.
+    static func collectionDisplayReference(for slug: String, original: String, reference: String) -> String {
+        let title = collectionDisplayTitle(for: slug, original: original)
+        if reference.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return title }
+        guard title != original, !original.isEmpty else { return reference }
+        if reference == original { return title }
+        guard reference.hasPrefix(original) else { return reference }
+        let suffix = String(reference.dropFirst(original.count))
+        if suffix.hasPrefix(" · ") || suffix.hasPrefix(" – ") || suffix.hasPrefix(": ")
+            || suffix.hasPrefix(" ") && suffix.dropFirst().first?.isNumber == true {
+            return title + suffix
+        }
+        return reference
+    }
+
     static func workID(for slug: String) -> String {
         workBySlug[slug] ?? (titles[slug] == nil ? slug : "unmapped:" + slug)
+    }
+
+    static func readerRows(
+        admitted: [(slug: String, name: String)], authoritativeCatalog: Bool
+    ) -> [(slug: String, name: String)] {
+        if !authoritativeCatalog { return ReaderModels.collections + admitted }
+        let order = Dictionary(uniqueKeysWithValues: ReaderModels.collections.enumerated().map {
+            ($0.element.slug, $0.offset)
+        })
+        return admitted.enumerated().sorted {
+            let left = order[workID(for: $0.element.slug)] ?? Int.max
+            let right = order[workID(for: $1.element.slug)] ?? Int.max
+            return left == right ? $0.offset < $1.offset : left < right
+        }.map(\.element)
     }
 
     static func visible(_ rows: [(slug: String, name: String)], groupEditions: Bool = true) -> [Self] {
@@ -214,7 +333,7 @@ enum LibraryFreshOpen {
                 store.hasLayeredTranslation(slug, locale: language)
             }
         }
-        if reference == nil, let guest = GuestReaderEntry.position(in: environment),
+        if reference == nil, let guest = GuestReaderEntry.positions(in: environment).first(where: { originalGroup.routeSlugs.contains($0.collection) }),
             let edition = originalGroup.editions.first(where: { $0.slug == guest.collection }),
             !library.progress.contains(where: {
                 $0.position != nil && originalGroup.routeSlugs.contains($0.collectionSlug)
@@ -222,6 +341,14 @@ enum LibraryFreshOpen {
             })
         {
             return edition
+        }
+        if store.usesAuthoritativeReaderCatalog, let reference,
+           !originalGroup.routeSlugs.contains(reference) {
+            await store.prepareLocalReadingCatalog()
+            guard !Task.isCancelled, currentLibrarySession() == session, readingLanguage() == language,
+                  UserDefaults.standard.string(forKey: referenceKey) == reference,
+                  let live = currentGroup(), live.id == originalGroup.id else { return nil }
+            return live.editions.first { $0.slug == reference }
         }
         let initial = fallback(in: originalGroup)
         let layer = preference(for: initial)

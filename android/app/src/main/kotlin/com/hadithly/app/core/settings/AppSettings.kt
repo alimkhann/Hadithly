@@ -18,6 +18,24 @@ class AppSettings internal constructor(private val prefs: SharedPreferences) {
     private val _onboardingNotificationPromptPending = MutableStateFlow(prefs.getBoolean(KEY_NOTIFICATION_PROMPT_PENDING, false))
     val onboardingNotificationPromptPending: StateFlow<Boolean> = _onboardingNotificationPromptPending
 
+    private val _showTabLabels = MutableStateFlow(prefs.getBoolean(KEY_TAB_LABELS, false))
+    val showTabLabels: StateFlow<Boolean> = _showTabLabels
+
+    fun setShowTabLabels(enabled: Boolean) {
+        if (_showTabLabels.value == enabled) return
+        prefs.edit().putBoolean(KEY_TAB_LABELS, enabled).apply()
+        _showTabLabels.value = enabled
+    }
+
+    private val _hapticsEnabled = MutableStateFlow(AppHaptics.isEnabled(prefs))
+    val hapticsEnabled: StateFlow<Boolean> = _hapticsEnabled
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        if (_hapticsEnabled.value == enabled) return
+        prefs.edit().putBoolean(AppHaptics.KEY, enabled).apply()
+        _hapticsEnabled.value = enabled
+    }
+
     private val _dailyNotificationEnabled = MutableStateFlow(prefs.getBoolean(KEY_DAILY_ENABLED, false))
     val dailyNotificationEnabled: StateFlow<Boolean> = _dailyNotificationEnabled
 
@@ -77,6 +95,7 @@ class AppSettings internal constructor(private val prefs: SharedPreferences) {
         const val KEY_NOTIFICATION_PROMPT_OWNER = "notifications.onboardingPromptOwner"
         const val KEY_NOTIFICATION_GRANT_OWNER = "notifications.onboardingGrantOwner"
         const val GUEST_OWNER = "guest"
+        const val KEY_TAB_LABELS = "ui.showTabLabels.v1"
         const val KEY_DAILY_ENABLED = "notifications.dailyEnabled"
         const val KEY_DAILY_TIME = "notifications.dailyTime"
     }

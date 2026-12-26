@@ -63,6 +63,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
+import com.hadithly.app.core.widgets.continueWidgetKey
+import com.hadithly.app.features.widgets.makeContinueExcerpt
+import com.hadithly.app.features.widgets.publishContinueExcerpt
+import com.hadithly.app.features.activity.currentReadingWidgetScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -142,6 +146,8 @@ class ReaderViewModel(
     private var guestLandingPending = false
     private var measuredGuestCapture: MeasuredGuestCapture? = null
     private var recentWindowCapture: RecentWindowCapture? = null
+    private data class WidgetCapture(val row: ReaderHadith, val key: String, val resumeCollection: String, val scope: String)
+    private var widgetCapture: WidgetCapture? = null
 
     private data class RecentWindowCapture(
         val session: LayeredReaderSession,
@@ -1340,6 +1346,7 @@ class ReaderViewModel(
 
     init {
         viewModelScope.launch { _state.collect { if (it.phase is Phase.Failed) emitMeasurement(measurement.failure()) } }
+        viewModelScope.launch { openedTranslationState.collect { if (it?.stage is LayeredAiStage.Complete) refreshWidgetCapture() } }
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             combine(Clerk.sessionFlow, Clerk.isInitialized) { session, initialized ->
                 val active = session?.takeIf {
@@ -3204,6 +3211,7 @@ class ReaderViewModel(
             ) {
                 saveRecentWindow(pending)
             }
+            refreshWidgetCapture()
             resolveSettledPassage()
             schedulePublishedExpiry(generation, ready)
         }
@@ -3958,7 +3966,16 @@ class ReaderViewModel(
                 pending.order.measuredAt,
                 state.readingProfile.preferredFor(language)?.manifestDigest,
                 block.filledFromAlternative
-            )
+            )?.also { guestPosition ->
+                viewModelScope.launch {
+                    currentReadingWidgetScope(app)?.let { scope ->
+                        if (app.guestContinue.confirmedEpoch() == pending.order.epoch && lastStableAnchor == row) {
+                            widgetCapture = WidgetCapture(row, guestPosition.continueWidgetKey(), guestPosition.collectionId, scope)
+                            refreshWidgetCapture()
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -4057,7 +4074,33 @@ class ReaderViewModel(
             updatedAt = updatedAt,
         )
         library.saveProgress(position, refFor(anchor))
+        currentReadingWidgetScope(app)?.let { scope ->
+            widgetCapture = WidgetCapture(anchor, position.continueWidgetKey(), position.anchor.collectionSlug, scope)
+            refreshWidgetCapture()
+        }
         rememberRecentWindow(anchor, position)
+    }
+
+    private fun refreshWidgetCapture() {
+        val capture = widgetCapture ?: return
+        val session = layeredSession ?: return
+        val state = _state.value
+        val row = capture.row
+        if (!isLiveLayeredSession() || state.phase != Phase.Reading || state.verticalLanding != null ||
+            row !in currentPageHadiths() || lastStableAnchor?.let { it != row } == true ||
+            currentReadingWidgetScope(app) != capture.scope || state.searchSelection != null ||
+            state.readingProfile.comparison != null) return
+        val block = state.publishedPassages[row.internalId]
+        if (block?.selectedBySearch == true || block?.privateResult != null) return
+        val exactBlock = block?.takeIf { it.locale == state.language }
+        val publisher = exactBlock?.primary as? LayeredReadingTranslation.Available
+        val opened = openedTranslationState.value?.takeIf { it.passageId == row.internalId && it.locale == state.language && !it.explanation }
+            ?.stage as? LayeredAiStage.Complete
+        val shared = opened?.shared?.takeIf { it.kind == "gemini_ai" && it.originalRevision == OfflineDumps.sha256Hex(row.arabicText.encodeToByteArray()) &&
+            it.locale == state.language && it.content == opened?.text }
+        val excerpt = makeContinueExcerpt(capture.scope, capture.key, row, session, app.preferences.preferences.value,
+            state.readingProfile, state.language, publisher, shared?.content, shared?.validUntil, capture.resumeCollection) ?: return
+        app.appScope.launch { app.publishContinueExcerpt(excerpt) }
     }
 
     private fun rememberRecentWindow(row: ReaderHadith, position: ReadingPosition) {

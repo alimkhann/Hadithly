@@ -2,7 +2,7 @@ import Foundation
 
 /// Pure comparison of the real monthly and annual store amounts.
 enum PaywallPricing {
-    static func hasLocalizedAnnualCharge(_ price: String) -> Bool {
+    static func hasLocalizedCharge(_ price: String) -> Bool {
         !price.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -11,7 +11,8 @@ enum PaywallPricing {
         sdkLocalizedPrice: String?,
         priceFormatter: NumberFormatter?
     ) -> String? {
-        if let sdkLocalizedPrice, !sdkLocalizedPrice.isEmpty { return sdkLocalizedPrice }
+        guard annualPrice >= 0 else { return nil }
+        if let sdkLocalizedPrice, hasLocalizedCharge(sdkLocalizedPrice) { return sdkLocalizedPrice }
         guard let priceFormatter else { return nil }
         let monthlyPrice = annualPrice / 12
         return priceFormatter.string(from: NSDecimalNumber(decimal: monthlyPrice))

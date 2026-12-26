@@ -402,7 +402,7 @@ final class GuestMergePlannerTests: XCTestCase {
         fixture.positions.send(try snapshot(.nan, at: 7_000))
         try await Task.sleep(for: .milliseconds(40))
         XCTAssertEqual(fixture.model.latestPositionTimestamp(for: "bukhari"), 2_000)
-        XCTAssertEqual(fixture.model.loadState, .failed)
+        XCTAssertEqual(fixture.model.positionsLoadState, .failed)
         fixture.stop()
         fixture.session.value = .init(id: "session-b", subject: "subject-b")
         await fixture.start()
@@ -3530,6 +3530,60 @@ final class GuestMergePlannerTests: XCTestCase {
         XCTAssertEqual(try store.syncPartition(owner)?.pending.count, 1)
     }
 
+    @MainActor func testActualLibraryFacadeTimesOutUnknownReadsAndRecoversFromLateOwnedSnapshot() async throws {
+        let fixture = LibraryFacadeFixture(store: GuestDataStore(inMemory: true), initialReadTimeout: .milliseconds(200))
+        defer { fixture.stop() }
+        fixture.model.refresh()
+        XCTAssertEqual(fixture.model.loadState, .loading)
+        XCTAssertEqual(fixture.model.positionsLoadState, .loading)
+        try await waitForLibrary { fixture.model.loadState == .failed && fixture.model.positionsLoadState == .failed }
+        fixture.model.refresh()
+        XCTAssertEqual(fixture.model.loadState, .failed, "Refreshing without an owner must not restart an endless spinner")
+        XCTAssertEqual(fixture.model.positionsLoadState, .failed)
+        await fixture.start()
+        XCTAssertEqual(fixture.model.loadState, .loading)
+        fixture.saved.send(.init(ownerKey: "owner-b", version: 0, folders: [], items: []))
+        try await waitForLibrary { fixture.model.loadState == .failed && fixture.model.positionsLoadState == .failed }
+        fixture.model.refresh()
+        XCTAssertEqual(fixture.model.loadState, .failed, "A silent owned subscription is unavailable, not empty")
+        fixture.saved.send(.init(ownerKey: "owner-a", version: 0, folders: [], items: []))
+        try await waitForLibrary { fixture.model.loadState == .ready }
+        XCTAssertTrue(fixture.model.savedItems.isEmpty, "Only the valid owned empty snapshot proves emptiness")
+        XCTAssertEqual(fixture.model.positionsLoadState, .failed, "Saved must not declare unknown reading history empty")
+        fixture.positions.send(.init(ownerKey: "owner-a", version: 0, rows: [], unavailableTargets: nil))
+        try await waitForLibrary { fixture.model.positionsLoadState == .ready }
+        fixture.session.value = .init(id: "session-b", subject: "subject-b")
+        fixture.sync.deactivate(); fixture.model.refresh()
+        XCTAssertEqual(fixture.model.loadState, .loading)
+        fixture.session.value = .init(id: "session-a-reopened", subject: "subject-a")
+        fixture.sync.deactivate(); fixture.model.refresh()
+        await fixture.start()
+        try await waitForLibrary { fixture.model.loadState == .ready }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(fixture.model.loadState, .ready, "A stale B deadline must not invalidate reopened A's owned snapshot")
+        XCTAssertEqual(fixture.model.positionsLoadState, .ready)
+    }
+
+    @MainActor func testActualLibraryFacadeReadsKnownPositionsWithoutWaitingForSaved() async throws {
+        let fixture = LibraryFacadeFixture(store: GuestDataStore(inMemory: true), initialReadTimeout: .milliseconds(200))
+        defer { fixture.stop() }
+        await fixture.start()
+        let hadith = try XCTUnwrap(fixture.snapshot(version: 0, note: "Fixture").items.first?.hadith)
+        let position = try XCTUnwrap(ReadingPosition.legacy(collectionSlug: "bukhari", providerHadithId: "1", volumeId: "1", updatedAt: 1_000))
+        fixture.positions.send(.init(ownerKey: "owner-a", version: 0,
+            rows: [.init(collectionSlug: "bukhari", hadithId: hadith._id, updatedAt: 1_000,
+                         position: position, readerTarget: nil, hadith: hadith)], unavailableTargets: nil))
+        try await waitForLibrary { fixture.model.positionsLoadState == .ready }
+        XCTAssertEqual(fixture.model.continueReading?.position?.anchor.providerHadithId, "1")
+        try await waitForLibrary { fixture.model.loadState == .failed }
+        XCTAssertEqual(fixture.model.positionsLoadState, .ready, "Missing Saved must not hide confirmed Continue")
+        fixture.model.refresh()
+        XCTAssertEqual(fixture.model.positionsLoadState, .ready)
+        fixture.saved.send(.init(ownerKey: "owner-a", version: 0, folders: [], items: []))
+        try await waitForLibrary { fixture.model.loadState == .ready }
+        XCTAssertEqual(fixture.model.positionsLoadState, .ready)
+    }
+
     @MainActor func testActualLibraryFacadePersistsOfflineIntentsAndRestoresProjectionAfterReopen() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -3561,6 +3615,7 @@ final class GuestMergePlannerTests: XCTestCase {
         XCTAssertEqual(first.model.folders.first?.name, "Private folder")
         XCTAssertEqual(first.model.savedItems.first?.folderId, first.model.folders.first?.id)
         XCTAssertEqual(first.model.continueReading?.position?.anchor.providerHadithId, "1")
+        XCTAssertEqual(first.model.positionsLoadState, .ready, "Projected offline Continue is available without a remote positions base")
         try await waitForLibrary { !first.server.frames.isEmpty }
         let owner = try XCTUnwrap(first.sync.owner)
         let state = try XCTUnwrap(first.store.syncPartition(owner))
@@ -3835,7 +3890,7 @@ final class GuestMergePlannerTests: XCTestCase {
     let sync: LibrarySync
     let model: UserLibraryModel
     let reference = HadithRef(hadithId: "jn7fxd3z54153q9j13kmhgzkv18df2zd", collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: "1", hadithNumber: "1", arabicText: "نص", englishText: "Fixture", referenceDisplay: "Bukhari 1")
-    init(store: GuestDataStore) {
+    init(store: GuestDataStore, initialReadTimeout: Duration = .seconds(12)) {
         self.store = store
         let session = self.session, server = self.server, saved = self.saved, positions = self.positions
         sync = LibrarySync(store: store, transport: .init(namespace: "fixture", open: {
@@ -3847,7 +3902,7 @@ final class GuestMergePlannerTests: XCTestCase {
             if server.failAcknowledgements { throw LibraryFixtureServer.Failure.offline }
             return .init(ownerKey: String(capability.dropFirst("fixture:".count)), clientKey: value.clientKey, cursor: .init(closedThrough: value.sequence, outstanding: nil))
         }, send: { capability, frame in try await server.send(capability, frame) }), currentSession: { session.value })
-        model = UserLibraryModel(reads: .init(saved: { saved.eraseToAnyPublisher() }, positions: { positions.eraseToAnyPublisher() }), guestData: store, sync: sync, currentSession: { session.value })
+        model = UserLibraryModel(reads: .init(saved: { saved.eraseToAnyPublisher() }, positions: { positions.eraseToAnyPublisher() }), guestData: store, sync: sync, currentSession: { session.value }, initialReadTimeout: initialReadTimeout)
         let model = self.model
         sync.onOwnerChange = { [weak model] _ in model?.refresh() }
         sync.onPartitionChange = { [weak model] owner in model?.partitionChanged(owner) }

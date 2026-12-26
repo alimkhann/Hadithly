@@ -94,10 +94,10 @@
     <string name="settings_privacy_data" formatted="false">Privasi dan data</string>
     <string name="settings_help_support" formatted="false">Bantuan dan dukungan</string>
     <string name="settings_about_legal" formatted="false">Tentang dan informasi hukum</string>
-    <string name="q2_quota" formatted="false">Paket gratis mencakup 5 terjemahan AI baru dalam 7 hari apa pun; Pro mencakup 100. Terjemahan yang di-cache tidak mengurangi jatah. Membaca dan item tersimpan tetap gratis. Terjemahan AI baru mungkin sementara tidak tersedia.</string>
-    <string name="q2_devices" formatted="false">Gunakan Pro di perangkat iOS dan Android milik Anda dengan akun Hadithly yang sama. Berbagi Keluarga dinonaktifkan.</string>
-    <string name="q2_manage" formatted="false">Kelola penagihan di toko tempat Anda membeli. Pulihkan dengan akun Hadithly asli Anda. Pro berfungsi di perangkat iOS dan Android milik Anda; Berbagi Keluarga dinonaktifkan.</string>
-    <string name="q2_wait" formatted="false">Jatah Pro Anda kembali saat terjemahan sebelumnya keluar dari jendela 7 hari. Terjemahan yang di-cache dan membaca tetap tersedia.</string>
+    <string name="q2_quota" formatted="false">Paket gratis mencakup 5 terjemahan AI baru dalam 7 hari apa pun; Hadithly+ mencakup 100. Terjemahan yang di-cache tidak mengurangi jatah. Membaca dan item tersimpan tetap gratis. Terjemahan AI baru mungkin sementara tidak tersedia.</string>
+    <string name="q2_devices" formatted="false">Gunakan Hadithly+ di perangkat iOS dan Android milik Anda dengan akun Hadithly yang sama. Berbagi Keluarga dinonaktifkan.</string>
+    <string name="q2_manage" formatted="false">Kelola penagihan di toko tempat Anda membeli. Pulihkan dengan akun Hadithly asli Anda. Hadithly+ berfungsi di perangkat iOS dan Android milik Anda; Berbagi Keluarga dinonaktifkan.</string>
+    <string name="q2_wait" formatted="false">Jatah Hadithly+ Anda kembali saat terjemahan sebelumnya keluar dari jendela 7 hari. Terjemahan yang di-cache dan membaca tetap tersedia.</string>
     <string name="diagnostics_consent" formatted="false">Kirim laporan kerusakan</string>
     <string name="diagnostics_privacy" formatted="false">Opsional. Mengirim kegagalan dan informasi build yang telah disamarkan ke Sentry. Tidak ada teks bacaan atau detail akun. Laporan kedaluwarsa setelah 30 hari. Menonaktifkan fitur ini menghapus laporan yang menunggu di perangkat ini.</string>
     <plurals name="settings_languages_available">
@@ -160,6 +160,14 @@
     <string name="unified_multiple_assessments">Multiple assessments</string>
     <string name="unified_no_assessment">No assessment supplied</string>
     <string name="library_choose_edition">Choose an edition</string>
+    <string name="settings_haptics_enabled">Umpan balik haptik</string>
+    <string name="settings_show_tab_labels">Tampilkan nama tab</string>
     <string name="library_standard_edition">Standard edition</string>
     <string name="library_fawaz_arabic_edition">Fawaz · Arabic edition %1$d</string>
+    <string name="profile_acknowledgements">Ucapan terima kasih</string>
+    <string name="profile_model_modified">Pencahayaan, pembingkaian, dan material disesuaikan.</string>
+    <string name="profile_details">Detail</string>
+    <string name="profile_background_image">Gambar latar</string>
+    <string name="profile_dimming">Peredupan</string>
+    <string name="profile_guest">Tamu</string>
 </resources>

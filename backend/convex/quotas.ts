@@ -6,7 +6,7 @@ import { requireIdentity } from "./lib/identity";
 import { availableDefault } from "./translations";
 import { knownMeaningReversal, publicTranslationAvailable } from "./lib/evidencePublication";
 import { GENERATION_MODEL, GENERATION_PROMPT_VERSION, GENERATION_COMPARISON_VERSION, LEASE_MS, PRICING_VERSION, WINDOW_MS,
-  generationIdentity, generationLanguage, generationLimit, generationSourceAllowed, monthlyGenerationSpendPolicy, rollingAllowance, telemetryValidator, tokenCostMicroUsd } from "./lib/generationPolicy";
+  aiProcessingProhibited, generationIdentity, generationLanguage, generationLimit, generationSourceAllowed, monthlyGenerationSpendPolicy, rollingAllowance, telemetryValidator, tokenCostMicroUsd } from "./lib/generationPolicy";
 import { currentGenerationReferences, referencesForGeneration, type GenerationReference } from "./lib/generationReferences";
 
 export async function allowanceFor(ctx: QueryCtx | MutationCtx, user: Doc<"users">, now: number) {
@@ -26,13 +26,18 @@ async function currentAllowance(ctx: QueryCtx, expectedAccountId?: string) {
   return allowanceFor(ctx, user, Date.now());
 }
 
+const allowanceResult = v.object({
+  limit: v.number(), used: v.number(), reserved: v.number(), remaining: v.number(),
+  retryAt: v.union(v.number(), v.null()), nextCreditAt: v.union(v.number(), v.null()), windowMs: v.number(),
+});
+
 export const getTranslationAllowance = query({
-  args: {},
+  args: {}, returns: allowanceResult,
   handler: ctx => currentAllowance(ctx),
 });
 
 export const readTranslationAllowance = mutation({
-  args: { expectedAccountId: v.string() },
+  args: { expectedAccountId: v.string() }, returns: allowanceResult,
   handler: (ctx, { expectedAccountId }) => currentAllowance(ctx, expectedAccountId),
 });
 
@@ -104,7 +109,8 @@ export const admit = internalMutation({
     const success = await ctx.db.query("aiUsageEvents").withIndex("by_key", q => q.eq("generationKey", identity.generationKey)).unique();
     if (success) return { kind: "rejected", code: "AI_TRANSLATION_UNAVAILABLE", retryAt: null };
     const license = hadith.licenseRecordId ? await ctx.db.get(hadith.licenseRecordId) : null;
-    if (license?.terms.kind !== "verified" || !license.terms.permitsDisplay || !generationSourceAllowed(hadith))
+    if (license?.terms.kind !== "verified" || !license.terms.permitsDisplay || !generationSourceAllowed(hadith) ||
+      aiProcessingProhibited(license.sourceKey, license.sourceName, license.sourceUrl, license.terms.licenseUrl))
       return { kind: "rejected", code: "AI_SOURCE_UNAVAILABLE", retryAt: null };
     const clerkId = args.clerkId;
     const user = clerkId ? await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", clerkId)).unique() : null;

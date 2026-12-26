@@ -23,7 +23,7 @@
     <string name="la2_usage" formatted="false">Özel kullanım istatistiklerini paylaş</string>
     <string name="la2_usage_explanation">Toplu sonuçlar Convex üzerinden PostHog EU ile paylaşılır. Okuma metni, hedefler, hesap veya cihaz kimliği gönderilmez. Kapatmak bekleyen istatistikleri siler. Yayımlanan toplamlar sizi tanımlamaz.</string>
     <string name="la2_more_translations">Daha fazla yapay zekâ çevirisi</string>
-    <string name="la2_allowance">Son 7 günde ücretsiz 5 veya Pro ile 100 yeni çeviri. Onaylı ve önbellekteki çeviriler ücretsizdir.</string>
+    <string name="la2_allowance">Son 7 günde ücretsiz 5 veya Hadithly+ ile 100 yeni çeviri. Onaylı ve önbellekteki çeviriler ücretsizdir.</string>
     <string name="la2_monthly">Aylık</string>
     <string name="la2_annual">Yıllık</string>
     <string name="la2_subscribe_monthly">Aylık abone olun</string>
@@ -35,8 +35,10 @@
     <string name="la2_privacy">Gizlilik</string>
     <string name="la2_terms">Koşullar</string>
     <string name="la2_renewal">Abonelikler otomatik yenilenir. Mağaza hesabınızdan yönetebilir veya iptal edebilirsiniz.</string>
-    <string name="la2_checking">Pro erişimi kontrol ediliyor…</string>
+    <string name="la2_checking">Hadithly+ erişimi kontrol ediliyor…</string>
     <string name="la2_cancelled">Satın alma iptal edildi. Okumaya devam edebilirsiniz.</string>
-    <string name="la2_pending">Ödeme bekliyor. Mağaza onayından sonra Pro açılır.</string>
+    <string name="la2_pending">Ödeme bekliyor. Mağaza onayından sonra Hadithly+ açılır.</string>
     <!-- UI-polish locale entries are generated drafts; native review pending. -->
+    <string name="paywall_free_cached">Mevcut ve önbelleğe alınmış çeviriler ücretsiz kalır.</string>
+    <string name="paywall_own_devices">Kendi cihazlarınız</string>
 </resources>

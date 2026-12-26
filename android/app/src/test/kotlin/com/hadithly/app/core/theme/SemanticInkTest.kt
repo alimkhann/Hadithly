@@ -47,6 +47,25 @@ class SemanticInkTest {
         }
     }
 
+    @Test
+    fun sharedSheetGlassFollowsEnabledSceneAndKeepsInkLegible() {
+        for (palette in listOf(ReaderPalettes.dark, ReaderPalettes.light, ReaderPalettes.paper)) {
+            val neutral = palette.sheetGlassSurface(Scenery(visible = false), blurred = true)
+            val warm = palette.sheetGlassSurface(Scenery(WadiScene.WADI_RUM), blurred = true)
+            assertTrue(neutral != warm)
+            assertTrue(warm.alpha <= 1f)
+            for (scene in WadiScene.entries) {
+                for (underlay in listOf(Color.White, Color.Black)) {
+                    val tinted = palette.sheetGlassSurface(Scenery(scene), blurred = true).compositeOver(underlay)
+                    assertContrast(palette.textPrimary, tinted, 4.5)
+                    assertContrast(palette.textSecondary, tinted, 4.5)
+                }
+            }
+            assertTrue(palette.sheetGlassSurface(Scenery(), blurred = false).alpha == 1f)
+            assertTrue(palette.sheetGlassSurface(Scenery(), blurred = true, highContrast = true) == palette.background)
+        }
+    }
+
     private fun assertContrast(ink: Color, surface: Color, minimum: Double) {
         val limits = listOf(ink.luminance(), surface.luminance()).sorted()
         val ratio = (limits.last() + 0.05) / (limits.first() + 0.05)

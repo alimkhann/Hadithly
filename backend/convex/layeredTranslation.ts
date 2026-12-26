@@ -5,12 +5,12 @@ import { action, internalAction, internalMutation, internalQuery, type ActionCtx
 import { findPointer } from "./contentReleases";
 import { findLayer, findLayeredLocale, findLayerObject, findPassage, isTranslation } from "./layeredContent";
 import { optionalIdentity } from "./lib/identity";
-import { GENERATION_MODEL, translationLocaleApproved } from "./lib/generationPolicy";
+import { aiProcessingProhibited, GENERATION_MODEL, translationLocaleApproved } from "./lib/generationPolicy";
 import { readVerifiedJSON } from "./lib/layeredContent";
 import { artifactReceipt, type ArtifactReceipt } from "./lib/layeredContentContract";
-import { CORPUS_ID, layeredContentEnabled, layerReader, publishedLayerGrant, registeredLayerObject, SHA256 } from "./lib/layeredRelease";
+import { CORPUS_ID, layeredContentEnabled, layerReader, readerGrantForAccountDigest, publishedLayerGrant, registeredLayerObject, SHA256 } from "./lib/layeredRelease";
 import { readLayeredR2 } from "./lib/layeredR2";
-import { layeredGenerationTarget, supportsV2GenerationLocale, type LayeredGenerationTarget } from "./lib/v2Generation";
+import { backgroundRequest, layeredGenerationTarget, supportsV2GenerationLocale, type LayeredGenerationTarget } from "./lib/v2Generation";
 import { exactTranslationLocale, translationTextDigest } from "./lib/v2Translation";
 import type { LayeredInspection } from "./v2TranslationJobs";
 import { outcomeFor, sourceFor } from "./v2Translations";
@@ -22,15 +22,10 @@ const artifacts = v.object({
   index: registeredLayerObject,
   pack: registeredLayerObject,
   row: v.number(),
+  deliveryGrantId: v.id("contentReleaseGrants"),
   publishers: v.array(publisherLayer),
 });
 type Artifact = Infer<typeof registeredLayerObject>;
-
-async function authorizedLayer(ctx: QueryCtx, release: Doc<"layeredContentReleases"> | null, accountDigest: string, now: number) {
-  if (!release) return null;
-  const grant = await publishedLayerGrant(ctx, release, now);
-  return grant && (grant.audience.kind === "public" || await translationTextDigest(grant.audience.tokenIdentifier) === accountDigest) ? grant : null;
-}
 
 async function sourceBinding(ctx: QueryCtx, target: LayeredGenerationTarget, accountDigest: string,
   expectedTranslationManifestSHA256?: string, localQaKey?: string) {
@@ -44,10 +39,16 @@ async function sourceBinding(ctx: QueryCtx, target: LayeredGenerationTarget, acc
     release.manifest.edition.editionId !== target.editionId) return { state: "source_missing" } as const;
   const now = Date.now();
   const reader = localQaKey ? await layerReader(ctx, localQaKey) : undefined;
-  const deliveryGrant = (layer: Doc<"layeredContentReleases">) => reader
-    ? publishedLayerGrant(ctx, layer, now, reader) : authorizedLayer(ctx, layer, accountDigest, now);
-  const delivery = await deliveryGrant(release);
-  if (!delivery) return { state: "source_missing" } as const;
+  const deliveryGrant = async (layer: Doc<"layeredContentReleases">) => {
+    if (!reader) return readerGrantForAccountDigest(ctx, layer, now, accountDigest);
+    // Only the existing loopback QA read path can use the shared owner grant.
+    const scope = await publishedLayerGrant(ctx, layer, now, reader);
+    return scope ? { scope, grantId: layer.grantId } : readerGrantForAccountDigest(ctx, layer, now, accountDigest);
+  };
+  const effective = await deliveryGrant(release);
+  if (!effective) return { state: "source_missing" } as const;
+  const delivery = effective.scope;
+  const deliveryGrantId = effective.grantId;
   const pointer = await findPointer(ctx, target.collectionId);
   if (pointer?.layeredArabicReleaseId !== release._id) return { state: "source_changed" } as const;
   const location = await findPassage(ctx, release, target.canonicalId);
@@ -66,7 +67,7 @@ async function sourceBinding(ctx: QueryCtx, target: LayeredGenerationTarget, acc
     if (!pack || !isTranslation(pack, release) || pack.manifest.kind !== "pack" || pack.manifest.locale !== target.locale) continue;
     const grant = await deliveryGrant(pack);
     if (!grant || pack.manifest.translatedOutline &&
-      (delivery.audience.kind !== "account" || grant.audience.kind !== "account")) continue;
+      (delivery.audience.kind !== "account" || grant.scope.audience.kind !== "account")) continue;
     if (explicit ? id === explicit._id : id === locale?.releaseId && !pack.manifest.translatedOutline) {
       selectedDigest = pack.manifestSHA256;
     }
@@ -75,7 +76,7 @@ async function sourceBinding(ctx: QueryCtx, target: LayeredGenerationTarget, acc
   }
   if (explicit && !selectedDigest) return { state: "source_missing" } as const;
   return {
-    state: "bound", release, delivery, location, shard, publishers, selectedDigest,
+    state: "bound", release, delivery, deliveryGrantId, location, shard, publishers, selectedDigest,
     primaryUnavailable: !!locale?.releaseId && !selectedDigest,
   } as const;
 }
@@ -102,7 +103,7 @@ export const sourceArtifacts = internalQuery({
     if (binding.state !== "bound") return null;
     return {
       index: await registeredArtifact(ctx, binding.shard.index), pack: await registeredArtifact(ctx, binding.shard.pack),
-      row: binding.location.row,
+      row: binding.location.row, deliveryGrantId: binding.deliveryGrantId,
       publishers: binding.publishers.map(({ digest, shards }) => ({ digest, shards: shards.map(({ index, pack }) => ({ index, pack })) })),
     };
   },
@@ -120,7 +121,7 @@ function explanationText(passage: Record<string, unknown>) {
 
 async function verifiedSource(ctx: ActionCtx, target: LayeredGenerationTarget, accountDigest: string,
   expectedTranslationManifestSHA256?: string, localQaKey?: string): Promise<{
-  arabicText: string; explanation?: string; publisher: string | null; publisherDigests: string[];
+  arabicText: string; explanation?: string; publisher: string | null; publisherDigests: string[]; deliveryGrantId: Id<"contentReleaseGrants">;
 }> {
   const receipts = await ctx.runQuery(internal.layeredTranslation.sourceArtifacts, { target, accountDigest, expectedTranslationManifestSHA256, localQaKey });
   if (!receipts) throw new Error("AI_SOURCE_UNAVAILABLE");
@@ -183,7 +184,14 @@ async function verifiedSource(ctx: ActionCtx, target: LayeredGenerationTarget, a
     }
     if (publisher) break;
   }
-  return { arabicText: passage.text, explanation, publisher, publisherDigests: receipts.publishers.map(({ digest }) => digest) };
+  return { arabicText: passage.text, explanation, publisher, publisherDigests: receipts.publishers.map(({ digest }) => digest), deliveryGrantId: receipts.deliveryGrantId };
+}
+
+function blockedSource(manifest: Doc<"layeredContentReleases">["manifest"]) {
+  return aiProcessingProhibited(manifest.collectionId, manifest.edition.editionId,
+    manifest.edition.publisher, manifest.edition.sourceUrl, manifest.license.sourceKey,
+    manifest.license.sourceName, manifest.license.sourceUrl,
+    manifest.license.terms.kind === "verified" ? manifest.license.terms.licenseUrl : undefined);
 }
 
 const sameDigests = (a: readonly string[], b: readonly string[]) =>
@@ -213,7 +221,7 @@ export const approveProcessing = internalAction({
     const source = await verifiedSource(ctx, target, accountDigest);
     if (source.publisher) throw new Error("AI_PUBLISHER_AVAILABLE");
     return await ctx.runMutation(internal.layeredTranslation.recordApproval, {
-      target, accountDigest, ownerId, termsReceipt, expiresAt, expectedGrantId, expectedRevokedAt, publisherDigests: source.publisherDigests.sort(),
+      target, accountDigest, ownerId, termsReceipt, expiresAt, expectedGrantId, expectedRevokedAt, deliveryGrantId: source.deliveryGrantId, publisherDigests: source.publisherDigests.sort(),
       originalRevision: await translationTextDigest(source.arabicText),
       explanationRevision: source.explanation && await translationTextDigest(source.explanation),
     });
@@ -221,14 +229,14 @@ export const approveProcessing = internalAction({
 });
 
 export const recordApproval = internalMutation({
-  args: { ...approvalArgs, explanationRevision: v.optional(v.string()), accountDigest: v.string(), ownerId: v.id("users"), publisherDigests: v.array(v.string()), originalRevision: v.string() },
+  args: { ...approvalArgs, deliveryGrantId: v.id("contentReleaseGrants"), explanationRevision: v.optional(v.string()), accountDigest: v.string(), ownerId: v.id("users"), publisherDigests: v.array(v.string()), originalRevision: v.string() },
   returns: v.id("v2TranslationProcessingGrants"),
-  handler: async (ctx, { target, accountDigest, ownerId, termsReceipt, expiresAt, expectedGrantId, expectedRevokedAt, publisherDigests, originalRevision, explanationRevision }) => {
+  handler: async (ctx, { target, accountDigest, ownerId, termsReceipt, expiresAt, expectedGrantId, expectedRevokedAt, deliveryGrantId, publisherDigests, originalRevision, explanationRevision }) => {
     if (target.profile === "publisher-explanation-v1" ? !explanationRevision || !SHA256.test(explanationRevision) : explanationRevision !== undefined) {
       throw new Error("AI_PROCESSING_DENIED");
     }
     const binding = await sourceBinding(ctx, target, accountDigest);
-    if (binding.state !== "bound" || !sameDigests(publisherDigests, binding.publishers.map(row => row.digest).sort()) ||
+    if (binding.state !== "bound" || binding.deliveryGrantId !== deliveryGrantId || binding.primaryUnavailable || blockedSource(binding.release.manifest) || !sameDigests(publisherDigests, binding.publishers.map(row => row.digest).sort()) ||
       !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() || expiresAt > binding.delivery.expiresAt ||
       !SHA256.test(termsReceipt) || !SHA256.test(originalRevision) || !supportsV2GenerationLocale(target.locale)) {
       throw new Error("AI_PROCESSING_DENIED");
@@ -238,6 +246,7 @@ export const recordApproval = internalMutation({
     const existing = await latestLayeredGrant(ctx, sourceId, accountDigest, target);
     if (existing && existing.explanationRevision === explanationRevision && existing.layeredOwnerId === ownerId && existing.revokedAt === undefined && existing.termsReceipt === termsReceipt &&
       existing.expiresAt === expiresAt && existing.expiresAt > Date.now() &&
+      (existing.layeredDeliveryGrantId ?? binding.release.grantId) === deliveryGrantId &&
       sameDigests(existing.publisherDigests ?? [], publisherDigests)) return existing._id;
     if ((existing?._id ?? null) !== expectedGrantId || (existing?.revokedAt ?? null) !== expectedRevokedAt) {
       throw new Error("AI_PROCESSING_APPROVAL_CHANGED");
@@ -249,7 +258,7 @@ export const recordApproval = internalMutation({
     return ctx.db.insert("v2TranslationProcessingGrants", {
       sourceId, locale: target.locale, processorModel: GENERATION_MODEL, termsReceipt, permitsPrivateDisplay: true,
       explanationRevision, explanationProfile: target.profile === "publisher-explanation-v1" ? target.profile : undefined,
-      expiresAt, layeredAccount: accountDigest, layeredOwnerId: ownerId, publisherDigests,
+      expiresAt, layeredAccount: accountDigest, layeredOwnerId: ownerId, publisherDigests, layeredDeliveryGrantId: deliveryGrantId,
     });
   },
 });
@@ -296,7 +305,7 @@ export const approveProcessingPolicy = internalAction({
     const source = await verifiedSource(ctx, args.target, accountDigest);
     if (source.publisher) throw new Error("AI_PUBLISHER_AVAILABLE");
     return ctx.runMutation(internal.layeredTranslation.recordProcessingPolicy, {
-      ...args, accountDigest, originalRevision: await translationTextDigest(source.arabicText),
+      ...args, accountDigest, deliveryGrantId: source.deliveryGrantId, originalRevision: await translationTextDigest(source.arabicText),
       explanationRevision: source.explanation && await translationTextDigest(source.explanation),
       publisherDigests: source.publisherDigests.sort(),
     });
@@ -304,13 +313,13 @@ export const approveProcessingPolicy = internalAction({
 });
 
 export const recordProcessingPolicy = internalMutation({
-  args: { ...policyApprovalArgs, accountDigest: v.string(), explanationRevision: v.optional(v.string()), originalRevision: v.string(), publisherDigests: v.array(v.string()) },
+  args: { ...policyApprovalArgs, deliveryGrantId: v.id("contentReleaseGrants"), accountDigest: v.string(), explanationRevision: v.optional(v.string()), originalRevision: v.string(), publisherDigests: v.array(v.string()) },
   returns: v.id("v2TranslationProcessingPolicies"),
   handler: async (ctx, { target, termsReceipt, expiresAt, audience, expectedPolicyId, expectedRevokedAt, originalRevision,
-    explanationRevision, publisherDigests, accountDigest }) => {
+    explanationRevision, publisherDigests, accountDigest, deliveryGrantId }) => {
     const explanation = target.profile === "publisher-explanation-v1";
     const binding = await sourceBinding(ctx, target, accountDigest);
-    if (binding.state !== "bound" || binding.primaryUnavailable ||
+    if (binding.state !== "bound" || deliveryGrantId !== binding.release.grantId || binding.deliveryGrantId !== deliveryGrantId || binding.primaryUnavailable || blockedSource(binding.release.manifest) ||
       !sameDigests(publisherDigests, binding.publishers.map(row => row.digest).sort()) ||
       !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() || expiresAt > binding.delivery.expiresAt ||
       !SHA256.test(termsReceipt) || !SHA256.test(originalRevision) || !supportsV2GenerationLocale(target.locale) ||
@@ -364,18 +373,20 @@ export async function layeredProcessingContext(ctx: QueryCtx, target: LayeredGen
     if (outcome.state === "shared") return outcome;
     if (outcome.state !== "missing") return { state: "processing_denied" } as const;
   }
-  if (!translationLocaleApproved(target.locale, explanation ? "explanation" : "hadith")) {
+  if (blockedSource(binding.release.manifest) || !translationLocaleApproved(target.locale, explanation ? "explanation" : "hadith")) {
     return { state: "processing_denied" } as const;
   }
   const grant = source && await latestLayeredGrant(ctx, source._id, accountDigest, target);
   const publisherDigests = binding.publishers.map(row => row.digest).sort();
-  const candidate = source && (!grant || grant.processingPolicyId) ? await latestProcessingPolicy(ctx, source._id, target) : null;
+  const invited = binding.deliveryGrantId !== binding.release.grantId;
+  const candidate = !invited && source && (!grant || grant.processingPolicyId) ? await latestProcessingPolicy(ctx, source._id, target) : null;
   const policy = candidate && candidate.revokedAt === undefined && candidate.expiresAt > Date.now() &&
     candidate.deliveryGrantId === binding.release.grantId &&
     sameDigests(candidate.publisherDigests, publisherDigests) ? candidate : null;
   const linkedPolicyValid = !grant?.processingPolicyId || policy?._id === grant.processingPolicyId &&
     policy.explanationRevision === grant.explanationRevision && policy.expiresAt >= grant.expiresAt;
   if (!source || !grant?.layeredOwnerId || !await ctx.db.get("users", grant.layeredOwnerId) || grant.revokedAt !== undefined || grant.expiresAt <= Date.now() ||
+    (grant.layeredDeliveryGrantId ?? binding.release.grantId) !== binding.deliveryGrantId ||
     !grant.publisherDigests || !sameDigests(grant.publisherDigests, publisherDigests) || !linkedPolicyValid) {
     if (source && policy && (!grant || grant.processingPolicyId && grant.processingPolicyId !== policy._id && grant.revokedAt === undefined)) {
       return { state: "policy_available", policy, expiresAt: Math.min(policy.expiresAt, binding.delivery.expiresAt) } as const;
@@ -400,7 +411,7 @@ export async function issueProcessingPolicyGrant(ctx: MutationCtx, target: Layer
     sourceId: policy.sourceId, locale: policy.locale, processorModel: GENERATION_MODEL, permitsPrivateDisplay: true,
     termsReceipt: await translationTextDigest(JSON.stringify([policy._id, policy.termsReceipt, accountDigest])),
     explanationProfile: policy.explanationProfile, explanationRevision: policy.explanationRevision, publisherDigests: policy.publisherDigests,
-    expiresAt, layeredAccount: accountDigest, layeredOwnerId: ownerId, processingPolicyId: policy._id,
+    expiresAt, layeredAccount: accountDigest, layeredOwnerId: ownerId, processingPolicyId: policy._id, layeredDeliveryGrantId: policy.deliveryGrantId,
   });
   return true;
 }
@@ -426,11 +437,11 @@ export const readForProcessing = internalAction({
 });
 
 export const openedSource = internalQuery({
-  args: { ...artifactArgs, ...publisherSelection, localQaKey: v.optional(v.string()), publisherDigests: v.array(v.string()), originalRevision: v.string(), publisher: v.union(v.string(), v.null()) },
-  handler: async (ctx, { target, accountDigest, publisherDigests, originalRevision, publisher, localQaKey,
+  args: { ...artifactArgs, ...publisherSelection, localQaKey: v.optional(v.string()), deliveryGrantId: v.id("contentReleaseGrants"), publisherDigests: v.array(v.string()), originalRevision: v.string(), publisher: v.union(v.string(), v.null()) },
+  handler: async (ctx, { target, accountDigest, publisherDigests, originalRevision, publisher, localQaKey, deliveryGrantId,
     expectedTranslationManifestSHA256 }) => {
     const binding = await sourceBinding(ctx, target, accountDigest, expectedTranslationManifestSHA256, localQaKey);
-    if (binding.state !== "bound" || !sameDigests(publisherDigests, binding.publishers.map(row => row.digest))) {
+    if (binding.state !== "bound" || binding.deliveryGrantId !== deliveryGrantId || !sameDigests(publisherDigests, binding.publishers.map(row => row.digest))) {
       return { state: "source_changed" } as const;
     }
     if (binding.primaryUnavailable) return { state: "source_missing" } as const;
@@ -455,22 +466,22 @@ type OpenedResolution = Extract<Awaited<ReturnType<typeof outcomeFor>>, { state:
 export const resolveOpened = action({
   args: {
     target: layeredGenerationTarget, expectedSubject: v.optional(v.string()), localQaKey: v.optional(v.string()),
-    manual: v.optional(v.literal(true)), ...publisherSelection,
+    manual: v.optional(v.literal(true)), ...backgroundRequest, ...publisherSelection,
   },
-  handler: async (ctx, { target, expectedSubject, localQaKey, manual, expectedTranslationManifestSHA256 }): Promise<OpenedResolution> => {
-    if (!manual && (target.profile === "publisher-explanation-v1" || expectedTranslationManifestSHA256 !== undefined)) return { state: "source_missing" };
+  handler: async (ctx, { target, expectedSubject, localQaKey, manual, background, expectedTranslationManifestSHA256 }): Promise<OpenedResolution> => {
+    if (manual && background || !manual && (target.profile === "publisher-explanation-v1" || expectedTranslationManifestSHA256 !== undefined)) return { state: "source_missing" };
     const identity = await optionalIdentity(ctx);
     if (identity?.clerkId !== expectedSubject) return { state: "sign_in_required" };
     const accountDigest = identity ? await translationTextDigest(identity.tokenIdentifier) : "public";
     try {
       const source = await verifiedSource(ctx, target, accountDigest, expectedTranslationManifestSHA256, localQaKey);
       const current = await ctx.runQuery(internal.layeredTranslation.openedSource, {
-        target, accountDigest, localQaKey, expectedTranslationManifestSHA256, publisherDigests: source.publisherDigests, publisher: source.publisher,
+        target, accountDigest, localQaKey, expectedTranslationManifestSHA256, publisherDigests: source.publisherDigests, publisher: source.publisher, deliveryGrantId: source.deliveryGrantId,
         originalRevision: await translationTextDigest(source.arabicText),
       });
       if (current.state !== "missing") return current;
       if (!identity) return { state: "sign_in_required" };
-      return await ctx.runQuery(api.v2TranslationJobs.inspectLayered, manual ? { target } : { target, automatic: true });
+      return await ctx.runQuery(api.v2TranslationJobs.inspectLayered, manual ? { target } : background ? { target, background } : { target, automatic: true });
     } catch (error) {
       return { state: error instanceof Error && error.message === "AI_SOURCE_UNAVAILABLE" ? "source_missing" : "temporary_failure" };
     }
@@ -496,7 +507,7 @@ export const inspectPublisher = action({
       const after = await ctx.runQuery(internal.layeredTranslation.sourceArtifacts, {
         target, accountDigest, expectedTranslationManifestSHA256,
       });
-      if (!after || !sameDigests(source.publisherDigests, after.publishers.map(layer => layer.digest))) {
+      if (!after || after.deliveryGrantId !== source.deliveryGrantId || !sameDigests(source.publisherDigests, after.publishers.map(layer => layer.digest))) {
         return "source_changed";
       }
       return source.publisher ? "publisher" : "publisher_missing";

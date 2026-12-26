@@ -5,6 +5,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.provider.Settings
+import android.os.PowerManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -23,8 +28,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ShaderBrush
@@ -32,6 +41,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.positionInRoot
@@ -48,6 +58,8 @@ import com.hadithly.app.R
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal enum class WadiScene(val title: String, val photo: Int) {
@@ -101,7 +113,9 @@ private class GlassLens(photo: ImageBitmap, frost: ImageBitmap) {
             half4 sharp = original.eval(bent);
             float light = max(0.0, dot(normal,float2(-0.40,-0.92)));
             half3 col = mix(haze.rgb, sharp.rgb, half(0.7 * edge));
-            col += half3(half(light * edge * edge * 0.25));
+            half luma = dot(col, half3(0.213, 0.715, 0.072));
+            col = mix(half3(luma), col, 0.52);
+            col += half3(half(light * edge * edge * 0.10));
             return half4(col,1.0);
         }
         """.trimIndent()
@@ -119,7 +133,7 @@ private class GlassLens(photo: ImageBitmap, frost: ImageBitmap) {
         shader.setInputShader("frosted", sample(frost))
     }
 
-    fun paint(scope: ContentDrawScope, x: Float, y: Float, scale: Float, capsule: Boolean) =
+    fun paint(scope: ContentDrawScope, x: Float, y: Float, scale: Float, capsule: Boolean, visibility: Float) =
         with(scope) {
             val radius = if (capsule) {
                 size.minDimension * .5f
@@ -137,13 +151,13 @@ private class GlassLens(photo: ImageBitmap, frost: ImageBitmap) {
                 minOf(radius, 10.dp.toPx())
             )
             shader.setFloatUniform("mapping", x, y, 1f / (ratio * scale), ratio)
-            drawRect(brush, alpha = .85f)
+            drawRect(brush, alpha = visibility)
         }
 }
 private val LocalLightField = staticCompositionLocalOf<LightField?> { null }
-private val LocalScenery = staticCompositionLocalOf { Scenery() }
+internal val LocalScenery = staticCompositionLocalOf { Scenery() }
 
-private fun Context.readScenery(key: String): Scenery {
+internal fun Context.readScenery(key: String): Scenery {
     val store = getSharedPreferences("scenery", Context.MODE_PRIVATE)
     return Scenery(
         WadiScene.entries.firstOrNull { it.name == store.getString("$key.photo", null) }
@@ -159,6 +173,7 @@ internal fun WadiEnvironment(content: @Composable () -> Unit) {
     var app by remember(context) { mutableStateOf(context.readScenery("app")) }
     var reader by remember(context) { mutableStateOf(context.readScenery("reader")) }
     val edit = remember(context) {
+        var widgetRefresh: kotlinx.coroutines.Job? = null
         { forReader: Boolean, value: Scenery ->
             val key = if (forReader) "reader" else "app"
             if (forReader) reader = value else app = value
@@ -166,6 +181,15 @@ internal fun WadiEnvironment(content: @Composable () -> Unit) {
                 .putString("$key.photo", value.scene.name)
                 .putBoolean("$key.visible", value.visible)
                 .putFloat("$key.dim", value.dim).apply()
+            if (!forReader) {
+                (context as? com.hadithly.app.HadithlyApplication)?.let { application ->
+                    widgetRefresh?.cancel()
+                    widgetRefresh = application.appScope.launch {
+                        kotlinx.coroutines.delay(240)
+                        com.hadithly.app.features.widgets.refreshWidgetsForScenery(application)
+                    }
+                }
+            }
         }
     }
     val select = remember(edit) { { scene: WadiScene -> edit(false, app.copy(scene = scene)) } }
@@ -191,7 +215,8 @@ internal fun ProvideScenery(value: Scenery, content: @Composable () -> Unit) {
     val lowRam = remember(context) {
         context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
     }
-    val allowRefraction = !lowRam && LocalView.current.isHardwareAccelerated
+    val powerSave = remember(context) { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true }
+    val allowRefraction = !lowRam && !powerSave && LocalView.current.isHardwareAccelerated
     val photo = value.scene.photo.takeIf { !highContrast && value.visible }
     val field by produceState<LightField?>(null, photo, context, allowRefraction) {
         this.value = if (photo == null) {
@@ -257,6 +282,75 @@ internal fun WadiBackdrop(modifier: Modifier = Modifier, profile: WadiBackdropPr
     }
 }
 
+/** One scenery layer stays mounted while root tabs change. Saved only fades it out. */
+@Composable
+internal fun RootScenicBackdrop(profile: WadiBackdropProfile, modifier: Modifier = Modifier) {
+    val field = LocalLightField.current
+    val background = LocalHadithlyColors.current.background
+    val dim = LocalScenery.current.dim
+    val motion = rememberMotionAllowed()
+    val visible = profile != WadiBackdropProfile.Flat
+    val target = if (profile == WadiBackdropProfile.Library) 1f else 0f
+    val blend = remember { Animatable(target) }
+    val opacity = remember { Animatable(if (visible) 1f else 0f) }
+    LaunchedEffect(profile, motion) {
+        coroutineScope {
+            // Keep the current crop stationary when fading into Saved, even on a rapid retap.
+            if (visible) launch {
+                if (motion) blend.animateTo(target, tween(InterfaceMotion.STEP))
+                else blend.snapTo(target)
+            }
+            launch {
+                val next = if (visible) 1f else 0f
+                if (motion) opacity.animateTo(next, tween(InterfaceMotion.STEP))
+                else opacity.snapTo(next)
+            }
+        }
+    }
+    Canvas(modifier.fillMaxSize().background(background)) {
+        val alpha = if (motion) opacity.value else if (visible) 1f else 0f
+        val photo = field?.photo ?: return@Canvas
+        if (alpha <= 0f || size.width <= 0f || size.height <= 0f) return@Canvas
+        val phase = if (motion || !visible) blend.value else target
+        val height = rootSceneryHeight(size.height.toDp().value, phase).dp.toPx()
+        val scale = max(size.width / photo.width, height / photo.height)
+        val width = (photo.width * scale).roundToInt().coerceAtLeast(1)
+        val photoHeight = (photo.height * scale).roundToInt().coerceAtLeast(1)
+        // Crop the same source around its center. Geometry changes only in this draw pass;
+        // the tabs, cards and scroll viewport do not remeasure or move.
+        clipRect(bottom = height) {
+            drawImage(
+                image = photo,
+                dstOffset = IntOffset(
+                    ((size.width - width) * .5f).roundToInt(),
+                    ((height - photoHeight) * .5f).roundToInt()
+                ),
+                dstSize = IntSize(width, photoHeight),
+                filterQuality = FilterQuality.Low,
+                alpha = alpha
+            )
+            drawRect(
+                Brush.verticalGradient(
+                    *rootSceneryStops(phase, dim).map { (at, strength) ->
+                        at to background.copy(alpha = 1f - strength)
+                    }.toTypedArray(),
+                    startY = 0f,
+                    endY = height
+                ),
+                size = Size(size.width, height)
+            )
+        }
+    }
+}
+
+
+internal fun floatingGlassTintAlpha(dark: Boolean, strength: Float, dim: Float): Float =
+    if (dark) (.31f * strength + .18f * dim).coerceIn(.28f, .50f)
+    else (.66f * strength + .12f * dim).coerceIn(.56f, .84f)
+
+internal fun floatingGlassHighlightAlpha(dark: Boolean, dim: Float): Float =
+    (if (dark) .12f else .055f) * (1f - .65f * dim)
+
 @Composable
 internal fun Modifier.wadiGlass(
     shape: Shape = ChromeShapes.panel,
@@ -270,64 +364,70 @@ internal fun Modifier.wadiGlass(
     val dark = base.luminance() < .5f
     val dim = LocalScenery.current.dim
     val surface = colors.surface
-    val sheen = remember(base, dark, strength, dim) {
-        val alpha = ((if (dark) .56f else .73f) * strength + dim * .28f).coerceIn(.12f, .98f)
-        Brush.verticalGradient(
-            listOf(
-                surface.copy(alpha = alpha * .92f),
-                surface.copy(alpha = alpha),
-                surface.copy(alpha = alpha * .96f)
-            )
-        )
-    }
-    val rim = remember(dark) {
-        Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = if (dark) .32f else .88f),
-                Color.White.copy(alpha = if (dark) .06f else .25f),
-                Color.White.copy(alpha = if (dark) .15f else .64f)
-            )
-        )
+    val highContrast = rememberStrongGlassContrast()
+    val reader = LocalReaderGlass.current
+    if (shape == ChromeShapes.panel && strength == 1f) {
+        return dashboardCardSurface(colors, highContrast, shape)
     }
     val inner = clip(shape)
+    if (highContrast) return inner.background(surface)
     if (field == null) {
-        val context = LocalContext.current
-        val highContrast = remember(context) {
-            Settings.Secure.getInt(context.contentResolver, "high_text_contrast_enabled", 0) == 1
-        }
-        val alpha = if (translucentFallback && !highContrast) .86f else 1f
-        return inner.background(colors.surface.copy(alpha = alpha))
+        val alpha = if (translucentFallback) .92f else 1f
+        return inner.background(surface.copy(alpha = alpha))
     }
-    val baseLayer = if (LocalReaderGlass.current) {
-        inner
-    } else {
-        inner.then(
-            FrostElement(
-                field,
-                viewport,
-                shape == ChromeShapes.pill
+    val tint = remember(surface, dark, strength, dim) {
+        surface.copy(alpha = ((if (dark) .83f else .89f) * strength + dim * .10f).coerceIn(.76f, .96f))
+    }
+    val rim = remember(colors.textPrimary) {
+        Brush.linearGradient(listOf(
+            colors.textPrimary.copy(alpha = .20f),
+            colors.textPrimary.copy(alpha = .045f),
+            colors.textPrimary.copy(alpha = .12f)
+        ))
+    }
+    val sampleVisibility = .36f * (1f - dim)
+    // Reader sheets already sit over their real canvas; do not sample the raw scenic artwork.
+    val layer = if (reader || sampleVisibility <= 0f) inner else {
+        inner.then(FrostElement(field, viewport, shape == ChromeShapes.pill, sampleVisibility))
+    }
+    return layer.drawWithCache {
+        val floating = shape == ChromeShapes.pill &&
+            size.minDimension <= 64.dp.toPx() && size.maxDimension <= 152.dp.toPx()
+        val fill = if (floating) surface.copy(alpha = floatingGlassTintAlpha(dark, strength, dim)) else tint
+        val highlight = if (floating) {
+            val amount = floatingGlassHighlightAlpha(dark, dim)
+            Brush.verticalGradient(
+                0f to Color.White.copy(alpha = amount * 1.15f),
+                .55f to Color.White.copy(alpha = amount),
+                1f to Color.White.copy(alpha = amount * .85f)
             )
-        )
-    }
-    return baseLayer.background(sheen)
-        .background(Color.White.copy(alpha = if (dark) .06f else .08f))
-        .border(.65.dp, rim, shape)
+        } else null
+        onDrawWithContent {
+            drawRect(fill)
+            if (highlight != null) drawRect(highlight)
+            drawContent()
+        }
+    }.border(.65.dp, rim, shape)
 }
 
 private data class FrostElement(
     val field: LightField,
     val viewport: IntSize,
-    val capsule: Boolean
+    val capsule: Boolean,
+    val visibility: Float
 ) : ModifierNodeElement<FrostNode>() {
-    override fun create() = FrostNode(field, viewport, capsule)
+    override fun create() = FrostNode(field, viewport, capsule, visibility)
     override fun update(node: FrostNode) {
         node.field = field
         node.capsule = capsule
         node.viewport = viewport
+        node.visibility = visibility
     }
 }
 
-private class FrostNode(var field: LightField, var viewport: IntSize, var capsule: Boolean) :
+private val scenicFrostFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(.52f) })
+
+private class FrostNode(var field: LightField, var viewport: IntSize, var capsule: Boolean, var visibility: Float) :
     Modifier.Node(),
     DrawModifierNode {
     override fun ContentDrawScope.draw() {
@@ -347,7 +447,7 @@ private class FrostNode(var field: LightField, var viewport: IntSize, var capsul
                     position.x - (viewport.width - width) * .5f,
                     position.y - (viewport.height - height) * .5f,
                     scale,
-                    capsule
+                    capsule, visibility
                 )
             } else {
                 drawImage(
@@ -358,7 +458,8 @@ private class FrostNode(var field: LightField, var viewport: IntSize, var capsul
                     ),
                     dstSize = IntSize(width, height),
                     filterQuality = FilterQuality.Low,
-                    alpha = .85f
+                    alpha = visibility,
+                    colorFilter = scenicFrostFilter
                 )
             }
         }

@@ -35,7 +35,9 @@
     <string name="la2_privacy">Privacy</string>
     <string name="la2_terms">Terms</string>
     <string name="la2_renewal">Subscriptions renew automatically. Manage or cancel in your store account.</string>
-    <string name="la2_checking">Checking Pro access…</string>
+    <string name="la2_checking">Checking Hadithly+ access…</string>
     <string name="la2_cancelled">Purchase cancelled. You can keep reading.</string>
-    <string name="la2_pending">Payment is pending. Pro unlocks after the store confirms it.</string>
+    <string name="la2_pending">Payment is pending. Hadithly+ unlocks after the store confirms it.</string>
+    <string name="paywall_free_cached">Cached and existing translations remain free.</string>
+    <string name="paywall_own_devices">Your own devices</string>
 </resources>
