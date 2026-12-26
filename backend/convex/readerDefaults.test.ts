@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { expect, test, vi } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
 import { textDigest } from "./lib/evidenceReviewPolicy";
@@ -80,4 +80,66 @@ test("reader defaults keep exact source and per-license decisions across fresh r
   } finally {
     network.mockRestore();
   }
+});
+
+test("direct default reads preserve official priority, exact fallback and fresh publication checks", async () => {
+  const t = convexTest(schema, import.meta.glob("./**/*.ts"));
+  const terms = { kind: "verified", licenseName: "Fixture display", licenseUrl: "https://example.test/terms",
+    permitsDisplay: true, permitsRedistribution: false, permitsOfflineDistribution: false, verifiedAt: 1 } as const;
+  const fixture = await t.run(async ctx => {
+    const licenseId = await ctx.db.insert("licenseRecords", { sourceKey: "fixture", sourceName: "Synthetic publisher",
+      sourceUrl: "https://example.test/reference", terms, createdAt: 1, updatedAt: 1 });
+    async function insert(number: string, sourceSize: number, blocked: boolean) {
+      const canonicalId = `sunnah_now:bukhari:${number}`;
+      const hadithId = await ctx.db.insert("hadiths", { provider: "sunnah_now", collectionSlug: "bukhari",
+        providerHadithId: number, canonicalId, licenseRecordId: licenseId, arabicText: "ن".repeat(sourceSize),
+        collectionName: "Synthetic", referenceDisplay: `Synthetic ${number}`, createdAt: 1 });
+      const hadith = await ctx.db.get(hadithId);
+      if (!hadith) throw new Error("Missing fixture passage");
+      const common = { hadithId, language: "ru", status: "live", isDefault: true,
+        groundingUsed: false, createdAt: 1, updatedAt: 1 } as const;
+      const officialContent = blocked ? "Known meaning reversal" : "Exact official text";
+      const officialId = await ctx.db.insert("translations", { ...common, content: officialContent,
+        source: "official", sourceLabel: "Fixture official" });
+      const aiId = await ctx.db.insert("translations", { ...common, content: "Exact fallback text",
+        source: "gemini_ai", sourceLabel: "Fixture AI", generationKey: (await generationIdentity(hadith, "ru")).generationKey });
+      if (blocked) await ctx.db.insert("firstReadingBlockedTexts", { locale: "ru", canonicalId,
+        contentSha256: await textDigest(officialContent), reason: "meaning_reversal", createdAt: 1 });
+      return { number, canonicalId, hadithId, officialId, aiId };
+    }
+    return { licenseId, official: await insert("71", 4096, false), fallback: await insert("72", 8192, true) };
+  });
+  const readPublic = (number: string, language = "RU") => t.query(api.translations.getDefaultForProviderRef,
+    { provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId: number, language });
+  const readInternal = (hadithId: Id<"hadiths">, language = "RU") => t.query(
+    internal.translations.getDefaultForHadithLanguage, { hadithId, language });
+  const assertedDefault = async (passage: typeof fixture.official, id: Id<"translations">, content: string) => {
+    const raw = await t.run(ctx => ctx.db.get(id));
+    const displayed = await readPublic(passage.number);
+    expect(displayed).toMatchObject({ _id: id, hadithId: passage.hadithId, language: "ru", content });
+    expect(displayed).not.toHaveProperty("generationKey");
+    expect(displayed).toEqual((await t.query(api.translations.getReaderDefaults,
+      { hadithInternalIds: [passage.canonicalId], language: "ru" }))[0].translation);
+    expect(await readInternal(passage.hadithId)).toEqual(raw);
+  };
+  const noDefault = async (passage: typeof fixture.official, language = "RU") => {
+    expect(await readPublic(passage.number, language)).toBeNull();
+    expect(await readInternal(passage.hadithId, language)).toBeNull();
+  };
+  const { licenseId, official, fallback } = fixture;
+  await assertedDefault(official, official.officialId, "Exact official text");
+  await assertedDefault(fallback, fallback.aiId, "Exact fallback text");
+  await noDefault(fallback, "en");
+  await noDefault(fallback, "!");
+  expect(await readPublic("73")).toBeNull();
+
+  await t.run(ctx => ctx.db.patch(licenseId, { terms: { ...terms, permitsDisplay: false } }));
+  await assertedDefault(official, official.officialId, "Exact official text");
+  await noDefault(fallback);
+  await t.run(ctx => ctx.db.patch(licenseId, { terms }));
+  await assertedDefault(fallback, fallback.aiId, "Exact fallback text");
+  await t.run(ctx => ctx.db.patch(fallback.hadithId, { arabicText: "Changed source" }));
+  await noDefault(fallback);
+  await t.run(ctx => ctx.db.delete(official.hadithId));
+  await noDefault(official);
 });
