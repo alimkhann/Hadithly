@@ -123,5 +123,40 @@ import RevenueCat
             "PASS: actual manager startup pins an unresolved first purchase to its original account and blocks a different relaunch account"
         )
 
+        let redemption = PurchaseManager(
+            apiKey: "appl_test_review", pendingStore: PendingPurchaseStore(defaults: defaults))
+        Clerk.shared.user = ClerkUser(id: "redeemer")
+        redemption.verifyBackendAccess = { _ in false }
+        await redemption.logIn(appUserID: "redeemer")
+        guard let ticket = redemption.beginOfferRedemption() else {
+            preconditionFailure("Signed-in free account must be able to redeem")
+        }
+        let syncCount = Purchases.shared.syncPurchaseCalls.count
+        redemption.verifyBackendAccess = { owner in owner == "redeemer" }
+        let redeemed = await redemption.finishOfferRedemption(
+            ticket, result: .verified(productID: "com.hadithly.app.pro.annual"))
+        precondition(redeemed && redemption.hasProEntitlement && !redemption.isPurchasing)
+        precondition(Purchases.shared.syncPurchaseCalls.count == syncCount + 1)
+        precondition(Purchases.shared.syncPurchaseCalls.last == "redeemer")
+        precondition(stored.pending == nil)
+        print("PASS: verified Apple offer code syncs the original SDK account and requires backend confirmation")
+
+        Clerk.shared.user = ClerkUser(id: "retry-redeemer")
+        redemption.verifyBackendAccess = { _ in false }
+        await redemption.logIn(appUserID: "retry-redeemer")
+        guard let retryTicket = redemption.beginOfferRedemption() else {
+            preconditionFailure("Free account must be able to redeem after switching")
+        }
+        Purchases.shared.syncPurchaseError = URLError(.notConnectedToInternet)
+        let unverifiedOffer = await redemption.finishOfferRedemption(
+            retryTicket, result: .verified(productID: "com.hadithly.app.pro.monthly"))
+        precondition(!unverifiedOffer && !redemption.hasProEntitlement && !redemption.isPurchasing)
+        precondition(stored.pending?.ownerID == "retry-redeemer" && stored.blocks("other"))
+        Purchases.shared.syncPurchaseError = nil
+        redemption.verifyBackendAccess = { owner in owner == "retry-redeemer" }
+        let restoredOffer = await redemption.restore()
+        precondition(restoredOffer && redemption.hasProEntitlement && stored.pending == nil)
+        print("PASS: failed receipt sync leaves redemption recoverable only by its original owner")
+
     }
 }
