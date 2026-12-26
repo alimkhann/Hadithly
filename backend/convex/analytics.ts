@@ -5,6 +5,7 @@ import { DAY, HOUR, UUID, parseSummary, mergeCounters, isMetric, type Counter } 
 import { diagnosticsEnvironment } from "./lib/diagnosticsPolicy";
 
 const counter = v.object({ metric: v.string(), count: v.number() });
+const REJECTION_COUNT_CAP = 50_000;
 export const platform = v.union(v.literal("ios"), v.literal("android"));
 export const enabled = () => process.env.ANALYTICS_ENABLED === "1";
 
@@ -93,7 +94,8 @@ export const recordRejection = internalMutation({ args: {}, handler: async ctx =
   if (!enabled()) return;
   const today = new Date().toISOString().slice(0, 10), month = today.slice(0, 7);
   const state = await ctx.db.query("analyticsState").unique();
-  if (state) await ctx.db.patch(state._id, { rejectedMonthly: Math.min(50_000, (state.month === month ? state.rejectedMonthly ?? 0 : 0) + 1),
+  if (state?.month === month && state.rejectedMonthly === REJECTION_COUNT_CAP) return;
+  if (state) await ctx.db.patch(state._id, { rejectedMonthly: Math.min(REJECTION_COUNT_CAP, (state.month === month ? state.rejectedMonthly ?? 0 : 0) + 1),
     ...(state.month !== month ? { month, admittedMonthly: 0, exportedMonthly: 0, exportFailures: 0 } : {}) });
   else await ctx.db.insert("analyticsState", { day: today, month, admittedDaily: 0, admittedMonthly: 0, exportedMonthly: 0,
     lastExportAt: 0, exportFailures: 0, rejectedMonthly: 1 });
