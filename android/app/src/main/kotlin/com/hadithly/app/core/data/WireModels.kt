@@ -124,10 +124,15 @@ data class OutlineVolume(
     val navigationTitle: String
         get() {
             val name = title.trim()
-            if (name.isNotEmpty() && !Regex("^Volume\\s+\\d+$", RegexOption.IGNORE_CASE).matches(name) && name != volumeId) {
+            if (name.isNotEmpty() &&
+                !Regex("^Volume\\s+\\d+$", RegexOption.IGNORE_CASE).matches(name) &&
+                name != volumeId
+            ) {
                 return name
             }
-            (firstChapterTitle ?: chapters.firstOrNull()?.title)?.takeIf { it.isNotBlank() }?.let { return it }
+            (firstChapterTitle ?: chapters.firstOrNull()?.title)?.takeIf {
+                it.isNotBlank()
+            }?.let { return it }
             if (name.isNotEmpty() && name != volumeId) return name
             val number = volumeId.removePrefix("volume-").toIntOrNull()
             return if (number != null && number > 0) "Volume $number" else "Volume"

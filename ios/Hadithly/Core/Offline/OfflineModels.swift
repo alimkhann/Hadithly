@@ -108,7 +108,8 @@ enum OfflineModels {
         var current: [T] = []
         var currentChars = 0
         for item in items {
-            let itemChars = arabicText(item).utf16.count + (englishText(item)?.utf16.count ?? 0)
+            let itemChars =
+                arabicText(item).utf16.count + (englishText(item)?.utf16.count ?? 0)
                 + (narrator(item)?.utf16.count ?? 0) + (narratorAr(item)?.utf16.count ?? 0)
             if !current.isEmpty, current.count >= maxItems || currentChars + itemChars > maxChars {
                 pages.append(current)

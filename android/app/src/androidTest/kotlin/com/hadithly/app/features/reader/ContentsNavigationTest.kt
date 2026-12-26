@@ -37,7 +37,8 @@ class ContentsNavigationTest {
 
     @Test fun guestSavingNoteUndoAndSavedReaderReturn() = journey("en", false, checkSaved = true)
 
-    @Test fun directionalFocusAndSettingsKeepReaderPosition() = journey("en", false, checkIdleAndSheet = true)
+    @Test fun directionalFocusAndSettingsKeepReaderPosition() =
+        journey("en", false, checkIdleAndSheet = true)
 
     @Test fun openingOutlineFailureCanRetryAndClose() = openingRecovery(true)
     @Test fun openingPageFailureCanRetryAndClose() = openingRecovery(false)
@@ -531,7 +532,12 @@ class ContentsNavigationTest {
                     compose.mainClock.advanceTimeBy(4_500)
                     compose.onNodeWithTag("reader.menu.settings").assertIsDisplayed().performClick()
                     compose.mainClock.advanceTimeBy(8_500)
-                    compose.runOnIdle { assertTrue("Settings must preserve reader chrome", model.state.value.chromeVisible) }
+                    compose.runOnIdle {
+                        assertTrue(
+                            "Settings must preserve reader chrome",
+                            model.state.value.chromeVisible
+                        )
+                    }
 
                     val settings = compose.onNodeWithTag("reader.settings.sheet")
                     fun checkSubpageHeight() {
@@ -550,10 +556,23 @@ class ContentsNavigationTest {
                     compose.onNodeWithTag("reader.settings.close").performClick()
                     compose.waitUntil(3_000) { compose.runOnIdle { readerView.hasWindowFocus() } }
                     compose.mainClock.advanceTimeBy(8_500)
-                    compose.runOnIdle { assertTrue("Idle must leave the chrome unchanged", model.state.value.chromeVisible) }
+                    compose.runOnIdle {
+                        assertTrue(
+                            "Idle must leave the chrome unchanged",
+                            model.state.value.chromeVisible
+                        )
+                    }
                     compose.onNodeWithTag("reader.unfocusedPageBar").assertIsDisplayed()
-                    val idleHeader = compose.onNode(hasTestTag("reader.hadithLabel") and hasContentDescription("Bukhari – 57", substring = true)).fetchSemanticsNode().boundsInRoot
-                    assertEquals("Idle must not move the reading anchor", header.top, idleHeader.top, 1f)
+                    val idleHeader = compose.onNode(
+                        hasTestTag("reader.hadithLabel") and
+                            hasContentDescription("Bukhari – 57", substring = true)
+                    ).fetchSemanticsNode().boundsInRoot
+                    assertEquals(
+                        "Idle must not move the reading anchor",
+                        header.top,
+                        idleHeader.top,
+                        1f
+                    )
                     visibleArabic().performTouchInput { swipeUp(durationMillis = 500) }
                     compose.waitUntil(2_000) { !model.state.value.chromeVisible }
                     compose.onNodeWithTag("reader.focusedPageBar").assertIsDisplayed()

@@ -18,6 +18,7 @@ import com.hadithly.app.features.reader.CONFIRMED_TAP_TIMEOUT_MILLIS
 import com.hadithly.app.features.reader.ReaderHapticKind
 import com.hadithly.app.features.reader.ReaderHaptics
 import com.hadithly.app.features.reader.ReaderPagePills
+import com.hadithly.app.features.reader.ReaderShare
 import com.hadithly.app.features.reader.ReaderVerticalLanding
 import com.hadithly.app.features.reader.ReaderVerticalLandingPage
 import com.hadithly.app.features.reader.ReaderVerticalLandingRequest

@@ -142,8 +142,12 @@ class ReaderPageReuseTest {
             var revision = "cv1:old"
             val store = ReaderPageContentStore { request ->
                 val result = page(request.index)
-                result.copy(items = result.items.map { it.copy(volumeId = request.volume) },
-                    contentVersion = revision, totalPages = 2.0, hasMore = request.index == 0)
+                result.copy(
+                    items = result.items.map { it.copy(volumeId = request.volume) },
+                    contentVersion = revision,
+                    totalPages = 2.0,
+                    hasMore = request.index == 0
+                )
             }
             val first = store.load(ReaderPageContentStore.Request("bukhari", "2", 0))
             store.load(ReaderPageContentStore.Request("bukhari", "3", 0))
@@ -165,8 +169,13 @@ class ReaderPageReuseTest {
             var calls = 0
             val store = ReaderPageContentStore(capacity = 2) { request ->
                 calls++
-                if (fail) { fail = false; throw java.io.IOException("Fixture failure") }
-                page(request.index).copy(contentVersion = "cv1:volume-$pagination", paginationVersion = pagination)
+                if (fail) {
+                    fail = false
+                    throw java.io.IOException("Fixture failure")
+                }
+                page(
+                    request.index
+                ).copy(contentVersion = "cv1:volume-$pagination", paginationVersion = pagination)
             }
             val request = ReaderPageContentStore.Request("bukhari", "2", 0)
             try { store.load(request); fail("First request must fail") } catch (_: java.io.IOException) { }

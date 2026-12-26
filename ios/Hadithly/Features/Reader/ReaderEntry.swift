@@ -198,7 +198,10 @@ struct ReaderOpeningCoverGeometry: Equatable {
 
 private struct ReaderEntryCoverSizes: PreferenceKey {
     static let defaultValue: [ReaderEntrySource: ReaderOpeningCoverGeometry] = [:]
-    static func reduce(value: inout [ReaderEntrySource: ReaderOpeningCoverGeometry], nextValue: () -> [ReaderEntrySource: ReaderOpeningCoverGeometry]) {
+    static func reduce(
+        value: inout [ReaderEntrySource: ReaderOpeningCoverGeometry],
+        nextValue: () -> [ReaderEntrySource: ReaderOpeningCoverGeometry]
+    ) {
         value.merge(nextValue(), uniquingKeysWith: { _, updated in updated })
     }
 }
@@ -230,8 +233,10 @@ extension View {
     func readerEntrySource(_ source: ReaderEntrySource, in namespace: Namespace.ID?) -> some View {
         let measured = background {
             GeometryReader { geometry in
-                Color.clear.preference(key: ReaderEntryCoverSizes.self, value:
-                    ReaderOpeningCoverGeometry(source: source, size: geometry.size).map { [source: $0] } ?? [:])
+                Color.clear.preference(
+                    key: ReaderEntryCoverSizes.self,
+                    value:
+                        ReaderOpeningCoverGeometry(source: source, size: geometry.size).map { [source: $0] } ?? [:])
             }
         }
         if #available(iOS 18, *), let namespace {
@@ -301,11 +306,17 @@ private struct ReaderEntryCover<Destination: View>: ViewModifier {
         content.fullScreenCover(
             isPresented: isPresented,
             onDismiss: {
-                if item == nil { retainedTarget = nil; retainedCoverGeometry = nil }
+                if item == nil {
+                    retainedTarget = nil
+                    retainedCoverGeometry = nil
+                }
             }
         ) {
             PresentedReader(item: transitionTarget, namespace: namespace, reduceMotion: reduceMotion, reader: reader)
-                .environment(\.readerOpeningCoverGeometry, retainedCoverGeometry ?? (item?.entrySource.flatMap { sourceSizes[$0] }))
+                .environment(
+                    \.readerOpeningCoverGeometry,
+                    retainedCoverGeometry ?? (item?.entrySource.flatMap { sourceSizes[$0] })
+                )
                 .modifier(BetaFeedbackHost())
                 .interactiveDismissDisabled()
         }

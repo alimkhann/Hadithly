@@ -1086,7 +1086,8 @@ final class ReaderModel {
                 do {
                     let refreshed = try await self.refreshedJumpDestination(destination)
                     guard self.pendingTurn?.id == id, !Task.isCancelled else { return }
-                    self.requestTurn(.jump(refreshed), onCommit: self.pendingTurnCommit, presentation: self.pendingTurnPresentation)
+                    self.requestTurn(
+                        .jump(refreshed), onCommit: self.pendingTurnCommit, presentation: self.pendingTurnPresentation)
                 } catch {
                     guard self.pendingTurn?.id == id, !Task.isCancelled else { return }
                     self.pendingTurn?.status = .failed
@@ -1117,9 +1118,10 @@ final class ReaderModel {
 
     func requestTurn(_ target: TurnTarget, onCommit: (() -> Void)? = nil, presentation: TurnPresentation? = nil) {
         cancelPendingTurn()
-        if case let .page(volume, index) = target, volume == selectedVolumeId,
-           pages.indices.contains(index), !pages[index].isPlaceholder,
-           pageStore.isCompatible(pages[index], collection: collectionSlug) {
+        if case .page(let volume, let index) = target, volume == selectedVolumeId,
+            pages.indices.contains(index), !pages[index].isPlaceholder,
+            pageStore.isCompatible(pages[index], collection: collectionSlug)
+        {
             if index == pageIndex, activePageIndex != pageIndex {
                 turnHistory = .init()
                 saveCurrentProgress()
@@ -1200,8 +1202,8 @@ final class ReaderModel {
             }
             guard pendingTurn?.id == id, !Task.isCancelled else { return }
             if let presentation = pendingTurnPresentation,
-               let context = renderedPage(volumeId: volume, index: index, payload: result),
-               let origin = renderedCurrentPage()?.id
+                let context = renderedPage(volumeId: volume, index: index, payload: result),
+                let origin = renderedCurrentPage()?.id
             {
                 let revision = navigationRevision
                 let generation = pageGeneration
@@ -1210,17 +1212,24 @@ final class ReaderModel {
                 let cancel = { [weak self] in
                     if self?.pendingTurn?.id == id { self?.cancelPendingTurn() }
                 }
-                presentation(context, { [weak self] in
-                    guard let self, self.pendingTurn?.id == id,
-                          self.navigationRevision == revision, self.pageGeneration == generation,
-                          self.pageStore.contextVersion == storeGeneration,
-                          self.renderedCurrentPage()?.id == origin, self.turnScope == scope
-                    else { cancel(); return false }
-                    return self.finishResolvedTurn(target, id: id, volume: volume, index: index,
-                        result: result, back: back, scope: scope, onCommit: onCommit)
-                }, cancel)
+                presentation(
+                    context,
+                    { [weak self] in
+                        guard let self, self.pendingTurn?.id == id,
+                            self.navigationRevision == revision, self.pageGeneration == generation,
+                            self.pageStore.contextVersion == storeGeneration,
+                            self.renderedCurrentPage()?.id == origin, self.turnScope == scope
+                        else {
+                            cancel()
+                            return false
+                        }
+                        return self.finishResolvedTurn(
+                            target, id: id, volume: volume, index: index,
+                            result: result, back: back, scope: scope, onCommit: onCommit)
+                    }, cancel)
             } else {
-                _ = finishResolvedTurn(target, id: id, volume: volume, index: index,
+                _ = finishResolvedTurn(
+                    target, id: id, volume: volume, index: index,
                     result: result, back: back, scope: scope, onCommit: onCommit)
             }
         } catch {
@@ -1230,10 +1239,11 @@ final class ReaderModel {
         }
     }
 
-    private func finishResolvedTurn(_ target: TurnTarget, id: UUID, volume: String, index: Int,
+    private func finishResolvedTurn(
+        _ target: TurnTarget, id: UUID, volume: String, index: Int,
         result: ReaderPageResult, back: ReaderPassageWindow.TurnHistory.Start?,
-        scope: ReaderPassageWindow.TurnHistory.Scope, onCommit: (() -> Void)?) -> Bool
-    {
+        scope: ReaderPassageWindow.TurnHistory.Scope, onCommit: (() -> Void)?
+    ) -> Bool {
         guard pendingTurn?.id == id else { return false }
         if case .page(_, let requested) = target, let back, requested == back.index,
             scope != turnScope || back != previousGroup
@@ -1279,8 +1289,10 @@ final class ReaderModel {
         if !isLegacyPage(result) { warmAdjacentVolumes() }
         let committed = pendingTurn?.id == id
         if committed {
-            pendingTurn = nil; pendingTurnTask = nil
-            pendingTurnPresentation = nil; pendingTurnCommit = nil
+            pendingTurn = nil
+            pendingTurnTask = nil
+            pendingTurnPresentation = nil
+            pendingTurnCommit = nil
         }
         prefetchForwardIfNeeded()
         if committed {
@@ -2374,8 +2386,10 @@ final class ReaderModel {
     }
 
     /// Request a neighboring volume without replacing the visible page until ready.
-    func switchToVolume(_ volumeId: String, edge: VolumeEdge, onCommit: (() -> Void)? = nil,
-        presentation: TurnPresentation? = nil) {
+    func switchToVolume(
+        _ volumeId: String, edge: VolumeEdge, onCommit: (() -> Void)? = nil,
+        presentation: TurnPresentation? = nil
+    ) {
         guard volumeId != selectedVolumeId else { return }
         guard volumes.contains(where: { $0.volumeId == volumeId }) else { return }
         let turn: ReaderPageTurn = edge == .first ? .next : .previous
@@ -4447,9 +4461,12 @@ final class ReaderPageContentStore {
     }
 
     func isCompatible(_ page: ReaderPageResult, collection: String) -> Bool {
-        if let pagination = paginationByCollection[collection], pagination.version != page.paginationVersion { return false }
+        if let pagination = paginationByCollection[collection], pagination.version != page.paginationVersion {
+            return false
+        }
         if let volume = page.items.first?.volumeId,
-           let revision = revisionByVolume[Volume(collection: collection, volume: volume)] {
+            let revision = revisionByVolume[Volume(collection: collection, volume: volume)]
+        {
             return revision.version == page.contentVersion
         }
         return true
@@ -4541,8 +4558,13 @@ final class ReaderPageContentStore {
                 if let prior = revisionByVolume[volume], prior.version != version {
                     guard prior.sequence <= flight.sequence else { throw CancellationError() }
                     coverage[volume] = nil
-                    let obsolete = entries.keys.filter { $0.collection == request.collection && $0.volume == request.volume }
-                    for key in obsolete { entries[key] = nil; order.removeAll { $0 == key } }
+                    let obsolete = entries.keys.filter {
+                        $0.collection == request.collection && $0.volume == request.volume
+                    }
+                    for key in obsolete {
+                        entries[key] = nil
+                        order.removeAll { $0 == key }
+                    }
                 }
                 if (revisionByVolume[volume]?.sequence ?? -1) < flight.sequence {
                     revisionByVolume[volume] = (version, flight.sequence)
@@ -4550,7 +4572,10 @@ final class ReaderPageContentStore {
                 rememberCoverage(page, request: request)
                 let identity = Identity(key: key, version: version, pagination: pagination,
                     providers: page.items.map { "\($0.provider)|\($0.internalId)|\($0.id)" })
-                if let priorIdentity, priorIdentity != identity { observedIdentityChanges += 1; entries[slot] = nil }
+                if let priorIdentity, priorIdentity != identity {
+                    observedIdentityChanges += 1
+                    entries[slot] = nil
+                }
                 entries[slot] = Entry(identity: identity, page: page, sequence: flight.sequence, storedAt: Date())
                 latestSequences[slot] = flight.sequence
                 sequenceOrder.removeAll { $0 == slot }; sequenceOrder.append(slot)

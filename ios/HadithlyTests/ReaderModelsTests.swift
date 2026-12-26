@@ -79,10 +79,12 @@ final class ReaderModelsTests: XCTestCase {
 
     func testCollectionAndContinueRejectForeignEditionOrProviderProgress() throws {
         let now = Date(timeIntervalSince1970: 1)
-        let exact = try XCTUnwrap(ReadingPosition.legacy(
-            collectionSlug: "bukhari", providerHadithId: "57", volumeId: "2", updatedAt: 1_000))
-        let foreign = try XCTUnwrap(ReadingPosition.legacy(
-            collectionSlug: "muslim", providerHadithId: "57", volumeId: "2", updatedAt: 1_000))
+        let exact = try XCTUnwrap(
+            ReadingPosition.legacy(
+                collectionSlug: "bukhari", providerHadithId: "57", volumeId: "2", updatedAt: 1_000))
+        let foreign = try XCTUnwrap(
+            ReadingPosition.legacy(
+                collectionSlug: "muslim", providerHadithId: "57", volumeId: "2", updatedAt: 1_000))
         func entry(_ refCollection: String, _ position: ReadingPosition, _ provider: String) -> ProgressEntry {
             ProgressEntry(
                 collectionSlug: "bukhari",
@@ -94,8 +96,10 @@ final class ReaderModelsTests: XCTestCase {
         }
         let valid = entry("bukhari", exact, "sunnah_now")
         let origin = ReaderEntrySource.libraryCollection("bukhari")
-        XCTAssertEqual(ReaderOpenTarget.collection(
-            slug: "bukhari", name: "Bukhari", progress: valid, origin: origin).position, exact)
+        XCTAssertEqual(
+            ReaderOpenTarget.collection(
+                slug: "bukhari", name: "Bukhari", progress: valid, origin: origin
+            ).position, exact)
         XCTAssertEqual(ContinueWidgetRoute.target(from: [valid])?.position, exact)
         for invalid in [
             entry("muslim", exact, "sunnah_now"),

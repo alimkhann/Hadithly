@@ -308,8 +308,9 @@ enum ReaderVolumeHeaderTitle {
         translationVisible: Bool = true
     ) -> String {
         if arabicVisible, !translationVisible,
-           let firstArabic = (volume.firstChapterArabicTitle ?? volume.chapters?.first?.arabicTitle)?
-               .trimmingCharacters(in: .whitespacesAndNewlines), !firstArabic.isEmpty {
+            let firstArabic = (volume.firstChapterArabicTitle ?? volume.chapters?.first?.arabicTitle)?
+                .trimmingCharacters(in: .whitespacesAndNewlines), !firstArabic.isEmpty
+        {
             return firstArabic
         }
         if let first = volume.firstChapterTitle?.trimmingCharacters(in: .whitespacesAndNewlines),

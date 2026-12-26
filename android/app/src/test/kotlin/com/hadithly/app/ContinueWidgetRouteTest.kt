@@ -76,13 +76,18 @@ class ContinueWidgetRouteTest {
     fun collectionAndContinueRejectForeignEditionOrProviderProgress() {
         val exact = ReadingPosition.legacy("bukhari", "57", "2", 1_000.0)!!
         val foreign = ReadingPosition.legacy("muslim", "57", "2", 1_000.0)!!
-        fun entry(refCollection: String, position: ReadingPosition, provider: String) = ProgressEntry(
-            collectionSlug = "bukhari",
-            hadith = HadithRef("local", refCollection, "Source", "2", "57", "", null, "57", provider),
-            position = position, updatedAt = 1_000.0
-        )
+        fun entry(refCollection: String, position: ReadingPosition, provider: String) =
+            ProgressEntry(
+                collectionSlug = "bukhari",
+                hadith = HadithRef("local", refCollection, "Source", "2", "57", "", null, "57", provider),
+                position = position,
+                updatedAt = 1_000.0
+            )
         val valid = entry("bukhari", exact, "sunnah_now")
-        assertEquals(exact, ReaderOpenTarget.collection("bukhari", "Bukhari", listOf(valid), null).position)
+        assertEquals(
+            exact,
+            ReaderOpenTarget.collection("bukhari", "Bukhari", listOf(valid), null).position
+        )
         assertEquals(exact, continueWidgetTarget(listOf(valid))?.position)
         for (invalid in listOf(
             entry("muslim", exact, "sunnah_now"),

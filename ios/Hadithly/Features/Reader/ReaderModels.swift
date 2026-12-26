@@ -252,7 +252,8 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case volumeId, title, firstChapterTitle, firstChapterArabicTitle, hadithCount, chapters, minProviderHadithId, maxProviderHadithId
+        case volumeId, title, firstChapterTitle, firstChapterArabicTitle, hadithCount, chapters, minProviderHadithId,
+            maxProviderHadithId
     }
 
     init(from decoder: Decoder) throws {

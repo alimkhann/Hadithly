@@ -644,7 +644,8 @@ struct ReaderView: View {
     private func openingContent(
         viewport: CGSize, recovery: (failure: ReaderModel.OpeningFailure, retry: () -> Void)?
     ) -> some View {
-        let coverWidth = openingCoverGeometry?.width(in: viewport)
+        let coverWidth =
+            openingCoverGeometry?.width(in: viewport)
             ?? max(0, min(82, viewport.width - 2 * Theme.Spacing.xl))
         return VStack(spacing: Theme.Spacing.lg) {
             CollectionCover.catalog(slug: collectionSlug, boardOnly: openingCoverGeometry?.boardOnly ?? false)
@@ -1450,14 +1451,18 @@ struct ReaderView: View {
     /// the incoming page is pixel-identical to the neighbor just shown, so
     /// the swap is invisible and nothing ever flickers. Anything short
     /// springs back in place. No haptic: page settle is silent (round 5).
-    private func dragReleased(_ model: ReaderModel, turn: ReaderPageTurn?, witness: ReaderTurnWitness? = nil,
-        deferredCommit: (() -> Bool)? = nil, deferredCancel: (() -> Void)? = nil)
-    {
+    private func dragReleased(
+        _ model: ReaderModel, turn: ReaderPageTurn?, witness: ReaderTurnWitness? = nil,
+        deferredCommit: (() -> Bool)? = nil, deferredCancel: (() -> Void)? = nil
+    ) {
         if gestureInvalidated && deferredCommit == nil {
             gestureInvalidated = false
             return
         }
-        guard !pageSettling else { deferredCancel?(); return }
+        guard !pageSettling else {
+            deferredCancel?()
+            return
+        }
         guard frozenOriginIsCurrent(model) else {
             deferredCancel?()
             var transaction = Transaction(animation: nil)
@@ -1531,8 +1536,11 @@ struct ReaderView: View {
                         model.pages[originIndex].pageKey == originPageKey,
                         model.pages[originIndex].contentVersion == originContentVersion
                     {
-                        if let deferredCommit { _ = deferredCommit() }
-                        else if let destination { commitGuestAwarePage(destination, in: model, witness: witness) }
+                        if let deferredCommit {
+                            _ = deferredCommit()
+                        } else if let destination {
+                            commitGuestAwarePage(destination, in: model, witness: witness)
+                        }
                     } else {
                         deferredCancel?()
                     }
@@ -1545,8 +1553,11 @@ struct ReaderView: View {
         } else {
             pageDragOffset = 0
             horizontalDragging = false
-            if let deferredCommit { _ = deferredCommit() }
-            else if let destination { commitGuestAwarePage(destination, in: model, witness: witness) }
+            if let deferredCommit {
+                _ = deferredCommit()
+            } else if let destination {
+                commitGuestAwarePage(destination, in: model, witness: witness)
+            }
             clearFrozenStrip()
         }
     }
@@ -1563,29 +1574,41 @@ struct ReaderView: View {
         model.chromeVisible.toggle()
     }
 
-    private func presentTurn(_ model: ReaderModel, turn: ReaderPageTurn,
+    private func presentTurn(
+        _ model: ReaderModel, turn: ReaderPageTurn,
         destination: ReaderModel.RenderedPageContext, witness: ReaderTurnWitness? = nil,
-        deferredCommit: (() -> Bool)? = nil, deferredCancel: (() -> Void)? = nil)
-    {
+        deferredCommit: (() -> Bool)? = nil, deferredCancel: (() -> Void)? = nil
+    ) {
         guard !pageSettling, !readerModalPresented, let origin = model.renderedCurrentPage() else {
             deferredCancel?()
             return
         }
         if reduceMotion {
-            if let deferredCommit { _ = deferredCommit() }
-            else { commitGuestAwarePage(destination, in: model, witness: witness) }
+            if let deferredCommit {
+                _ = deferredCommit()
+            } else {
+                commitGuestAwarePage(destination, in: model, witness: witness)
+            }
             return
         }
         #if DEBUG
         model.navigationTraceForUITest?("turn-animation")
         #endif
         if nativeCurlProbeEnabled {
-            let id = UUID(), revision = model.navigationRevision
+            let id = UUID()
+            let revision = model.navigationRevision
             pageSettling = true
             nativeTurnRequest = NativeReaderTurn(id: id, turn: turn, destination: destination) { finished in
-                guard nativeTurnRequest?.id == id else { deferredCancel?(); return false }
-                defer { nativeTurnRequest = nil; pageSettling = false }
-                guard finished, model.navigationRevision == revision, model.renderedCurrentPage()?.id == origin.id else {
+                guard nativeTurnRequest?.id == id else {
+                    deferredCancel?()
+                    return false
+                }
+                defer {
+                    nativeTurnRequest = nil
+                    pageSettling = false
+                }
+                guard finished, model.navigationRevision == revision, model.renderedCurrentPage()?.id == origin.id
+                else {
                     deferredCancel?()
                     return false
                 }
@@ -1601,7 +1624,8 @@ struct ReaderView: View {
         frozenOriginRevision = model.navigationRevision
         stripFrozen = true
         pageDragOffset = 0
-        dragReleased(model, turn: turn, witness: witness,
+        dragReleased(
+            model, turn: turn, witness: witness,
             deferredCommit: deferredCommit, deferredCancel: deferredCancel)
     }
 
@@ -1614,11 +1638,18 @@ struct ReaderView: View {
             presentTurn(model, turn: turn, destination: destination, witness: witness)
             return
         }
-        let presentation: ReaderModel.TurnPresentation? = reduceMotion ? nil : { [weak model] destination, commit, cancel in
-            guard let model else { cancel(); return }
-            presentTurn(model, turn: turn, destination: destination, witness: witness,
-                deferredCommit: commit, deferredCancel: cancel)
-        }
+        let presentation: ReaderModel.TurnPresentation? =
+            reduceMotion
+            ? nil
+            : { [weak model] destination, commit, cancel in
+                guard let model else {
+                    cancel()
+                    return
+                }
+                presentTurn(
+                    model, turn: turn, destination: destination, witness: witness,
+                    deferredCommit: commit, deferredCancel: cancel)
+            }
         func receipt(_ target: ReaderModel.TurnTarget) -> (() -> Void)? {
             unpreparedGuestTurnReceipt(model, target: target, witness: witness)
         }
@@ -1629,7 +1660,8 @@ struct ReaderView: View {
                     model.requestTurn(target, onCommit: receipt(target), presentation: presentation)
                 }
             } else if let next = model.nextVolume {
-                model.switchToVolume(next.volumeId, edge: .first,
+                model.switchToVolume(
+                    next.volumeId, edge: .first,
                     onCommit: receipt(.volumeEdge(next.volumeId, .first)), presentation: presentation)
             }
         } else {
@@ -1639,7 +1671,8 @@ struct ReaderView: View {
                     model.requestTurn(target, onCommit: receipt(target), presentation: presentation)
                 }
             } else if let previous = model.previousVolume {
-                model.switchToVolume(previous.volumeId, edge: .last,
+                model.switchToVolume(
+                    previous.volumeId, edge: .last,
                     onCommit: receipt(.volumeEdge(previous.volumeId, .last)), presentation: presentation)
             }
         }
@@ -3020,7 +3053,10 @@ struct ReaderPageView: View {
                 let handleScrollState: (ReaderScrollState) -> Void = { state in
                     liveAnchorFrames.scrollState = state
                     handleFrames(liveAnchorFrames.value)
-                    guard isActive else { liveAnchorFrames.chromeIntent.reset(); return }
+                    guard isActive else {
+                        liveAnchorFrames.chromeIntent.reset()
+                        return
+                    }
                     if let scroll = liveAnchorFrames.scrollView, let onScrollChromeIntent {
                         let inset = scroll.adjustedContentInset
                         let extent = max(0, scroll.contentSize.height + inset.top + inset.bottom - scroll.bounds.height)
@@ -3380,7 +3416,9 @@ private struct ReaderVolumeHeaderPlaceholder: View {
 /// renders the localized volume name (`Volume %lld`) instead of the
 /// backend English title; every other mode keeps the outline title.
 func localizedVolumeTitle(_ title: String, preferences: ReaderPreferences, locale: Locale) -> String {
-    let readingLocale = preferences.translationVisible ? Locale(identifier: preferences.translationLocale)
+    let readingLocale =
+        preferences.translationVisible
+        ? Locale(identifier: preferences.translationLocale)
         : preferences.arabicVisible ? Locale(identifier: "ar") : locale
     return ReaderVolumeTitle.displayTitle(
         title: title,
@@ -3392,7 +3430,9 @@ func localizedVolumeTitle(_ title: String, preferences: ReaderPreferences, local
 }
 
 func localizedVolumeCornerTitle(_ title: String, preferences: ReaderPreferences, locale: Locale) -> String {
-    let cornerLocale = preferences.translationVisible ? Locale(identifier: preferences.translationLocale)
+    let cornerLocale =
+        preferences.translationVisible
+        ? Locale(identifier: preferences.translationLocale)
         : preferences.arabicVisible ? Locale(identifier: "ar") : locale
     return ReaderVolumeTitle.cornerTitle(title) { number in
         AppLocalization.format("Volume %lld", locale: cornerLocale, number)

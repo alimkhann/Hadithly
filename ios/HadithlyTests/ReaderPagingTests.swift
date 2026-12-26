@@ -24,13 +24,17 @@ final class ReaderPagingTests: XCTestCase {
 
     func testOpeningCoverRetainsMeasuredBookAndIgnoresNonCoverSources() throws {
         let viewport = CGSize(width: 390, height: 844)
-        let list = try XCTUnwrap(ReaderOpeningCoverGeometry(source: .libraryCollection("bukhari"), size: .init(width: 56, height: 82)))
+        let list = try XCTUnwrap(
+            ReaderOpeningCoverGeometry(source: .libraryCollection("bukhari"), size: .init(width: 56, height: 82)))
         XCTAssertEqual(list.width(in: viewport), 56)
         XCTAssertTrue(list.boardOnly)
-        let home = try XCTUnwrap(ReaderOpeningCoverGeometry(source: .homeRecommendation("bukhari", slot: 2), size: .init(width: 111, height: 167)))
+        let home = try XCTUnwrap(
+            ReaderOpeningCoverGeometry(
+                source: .homeRecommendation("bukhari", slot: 2), size: .init(width: 111, height: 167)))
         XCTAssertEqual(home.width(in: viewport), 111)
         XCTAssertFalse(home.boardOnly)
-        XCTAssertNil(ReaderOpeningCoverGeometry(source: .libraryCollection("bukhari"), size: .init(width: 390, height: 350)))
+        XCTAssertNil(
+            ReaderOpeningCoverGeometry(source: .libraryCollection("bukhari"), size: .init(width: 390, height: 350)))
         XCTAssertNil(ReaderOpeningCoverGeometry(source: .daily, size: .init(width: 111, height: 167)))
     }
 

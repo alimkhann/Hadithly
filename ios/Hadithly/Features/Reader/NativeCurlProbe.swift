@@ -233,21 +233,30 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
             }
         }
 
-        private func animate(_ destination: ReaderModel.RenderedPageContext, turn: ReaderPageTurn,
-            in controller: UIPageViewController, settle: @escaping (Bool) -> Bool)
-        {
-            guard let parent, !transitioning else { _ = settle(false); return }
+        private func animate(
+            _ destination: ReaderModel.RenderedPageContext, turn: ReaderPageTurn,
+            in controller: UIPageViewController, settle: @escaping (Bool) -> Bool
+        ) {
+            guard let parent, !transitioning else {
+                _ = settle(false)
+                return
+            }
             let goesLeft = (turn == .previous) == (parent.direction == .ltr)
             let animationDirection: UIPageViewController.NavigationDirection = goesLeft ? .reverse : .forward
             transitioning = true
             parent.onTransition()
-            let pages: [UIViewController] = if let color = parent.backside {
-                [host(for: destination), backHost(for: parent.current, color: color)]
-            } else {
-                [host(for: destination)]
-            }
-            controller.setViewControllers(pages, direction: animationDirection, animated: true) { [weak self, weak controller] finished in
-                guard let self, let controller else { _ = settle(false); return }
+            let pages: [UIViewController] =
+                if let color = parent.backside {
+                    [host(for: destination), backHost(for: parent.current, color: color)]
+                } else {
+                    [host(for: destination)]
+                }
+            controller.setViewControllers(pages, direction: animationDirection, animated: true) {
+                [weak self, weak controller] finished in
+                guard let self, let controller else {
+                    _ = settle(false)
+                    return
+                }
                 self.transitioning = false
                 if settle(finished) { return }
                 guard let current = self.parent?.current else { return }

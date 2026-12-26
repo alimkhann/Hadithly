@@ -1317,7 +1317,8 @@ final class ReaderR5UITests: XCTestCase {
                 ], timeout: 5) == .completed)
         XCTAssertFalse(element("reader.pendingTurn", in: app).exists)
         let trace = app.staticTexts["a5.requests"].label
-        let animation = trace.range(of: "turn-animation"), commit = trace.range(of: "turn-commit")
+        let animation = trace.range(of: "turn-animation")
+        let commit = trace.range(of: "turn-commit")
         XCTAssertNotNil(animation)
         XCTAssertNotNil(commit)
         if let animation, let commit { XCTAssertLessThan(animation.lowerBound, commit.lowerBound) }
