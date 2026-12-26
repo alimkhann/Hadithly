@@ -125,6 +125,88 @@ test("a background result cannot replace a newer outline or its progress count",
   expect(summaries.find((summary) => summary.collectionSlug === "bukhari")?.totalHadiths).toBe(320);
 });
 
+test("a quiet outline prefetch keeps the same Reader reply and reads but sends only null", async () => {
+  const t = convexTest(schema, modules);
+  const args = { collectionSlug: "bukhari" };
+  await t.mutation(internal.collections.upsertOutline, { ...args, volumes });
+  const providerFetch = vi.spyOn(provider, "buildCollectionOutline").mockRejectedValue(new Error("Unexpected provider read"));
+  const runtime = Reflect.get(globalThis, "Convex") as {
+    asyncSyscall(op: string, args: string): Promise<string>;
+  };
+  const observe = async <T>(work: () => Promise<T>) => {
+    const calls = vi.spyOn(runtime, "asyncSyscall");
+    try {
+      const result = await work();
+      const operations = calls.mock.calls.map(([op]) => op).filter(op =>
+        op.startsWith("1.0/actions/") || op === "1.0/queryStreamNext" ||
+        op === "1.0/get" || op === "1.0/insert" || op === "1.0/replace" || op === "1.0/shallowMerge");
+      const rows = [];
+      for (const [index, [op]] of calls.mock.calls.entries()) {
+        if (op !== "1.0/queryStreamNext") continue;
+        const read = calls.mock.results[index];
+        if (read?.type !== "return") throw new Error("Outline read did not complete");
+        const row = JSON.parse(await read.value) as { done: boolean; value: unknown };
+        if (!row.done) rows.push(row.value);
+      }
+      return { result, operations, rows, readBytes: Buffer.byteLength(JSON.stringify(rows)) };
+    } finally { calls.mockRestore(); }
+  };
+  try {
+    const before = await observe(() => t.action(api.actions.hadithData.getCollectionOutline, args));
+    const after = await observe(() => t.action(api.actions.hadithData.warmCollectionOutline, args));
+    expect(before.result?.volumes).toEqual(volumes);
+    expect(after.result).toBeNull();
+    expect(before.operations).toContain("1.0/queryStreamNext");
+    expect(before.rows).toHaveLength(1);
+    expect(after.operations).toEqual(before.operations);
+    expect(after.rows).toEqual(before.rows);
+    expect(after.readBytes).toBe(before.readBytes);
+    const beforeBytes = Buffer.byteLength(JSON.stringify(before.result));
+    const afterBytes = Buffer.byteLength(JSON.stringify(after.result));
+    expect(beforeBytes).toBeGreaterThan(100_000);
+    expect(afterBytes).toBe(4);
+    expect(await t.action(api.actions.hadithData.getCollectionOutline, args)).toEqual(before.result);
+    expect(providerFetch).not.toHaveBeenCalled();
+    if (process.env.HADITHLY_WARM_OUTLINE_RECEIPT === "1") {
+      console.info("HAD-120", JSON.stringify({ beforeBytes, afterBytes, readRows: before.rows.length,
+        readJSONBytes: before.readBytes, operations: before.operations }));
+    }
+  } finally { providerFetch.mockRestore(); }
+});
+
+test("a quiet outline prefetch ingests a cold outline and leaves explicit Reader refresh behavior intact", async () => {
+  const t = convexTest(schema, modules);
+  const args = { collectionSlug: "bukhari" };
+  const refresh = vi.spyOn(provider, "buildCollectionOutline").mockResolvedValue(volumes);
+  try {
+    expect(await t.action(api.actions.hadithData.warmCollectionOutline, args)).toBeNull();
+    expect(refresh).toHaveBeenCalledExactlyOnceWith("bukhari");
+    expect((await t.action(api.actions.hadithData.getCollectionOutline, args))?.volumes).toEqual(volumes);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await t.action(api.actions.hadithData.getCollectionOutline, { ...args, refresh: true });
+    expect(refresh).toHaveBeenCalledTimes(2);
+  } finally { refresh.mockRestore(); }
+});
+
+test("a quiet outline prefetch schedules stale refreshes without hiding a cold provider failure", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-28T10:03:08Z"));
+  const t = convexTest(schema, modules);
+  const args = { collectionSlug: "bukhari" };
+  const stale = [{ volumeId: "1", title: "Volume 1", hadithCount: 1 }];
+  await t.run(ctx => ctx.db.insert("collectionOutlines", { ...args, volumes: stale, indexedAt: 123 }));
+  const refresh = vi.spyOn(provider, "buildCollectionOutline").mockResolvedValue(volumes);
+  try {
+    expect(await t.action(api.actions.hadithData.warmCollectionOutline, args)).toBeNull();
+    expect((await t.query(api.collections.getOutline, args))?.volumes).toEqual(stale);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(refresh).toHaveBeenCalledExactlyOnceWith("bukhari");
+    expect((await t.action(api.actions.hadithData.getCollectionOutline, args))?.volumes).toEqual(volumes);
+    refresh.mockRejectedValue(new Error("Fixture provider unavailable"));
+    await expect(t.action(api.actions.hadithData.warmCollectionOutline, { collectionSlug: "muslim" })).rejects.toThrow("Fixture provider unavailable");
+  } finally { refresh.mockRestore(); vi.useRealTimers(); }
+});
+
 describe("outline storage cost", () => {
   test("stores fewer bytes while returning every original chapter and identifier", async () => {
     const t = convexTest(schema, modules);
