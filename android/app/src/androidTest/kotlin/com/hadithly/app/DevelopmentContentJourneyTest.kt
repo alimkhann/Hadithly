@@ -620,6 +620,8 @@ class DevelopmentContentJourneyTest {
             compose.onNodeWithTag(chooser).performClick()
             waitFor("library.edition.$slug")
             compose.onNodeWithTag("library.edition.$slug").performClick()
+            compose.onNodeWithTag("library.editions.save").performClick()
+            compose.onNodeWithTag(tag).performClick()
         } else {
             compose.onNodeWithTag(tag).performClick()
         }

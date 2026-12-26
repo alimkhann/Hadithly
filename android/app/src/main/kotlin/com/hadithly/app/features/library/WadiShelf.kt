@@ -51,6 +51,7 @@ internal fun WadiShelf(
     onSelectedWork: (String) -> Unit = {},
     open: (LibraryWorkCard) -> Unit,
     editions: (LibraryWorkCard) -> Unit,
+    canChooseEdition: (LibraryWorkCard) -> Boolean = { it.editions.size > 1 },
     coverage: ((LibraryWorkCard) -> Unit)? = null,
     canShowCoverage: (LibraryWorkCard) -> Boolean = { true },
     downloads: ((LibraryWorkCard) -> Unit)? = null,
@@ -158,9 +159,7 @@ internal fun WadiShelf(
                     TextButton(onClick = { open(selectedBook) }) {
                         Text(nativeText("Open in reader"), color = colors.textPrimary)
                     }
-                    if (selectedBook.editions.size >
-                        1
-                    ) {
+                    if (canChooseEdition(selectedBook)) {
                         TextButton(onClick = { editions(selectedBook) }) {
                             Text(nativeText("Editions"), color = colors.textPrimary)
                         }

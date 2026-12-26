@@ -409,18 +409,13 @@ internal fun MainTabs(
     fun openCollection(
         slug: String,
         name: String,
-        origin: ReaderEntryOrigin?,
-        explicitEdition: Boolean = false
+        origin: ReaderEntryOrigin?
     ) {
         opening?.cancel()
         val sourceTab = tab
         opening = scope.launch {
             val opensWith = app.library.actionScope
-            val edition = if (explicitEdition) {
-                LibraryEdition(slug, name)
-            } else {
-                app.resolveFresh(slug, name) ?: return@launch
-            }
+            val edition = app.resolveFresh(slug, name) ?: return@launch
             if (tab != sourceTab || settingsOpen || !resumed || readerTarget != null ||
                 signInVisible ||
                 !app.library.isActionCurrent(opensWith)
@@ -565,14 +560,6 @@ internal fun MainTabs(
                                         onChoosingEdition = { opening?.cancel() },
                                         onOpenCollection = { slug, name, origin ->
                                             openCollection(slug, name, origin)
-                                        },
-                                        onOpenEdition = { slug, name, origin ->
-                                            openCollection(
-                                                slug,
-                                                name,
-                                                origin,
-                                                explicitEdition = true
-                                            )
                                         },
                                         topicRouteEpoch = topicRouteEpoch,
                                         onOpenTopic = { target, issued ->
