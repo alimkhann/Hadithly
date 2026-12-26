@@ -438,8 +438,12 @@ internal fun LibraryContent(
     }
     fun defaultEdition(card: LibraryWorkCard): LibraryEdition =
         card.editions.firstOrNull { it.slug == preferredEditions[card.tag] } ?: card.defaultEdition
+    fun canShowCoverage(card: LibraryWorkCard): Boolean =
+        coverageOwner != null && coverageLoader != null &&
+            downloadStore?.isLayeredCollection(defaultEdition(card).slug) != false
     fun openCoverage(card: LibraryWorkCard, downloads: Boolean = false) {
-        if (coverageOwner == null || coverageLoader == null) return
+        val available = if (downloads) downloadStore != null else canShowCoverage(card)
+        if (coverageOwner == null || !available) return
         onChoosingEdition()
         val edition = defaultEdition(card)
         val source = when (edition.source) {
@@ -510,6 +514,7 @@ internal fun LibraryContent(
                     } else {
                         null
                     },
+                    canShowCoverage = ::canShowCoverage,
                     downloads = if (coverageOwner != null &&
                         downloadStore != null
                     ) {
@@ -600,9 +605,7 @@ internal fun LibraryContent(
                                 } else {
                                     null
                                 },
-                                onCoverage = if (coverageOwner != null &&
-                                    coverageLoader != null
-                                ) {
+                                onCoverage = if (canShowCoverage(collection)) {
                                     ({ openCoverage(collection) })
                                 } else {
                                     null
@@ -664,9 +667,7 @@ internal fun LibraryContent(
                         } else {
                             null
                         },
-                        onCoverage = if (coverageOwner != null &&
-                            coverageLoader != null
-                        ) {
+                        onCoverage = if (canShowCoverage(collection)) {
                             ({ openCoverage(collection) })
                         } else {
                             null
@@ -1020,8 +1021,16 @@ private fun GridCollection(
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         modifier = modifier.fillMaxWidth().combinedClickable(
             onClick = { onClick(origin.capture()) },
-            onLongClickLabel = if (onCoverage != null) nativeText("Collection actions") else null,
-            onLongClick = onCoverage?.let { { actions = true } }
+            onLongClickLabel = if (onCoverage != null || onDownloads != null) {
+                nativeText("Collection actions")
+            } else {
+                null
+            },
+            onLongClick = if (onCoverage != null || onDownloads != null) {
+                ({ actions = true })
+            } else {
+                null
+            }
         ).semantics { contentDescription = name }
     ) {
         CollectionActionsMenu(actions, {
@@ -1064,8 +1073,16 @@ private fun ListCollection(
             origin.modifier
         ).wadiGlass(ChromeShapes.control).combinedClickable(
             onClick = { onClick(origin.capture()) },
-            onLongClickLabel = if (onCoverage != null) nativeText("Collection actions") else null,
-            onLongClick = onCoverage?.let { { actions = true } }
+            onLongClickLabel = if (onCoverage != null || onDownloads != null) {
+                nativeText("Collection actions")
+            } else {
+                null
+            },
+            onLongClick = if (onCoverage != null || onDownloads != null) {
+                ({ actions = true })
+            } else {
+                null
+            }
         ).padding(Spacing.md).semantics {
             contentDescription = name
         }

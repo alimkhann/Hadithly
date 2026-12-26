@@ -52,6 +52,7 @@ internal fun WadiShelf(
     open: (LibraryWorkCard) -> Unit,
     editions: (LibraryWorkCard) -> Unit,
     coverage: ((LibraryWorkCard) -> Unit)? = null,
+    canShowCoverage: (LibraryWorkCard) -> Boolean = { true },
     downloads: ((LibraryWorkCard) -> Unit)? = null,
     catalogContinuation: @Composable () -> Unit,
     unavailable: () -> Unit
@@ -165,7 +166,8 @@ internal fun WadiShelf(
                         }
                     }
                 }
-                if (coverage != null || downloads != null) {
+                val coverageAction = coverage?.takeIf { canShowCoverage(selectedBook) }
+                if (coverageAction != null || downloads != null) {
                     var actions by remember(selectedBook.key) { mutableStateOf(false) }
                     Box {
                         TextButton(onClick = { actions = true }) {
@@ -175,7 +177,7 @@ internal fun WadiShelf(
                             actions,
                             { actions = false },
                             null,
-                            coverage?.let {
+                            coverageAction?.let {
                                 { it(selectedBook) }
                             },
                             downloads?.let { { it(selectedBook) } }
