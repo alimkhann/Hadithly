@@ -202,7 +202,26 @@ class OfflineStore(
      */
     private var runJobs: MutableMap<String, Job> = mutableMapOf()
     private var runGenerations: MutableMap<String, Int> = mutableMapOf()
-    private var dumpCache: MutableMap<String, OfflineBaseDump> = mutableMapOf()
+    private var dumpCache: MutableMap<String, CachedDump> = mutableMapOf()
+
+    private class CachedDump(val dump: OfflineBaseDump) {
+        private data class VolumePages(
+            val volumeId: String?,
+            val chunks: List<List<OfflineDumpHadith>>
+        )
+
+        @Volatile
+        private var lastPages: VolumePages? = null
+
+        fun pages(volumeId: String?): List<List<OfflineDumpHadith>>? =
+            lastPages?.takeIf { it.volumeId == volumeId }?.chunks
+
+        fun rememberPages(volumeId: String?, chunks: List<List<OfflineDumpHadith>>) {
+            if (dump.schemaVersion == 1.0) {
+                lastPages = VolumePages(volumeId, chunks)
+            }
+        }
+    }
     private var packCache: MutableMap<String, OfflineTranslationPack> = mutableMapOf()
     private val anchorProviders: MutableMap<String, () -> Set<String>> = mutableMapOf()
     var lastError: String? = null
@@ -2945,7 +2964,9 @@ class OfflineStore(
 
     // MARK: - Reader fallback (offline-tolerant, read-first)
 
-    fun loadActiveDump(slug: String): OfflineBaseDump? {
+    fun loadActiveDump(slug: String): OfflineBaseDump? = loadCachedDump(slug)?.dump
+
+    private fun loadCachedDump(slug: String): CachedDump? {
         if (slug == DevelopmentContent.SLUG && developmentManifest == null) return null
         val record = recordFor(slug)
         val version = record.activeBase ?: return null
@@ -2967,8 +2988,7 @@ class OfflineStore(
             readBaseDump(slug, version)
                 ?: (if (slug == DevelopmentContent.SLUG) recoverDevelopmentPack(version) else null)
         } ?: return null
-        dumpCache[slug] = dump
-        return dump
+        return CachedDump(dump).also { dumpCache[slug] = it }
     }
 
     private fun verifiedLegacyDump(manifest: OfflineManifest): OfflineBaseDump? = runCatching {
@@ -3154,23 +3174,30 @@ class OfflineStore(
      * anchor, so approximate page numbers never strand the reader.
      */
     fun offlinePage(slug: String, volumeId: String?, page: Int, locale: String?, targetHadith: String? = null): ReaderPageResult? {
-        val dump = loadActiveDump(slug) ?: return null
-        val matched = dump.hadiths.filter { volumeId == null || (it.volumeId ?: "1") == volumeId }
-        val rows = if (volumeId == null) {
-            matched.sortedWith { left, right ->
-                OfflineModels.compareProviderHadithIds(left.providerHadithId, right.providerHadithId)
+        val cached = loadCachedDump(slug) ?: return null
+        val chunks = cached.pages(volumeId) ?: run {
+            val matched = cached.dump.hadiths.filter {
+                volumeId == null || (it.volumeId ?: "1") == volumeId
             }
-        } else {
-            orderedRows(matched)
+            val rows = if (volumeId == null) {
+                matched.sortedWith { left, right ->
+                    OfflineModels.compareProviderHadithIds(
+                        left.providerHadithId,
+                        right.providerHadithId
+                    )
+                }
+            } else {
+                orderedRows(matched)
+            }
+            OfflineModels.chunkHadiths(
+                rows,
+                arabicText = { it.arabicText },
+                englishText = { it.englishText },
+                narrator = { it.narrator },
+                narratorAr = { it.narratorAr }
+            ).also { cached.rememberPages(volumeId, it) }
         }
-        if (rows.isEmpty()) return null
-        val chunks = OfflineModels.chunkHadiths(
-            rows,
-            arabicText = { it.arabicText },
-            englishText = { it.englishText },
-            narrator = { it.narrator },
-            narratorAr = { it.narratorAr },
-        )
+        if (chunks.isEmpty()) return null
         val index = if (targetHadith != null) {
             chunks.indexOfFirst { chunk -> chunk.any { it.providerHadithId == targetHadith } }.takeIf { it >= 0 } ?: return null
         } else page.coerceIn(0, chunks.size - 1)
