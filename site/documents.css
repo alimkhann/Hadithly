@@ -5,26 +5,6 @@
   padding: var(--scene-space-banner) var(--scene-space-section) 0;
 }
 
-.document-body::before {
-  --document-document-before-image: radial-gradient(
-    #fff2 0.7px,
-    transparent 1.1px
-  );
-  --document-document-before-mask: radial-gradient(
-    ellipse at 50% 30%,
-    #000 10%,
-    transparent 78%
-  );
-
-  content: "";
-  position: fixed;
-  inset: 0;
-  background-image: var(--document-document-before-image);
-  background-size: 7px 7px;
-  mask-image: var(--document-document-before-mask);
-  pointer-events: none;
-}
-
 .document-body :is(main:where(:not(:has(> .legal-route))), :where(.legal-card)) {
   --document-document-main-padding: clamp(30px, 7vw, 76px);
 
@@ -76,43 +56,6 @@
 
   color: var(--subtle);
   font-size: var(--document-document-meta-type-size);
-}
-
-.document-body .scope-line {
-  border: 1px solid var(--line);
-  border-radius: var(--scene-curve-control);
-  padding: var(--scene-space-micro) var(--scene-space-tight);
-  display: inline-block;
-}
-
-.document-body .arabic {
-  --document-document-arabic-type-size: 1.7rem;
-
-  font-size: var(--document-document-arabic-type-size);
-  line-height: 2.1;
-}
-
-.document-body .actions {
-  display: flex;
-  gap: var(--scene-space-control);
-  flex-wrap: wrap;
-}
-
-.document-body .button {
-  --document-document-button-curve: 50px;
-
-  display: inline-flex;
-  min-height: 44px;
-  align-items: center;
-  padding: 0 var(--scene-space-base);
-  border: 1px solid var(--line);
-  border-radius: var(--document-document-button-curve);
-  text-decoration: none;
-}
-
-.document-body .button.primary {
-  color: var(--scene-tone-black);
-  background: var(--scene-tone-white);
 }
 
 .document-foot {

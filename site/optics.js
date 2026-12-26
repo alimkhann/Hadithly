@@ -311,9 +311,7 @@ export function makeOptics({bar,lens,artwork}){
   none.addEventListener('change',()=>{unhook();schedule();watch();});
   window.addEventListener('resize',schedule);
   window.addEventListener('scroll',schedule,{passive:true});
-  window.addEventListener('hadithly:view',()=>{
-    schedule();
-  });
+  window.addEventListener('hadithly:view',schedule);
   // Glass is drawn behind the DOM. Follow each element's actual opacity and bounds
   // through the staggered entry, even on a paused movie or a static poster.
   let until=0;
