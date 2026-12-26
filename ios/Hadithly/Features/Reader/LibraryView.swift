@@ -2,6 +2,32 @@ import ClerkKit
 import RealityKit
 import SwiftUI
 
+struct LibraryEditionChoice: Identifiable {
+    let id = UUID()
+    let workID: String
+    let owner: UUID
+    let session: LibrarySyncSession?
+
+    func permits(
+        _ slug: String?, in group: LibraryEditionGroup, currentOwner: UUID, currentSession: LibrarySyncSession?
+    ) -> Bool {
+        guard let slug else { return false }
+        return owner == currentOwner && session == currentSession && workID == group.id
+            && group.routeSlugs.contains(slug)
+    }
+
+    func save(
+        _ slug: String?, in group: LibraryEditionGroup, currentOwner: UUID, currentSession: LibrarySyncSession?,
+        defaults: UserDefaults = .standard
+    ) -> Bool {
+        guard let slug, permits(slug, in: group, currentOwner: currentOwner, currentSession: currentSession) else {
+            return false
+        }
+        defaults.set(slug, forKey: LibraryEditionGroup.referencePreference(workID, subject: session?.subject))
+        return true
+    }
+}
+
 /// The Library is collection browsing, not a second progress dashboard.
 /// Progress receives a deliberately empty visual slot until H2 supplies an
 /// authoritative collection summary.
@@ -12,6 +38,7 @@ struct LibraryView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(UserLibraryModel.self) private var library
     @Environment(Clerk.self) private var clerk: Clerk?
+    @Environment(\.readerPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -24,9 +51,11 @@ struct LibraryView: View {
     @State private var model = LibraryModel()
     @State private var shelfFocus = 3
     @State private var wideGrid = false
-    @State private var editionPicker: EditionPicker?
+    @State private var editionPicker: LibraryEditionChoice?
+    @State private var editionDraftSlug: String?
+    @State private var editionSourceRequest = 0
+    @State private var loadingEditionSources = false
     @State private var coveragePicker: CoveragePicker?
-    @State private var queuedEditionSlug: String?
     @State private var readingRouteTask: Task<Void, Never>?
     private struct TopicTicket: Equatable {
         let owner: UUID
@@ -73,10 +102,6 @@ struct LibraryView: View {
         Array(
             repeating: GridItem(.flexible(), spacing: 16),
             count: dynamicTypeSize.isAccessibilitySize ? 1 : (wideGrid ? 4 : 2))
-    }
-
-    private struct EditionPicker: Identifiable {
-        let id: String
     }
 
     private struct CoveragePicker: Identifiable {
@@ -186,8 +211,8 @@ struct LibraryView: View {
                 .padding(.top, TabHeading.topInset)
                 .padding(.trailing, Theme.Spacing.lg)
         }
-        .sheet(item: $editionPicker, onDismiss: openQueuedEdition) { picker in
-            editionSheet(for: picker.id)
+        .sheet(item: $editionPicker) { picker in
+            editionSheet(for: picker)
         }
         .floatingSheet(item: $coveragePicker, fraction: 0.84) { picker, close in
             if picker.downloads {
@@ -238,6 +263,7 @@ struct LibraryView: View {
         }
         .onChange(of: library.actionScope) { _, _ in
             discardTopicRoute()
+            editionPicker = nil
             coveragePicker = nil
         }
         .onChange(of: readerEntry.libraryTopics?.epoch) { _, _ in discardTopicRoute() }
@@ -246,7 +272,7 @@ struct LibraryView: View {
             if presented != nil { readingRouteTask?.cancel() }
         }
         .onChange(of: groups.map(\.id)) { _, visibleWorks in
-            if let picker = editionPicker, !visibleWorks.contains(picker.id) { editionPicker = nil }
+            if let picker = editionPicker, !visibleWorks.contains(picker.workID) { editionPicker = nil }
         }
         .task(id: libraryScopeCurrent) {
             scopeTimedOut = false
@@ -461,10 +487,14 @@ struct LibraryView: View {
             libraryScopeCurrent && group.routeSlugs.contains(where: store.isLayeredCollection)
             && store.isLayeredCollection(readingSelection(group).edition.slug)
         return EditionActions(
-            available: group.editions.count > 1,
+            available: libraryScopeCurrent
+                && (group.editions.count > 1
+                    || group.mayHaveUnloadedEditions(catalogIncomplete: store.layeredCatalogIncomplete)),
             showCoverage: supportsCoverage ? { openCoverage(group, downloads: false) } : nil,
             showDownloads: { openCoverage(group, downloads: true) },
-            showEditions: { editionPicker = EditionPicker(id: group.id) }
+            showEditions: { [scope = library.actionScope] in
+                if library.isActionCurrent(scope) { openEditionPicker(group) }
+            }
         )
     }
 
@@ -487,7 +517,7 @@ struct LibraryView: View {
         func body(content: Content) -> some View {
             content
                 .contextMenu {
-                    if available { Button("Choose an edition", action: showEditions) }
+                    if available { Button("Choose an edition", systemImage: "books.vertical", action: showEditions) }
                     if let showCoverage {
                         Button("Translation coverage", systemImage: "chart.bar.xaxis", action: showCoverage)
                     }
@@ -557,42 +587,96 @@ struct LibraryView: View {
             ))
     }
 
-    private func openQueuedEdition() {
-        guard let slug = queuedEditionSlug else { return }
-        queuedEditionSlug = nil
+    private func openEditionPicker(_ group: LibraryEditionGroup) {
+        guard libraryScopeCurrent, let live = collections.first(where: { $0.id == group.id }) else { return }
         readingRouteTask?.cancel()
-        guard let selection = LibraryEditionGroup.selection(of: slug, in: collections) else { return }
-        openCollection(selection.edition, from: selection.coverSlug)
+        let session = currentLibrarySession()
+        editionDraftSlug =
+            UserDefaults.standard.string(
+                forKey: LibraryEditionGroup.referencePreference(live.id, subject: session?.subject))
+            ?? readingSelection(live).edition.slug
+        editionSourceRequest = 0
+        loadingEditionSources = false
+        editionPicker = LibraryEditionChoice(workID: live.id, owner: library.actionScope, session: session)
+    }
+
+    private func editionChoiceCurrent(_ picker: LibraryEditionChoice) -> Bool {
+        libraryScopeCurrent && library.isActionCurrent(picker.owner)
+            && currentLibrarySession() == picker.session && editionPicker?.id == picker.id
+    }
+
+    private func saveEditionChoice(_ picker: LibraryEditionChoice) {
+        guard editionChoiceCurrent(picker),
+            let live = collections.first(where: { $0.id == picker.workID }),
+            picker.save(
+                editionDraftSlug, in: live, currentOwner: library.actionScope, currentSession: currentLibrarySession())
+        else { return }
+        editionPicker = nil
     }
 
     @ViewBuilder
-    private func editionSheet(for workID: String) -> some View {
-        if let group = collections.first(where: { $0.id == workID }) {
+    private func editionSheet(for picker: LibraryEditionChoice) -> some View {
+        if let group = collections.first(where: { $0.id == picker.workID }) {
+            let mayDiscover = group.mayHaveUnloadedEditions(
+                catalogIncomplete: environment.offline.layeredCatalogIncomplete)
+            let canSave =
+                editionChoiceCurrent(picker)
+                && picker.permits(
+                    editionDraftSlug, in: group, currentOwner: library.actionScope,
+                    currentSession: currentLibrarySession())
             NavigationStack {
-                List(group.editions) { edition in
-                    Button {
-                        queuedEditionSlug = edition.slug
-                        editionPicker = nil
-                    } label: {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                            Text(edition.source)
-                                .appFont(.body, weight: .semibold)
-                            Text(edition.name)
-                                .appFont(.subheadline)
-                                .foregroundStyle(.secondary)
-                            if edition.isUnvocalizedFawaz {
-                                Text("Without diacritics")
-                                    .appFont(.caption)
-                                    .foregroundStyle(.secondary)
+                List {
+                    ForEach(group.editions) { edition in
+                        let selected = editionDraftSlug == edition.slug
+                        Button {
+                            guard editionChoiceCurrent(picker) else { return }
+                            if !selected { AppHaptics.selection() }
+                            editionDraftSlug = edition.slug
+                        } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                                    Text(edition.source)
+                                        .appFont(.body, weight: .semibold)
+                                    if edition.name != edition.source {
+                                        Text(edition.name)
+                                            .appFont(.subheadline)
+                                            .foregroundStyle(palette.textSecondary)
+                                    }
+                                    if edition.isUnvocalizedFawaz {
+                                        Text("Without diacritics")
+                                            .appFont(.caption)
+                                            .foregroundStyle(palette.textSecondary)
+                                    }
+                                }
+                                .padding(.vertical, Theme.Spacing.xs)
+                            } icon: {
+                                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                                    .foregroundStyle(selected ? palette.interactive : palette.textSecondary)
+                                    .accessibilityHidden(true)
                             }
+                            .foregroundStyle(palette.textPrimary)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.vertical, Theme.Spacing.xs)
+                        .buttonStyle(.plain)
+                        .listRowBackground(ReaderSheetRow())
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("library.edition.\(edition.slug)")
                     }
-                    .accessibilityIdentifier("library.edition.\(edition.slug)")
+                    if loadingEditionSources {
+                        ProgressView().frame(maxWidth: .infinity)
+                            .accessibilityIdentifier("library.editions.loading")
+                    } else if mayDiscover {
+                        Button("Load more sources") { editionSourceRequest += 1 }
+                            .accessibilityIdentifier("library.editions.more")
+                    } else if !canSave {
+                        Text("Unavailable").appFont(.caption).foregroundStyle(palette.textSecondary)
+                    }
                 }
+                .scrollContentBackground(.hidden)
                 .nativeSheetTopEdgeBlur()
                 .accessibilityIdentifier("library.editions")
-                .navigationTitle(group.primary.name)
+                .navigationTitle(group.title)
                 .appBarTypography()
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -600,7 +684,20 @@ struct LibraryView: View {
                         Button("Cancel") { editionPicker = nil }
                     }
                 }
+                .safeAreaInset(edge: .bottom, spacing: 8) {
+                    OnboardingPrimaryButton("Save", available: canSave) { saveEditionChoice(picker) }
+                        .accessibilityIdentifier("library.editions.save")
+                        .padding(.horizontal, Theme.Spacing.lg)
+                        .padding(.bottom, 8)
+                }
+                .task(id: editionSourceRequest) {
+                    guard mayDiscover, editionChoiceCurrent(picker) else { return }
+                    loadingEditionSources = true
+                    defer { if editionChoiceCurrent(picker) { loadingEditionSources = false } }
+                    await environment.offline.discoverSettingsSources()
+                }
             }
+            .presentationBackground { ReaderSheetMaterial() }
         }
     }
 
