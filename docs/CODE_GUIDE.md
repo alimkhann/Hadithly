@@ -55,6 +55,38 @@ run the publisher once on Linux for Android-only or non-native scopes and
 on the Mac for iOS or full scope. The full publisher still runs every group
 on one host. Avoid repeating groups just to warm caches.
 
+### Group remote checks
+
+Collect related read-only checks over one SSH connection. For example,
+from Linux inspect the Mac clone before choosing a worktree.
+
+```sh
+ssh -o BatchMode=yes mac 'cd ~/Developer/Projects/Apps/Hadithly &&
+  git rev-parse origin/main HEAD &&
+  git status --short &&
+  git worktree list'
+```
+
+Use the issue worktree for subsequent commands. When checks depend on
+earlier results, use a short-lived SSH control socket for that host in
+the same shell. Open it inside a private temporary directory, close it
+at exit and leave the user's SSH configuration alone.
+
+```sh
+(
+  set -eu
+  dir=$(mktemp -d)
+  socket="$dir/control"
+  trap 'ssh -S "$socket" -O exit mac 2>/dev/null || true; rmdir "$dir"' EXIT
+  ssh -o BatchMode=yes -o ControlPersist=60 -S "$socket" -MNf mac
+  ssh -S "$socket" mac 'xcodebuild -version'
+  ssh -S "$socket" mac 'xcrun simctl list devices available'
+)
+```
+
+Keep user decisions and writes separate from inspection. Reads of local
+Git refs describe the last fetch. Refresh them before integration.
+
 ### Linux Android setup
 
 On the configured Linux host, run `source ~/.config/hadithly/android.sh`
