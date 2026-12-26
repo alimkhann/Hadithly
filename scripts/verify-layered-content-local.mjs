@@ -12,7 +12,7 @@ import { parseArgs, promisify } from "node:util";
 
 const { values } = parseArgs({ options: {
   output: { type: "string" }, "private-samt": { type: "string" }, "serve-native": { type: "boolean" },
-  "native-paged-catalog": { type: "boolean" },
+  "native-paged-catalog": { type: "boolean" }, r2: { type: "boolean" },
 } });
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(join(root, "backend/package.json"));
@@ -263,6 +263,51 @@ async function loadTypeScript(file) {
   return import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64"));
 }
 
+async function localR2Worker(site, port, arabicManifestSHA256, destination) {
+  const { Miniflare, Response } = require("miniflare");
+  const r2Persist = destination + ".r2";
+  await mkdir(r2Persist, { mode: 0o700 });
+  const metrics = { grantChecks: 0, convexBodyBytes: 0, r2Reads: 0, r2Bytes: 0 };
+  const network = { offline: false, delayMs: 0 };
+  const worker = new Miniflare({
+    cf: false, host: "127.0.0.1", port, r2Buckets: ["CONTENT"], r2Persist,
+    modules: [
+      { type: "ESModule", path: "local.mjs", contents: `
+        import { createLayeredOrigin } from "./layered-r2-origin.mjs";
+        export default { async fetch(request, env, ctx) {
+          const origin = createLayeredOrigin(${JSON.stringify({ controlPlane: site, arabicManifestSHA256 })},
+            await caches.open("hadithly-layered-private"));
+          const CONTENT = { async get(key) {
+            const object = await env.CONTENT.get(key);
+            await env.RECORD.fetch("https://local.invalid/" + (object?.size ?? 0));
+            return object;
+          } };
+          return origin.fetch(request, { CONTENT }, ctx);
+        } };
+      ` },
+      { type: "ESModule", path: "layered-r2-origin.mjs", contents: await readFile(join(root, "scripts/content/layered-r2-origin.mjs"), "utf8") },
+    ],
+    serviceBindings: { RECORD: event => {
+      metrics.r2Reads++;
+      metrics.r2Bytes += Number(new URL(event.url).pathname.slice(1));
+      return new Response(null);
+    } },
+    outboundService: async event => {
+      assert.equal(event.method, "POST");
+      assert(event.url.startsWith(site + "/content/layered-access/"));
+      metrics.grantChecks++;
+      if (network.delayMs) await delay(network.delayMs);
+      if (network.offline) throw new Error("Dropped local grant connection");
+      const result = await request(event.url, { method: "POST", headers: { Authorization: event.headers.get("Authorization") } });
+      const body = Buffer.from(await result.arrayBuffer());
+      if (result.ok) assert.deepEqual(Object.keys(JSON.parse(body)).sort(), ["authorizedUntil", "binary", "byteSize", "sha256"]);
+      metrics.convexBodyBytes += body.length;
+      return new Response(body, { status: result.status, headers: Object.fromEntries(result.headers) });
+    },
+  });
+  return { worker, metrics, network };
+}
+
 let step = "prepare synthetic fixtures";
 async function verify() {
   const destination = values.output ? await privateOutput(values.output) : null;
@@ -270,6 +315,8 @@ async function verify() {
     "Serving native tests requires a private connection receipt and uses synthetic content only");
   assert(!values["native-paged-catalog"] || values["serve-native"],
     "Paged catalog is a synthetic native fixture");
+  assert(!values.r2 || destination && !values["serve-native"] && !values["private-samt"],
+    "R2 replay requires a fresh private output and synthetic content only");
   if (destination) assert(!await exists(destination), "Choose a fresh path for evidence");
   const { syntheticVolumes } = await loadTypeScript("layeredContent.test-helper.ts");
   const { encodeLayeredJSON, verifyArabicLayer } = await loadTypeScript("layeredContent.ts");
@@ -422,6 +469,133 @@ async function verify() {
     schemaVersion: 3, arabicManifestSHA256: ar.sha256, translationManifestSHA256: translation.sha256,
   });
   const objectURL = (ar, layer, sha) => site + "/content/layered/" + [ar, layer, sha].join("/");
+  if (values.r2) {
+    step = "stage private book, translation and verified SQLite search index";
+    const ar = await stage(arabic, privateAudience);
+    const en = await stage(english, privateAudience, { arabicReleaseId: ar.releaseId });
+    const searchDirectory = join(scratch, "search");
+    await run("python3", ["-B", join(root, "scripts/content/ingest_layered_search.py"), ar.path, searchDirectory]);
+    const searchCLI = [join(root, "scripts/content/stage-layered-release.mjs"), "--backend", backend, "--search-index", searchDirectory];
+    await run(process.execPath, [...searchCLI, "--approve-search-manifest", ar.path, "--search-permission", "https://example.invalid/search"]);
+    await run(process.execPath, searchCLI);
+    await activate(ar);
+    await activate(en);
+    const selection = await selected(alice, "en");
+    const indexes = await query(alice, "getLayeredSearchIndexes", { schemaVersion: 3, arabicManifestSHA256: ar.sha256 });
+    assert.equal(indexes.length, 1);
+    const objects = new Map();
+    for (const layer of [selection.arabic, selection.translation, ...indexes]) {
+      for (const object of layer.index?.chunks ?? refs(layer.manifest)) {
+        const url = objectURL(ar.sha256, layer.access.manifestSHA256, object.sha256);
+        objects.set(object.sha256, { ...object, url, binary: Boolean(layer.index) });
+      }
+    }
+    const pack = objects.get(en.manifest.shards[0].pack.sha256);
+    const chunk = objects.get(indexes[0].index.chunks[0].sha256);
+    const read = async ({ sha256 }) => {
+      const result = await request(objects.get(sha256).url, { headers: headers(aliceToken) });
+      assert.equal(result.status, 200);
+      return Buffer.from(await result.arrayBuffer());
+    };
+    step = "copy authorized Convex downloads into a fresh private local R2 bucket";
+    const { migrateLayeredObjects } = await import("./content/migrate-layered-r2.mjs");
+    const { worker, metrics, network } = await localR2Worker(site, config.ports.cloud + 2, ar.sha256, destination);
+    try {
+      const bucket = await worker.getR2Bucket("CONTENT");
+      const migrate = source => migrateLayeredObjects({ objects: [...objects.values()], read: source, bucket });
+      const before = { requests: 0, convexBodyBytes: 0 };
+      const migration = await migrate(async object => {
+        const bytes = await read(object);
+        before.requests++;
+        before.convexBodyBytes += bytes.length;
+        return bytes;
+      });
+      assert.equal(before.convexBodyBytes, migration.bytes);
+      assert.equal(before.requests, objects.size);
+      assert.equal(migration.created, objects.size);
+      const retry = await migrate(() => assert.fail("Retry should reuse all verified local R2 objects"));
+      assert.equal(retry.created, 0);
+      const origin = (await worker.ready).origin;
+      async function get(object, token = aliceToken, extra = {}, method = "GET") {
+        const checks = metrics.grantChecks;
+        const url = origin + new URL(object.url).pathname;
+        const response = await request(url, { method, headers: { ...headers(token), ...extra } });
+        assert.equal(metrics.grantChecks - checks, token ? 1 : 0);
+        return response;
+      }
+      async function install() {
+        for (const name in metrics) metrics[name] = 0;
+        let workerBodyBytes = 0;
+        for (const object of objects.values()) {
+          const result = await get(object);
+          assert.equal(result.status, 200);
+          assert.equal(result.headers.get("Content-Type"), object.binary ? "application/octet-stream" : "application/json");
+          const bytes = Buffer.from(await result.arrayBuffer());
+          assert.deepEqual(receipt(bytes), { sha256: object.sha256, byteSize: object.byteSize });
+          workerBodyBytes += bytes.length;
+        }
+        assert.equal(metrics.grantChecks, objects.size);
+        assert.equal(workerBodyBytes, migration.bytes);
+        return { ...metrics, workerBodyBytes };
+      }
+
+      step = "verify cold and repeat private Worker downloads";
+      const gate = "HADITHLY_LAYERED_EDGE_ARABIC_SHA256";
+      assert.equal((await get(pack)).status, 404);
+      await convex("env", "set", gate, ar.sha256);
+      const cold = await install();
+      assert.equal(cold.r2Reads, objects.size);
+      assert.equal(cold.r2Bytes, migration.bytes);
+      const repeat = await install();
+      assert.equal(repeat.r2Reads, 0);
+
+      step = "verify account isolation, conditions, dropped connection, rollback and withdrawal";
+      for (const object of [pack, chunk]) {
+        const condition = { "If-None-Match": '"' + object.sha256 + '"' };
+        assert.equal((await get(object, null)).status, 404);
+        assert.equal((await get(object, bobToken, condition)).status, 404);
+        assert.equal((await get(object, aliceToken, condition)).status, 304);
+        assert.equal((await get(object, aliceToken, {}, "HEAD")).status, 200);
+        const range = await get(object, aliceToken, { Range: "bytes=0-7" });
+        assert.equal(range.status, 206);
+        assert.equal(range.headers.get("Content-Range"), "bytes 0-7/" + object.byteSize);
+        assert.deepEqual(Buffer.from(await range.arrayBuffer()), (await read(object)).subarray(0, 8));
+      }
+      const slowGrantDelayMs = 250;
+      network.delayMs = slowGrantDelayMs;
+      assert.equal((await get(chunk, aliceToken, {}, "HEAD")).status, 200);
+      network.delayMs = 0;
+      network.offline = true;
+      assert.equal((await get(pack)).status, 404);
+      network.offline = false;
+      await convex("env", "remove", gate);
+      for (const object of [pack, chunk]) {
+        assert.equal((await get(object)).status, 404);
+        assert.equal(digest(await read(object)), object.sha256);
+      }
+      await convex("env", "set", gate, ar.sha256);
+      assert.equal((await get(chunk, aliceToken, {}, "HEAD")).status, 200);
+      await internal(apiModule, "withdrawLayeredSearch", { digest: ar.sha256 });
+      assert.equal((await get(chunk)).status, 404);
+      assert.equal((await get(pack, aliceToken, {}, "HEAD")).status, 200);
+      await admin("withdrawLayer", { releaseId: en.releaseId });
+      assert.equal((await get(pack)).status, 404);
+      const evidence = {
+        scope: "Synthetic account-only book, translation and SQLite search on anonymous local Convex and Miniflare R2",
+        capturedAtUtc: new Date().toISOString(), passageCount: ar.manifest.passageCount, translations: en.manifest.passageCount,
+        searchBytes: indexes[0].index.byteSize, searchChunks: indexes[0].index.chunks.length, migration, retry,
+        sharedManifestPayloadBytes: json(selection).length + json(indexes).length,
+        before, cold, repeat, slowGrantDelayMs,
+        verified: { accountIsolation: true, ranges: true, conditional: true, droppedGrantConnection: true, rollback: true, withdrawal: true },
+        hostedServicesChanged: false, billedUsageMeasured: false,
+      };
+      await writeFile(destination, JSON.stringify(evidence, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+      process.stdout.write(JSON.stringify(evidence, null, 2) + "\n");
+    } finally {
+      await worker.dispose();
+    }
+    return;
+  }
   const before = await inspectSQLite(state);
   const stageStart = Date.now() / 1000;
 
