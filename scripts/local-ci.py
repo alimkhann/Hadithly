@@ -49,7 +49,18 @@ SPLIT_GATE_PATHS = (
     "android/gradle", "android/gradle.properties", "android/gradlew", "android/gradlew.bat",
     "ios/project.yml", "ios/Hadithly.xcodeproj", "ios/Package.swift", "ios/Package.resolved", "ios/*.xcconfig*",
 )
-SPLIT_APPROVED_CONFIG = {}
+SPLIT_APPROVED_CONFIG = {
+    "definition": "a7b7a083-46cb-5b51-aae4-23e91bb86328",
+    "revision": "fe5c369b173a4f6640c5c4aec56e041c25ef1afd",
+    "source_sha256": "276e4d3703aea732b3e01e7fc07c5775f64eeed43059f4dcdbf7205fb76846fc",
+    "compiled_sha256": "0396d92906ffe67650dd651f42075d85da8b8214ecd8509d338eaeb31843c07d",
+    "compiled_bindings": 3,
+    "step_command_sha256": {
+        "shared": "644076104dcaee9f9774f23c79af35b70123bcac07255a972ad65bb8cd1a7c5a",
+        "android": "644076104dcaee9f9774f23c79af35b70123bcac07255a972ad65bb8cd1a7c5a",
+        "ios": "cffb7c51153c7287256772a9afc9d684b1e1ed69b8572db96fde86132150eb67",
+    },
+}
 SPLIT_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 SPLIT_SHA = re.compile(r"[0-9a-f]{40}")
 SPLIT_SHA256 = re.compile(r"[0-9a-f]{64}")

@@ -1,9 +1,10 @@
 # Split quality evidence
 
 The existing `scripts/local-ci.py --pr NUMBER` path still owns the normal required
-GitHub status. The optional split verifier currently has **no approved configuration
-pins** and cannot publish a status. Smoke, targeted iOS, screenshots, and unverified
-provider results are supplemental evidence only.
+GitHub status. The optional split verifier is pinned to one independently reviewed
+immutable configuration and only publishes the same status after all three exact
+quality receipts are authenticated. Smoke, targeted iOS, screenshots, and
+unverified provider results are supplemental evidence only.
 
 ## Approval and trust boundary
 
@@ -52,6 +53,14 @@ named provider initialization steps without commands, and the exact approved
 named proof command with exit zero. Additional steps, SSH or reruns, unexplained
 configuration, missing counts, and mismatched identity or timestamps all fail
 closed. Record and review the actual provider response before approving pins.
+
+The initial provider calibration was [run 8](https://app.circleci.com/pipelines/github/alimkhann/Hadithly/8/workflows/fbfa521a-9702-403b-98e7-03debce86805).
+Its authenticated full graph was one nontruncated workflow and three
+nontruncated build jobs, all successful. The normalized compiler digests
+matched the immutable reviewed source, and the job detail commands matched
+the independently derived Bash-wrapped commands. The calibration ran against
+its then-current base and is not reusable to approve a PR against a later
+main commit.
 
 ## Running the controller after approval
 
