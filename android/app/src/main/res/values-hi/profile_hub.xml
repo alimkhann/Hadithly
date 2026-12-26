@@ -21,4 +21,5 @@
     <string name="profile_widget_small">छोटा</string>
     <string name="profile_widget_medium">मध्यम</string>
     <string name="profile_notifications_unavailable">इस बिल्ड में सूचनाएँ उपलब्ध नहीं हैं।</string>
+    <string name="settings_translation_warning">AI अनुवादों में त्रुटियाँ हो सकती हैं।</string>
 </resources>

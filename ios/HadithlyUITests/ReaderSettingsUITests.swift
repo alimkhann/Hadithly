@@ -8,6 +8,9 @@ final class ReaderSettingsUITests: XCTestCase {
         let app = launch(context: "reader", locale: "ar", isolated: true)
         let language = app.buttons["reader.translationLanguages"]
         XCTAssertTrue(language.isHittable)
+        let brightness = app.sliders["reader.brightness"]
+        XCTAssertTrue(brightness.isHittable)
+        XCTAssertGreaterThan(language.frame.minY, brightness.frame.maxY)
         XCTAssertEqual(language.label, "لغة القراءة")
         XCTAssertEqual(language.value as? String, "English")
         language.tap()
@@ -22,6 +25,17 @@ final class ReaderSettingsUITests: XCTestCase {
         XCTAssertEqual(language.value as? String, "Русский")
         XCTAssertEqual(language.label, "لغة القراءة")
         XCTAssertTrue(app.buttons["reader.settings.close"].isHittable)
+        language.tap()
+        XCTAssertTrue(russian.waitForExistence(timeout: 5))
+        XCTAssertTrue(russian.isHittable)
+        XCTAssertTrue(russian.isSelected)
+        let reopenedSearch = app.textFields["reader.language.search"]
+        reopenedSearch.tap()
+        reopenedSearch.typeText("English")
+        let english = app.buttons["reader.language.en"]
+        XCTAssertTrue(english.waitForExistence(timeout: 5))
+        english.tap()
+        XCTAssertEqual(language.value as? String, "English")
     }
 
     func testReaderBrightnessSliderResponds() {
@@ -623,16 +637,33 @@ final class ReaderSettingsUITests: XCTestCase {
         XCTAssertEqual(dunes.frame.midX, app.frame.midX, accuracy: 3)
     }
 
-    func testSelectingPaperChangesRenderedSheetBackground() {
+    func testReaderSettingsKeepAppPaletteWhenReaderAppearanceChanges() {
         let app = launch(context: "reader")
-        let original = app.screenshot().pngRepresentation
+        let language = app.buttons["reader.translationLanguages"]
+        XCTAssertTrue(language.isHittable)
+        let original = language.screenshot().pngRepresentation
         XCTAssertFalse(app.buttons["reader.quickTheme.paper"].exists)
         app.buttons["reader.settings.close"].tap()
         chooseReaderAppearance("paper", in: app)
         app.buttons["Open reader settings"].tap()
-        XCTAssertTrue(app.buttons["reader.translationLanguages"].waitForExistence(timeout: 5))
-        XCTAssertNotEqual(original, app.screenshot().pngRepresentation)
-        screenshot("reader-paper-selected")
+        XCTAssertTrue(language.waitForExistence(timeout: 5))
+        XCTAssertEqual(original, language.screenshot().pngRepresentation)
+        screenshot("reader-settings-app-palette")
+    }
+
+    func testTranslationTogglesAreDirectWithoutAdvancedDisclosure() {
+        let app = launch(context: "reader")
+        let automatic = app.switches["reader.automaticTranslation"]
+        let publisher = app.switches["reader.publisherExplanation"]
+        for _ in 0..<4 where !automatic.isHittable { app.swipeUp() }
+        XCTAssertTrue(automatic.isHittable)
+        let before = automatic.value as? String
+        for _ in 0..<4 where !publisher.isHittable { app.swipeUp() }
+        XCTAssertTrue(publisher.isHittable)
+        XCTAssertFalse(app.buttons["reader.settings.advanced"].exists)
+        XCTAssertFalse(app.buttons["reader.automaticTranslation.details"].exists)
+        XCTAssertTrue(app.staticTexts["AI translations may contain errors."].exists)
+        XCTAssertEqual(automatic.value as? String, before)
     }
 
     func testStoredPaperPresetKeepsFontPairs() {

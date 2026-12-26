@@ -21,4 +21,5 @@
     <string name="profile_widget_small">Pequeno</string>
     <string name="profile_widget_medium">Médio</string>
     <string name="profile_notifications_unavailable">As notificações não estão disponíveis nesta versão.</string>
+    <string name="settings_translation_warning">Traduções por IA podem conter erros.</string>
 </resources>

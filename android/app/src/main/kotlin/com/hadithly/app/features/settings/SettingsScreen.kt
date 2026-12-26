@@ -175,6 +175,7 @@ import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineEnqueueResult
 import com.hadithly.app.core.offline.OfflineModels
 import com.hadithly.app.core.offline.OfflineStore
+import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.preferences.ReadingDirection
 import com.hadithly.app.core.preferences.nativeText
@@ -1180,54 +1181,64 @@ internal fun AutomaticTranslationControl(
     compact: Boolean = false
 ) {
     PreferenceSection(null) {
-        PreferenceSwitch(
-            "Automatic translation",
-            choice == true,
-            "$prefix.automaticTranslation",
-            enabled = choice != null,
-            onChange = onChange
+        AutomaticTranslationRows(choice, prefix, onChange, compact)
+    }
+}
+
+@Composable
+internal fun ReadingTranslationToggles(
+    preferences: ReaderPreferences,
+    prefix: String,
+    onAutomaticTranslation: (Boolean) -> Unit,
+    onPublisherExplanations: (Boolean) -> Unit
+) {
+    PreferenceSection(null) {
+        AutomaticTranslationRows(
+            preferences.automaticTranslationChoice,
+            prefix,
+            onAutomaticTranslation,
+            compact = true
         )
-        val disclosure = nativeText(
+        PreferenceSwitch(
+            "Show publisher explanations",
+            preferences.showPublisherExplanations,
+            "$prefix.showPublisherExplanations",
+            onPublisherExplanations
+        )
+    }
+}
+
+@Composable
+private fun AutomaticTranslationRows(
+    choice: Boolean?,
+    prefix: String,
+    onChange: (Boolean) -> Unit,
+    compact: Boolean
+) {
+    PreferenceSwitch(
+        "Automatic translation",
+        choice == true,
+        "$prefix.automaticTranslation",
+        enabled = choice != null,
+        onChange = onChange
+    )
+    val notice = if (compact) {
+        stringResource(R.string.settings_translation_warning)
+    } else {
+        val policy = nativeText(
             "Translate missing text automatically, within your allowance. Turn off to translate on request."
         )
         val label = nativeText(
             "AI translations are labeled and may contain errors. Source details appear when available."
         )
-        if (compact) {
-            var expanded by remember { mutableStateOf(false) }
-            Text(
-                label,
-                style = ChromeType.caption,
-                color = LocalHadithlyColors.current.textSecondary,
-                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)
-            )
-            TextButton(onClick = {
-                expanded = !expanded
-            }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                Text(stringResource(R.string.profile_translation_details))
-                Icon(
-                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    null,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            if (expanded) {
-                Text(
-                    disclosure,
-                    style = ChromeType.caption,
-                    color = LocalHadithlyColors.current.textSecondary,
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)
-                )
-            }
-        } else {
-            Text(
-                "$disclosure $label",
-                style = ChromeType.caption,
-                color = LocalHadithlyColors.current.textSecondary,
-                modifier = Modifier.padding(horizontal = Spacing.lg).padding(bottom = Spacing.md)
-            )
-        }
+        "$policy $label"
     }
+    Text(
+        notice,
+        style = ChromeType.caption,
+        color = LocalHadithlyColors.current.textSecondary,
+        modifier = Modifier.padding(horizontal = Spacing.lg).padding(bottom = Spacing.sm)
+    )
 }
 
 @Composable
@@ -1254,20 +1265,6 @@ private fun ReadingTypeDestination() {
             store.setVisibility(arabic = arabic, translation = translation)
         }
     ) {
-        AutomaticTranslationControl(
-            preferences.automaticTranslationChoice,
-            "settings",
-            store::setAutomaticTranslation,
-            compact = true
-        )
-        PreferenceSection(null) {
-            PreferenceSwitch(
-                "Show publisher explanations",
-                preferences.showPublisherExplanations,
-                "settings.showPublisherExplanations",
-                store::setShowPublisherExplanations
-            )
-        }
         PreferenceSection("Reading direction") {
             ReadingDirection.entries.forEach { direction ->
                 SettingsSingleChoiceRow(

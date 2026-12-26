@@ -97,6 +97,7 @@ internal fun ReaderPreferenceContent(
     publishedLocales: List<String>? = null,
     layeredTextSettings: LayeredTextSettings? = null,
     settingsTitle: String? = null,
+    onExpand: () -> Unit = {},
     extraContent: @Composable () -> Unit = {}
 ) {
     val colors = LocalHadithlyColors.current
@@ -105,7 +106,6 @@ internal fun ReaderPreferenceContent(
     val pageTransition by experience.pageTransition.collectAsState()
     var panel by remember { mutableStateOf<String?>(null) }
     var pageTurnMenuOpen by remember { mutableStateOf(false) }
-    var advancedExpanded by remember { mutableStateOf(false) }
     var showSizeFeedback by remember { mutableStateOf(false) }
     var sizeFeedbackRevision by remember { mutableIntStateOf(0) }
     LaunchedEffect(sizeFeedbackRevision) {
@@ -121,6 +121,7 @@ internal fun ReaderPreferenceContent(
     var fontsExpanded by remember(panel, customizing) { mutableStateOf(false) }
     var languagePickerParent by remember { mutableStateOf<String?>(null) }
     fun openLanguagePicker() {
+        onExpand()
         languagePickerParent = panel
         panel = READER_LANGUAGE_PANEL
     }
@@ -574,13 +575,6 @@ internal fun ReaderPreferenceContent(
                     }
                 }
                 panel == null -> {
-                    PreferenceSection(null) {
-                        ReaderLanguagePreferenceRow(
-                            preferences.translationLocale,
-                            prefix,
-                            ::openLanguagePicker
-                        )
-                    }
                     if (prefix == "reader") {
                         Row(
                             Modifier.fillMaxWidth().padding(top = Spacing.sm),
@@ -674,6 +668,13 @@ internal fun ReaderPreferenceContent(
                     }
                 }
                     PreferenceSection(null) {
+                        ReaderLanguagePreferenceRow(
+                            preferences.translationLocale,
+                            prefix,
+                            ::openLanguagePicker
+                        )
+                    }
+                    PreferenceSection(null) {
                         PreferenceLink(
                             "Arabic type",
                             "${nativeText(readerFontLabel(preferences.arabicFont))} · " +
@@ -705,34 +706,13 @@ internal fun ReaderPreferenceContent(
                             ) { onVisibility(null, it) }
                         }
                     }
-                    if (prefix == "reader") {
-                        PreferenceSection(null) {
-                            PreferenceDisclosure(
-                                "Main translation",
-                                "",
-                                advancedExpanded,
-                                "$prefix.settings.advanced",
-                                inlineValue = true
-                            ) { advancedExpanded = !advancedExpanded }
-                        }
-                        if (advancedExpanded) {
-                            AutomaticTranslationControl(
-                                preferences.automaticTranslationChoice,
-                                prefix,
-                                app.preferences::setAutomaticTranslation,
-                                compact = true
-                            )
-                            PreferenceSection(null) {
-                                PreferenceSwitch(
-                                    "Show publisher explanations",
-                                    preferences.showPublisherExplanations,
-                                    "$prefix.showPublisherExplanations",
-                                    layeredTextSettings?.onShowPublisherExplanations
-                                        ?: app.preferences::setShowPublisherExplanations
-                                )
-                            }
-                        }
-                    }
+                    ReadingTranslationToggles(
+                        preferences,
+                        prefix,
+                        app.preferences::setAutomaticTranslation,
+                        layeredTextSettings?.onShowPublisherExplanations
+                            ?: app.preferences::setShowPublisherExplanations
+                    )
                     extraContent()
                 }
             panel == "Arabic type" -> {
@@ -871,8 +851,11 @@ private fun ReaderTypePreview(panel: String?, preferences: ReaderPreferences, pr
             com.hadithly.app.core.theme.readerWordSpacedText("اقرأ النص الأصلي، وافهم معناه بلغتك، وتابع القراءة بالخط الذي يناسبك.", LocalTextStyle.current.letterSpacing, preferences.arabicFontSize, 0, preferences.typography.arabicWordSpacing),
             fontSize = preferences.arabicFontSize.sp,
             fontFamily = ArabicTypefaces.forFont(preferences.arabicFont),
-            fontWeight = FontWeight.Medium,
-            lineHeight = (preferences.arabicFontSize * (1f + 0.75f * (1f + preferences.typography.arabicSpacing / 100f))).sp,
+            fontWeight = FontWeight.Normal,
+            lineHeight = ArabicTypefaces.readerLineHeight(
+                preferences.arabicFontSize,
+                preferences.typography.arabicSpacing
+            ),
             textAlign = if (preferences.typography.arabicJustified) TextAlign.Justify else TextAlign.Right,
             style = LocalTextStyle.current.copy(textDirection = TextDirection.Rtl),
             color = colors.textPrimary,

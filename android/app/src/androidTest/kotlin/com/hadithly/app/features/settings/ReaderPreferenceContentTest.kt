@@ -69,7 +69,15 @@ class ReaderPreferenceContentTest {
         search.performTextReplacement("Russian")
         compose.onNodeWithTag("reader.language.ru").performClick().assertDoesNotExist()
         picker.assertIsDisplayed().assertTextContains("لغة القراءة").assertTextContains("Русский")
+        picker.performClick()
+        compose.onNodeWithTag("reader.language.ru").assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithTag("reader.settings.back").performClick()
+        picker.assertTextContains("Русский")
         compose.onNodeWithTag("reader.settings.translation").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("reader.automaticTranslation").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("reader.showPublisherExplanations")
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("reader.settings.advanced").assertDoesNotExist()
     }
 
     @Test fun readerBrightnessSliderChangesWindowOverride() {

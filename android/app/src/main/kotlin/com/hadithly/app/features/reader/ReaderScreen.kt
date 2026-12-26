@@ -387,6 +387,7 @@ fun ReaderScreen(
     }
     val brightness = com.hadithly.app.core.theme.rememberReaderBrightness()
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val appSettingsColors = LocalHadithlyColors.current
     // R4: the reader honors the ReaderTheme preference; everything outside
     // keeps the app-wide dark canvas.
     val effectiveReaderTheme = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
@@ -605,88 +606,110 @@ fun ReaderScreen(
                         androidx.compose.material3.rememberModalBottomSheetState(
                             skipPartiallyExpanded = false
                         )
-                    ModalBottomSheet(
-                        onDismissRequest = { showSettings = false },
-                        sheetState = settingsSheetState,
-                        containerColor = rememberReaderSheetSurface(),
-                        contentColor = colors.textPrimary
+                    val settingsScope = rememberCoroutineScope()
+                    CompositionLocalProvider(
+                        LocalHadithlyColors provides appSettingsColors,
+                        com.hadithly.app.core.theme.LocalReaderGlass provides false
                     ) {
-                        SettingsSheet(
-                            modifier = Modifier.fillMaxHeight(),
-                            preferences = preferences,
-                            language = state.language,
-                            onLanguage = { viewModel.setLanguage(it) },
-                            publishedLocales = viewModel.publishedTranslationLocales,
-                            layeredTextSettings = if (viewModel.isLayeredReading) {
-                                LayeredTextSettings(
-                                    state.readingProfile.copy(
-                                        preferredSource = state.readingProfile.preferredFor(
-                                            state.language
-                                        )
-                                    ),
-                                    state.translationOptions,
-                                    state.publishedPassages.values.firstNotNullOfOrNull { block ->
-                                        if (block.selectedBySearch) {
-                                            null
-                                        } else {
-                                            when (val primary = block.primary) {
-                                                is LayeredReadingTranslation.Available ->
-                                                    primary.option
-                                                is LayeredReadingTranslation.MissingText ->
-                                                    primary.option
-                                                else -> null
+                        MaterialTheme(
+                            colorScheme = com.hadithly.app.core.theme.nativeColorScheme(
+                                appSettingsColors,
+                                appSettingsColors.background.luminance() < 0.5f
+                            )
+                        ) {
+                            ModalBottomSheet(
+                                onDismissRequest = { showSettings = false },
+                                sheetState = settingsSheetState,
+                                containerColor = rememberReaderSheetSurface(),
+                                contentColor = appSettingsColors.textPrimary
+                            ) {
+                                SettingsSheet(
+                                    modifier = Modifier.fillMaxHeight(),
+                                    preferences = preferences,
+                                    language = state.language,
+                                    onLanguage = { viewModel.setLanguage(it) },
+                                    publishedLocales = viewModel.publishedTranslationLocales,
+                                    layeredTextSettings = if (viewModel.isLayeredReading) {
+                                        LayeredTextSettings(
+                                            state.readingProfile.copy(
+                                                preferredSource = state.readingProfile.preferredFor(
+                                                    state.language
+                                                )
+                                            ),
+                                            state.translationOptions,
+                                            state.publishedPassages.values.firstNotNullOfOrNull {
+                                                    block ->
+                                                if (block.selectedBySearch) {
+                                                    null
+                                                } else {
+                                                    when (val primary = block.primary) {
+                                                        is LayeredReadingTranslation.Available ->
+                                                            primary.option
+                                                        is LayeredReadingTranslation.MissingText ->
+                                                            primary.option
+                                                        else -> null
+                                                    }
+                                                }
+                                            },
+                                            collectionSlug,
+                                            state.referenceSubtitle ?: collectionName,
+                                            referenceOptions,
+                                            onChooseSource = viewModel::choosePublishedSource,
+                                            onChooseComparison = viewModel::chooseComparison,
+                                            onFillMissing = viewModel::setPublishedFallback,
+                                            estimateOffline = viewModel::downloadEstimate,
+                                            downloadOffline = viewModel::downloadReference,
+                                            onShowPublisherExplanations = {
+                                                app.preferences.setShowPublisherExplanations(it)
+                                            },
+                                            onReference = { edition ->
+                                                if (viewModel.rememberReferenceEdition(
+                                                        edition.slug
+                                                    )
+                                                ) {
+                                                    viewModel.closeReaderSession()
+                                                    onOpenReferenceEdition?.invoke(
+                                                        edition.slug,
+                                                        edition.name
+                                                    )
+                                                }
                                             }
+                                        )
+                                    } else {
+                                        null
+                                    },
+                                    onArabicFontSize = app.preferences::setArabicFontSize,
+                                    onStepVisibleTextSize = app.preferences::stepVisibleTextSize,
+                                    onTranslationFontSize = app.preferences::setTranslationFontSize,
+                                    onTranslationFont = app.preferences::setTranslationFont,
+                                    onArabicType = app.preferences::setArabicType,
+                                    onTranslationType = app.preferences::setTranslationType,
+                                    onReaderPreset = app.preferences::setReaderPreset,
+                                    onReaderAppearance = app.preferences::setReaderAppearance,
+                                    onTheme = {
+                                        app.preferences.setSeparateReaderTheme(true)
+                                        app.preferences.setReaderTheme(it)
+                                    },
+                                    onArabicFont = app.preferences::setArabicFont,
+                                    onVisibility = { arabic: Boolean?, translation: Boolean? ->
+                                        if (viewModel.isLayeredReading) {
+                                            viewModel.setLayeredTextVisibility(arabic, translation)
+                                        } else {
+                                            app.preferences.setVisibility(
+                                                arabic = arabic,
+                                                translation = translation
+                                            )
                                         }
                                     },
-                                    collectionSlug,
-                                    state.referenceSubtitle ?: collectionName,
-                                    referenceOptions,
-                                    onChooseSource = viewModel::choosePublishedSource,
-                                    onChooseComparison = viewModel::chooseComparison,
-                                    onFillMissing = viewModel::setPublishedFallback,
-                                    estimateOffline = viewModel::downloadEstimate,
-                                    downloadOffline = viewModel::downloadReference,
-                                    onShowPublisherExplanations = {
-                                        app.preferences.setShowPublisherExplanations(it)
-                                    },
-                                    onReference = { edition ->
-                                        if (viewModel.rememberReferenceEdition(edition.slug)) {
-                                            viewModel.closeReaderSession()
-                                            onOpenReferenceEdition?.invoke(
-                                                edition.slug,
-                                                edition.name
-                                            )
+                                    onDismiss = { showSettings = false },
+                                    onExpand = {
+                                        settingsScope.launch {
+                                            settingsSheetState.expand()
                                         }
                                     }
                                 )
-                            } else {
-                                null
-                            },
-                            onArabicFontSize = app.preferences::setArabicFontSize,
-                            onStepVisibleTextSize = app.preferences::stepVisibleTextSize,
-                            onTranslationFontSize = app.preferences::setTranslationFontSize,
-                            onTranslationFont = app.preferences::setTranslationFont,
-                            onArabicType = app.preferences::setArabicType,
-                            onTranslationType = app.preferences::setTranslationType,
-                            onReaderPreset = app.preferences::setReaderPreset,
-                            onReaderAppearance = app.preferences::setReaderAppearance,
-                            onTheme = {
-                                app.preferences.setSeparateReaderTheme(true)
-                                app.preferences.setReaderTheme(it)
-                            },
-                            onArabicFont = app.preferences::setArabicFont,
-                            onVisibility = { arabic: Boolean?, translation: Boolean? ->
-                                if (viewModel.isLayeredReading) {
-                                    viewModel.setLayeredTextVisibility(arabic, translation)
-                                } else {
-                                    app.preferences.setVisibility(
-                                        arabic = arabic,
-                                        translation = translation
-                                    )
-                                }
-                            },
-                            onDismiss = { showSettings = false }
-                        )
+                            }
+                        }
                     }
                 }
 
@@ -6623,7 +6646,8 @@ internal fun SettingsSheet(
     onReaderAppearance: (com.hadithly.app.core.preferences.ReaderAppearance) -> Unit = {},
     modifier: Modifier = Modifier,
     publishedLocales: List<String>? = null,
-    layeredTextSettings: LayeredTextSettings? = null
+    layeredTextSettings: LayeredTextSettings? = null,
+    onExpand: () -> Unit = {}
 ) {
     val view = LocalView.current
     com.hadithly.app.features.settings.ReaderPreferenceContent(
@@ -6633,6 +6657,7 @@ internal fun SettingsSheet(
         onLanguage = onLanguage,
         publishedLocales = publishedLocales,
         layeredTextSettings = layeredTextSettings,
+        onExpand = onExpand,
         onArabicFontSize = onArabicFontSize,
         onTranslationFontSize = onTranslationFontSize,
         onTranslationFont = onTranslationFont,

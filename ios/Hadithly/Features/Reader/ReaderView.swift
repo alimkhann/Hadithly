@@ -522,7 +522,9 @@ struct ReaderView: View {
             }
         }
         .sheet(isPresented: $showSettings) {
-            readerSheet {
+            readerSheet(
+                paletteOverride: ReaderPalette.resolvedApp(palettePreferences, systemDark: deviceScheme == .dark)
+            ) {
                 if let model, model.phase == .reading {
                     ReaderSettingsSheet(
                         onLanguage: model.setLanguage, publishedLocales: model.publishedTranslationLocales,
@@ -1143,15 +1145,20 @@ struct ReaderView: View {
     /// falls back to the environment's dark default even when the page is
     /// Light or Paper.
     @ViewBuilder
-    private func readerSheet<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    private func readerSheet<Content: View>(
+        paletteOverride: ReaderPalette? = nil, @ViewBuilder content: () -> Content
+    ) -> some View {
+        let sheetPalette = paletteOverride ?? palette
+        let sheetScheme: ColorScheme? =
+            paletteOverride.map { $0.isDark ? .dark : .light } ?? preferredReaderScheme
         content()
-            .nativeAppearanceBoundary(preferredScheme: preferredReaderScheme)
+            .nativeAppearanceBoundary(preferredScheme: sheetScheme)
             .environment(\.readerTheme, readerTheme)
-            .environment(\.readerPalette, palette)
+            .environment(\.readerPalette, sheetPalette)
             .environment(\.readerLocalAppearance, palettePreferences.localAppearance)
             .environment(\.readerSystemDark, deviceScheme == .dark)
-            .preferredColorScheme(preferredReaderScheme)
-            .presentationBackground { ReaderSheetMaterial().environment(\.readerPalette, palette) }
+            .preferredColorScheme(sheetScheme)
+            .presentationBackground { ReaderSheetMaterial().environment(\.readerPalette, sheetPalette) }
     }
 
     // MARK: - Axis-locked drag paging (R6 round 3, note 1)

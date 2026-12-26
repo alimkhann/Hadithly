@@ -21,4 +21,5 @@
     <string name="profile_widget_small">Kecil</string>
     <string name="profile_widget_medium">Sedang</string>
     <string name="profile_notifications_unavailable">Notifikasi tidak tersedia pada versi ini.</string>
+    <string name="settings_translation_warning">Terjemahan AI dapat mengandung kesalahan.</string>
 </resources>

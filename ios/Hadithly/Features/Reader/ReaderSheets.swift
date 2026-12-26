@@ -933,10 +933,8 @@ struct ReaderSettingsSheet: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
     @Environment(\.readerPalette) private var palette
-    @Environment(\.readerTheme) private var readerTheme
-    @Environment(\.readerLocalAppearance) private var readerLocalAppearance
-    @Environment(\.readerSystemDark) private var readerSystemDark
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var detent: PresentationDetent = .height(480)
     @State private var path: [ReaderPreferencePanel] = {
         #if DEBUG
         switch NativeFinishingFixtureView.readerScreen {
@@ -999,9 +997,17 @@ struct ReaderSettingsSheet: View {
             }
         }
         .tint(palette.interactive)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(480), .large])
+        .presentationDetents(
+            dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(480), .large],
+            selection: Binding(
+                get: { dynamicTypeSize.isAccessibilitySize ? .large : detent },
+                set: { detent = $0 })
+        )
+        .onChange(of: path, initial: true) { _, next in
+            if !next.isEmpty { detent = .large }
+        }
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
+        .preferredColorScheme(palette.isDark ? .dark : .light)
     }
 
     private var closeControl: some ToolbarContent {
