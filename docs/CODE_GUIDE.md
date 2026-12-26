@@ -39,6 +39,47 @@ This keeps both apps, the backend and the shared checks available. Run
 `git sparse-checkout disable` before replaying historical evidence or
 editing that directory. Git may fetch the missing files on demand.
 
+## Choose the verification host
+
+Use Linux for backend, corpus, shared and Android work. Run iOS checks on
+the Mac. From Linux use `ssh mac`, and from the Mac use `ssh omarchy`.
+Use the local shell when already on the selected host. Keep one writer.
+For a remote check, fetch the pushed issue branch in the other clone and
+create a clean detached worktree at the exact commit. Verify `git rev-parse HEAD`
+on both sides. Keep credentials, fixture configuration and caches local.
+
+Run independent Android and iOS checks concurrently when both are needed.
+Reserve the simulator or emulator only for device tests. If a host is busy,
+continue independent work on the other one. For the required PR status,
+run the publisher once on Linux for Android-only or non-native scopes and
+on the Mac for iOS or full scope. The full publisher still runs every group
+on one host. Avoid repeating groups just to warm caches.
+
+### Linux Android setup
+
+On the configured Linux host, run `source ~/.config/hadithly/android.sh`
+in the shell that will run the checks. This selects JDK 21, Node 22 and
+`$HOME/Android/Sdk`. Use the fixture configuration described below.
+For a focused UI run from the repo root, pass one or more method selectors
+to the host's launcher, for example
+
+```sh
+hadithly-android-test com.hadithly.app.FirstReadingContentTest#dailyOriginIsVisible
+```
+
+The launcher takes the local CI device lock, starts `Hadithly_API_36`
+on `emulator-5554`, waits for Android to boot, invokes the guarded runner
+and shuts down its own emulator. It declines a busy lock or an attached
+target. Leave other sessions running. Batch related methods in one call.
+The default endpoint is a loopback fixture. For live tests, configure
+the authorized development target separately.
+
+For another Linux host, use JDK 21, Node 22, SDK platform and build tools
+36, platform tools, the Android Emulator and KVM. The retained AVD uses
+a Pixel 5 profile, Google APIs 36 x86_64, two cores and 2560 MiB of RAM.
+With an explicitly reserved emulator, use the guarded runner directly
+as described in the [native review skill](../.agents/skills/hadithly-native-review/SKILL.md).
+
 ## Compile Android changes in a fresh worktree
 
 For a quick Kotlin check across trusted worktrees, reuse the local Gradle
