@@ -27,6 +27,24 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
    the base SHA and any approved stacked dependency in Linear. Preserve local
    changes and check both GitHub and Linear for overlapping work.
 
+## Wait for a running command
+
+For a build, test, push or remote check, keep the command attached. Let it
+yield while you do independent work. When the result is needed, wait on the
+original session. With Codex, resume a yielded cell with `functions.wait`
+or a command session with `write_stdin` and empty input. Use a longer
+yield interval for a long build. It returns early when the command exits.
+
+Keep SSH attached to the remote process and preserve its exit code. If a
+shell starts a background job, save `$!` and use `wait "$pid"` in that
+same shell. Read the log on failure or when it helps diagnose a stall.
+A quiet log or a missing PID alone cannot prove success.
+
+For a detached external job, use its completion event when available.
+Otherwise check immediately, back off between reads and stop at a defined
+deadline. Preserve explicit monitoring schedules, user approvals and
+the final head and base checks.
+
 ## Finish or hand off
 
 - Reproduce before editing. Verify the actual journey on each affected app.
