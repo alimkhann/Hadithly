@@ -1134,7 +1134,6 @@ private fun ReadingView(
         }
     }
     var touching by remember { mutableStateOf(false) }
-    var lastInteraction by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val canResolvePassage = windowFocused && !modalVisible && !readerOverlayVisible
     val guestActivity = LocalGuestReadingActivity.current
     val guestReaderTicket = remember(viewModel, instanceKey) { Any() }
@@ -1167,14 +1166,6 @@ private fun ReadingView(
     ) {
         viewModel.setOpenedTranslationVisible(canResolvePassage)
         onPauseOrDispose { viewModel.setOpenedTranslationVisible(false) }
-    }
-    val idleEligible = !focused && windowFocused && !accessibilityActive && !touching &&
-        !modalVisible && !showSearch && !showReaderSaved && !showBookmarkPlacement
-    LaunchedEffect(idleEligible, lastInteraction) {
-        if (idleEligible) {
-            delay(8_000)
-            viewModel.collapseToFocused()
-        }
     }
     val activity = remember(androidView) {
         generateSequence(androidView.context) { context ->
@@ -1294,7 +1285,6 @@ private fun ReadingView(
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .onPreviewKeyEvent {
                 recordGuestInteraction()
-                lastInteraction++
                 false
             }
             .pointerInput(curl) {
@@ -1340,7 +1330,6 @@ private fun ReadingView(
                         }
                         touching = false
                         recordGuestInteraction()
-                        lastInteraction++
                     }
                 }
             }
@@ -1368,7 +1357,7 @@ private fun ReadingView(
                         verticalLanding = null, topContentPadding = progressHeaderHeight, isSentinel = false,
                         chromeAlpha = chromeAlpha, chromeScale = chromeScale, onFollowPill = {
                         }, onTap = {},
-                        onUserScroll = {}, onPageScrollFraction = { _, _ -> }, onShowPaywall = {},
+                        onScrollChrome = {}, onPageScrollFraction = { _, _ -> }, onShowPaywall = {},
                         listStateOverride = fadeListState, isVisualCopy = true
                     )
                 }
@@ -1467,7 +1456,14 @@ private fun ReadingView(
                             toggleChrome()
                         }
                     },
-                    onUserScroll = { if (active) viewModel.collapseToFocused() },
+                    onScrollChrome = { visible ->
+                        if (active && windowFocused && !accessibilityActive &&
+                            !modalVisible && !readerOverlayVisible && state.speechPassage == null
+                        ) {
+                            if (!visible) readerMenuExpanded = false
+                            viewModel.setChromeVisible(visible)
+                        }
+                    },
                     onPageScrollFraction = { page, fraction ->
                         if (active) {
                             pageScroll.value =
@@ -1543,7 +1539,6 @@ private fun ReadingView(
                 if (frozenSlots == null) frozenSlots = slots
                 beginFade()
                 viewModel.cancelPendingTurn()
-                viewModel.collapseToFocused()
             },
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 renderEffect = if (menuVisible) menuFrost else null
@@ -2548,7 +2543,7 @@ private fun ReaderPage(
     onFollowPill: (ReaderPagePills.Pill) -> Unit,
     onCurlEdgeTap: ((ReaderPageTurn) -> Unit)? = null,
     onTap: () -> Unit,
-    onUserScroll: () -> Unit,
+    onScrollChrome: (Boolean) -> Unit,
     onPageScrollFraction: (Int, Float) -> Unit,
     onShowPaywall: () -> Unit,
     listStateOverride: LazyListState? = null,
@@ -2680,10 +2675,39 @@ private fun ReaderPage(
         )
         ?.takeUnless { it == volumeStartTitle }
 
-    LaunchedEffect(listState, isActivePage) {
+    // Consume no input ourselves. Only the vertical list's actual user-consumed
+    // distance can change the chrome; flings, edge bounce and programmatic
+    // landing/relayout are not direction signals.
+    val scrollChrome = remember(listState, pageIndex, state.selectedVolumeId) {
+        ReaderChromeScroll()
+    }
+    val currentScrollCallback by rememberUpdatedState(onScrollChrome)
+    val chromeIsVisible by rememberUpdatedState(state.chromeVisible)
+    val canChangeChrome by rememberUpdatedState(isActivePage && !isVisualCopy && landing == null)
+    val densityScale by rememberUpdatedState(density.density)
+    val verticalChromeConnection = remember(scrollChrome) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source == NestedScrollSource.UserInput && canChangeChrome) {
+                    scrollChrome.observe(consumed.y / densityScale, chromeIsVisible)
+                        ?.let(currentScrollCallback)
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(listState, isActivePage, scrollChrome) {
         if (!isActivePage) return@LaunchedEffect
         listState.interactionSource.interactions.collect { interaction ->
-            if (interaction is DragInteraction.Start) onUserScroll()
+            if (interaction is DragInteraction.Start ||
+                interaction is DragInteraction.Stop || interaction is DragInteraction.Cancel
+            ) {
+                scrollChrome.reset()
+            }
         }
     }
 
@@ -3198,7 +3222,7 @@ private fun ReaderPage(
                 // before commit 6409bbd. The status bar stays visible; the
                 // chrome overlays carry their own statusBars/
                 // navigationBars padding.
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().nestedScroll(verticalChromeConnection),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
                     start = 22.dp,
                     end = 22.dp,
