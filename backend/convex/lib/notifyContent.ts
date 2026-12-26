@@ -96,43 +96,28 @@ export function assertIanaTimezone(timezone: string): void {
   }
 }
 
-/** Local calendar date (YYYY-MM-DD) in an IANA zone. Throws on bad zone. */
-export function localDateInIanaZone(nowMs: number, timezone: string): string {
+type LocalTime = { date: string; minutes: number };
+
+export function localMinutesInIanaZone(nowMs: number, timezone: string): LocalTime {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: timezone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(new Date(nowMs));
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(nowMs);
   const get = (type: string) => parts.find((p) => p.type === type)?.value;
   const year = get("year");
   const month = get("month");
   const day = get("day");
-  if (!year || !month || !day) {
-    throw new Error(`Could not resolve local date for timezone: ${timezone}`);
-  }
-  return `${year}-${month}-${day}`;
-}
-
-/** Local minutes-since-midnight in an IANA zone. Throws on bad zone. */
-export function localMinutesInIanaZone(
-  nowMs: number,
-  timezone: string,
-): { date: string; minutes: number } {
-  const date = localDateInIanaZone(nowMs, timezone);
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: timezone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date(nowMs));
-  const get = (type: string) => parts.find((p) => p.type === type)?.value;
   const hour = Number(get("hour"));
   const minute = Number(get("minute"));
-  if (!Number.isFinite(hour) || !Number.isFinite(minute)) {
+  if (!year || !month || !day || !Number.isFinite(hour) || !Number.isFinite(minute)) {
     throw new Error(`Could not resolve local time for timezone: ${timezone}`);
   }
-  return { date, minutes: hour * 60 + minute };
+  return { date: `${year}-${month}-${day}`, minutes: hour * 60 + minute };
 }
 
 function toDueMinutes(dailyTime: string): number | null {
@@ -141,15 +126,17 @@ function toDueMinutes(dailyTime: string): number | null {
   return hour * 60 + minute;
 }
 
-/**
- * Splits tokens into due and skipped for one cron tick. Pure: no clock
- * reads (nowMs injected), no IO. Re-running with the same inputs converges
- * to the same split, and stamping lastSentDate makes a token leave the due
- * set — the idempotency property the 15-minute cron depends on.
- */
-export function selectDueTokens<T extends PushTokenLike>(
+const MAX_CACHED_ZONES = 1024;
+
+export function createDueTokenSelector(nowMs: number) {
+  const localTimes = new Map<string, LocalTime | null>();
+  return <T extends PushTokenLike>(tokens: T[]) => selectDueTokens(tokens, nowMs, localTimes);
+}
+
+function selectDueTokens<T extends PushTokenLike>(
   tokens: T[],
   nowMs: number,
+  localTimes: Map<string, LocalTime | null>,
 ): { due: DueToken<T>[]; skipped: SkippedToken<T>[] } {
   const due: DueToken<T>[] = [];
   const skipped: SkippedToken<T>[] = [];
@@ -162,10 +149,16 @@ export function selectDueTokens<T extends PushTokenLike>(
       skipped.push({ token, reason: "missing-timezone" });
       continue;
     }
-    let local: { date: string; minutes: number };
-    try {
-      local = localMinutesInIanaZone(nowMs, token.timezone);
-    } catch {
+    let local = localTimes.get(token.timezone);
+    if (local === undefined) {
+      try {
+        local = localMinutesInIanaZone(nowMs, token.timezone);
+      } catch {
+        local = null;
+      }
+      if (localTimes.size < MAX_CACHED_ZONES) localTimes.set(token.timezone, local);
+    }
+    if (local === null) {
       skipped.push({ token, reason: "invalid-timezone" });
       continue;
     }

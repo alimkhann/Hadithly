@@ -532,7 +532,7 @@ describe("N1 cron loop", () => {
     expect(queries).toHaveBeenCalledTimes(1);
   });
 
-  test("a sparse scan crosses buckets and pages without querying empty buckets", async () => {
+  test("a sparse scan reads the zone once across buckets and pages", async () => {
     const t = convexTest(schema, modules);
     const userId = await seedUser(t, "notify_sparse_scan");
     await t.run(async (ctx) => {
@@ -553,14 +553,20 @@ describe("N1 cron loop", () => {
     });
     const io = stubIo(t);
     const queries = vi.spyOn(io, "runQuery");
-    const result = await runDuePushes(io, NOW, recordingSenders(), {
-      hasApns: true,
-      hasFcm: true,
-    });
-    expect(result.skippedReasons["outside-window"]).toBe(205);
-    expect(result.sent).toBe(0);
-    expect(result.failed).toBe(0);
-    expect(queries).toHaveBeenCalledTimes(2);
+    const formats = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+    try {
+      const result = await runDuePushes(io, NOW, recordingSenders(), {
+        hasApns: true,
+        hasFcm: true,
+      });
+      expect(result.skippedReasons["outside-window"]).toBe(205);
+      expect(result.sent).toBe(0);
+      expect(result.failed).toBe(0);
+      expect(queries).toHaveBeenCalledTimes(2);
+      expect(formats).toHaveBeenCalledTimes(1);
+    } finally {
+      formats.mockRestore();
+    }
   });
 
   test("Daily push titles use one number without changing either platform's route", async () => {
