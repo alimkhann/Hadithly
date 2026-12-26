@@ -43,12 +43,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,7 +77,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import com.clerk.api.Clerk
 import com.hadithly.app.R
 import com.hadithly.app.core.data.CollectionProgressSummary
@@ -115,14 +123,12 @@ import com.hadithly.app.features.reader.ReaderShare
 import com.hadithly.app.features.reader.gradeDotColor
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import java.text.SimpleDateFormat
-import java.time.LocalDate
-import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -140,31 +146,23 @@ object TodayContentPolicy {
 
 private const val DAILY_PREVIEW_LINE_LIMIT = 7
 
-private const val DAILY_CACHE_KEY = "today.daily-hadith.cache.v1"
-
 private data class DailyLoadKey(
     val refresh: Int,
-    val locale: String,
+    val scope: DailyContentScope,
     val arabic: Boolean,
     val translation: Boolean,
     val preview: String?,
-    val date: LocalDate,
-    val zone: String
+    val wadiFixture: Boolean
 )
 
 @Composable
-private fun TodayHeaderDate(uiLocale: String, color: Color, visible: Boolean = true) {
+private fun TodayHeaderDate(uiLocale: String, color: Color, clock: State<DailyClock>) {
+    val now = clock.value
     val locale = remember(uiLocale) { Locale.forLanguageTag(uiLocale) }
-    val now by produceState(Date(), visible) {
-        if (!visible) return@produceState
-        value = Date()
-        while (true) {
-            delay(60_000L)
-            value = Date()
-        }
-    }
     val date = remember(now, locale) {
-        SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEEMMMMd"), locale).format(now)
+        SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEEMMMMd"), locale)
+            .apply { timeZone = TimeZone.getTimeZone(now.zone) }
+            .format(Date.from(now.instant))
     }
     Text(
         date,
@@ -288,32 +286,46 @@ fun TodayScreen(
         summaryState.first == summaryOwner &&
             summaryOwner != null
     }.orEmpty()
-    var daily by remember(preferences.translationLocale, previewState) {
-        mutableStateOf<DailyHadith?>(null)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycleState by lifecycle.currentStateAsState()
+    val dailyVisible = foregroundVisible && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val latestForeground by rememberUpdatedState(foregroundVisible)
+    val latestFixture by rememberUpdatedState(previewState to wadiFixture)
+    val dailyClock = remember(dailyVisible) { mutableStateOf(DailyClock.now()) }
+    LaunchedEffect(dailyVisible) {
+        if (!dailyVisible) return@LaunchedEffect
+        while (true) {
+            val clock = DailyClock.now()
+            dailyClock.value = clock
+            delay(clock.millisUntilNextMinute())
+        }
     }
-    var loading by remember(preferences.translationLocale, previewState) { mutableStateOf(true) }
-    var failed by remember(preferences.translationLocale, previewState) { mutableStateOf(false) }
-    var offline by remember(preferences.translationLocale, previewState) { mutableStateOf(false) }
+    val dailyScope by remember(dailyClock, preferences.translationLocale) {
+        derivedStateOf(structuralEqualityPolicy()) { dailyClock.value.scope(preferences.translationLocale) }
+    }
+    var dailyPresentation by remember(dailyScope, previewState, wadiFixture) {
+        mutableStateOf<DailyPresentation>(DailyPresentation.Loading)
+    }
     var reloadKey by remember { mutableStateOf(0) }
-
-    val dailyLoadKey =
-        DailyLoadKey(
-            reloadKey,
-            preferences.translationLocale,
-            preferences.arabicVisible,
-            preferences.translationVisible,
-            previewState,
-            LocalDate.now(ZoneId.systemDefault()),
-            ZoneId.systemDefault().id
-        )
-    var completedDailyLoad by remember { mutableStateOf<DailyLoadKey?>(null) }
-    LaunchedEffect(dailyLoadKey, foregroundVisible) {
-        if (!foregroundVisible || completedDailyLoad == dailyLoadKey) return@LaunchedEffect
-        if (wadiFixture && preferences.translationLocale == "en") {
+    val dailyLoadKey = DailyLoadKey(
+        reloadKey,
+        dailyScope,
+        preferences.arabicVisible,
+        preferences.translationVisible,
+        previewState,
+        wadiFixture
+    )
+    var completedDailyLoad by remember(dailyScope, previewState, wadiFixture) {
+        mutableStateOf<DailyLoadKey?>(null)
+    }
+    LaunchedEffect(dailyLoadKey, dailyVisible) {
+        if (!dailyVisible || completedDailyLoad == dailyLoadKey) return@LaunchedEffect
+        val requestedScope = dailyLoadKey.scope
+        if (wadiFixture && requestedScope.locale == "en") {
             val example = app.automationFirstReading("en", true)?.firstOrNull() as?
                 com.hadithly.app.core.data.FirstReadingResult.Ready
             if (example != null) {
-                daily = with(example.reading) {
+                val hadith = with(example.reading) {
                     DailyHadith(
                         "wadi-local-sample",
                         provider,
@@ -331,69 +343,79 @@ fun TodayScreen(
                         referenceDisplay, authenticity
                     )
                 }
-                loading = false
+                dailyPresentation = DailyPresentation.Ready(hadith)
                 completedDailyLoad = dailyLoadKey
                 return@LaunchedEffect
             }
         }
         if (com.hadithly.app.BuildConfig.DEBUG && previewState != null) {
-            loading = previewState == "loading"
-            failed = previewState == "failure"
-            daily = if (previewState == "ready") dailyInterfaceExample() else null
-            offline = false
+            dailyPresentation = when (previewState) {
+                "loading" -> DailyPresentation.Loading
+                "failure" -> DailyPresentation.Failed
+                "ready" -> DailyPresentation.Ready(dailyInterfaceExample())
+                else -> DailyPresentation.Empty
+            }
             completedDailyLoad = dailyLoadKey
             return@LaunchedEffect
         }
-        val widgetObservation = app.observeDailyWidgetRefresh(preferences)
-        val dailyCacheKey = "$DAILY_CACHE_KEY:${LocalDate.now(
-            ZoneId.systemDefault()
-        )}:${ZoneId.systemDefault().id}:${preferences.translationLocale}"
-        loading = daily == null
-        runCatching {
-            withTimeout(18_000) { app.repository.getDailyHadith(preferences.translationLocale) }
+
+        fun currentDailyScope(): DailyContentScope? {
+            val current = app.preferences.preferences.value
+            if (!latestForeground || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+                latestFixture != (dailyLoadKey.preview to dailyLoadKey.wadiFixture) ||
+                reloadKey != dailyLoadKey.refresh ||
+                current.arabicVisible != dailyLoadKey.arabic ||
+                current.translationVisible != dailyLoadKey.translation
+            ) return null
+            return DailyClock.now().scope(current.translationLocale)
         }
-            .onSuccess { result ->
-                daily = result
-                if (result != null) {
-                    withContext(Dispatchers.IO) {
-                        context.getSharedPreferences("hadithly", 0).edit()
-                            .putString(
-                                dailyCacheKey,
-                                Json.encodeToString(DailyHadith.serializer(), result)
-                            ).apply()
+
+        val widgetObservation = app.observeDailyWidgetRefresh(preferences)
+        val cachedInMemory = (dailyPresentation as? DailyPresentation.Ready)?.hadith
+        if (cachedInMemory == null) dailyPresentation = DailyPresentation.Loading
+        val result = loadDailyContent(
+            scope = requestedScope,
+            currentScope = ::currentDailyScope,
+            fetch = { requested ->
+                withTimeout(18_000) {
+                    app.repository.getDailyHadith(requested.locale, requested.zone.id)
+                }
+            },
+            readCache = { requested ->
+                cachedInMemory ?: withContext(Dispatchers.IO) {
+                    try {
+                        context.getSharedPreferences("hadithly", 0)
+                            .getString(requested.cacheKey, null)
+                            ?.let { encoded -> Json.decodeFromString(DailyHadith.serializer(), encoded) }
+                    } catch (_: Exception) {
+                        null
                     }
                 }
-                failed = false
-                offline = false
-            }
-            .onFailure { error ->
-                if (error is CancellationException &&
-                    error !is TimeoutCancellationException
-                ) {
-                    throw error
-                }
-                currentCoroutineContext().ensureActive()
-                val cached = withContext(Dispatchers.IO) {
-                    context.getSharedPreferences("hadithly", 0).getString(dailyCacheKey, null)
-                        ?.let { encoded ->
-                            runCatching {
-                                Json.decodeFromString(DailyHadith.serializer(), encoded)
-                            }.getOrNull()
-                        }
-                }
-                if (cached != null) {
-                    daily = cached
-                    offline = true
-                    failed = false
-                } else {
-                    failed = true
+            },
+            writeCache = { requested, hadith ->
+                withContext(Dispatchers.IO) {
+                    try {
+                        context.getSharedPreferences("hadithly", 0).edit()
+                            .putString(requested.cacheKey, Json.encodeToString(DailyHadith.serializer(), hadith))
+                            .apply()
+                    } catch (_: Exception) {
+                        return@withContext
+                    }
                 }
             }
+        )
         currentCoroutineContext().ensureActive()
-        loading = false
-        if (!failed) {
-            // The widget refresh has its own lifecycle and cannot hold the Home skeleton.
-            app.scheduleDailyWidgetRefresh(preferences, offline, widgetObservation)
+        if (result == null || currentDailyScope() != requestedScope) {
+            dailyClock.value = DailyClock.now()
+            return@LaunchedEffect
+        }
+        dailyPresentation = result
+        if (result !is DailyPresentation.Failed) {
+            app.scheduleDailyWidgetRefresh(
+                preferences,
+                (result as? DailyPresentation.Ready)?.offline == true,
+                widgetObservation
+            )
         }
         completedDailyLoad = dailyLoadKey
     }
@@ -506,7 +528,7 @@ fun TodayScreen(
             TodayHeaderDate(
                 preferences.uiLocale,
                 homeColors.textPrimary.copy(alpha = 0.92f),
-                foregroundVisible
+                dailyClock
             )
         }
         val unavailableLabel = stringResource(R.string.continue_passage_unavailable)
@@ -678,67 +700,63 @@ fun TodayScreen(
                 }
             }
         }
-        val dailyPresentation = when {
-            daily != null -> DailyPresentation.Ready(daily!!)
-            loading -> DailyPresentation.Loading
-            failed -> DailyPresentation.Failed
-            else -> DailyPresentation.Empty
-        }
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             SectionTitle(
                 stringResource(R.string.app_daily_hadith),
                 homeColors,
                 Modifier.padding(horizontal = Spacing.lg)
             )
-            Crossfade(
-                targetState = dailyPresentation,
-                animationSpec = if (motionAllowed) tween(InterfaceMotion.REVEAL) else snap(),
-                label = "Daily content reveal",
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg)
-            ) { presentation ->
-                when (presentation) {
-                    is DailyPresentation.Ready -> DailyCard(
-                        presentation.hadith,
-                        preferences,
-                        dailyColors,
-                        offline,
-                        app.library,
-                        onOpenTarget
-                    )
-                    DailyPresentation.Loading -> CardShell(homeColors) {
-                        ContentSkeleton(
-                            SkeletonKind.Daily,
-                            label = nativeText("Bringing today's hadith…"),
-                            modifier = Modifier.testTag("today.dailyLoading"),
-                            arabicVisible = preferences.arabicVisible,
-                            translationVisible = preferences.translationVisible,
-                            translationRTL = LocaleFallback.isRTL(preferences.translationLocale),
-                            arabicLineHeight = with(LocalDensity.current) {
-                                (
-                                    preferences.arabicFontSize *
-                                        1.75f
-                                    ).sp.toDp()
-                            }
+            key(dailyScope, previewState, wadiFixture) {
+                Crossfade(
+                    targetState = dailyPresentation,
+                    animationSpec = if (motionAllowed) tween(InterfaceMotion.REVEAL) else snap(),
+                    label = "Daily content reveal",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg)
+                ) { presentation ->
+                    when (presentation) {
+                        is DailyPresentation.Ready -> DailyCard(
+                            presentation.hadith,
+                            preferences,
+                            dailyColors,
+                            presentation.offline,
+                            app.library,
+                            onOpenTarget
                         )
-                    }
-                    DailyPresentation.Failed -> CardShell(homeColors) {
-                        Column {
-                            Text(
-                                nativeText("Today's hadith could not load"),
-                                fontWeight = FontWeight.Medium,
-                                color = homeColors.textPrimary
+                        DailyPresentation.Loading -> CardShell(homeColors) {
+                            ContentSkeleton(
+                                SkeletonKind.Daily,
+                                label = nativeText("Bringing today's hadith…"),
+                                modifier = Modifier.testTag("today.dailyLoading"),
+                                arabicVisible = preferences.arabicVisible,
+                                translationVisible = preferences.translationVisible,
+                                translationRTL = LocaleFallback.isRTL(preferences.translationLocale),
+                                arabicLineHeight = with(LocalDensity.current) {
+                                    (
+                                        preferences.arabicFontSize *
+                                            1.75f
+                                        ).sp.toDp()
+                                }
                             )
-                            TextButton(onClick = { reloadKey++ }) {
-                                Text(nativeText("Try again"), color = homeColors.interactive)
+                        }
+                        DailyPresentation.Failed -> CardShell(homeColors) {
+                            Column {
+                                Text(
+                                    nativeText("Today's hadith could not load"),
+                                    fontWeight = FontWeight.Medium,
+                                    color = homeColors.textPrimary
+                                )
+                                TextButton(onClick = { reloadKey++ }) {
+                                    Text(nativeText("Try again"), color = homeColors.interactive)
+                                }
                             }
                         }
-                    }
-                    DailyPresentation.Empty -> CardShell(homeColors) {
-                        QuietEmptyState(
-                            "Your daily reading",
-                            "Today’s hadith is not available yet. Choose a collection below to keep reading.",
-                            Icons.Filled.MenuBook
-                        )
+                        DailyPresentation.Empty -> CardShell(homeColors) {
+                            QuietEmptyState(
+                                "Your daily reading",
+                                "Today’s hadith is not available yet. Choose a collection below to keep reading.",
+                                Icons.Filled.MenuBook
+                            )
+                        }
                     }
                 }
             }
@@ -1140,13 +1158,6 @@ internal fun DailyCard(
     ).padding(Spacing.lg)
 ) {
     content()
-}
-
-private sealed interface DailyPresentation {
-    data class Ready(val hadith: DailyHadith) : DailyPresentation
-    data object Loading : DailyPresentation
-    data object Failed : DailyPresentation
-    data object Empty : DailyPresentation
 }
 
 /** Only reached by explicitly requested Debug previews; never provider content. */

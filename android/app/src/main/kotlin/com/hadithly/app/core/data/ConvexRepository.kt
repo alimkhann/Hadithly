@@ -445,12 +445,12 @@ class ConvexRepository internal constructor(
         )
     )
 
-    suspend fun getDailyHadith(translationLocale: String): DailyHadith? =
+    suspend fun getDailyHadith(translationLocale: String, timezone: String): DailyHadith? =
         withContext(Dispatchers.IO) {
             convex.action<DailyHadith?>(
                 "actions/daily:getDailyHadith",
                 mapOf(
-                    "timezone" to ZoneId.systemDefault().id,
+                    "timezone" to timezone,
                     "translationLocale" to translationLocale,
                 ),
             )
