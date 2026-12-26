@@ -1348,7 +1348,8 @@ private fun ReadingView(
                     previewPage.index,
                     previewState.pages,
                     previewState.volumes,
-                    previewPage.volume
+                    previewPage.volume,
+                    skipEmptyVolumes = viewModel.isLayeredReading
                 )
             Box(Modifier.fillMaxSize().background(colors.background).clearAndSetSemantics {}) {
                 key(previewPage.volume, previewPage.index, previewPage.page) {
@@ -1422,8 +1423,13 @@ private fun ReadingView(
                     },
                     verticalLanding = if (active) state.verticalLanding else context.landing
                 )
-                val pagePillState =
-                    pagePillsForPage(context.index, pages, state.volumes, context.volume)
+                val pagePillState = pagePillsForPage(
+                    context.index,
+                    pages,
+                    state.volumes,
+                    context.volume,
+                    skipEmptyVolumes = viewModel.isLayeredReading
+                )
                 ReaderPage(
                     viewModel = viewModel,
                     state = pageState,
@@ -3402,6 +3408,21 @@ internal object ReaderPagePills {
 
     data class State(val previous: Pill?, val next: Pill?)
 
+    fun neighboringVolume(
+        turn: ReaderPageTurn,
+        volumes: List<OutlineVolume>,
+        selectedVolumeId: String?,
+        skipEmptyVolumes: Boolean
+    ): OutlineVolume? {
+        val index = volumes.indexOfFirst { it.volumeId == selectedVolumeId }
+        if (index < 0) return null
+        val eligible: (OutlineVolume) -> Boolean = { !skipEmptyVolumes || it.hadithCount > 0 }
+        return when (turn) {
+            ReaderPageTurn.PREVIOUS -> volumes.take(index).lastOrNull(eligible)
+            ReaderPageTurn.NEXT -> volumes.drop(index + 1).firstOrNull(eligible)
+        }
+    }
+
     fun state(
         pageIndex: Int,
         hasPreviousPage: Boolean,
@@ -3409,14 +3430,18 @@ internal object ReaderPagePills {
         atLoadedPage: Boolean,
         volumes: List<OutlineVolume>,
         selectedVolumeId: String?,
+        skipEmptyVolumes: Boolean = false
     ): State {
-        val volumeIndex = volumes.indexOfFirst { it.volumeId == selectedVolumeId }
         val previous = when {
             hasPreviousPage -> Pill("Page $pageIndex", Target.Page(pageIndex - 1), ReaderPageTurn.PREVIOUS, false)
-            atLoadedPage && volumeIndex > 0 -> {
-                val volume = volumes[volumeIndex - 1]
+            atLoadedPage -> neighboringVolume(
+                ReaderPageTurn.PREVIOUS,
+                volumes,
+                selectedVolumeId,
+                skipEmptyVolumes
+            )?.let { volume ->
                 Pill(
-                    volume.displayTitle,
+                    volume.navigationTitle,
                     Target.VolumeLast(volume.volumeId),
                     ReaderPageTurn.PREVIOUS,
                     true
@@ -3426,10 +3451,14 @@ internal object ReaderPagePills {
         }
         val next = when {
             hasNextPage -> Pill("Page ${pageIndex + 2}", Target.Page(pageIndex + 1), ReaderPageTurn.NEXT, false)
-            atLoadedPage && volumeIndex >= 0 && volumeIndex < volumes.lastIndex -> {
-                val volume = volumes[volumeIndex + 1]
+            atLoadedPage -> neighboringVolume(
+                ReaderPageTurn.NEXT,
+                volumes,
+                selectedVolumeId,
+                skipEmptyVolumes
+            )?.let { volume ->
                 Pill(
-                    volume.displayTitle,
+                    volume.navigationTitle,
                     Target.VolumeFirst(volume.volumeId),
                     ReaderPageTurn.NEXT,
                     true

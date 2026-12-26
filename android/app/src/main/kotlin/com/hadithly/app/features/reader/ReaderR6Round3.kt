@@ -155,6 +155,7 @@ internal fun pagePillsForPage(
     pages: List<ReaderPageResult>,
     volumes: List<OutlineVolume>,
     selectedVolumeId: String?,
+    skipEmptyVolumes: Boolean = false
 ): ReaderPagePills.State = ReaderPagePills.state(
     pageIndex = pagerPageIndex,
     hasPreviousPage = pagerPageIndex > 0,
@@ -163,6 +164,7 @@ internal fun pagePillsForPage(
     atLoadedPage = pages.getOrNull(pagerPageIndex)?.isPlaceholder == false,
     volumes = volumes,
     selectedVolumeId = selectedVolumeId,
+    skipEmptyVolumes = skipEmptyVolumes
 )
 
 /** One row of the centered bookmark-placement dialog. */

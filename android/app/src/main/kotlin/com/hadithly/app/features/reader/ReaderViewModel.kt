@@ -1493,18 +1493,22 @@ class ReaderViewModel(
     /** Adjacent source-provided volumes in outline order. */
     fun previousVolume(): OutlineVolume? {
         val state = _state.value
-        val index = state.volumes.indexOfFirst { it.volumeId == state.selectedVolumeId }
-        if (index < 1) return null
-        return state.volumes.take(index).lastOrNull { layeredSession == null || it.hadithCount > 0 }
+        return ReaderPagePills.neighboringVolume(
+            ReaderPageTurn.PREVIOUS,
+            state.volumes,
+            state.selectedVolumeId,
+            isLayeredReading
+        )
     }
 
     fun nextVolume(): OutlineVolume? {
         val state = _state.value
-        val index = state.volumes.indexOfFirst { it.volumeId == state.selectedVolumeId }
-        return state.volumes.drop(index + 1).firstOrNull {
-            layeredSession == null ||
-                it.hadithCount > 0
-        }
+        return ReaderPagePills.neighboringVolume(
+            ReaderPageTurn.NEXT,
+            state.volumes,
+            state.selectedVolumeId,
+            isLayeredReading
+        )
     }
 
     internal fun pagePills(): ReaderPagePills.State {
@@ -1522,6 +1526,7 @@ class ReaderViewModel(
             atLoadedPage = loaded,
             volumes = state.volumes,
             selectedVolumeId = state.selectedVolumeId,
+            skipEmptyVolumes = isLayeredReading
         )
         if (active == null || state.pageIndex == 0) return pills
         val previous = turns.previous(state.pageIndex)
