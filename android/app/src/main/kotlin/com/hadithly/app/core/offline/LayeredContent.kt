@@ -223,6 +223,40 @@ internal data class LayeredSelection(
     val translation: AuthorizedLayer? = null,
     val artifactPath: String
 ) {
+    fun canRefreshLocalTitleVariant(locale: String, hasExplicitTranslation: Boolean): Boolean {
+        val pack = translation ?: return false
+        val subject = arabic.access.protectedAccountSubject ?: return false
+        val base = arabic.manifest.edition
+        return !hasExplicitTranslation && locale == "en" &&
+            pack.manifest.translatedOutline == null &&
+            arabic.manifest.collectionId == "bukhari" && pack.manifest.collectionId == "bukhari" &&
+            pack.manifest.locale == "en" && base.editionId == "sunnah-now-bukhari-ar" &&
+            base.publisher == "Sunnah.now" && base.revision == "v0.1.1" &&
+            pack.manifest.edition == base.copy(editionId = "sunnah-now-bukhari-en") &&
+            pack.manifest.arabicContentSHA256 == arabicContentSHA256 &&
+            pack.access.protectedAccountSubject == subject
+    }
+
+    fun adoptingLocalTitleVariant(candidate: AuthorizedLayer): LayeredSelection? {
+        val classic = translation ?: return null
+        if (!canRefreshLocalTitleVariant("en", false) ||
+            candidate.manifest.translatedOutline.isNullOrEmpty() ||
+            candidate.access.protectedAccountSubject != classic.access.protectedAccountSubject ||
+            candidate.access.manifestSHA256 == classic.access.manifestSHA256 ||
+            candidate.manifest.edition != classic.manifest.edition ||
+            candidate.manifest.collectionId != classic.manifest.collectionId ||
+            candidate.manifest.locale != classic.manifest.locale ||
+            candidate.manifest.kind != classic.manifest.kind ||
+            candidate.manifest.arabicContentSHA256 != arabicContentSHA256 ||
+            candidate.manifest.license != classic.manifest.license ||
+            candidate.manifest.passageCount != classic.manifest.passageCount ||
+            candidate.manifest.shards != classic.manifest.shards
+        ) {
+            return null
+        }
+        return copy(translation = candidate)
+    }
+
     fun validate(collection: String, locale: String?, appVersion: String, now: Long) {
         require(
             arabic.manifest.kind == "base" && LayeredContent.isDigest(arabicContentSHA256) &&

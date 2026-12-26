@@ -32,8 +32,8 @@ struct LayeredEdition: Codable, Equatable, Sendable {
     let snapshotSHA256: String
 }
 
-struct LayeredLicense: Codable, Sendable {
-    struct Terms: Codable, Sendable {
+struct LayeredLicense: Codable, Equatable, Sendable {
+    struct Terms: Codable, Equatable, Sendable {
         let kind: String
         let licenseName: String?
         let licenseUrl: String?
@@ -63,7 +63,7 @@ struct LayeredLicense: Codable, Sendable {
 }
 
 struct LayeredManifest: Codable, Sendable {
-    struct PassageShard: Codable, Sendable {
+    struct PassageShard: Codable, Equatable, Sendable {
         let volumeId: String
         let count: Int
         let index: LayeredArtifact
@@ -187,6 +187,43 @@ struct LayeredSelection: Codable, Sendable {
     let arabicContentSHA256: String
     let translation: AuthorizedLayer?
     let artifactPath: String
+
+    func canRefreshLocalTitleVariant(locale: String, hasExplicitTranslation: Bool) -> Bool {
+        guard !hasExplicitTranslation, locale == "en", let pack = translation,
+            pack.manifest.translatedOutline == nil, arabic.manifest.collectionId == "bukhari",
+            pack.manifest.collectionId == "bukhari", pack.manifest.locale == "en",
+            pack.manifest.edition.editionId == "sunnah-now-bukhari-en",
+            arabic.manifest.edition.editionId == "sunnah-now-bukhari-ar",
+            arabic.manifest.edition.publisher == "Sunnah.now",
+            arabic.manifest.edition.revision == "v0.1.1",
+            pack.manifest.edition.publisher == arabic.manifest.edition.publisher,
+            pack.manifest.edition.revision == arabic.manifest.edition.revision,
+            pack.manifest.edition.sourceUrl == arabic.manifest.edition.sourceUrl,
+            pack.manifest.edition.snapshotSHA256 == arabic.manifest.edition.snapshotSHA256,
+            pack.manifest.arabicContentSHA256 == arabicContentSHA256,
+            let subject = arabic.access.protectedAccountSubject, pack.access.protectedAccountSubject == subject
+        else { return false }
+        return true
+    }
+
+    func adoptingLocalTitleVariant(_ candidate: AuthorizedLayer) -> LayeredSelection? {
+        guard canRefreshLocalTitleVariant(locale: "en", hasExplicitTranslation: false),
+            let classic = translation, candidate.manifest.translatedOutline?.isEmpty == false,
+            candidate.access.protectedAccountSubject == classic.access.protectedAccountSubject,
+            candidate.access.manifestSHA256 != classic.access.manifestSHA256,
+            candidate.manifest.edition == classic.manifest.edition,
+            candidate.manifest.collectionId == classic.manifest.collectionId,
+            candidate.manifest.locale == classic.manifest.locale,
+            candidate.manifest.kind == classic.manifest.kind,
+            candidate.manifest.arabicContentSHA256 == arabicContentSHA256,
+            candidate.manifest.license == classic.manifest.license,
+            candidate.manifest.passageCount == classic.manifest.passageCount,
+            candidate.manifest.shards == classic.manifest.shards
+        else { return nil }
+        return LayeredSelection(
+            arabic: arabic, arabicContentSHA256: arabicContentSHA256, translation: candidate,
+            artifactPath: artifactPath)
+    }
 
     func validate(collection: String, locale: String?, appVersion: String, now: Date) throws {
         guard arabic.manifest.kind == "base", LayeredContent.isDigest(arabicContentSHA256),
@@ -734,6 +771,8 @@ struct LayeredContentClient: Sendable {
         else { return false }
         return OfflineModels.appVersion(version, satisfiesMinimum: "0.1.1")
     }
+
+    var canRefreshLocalTitleVariant: Bool { supportsTitles && apiOrigin.scheme == "http" }
 
     func selection(
         collection: String, locale: String?, expectedArabicDigest: String? = nil, timeout: TimeInterval? = nil

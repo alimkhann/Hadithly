@@ -6,6 +6,75 @@ import XCTest
 @testable import Hadithly
 
 final class LayeredContentTests: XCTestCase {
+    func testClassicEnglishCanAdoptOnlyTheSameAuthorizedTitleVariantWithoutExplicitPin() throws {
+        func hash(_ char: String) -> String { String(repeating: char, count: 64) }
+        let source = "https://example.invalid/snapshot"
+        let content = hash("1")
+        let outline = LayeredManifest.OutlineShard(
+            volumeId: "volume-1", count: 1, object: .init(sha256: hash("2"), byteSize: 1))
+        let license = LayeredLicense(
+            sourceKey: "test", sourceName: "Test", sourceUrl: source,
+            terms: .init(
+                kind: "verified", licenseName: "Test", licenseUrl: source, permitsDisplay: true,
+                permitsRedistribution: true, permitsOfflineDistribution: true, verifiedAt: 1))
+        func manifest(locale: String, heading: Bool = false, altered: Bool = false) -> LayeredManifest {
+            let arabic = locale == "ar"
+            return LayeredManifest(
+                format: "hadithly-offline-manifest", schemaVersion: 3, kind: arabic ? "base" : "pack",
+                collectionId: "bukhari", collectionName: "Bukhari",
+                edition: .init(
+                    editionId: "sunnah-now-bukhari-\(locale)", publisher: "Sunnah.now", sourceUrl: source,
+                    revision: "v0.1.1", snapshotSHA256: hash("3")),
+                locale: locale, minAppVersion: heading ? "0.1.1" : "0.1.0", passageCount: 1,
+                license: license,
+                shards: [
+                    .init(
+                        volumeId: "volume-1", count: 1,
+                        index: .init(sha256: hash(arabic ? "4" : "5"), byteSize: 1),
+                        pack: .init(sha256: hash(altered ? "8" : arabic ? "6" : "7"), byteSize: 1),
+                        firstPosition: nil, arabicIndexSHA256: arabic ? nil : hash("4"))
+                ],
+                outline: arabic ? [outline] : nil, arabicContentSHA256: arabic ? nil : content, passageOrder: nil,
+                translatedOutline: heading
+                    ? [
+                        .init(
+                            volumeId: outline.volumeId, arabicOutlineSHA256: outline.object.sha256,
+                            count: 1, object: .init(sha256: hash("9"), byteSize: 1))
+                    ]
+                    : nil)
+        }
+        func layer(_ locale: String, _ digest: String, subject: String?, heading: Bool = false, altered: Bool = false)
+            -> AuthorizedLayer
+        {
+            AuthorizedLayer(
+                manifest: manifest(locale: locale, heading: heading, altered: altered),
+                access: .init(
+                    manifestSHA256: hash(digest), expiresAt: 2_000, protectedAccountSubject: subject))
+        }
+        let base = layer("ar", "a", subject: "owner")
+        let classic = layer("en", "b", subject: "owner")
+        let variant = layer("en", "c", subject: "owner", heading: true)
+        let selected = LayeredSelection(
+            arabic: base, arabicContentSHA256: content, translation: classic, artifactPath: "/content/layered/")
+        XCTAssertTrue(selected.canRefreshLocalTitleVariant(locale: "en", hasExplicitTranslation: false))
+        XCTAssertFalse(selected.canRefreshLocalTitleVariant(locale: "en", hasExplicitTranslation: true))
+        XCTAssertFalse(selected.canRefreshLocalTitleVariant(locale: "ru", hasExplicitTranslation: false))
+        let refreshed = try XCTUnwrap(selected.adoptingLocalTitleVariant(variant))
+        XCTAssertEqual(refreshed.arabic.access.manifestSHA256, base.access.manifestSHA256)
+        XCTAssertEqual(refreshed.translation?.access.manifestSHA256, variant.access.manifestSHA256)
+        XCTAssertEqual(selected.translation?.access.manifestSHA256, classic.access.manifestSHA256)
+        XCTAssertFalse(refreshed.canRefreshLocalTitleVariant(locale: "en", hasExplicitTranslation: false))
+        XCTAssertNil(selected.adoptingLocalTitleVariant(classic))
+        XCTAssertNil(selected.adoptingLocalTitleVariant(layer("en", "c", subject: "other", heading: true)))
+        XCTAssertNil(
+            selected.adoptingLocalTitleVariant(layer("en", "c", subject: "owner", heading: true, altered: true)))
+        let guest = LayeredSelection(
+            arabic: layer("ar", "a", subject: nil), arabicContentSHA256: content,
+            translation: layer("en", "b", subject: nil), artifactPath: selected.artifactPath)
+        XCTAssertFalse(guest.canRefreshLocalTitleVariant(locale: "en", hasExplicitTranslation: false))
+        XCTAssertNil(guest.adoptingLocalTitleVariant(variant))
+    }
+
     func testTranslatedTitlesRequireOrderedSourceChapters() throws {
         let base: [LayeredHeading] = [
             .init(kind: .book, id: "book", title: "Book", bookId: nil),

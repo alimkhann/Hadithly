@@ -2084,7 +2084,7 @@ final class ReaderModel {
             do {
                 session = try await offlineStore.openLayeredReader(
                     collectionSlug, locale: language, installedOnly: installedOnly || localResume != nil,
-                    guestPosition: localResume)
+                    guestPosition: localResume, hasExplicitTranslation: publishedProfile.preferred[language] != nil)
             } catch is URLError where !known {
                 return nil
             }

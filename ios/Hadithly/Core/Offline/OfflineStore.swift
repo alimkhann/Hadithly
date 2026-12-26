@@ -784,7 +784,8 @@ final class OfflineStore {
     }
 
     func openLayeredReader(
-        _ slug: String, locale: String, installedOnly: Bool = false, guestPosition: GuestLayeredReadingPosition? = nil
+        _ slug: String, locale: String, installedOnly: Bool = false, guestPosition: GuestLayeredReadingPosition? = nil,
+        hasExplicitTranslation: Bool = false
     ) async throws -> LayeredReaderSession? {
         layeredAccountChanged()
         guard let layeredClient, let layeredInstallation else { return nil }
@@ -820,7 +821,19 @@ final class OfflineStore {
         }
         let selection: LayeredSelection?
         if let authorized {
-            selection = authorized
+            if !installedOnly, !usingOfflineReceipt, guestPosition == nil, layeredClient.canRefreshLocalTitleVariant,
+                authorized.canRefreshLocalTitleVariant(locale: locale, hasExplicitTranslation: hasExplicitTranslation),
+                let candidate = try? await layeredClient.readingTranslation(
+                    arabic: authorized.arabic, contentDigest: authorized.arabicContentSHA256,
+                    locale: locale, expectedDigest: nil, appVersion: appVersion),
+                !layeredInstallation.isDenied(candidate.access.manifestSHA256),
+                let compatible = authorized.adoptingLocalTitleVariant(candidate)
+            {
+                selection = compatible
+            } else {
+                selection = authorized
+            }
+            try Task.checkCancellation()
         } else if installedOnly {
             return nil
         } else {

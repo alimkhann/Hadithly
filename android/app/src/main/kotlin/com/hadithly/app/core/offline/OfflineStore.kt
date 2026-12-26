@@ -862,7 +862,8 @@ class OfflineStore(
     internal suspend fun openLayeredReader(
         slug: String,
         locale: String,
-        offlineOnly: Boolean = false
+        offlineOnly: Boolean = false,
+        hasExplicitTranslation: Boolean = false
     ): LayeredReaderSession? {
         layeredAccountChanged()
         val client = layeredClient ?: return null
@@ -885,7 +886,32 @@ class OfflineStore(
         } else {
             null
         }
-        val selection = authorized ?: client.selection(slug, locale) ?: return null
+        val refreshed = if (authorized != null && !offlineOnly && !usingOfflineReceipt &&
+            client.canRefreshLocalTitleVariant &&
+            authorized.canRefreshLocalTitleVariant(locale, hasExplicitTranslation)
+        ) {
+            try {
+                val ready = client.readingTranslation(
+                    authorized.arabic.access.manifestSHA256,
+                    locale,
+                    expected = null
+                )
+                ready.translation?.takeIf {
+                    ready.status == "ready" && ready.artifactPath == authorized.artifactPath &&
+                        !installation.isDenied(it.access.manifestSHA256)
+                }?.let(authorized::adoptingLocalTitleVariant)?.also {
+                    it.validate(slug, locale, appVersion, System.currentTimeMillis())
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+        val selection = refreshed ?: authorized ?: client.selection(slug, locale) ?: return null
+        currentCoroutineContext().ensureActive()
         client.requireCurrentAccount()
         if (!client.permits(selection.arabic.access) ||
             selection.translation?.let { !client.permits(it.access) } == true

@@ -1934,7 +1934,8 @@ class ReaderViewModel(
                     recent ?: offlineStore.openLayeredReader(
                         collectionSlug,
                         language,
-                        offlineOnly = !hasDefaultNetwork()
+                        offlineOnly = !hasDefaultNetwork(),
+                        hasExplicitTranslation = profile.preferredFor(language) != null
                     )
                 }
             } catch (error: java.io.IOException) {
