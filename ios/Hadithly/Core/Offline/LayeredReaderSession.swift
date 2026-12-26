@@ -301,6 +301,15 @@ actor LayeredReaderSession {
             })
     }
 
+    func permitsRetainedReading(_ rows: [ReaderHadith], blocks: [PublishedReadingBlock]) async -> Bool {
+        do {
+            try await requireArabicAccess()
+            for row in rows { _ = try verifiedVolume(for: row) }
+            let now = Date.now.timeIntervalSince1970 * 1000
+            return blocks.allSatisfy { $0.expiresAt > now && !installation.isDenied($0.digest) }
+        } catch { return false }
+    }
+
     func checkDisplayed(_ block: PublishedReadingBlock) async throws {
         try await requireArabicAccess()
         guard block.expiresAt > Date.now.timeIntervalSince1970 * 1000, !installation.isDenied(block.digest)

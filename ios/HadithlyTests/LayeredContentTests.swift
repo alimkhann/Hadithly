@@ -544,9 +544,48 @@ final class LayeredContentTests: XCTestCase {
         }
 
         try await waitUntil { reader.currentPageHadiths.first?.canonicalId == "sunnah-now-bukhari-1" }
-        try await Task.sleep(for: .milliseconds(500))
-        XCTAssertEqual(reader.preparedPageRevision, 0)
-        for reference in 2...7 {
+
+        func makeDisplayGroup(count: Int) async throws {
+            try await waitUntil { reader.translationLayoutSettled }
+            if let landing = reader.verticalLanding { reader.acknowledgeVerticalLanding(landing) }
+            while reader.currentPageHadiths.count < count {
+                let context = try XCTUnwrap(reader.renderedCurrentPage())
+                let layout = ReaderPassageWindow.Layout(
+                    originRowHeight: 300, contentHeight: Double(reader.currentPageHadiths.count * 300),
+                    viewportHeight: 720, width: 320, revision: "real-bukhari-test"
+                )
+                let demand = try XCTUnwrap(
+                    reader.continuationDemand(in: context, layout: layout, channels: reader.readingChannels))
+                let previous = reader.currentPageHadiths.count
+                await reader.extendReading(
+                    demand, in: context, layout: layout,
+                    currentLayout: { layout },
+                    measure: { probe, _, _, _ in probe.measured(width: 320, height: 300) })
+                XCTAssertEqual(reader.currentPageHadiths.count, previous + 1)
+                if reader.currentPageHadiths.count != previous + 1 { return }
+            }
+        }
+
+        func turn(_ direction: ReaderPageTurn, to reference: Int) async throws {
+            let expected = "sunnah-now-bukhari-\(reference)"
+            try await waitUntil { reader.renderedNeighbor(direction)?.payload.items.first?.canonicalId == expected }
+            let prepared = try XCTUnwrap(reader.renderedNeighbor(direction))
+            XCTAssertTrue(reader.commitRenderedPage(prepared))
+            XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, expected)
+        }
+
+        try await makeDisplayGroup(count: 3)
+        XCTAssertEqual(reader.currentPageHadiths.map(\.canonicalId), (1...3).map { "sunnah-now-bukhari-\($0)" })
+        try await turn(.next, to: 4)
+        try await makeDisplayGroup(count: 2)
+        XCTAssertEqual(reader.currentPageHadiths.map(\.canonicalId), (4...5).map { "sunnah-now-bukhari-\($0)" })
+        try await turn(.previous, to: 1)
+        try await waitUntil { reader.currentPageHadiths.count == 3 }
+        XCTAssertEqual(reader.currentPageHadiths.map(\.canonicalId), (1...3).map { "sunnah-now-bukhari-\($0)" })
+        try await turn(.next, to: 4)
+        try await waitUntil { reader.currentPageHadiths.count == 2 }
+        XCTAssertEqual(reader.currentPageHadiths.map(\.canonicalId), (4...5).map { "sunnah-now-bukhari-\($0)" })
+        for reference in 6...7 {
             let expected = "sunnah-now-bukhari-\(reference)"
             try await waitUntil { reader.renderedNeighbor(.next)?.payload.items.first?.canonicalId == expected }
             let warmed = try XCTUnwrap(reader.renderedNeighbor(.next))

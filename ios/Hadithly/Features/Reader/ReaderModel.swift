@@ -72,10 +72,21 @@ struct ReaderPassageWindow {
             }
         }
 
+        struct RetainedGroup {
+            let window: ReaderPassageWindow
+            let accessReceipt: Int
+            let main: [String: PublishedReadingOutcome]
+            let comparison: [String: PublishedReadingOutcome]
+            let fallback: Set<String>
+        }
+
         private var scope: Scope?
         private var starts: [Start] = []
+        private var admittedStarts: [Start] = []
+        private var retained: [RetainedGroup] = []
         private var cursor = 0
         private static let capacity = 16
+        private static let retainedCapacity = 4
 
         private func matches(_ window: ReaderPassageWindow, _ current: Scope) -> Bool {
             scope == current && starts.indices.contains(cursor) && starts[cursor] == Start(window.pages[0])
@@ -95,21 +106,48 @@ struct ReaderPassageWindow {
             from window: ReaderPassageWindow, in current: Scope, layout: Layout
         ) -> Int? {
             guard let index = window.nextIndex(in: layout) else { return nil }
-            if let boundary = following(from: window, in: current), index >= boundary.index { return nil }
+            guard matches(window, current), starts.indices.contains(cursor + 1) else { return index }
+            let origin = starts[cursor]
+            let following = starts[(cursor + 1)...]
+            let boundary =
+                admittedStarts.contains(origin)
+                ? following.first : following.first(where: { admittedStarts.contains($0) })
+            if let boundary, index >= boundary.index { return nil }
             return index
         }
 
+        func returning(
+            to page: ReaderPageResult, in current: Scope, accessReceipt: Int?
+        ) -> RetainedGroup? {
+            guard scope == current, let accessReceipt else { return nil }
+            return retained.last {
+                $0.accessReceipt == accessReceipt && $0.window.starts(at: page)
+            }
+        }
+
         mutating func commit(
-            from window: ReaderPassageWindow, to page: ReaderPageResult, in current: Scope
+            from window: ReaderPassageWindow, to page: ReaderPageResult, in current: Scope,
+            keeping group: RetainedGroup? = nil
         ) {
             guard let origin = Start(window.pages[0]), let destination = Start(page) else {
                 self = Self()
                 return
             }
             if !matches(window, current) {
+                self = Self()
                 scope = current
                 starts = [origin]
-                cursor = 0
+            }
+            if window.rows.count > 1, !admittedStarts.contains(origin) { admittedStarts.append(origin) }
+            if let group, group.window.starts(at: window.pages[0]) {
+                retained.removeAll { $0.window.starts(at: window.pages[0]) }
+                retained.append(group)
+                if retained.count > Self.retainedCapacity { retained.removeFirst() }
+            }
+            if starts.indices.contains(cursor + 1) {
+                let after = cursor + 1
+                let end = starts[after...].firstIndex(where: { $0.index > window.lastIndex }) ?? starts.endIndex
+                starts.removeSubrange(after..<end)
             }
             if previous(from: window, in: current) == destination {
                 cursor -= 1
@@ -128,8 +166,16 @@ struct ReaderPassageWindow {
                 }
             } else {
                 self = Self()
+                return
+            }
+            let kept = starts
+            admittedStarts.removeAll { !kept.contains($0) }
+            retained.removeAll { group in
+                guard let start = Start(group.window.pages[0]) else { return true }
+                return !kept.contains(start)
             }
         }
+
     }
 
     struct AccessReview {
@@ -1424,16 +1470,16 @@ final class ReaderModel {
         guard let volume = selectedVolumeId else { return nil }
         let index = turn == .next ? nextTurnIndex : previousTurnIndex
         if (turn == .next ? hasNextPage : hasPreviousPage) {
-            guard index != pageIndex, pages.indices.contains(index), !pages[index].isPlaceholder else { return nil }
+            guard index != pageIndex, let page = preparedPayload(volume: volume, index: index) else { return nil }
             if let window = activeWindow {
                 let expected = turn == .previous ? previousGroup : turnHistory.following(from: window, in: turnScope)
                 if let expected, expected.index == index,
-                    ReaderPassageWindow.TurnHistory.Start(pages[index]) != expected
+                    ReaderPassageWindow.TurnHistory.Start(page) != expected
                 {
                     return nil
                 }
             }
-            return renderedPage(volumeId: volume, index: index, payload: pages[index])
+            return renderedPage(volumeId: volume, index: index, payload: page)
         }
         guard let neighbor = turn == .next ? nextVolume : previousVolume else { return nil }
         let page = turn == .next
@@ -1441,6 +1487,18 @@ final class ReaderModel {
             : pageStore.peekLast(collection: collectionSlug, volume: neighbor.volumeId)
         guard let page else { return nil }
         return renderedPage(volumeId: neighbor.volumeId, index: max(0, page.page - 1), payload: page)
+    }
+
+    private func preparedPayload(volume: String, index: Int) -> ReaderPageResult? {
+        if selectedVolumeId == volume, pages.indices.contains(index), !pages[index].isPlaceholder,
+            pageStore.isCompatible(pages[index], collection: collectionSlug)
+        {
+            return pages[index]
+        }
+        guard let cached = pageStore.peek(collection: collectionSlug, volume: volume, index: index),
+            pageStore.isCompatible(cached, collection: collectionSlug)
+        else { return nil }
+        return cached
     }
 
     func isCommitted(_ context: RenderedPageContext) -> Bool {
@@ -1454,10 +1512,12 @@ final class ReaderModel {
         guard context.generation == pageGeneration, context.storeGeneration == pageStore.contextVersion else { return false }
         if context.volume.volumeId == selectedVolumeId {
             guard activeWindow == nil || context.index == previousTurnIndex || context.index == nextTurnIndex,
-                pages.indices.contains(context.index), pages[context.index].items == context.payload.items,
-                renderedPage(volumeId: context.volume.volumeId, index: context.index, payload: pages[context.index])?.id
-                    == context.id
+                let page = preparedPayload(volume: context.volume.volumeId, index: context.index),
+                page.items == context.payload.items,
+                renderedPage(volumeId: context.volume.volumeId, index: context.index, payload: page)?.id == context.id
             else { return false }
+            while pages.count <= context.index { pages.append(emptyPage()) }
+            pages[context.index] = page
             requestTurn(.page(context.volume.volumeId, context.index))
             guard pendingTurn == nil, isCommitted(context), pages[pageIndex].items == context.payload.items else {
                 return false
@@ -1760,6 +1820,7 @@ final class ReaderModel {
         let identity = current()
         guard passageWindow?.append(probe, measured: measured, current: identity, layout: live) == true else { return }
         applyPublication(resolved, to: row)
+        warmAdjacentVolumes()
     }
 
     var activePageIndex: Int { activeWindow?.activeIndex(leading: lastStableAnchor) ?? pageIndex }
@@ -1803,7 +1864,24 @@ final class ReaderModel {
         {
             return false
         }
-        turnHistory.commit(from: window, to: page, in: turnScope)
+        let keys = Set(window.rows.map(\.internalId))
+        let group: ReaderPassageWindow.TurnHistory.RetainedGroup?
+        if window.rows.count > 1, translationsSettled, let access = publicationReview.receipt,
+            window.rows.allSatisfy({
+                readingChannels.canContinue(
+                    language: language, main: mainOutcomes[$0.internalId],
+                    comparison: comparisonOutcomes[$0.internalId],
+                    arabicFallbackAvailable: !$0.arabicText.isEmpty)
+            })
+        {
+            group = .init(
+                window: window, accessReceipt: access, main: mainOutcomes.filter { keys.contains($0.key) },
+                comparison: comparisonOutcomes.filter { keys.contains($0.key) },
+                fallback: fallbackPassages.intersection(keys))
+        } else {
+            group = nil
+        }
+        turnHistory.commit(from: window, to: page, in: turnScope, keeping: group)
         return true
     }
 
@@ -3100,11 +3178,17 @@ final class ReaderModel {
             guard phase == .reading, pages.indices.contains(pageIndex), !pages[pageIndex].isPlaceholder else { return }
             let page = pages[pageIndex]
             var edges: [(String, Int)] = []
-            if page.page <= 2, let previousVolume {
-                edges.append((previousVolume.volumeId, previousVolume.hadithCount - 1))
-            }
-            if page.totalPages - page.page <= 2, let nextVolume {
-                edges.append((nextVolume.volumeId, 0))
+            if let selected = selectedVolumeId {
+                if previousTurnIndex >= 0 {
+                    edges.append((selected, previousTurnIndex))
+                } else if let previousVolume {
+                    edges.append((previousVolume.volumeId, previousVolume.hadithCount - 1))
+                }
+                if nextTurnIndex < page.totalPages {
+                    edges.append((selected, nextTurnIndex))
+                } else if let nextVolume {
+                    edges.append((nextVolume.volumeId, 0))
+                }
             }
             targets = edges.filter { pageStore.peek(collection: collectionSlug, volume: $0.0, index: $0.1) == nil }
         } else {
@@ -3116,6 +3200,7 @@ final class ReaderModel {
         let generation = warmingGeneration
         let originVolume = selectedVolumeId
         let originIndex = pageIndex
+        let originBoundary = activeWindow?.lastIndex
         warmingTask = Task { [weak self] in
             guard let self else { return }
             defer {
@@ -3123,6 +3208,7 @@ final class ReaderModel {
                     self.warmingTask = nil
                     if session != nil, self.layeredSession === session,
                         self.selectedVolumeId != originVolume || self.pageIndex != originIndex
+                            || self.activeWindow?.lastIndex != originBoundary
                     {
                         self.warmAdjacentVolumes()
                     }
@@ -3170,14 +3256,44 @@ final class ReaderModel {
             pageIndex = index
             return
         }
+        let scope = turnScope
+        let origin = pages[pageIndex]
+        let retained = turnHistory.returning(to: origin, in: scope, accessReceipt: publicationReview.receipt)
         clearPublishedBlocks()
-        passageWindow = ReaderPassageWindow(pages[pageIndex])
+        passageWindow = ReaderPassageWindow(origin)
         scheduledChannels = readingChannels
         translations = [:]
         translationGeneration += 1
         let generation = translationGeneration
         let restoring = lastStableNormalizedOffset > 0 && rows.contains { $0 == lastStableAnchor }
         translationTask = Task { [weak self] in
+            if let retained, let self {
+                let blocks: [PublishedReadingBlock] =
+                    (Array(retained.main.values) + Array(retained.comparison.values)).compactMap {
+                        if case .available(let block) = $0 { return block }
+                        return nil
+                    }
+                let permitted = await session.permitsRetainedReading(retained.window.rows, blocks: blocks)
+                guard !Task.isCancelled, translationGeneration == generation, layeredSession === session,
+                    currentLibrarySession() == readingBinding, passageWindow?.starts(at: origin) == true
+                else { return }
+                if permitted, turnScope == scope, publicationReview.receipt == retained.accessReceipt {
+                    passageWindow = retained.window
+                    mainOutcomes = retained.main
+                    comparisonOutcomes = retained.comparison
+                    fallbackPassages = retained.fallback
+                    for (key, outcome) in retained.main {
+                        if case .available(let block) = outcome { translations[key] = .loaded(block.text) }
+                    }
+                    translationsSettled = true
+                    schedulePublishedExpiry()
+                    resolveSettledPassage()
+                    if restoring, verticalLanding == nil { reanchorAfterLayoutChange() }
+                    queueGuestPositionAfterPublication()
+                    warmAdjacentVolumes()
+                    return
+                }
+            }
             for row in rows {
                 guard
                     let resolved = await self?.readPublication(
