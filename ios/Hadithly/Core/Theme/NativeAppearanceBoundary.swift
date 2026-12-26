@@ -16,6 +16,7 @@ struct NativeAppearanceBoundary: ViewModifier {
 
     func body(content: Content) -> some View {
         content.environment(\.colorScheme, overrideScheme ?? inheritedScheme)
+            .toggleStyle(SettingsToggleStyle())
             .background {
                 AppearanceControllerBridge(
                     style: overrideScheme.map { $0 == .dark ? .dark : .light } ?? .unspecified,
@@ -28,6 +29,18 @@ struct NativeAppearanceBoundary: ViewModifier {
 extension View {
     func nativeAppearanceBoundary(preferredScheme: ColorScheme? = nil, statusHidden: Bool? = nil) -> some View {
         modifier(NativeAppearanceBoundary(preferredScheme: preferredScheme, statusHidden: statusHidden))
+    }
+}
+
+struct SettingsToggleStyle: ToggleStyle {
+    @Environment(\.readerPalette) private var palette
+
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(isOn: configuration.$isOn) {
+            configuration.label
+        }
+        .toggleStyle(.switch)
+        .tint(Theme.ToggleHighlight.track(for: palette))
     }
 }
 
