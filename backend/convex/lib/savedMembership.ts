@@ -11,17 +11,20 @@ export async function assertSavedFolderStable(ctx: MutationCtx | QueryCtx, folde
   if (header?.userId === folder.userId && (header.state.kind === "restoring" || header.state.kind === "restored" && header.state.normalization.kind === "pending" || header.state.kind === "expiring")) throw new Error("SAVED_FOLDER_BUSY");
 }
 
-/** Resolves at most one staging slot or owner tombstone; no redirect history. */
-export async function effectiveSavedMembership(ctx: MutationCtx | QueryCtx, item: Doc<"savedItems">): Promise<MembershipValue> {
+export async function effectiveSavedMembership(
+  ctx: MutationCtx | QueryCtx,
+  item: Doc<"savedItems">,
+  completeOwnerFolders?: ReadonlyMap<Id<"savedFolders">, Doc<"savedFolders">>,
+): Promise<MembershipValue> {
   if (item.folderStage) {
     const stage = item.folderStage, header = await ctx.db.get(stage.manifestId);
     if (header?.userId === item.userId && header.generation === stage.generation && header.state.kind === "restored" && header.state.operationId === stage.restoreId) {
-      const destination = await ctx.db.get(header.state.destinationId);
+      const destination = completeOwnerFolders ? completeOwnerFolders.get(header.state.destinationId) : await ctx.db.get(header.state.destinationId);
       return { folderId: destination?.userId === item.userId ? destination._id : undefined, at: Math.max(item.folderUpdatedAt ?? 0, header.state.at) };
     }
   }
   if (!item.folderId) return { folderId: undefined, at: item.folderUpdatedAt ?? null };
-  const folder = await ctx.db.get(item.folderId);
+  const folder = completeOwnerFolders ? completeOwnerFolders.get(item.folderId) : await ctx.db.get(item.folderId);
   if (folder?.userId === item.userId) return { folderId: folder._id, at: item.folderUpdatedAt ?? null };
   const deletion = await librarySyncMark(ctx, item.userId, `folder:${item.folderId}`);
   return { folderId: undefined, at: deletion?.detail.kind === "folder_manifest" ? Math.max(item.folderUpdatedAt ?? 0, deletion.at) : item.folderUpdatedAt ?? null };
