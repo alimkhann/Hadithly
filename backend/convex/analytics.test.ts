@@ -189,3 +189,42 @@ test("measurement health counts rejections without retaining invalid summaries a
   await t.run(async ctx => { const row = await ctx.db.query("analyticsState").unique(); if (row) await ctx.db.patch(row._id, { exportedMonthly: 8000 }); });
   expect((await t.query(internal.analytics.health, {})).warning).toBe(true);
 });
+
+test("saturated invalid analytics requests keep their status without additional state writes", async () => {
+  const t = convexTest(schema, modules);
+  const state = { day: "2026-10-13", month: "2026-10", admittedDaily: 17, admittedMonthly: 21,
+    exportedMonthly: 22, lastExportAt: fixed - HOUR, exportFailures: 3, rejectedMonthly: 49_999 };
+  const id = await t.run(ctx => ctx.db.insert("analyticsState", state));
+  const runtime = Reflect.get(globalThis, "Convex") as { asyncSyscall: (operation: string, args: string) => Promise<string> };
+  const calls = vi.spyOn(runtime, "asyncSyscall");
+  const countPatches = () => calls.mock.calls.filter(([operation]) => operation === "1.0/shallowMerge").length;
+  const reject = () => t.fetch("/analytics/summary", { method: "POST", headers: { Origin: "https://example.invalid" } });
+  try {
+    expect((await reject()).status).toBe(403);
+    expect(countPatches()).toBe(1);
+    expect(await t.run(ctx => ctx.db.get(id))).toMatchObject({ ...state, rejectedMonthly: 50_000 });
+    calls.mockClear();
+    for (let i = 0; i < 10; i++) expect((await reject()).status).toBe(403);
+    expect(await t.run(ctx => ctx.db.get(id))).toMatchObject({ ...state, rejectedMonthly: 50_000 });
+    expect(await t.run(ctx => ctx.db.query("analyticsReceipts").first())).toBeNull();
+    expect(await t.run(ctx => ctx.db.query("analyticsBuckets").first())).toBeNull();
+    expect(countPatches()).toBe(0);
+  } finally { calls.mockRestore(); }
+});
+
+test("rejection counter still clamps an above-cap value and resets its monthly fields", async () => {
+  const t = convexTest(schema, modules);
+  const state = { day: "2026-10-13", month: "2026-10", admittedDaily: 17, admittedMonthly: 21,
+    exportedMonthly: 22, lastExportAt: fixed - HOUR, exportFailures: 3, rejectedMonthly: 50_001 };
+  const id = await t.run(ctx => ctx.db.insert("analyticsState", state));
+  await t.mutation(internal.analytics.recordRejection, {});
+  expect(await t.run(ctx => ctx.db.get(id))).toMatchObject({ ...state, rejectedMonthly: 50_000 });
+  vi.setSystemTime(Date.parse("2026-11-01T00:00:00Z"));
+  await t.mutation(internal.analytics.recordRejection, {});
+  const rolled = { ...state, month: "2026-11", admittedMonthly: 0, exportedMonthly: 0, exportFailures: 0, rejectedMonthly: 1 };
+  expect(await t.run(ctx => ctx.db.get(id))).toMatchObject(rolled);
+  vi.stubEnv("ANALYTICS_ENABLED", "0");
+  await t.mutation(internal.analytics.recordRejection, {});
+  expect((await t.fetch("/analytics/summary", { method: "POST", headers: { Origin: "https://example.invalid" } })).status).toBe(503);
+  expect(await t.run(ctx => ctx.db.get(id))).toMatchObject(rolled);
+});
