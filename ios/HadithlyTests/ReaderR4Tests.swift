@@ -102,6 +102,25 @@ final class ReaderR4Tests: XCTestCase {
             SheetGlassPolicy.requiresOpaque(reduceTransparency: false, increasedContrast: false, privatePreview: true))
     }
 
+    func testToggleTrackAndReaderSheetContrastOnEveryScene() throws {
+        for preset in ReaderPreset.allCases {
+            for dark in [false, true] {
+                let palette = ReaderPalette.resolved(preset, dark: dark)
+                let track = Theme.ToggleHighlight.track(for: palette)
+                XCTAssertGreaterThanOrEqual(contrast(track, Color(hex: "FFFFFF")), 3)
+                for surface in [palette.background, palette.surface, palette.surfaceElevated] {
+                    XCTAssertGreaterThanOrEqual(contrast(track, surface), 3)
+                }
+                for backdrop in ["000000", "FFFFFF", "10B981"] {
+                    let panel = try composite(
+                        palette.background, over: Color(hex: backdrop), alpha: SheetGlassPolicy.readerBackdropOpacity)
+                    XCTAssertGreaterThanOrEqual(contrast(palette.textPrimary, panel), 4.5)
+                    XCTAssertGreaterThanOrEqual(contrast(palette.textSecondary, panel), 4.5)
+                }
+            }
+        }
+    }
+
     func testResolvedPalettesPerTheme() {
         XCTAssertEqual(ReaderPalette.resolved(.dark, systemDark: false), .dark)
         XCTAssertEqual(ReaderPalette.resolved(.dark, systemDark: true), .dark)
@@ -355,6 +374,13 @@ private func relativeLuminance(_ color: Color) -> Double {
         c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
     }
     return 0.2126 * lin(components[0]) + 0.7152 * lin(components[1]) + 0.0722 * lin(components[2])
+}
+
+private func composite(_ color: Color, over background: Color, alpha: Double) throws -> Color {
+    let foreground = try XCTUnwrap(color.resolve(in: EnvironmentValues()).cgColor.components)
+    let underlay = try XCTUnwrap(background.resolve(in: EnvironmentValues()).cgColor.components)
+    let channels = zip(foreground, underlay).map { Double($0.0) * alpha + Double($0.1) * (1 - alpha) }
+    return Color(.sRGB, red: channels[0], green: channels[1], blue: channels[2], opacity: 1)
 }
 
 private func contrast(_ a: Color, _ b: Color) -> Double {

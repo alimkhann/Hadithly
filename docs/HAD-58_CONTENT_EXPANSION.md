@@ -432,3 +432,49 @@ the exact release entitlement at the edge before consulting the shared cache.
 Confirm effective cache lifetime, per-host purge, monitoring and rollback
 before activation. Verify the publisher release in Cloud Development and
 pre-release Production through the HAD-63 plan. [HAD-63](https://linear.app/hadithly/issue/HAD-63)
+
+## Collection translation coverage
+
+The Library coverage sheet explicitly requests an optional publisher union from
+`layeredContent:listLayeredLocales`. Normal reading, edition selection and
+downloads keep their existing response. During verified translation staging, a
+compact canonical-position bitmap is derived from the checked Arabic index and
+publisher rows. Its separate registered row is bound to the immutable
+translation release and exact Arabic content digest. No additional artifact
+read or generated content is needed. With at most 131,072 canonical passages,
+a bitmap is at most 16 KiB. The read path only unions the bitmaps of the at most
+three currently authorized editions per locale, never fetching text or scanning
+passage rows. Single-edition or complete coverage needs no bitmap lookup.
+
+Each returned count carries the exact visible manifest set and earliest access
+expiry. A revoked, withdrawn or changed edition is excluded on the next read.
+Native views accept the count only for the same visible manifest set and expire
+the snapshot no later than that deadline. Existing released packs lacking a
+bitmap remain a lower bound when multiple packs overlap, until independently
+verified restaging of those exact artifacts under their current grants. Old
+servers and offline installed-only lists retain conservative counts.
+
+The schema 3 generation cache is private and expiring; it does not establish
+public translation coverage. There is no authorized schema 3 shared AI
+publication writer or invalidation-safe materialized shared-revision ledger.
+The AI-exclusive and missing portions therefore remain unknown except when
+publisher coverage is complete. Do not label absent measurements as missing
+or count private generations as collection translations. An exact public AI
+aggregate would require a separate reviewed shared publication path, exact
+source/locale membership and invalidation on sharing approval, expiry,
+revocation, evidence removal and publisher changes.
+
+An ordinary unpinned collection tap ranks the actually selected default
+reader translation of each admitted reference edition, by exact translated
+canonical count, then fraction, then the existing stable fallback order.
+A batched authorized metadata query accepts at most eight exact catalog
+manifest candidates; it reads no text packs and does not create a grant.
+Installed eligible counts remain available offline. The coverage sheet's
+publisher union is broader than the default reader pack because alternate
+publisher fallback is a separate reading preference. A saved reference or
+publisher selection, already-readable progress displayed on a Library card,
+Continue, Saved, deep link and widget exact reference do not participate in
+automatic ranking. Old servers may supply verified manifest metadata only
+when they explicitly report the compact query missing; access and transport
+failures do not trigger a fan-out retry. Unknown counts do not beat known
+counts; an entirely unknown work keeps the established fallback.

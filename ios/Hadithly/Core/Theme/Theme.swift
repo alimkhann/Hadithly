@@ -92,8 +92,16 @@ enum Theme {
     static var onInteractive: Color { state.palette.onInteractive }
     static var accentSoft: Color { state.palette.interactiveSoft }
 
-    /// Semantic-only emerald: the brand mark. Never used for chrome.
     static let brand = Color(hex: "10B981")
+
+    enum ToggleHighlight {
+        static let darkTrack = Color(hex: "1CA663")
+        static let lightTrack = Color(hex: "137C45")
+
+        static func track(for palette: ReaderPalette) -> Color {
+            palette.isDark ? darkTrack : lightTrack
+        }
+    }
 
     // Typography
     /// Arabic reading face. `font` is a licensed id (docs/FONT_LICENSES.md);

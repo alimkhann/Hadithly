@@ -30,6 +30,29 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(142 * HomePlusMotionPolicy.visibleWordmarkRatio, 17.24, accuracy: 0.01)
     }
 
+    func testHomePlusReturnOnlyReversesForTheSameVisibleUnentitledScopeWithMotion() {
+        let account = ReadingActivityScope.localAccount(.init(id: "a-session", subject: "A"))
+        let renewed = ReadingActivityScope.localAccount(.init(id: "a-new", subject: "A"))
+        func reverses(
+            opened: ReadingActivityScope?, current: ReadingActivityScope?,
+            member: Bool = false, header: Bool = true, motion: Bool = true
+        ) -> Bool {
+            HomePlusMotionPolicy.reversesOnReturn(
+                opened: opened, current: current, member: member, headerOnscreen: header, motionAllowed: motion)
+        }
+        XCTAssertTrue(reverses(opened: account, current: account))
+        XCTAssertTrue(reverses(opened: .guest, current: .guest))
+        XCTAssertFalse(reverses(opened: nil, current: nil))
+        XCTAssertFalse(reverses(opened: .guest, current: account))
+        XCTAssertFalse(reverses(opened: account, current: renewed))
+        XCTAssertFalse(reverses(opened: account, current: nil))
+        XCTAssertFalse(reverses(opened: account, current: account, member: true))
+        XCTAssertFalse(reverses(opened: account, current: account, header: false))
+        XCTAssertFalse(reverses(opened: account, current: account, motion: false))
+        XCTAssertGreaterThan(HomePlusMotionPolicy.dismissDuration, 0)
+        XCTAssertLessThan(HomePlusMotionPolicy.dismissDuration, HomePlusMotionPolicy.tapDuration)
+    }
+
     @MainActor
     func testHomeCoverUsesArtworkForTheActualWork() {
         for (index, collection) in ReaderModels.collections.enumerated() {

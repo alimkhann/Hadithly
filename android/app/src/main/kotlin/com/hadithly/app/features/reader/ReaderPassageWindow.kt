@@ -11,7 +11,13 @@ internal class ReaderPassageWindow private constructor(private val pages: List<R
     val rows: List<ReaderHadith> = Collections.unmodifiableList(pages.map { it.items.single() })
     val lastIndex get() = pages.last().pageNumber - 1
     val nextIndex: Int?
-        get() = if (pages.size < 8 && pages.last().hasMore) pages.last().pageNumber else null
+        get() = if (pages.size < MAXIMUM_RESIDENT_PAGES &&
+            pages.last().hasMore
+        ) {
+            pages.last().pageNumber
+        } else {
+            null
+        }
 
     fun pageFor(row: ReaderHadith): ReaderPageResult? = pages.getOrNull(rows.indexOf(row))
 
@@ -44,10 +50,12 @@ internal class ReaderPassageWindow private constructor(private val pages: List<R
 
     data class Layout(val width: Int, val viewport: Int, val revision: String) {
         fun hasRoom(firstHeight: Int, contentHeight: Int): Boolean =
-            width > 0 && accepts(firstHeight) && contentHeight >= firstHeight &&
-                contentHeight.toLong() < 3L * viewport
+            width > 0 && viewport > 0 && firstHeight > 0 && contentHeight >= firstHeight &&
+                contentHeight.toLong() < MAXIMUM_VIEWPORTS * viewport
 
-        fun accepts(height: Int) = height in 1 until viewport
+        fun accepts(height: Int, contentHeight: Int): Boolean =
+            width > 0 && viewport > 0 && height > 0 && contentHeight >= 0 &&
+                contentHeight.toLong() + height <= MAXIMUM_VIEWPORTS * viewport
     }
 
     class Turns {
@@ -125,6 +133,9 @@ internal class ReaderPassageWindow private constructor(private val pages: List<R
     }
 
     companion object {
+        private const val MAXIMUM_RESIDENT_PAGES = 20
+        private const val MAXIMUM_VIEWPORTS = 6L
+
         fun startingAt(page: ReaderPageResult): ReaderPassageWindow? =
             page.singletonPage()?.let { ReaderPassageWindow(listOf(it)) }
 

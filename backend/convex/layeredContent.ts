@@ -8,13 +8,19 @@ import { canonicalizeLocaleTag } from "./lib/preferences";
 import {
   CORPUS_ID, LAYERED_ARTIFACT_PATH, SHA256, layerAccess, layeredHeadingSummary, layerObjects,
   layeredContentEnabled, layeredGrant, layeredHostedAccountOnly, locatorBucket, passageLocation, readableLayer, r2LayerObject,
-  storedLayerObject, layerReader, type LayerReader,
+  storedLayerObject, layerReader, type LayerReader, type LayerGrantAuthority,
 } from "./lib/layeredRelease";
 import { type LayeredSearchIndex, layeredSearchIndex, requireSearchPermissionRef, validateLayeredSearchIndex } from "./lib/layeredSearch";
 import { isLocalContentBackend } from "./lib/developmentContent";
 import { dailyMaximum, hostedMeaningApproval, meaningWorker, meaningIndex, type MeaningWorkerBinding } from "./lib/semanticSearch";
 import { canonicalJson } from "./lib/offlineDumps";
+import { exactPublisherUnion } from "./lib/layeredCoverage";
 import { describeArtifact } from "./lib/layeredContent";
+import type { ArtifactReceipt } from "./lib/layeredContentContract";
+import {
+  artifactAuthorityByManifest, artifactMembership, compactArtifactAuthorityEnabled,
+  fromArtifactAuthority, loadArtifactAuthority,
+} from "./lib/layeredArtifactAuthority";
 
 export function findLayer(ctx: QueryCtx, digest: string) {
   return ctx.db.query("layeredContentReleases")
@@ -77,12 +83,12 @@ const readArabic = async (ctx: QueryCtx, collectionId: string, reader: LayerRead
     authorized.release.manifest.collectionId === collectionId ? authorized : null;
 };
 
-export function isTranslation(release: Doc<"layeredContentReleases">, base: Doc<"layeredContentReleases">) {
+export function isTranslation(release: LayerGrantAuthority, base: LayerGrantAuthority) {
   return release.manifest.kind === "pack" && release.manifest.collectionId === base.manifest.collectionId &&
     release.arabicContentSHA256 === base.arabicContentSHA256;
 }
 
-function hasTranslatedOutline(manifest: Doc<"layeredContentReleases">["manifest"]) {
+function hasTranslatedOutline(manifest: LayerGrantAuthority["manifest"]) {
   return manifest.kind === "pack" && manifest.translatedOutline !== undefined;
 }
 
@@ -158,6 +164,44 @@ export const getLayeredManifest = query({
     artifactPath: v.literal(LAYERED_ARTIFACT_PATH),
   })),
   handler: selectLayeredManifest,
+});
+
+// Compact one-work ranking. Only active, authorized default reader packs
+// count here; optional publisher alternatives belong to the coverage sheet.
+const readingCoverageCandidate = v.object({ collectionId: v.string(), arabicManifestSHA256: v.string() });
+const readingCoverage = v.object({
+  collectionId: v.string(), locale: v.string(),
+  arabicAccess: layerAccess, translationAccess: layerAccess,
+  total: v.number(), translated: v.number(),
+  arabicMinAppVersion: v.string(), translationMinAppVersion: v.string(),
+});
+
+export const getLayeredDefaultTranslationCoverage = query({
+  args: { localQaKey, schemaVersion: v.literal(3), locale: v.string(),
+    candidates: v.array(readingCoverageCandidate), translatedOutlineVersion: v.optional(v.literal(1)) },
+  returns: v.array(readingCoverage),
+  handler: async (ctx, { localQaKey, locale, candidates, translatedOutlineVersion }) => {
+    if (!layeredContentEnabled() || locale === "ar" || canonicalizeLocaleTag(locale) !== locale ||
+      candidates.length > 8 || new Set(candidates.map(row => row.collectionId)).size !== candidates.length ||
+      candidates.some(row => !CORPUS_ID.test(row.collectionId) || !SHA256.test(row.arabicManifestSHA256))) return [];
+    const viewer = await layerReader(ctx, localQaKey);
+    if (layeredHostedAccountOnly() && !viewer.identity?.subject) return [];
+    const now = Date.now();
+    const rows = await Promise.all(candidates.map(async ({ collectionId, arabicManifestSHA256 }) => {
+      const base = await readArabic(ctx, collectionId, viewer, now);
+      if (!base || base.access.manifestSHA256 !== arabicManifestSHA256) return null;
+      const pointer = await findLayeredLocale(ctx, collectionId, base.release.arabicContentSHA256, locale);
+      const pack = await chooseCurrentTranslation(ctx, base, pointer, locale, translatedOutlineVersion, viewer, now);
+      if (!pack) return null;
+      const total = base.release.manifest.passageCount;
+      const translated = pack.release.manifest.passageCount;
+      if (!Number.isSafeInteger(total) || total < 1 || total > 131_072 ||
+        !Number.isSafeInteger(translated) || translated < 1 || translated > total) return null;
+      return { collectionId, locale, total, translated, arabicAccess: base.access, translationAccess: pack.access,
+        arabicMinAppVersion: base.release.manifest.minAppVersion, translationMinAppVersion: pack.release.manifest.minAppVersion };
+    }));
+    return rows.filter(row => row !== null);
+  },
 });
 
 const catalogItem = v.object({
@@ -324,13 +368,19 @@ const localeCoverage = v.object({
   manifestSHA256: v.string(), isDefault: v.optional(v.boolean()),
 });
 
+const publisherCoverage = v.object({
+  locale: v.string(), manifests: v.array(v.string()), validUntil: v.number(),
+  publishedCount: v.optional(v.number()),
+});
+
 export const listLayeredLocales = query({
   args: {
     localQaKey, schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), after: v.optional(v.string()),
     translatedOutlineVersion: v.optional(v.literal(1)), includeAlternatives: v.optional(v.boolean()),
+    includeCoverage: v.optional(v.literal(true)),
   },
-  returns: v.object({ items: v.array(localeCoverage), next: v.union(v.string(), v.null()) }),
-  handler: async (ctx, { localQaKey, arabicManifestSHA256, after, translatedOutlineVersion, includeAlternatives }) => {
+  returns: v.object({ items: v.array(localeCoverage), next: v.union(v.string(), v.null()), coverage: v.optional(v.array(publisherCoverage)) }),
+  handler: async (ctx, { localQaKey, arabicManifestSHA256, after, translatedOutlineVersion, includeAlternatives, includeCoverage }) => {
     if (after !== undefined && canonicalizeLocaleTag(after) !== after) return { items: [], next: null };
     const authorized = await readInstalledLayers(ctx, localQaKey, arabicManifestSHA256);
     if (!authorized) return { items: [], next: null };
@@ -342,7 +392,7 @@ export const listLayeredLocales = query({
       .withIndex("by_collection_arabic_locale", q => q.eq("collectionId", base.manifest.collectionId)
         .eq("arabicContentSHA256", base.arabicContentSHA256).gt("locale", after ?? ""))
       .take(pageSize + 1);
-    type Authorized = NonNullable<Awaited<ReturnType<typeof readableLayer>>>;
+    type Authorized = NonNullable<Awaited<ReturnType<typeof chooseCurrentTranslation>>>;
     const describe = ({ release, access }: Authorized, isDefault: boolean) => {
       const { locale, edition, passageCount } = release.manifest;
       return {
@@ -355,7 +405,8 @@ export const listLayeredLocales = query({
         ctx, authorized.arabic, pointer, pointer.locale, translatedOutlineVersion, reader, now,
       );
       const items = primary ? [describe(primary, true)] : [];
-      if (!includeAlternatives) return items;
+      if (!includeAlternatives) return { items, coverage: null };
+      const selected = primary ? [primary] : [];
 
       const editions = new Set(primary ? [primary.release.manifest.edition.editionId] : []);
       for (const id of (pointer.readingAlternativeIds ?? []).slice(0, 2)) {
@@ -365,10 +416,21 @@ export const listLayeredLocales = query({
           editions.has(candidate.release.manifest.edition.editionId)) continue;
         editions.add(candidate.release.manifest.edition.editionId);
         items.push(describe(candidate, false));
+        selected.push(candidate);
       }
-      return items;
+      const coverage = includeCoverage && selected.length ? {
+        locale: pointer.locale,
+        manifests: selected.map(layer => layer.access.manifestSHA256),
+        validUntil: Math.min(authorized.arabic.access.expiresAt, ...selected.map(layer => layer.access.expiresAt)),
+        publishedCount: await exactPublisherUnion(ctx, base, selected.map(layer => layer.release)),
+      } : null;
+      return { items, coverage };
     }));
-    return { items: visible.flat(), next: pointers.length > pageSize ? pointers[pageSize - 1].locale : null };
+    return {
+      items: visible.flatMap(row => row.items),
+      next: pointers.length > pageSize ? pointers[pageSize - 1].locale : null,
+      ...(includeCoverage && includeAlternatives ? { coverage: visible.flatMap(row => row.coverage ? [row.coverage] : []) } : {}),
+    };
   },
 });
 
@@ -566,33 +628,84 @@ export const getLayeredSearchIndexes = query({
   },
 });
 
+async function registeredArtifactForGrant(ctx: QueryCtx, layerManifestSHA256: string,
+  grantId: Id<"contentReleaseGrants">, sha256: string, corpusObject: ArtifactReceipt | undefined, authorizedUntil: number) {
+  const search = corpusObject ? null : await findLayeredSearch(ctx, layerManifestSHA256);
+  const searchObject = search?.stagedAt !== undefined && search.withdrawnAt === undefined &&
+    search.grantId === grantId ? search.index.chunks.find(object => object.sha256 === sha256) : undefined;
+  const receipt = corpusObject ?? searchObject;
+  if (!receipt) return null;
+  const object = await findLayerObject(ctx, sha256);
+  if (!object || object.byteSize !== receipt.byteSize) return null;
+  return {
+    ...receipt,
+    ...("storage" in object ? { storage: object.storage } : { storageId: object.storageId }),
+    authorizedUntil,
+    ...(corpusObject ? {} : { binary: true as const }),
+  };
+}
+
+type ArtifactAuthorization = {
+  localQaKey?: string;
+  arabicManifestSHA256: string;
+  layerManifestSHA256: string;
+  sha256: string;
+};
+
+async function authorizeCompactArtifact(ctx: QueryCtx, args: ArtifactAuthorization) {
+  const { arabicManifestSHA256, layerManifestSHA256, sha256 } = args;
+  const baseObject = arabicManifestSHA256 === layerManifestSHA256;
+  if (!compactArtifactAuthorityEnabled()) return undefined;
+  const reader = await layerReader(ctx, args.localQaKey);
+  if (!reader.identity?.subject) return null;
+  const baseCompact = await artifactAuthorityByManifest(ctx, arabicManifestSHA256);
+  const baseFull = baseCompact ? null : await findLayer(ctx, arabicManifestSHA256);
+  const base = baseCompact ? fromArtifactAuthority(baseCompact) : baseFull;
+  if (!base || base.manifest.kind !== "base") return null;
+  const now = Date.now();
+  const readBase = (queryCtx: QueryCtx, id: Id<"layeredContentReleases">) =>
+    id === base._id ? Promise.resolve(base) : loadArtifactAuthority(queryCtx, id);
+  const arabic = await readableLayer(ctx, base, reader, now, readBase);
+  if (!arabic) return null;
+  const selectedCompact = baseObject ? baseCompact : await artifactAuthorityByManifest(ctx, layerManifestSHA256);
+  const selectedFull = baseObject ? baseFull : selectedCompact ? null : await findLayer(ctx, layerManifestSHA256);
+  const selected = baseObject ? base : selectedCompact ? fromArtifactAuthority(selectedCompact) : selectedFull;
+  if (!selected || !baseObject && !isTranslation(selected, base)) return null;
+  const layer = baseObject ? arabic : await readableLayer(ctx, selected, reader, now, readBase);
+  if (!layer || !baseObject && hasTranslatedOutline(selected.manifest) &&
+      !sameProtectedSubject(arabic.access.protectedAccountSubject, layer.access.protectedAccountSubject)) return null;
+  let corpusObject: ArtifactReceipt | undefined;
+  if (selectedCompact) {
+    const membership = await artifactMembership(ctx, selectedCompact, sha256);
+    if (membership.state === "invalid") return null;
+    if (membership.state === "found") corpusObject = membership.receipt;
+  } else if (selectedFull) {
+    corpusObject = layerObjects(selectedFull.manifest).find(object => object.sha256 === sha256);
+  }
+  return registeredArtifactForGrant(ctx, layerManifestSHA256, layer.release.grantId, sha256, corpusObject,
+    Math.min(layer.access.expiresAt, arabic.access.expiresAt));
+}
+
+export async function authorizeArtifact(ctx: QueryCtx, args: ArtifactAuthorization) {
+  const { localQaKey, arabicManifestSHA256, layerManifestSHA256, sha256 } = args;
+  if (!layeredContentEnabled() || ![arabicManifestSHA256, layerManifestSHA256, sha256].every(digest => SHA256.test(digest))) return null;
+  const compact = await authorizeCompactArtifact(ctx, args);
+  if (compact !== undefined) return compact;
+  const baseObject = arabicManifestSHA256 === layerManifestSHA256;
+  const access = await readInstalledLayers(ctx, localQaKey, arabicManifestSHA256, baseObject ? undefined : layerManifestSHA256);
+  const layer = baseObject ? access?.arabic : access?.translation;
+  if (!access || !layer) return null;
+  const corpusObject = layerObjects(layer.release.manifest).find(object => object.sha256 === sha256);
+  return registeredArtifactForGrant(ctx, layerManifestSHA256, layer.release.grantId, sha256, corpusObject,
+    Math.min(layer.access.expiresAt, access.arabic.access.expiresAt));
+}
+
 export const authorizeLayeredArtifact = internalQuery({
   args: { localQaKey, arabicManifestSHA256: v.string(), layerManifestSHA256: v.string(), sha256: v.string() },
   returns: v.union(v.null(),
     v.object({ ...storedLayerObject.fields, authorizedUntil: v.number(), binary: v.optional(v.literal(true)) }),
     v.object({ ...r2LayerObject.fields, authorizedUntil: v.number(), binary: v.optional(v.literal(true)) })),
-  handler: async (ctx, { localQaKey, arabicManifestSHA256, layerManifestSHA256, sha256 }) => {
-    if (!SHA256.test(sha256)) return null;
-    const baseObject = arabicManifestSHA256 === layerManifestSHA256;
-    const access = await readInstalledLayers(ctx, localQaKey, arabicManifestSHA256, baseObject ? undefined : layerManifestSHA256);
-    const layer = baseObject ? access?.arabic : access?.translation;
-    if (!access || !layer) return null;
-    const corpusObject = layerObjects(layer.release.manifest).find(object => object.sha256 === sha256);
-    const search = corpusObject ? null : await findLayeredSearch(ctx, layerManifestSHA256);
-    const searchObject = search?.stagedAt !== undefined && search.withdrawnAt === undefined &&
-      search.grantId === layer.release.grantId
-      ? search.index.chunks.find(object => object.sha256 === sha256) : undefined;
-    const receipt = corpusObject ?? searchObject;
-    if (!receipt) return null;
-    const object = await findLayerObject(ctx, sha256);
-    if (!object || object.byteSize !== receipt.byteSize) return null;
-    return {
-      ...receipt,
-      ...("storage" in object ? { storage: object.storage } : { storageId: object.storageId }),
-      authorizedUntil: Math.min(layer.access.expiresAt, access.arabic.access.expiresAt),
-      ...(corpusObject ? {} : { binary: true as const }),
-    };
-  },
+  handler: authorizeArtifact,
 });
 
 const resolvedPassage = v.object({

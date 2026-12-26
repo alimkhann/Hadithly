@@ -31,6 +31,21 @@ class PreviewLanguagePolicyTest {
         assertEquals("yue-Hant", PreviewLanguagePolicy.preferred(listOf("zh-Hant-HK")))
     }
 
+    @Test fun releasedPickersKeepWebsitePinnedOrderWithoutWideningAvailability() {
+        val available = com.hadithly.app.core.data.SupportedLanguages.all.map { it.first }.toSet()
+        for (country in listOf("KZ", "KG", "UZ", "TJ", "TM", "US", "HK")) {
+            val hints = PreviewLanguagePolicy.suggestions(listOf("en-US"), country)
+            val order = PreviewLanguagePolicy.releasedOrder(hints).map { it.first }
+            assertEquals(available, order.toSet())
+            assertEquals(
+                hints.filter {
+                    it in available
+                },
+                order.take(hints.count { it in available })
+            )
+        }
+    }
+
     @Test fun catalogSearchUsesNativeEnglishAndCountryAliasesAndKeepsPinnedOrder() {
         val options = PreviewLanguagePolicy.ordered(listOf("kk", "ru", "en"))
         assertEquals(28, options.size)

@@ -32,6 +32,36 @@ final class ReaderModelsTests: XCTestCase {
     }
 
     @MainActor
+    func testShelfOpeningGeometryProjectsVisibleModelInsteadOfShelfStage() throws {
+        let viewport = CGSize(width: 390, height: 420)
+        let points = [
+            SIMD3<Float>(-0.34, -0.5, 0), SIMD3<Float>(-0.34, 0.5, 0),
+            SIMD3<Float>(0.34, -0.5, 0), SIMD3<Float>(0.34, 0.5, 0),
+        ]
+        let centered = try XCTUnwrap(ShelfRotor.projectedCoverSize(worldPoints: points, viewport: viewport))
+        let nearer = try XCTUnwrap(
+            ShelfRotor.projectedCoverSize(
+                worldPoints: points.map { $0 + SIMD3<Float>(0, 0, 0.48) }, viewport: viewport))
+        let widerViewport = try XCTUnwrap(
+            ShelfRotor.projectedCoverSize(
+                worldPoints: points, viewport: .init(width: 820, height: viewport.height)))
+        XCTAssertGreaterThan(centered.width, 150)
+        XCTAssertLessThan(centered.width, viewport.width)
+        XCTAssertGreaterThan(nearer.width, centered.width)
+        XCTAssertEqual(widerViewport.width, centered.width, accuracy: 0.001)
+        XCTAssertEqual(widerViewport.height, centered.height, accuracy: 0.001)
+        XCTAssertNil(
+            ShelfRotor.projectedCoverSize(
+                worldPoints: points.map { $0 + SIMD3<Float>(0, 0, 10) }, viewport: viewport))
+
+        let fallback = try XCTUnwrap(
+            ShelfRotor().openingCoverGeometry(
+                source: .libraryCollection("bukhari"), focus: 0, viewport: viewport))
+        XCTAssertEqual(fallback.size, ShelfRotor.placeholderCoverSize(in: viewport))
+        XCTAssertFalse(fallback.boardOnly)
+    }
+
+    @MainActor
     func testLibraryProgressFallbackDoesNotInventCountsOrUnknownHistory() {
         typealias Summary = LibraryModel.ProgressSummary
         let slug = "samt-bukhari"
@@ -69,10 +99,67 @@ final class ReaderModelsTests: XCTestCase {
     func testNawawiSavedEntryRetainsTheReviewedIdentifier() {
         let ref = HadithRef(
             hadithId: "reviewed-nawawi40-saved", collectionSlug: "sunnah-com-nawawi40", collectionName: "Nawawi 40",
-            volumeId: nil, hadithNumber: "1500010", arabicText: "", englishText: nil, referenceDisplay: "Nawawi 10")
+            volumeId: nil, hadithNumber: "1500010", arabicText: "", englishText: nil, referenceDisplay: "Nawawi 10",
+            provider: "sunnah_com")
         let target = ReaderOpenTarget.saved(ref, origin: nil)
         XCTAssertEqual(target.hadithNumber, "1500010")
         XCTAssertEqual(target.savedHadithId, ref.hadithId)
+        XCTAssertEqual(target.savedReferenceProvider, "sunnah_com")
+    }
+
+    func testCollectionAndContinueRejectForeignEditionOrProviderProgress() throws {
+        let now = Date(timeIntervalSince1970: 1)
+        let exact = try XCTUnwrap(
+            ReadingPosition.legacy(
+                collectionSlug: "bukhari", providerHadithId: "57", volumeId: "2", updatedAt: 1_000))
+        let foreign = try XCTUnwrap(
+            ReadingPosition.legacy(
+                collectionSlug: "muslim", providerHadithId: "57", volumeId: "2", updatedAt: 1_000))
+        func entry(_ refCollection: String, _ position: ReadingPosition, _ provider: String) -> ProgressEntry {
+            ProgressEntry(
+                collectionSlug: "bukhari",
+                hadith: HadithRef(
+                    hadithId: "local", collectionSlug: refCollection, collectionName: "Source",
+                    volumeId: "2", hadithNumber: "57", arabicText: "", englishText: nil,
+                    referenceDisplay: "57", provider: provider),
+                position: position, updatedAt: now)
+        }
+        let valid = entry("bukhari", exact, "sunnah_now")
+        let origin = ReaderEntrySource.libraryCollection("bukhari")
+        XCTAssertEqual(
+            ReaderOpenTarget.collection(
+                slug: "bukhari", name: "Bukhari", progress: valid, origin: origin
+            ).position, exact)
+        XCTAssertEqual(ContinueWidgetRoute.target(from: [valid])?.position, exact)
+        for invalid in [
+            entry("muslim", exact, "sunnah_now"),
+            entry("bukhari", foreign, "sunnah_now"),
+            entry("bukhari", exact, "sunnah_com"),
+        ] {
+            let target = ReaderOpenTarget.collection(
+                slug: "bukhari", name: "Bukhari", progress: invalid, origin: origin)
+            XCTAssertEqual(target.slug, "bukhari")
+            XCTAssertEqual(target.source, .collection)
+            XCTAssertNil(target.position)
+            XCTAssertNil(target.hadithNumber)
+            XCTAssertNil(ContinueWidgetRoute.target(from: [invalid]))
+        }
+    }
+
+    func testResumeRoutesByAnchorRatherThanPrintedReferenceLabel() throws {
+        let position = try XCTUnwrap(
+            ReadingPosition.legacy(
+                collectionSlug: "bukhari", providerHadithId: "57", volumeId: "2", updatedAt: 1_000))
+        let ref = HadithRef(
+            hadithId: "source-ref", collectionSlug: "bukhari", collectionName: "Bukhari",
+            volumeId: "1", hadithNumber: "812", arabicText: "", englishText: nil,
+            referenceDisplay: "Bukhari 812", provider: "sunnah_now")
+        let entry = ProgressEntry(
+            collectionSlug: "bukhari", hadith: ref, position: position, updatedAt: Date(timeIntervalSince1970: 1))
+        let target = try XCTUnwrap(ContinueWidgetRoute.target(from: [entry]))
+        XCTAssertEqual(target.hadithNumber, "57")
+        XCTAssertEqual(target.volumeId, "2")
+        XCTAssertEqual(target.position, position)
     }
 
     func testAuthoritativeCatalogNeverInventsUnavailableStandardRoutesAndUsesCanonicalArtwork() throws {
@@ -135,7 +222,7 @@ final class ReaderModelsTests: XCTestCase {
     }
 
     @MainActor
-    func testFreshLibraryCoverageUsesFractionAndKeepsUnknownSeparate() throws {
+    func testFreshLibraryCoverageUsesCanonicalCountThenFractionAndKeepsUnknownSeparate() throws {
         let first = LibraryEditionGroup.Edition(slug: "first", name: "First")
         let later = LibraryEditionGroup.Edition(slug: "later", name: "Later")
         let unverified = LibraryEditionGroup.Edition(slug: "unverified", name: "Unverified")
@@ -143,8 +230,12 @@ final class ReaderModelsTests: XCTestCase {
         let laterCoverage = try XCTUnwrap(TranslationCoverage(translated: 500, total: 750))
         let coverage = [first.slug: firstCoverage, later.slug: laterCoverage]
         for editions in [[first, unverified, later], [later, unverified, first]] {
-            XCTAssertEqual(LibraryFreshOpen.bestCoveredEdition(in: editions) { coverage[$0] }, later)
+            XCTAssertEqual(LibraryFreshOpen.bestCoveredEdition(in: editions) { coverage[$0] }, first)
         }
+        let tied = [
+            first.slug: firstCoverage, later.slug: try XCTUnwrap(TranslationCoverage(translated: 600, total: 750)),
+        ]
+        XCTAssertEqual(LibraryFreshOpen.bestCoveredEdition(in: [first, later]) { tied[$0] }, later)
         XCTAssertNil(LibraryFreshOpen.bestCoveredEdition(in: [unverified]) { coverage[$0] })
         XCTAssertNil(TranslationCoverage(translated: 9, total: 8))
         XCTAssertEqual(LibraryFreshOpen.bestCoveredEdition(in: [first, later]) { _ in firstCoverage }, first)
@@ -303,14 +394,15 @@ final class ReaderModelsTests: XCTestCase {
     }
 
     func testMeasuredWindowRetainsExactPassageIdentityAndStopsAtEditionBoundaries() throws {
-        func passage(_ number: Int, volume: String = "v", version: String = "a", id: String? = nil) -> ReaderPageResult
-        {
+        func passage(
+            _ number: Int, volume: String = "v", version: String = "a", id: String? = nil, chapter: String? = nil
+        ) -> ReaderPageResult {
             let canonical = id ?? "canonical-\(number)"
             let row = ReaderHadith(
                 _id: canonical, provider: "layered", canonicalId: canonical, providerHadithId: canonical,
                 collectionSlug: "work", volumeId: volume, chapterId: nil, arabicText: "نص",
                 englishText: nil, narrator: nil, referenceDisplay: "Ref. \(number)", collectionName: "Book",
-                chapterName: nil,
+                chapterName: chapter,
                 authenticity: ReaderAuthenticity(
                     kind: "unverified", normalizedGrade: nil, claimScope: "none", sourceLabel: "Print",
                     sourceName: "Publisher", sourceUrl: "https://example.org", verificationMethod: "unavailable"),
@@ -333,10 +425,12 @@ final class ReaderModelsTests: XCTestCase {
                 originRowHeight: origin, contentHeight: total, viewportHeight: viewport, width: 320,
                 revision: revision)
         }
-        for invalid in [0.0, -1, .nan, .infinity, 800, 1_500] {
+        for invalid in [0.0, -1, .nan, .infinity] {
             XCTAssertNil(window.nextIndex(in: measured(invalid, 1_600)))
         }
         XCTAssertNil(window.nextIndex(in: measured(400, 399)))
+        XCTAssertEqual(window.nextIndex(in: measured(1_500, 1_600)), 17)
+        XCTAssertNil(window.nextIndex(in: measured(4_800, 4_800)))
         XCTAssertEqual(window.nextIndex(in: measured(400, 820)), 17)
         XCTAssertEqual(window.nextIndex(in: measured(340, 340)), 17)
         XCTAssertFalse(window.accepts(passage(18, version: "b")))
@@ -350,6 +444,26 @@ final class ReaderModelsTests: XCTestCase {
                 access: access, generation: generation, account: account, revision: 1, epoch: 1,
                 index: index, origin: origin, channels: .init(arabic: true, translation: true))
         }
+        let nearLimit = measured(340, 4_700)
+        let chapterStart = passage(17, chapter: "First")
+        let nextChapter = passage(18, chapter: "Second")
+        let sameChapter = passage(18, chapter: "First")
+        var boundaryWindow = try XCTUnwrap(ReaderPassageWindow(chapterStart))
+        XCTAssertTrue(ReaderChapterBoundaries.openingIndices(in: chapterStart.items + nextChapter.items).contains(1))
+        XCTAssertFalse(ReaderChapterBoundaries.openingIndices(in: chapterStart.items + sameChapter.items).contains(1))
+        let chapterProbe = try XCTUnwrap(boundaryWindow.probe(nextChapter, for: request(), layout: nearLimit))
+        let plainRowHeight = 60 + Double(Theme.Spacing.xl)
+        let openingRowHeight = plainRowHeight + 44 + Double(Theme.Spacing.md)
+        XCTAssertFalse(
+            boundaryWindow.append(
+                chapterProbe, measured: chapterProbe.measured(width: 320, height: openingRowHeight),
+                current: request(), layout: nearLimit))
+        let sameProbe = try XCTUnwrap(boundaryWindow.probe(sameChapter, for: request(), layout: nearLimit))
+        XCTAssertTrue(
+            boundaryWindow.append(
+                sameProbe, measured: sameProbe.measured(width: 320, height: plainRowHeight),
+                current: request(), layout: nearLimit))
+
         let layout = measured(340, 340)
         let initial = try XCTUnwrap(window.probe(passage(18), for: request(), layout: layout))
         let initialSize = initial.measured(width: 320, height: 290)
@@ -378,7 +492,7 @@ final class ReaderModelsTests: XCTestCase {
         let changed = measured(340, 340, revision: "large")
         XCTAssertFalse(window.append(probe, measured: size, current: after, layout: changed))
         XCTAssertFalse(window.append(probe, measured: size, current: after, layout: measured(330, 340)))
-        for height in [0.0, -1, .nan, .infinity, 800, 1_500] {
+        for height in [0.0, -1, .nan, .infinity, 4_461] {
             let longOrInvalid = probe.measured(width: 320, height: height)
             XCTAssertFalse(window.append(probe, measured: longOrInvalid, current: after, layout: layout))
         }
@@ -408,8 +522,8 @@ final class ReaderModelsTests: XCTestCase {
         XCTAssertEqual(progress.fraction, 0.35)
         XCTAssertEqual(window.nextIndex(in: measured(340, 630, viewport: 800)), 18)
         XCTAssertEqual(window.nextIndex(in: measured(340, 630, viewport: 520)), 18)
-        XCTAssertEqual(window.nextIndex(in: measured(340, 1_559, viewport: 520)), 18)
-        XCTAssertNil(window.nextIndex(in: measured(340, 1_560, viewport: 520)))
+        XCTAssertEqual(window.nextIndex(in: measured(340, 3_119, viewport: 520)), 18)
+        XCTAssertNil(window.nextIndex(in: measured(340, 3_120, viewport: 520)))
         XCTAssertNil(window.nextIndex(in: measured(340, 630, viewport: .infinity)))
         XCTAssertNil(window.nextIndex(in: measured(340, .nan, viewport: 800)))
         XCTAssertEqual(window.rows.map(\.internalId), ["canonical-17", "canonical-18"])
@@ -458,14 +572,22 @@ final class ReaderModelsTests: XCTestCase {
         XCTAssertNil(history.continuationIndex(from: cold, in: scope, layout: layout))
         history.commit(from: cold, to: passage(19), in: scope)
         XCTAssertEqual(history.continuationIndex(from: next, in: scope, layout: layout), 19)
-        for index in 19...29 {
+        for index in 19...30 {
             let demand = request(index: index - 1)
             guard let candidate = window.probe(passage(index), for: demand, layout: layout) else { break }
             let measurement = candidate.measured(width: 320, height: 300)
             XCTAssertTrue(window.append(candidate, measured: measurement, current: demand, layout: layout))
         }
-        XCTAssertLessThan(window.rows.count, 13)
+        XCTAssertEqual(window.rows.count, 14)
         XCTAssertNil(window.nextIndex(in: measured(150, 1_200, viewport: 800)))
+        var longer = try XCTUnwrap(ReaderPassageWindow(passage(17)))
+        let longLayout = measured(900, 1_000)
+        let longProbe = try XCTUnwrap(longer.probe(passage(18), for: request(), layout: longLayout))
+        XCTAssertTrue(
+            longer.append(
+                longProbe, measured: longProbe.measured(width: 320, height: 1_500),
+                current: request(), layout: longLayout))
+        XCTAssertEqual(longer.rows.map(\.internalId), ["canonical-17", "canonical-18"])
     }
 
     func testPinnedEditionRequiresFallbackPermissionOnlyForItsLanguage() {
@@ -679,6 +801,43 @@ final class ReaderModelsTests: XCTestCase {
         XCTAssertEqual(afterWithdrawal.first?.readingEdition.slug, legacy.0)
         XCTAssertNil(LibraryEditionGroup.selection(of: original.0, in: afterWithdrawal))
         XCTAssertEqual(LibraryEditionGroup.visible([unvocalized]).first?.readingEdition.slug, unvocalized.0)
+    }
+
+    func testManualEditionChoiceSavesOnlyTheExactCurrentOwnerAndAdmittedEdition() throws {
+        let defaultsName = "edition-choice-test-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
+        defer { defaults.removePersistentDomain(forName: defaultsName) }
+        let group = try XCTUnwrap(
+            LibraryEditionGroup.visible([
+                ("bukhari", "Sahih al-Bukhari"),
+                ("samt-bukhari", "Samt Bukhari"),
+            ]).first)
+        let scope = UUID()
+        let owner = LibrarySyncSession(id: "session-a", subject: "owner")
+        let sameAccountNewSession = LibrarySyncSession(id: "session-b", subject: owner.subject)
+        let choice = LibraryEditionChoice(workID: group.id, owner: scope, session: owner)
+        let key = LibraryEditionGroup.referencePreference(group.id, subject: owner.subject)
+        XCTAssertNil(defaults.string(forKey: key))
+        XCTAssertFalse(
+            choice.save(
+                "samt-bukhari", in: group, currentOwner: UUID(), currentSession: owner, defaults: defaults))
+        XCTAssertFalse(
+            choice.save(
+                "samt-bukhari", in: group, currentOwner: scope, currentSession: sameAccountNewSession,
+                defaults: defaults))
+        XCTAssertFalse(
+            choice.save(
+                "fawaz-ara-bukhari", in: group, currentOwner: scope, currentSession: owner, defaults: defaults))
+        XCTAssertNil(defaults.string(forKey: key))
+        XCTAssertTrue(
+            choice.save(
+                "samt-bukhari", in: group, currentOwner: scope, currentSession: owner, defaults: defaults))
+        let pinned = defaults.string(forKey: key)
+        XCTAssertEqual(pinned, "samt-bukhari")
+        XCTAssertEqual(
+            group.readingEdition(language: "en", preferred: pinned, recent: "bukhari") { _ in true }.slug,
+            "samt-bukhari")
+        XCTAssertNil(defaults.string(forKey: LibraryEditionGroup.referencePreference(group.id, subject: nil)))
     }
 
     func testLibrarySelectionDoesNotResurfaceAnEditionRemovedFromTheVisibleCatalog() {
@@ -950,5 +1109,20 @@ extension ReaderModelsTests {
         XCTAssertEqual(snapshot.row(locale: "en")?.published, 60)
         XCTAssertEqual(snapshot.row(locale: "en")?.publishedExact, false)
         XCTAssertEqual(snapshot.row(locale: "en")?.unmeasured, 40)
+        var combined = CollectionCoverageSnapshot(
+            arabicDigest: "base", total: 100, packs: packs, installedOnly: false,
+            expiresAt: 1,
+            publisherCoverage: [
+                .init(locale: "en", manifests: ["a", "b"], validUntil: 2, publishedCount: 85)
+            ])
+        XCTAssertEqual(combined.row(locale: "en")?.published, 85)
+        XCTAssertEqual(combined.row(locale: "en")?.publishedExact, true)
+        XCTAssertEqual(combined.row(locale: "en")?.unmeasured, 15)
+        XCTAssertNil(combined.row(locale: "en")?.aiExclusive)
+        XCTAssertNil(combined.row(locale: "en")?.missing)
+        combined.publisherCoverage = [.init(locale: "en", manifests: ["a"], validUntil: 2, publishedCount: 60)]
+        XCTAssertEqual(combined.row(locale: "en")?.publishedExact, false)
+        combined.publisherCoverage = [.init(locale: "en", manifests: ["a", "b"], validUntil: 0, publishedCount: 85)]
+        XCTAssertEqual(combined.row(locale: "en")?.published, 60)
     }
 }

@@ -28,6 +28,24 @@ Guest options and reading languages outside the generation list use the
 same read-only lookup, without substituting English or requesting a job. Shared publication remains disabled. Tests seed a preexisting approved
 head and exercise withdrawal.
 
+The optional `AI_LAYERED_OPENED_R2_CACHE=true` optimization is off by default.
+It serves only finished Arabic-direct results against registered, exact R2
+artifacts. The server rechecks the active Arabic release and delivery grant,
+the verified original, and either the current sharing approval with no
+publisher candidate or the current account, processing grant, publisher gap
+and unexpired versioned private result. It performs no writes or provider
+calls. A miss, pinned publisher, local QA key or explanation uses the full
+verified-byte path. Generation itself still requires the bytes.
+
+Before enabling on a hosted environment, confirm that the published
+content-addressed originals and publisher candidates stay immutable and
+retained until their delivery authorization is removed. A cached observation
+does not probe for out-of-band object corruption or deletion. Measure warm
+and cold routes separately there: probing on a miss may add Convex reads
+before falling back. Mocked hosted fixtures avoid three R2 GETs on a private
+hit with a sparse publisher and two on a shared hit with none. These are
+request counts from tests, not a billing or rollout result.
+
 Automatic challenges and starts carry `automatic: true`. Only isolated
 loopback instances with `AI_ENABLE_V2_GENERATION=true`,
 `AI_ALLOW_UNATTESTED_DEV=true` and `AI_LAYERED_AUTOMATIC_FIXTURE=true` can
