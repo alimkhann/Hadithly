@@ -240,9 +240,17 @@ enum ReaderChapterLine {
 /// and the range is computable from loaded items; otherwise title only.
 enum ReaderVolumeRange {
     static func isFullyCached(pages: [ReaderPageResult]) -> Bool {
-        guard !pages.isEmpty else { return false }
-        guard pages.allSatisfy({ !$0.isPlaceholder }) else { return false }
-        return pages.last?.hasMore == false
+        guard let first = pages.first, first.totalPages == pages.count,
+            let volume = first.items.first?.volumeId, let collection = first.items.first?.collectionSlug,
+            pages.last?.hasMore == false
+        else { return false }
+        return pages.enumerated().allSatisfy { index, page in
+            page.page == index + 1 && page.totalPages == first.totalPages
+                && page.contentVersion == first.contentVersion
+                && page.paginationVersion == first.paginationVersion && !page.items.isEmpty
+                && page.hasMore == (index + 1 < first.totalPages)
+                && page.items.allSatisfy { $0.volumeId == volume && $0.collectionSlug == collection }
+        }
     }
 
     /// First/last provider ids across loaded (non-empty) pages.

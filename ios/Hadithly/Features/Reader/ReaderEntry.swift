@@ -142,10 +142,19 @@ enum GuestReaderEntry {
     }
 }
 
+private struct OpenSavedReader: EnvironmentKey {
+    static let defaultValue: ((HadithRef) -> Void)? = nil
+}
+
 private struct ChangeReferenceEdition: EnvironmentKey {
     static let defaultValue: ((LibraryEditionGroup.Edition, ReviewedReferenceLanding?) -> Void)? = nil
 }
 extension EnvironmentValues {
+    var openSavedReader: ((HadithRef) -> Void)? {
+        get { self[OpenSavedReader.self] }
+        set { self[OpenSavedReader.self] = newValue }
+    }
+
     var changeReaderReference: ((LibraryEditionGroup.Edition, ReviewedReferenceLanding?) -> Void)? {
         get { self[ChangeReferenceEdition.self] }
         set { self[ChangeReferenceEdition.self] = newValue }
@@ -240,7 +249,8 @@ extension View {
                 openPosition: target.position, targetSource: target.source, reviewedLanding: target.reviewedLanding,
                 installedTopicLanding: target.installedTopicLanding,
                 guestPosition: target.guestPosition, dailyTarget: target.dailyTarget,
-                savedHadithId: target.savedHadithId, firstReadingAnchor: target.firstReadingAnchor
+                savedHadithId: target.savedHadithId, firstReadingAnchor: target.firstReadingAnchor,
+                savedReferenceProvider: target.savedReferenceProvider
             )
         }
     }
@@ -302,7 +312,7 @@ private struct ReaderEntryCover<Destination: View>: ViewModifier {
         .onPreferenceChange(ReaderEntryCoverSizes.self) { sourceSizes = $0 }
         .onChange(of: item, initial: true) { previous, target in
             if let target {
-                if previous == nil || retainedCoverGeometry == nil {
+                if previous?.entrySource != target.entrySource || retainedCoverGeometry == nil {
                     retainedCoverGeometry = target.entrySource.flatMap { sourceSizes[$0] }
                 }
                 retainedTarget = target
@@ -331,6 +341,7 @@ private struct PresentedReader<Destination: View>: View {
     var body: some View {
         if let target = item {
             destination(target).id(target.id)
+                .environment(\.openSavedReader, { ref in item = .saved(ref, origin: nil) })
                 .environment(
                     \.changeReaderReference,
                     { edition, landing in

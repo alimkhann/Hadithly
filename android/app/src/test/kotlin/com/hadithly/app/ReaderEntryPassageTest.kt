@@ -13,6 +13,7 @@ import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.ReadingPositionAnchor
 import com.hadithly.app.core.data.SyncHadithSummary
 import com.hadithly.app.core.data.matchesEntryPage
+import com.hadithly.app.core.data.matchesSavedEntry
 import com.hadithly.app.core.data.reference
 import com.hadithly.app.core.data.toBookmark
 import com.hadithly.app.core.data.toFavorite
@@ -53,6 +54,59 @@ class ReaderEntryPassageTest {
         collectionName = "Bukhari",
         authenticity = claim
     )
+
+    @Test
+    fun savedEntryRejectsSameNumberFromAnotherCollectionOrProvider() {
+        assertTrue(original.matchesSavedEntry("saved-9", "bukhari", "9", "sunnah_now"))
+        assertFalse(original.matchesSavedEntry("saved-9", "muslim", "9", "sunnah_now"))
+        assertFalse(original.matchesSavedEntry("saved-9", "bukhari", "9", "sunnah_com"))
+        assertFalse(original.matchesSavedEntry("different-id", "bukhari", "9", null))
+        val offline = original.copy(_id = original.canonicalId)
+        assertTrue(offline.matchesSavedEntry("saved-9", "bukhari", "9", "sunnah_now"))
+        assertFalse(offline.matchesSavedEntry("saved-9", "bukhari", "9", null))
+    }
+
+    @Test
+    fun copyUsesVisibleTextWithItsActualSourceNotAnUnshownFallback() {
+        val row = original.copy(englishText = "Published English")
+        val ai =
+            ReaderTranslation("ai", "Generated", source = "gemini_ai", sourceLabel = "Hadithly AI")
+        fun visible(language: String, enabled: Boolean) = ReaderShare.visibleTranslation(
+            row, language, enabled, null, ai, null, null, null, 1L, "Community", "Hadithly AI"
+        )
+        assertEquals(
+            ReaderCopyTranslation("Published English", "Fixture", false),
+            visible("en", true)
+        )
+        assertEquals(ReaderCopyTranslation("Generated", "Hadithly AI", true), visible("ru", true))
+        assertNull(visible("ru", false))
+        assertNull(visible("ar", true))
+        val shared = CuratedTranslationState.Shared("r", "o", "ru", "community", "Shared text", 2.0)
+        val curated = CuratedTranslationState("shared", shared)
+        val exact = ReaderShare.visibleTranslation(
+            row.copy(sourceEditions = emptyMap()), "ru", true,
+            null, ai, curated, null, null, 1L, "Community", "Hadithly AI"
+        )
+        assertEquals(ReaderCopyTranslation("Shared text", "Community", false), exact)
+        val expired = ReaderShare.visibleTranslation(
+            row.copy(sourceEditions = emptyMap()), "ru", true,
+            null, ai, curated, null, null, 3L, "Community", "Hadithly AI"
+        )
+        assertNull(expired)
+        assertEquals(
+            "— Book · Publisher",
+            ReaderShare.formatCopyText(
+                null,
+                null,
+                false,
+                "Book",
+                null,
+                "Publisher",
+                "Hadith",
+                "AI translation"
+            )
+        )
+    }
 
     @Test
     fun sharedSavedPassageCannotResolveToTheSameNumberFromAnotherSource() {

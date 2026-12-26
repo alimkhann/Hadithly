@@ -321,7 +321,8 @@ struct ResolvedReaderTarget: Equatable, Sendable {
 enum ReaderTargetResolver {
     static func resolve(_ target: ReaderTarget) -> ResolvedReaderTarget {
         let position = target.position.flatMap { candidate in
-            candidate.anchor.collectionSlug == target.collectionSlug ? candidate : nil
+            target.source == .continueReading && candidate.anchor.collectionSlug == target.collectionSlug
+                ? candidate : nil
         }
         return ResolvedReaderTarget(
             source: target.source,

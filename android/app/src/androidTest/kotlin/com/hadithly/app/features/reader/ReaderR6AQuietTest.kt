@@ -740,7 +740,7 @@ class ReaderR6AQuietTest {
     fun volumeCornerAppendsCachedRange() {
         compose.setContent {
             HadithlyTheme {
-                VolumeCornerLabel(title = "Volume 2", range = 58 to 101)
+                VolumeCornerLabel(title = "Volume 2", range = "58" to "101")
             }
         }
         compose.onNodeWithText("Volume 2: 58–101").assertIsDisplayed()

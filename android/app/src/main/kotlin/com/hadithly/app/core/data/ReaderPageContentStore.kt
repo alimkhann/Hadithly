@@ -56,9 +56,6 @@ class ReaderPageContentStore(
         entries.entries.removeAll { now - it.value.storedAt > 120_000_000_000L }
     }
 
-    fun hasCompleteVolume(collection: String, volume: String): Boolean =
-        coverage[Volume(collection, volume)]?.let { it.loaded.cardinality() == it.total } ?: false
-
     fun knownVolumeRange(collection: String, volume: String): Pair<String, String>? {
         val known = coverage[Volume(collection, volume)] ?: return null
         if (known.loaded.cardinality() != known.total) return null
@@ -69,7 +66,15 @@ class ReaderPageContentStore(
 
     private fun rememberCoverage(page: ReaderPageResult, request: Request) {
         val index = page.pageNumber - 1
-        if (index < 0 || index >= page.totalPagesInt || page.items.isEmpty()) return
+        if (index < 0 || index >= page.totalPagesInt || page.items.isEmpty() ||
+            page.hasMore != (index + 1 < page.totalPagesInt) ||
+            page.items.any {
+                it.collectionSlug != request.collection ||
+                    it.volumeId != request.volume
+            }
+        ) {
+            return
+        }
         val key = Volume(request.collection, request.volume)
         val known = coverage[key]?.takeIf { it.total == page.totalPagesInt } ?: Coverage(page.totalPagesInt)
         known.loaded.set(index)

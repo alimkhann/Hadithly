@@ -215,8 +215,8 @@ struct ReaderPassageWindow {
         fileprivate let height: Double
     }
 
-    private static let targetScrollViewports = 2.0
-    private static let maximumResidentPages = 8
+    private static let maximumViewports = 6.0
+    private static let maximumResidentPages = 20
     private var pages: [ReaderPageResult]
     private var admittedRevision: String?
 
@@ -268,9 +268,8 @@ struct ReaderPassageWindow {
         guard !needsReflow(for: layout.revision), layout.width.isFinite, layout.width > 0,
             layout.viewportHeight.isFinite, layout.viewportHeight > 0,
             layout.originRowHeight.isFinite, layout.originRowHeight > 0,
-            layout.originRowHeight < layout.viewportHeight,
             layout.contentHeight.isFinite, layout.contentHeight >= layout.originRowHeight,
-            layout.contentHeight - layout.viewportHeight < Self.targetScrollViewports * layout.viewportHeight,
+            layout.contentHeight < Self.maximumViewports * layout.viewportHeight,
             pages.count < Self.maximumResidentPages, let last = pages.last, last.hasMore,
             last.page < last.totalPages
         else { return nil }
@@ -302,7 +301,8 @@ struct ReaderPassageWindow {
     mutating func append(_ probe: Probe, measured: Measurement?, current: Demand?, layout: Layout?) -> Bool {
         guard current == probe.demand, let layout, layout == probe.layout,
             let measured, measured.probeID == probe.id, measured.width == layout.width,
-            measured.height.isFinite, measured.height > 0, measured.height < layout.viewportHeight,
+            measured.height.isFinite, measured.height > 0,
+            layout.contentHeight + measured.height <= Self.maximumViewports * layout.viewportHeight,
             nextIndex(in: layout) == probe.demand.index,
             accepts(probe.page)
         else { return false }
@@ -416,6 +416,7 @@ final class ReaderModel {
     var dailyTarget: DailyReaderTarget?
     var firstReadingAnchor: ReadingPositionAnchor?
     var savedHadithId: String?
+    var savedReferenceProvider: String?
     private var guestPrimaryPinned = true
     private var firstLayeredTarget: LayeredPassageLocation?
     private var layeredLocales = ["ar"]
@@ -1389,8 +1390,11 @@ final class ReaderModel {
             ReaderVerticalLandingRequest(id: 0, page: .init(volumeId: volumeId, pageIndex: index), landing: .header)
         let retainedRange = volumeId == selectedVolumeId && ReaderVolumeRange.isFullyCached(pages: pages)
             ? ReaderVolumeRange.endpointIDs(pages: pages) : nil
+        let knownRange =
+            pageStore.isCompatible(payload, collection: collectionSlug) && !isLegacyPage(payload)
+            ? pageStore.knownRange(collection: collectionSlug, volume: volumeId) : nil
         return RenderedPageContext(volume: volumes[volumeIndex], volumeNumber: volumeIndex + 1,
-            index: index, payload: payload, range: pageStore.knownRange(collection: collectionSlug, volume: volumeId) ?? retainedRange,
+            index: index, payload: payload, range: knownRange ?? retainedRange,
             landing: landing, generation: pageGeneration, storeGeneration: pageStore.contextVersion)
     }
 
@@ -2010,7 +2014,10 @@ final class ReaderModel {
             else { throw PublishedReadingFailure.unverifiedMapping }
             landingTarget = exact
         } else if targetSource == .saved, canResumeEntry, let savedHadithId, let number = openHadithNumber {
-            guard let exact = try await candidate.savedLocation(hadithId: savedHadithId, number: number) else {
+            guard
+                let exact = try await candidate.savedLocation(
+                    hadithId: savedHadithId, number: number, provider: savedReferenceProvider)
+            else {
                 throw PublishedReadingFailure.unverifiedMapping
             }
             landingTarget = exact
@@ -2448,7 +2455,11 @@ final class ReaderModel {
         }
     }
 
-    private var hasExactEntryIdentity: Bool { dailyTarget != nil || firstReadingAnchor != nil }
+    private var hasExactEntryIdentity: Bool {
+        dailyTarget != nil || firstReadingAnchor != nil
+            || (targetSource == .saved && canResumeEntry && savedHadithId != nil)
+            || (targetSource == .continueReading && openPosition != nil)
+    }
     private func matchesFirstReadingOrDailyLanding(_ hadith: ReaderHadith) -> Bool {
         guard let anchor = firstReadingAnchor else { return matchesDailyLanding(hadith) }
         if let proof = firstLayeredTarget, layeredSession != nil {
@@ -2460,9 +2471,19 @@ final class ReaderModel {
             && hadith.canonicalId == "\(anchor.provider):\(anchor.collectionSlug):\(anchor.providerHadithId)"
     }
 
-    private func hasUniqueLanding(in items: [ReaderHadith]) -> Bool {
-        guard let match = items.first(where: matchesFirstReadingOrDailyLanding) else { return false }
-        return items.filter { $0.providerHadithId == match.providerHadithId }.count == 1
+    private func hasUniqueLanding(in page: ReaderPageResult) -> Bool {
+        if targetSource == .saved, canResumeEntry, let savedHadithId {
+            guard let number = openHadithNumber else { return false }
+            return page.items.filter {
+                $0.matchesSavedEntry(
+                    id: savedHadithId, collection: collectionSlug, number: number, provider: savedReferenceProvider)
+            }.count == 1
+        }
+        if targetSource == .continueReading, let position = openPosition {
+            return position.matchesEntryPage(page)
+        }
+        guard let match = page.items.first(where: matchesFirstReadingOrDailyLanding) else { return false }
+        return page.items.filter { $0.providerHadithId == match.providerHadithId }.count == 1
     }
 
     private func matchesDailyLanding(_ hadith: ReaderHadith) -> Bool {
@@ -2914,7 +2935,7 @@ final class ReaderModel {
                     return
                 }
             }
-            if case .loadingOutline = phase, hasExactEntryIdentity, !hasUniqueLanding(in: result.items) {
+            if case .loadingOutline = phase, hasExactEntryIdentity, !hasUniqueLanding(in: result) {
                 if firstReadingAnchor != nil { pageStore.discardRejected(result, for: request) }
                 if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber) {
                     phase = .failed(.page)
@@ -2992,7 +3013,7 @@ final class ReaderModel {
         else { return false }
         guard let result = offlinePayload(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber),
               !result.items.isEmpty else { return false }
-        if case .loadingOutline = phase, hasExactEntryIdentity, !hasUniqueLanding(in: result.items) {
+        if case .loadingOutline = phase, hasExactEntryIdentity, !hasUniqueLanding(in: result) {
             return false
         }
         usedOfflineForEntry = true
@@ -3748,7 +3769,7 @@ final class ReaderModel {
             hadithId: hadith._id,
             collectionSlug: collection,
             collectionName: hadith.collectionName,
-            volumeId: collection == hadith.collectionSlug ? selectedVolumeId : nil,
+            volumeId: collection == hadith.collectionSlug ? hadith.volumeId : nil,
             hadithNumber: hadith.layeredLegacyAnchor?.providerHadithId ?? hadith.providerHadithId,
             arabicText: hadith.arabicText,
             englishText: hadith.englishText,
@@ -4418,7 +4439,10 @@ final class ReaderPageContentStore {
 
     private func rememberCoverage(_ page: ReaderPageResult, request: Request) {
         let index = page.page - 1
-        guard index >= 0, index < page.totalPages, !page.items.isEmpty else { return }
+        guard index >= 0, index < page.totalPages, !page.items.isEmpty,
+            page.hasMore == (index + 1 < page.totalPages),
+            page.items.allSatisfy({ $0.collectionSlug == request.collection && $0.volumeId == request.volume })
+        else { return }
         let key = Volume(collection: request.collection, volume: request.volume)
         var known = coverage[key].flatMap { $0.total == page.totalPages ? $0 : nil } ?? Coverage(total: page.totalPages)
         known.loaded.insert(index)

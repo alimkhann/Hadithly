@@ -552,9 +552,10 @@ final class ReaderR6ATests: XCTestCase {
 
     func testFullyCachedRequiresCompletePages() {
         XCTAssertTrue(ReaderVolumeRange.isFullyCached(pages: [page(ids: ["57"])]))
-        XCTAssertTrue(ReaderVolumeRange.isFullyCached(
-            pages: [page(ids: ["57"], hasMore: true), page(ids: ["58"], page: 2)]
-        ))
+        XCTAssertTrue(
+            ReaderVolumeRange.isFullyCached(
+                pages: [page(ids: ["57"], totalPages: 2, hasMore: true), page(ids: ["58"], page: 2, totalPages: 2)]
+            ))
         XCTAssertFalse(ReaderVolumeRange.isFullyCached(pages: []))
         XCTAssertFalse(ReaderVolumeRange.isFullyCached(
             pages: [page(ids: ["57"], hasMore: true)]
@@ -562,13 +563,21 @@ final class ReaderR6ATests: XCTestCase {
         XCTAssertFalse(ReaderVolumeRange.isFullyCached(
             pages: [page(ids: [], placeholder: true), page(ids: ["57"], page: 2)]
         ), "a skipped placeholder page means the volume is not fully cached")
+        XCTAssertFalse(ReaderVolumeRange.isFullyCached(pages: [page(ids: ["58"], page: 2, totalPages: 2)]))
+        let changed = ReaderPageResult(
+            items: [hadith(providerHadithId: "58")], page: 2, pageSize: 1,
+            totalPages: 2, hasMore: false, contentVersion: "cv2", paginationVersion: 1, pageKey: "pg2")
+        XCTAssertFalse(
+            ReaderVolumeRange.isFullyCached(pages: [page(ids: ["57"], totalPages: 2, hasMore: true), changed]))
     }
 
     func testCornerTextAppendsRangeOnlyWhenCached() {
         XCTAssertEqual(
             ReaderVolumeRange.cornerText(
                 volumeTitle: "Volume 2",
-                pages: [page(ids: ["57", "58"], hasMore: true), page(ids: ["59"], page: 2)]
+                pages: [
+                    page(ids: ["57", "58"], totalPages: 2, hasMore: true), page(ids: ["59"], page: 2, totalPages: 2),
+                ]
             ),
             "Volume 2: 57–59"
         )

@@ -123,6 +123,7 @@ struct ReaderView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.readerOpeningCoverGeometry) private var openingCoverGeometry
+    @Environment(\.openSavedReader) private var openSavedReader
 
     let collectionSlug: String
     let collectionName: String
@@ -136,6 +137,7 @@ struct ReaderView: View {
     var dailyTarget: DailyReaderTarget?
     var savedHadithId: String?
     var firstReadingAnchor: ReadingPositionAnchor?
+    var savedReferenceProvider: String?
 
     private var reduceMotion: Bool {
         #if DEBUG
@@ -252,6 +254,7 @@ struct ReaderView: View {
     @State private var showReaderMenu = false
     @State private var showSearch = false
     @State private var showSavedShortcut = false
+    @State private var showSavedOpenError = false
     @State private var showBookmarkPlacement = false
     @State private var showQuotaPaywall = false
     @State private var hadithModalPresented = false
@@ -436,6 +439,7 @@ struct ReaderView: View {
                 model?.dailyTarget = dailyTarget
                 model?.firstReadingAnchor = firstReadingAnchor
                 model?.savedHadithId = savedHadithId
+                model?.savedReferenceProvider = savedReferenceProvider
                 model?.updateReadingBinding(currentLibrarySession())
                 model?.offlineStore = environment.offline
                 model?.analytics = environment.analytics
@@ -573,10 +577,15 @@ struct ReaderView: View {
             readerSheet {
                 ReaderSavedShortcutSheet(
                     onOpen: { ref in
-                        showSavedShortcut = false
-                        if let number = ref.hadithNumber, !number.isEmpty {
-                            model?.jumpToHadith(volumeId: ref.volumeId, hadithNumber: number)
+                        guard let openSavedReader, let number = ref.hadithNumber,
+                            !number.isEmpty, !ref.hadithId.isEmpty
+                        else {
+                            showSavedOpenError = true
+                            return
                         }
+                        model?.saveCurrentProgress()
+                        showSavedShortcut = false
+                        openSavedReader(ref)
                     },
                     onEdit: {
                         showSavedShortcut = false
@@ -589,6 +598,9 @@ struct ReaderView: View {
                 // Bookmarks & Notes opens at medium with large available.
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.hidden)
+                .alert("Could not open this collection", isPresented: $showSavedOpenError) {
+                    Button("OK", role: .cancel) {}
+                }
             }
         }
         // Bookmark placement is a centered modal dialog (round 7), rendered
@@ -4102,16 +4114,20 @@ struct HadithBlock: View {
 
     private func copyHadith() {
         guard !model.isLocalPreview else { return }
+        let opened: LayeredGenerationUpdate.Result? =
+            if case .result(let result) = model.openedTranslation(for: hadith) {
+                result
+            } else { nil }
+        let translation = ReaderShare.visibleTranslation(
+            for: hadith, language: language, visible: showsSelectedText, loaded: activeTranslation,
+            curated: model.curatedTranslations[hadith.internalId],
+            draft: model.curatedGeneration[hadith.internalId]?.result, opened: opened,
+            now: Date.now.timeIntervalSince1970 * 1000, locale: locale
+        )
         UIPasteboard.general.string = ReaderShare.copyText(
-            for: hadith,
-            arabicVisible: showsOriginal,
-            translationVisible: showsSelectedText,
-            translationText: hadith.provider == "layered" ? activeTranslation?.translation : displayedTranslation,
-            translationIsAI: activeTranslation?.source == "gemini_ai",
-            locale: locale,
-            translationEdition: hadith.provider == "layered"
-                ? activeTranslation?.layeredCreditLine
-                : hadith.sourceEditions?[language]?.first?.source.label
+            for: hadith, arabicVisible: showsOriginal, translationVisible: showsSelectedText,
+            translationText: translation?.text, translationIsAI: translation?.isAI == true,
+            locale: locale, translationEdition: translation?.source
         )
     }
 
@@ -4279,7 +4295,9 @@ struct HadithBlock: View {
                     .accessibilityIdentifier("reader.publisherEdition")
             } else if language != "ar" {
                 let state = model.curatedTranslations[hadith.internalId]
-                if let shared = state?.translation {
+                if let shared = state?.translation, shared.locale == language,
+                    shared.validUntil > Date.now.timeIntervalSince1970 * 1000
+                {
                     translationText(shared.content)
                     (shared.kind == "gemini_ai" ? Text(verbatim: "Hadithly AI") : Text("Community"))
                         .appFont(.caption)
@@ -4652,7 +4670,8 @@ struct HadithBlock: View {
     private var visibleSharedTranslation: CuratedTranslationState.Shared? {
         guard let editions = hadith.sourceEditions, preferences.translationVisible, language != "ar",
             editions[language]?.first?.text == nil,
-            let shared = model.curatedTranslations[hadith.internalId]?.translation, shared.locale == language
+            let shared = model.curatedTranslations[hadith.internalId]?.translation, shared.locale == language,
+            shared.validUntil > Date.now.timeIntervalSince1970 * 1000
         else { return nil }
         return shared
     }

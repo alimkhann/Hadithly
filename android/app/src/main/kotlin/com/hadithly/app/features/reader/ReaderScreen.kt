@@ -293,7 +293,9 @@ fun ReaderScreen(
     openGuestEpoch: Long? = null,
     savedHadithId: String? = null,
     exactPassage: ReaderEntryPassage? = null,
-    reviewedTopic: ReviewedTopicLanding? = null
+    reviewedTopic: ReviewedTopicLanding? = null,
+    onOpenSavedReference: ((HadithRef) -> Unit)? = null,
+    savedReferenceProvider: String? = null
 ) {
     val app = com.hadithly.app.features.main.rememberApp()
     val localExcerpt =
@@ -319,6 +321,7 @@ fun ReaderScreen(
                 openGuestPosition = openGuestPosition,
                 openGuestEpoch = openGuestEpoch,
                 savedHadithId = savedHadithId,
+                savedReferenceProvider = savedReferenceProvider,
                 exactPassage = exactPassage,
                 reviewedTopic = reviewedTopic
             )
@@ -882,6 +885,7 @@ private fun ReadingView(
     var readerMenuExpanded by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var showReaderSaved by remember { mutableStateOf(false) }
+    var showSavedOpenError by remember { mutableStateOf(false) }
     val headerConfiguration = LocalConfiguration.current
     val headerDensity = LocalDensity.current
     var progressHeaderHeight by remember(
@@ -1792,14 +1796,34 @@ private fun ReadingView(
                     folders = savedFolders,
                     library = viewModel.library,
                     onOpen = { ref ->
-                        showReaderSaved = false
-                        viewModel.navigateToSaved(ref)
+                        if (onOpenSavedReference != null && !ref.hadithNumber.isNullOrBlank() &&
+                            ref.hadithId.isNotBlank()
+                        ) {
+                            viewModel.saveCurrentProgress()
+                            showReaderSaved = false
+                            onOpenSavedReference(ref)
+                        } else if (onOpenSavedReference == null && viewModel.navigateToSaved(ref)) {
+                            showReaderSaved = false
+                        } else {
+                            showSavedOpenError = true
+                        }
                     },
                     onEdit = {
                         showReaderSaved = false
                         onOpenSaved()
                     }
                 )
+                if (showSavedOpenError) {
+                    AlertDialog(
+                        onDismissRequest = { showSavedOpenError = false },
+                        title = { Text(nativeText("Could not open this collection")) },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                showSavedOpenError = false
+                            }) { Text(nativeText("OK")) }
+                        }
+                    )
+                }
             }
         }
     }
@@ -2637,20 +2661,12 @@ private fun ReaderPage(
     val cornerTitle = collectionTitle ?: section?.label ?: selectedVolume?.title?.let {
         volumeCornerTitle(it, localizedVolumeName)
     }
-    val latchedRanges = remember { mutableMapOf<String, Pair<Int, Int>>() }
-    val freshRange = remember(state.volumes, state.selectedVolumeId, state.pages) {
+    val cornerRange = remember(state.selectedVolumeId, state.pages, state.preparedCacheRevision) {
         val volumeId = state.selectedVolumeId ?: return@remember null
-        if (!viewModel.hasKnownVolumeRange(volumeId) &&
-            !ReaderViewModel.isVolumeFullyCached(state.pages)
-        ) {
-            return@remember null
-        }
-        ReaderViewModel.volumeHadithRange(state.volumes, volumeId)
+        val page = state.pages.getOrNull(pageIndex) ?: return@remember null
+        viewModel.knownVolumeRange(volumeId, page)
+            ?: ReaderViewModel.cachedVolumeRange(state.pages, volumeId)
     }
-    if (freshRange != null && state.selectedVolumeId != null) {
-        latchedRanges[state.selectedVolumeId] = freshRange
-    }
-    val cornerRange = latchedRanges[state.selectedVolumeId] ?: freshRange
     // Volume start: the pages list resets on every volume select/jump, so
     // page index 0 with content is the volume's first page. The header slot
     // itself is emitted synchronously (see below); only the header CONTENT
@@ -3096,27 +3112,36 @@ private fun ReaderPage(
         )
         var probe by remember(window, layout) { mutableStateOf<PassageProbe?>(null) }
         var contentHeight by remember(window.origin, layout) { mutableStateOf(0) }
+        var firstHeight by remember(window.origin, layout) { mutableStateOf(0) }
+        val scrolling = listState.isScrollInProgress
         val ready = mayExtend && landing == null && !state.isLoadingPage &&
             state.pendingTurn == null && sourceHadith == null && noteTarget == null &&
             submissionTarget == null && reportTarget == null
-        LaunchedEffect(layout, window, ready, state.publishedPassages, state.readingProfile) {
-            if (!ready) return@LaunchedEffect
+        LaunchedEffect(
+            layout,
+            window,
+            ready,
+            scrolling,
+            state.publishedPassages,
+            state.readingProfile
+        ) {
+            if (!ready || scrolling) return@LaunchedEffect
             viewModel.reflowWindow(layout)
             if (window.nextIndex == null) return@LaunchedEffect
             withFrameNanos { }
-            fun atRest() = !listState.isScrollInProgress && listState.firstVisibleItemIndex <= 1
+            fun atRest() = !listState.isScrollInProgress
             if (!atRest()) return@LaunchedEffect
             val info = listState.layoutInfo
             val first = info.visibleItemsInfo.firstOrNull { it.key == hadiths.first()._id }
-                ?: return@LaunchedEffect
-            if (hadiths.size == 1) {
+            if (first != null) firstHeight = first.size
+            if (hadiths.size == 1 && first != null) {
                 contentHeight =
                     first.offset.coerceAtLeast(0) + first.size + info.beforeContentPadding
             }
-            if (!layout.hasRoom(first.size, contentHeight)) return@LaunchedEffect
+            if (!layout.hasRoom(firstHeight, contentHeight)) return@LaunchedEffect
             var measured = 0
             try {
-                viewModel.extendWindow(window, layout) { row, publication ->
+                viewModel.extendWindow(window, layout, contentHeight) { row, publication ->
                     val next = PassageProbe(row, publication)
                     probe = next
                     val size = next.height.await()
@@ -3761,36 +3786,12 @@ private fun ReaderProgressCapsule(
     }
 }
 
-/**
- * R6A fix: the page-top corner text rule. The WHOLE volume range
- * (`Volume 2: 8–58`) appends only when the volume is fully cached
- * ([ReaderViewModel.isVolumeFullyCached]) and the range is computable from
- * the outline's cumulative counts ([ReaderViewModel.volumeHadithRange]);
- * otherwise the title stands alone. Single-digit volumes render `Title: n`.
- */
-internal fun volumeCornerText(
-    title: String,
-    volumes: List<OutlineVolume>,
-    volumeId: String?,
-    pages: List<ReaderPageResult>,
-): String {
-    val range = volumeId
-        ?.takeIf { ReaderViewModel.isVolumeFullyCached(pages) }
-        ?.let { ReaderViewModel.volumeHadithRange(volumes, it) }
-    return if (range != null) "$title: ${range.first}–${range.second}" else title
+internal fun volumeCornerText(title: String, range: Pair<String, String>?): String = when {
+    range == null || title.isBlank() -> title
+    range.first == range.second -> "$title: ${range.first}"
+    else -> "$title: ${range.first}–${range.second}"
 }
 
-/**
- * R6A page-top corner label: the localized volume title at the leading top
- * corner (start alignment mirrors in RTL), quiet secondary style. The
- * `: first–last` range appends only when the volume is fully cached and
- * computable; otherwise the title stands alone.
- *
- * Round 7: always exactly one line (minLines + maxLines with ellipsis), so
- * the slot height is fixed from first paint — a late-resolving title or
- * range can never shift content. [placeholder] renders the blank slot
- * transparently until the title resolves.
- */
 private val ReaderPreferences.arabicTypeScale: Float
     get() = arabicFontSize / ReaderPreferences.DEFAULT_ARABIC_FONT_SIZE
 private val ReaderPreferences.translationTypeScale: Float
@@ -3801,7 +3802,7 @@ private val ReaderPreferences.headingTypeScale: Float
 @Composable
 internal fun VolumeCornerLabel(
     title: String,
-    range: Pair<Int, Int>?,
+    range: Pair<String, String>?,
     modifier: Modifier = Modifier,
     placeholder: Boolean = false,
     typeScale: Float = 1f,
@@ -3824,7 +3825,7 @@ internal fun VolumeCornerLabel(
         return
     }
     Text(
-        text = if (range != null && title.isNotBlank()) "$title: ${range.first}–${range.second}" else title,
+        text = volumeCornerText(title, range),
         fontSize = (12 * typeScale).sp,
         color = colors.textSecondary,
         textAlign = TextAlign.Start,
@@ -4188,48 +4189,6 @@ internal fun HadithBlock(
     val showsTranslation =
         preferences.translationVisible ||
             (searchSelection != null && searchSelection.locale != "ar")
-    val visibleArabic = hadith.arabicText.takeIf { preferences.arabicVisible }
-    val visibleTranslation: String?
-    val visibleTranslationIsAi: Boolean
-    if (language == "en") {
-        visibleTranslation = (loadedTranslation?.translation ?: hadith.englishText).takeIf { preferences.translationVisible }
-        visibleTranslationIsAi = loadedTranslation?.source == "gemini_ai"
-    } else {
-        visibleTranslation = loadedTranslation?.translation.takeIf { preferences.translationVisible }
-        visibleTranslationIsAi = loadedTranslation?.source == "gemini_ai"
-    }
-
-    val copyHadithLabel = nativeText("Hadith")
-    val copyAiLabel = stringResource(R.string.reader_ai_brand)
-    fun doCopy() {
-        val translationEdition = if (hadith.provider == "layered") {
-            loadedTranslation?.sourceLabel
-        } else {
-            hadith.sourceEditions?.get(language)?.firstOrNull()?.source?.label
-        }
-        val sourceName = if (translationEdition != null && !visibleTranslation.isNullOrBlank()) {
-            val visibleOriginal = hadith.authenticity.sourceName.takeUnless {
-                visibleArabic.isNullOrBlank()
-            }
-            listOfNotNull(visibleOriginal, translationEdition).distinct().joinToString(" · ")
-        } else {
-            hadith.authenticity.sourceName
-        }
-        val text = ReaderShare.formatCopyText(
-            arabicText = visibleArabic,
-            translationText = visibleTranslation,
-            translationIsAi = visibleTranslationIsAi,
-            collectionName = hadith.collectionName,
-            providerHadithId = hadith.providerHadithId,
-            sourceName = sourceName,
-            hadithLabel = copyHadithLabel,
-            aiLabel = copyAiLabel,
-        )
-        clipboardScope.launch {
-            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(hadith.referenceDisplay, text)))
-        }
-    }
-
     val shareUrl = CanonicalHadithUrl.share(savedRef)
     fun doShare(url: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
@@ -4286,6 +4245,41 @@ internal fun HadithBlock(
                 it.content.isNotBlank()
         } ==
             true
+    val copyHadithLabel = nativeText("Hadith")
+    val copyAiLabel = nativeText("AI translation")
+    val copyCommunityLabel = nativeText("Community")
+    val copyAiBrand = stringResource(R.string.reader_ai_brand)
+    fun doCopy() {
+        val original = hadith.arabicText.takeIf { showsArabic && it.isNotBlank() }
+        val translation = ReaderShare.visibleTranslation(
+            hadith, displayLocale, showsTranslation, availablePrimary?.text, loadedTranslation,
+            curatedTranslation, curatedGeneration, openedTranslation, System.currentTimeMillis(),
+            copyCommunityLabel, copyAiBrand
+        )
+        val originalSource =
+            hadith.layeredArabicEdition?.publisher ?: hadith.authenticity.sourceName
+        val source = translation?.takeIf { it.text.isNotBlank() }?.let {
+            listOfNotNull(
+                originalSource.takeIf {
+                    original != null
+                },
+                it.source
+            ).distinct().joinToString(" · ")
+        } ?: originalSource
+        val text = ReaderShare.formatCopyText(
+            arabicText = original,
+            translationText = translation?.text,
+            translationIsAi = translation?.isAi == true,
+            collectionName = hadith.collectionName,
+            providerHadithId = hadith.rangeDisplayNumber,
+            sourceName = source,
+            hadithLabel = copyHadithLabel,
+            aiLabel = copyAiLabel
+        )
+        clipboardScope.launch {
+            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(hadith.readingReference, text)))
+        }
+    }
     val actuallyRendered = if (hadith.provider ==
         "layered"
     ) {
@@ -5449,7 +5443,9 @@ internal fun TranslationSection(
     }
     hadith.sourceEditions?.let { editions ->
         val edition = editions[language]?.firstOrNull()
-        val shared = curatedTranslation?.translation
+        val shared = curatedTranslation?.translation?.takeIf {
+            it.locale == language && it.validUntil > System.currentTimeMillis()
+        }
         val expiry = curatedGeneration?.result?.expiresAt
         var now by remember(expiry) { mutableStateOf(System.currentTimeMillis()) }
         LaunchedEffect(expiry) {

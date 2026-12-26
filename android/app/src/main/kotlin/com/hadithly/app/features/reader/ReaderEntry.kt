@@ -242,7 +242,8 @@ internal fun ReaderEntry(
     target: ReaderOpenTarget,
     onClose: () -> Unit,
     onOpenSaved: () -> Unit = {},
-    onOpenReferenceEdition: ((String, String) -> Unit)? = null
+    onOpenReferenceEdition: ((String, String) -> Unit)? = null,
+    onOpenSavedReference: ((HadithRef) -> Unit)? = null
 ) {
     ReaderEntry(target, content = {
         ReaderScreen(
@@ -256,9 +257,11 @@ internal fun ReaderEntry(
             onClose = onClose,
             onOpenSaved = onOpenSaved,
             onOpenReferenceEdition = onOpenReferenceEdition,
+            onOpenSavedReference = onOpenSavedReference,
             openGuestPosition = target.guestPosition,
             openGuestEpoch = target.guestEpoch,
             savedHadithId = target.savedHadithId,
+            savedReferenceProvider = target.savedReferenceProvider,
             exactPassage = target.exactPassage,
             reviewedTopic = target.reviewedTopic
         )
