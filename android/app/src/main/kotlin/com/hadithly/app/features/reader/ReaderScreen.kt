@@ -5901,7 +5901,7 @@ internal fun ReaderArabicText(
             color = LocalHadithlyColors.current.textPrimary,
             lineHeight = com.hadithly.app.core.theme.ArabicTypefaces.readerLineHeight(
                 fontSize,
-                spacing,
+                spacing
             ),
             textAlign = if (justified) TextAlign.Justify else TextAlign.Start,
             modifier = Modifier.fillMaxWidth().padding(horizontal = margin.dp).testTag("reader.arabic"),
