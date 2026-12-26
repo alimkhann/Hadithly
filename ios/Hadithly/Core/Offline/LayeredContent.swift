@@ -862,9 +862,10 @@ struct LayeredContentClient: Sendable {
         return rows
     }
 
-    func localeCoverage(arabicDigest: String, after: String?, includeAlternatives: Bool = false,
-                        includeCoverage: Bool = false) async throws -> LayeredLocalePage
-    {
+    func localeCoverage(
+        arabicDigest: String, after: String?, includeAlternatives: Bool = false,
+        includeCoverage: Bool = false
+    ) async throws -> LayeredLocalePage {
         var arguments = argumentsForVersion
         arguments["arabicManifestSHA256"] = arabicDigest
         if let after { arguments["after"] = after }
@@ -878,7 +879,7 @@ struct LayeredContentClient: Sendable {
                         "listLayeredLocales", arguments: arguments, limit: 96 * 1024, capturesFailure: true)
                 } catch OfflineDownloadError.convexFunctionFailure(let bytes)
                     where Self.unsupportedArgument(bytes, "includeCoverage")
-                        || Self.unsupportedArgument(bytes, "includeAlternatives")
+                    || Self.unsupportedArgument(bytes, "includeAlternatives")
                 {
                     arguments.removeValue(forKey: "includeCoverage")
                 }
@@ -886,7 +887,9 @@ struct LayeredContentClient: Sendable {
             do {
                 return try await query(
                     "listLayeredLocales", arguments: arguments, limit: 96 * 1024, capturesFailure: true)
-            } catch OfflineDownloadError.convexFunctionFailure(let bytes) where Self.unsupportedArgument(bytes, "includeAlternatives") {
+            } catch OfflineDownloadError.convexFunctionFailure(let bytes)
+                where Self.unsupportedArgument(bytes, "includeAlternatives")
+            {
                 arguments.removeValue(forKey: "includeAlternatives")
             }
         }
@@ -952,13 +955,18 @@ struct LayeredContentClient: Sendable {
         let developmentEnabled = clerkKey?.hasPrefix("pk_test_") == true
         let productionEnabled = false
         #else
-        let isTestFlight = Bundle.main.object(forInfoDictionaryKey: "HadithlyReleaseChannel") as? String == "testflight-beta"
-        let developmentEnabled = isTestFlight
+        let isTestFlight =
+            Bundle.main.object(forInfoDictionaryKey: "HadithlyReleaseChannel") as? String == "testflight-beta"
+        let developmentEnabled =
+            isTestFlight
             && Bundle.main.object(forInfoDictionaryKey: "ProtectedCorpusEnabled") as? String == "YES"
             && clerkKey?.hasPrefix("pk_test_") == true
-        let productionKey = "pk_live_" + Data("clerk.hadithly.app$".utf8)
+        let productionKey =
+            "pk_live_"
+            + Data("clerk.hadithly.app$".utf8)
             .base64EncodedString().replacingOccurrences(of: "=", with: "")
-        let productionEnabled = !isTestFlight
+        let productionEnabled =
+            !isTestFlight
             && Bundle.main.object(forInfoDictionaryKey: "LayeredEdgeProductionEnabled") as? String == "YES"
             && clerkKey == productionKey
         #endif
@@ -978,7 +986,7 @@ struct LayeredContentClient: Sendable {
                 try await requireCurrentAccount()
                 try receipt.verify(bytes)
                 return bytes
-            } catch where Self.canFallbackFromDirectArtifact(error) {
+            } catch  where Self.canFallbackFromDirectArtifact(error) {
                 // A fresh grant check on the old route is still required, including revoked requests.
             }
             try Task.checkCancellation()

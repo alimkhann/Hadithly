@@ -586,7 +586,9 @@ final class OfflineStore {
         }?.manifestSHA256
     }
 
-    func collectionTranslationCoverage(_ slug: String, includeExactCoverage: Bool = false) async -> CollectionCoverageSnapshot? {
+    func collectionTranslationCoverage(_ slug: String, includeExactCoverage: Bool = false) async
+        -> CollectionCoverageSnapshot?
+    {
         guard let client = layeredClient, let installation = layeredInstallation, layeredScopeIsCurrent
         else { return nil }
         let session = layeredSession
@@ -636,7 +638,8 @@ final class OfflineStore {
             for _ in 0..<16 {
                 guard current() else { return nil }
                 let page = try await client.localeCoverage(
-                    arabicDigest: digest, after: cursor, includeAlternatives: true, includeCoverage: includeExactCoverage)
+                    arabicDigest: digest, after: cursor, includeAlternatives: true,
+                    includeCoverage: includeExactCoverage)
                 let accepted = page.items.filter { row in
                     guard let id = row.manifestSHA256, LayeredContent.isDigest(id) else { return false }
                     return !installation.isDenied(id) && (1...total).contains(row.passageCount)
@@ -657,7 +660,8 @@ final class OfflineStore {
                         current(), access.arabic.manifestSHA256 == digest, access.arabic.allowsReading(at: .now)
                     else { return nil }
                     let now = Date.now.timeIntervalSince1970 * 1000
-                    let expiresAt = min(access.arabic.expiresAt, now + 300_000, aggregate.map(\.validUntil).min() ?? .infinity)
+                    let expiresAt = min(
+                        access.arabic.expiresAt, now + 300_000, aggregate.map(\.validUntil).min() ?? .infinity)
                     guard expiresAt > now else { return nil }
                     return .init(
                         arabicDigest: digest, total: total, packs: rows, installedOnly: false,

@@ -952,7 +952,8 @@ extension ReaderModelsTests {
         XCTAssertEqual(snapshot.row(locale: "en")?.unmeasured, 40)
         var combined = CollectionCoverageSnapshot(
             arabicDigest: "base", total: 100, packs: packs, installedOnly: false,
-            expiresAt: 1, publisherCoverage: [
+            expiresAt: 1,
+            publisherCoverage: [
                 .init(locale: "en", manifests: ["a", "b"], validUntil: 2, publishedCount: 85)
             ])
         XCTAssertEqual(combined.row(locale: "en")?.published, 85)

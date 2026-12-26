@@ -253,7 +253,8 @@ final class LayeredContentTests: XCTestCase {
         let prod = "https://giddy-ox-648.eu-west-1.convex.site"
         let devSite = try XCTUnwrap(URL(string: dev))
         let prodSite = try XCTUnwrap(URL(string: prod))
-        func resolve(_ site: URL, _ development: String?, _ production: String?, _ devOn: Bool, _ prodOn: Bool) -> URL? {
+        func resolve(_ site: URL, _ development: String?, _ production: String?, _ devOn: Bool, _ prodOn: Bool) -> URL?
+        {
             LayeredContentClient.directArtifactOrigin(
                 site: site, development: development, production: production,
                 developmentEnabled: devOn, productionEnabled: prodOn)

@@ -10,7 +10,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from local_convex import CLOUD_DEVELOPMENT, LAYERED_EDGE_DEV_SITE, LAYERED_EDGE_PROD_SITE, PRODUCTION, PRODUCTION_CLERK_KEY
+from local_convex import (
+    CLOUD_DEVELOPMENT,
+    LAYERED_EDGE_DEV_SITE,
+    LAYERED_EDGE_PROD_SITE,
+    PRODUCTION,
+    PRODUCTION_CLERK_KEY,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 URL = "http://192.168.10.11:3798"
