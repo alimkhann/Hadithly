@@ -507,7 +507,8 @@ fun ReaderScreen(
                             onOpenSaved = {
                                 viewModel.closeReaderSession()
                                 onOpenSaved()
-                            }
+                            },
+                            onOpenSavedReference = onOpenSavedReference
                         )
                     }
                 }
@@ -876,7 +877,8 @@ private fun ReadingView(
     onOpenPageJump: () -> Unit,
     onShowPaywall: () -> Unit,
     onClose: () -> Unit,
-    onOpenSaved: () -> Unit
+    onOpenSaved: () -> Unit,
+    onOpenSavedReference: ((HadithRef) -> Unit)?
 ) {
     val colors = LocalHadithlyColors.current
     val experience = com.hadithly.app.HadithlyApplication.instance().readerExperience
