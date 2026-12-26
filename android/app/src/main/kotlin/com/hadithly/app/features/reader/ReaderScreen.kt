@@ -606,6 +606,18 @@ fun ReaderScreen(
                         androidx.compose.material3.rememberModalBottomSheetState(
                             skipPartiallyExpanded = false
                         )
+                    val renderedSource = state.publishedPassages.values
+                        .firstNotNullOfOrNull { block ->
+                            if (block.selectedBySearch) {
+                                null
+                            } else {
+                                when (val primary = block.primary) {
+                                    is LayeredReadingTranslation.Available -> primary.option
+                                    is LayeredReadingTranslation.MissingText -> primary.option
+                                    else -> null
+                                }
+                            }
+                        }
                     val settingsScope = rememberCoroutineScope()
                     CompositionLocalProvider(
                         LocalHadithlyColors provides appSettingsColors,
@@ -637,20 +649,7 @@ fun ReaderScreen(
                                                 )
                                             ),
                                             state.translationOptions,
-                                            state.publishedPassages.values
-                                                .firstNotNullOfOrNull { block ->
-                                                    if (block.selectedBySearch) {
-                                                        null
-                                                    } else {
-                                                        when (val primary = block.primary) {
-                                                            is LayeredReadingTranslation.Available ->
-                                                                primary.option
-                                                            is LayeredReadingTranslation.MissingText ->
-                                                                primary.option
-                                                            else -> null
-                                                        }
-                                                    }
-                                                },
+                                            renderedSource,
                                             collectionSlug,
                                             state.referenceSubtitle ?: collectionName,
                                             referenceOptions,
