@@ -466,6 +466,26 @@ final class ReaderR5UITests: XCTestCase {
         chooseAppearance("quiet")
     }
 
+    func testNativeCurlExposesOnlyCommittedPageAccessibility() {
+        let app = edgeFixture(nativeCurl: true)
+        defer { app.terminate() }
+        func assertExposedPage(_ number: String) {
+            let passages = app.staticTexts.matching(identifier: "reader.arabic")
+            let current = passages.matching(NSPredicate(format: "label CONTAINS %@", number)).firstMatch
+            XCTAssertTrue(current.waitForExistence(timeout: 5))
+            XCTAssertEqual(passages.count, 1, "Inactive curl pages must not expose passages")
+        }
+
+        edgeLocation(app, "2:1")
+        assertExposedPage("202")
+        edgeDrag(app, forward: true, slow: true)
+        edgeLocation(app, "3:0")
+        assertExposedPage("301")
+        edgeDrag(app, forward: false, slow: true)
+        edgeLocation(app, "2:1")
+        assertExposedPage("202")
+    }
+
     func testSelectedCurlRequestsUnpreparedPage() {
         let app = edgeFixture(missingNativeNeighbor: true, selectedCurl: true)
         defer { app.terminate() }

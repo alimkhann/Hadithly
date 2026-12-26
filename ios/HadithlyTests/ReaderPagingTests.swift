@@ -22,6 +22,21 @@ final class ReaderPagingTests: XCTestCase {
         XCTAssertNil(intent.update(offset: 900, extent: 900, userScrolling: true, chromeVisible: true))
     }
 
+    func testChromeCountsFirstScrollSampleAfterRestWithoutAccumulatingAcrossGestures() {
+        var intent = ReaderChromeScrollIntent()
+        XCTAssertNil(intent.update(offset: 0, extent: 800, userScrolling: false, chromeVisible: true))
+        XCTAssertEqual(intent.update(offset: 30, extent: 800, userScrolling: true, chromeVisible: true), false)
+        intent.finishGesture()
+        XCTAssertEqual(intent.update(offset: 0, extent: 800, userScrolling: true, chromeVisible: false), true)
+
+        XCTAssertNil(intent.update(offset: 500, extent: 800, userScrolling: false, chromeVisible: true))
+        XCTAssertNil(intent.update(offset: 520, extent: 800, userScrolling: true, chromeVisible: true))
+        intent.finishGesture()
+        XCTAssertNil(intent.update(offset: 530, extent: 800, userScrolling: true, chromeVisible: true))
+        XCTAssertNil(intent.update(offset: 600, extent: 900, userScrolling: true, chromeVisible: true))
+        XCTAssertNil(intent.update(offset: 605, extent: 900, userScrolling: true, chromeVisible: true))
+    }
+
     func testOpeningCoverRetainsMeasuredBookAndIgnoresNonCoverSources() throws {
         let viewport = CGSize(width: 390, height: 844)
         let list = try XCTUnwrap(

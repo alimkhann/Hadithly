@@ -129,11 +129,10 @@ struct ReaderChromeScrollIntent {
     private static let threshold: CGFloat = 24
 
     mutating func reset() { self = Self() }
+    mutating func finishGesture() { travel = 0 }
 
     mutating func update(offset: CGFloat, extent: CGFloat, userScrolling: Bool, chromeVisible: Bool) -> Bool? {
-        guard userScrolling, offset.isFinite, extent.isFinite, extent > 0,
-            offset >= 0, offset <= extent
-        else {
+        guard offset.isFinite, extent.isFinite, extent > 0, offset >= 0, offset <= extent else {
             reset()
             return nil
         }
@@ -141,7 +140,7 @@ struct ReaderChromeScrollIntent {
             previousOffset = offset
             previousExtent = extent
         }
-        guard let previousOffset, previousExtent == extent else {
+        guard userScrolling, let previousOffset, previousExtent == extent else {
             travel = 0
             return nil
         }

@@ -1209,7 +1209,8 @@ struct ReaderView: View {
                 : nil,
             programmaticTurn: nativeTurnRequest,
             content: { context in
-                AnyView(
+                let active = model.isCommitted(context)
+                return AnyView(
                     ReaderPageView(
                         model: model, context: context,
                         arabicFontSize: readingPreferences.arabicFontSize,
@@ -1222,13 +1223,16 @@ struct ReaderView: View {
                         onTap: { toggleChrome(model) },
                         onShowPaywall: { showQuotaPaywall = true },
                         edgeTapsTurnPage: true,
-                        scrollProgress: model.isCommitted(context) ? scrollProgress : nil,
+                        scrollProgress: active ? scrollProgress : nil,
                         onGuestMenuHold: { pauseGuestReadingForMenu(model) },
                         onGuestPageInput: { recordGuestPageInput(model) },
                         onSceneryOffset: { recordSceneryScroll($0, for: context) },
                         onScrollChromeIntent: { applyScrollChromeIntent($0, to: model) }
                     )
+                    .scrollDisabled(!active || pageSettling)
                     .background { readingPageSurface(for: context.id).ignoresSafeArea() }
+                    .allowsHitTesting(active && !pageSettling)
+                    .accessibilityHidden(!active)
                     .environment(environment)
                     .environment(clerk)
                     .environment(\.locale, uiLocale)
@@ -3057,24 +3061,27 @@ struct ReaderPageView: View {
                     }
 
                 }
-                let handleScrollState: (ReaderScrollState) -> Void = { state in
-                    liveAnchorFrames.scrollState = state
-                    handleFrames(liveAnchorFrames.value)
-                    guard isActive else {
+                let trackChrome: (Bool) -> Void = { allowUserScroll in
+                    guard isActive, let scroll = liveAnchorFrames.scrollView, let onScrollChromeIntent else {
                         liveAnchorFrames.chromeIntent.reset()
                         return
                     }
-                    if let scroll = liveAnchorFrames.scrollView, let onScrollChromeIntent {
-                        let inset = scroll.adjustedContentInset
-                        let extent = max(0, scroll.contentSize.height + inset.top + inset.bottom - scroll.bounds.height)
-                        if let show = liveAnchorFrames.chromeIntent.update(
-                            offset: scroll.contentOffset.y + inset.top, extent: extent,
-                            userScrolling: (scroll.isDragging || scroll.isDecelerating) && model.verticalLanding == nil
-                                && !viewportIsResizing(), chromeVisible: model.chromeVisible)
-                        {
-                            onScrollChromeIntent(show)
-                        }
+                    let inset = scroll.adjustedContentInset
+                    let extent = max(0, scroll.contentSize.height + inset.top + inset.bottom - scroll.bounds.height)
+                    if let show = liveAnchorFrames.chromeIntent.update(
+                        offset: scroll.contentOffset.y + inset.top, extent: extent,
+                        userScrolling: allowUserScroll && (scroll.isDragging || scroll.isDecelerating)
+                            && model.verticalLanding == nil && !viewportIsResizing(),
+                        chromeVisible: model.chromeVisible)
+                    {
+                        onScrollChromeIntent(show)
                     }
+                }
+                let handleScrollState: (ReaderScrollState) -> Void = { state in
+                    liveAnchorFrames.scrollState = state
+                    handleFrames(liveAnchorFrames.value)
+                    trackChrome(true)
+                    guard isActive else { return }
                     let scrolled = max(0, topContentInset - state.minY)
                     onSceneryOffset?(state.sceneryOffset)
                     guard let scrollProgress else { return }
@@ -3159,6 +3166,7 @@ struct ReaderPageView: View {
                             ReaderScrollLocator {
                                 liveAnchorFrames.scrollView = $0
                                 handleFrames(liveAnchorFrames.value)
+                                trackChrome(false)
                             }
                         )
                         .background {
@@ -3212,7 +3220,9 @@ struct ReaderPageView: View {
                 .onChange(of: verticalLanding?.id) { _, _ in handleFrames(liveAnchorFrames.value) }
                 .onChange(of: visualSnapshot) { _, _ in handleFrames(liveAnchorFrames.value) }
                 .onChange(of: isActive) { _, active in
+                    liveAnchorFrames.chromeIntent.reset()
                     handleFrames(liveAnchorFrames.value)
+                    trackChrome(false)
                     if active, let state = liveAnchorFrames.scrollState {
                         onSceneryOffset?(state.sceneryOffset)
                     }
@@ -3223,8 +3233,11 @@ struct ReaderPageView: View {
                 .modifier(
                     ReaderScrollActivityModifier(
                         onActivityChanged: { active in
-                            if !active { liveAnchorFrames.chromeIntent.reset() }
                             guard isActive else { return }
+                            if !active {
+                                liveAnchorFrames.chromeIntent.finishGesture()
+                                trackChrome(false)
+                            }
                             model.setViewportActive(active, id: viewportMotionID)
                         },
                         onUserInput: { if isActive { onGuestPageInput() } }
@@ -3233,7 +3246,8 @@ struct ReaderPageView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture(coordinateSpace: .local) { point in
-                if isActive { onGuestPageInput() }
+                guard isActive else { return }
+                onGuestPageInput()
                 let edge = point.x <= viewport.size.width * 0.12 || point.x >= viewport.size.width * 0.88
                 let verticalRange = point.y >= viewport.size.height * 0.15 && point.y <= viewport.size.height * 0.85
                 if !edgeTapsTurnPage || !edge || !verticalRange { onTap() }
