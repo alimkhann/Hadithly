@@ -22,8 +22,10 @@ import {
   collectLegacyReaderVolume,
   getLegacyReaderLayout,
   invalidateLegacyReaderLayouts,
+  LEGACY_READER_LAYOUT_SEMANTICS_VERSION,
   readerVolumeAddress,
   readerVolumeDigestLine,
+  sameReaderVolumeProjection,
 } from "./lib/legacyReaderVolume";
 import type { ReaderVolumeAddress } from "./lib/legacyReaderVolume";
 import { READER_PAGINATION_VERSION } from "./lib/readingPositions";
@@ -120,11 +122,13 @@ export const upsertPage = internalMutation({
         sourceUpdatedAt: currentItem.sourceUpdatedAt ?? now,
       };
       if (existing) {
-        const current = currentHadith(existing);
-        const next = currentHadith({ ...snapshot, _id: existing._id, _creationTime: existing._creationTime });
-        if (readerVolumeDigestLine(current) !== readerVolumeDigestLine(next)) {
-          collectLegacyReaderVolume(changedVolumes, existing);
-          collectLegacyReaderVolume(changedVolumes, next);
+        if (existing.provider === "sunnah_now" && (existing.volumeId !== undefined || snapshot.volumeId !== undefined)) {
+          const current = currentHadith(existing);
+          const next = currentHadith({ ...snapshot, _id: existing._id, _creationTime: existing._creationTime });
+          if (!sameReaderVolumeProjection(current, next)) {
+            collectLegacyReaderVolume(changedVolumes, existing);
+            collectLegacyReaderVolume(changedVolumes, next);
+          }
         }
         await ctx.db.replace(existing._id, snapshot);
         ids.push(existing._id);
@@ -234,6 +238,7 @@ export const getLegacyReaderVolumePage = internalQuery({
     if (!Number.isFinite(args.pageSize)) return null;
     const layout = await getLegacyReaderLayout(ctx, args);
     if (layout?.paginationVersion !== READER_PAGINATION_VERSION ||
+        layout.semanticsVersion !== LEGACY_READER_LAYOUT_SEMANTICS_VERSION ||
         layout.passages.length !== args.expectedCount) return null;
     const pages = chunkReaderItems(layout.passages, args.pageSize, passage => passage.characters);
     const targetHadithNumber = args.targetHadithNumber;
@@ -287,6 +292,7 @@ export const materializeLegacyReaderVolume = internalMutation({
     const fields = {
       ...args,
       paginationVersion: READER_PAGINATION_VERSION,
+      semanticsVersion: LEGACY_READER_LAYOUT_SEMANTICS_VERSION,
       contentVersion,
       passages: items.map(row => ({
         id: row._id, providerHadithId: row.providerHadithId, characters: readerHadithCharacters(row),

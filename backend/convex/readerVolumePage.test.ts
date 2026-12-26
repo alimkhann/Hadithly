@@ -6,6 +6,7 @@ import { convexTest } from "convex-test";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import * as provider from "./lib/sunnahNow";
+import { LEGACY_READER_LAYOUT_SEMANTICS_VERSION, readerVolumeDigestLine, sameReaderVolumeProjection } from "./lib/legacyReaderVolume";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -468,4 +469,60 @@ test("text revisions and volume moves invalidate both affected layouts without c
   expect(await t.mutation(internal.hadiths.upsertPage, { items: [{ ...updated, volumeId: "2" }] })).toEqual([firstId]);
   expect(await fast(oldAddress, 2)).toBeNull();
   expect(await fast(newAddress, 1)).toBeNull();
+});
+
+
+test("a missing or obsolete layout semantics version falls back to current content identity", async () => {
+  const t = convexTest(schema, modules);
+  const address = { collectionSlug, volumeId: "1" };
+  const request = { ...address, page: 1, pageSize: 1 };
+  const rows = volumeItems("1", 1, 2);
+  await t.mutation(internal.collections.upsertOutline, {
+    collectionSlug, volumes: provider.aggregateVolumeOutline(rows),
+  });
+  await t.mutation(internal.hadiths.upsertPage, { items: rows });
+  const baseline = await t.action(api.actions.hadithData.getReaderPage, request);
+  expect(await t.mutation(internal.hadiths.materializeLegacyReaderVolume, address)).toBe(true);
+  vi.stubEnv("HADITHLY_LEGACY_READER_PAGE_LAYOUT", "true");
+  const layout = () => t.run(ctx => ctx.db.query("legacyReaderVolumeLayouts").unique());
+  expect((await layout())?.semanticsVersion).toBe(LEGACY_READER_LAYOUT_SEMANTICS_VERSION);
+  for (const semanticsVersion of [undefined, LEGACY_READER_LAYOUT_SEMANTICS_VERSION - 1]) {
+    const prior = await layout();
+    if (!prior) throw new Error("Missing fixture layout");
+    await t.run(ctx => ctx.db.patch(prior._id, {
+      semanticsVersion, contentVersion: "cv1:" + "0".repeat(64),
+    }));
+    expect(await t.query(internal.hadiths.getLegacyReaderVolumePage, {
+      ...address, expectedCount: 2, requestedPage: 1, pageSize: 1,
+    })).toBeNull();
+    expect(await t.action(api.actions.hadithData.getReaderPage, request)).toEqual(baseline);
+    expect(await t.mutation(internal.hadiths.materializeLegacyReaderVolume, address)).toBe(true);
+    expect((await layout())?.semanticsVersion).toBe(LEGACY_READER_LAYOUT_SEMANTICS_VERSION);
+    expect(await t.action(api.actions.hadithData.getReaderPage, request)).toEqual(baseline);
+  }
+});
+
+test("write-time projection equality is equivalent to exact digest input equality", () => {
+  const [row] = volumeItems("1", 1, 1);
+  const reversedClaim = Object.fromEntries(Object.entries(row.authenticity).reverse()) as typeof row.authenticity;
+  const variants = [
+    { ...row, authenticity: reversedClaim },
+    { ...row, authenticity: { ...row.authenticity, sourceLabel: "Different source label" } },
+    { ...row, chapterId: "other" },
+    { ...row, volumeId: undefined },
+    { ...row, englishText: "" },
+    { ...row, arabicText: "أ".repeat(row.arabicText.length) },
+    { ...row, narrator: "Synthetic narrator" },
+    { ...row, narratorAr: "نص تجريبي" },
+    { ...row, referenceDisplay: "Different reference" },
+    { ...row, collectionName: "Different collection name" },
+    { ...row, bookName: "Different book name" },
+    { ...row, chapterName: "Different chapter name" },
+    { ...row, canonicalId: "sunnah_now:bukhari:2" },
+    { ...row, sourceUpdatedAt: 999 },
+  ];
+  for (const variant of variants) {
+    expect(sameReaderVolumeProjection(row, variant))
+      .toBe(readerVolumeDigestLine(row) === readerVolumeDigestLine(variant));
+  }
 });

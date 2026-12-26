@@ -145,6 +145,18 @@ when text, ordering or authenticity changes. A missing, superseded, oversized,
 incomplete, or unsupported layout falls back to the existing Reader. A layout
 does not change the existing rights model or claims in its rows.
 
+The stored layout has a separate internal semantics version. Increment
+`LEGACY_READER_LAYOUT_SEMANTICS_VERSION` whenever a code change can alter the
+derived Reader identity, normalized authenticity, or any field feeding
+`readerVolumeDigestLine`, even if the native pagination version and raw rows
+still match. A layout without the current internal version is not served;
+the authoritative fallback and explicit materialization rebuild its hash.
+Write-time invalidation compares the same ordered digest fields directly,
+without serializing the complete Arabic and translation text twice. Only
+the small structured authenticity claim uses canonical comparison when
+needed; unrelated providers and rows without either volume skip projection
+comparison entirely.
+
 The path is **off by default**. For an authorized local or Development canary,
 first prepare the exact collection and volume with
 `hadiths:materializeLegacyReaderVolume`, then set
@@ -166,6 +178,16 @@ outline. They are not hosted billing bytes, storage receipts, or a latency
 claim. The original page key and content version, all passage IDs, and the public
 response match for the tested exact, ordinal, missing-label and out-of-range
 requests.
+
+An independent anonymous Convex instance on Omarchy also replayed the
+800-passage exact open with byte-identical JSON replies. Before preparing
+the layout, the uncached volume query read 800 documents and 1,191,888 DB
+bytes; the prepared query read two documents and 75,806 bytes (93.6% less).
+The one-time preparation read 801 documents and 1,192,120 bytes and wrote
+one 65,002-byte layout. These measurements preceded the addition of the
+small internal version field. The unchanged outline is excluded from page
+counts. The test did not measure write-time projection comparison CPU,
+hosted billing, or projected savings across arbitrary volume sizes.
 
 ## Legacy offline dumps
 
