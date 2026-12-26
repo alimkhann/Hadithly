@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { assert, describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
 import schema from "./schema";
 import {
@@ -191,8 +191,7 @@ describe("resolveCanonicalLink query", () => {
       collectionSlug: "bukhari",
       providerHadithId: "57",
     });
-    expect(result.status).toBe("resolved");
-    if (result.status !== "resolved") return;
+    assert(result.status === "resolved", "Expected the exact licensed passage");
     expect(result.canonicalId).toBe("sunnah_now:bukhari:57");
     expect(result.readerTarget).toEqual({
       canonicalId: "sunnah_now:bukhari:57",
@@ -204,13 +203,11 @@ describe("resolveCanonicalLink query", () => {
     expect(result.contentVersion).toBe(77);
     expect(result.sourceName).toBe("Licensed Source");
     expect(result.authenticity.kind).toBe("collection_scope");
-    expect(result.text.visible).toBe(true);
-    if (result.text.visible) {
-      expect(result.text.arabicText).toBe("نَحْوُ نَصٍّ عَرَبِيٍّ");
-      expect(result.text.providerEnglish).toBe("A provider English rendering.");
-      expect(result.text.translation).toBeUndefined();
-      expect(result.text.translationRequested).toBe(false);
-    }
+    assert(result.text.visible, "The licensed passage must expose its text");
+    expect(result.text.arabicText).toBe("نَحْوُ نَصٍّ عَرَبِيٍّ");
+    expect(result.text.providerEnglish).toBe("A provider English rendering.");
+    expect(result.text.translation).toBeUndefined();
+    expect(result.text.translationRequested).toBe(false);
   });
 
   test("resolves the requested translation and labels RTL", async () => {
@@ -235,8 +232,7 @@ describe("resolveCanonicalLink query", () => {
       providerHadithId: "57",
       locale: "ur",
     });
-    expect(result.status).toBe("resolved");
-    if (result.status !== "resolved" || !result.text.visible) return;
+    assert(result.status === "resolved" && result.text.visible, "Expected the licensed passage with visible text");
     expect(result.text.translationRequested).toBe(true);
     expect(result.text.translation).toEqual({
       language: "ur",
@@ -270,8 +266,15 @@ describe("resolveCanonicalLink query", () => {
       providerHadithId: "57",
       locale: "es-419",
     });
-    if (result.status !== "resolved" || !result.text.visible) return;
-    expect(result.text.translation?.language).toBe("es");
+    assert(result.status === "resolved" && result.text.visible, "Expected the licensed passage with visible text");
+    expect(result.text.translation).toEqual({
+      language: "es",
+      content: "Traducción al español",
+      sourceKind: "official",
+      sourceLabel: "Official",
+      isRTL: false,
+    });
+    expect(result.text.translationRequested).toBe(true);
     expect(result.text.translationFallback).toBe(true);
   });
 
@@ -283,7 +286,7 @@ describe("resolveCanonicalLink query", () => {
       providerHadithId: "57",
       locale: "zz",
     });
-    if (result.status !== "resolved" || !result.text.visible) return;
+    assert(result.status === "resolved" && result.text.visible, "Expected the licensed passage with visible text");
     expect(result.text.translation).toBeUndefined();
     expect(result.text.translationRequested).toBe(true);
     expect(result.text.translationFallback).toBe(true);
@@ -303,26 +306,37 @@ describe("resolveCanonicalLink query", () => {
       }),
     );
     await t.run(async (ctx) => {
-      await ctx.db.insert("hadiths", {
+      const hadithId = await ctx.db.insert("hadiths", {
         provider: "sunnah_now" as const,
         providerHadithId: "57",
         collectionSlug: "bukhari",
         arabicText: "نَحْوُ نَصٍّ عَرَبِيٍّ",
+        englishText: "Unverified provider fixture",
         referenceDisplay: "Bukhari · Hadith 57",
         collectionName: "Sahih al-Bukhari",
         licenseRecordId: license,
         createdAt: 2,
       });
+      await ctx.db.insert("translations", {
+        hadithId,
+        language: "ur",
+        content: "Unverified translation fixture",
+        source: "official",
+        sourceLabel: "Official",
+        status: "live",
+        isDefault: true,
+        groundingUsed: false,
+        createdAt: 3,
+        updatedAt: 3,
+      });
     });
     const result = await t.query(api.hadiths.resolveCanonicalLink, {
       collectionSlug: "bukhari",
       providerHadithId: "57",
+      locale: "ur",
     });
-    expect(result.status).toBe("resolved");
-    if (result.status !== "resolved") return;
-    expect(result.text.visible).toBe(false);
-    if (result.text.visible) return;
-    expect("arabicText" in result.text).toBe(false);
+    assert(result.status === "resolved", "Expected the unverified passage reference");
+    expect(result.text).toEqual({ visible: false, translationRequested: true });
     expect(result.authenticity.kind).toBe("unverified");
   });
 
@@ -356,17 +370,17 @@ describe("resolveCanonicalLink query", () => {
       providerHadithId: "57",
       pos: "anchor:mid",
     });
-    if (malformed.status === "resolved") {
-      expect(malformed.positionVersion).toBeUndefined();
-    }
+    assert(malformed.status === "resolved", "Malformed position must not hide an existing passage");
+    expect(malformed.canonicalId).toBe("sunnah_now:bukhari:57");
+    expect(malformed.positionVersion).toBeUndefined();
     const wellFormed = await t.query(api.hadiths.resolveCanonicalLink, {
       collectionSlug: "bukhari",
       providerHadithId: "57",
       pos: "v12",
     });
-    if (wellFormed.status === "resolved") {
-      expect(wellFormed.positionVersion).toBe(12);
-    }
+    assert(wellFormed.status === "resolved", "Expected the valid position on the same passage");
+    expect(wellFormed.canonicalId).toBe(malformed.canonicalId);
+    expect(wellFormed.positionVersion).toBe(12);
   });
 
   test("resolved links carry volume and chapter canonical targets", async () => {
@@ -390,8 +404,8 @@ describe("resolveCanonicalLink query", () => {
       collectionSlug: "muslim",
       providerHadithId: "100",
     });
-    expect(result.status).toBe("resolved");
-    if (result.status !== "resolved") return;
+    assert(result.status === "resolved", "Expected the exact seeded volume and chapter");
+    expect(result.canonicalId).toBe("sunnah_now:muslim:100");
     expect(result.volumeId).toBe("3");
     expect(result.chapterId).toBe("12");
     expect(result.chapterName).toBe("The Book of Faith");
@@ -419,9 +433,11 @@ describe("resolveCanonicalLink query", () => {
       providerHadithId: "57",
       locale: "ur",
     });
-    if (result.status !== "resolved" || !result.text.visible) return;
+    assert(result.status === "resolved" && result.text.visible, "Expected the licensed passage with visible text");
     expect(result.text.translation).toBeUndefined();
+    expect(result.text.translationRequested).toBe(true);
     expect(result.text.translationFallback).toBe(true);
+    expect(result.text.providerEnglish).toBe("A provider English rendering.");
   });
 });
 

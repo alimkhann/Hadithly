@@ -189,8 +189,21 @@ describe("deletion boundary", () => {
     expect(state.submissions).toHaveLength(0);
     expect(state.reports).toHaveLength(0);
     expect(state.contributed).toBeNull();
-    expect(state.generated?.generatedByUserId).toBeUndefined();
-    expect(state.audit?.actorUserId).toBeUndefined();
+    expect(state.generated).toMatchObject({
+      _id: seeded.generatedTranslationId,
+      content: "generated",
+      language: "fr",
+      source: "gemini_ai",
+      status: "live",
+    });
+    expect(state.generated).not.toHaveProperty("generatedByUserId");
+    expect(state.audit).toMatchObject({
+      _id: seeded.auditId,
+      action: "test",
+      targetType: "translation",
+      targetId: seeded.generatedTranslationId,
+    });
+    expect(state.audit).not.toHaveProperty("actorUserId");
   });
 });
 
