@@ -33,6 +33,7 @@ import com.hadithly.app.core.data.ReadingWidthClass
 import com.hadithly.app.core.data.TranslationAllowance
 import com.hadithly.app.core.data.TranslationFailure
 import com.hadithly.app.core.data.matchesEntryPage
+import com.hadithly.app.core.data.matchesSavedEntry
 import com.hadithly.app.core.data.volumeIdForProviderReference
 import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.offline.DevelopmentContent
@@ -141,7 +142,8 @@ class ReaderViewModel(
     private val openGuestEpoch: Long? = null,
     private val savedHadithId: String? = null,
     private val exactPassage: ReaderEntryPassage? = null,
-    private val reviewedTopic: ReviewedTopicLanding? = null
+    private val reviewedTopic: ReviewedTopicLanding? = null,
+    private val savedReferenceProvider: String? = null
 ) : ViewModel() {
     private var guestLandingPending = false
     private var measuredGuestCapture: MeasuredGuestCapture? = null
@@ -735,6 +737,7 @@ class ReaderViewModel(
     internal suspend fun extendWindow(
         current: ReaderPassageWindow,
         layout: ReaderPassageWindow.Layout,
+        contentHeight: Int,
         measure: suspend (ReaderHadith, LayeredPublishedPassage) -> Int
     ) {
         val session = layeredSession ?: return
@@ -776,7 +779,7 @@ class ReaderViewModel(
         if (!valid() || !session.permits(block)) return
         val height = measure(row, block)
         currentCoroutineContext().ensureActive()
-        if (!layout.accepts(height) || !valid() || !session.permits(block)) return
+        if (!layout.accepts(height, contentHeight) || !valid() || !session.permits(block)) return
         val translation = (block.primary as? LayeredReadingTranslation.Available)?.text
         window = expanded
         _state.update {
@@ -1153,7 +1156,6 @@ class ReaderViewModel(
             translationAllowances = if (sameVolume) it.translationAllowances else emptyMap()) }
         if (!offline) restoreCachedNeighbors()
         trimPageSlots()
-        collapseToFocused()
         scheduleTranslationsForCurrentPage()
         if (!offline) cacheAdjacentVolumes()
         if (!offline) prefetchForwardIfNeeded()
@@ -1226,7 +1228,10 @@ class ReaderViewModel(
             0, ReaderVerticalLandingPage(state.selectedVolumeId.orEmpty(), index), ReaderVerticalLanding.Header)
     }
 
-    fun hasKnownVolumeRange(volume: String) = pageStore.hasCompleteVolume(collectionSlug, volume)
+    fun knownVolumeRange(volume: String, page: ReaderPageResult): Pair<String, String>? =
+        pageStore.knownVolumeRange(collectionSlug, volume).takeIf {
+            !page.isLegacyPage() && pageStore.isCompatible(page, collectionSlug)
+        }
 
     fun closeReaderSession() {
         saveCurrentProgress(flushGuest = true)
@@ -1488,18 +1493,22 @@ class ReaderViewModel(
     /** Adjacent source-provided volumes in outline order. */
     fun previousVolume(): OutlineVolume? {
         val state = _state.value
-        val index = state.volumes.indexOfFirst { it.volumeId == state.selectedVolumeId }
-        if (index < 1) return null
-        return state.volumes.take(index).lastOrNull { layeredSession == null || it.hadithCount > 0 }
+        return ReaderPagePills.neighboringVolume(
+            ReaderPageTurn.PREVIOUS,
+            state.volumes,
+            state.selectedVolumeId,
+            isLayeredReading
+        )
     }
 
     fun nextVolume(): OutlineVolume? {
         val state = _state.value
-        val index = state.volumes.indexOfFirst { it.volumeId == state.selectedVolumeId }
-        return state.volumes.drop(index + 1).firstOrNull {
-            layeredSession == null ||
-                it.hadithCount > 0
-        }
+        return ReaderPagePills.neighboringVolume(
+            ReaderPageTurn.NEXT,
+            state.volumes,
+            state.selectedVolumeId,
+            isLayeredReading
+        )
     }
 
     internal fun pagePills(): ReaderPagePills.State {
@@ -1517,6 +1526,7 @@ class ReaderViewModel(
             atLoadedPage = loaded,
             volumes = state.volumes,
             selectedVolumeId = state.selectedVolumeId,
+            skipEmptyVolumes = isLayeredReading
         )
         if (active == null || state.pageIndex == 0) return pills
         val previous = turns.previous(state.pageIndex)
@@ -1539,6 +1549,10 @@ class ReaderViewModel(
     }
 
     fun toggleChrome() = _state.update { it.copy(chromeVisible = !it.chromeVisible) }
+
+    internal fun setChromeVisible(visible: Boolean) {
+        _state.update { if (it.chromeVisible == visible) it else it.copy(chromeVisible = visible) }
+    }
 
     /**
      * R6 round 3: any horizontal or vertical scroll collapses to the focused
@@ -1851,7 +1865,7 @@ class ReaderViewModel(
                 }
                 val located = try {
                     if (savedHadithId != null && targetSource == ReaderTargetSource.SAVED) {
-                        candidate.savedLocation(savedHadithId, number)
+                        candidate.savedLocation(savedHadithId, number, savedReferenceProvider)
                     } else {
                         candidate.location(address, position?.volumeId ?: volumeHint)
                     }
@@ -2118,36 +2132,32 @@ class ReaderViewModel(
         fun volumeTitleNumber(title: String): Int? =
             Regex("^Volume\\s+(\\d+)$").find(title.trim())?.groupValues?.get(1)?.toIntOrNull()
 
-        /**
-         * R6A: global hadith range (first to last, 1-based) for [volumeId]
-         * from the outline's cumulative source-provided counts. Null when the
-         * outline is missing, any count is non-positive, or the volume is
-         * absent — the corner label then shows the title only.
-         */
-        fun volumeHadithRange(
-            volumes: List<OutlineVolume>,
-            volumeId: String,
-        ): Pair<Int, Int>? {
-            if (volumes.isEmpty()) return null
-            var lower = 0
-            for (volume in volumes) {
-                val count = volume.hadithCount.toInt()
-                if (count <= 0) return null
-                val first = lower + 1
-                val last = lower + count
-                if (volume.volumeId == volumeId) return first to last
-                lower = last
+        fun cachedVolumeRange(
+            pages: List<ReaderPageResult>,
+            volumeId: String
+        ): Pair<String, String>? {
+            val firstPage = pages.firstOrNull() ?: return null
+            val collection = firstPage.items.firstOrNull()?.collectionSlug ?: return null
+            if (firstPage.totalPagesInt != pages.size || pages.last().hasMore ||
+                pages.withIndex().any { (index, page) ->
+                    page.pageNumber != index + 1 || page.totalPages != firstPage.totalPages ||
+                        page.contentVersion != firstPage.contentVersion ||
+                        page.paginationVersion != firstPage.paginationVersion ||
+                        page.hasMore != (index + 1 < firstPage.totalPagesInt) ||
+                        page.items.isEmpty() ||
+                        page.items.any {
+                            it.volumeId != volumeId ||
+                                it.collectionSlug != collection
+                        }
+                }
+            ) {
+                return null
             }
-            return null
+            val first = firstPage.items.first().rangeDisplayNumber ?: return null
+            val last = pages.last().items.last().rangeDisplayNumber ?: return null
+            return first to last
         }
 
-        /**
-         * R6A: true when every page of the selected volume is in the local
-         * cache — non-empty, no page still fetching forward, no
-         * skipped-by-jump placeholder. The corner range appends only then.
-         */
-        fun isVolumeFullyCached(pages: List<ReaderPageResult>): Boolean =
-            pages.isNotEmpty() && pages.none { it.hasMore || it.isPlaceholder }
     }
 
     fun selectVolume(volumeId: String) {
@@ -2525,6 +2535,14 @@ class ReaderViewModel(
         }
         val passage = exactPassage
         if (passage != null) return passage.matchesLanding(result, target)
+        if (targetSource == ReaderTargetSource.SAVED && savedHadithId != null &&
+            canResumeLayeredEntry
+        ) {
+            val number = openHadithNumber ?: return false
+            return result.items.count {
+                it.matchesSavedEntry(savedHadithId, collectionSlug, number, savedReferenceProvider)
+            } == 1
+        }
         val saved = accountBoundEntryPosition
         if (saved != null) {
             return saved.matchesEntryPage(result)
@@ -2598,10 +2616,6 @@ class ReaderViewModel(
         restoreCachedNeighbors()
         requestRecentLanding(index)
         trimPageSlots()
-        // A settled scroll (user swipe or pill/edge turn) lands focused:
-        // the menu is closed by the screen observing the page index, and
-        // the chrome collapses here with no haptic.
-        collapseToFocused()
         val pages = _state.value.pages
         if (index in pages.indices && pages[index].isPlaceholder) {
             s.selectedVolumeId?.let { loadPage(index, it) }
@@ -2809,27 +2823,16 @@ class ReaderViewModel(
         return true
     }
 
-    /**
-     * R6 round 3: a reader Saved-sheet row navigates exact. A stored
-     * volume id wins; otherwise the volume locator resolves the number;
-     * a stale number degrades to the first volume's start.
-     */
     fun navigateToSaved(ref: HadithRef): Boolean {
-        val volumes = _state.value.volumes
-        if (volumes.isEmpty()) return false
-        val number = ref.hadithNumber
-        val storedVolume = volumes.firstOrNull { it.volumeId == ref.volumeId }?.volumeId
-        if (number.isNullOrBlank()) {
-            if (storedVolume != null) {
-                selectVolume(storedVolume)
-                return true
-            }
-            return false
-        }
-        val volumeId = storedVolume
-            ?: volumeIdForHadithNumber(number, volumes)
-            ?: volumes.first().volumeId
-        jumpToHadith(volumeId, number)
+        if (ref.collectionSlug != collectionSlug) return false
+        val number = ref.hadithNumber?.takeIf(String::isNotBlank) ?: return false
+        val state = _state.value
+        val row = state.pages.flatMap { it.items }.singleOrNull {
+            it.matchesSavedEntry(ref.hadithId, ref.collectionSlug, number, ref.provider)
+        } ?: return false
+        val volumeId = row.volumeId?.takeIf { id -> state.volumes.any { it.volumeId == id } }
+            ?: return false
+        jumpToHadith(volumeId, if (row.provider == "layered") row.canonicalId else number)
         return true
     }
 
@@ -3746,7 +3749,7 @@ class ReaderViewModel(
 
     // Saved data
 
-    private fun refFor(hadith: ReaderHadith) = hadith.savedReference(_state.value.selectedVolumeId)
+    private fun refFor(hadith: ReaderHadith) = hadith.savedReference()
 
     fun isBookmarked(hadith: ReaderHadith) = library.isBookmarked(hadith._id)
 

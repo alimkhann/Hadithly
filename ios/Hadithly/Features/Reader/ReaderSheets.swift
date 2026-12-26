@@ -518,6 +518,7 @@ struct CollectionOutlineSheet: View {
         var preferences = ReaderPreferences()
         preferences.arabicVisible = arabicVisible
         preferences.translationVisible = translationVisible
+        preferences.translationLocale = model.language
         return preferences
     }
 
@@ -761,7 +762,7 @@ struct CollectionOutlineSheet: View {
         let arabic = localized == nil ? chapter.arabicTitle : chapter.title
         let display = ReaderChapterLine.displayTitle(
             title: localized ?? chapter.title, arabicTitle: arabic,
-            arabicVisible: true, translationVisible: model.language != "ar")
+            arabicVisible: arabicVisible, translationVisible: translationVisible && model.language != "ar")
         return Button {
             model.selectChapter(volumeId: volume.volumeId, chapter: chapter); dismiss()
         } label: {

@@ -72,6 +72,50 @@ class ContinueWidgetRouteTest {
         assertEquals(null, standard.guestPosition)
     }
 
+    @Test
+    fun collectionAndContinueRejectForeignEditionOrProviderProgress() {
+        val exact = ReadingPosition.legacy("bukhari", "57", "2", 1_000.0)!!
+        val foreign = ReadingPosition.legacy("muslim", "57", "2", 1_000.0)!!
+        fun entry(refCollection: String, position: ReadingPosition, provider: String) =
+            ProgressEntry(
+                collectionSlug = "bukhari",
+                hadith = HadithRef(
+                    "local", refCollection, "Source", "2", "57", "", null, "57", provider
+                ),
+                position = position,
+                updatedAt = 1_000.0
+            )
+        val valid = entry("bukhari", exact, "sunnah_now")
+        assertEquals(
+            exact,
+            ReaderOpenTarget.collection("bukhari", "Bukhari", listOf(valid), null).position
+        )
+        assertEquals(exact, continueWidgetTarget(listOf(valid))?.position)
+        for (invalid in listOf(
+            entry("muslim", exact, "sunnah_now"),
+            entry("bukhari", foreign, "sunnah_now"),
+            entry("bukhari", exact, "sunnah_com")
+        )) {
+            val target = ReaderOpenTarget.collection("bukhari", "Bukhari", listOf(invalid), null)
+            assertEquals("bukhari", target.slug)
+            assertEquals(ReaderTargetSource.COLLECTION, target.source)
+            assertEquals(null, target.position)
+            assertEquals(null, target.hadithNumber)
+            assertEquals(null, continueWidgetTarget(listOf(invalid)))
+        }
+    }
+
+    @Test
+    fun savedRouteRetainsProviderAndCanonicalReference() {
+        val ref = HadithRef(
+            "exact-saved", "sunnah-com-bukhari", "Bukhari", "2", "57", "", null, "57", "sunnah_com"
+        )
+        val target = ReaderOpenTarget.saved(ref, null)
+        assertEquals(ref.collectionSlug, target.slug)
+        assertEquals(ref.hadithId, target.savedHadithId)
+        assertEquals("sunnah_com", target.savedReferenceProvider)
+    }
+
     private fun guestReceipt() = GuestLayeredContinue(
         collectionId = "fawaz-ara-bukhari",
         editionId = "fawaz-arabic",

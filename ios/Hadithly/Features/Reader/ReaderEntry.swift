@@ -22,6 +22,7 @@ struct ReaderOpenTarget: Identifiable, Equatable {
     var dailyTarget: DailyReaderTarget?
     var savedHadithId: String?
     var firstReadingAnchor: ReadingPositionAnchor?
+    var savedReferenceProvider: String?
 
     static func firstReading(_ reading: FirstReadingDocument) -> Self? {
         guard reading.provider == "sunnah_now",
@@ -36,20 +37,29 @@ struct ReaderOpenTarget: Identifiable, Equatable {
                 providerHadithId: reading.providerHadithId))
     }
 
+    static func hasExactLibraryProgress(_ entry: ProgressEntry) -> Bool {
+        guard let hadith = entry.hadith, let position = entry.position,
+            hadith.collectionSlug == entry.collectionSlug, position.anchor.collectionSlug == entry.collectionSlug
+        else { return false }
+        return hadith.provider.map { $0 == position.anchor.provider } ?? true
+    }
+
     static func collection(
         slug: String, name: String, progress: ProgressEntry?, origin: ReaderEntrySource,
         guestPosition: GuestLayeredReadingPosition? = nil
     ) -> Self {
+        let exact = progress.flatMap {
+            $0.collectionSlug == slug && hasExactLibraryProgress($0) ? $0 : nil
+        }
         if let guestPosition, guestPosition.collection == slug,
-            progress?.position == nil || guestPosition.updatedAt > (progress?.updatedAt.millisecondsSinceEpoch ?? 0)
+            exact == nil || guestPosition.updatedAt > (exact?.updatedAt.millisecondsSinceEpoch ?? 0)
         {
             return resumeGuest(guestPosition, entrySource: origin)
         }
-        guard let progress, progress.collectionSlug == slug, progress.position != nil, let hadith = progress.hadith
-        else {
+        guard let exact, let hadith = exact.hadith else {
             return Self(slug: slug, name: name, entrySource: origin)
         }
-        return resume(progress, hadith: hadith, name: name, entrySource: origin)
+        return resume(exact, hadith: hadith, name: name, entrySource: origin)
     }
 
     static func resume(
@@ -77,7 +87,8 @@ struct ReaderOpenTarget: Identifiable, Equatable {
     static func saved(_ hadith: HadithRef, origin: ReaderEntrySource?) -> Self {
         Self(
             slug: hadith.collectionSlug, name: hadith.collectionName, volumeId: hadith.volumeId,
-            hadithNumber: hadith.hadithNumber, source: .saved, entrySource: origin, savedHadithId: hadith.hadithId
+            hadithNumber: hadith.hadithNumber, source: .saved, entrySource: origin,
+            savedHadithId: hadith.hadithId, savedReferenceProvider: hadith.provider
         )
     }
 
@@ -131,10 +142,19 @@ enum GuestReaderEntry {
     }
 }
 
+private struct OpenSavedReader: EnvironmentKey {
+    static let defaultValue: ((HadithRef) -> Void)? = nil
+}
+
 private struct ChangeReferenceEdition: EnvironmentKey {
     static let defaultValue: ((LibraryEditionGroup.Edition, ReviewedReferenceLanding?) -> Void)? = nil
 }
 extension EnvironmentValues {
+    var openSavedReader: ((HadithRef) -> Void)? {
+        get { self[OpenSavedReader.self] }
+        set { self[OpenSavedReader.self] = newValue }
+    }
+
     var changeReaderReference: ((LibraryEditionGroup.Edition, ReviewedReferenceLanding?) -> Void)? {
         get { self[ChangeReferenceEdition.self] }
         set { self[ChangeReferenceEdition.self] = newValue }
@@ -151,6 +171,52 @@ enum ReaderEntrySource: Hashable {
     case onboarding
 }
 
+struct ReaderOpeningCoverGeometry: Equatable {
+    let size: CGSize
+    let boardOnly: Bool
+
+    init?(source: ReaderEntrySource, size: CGSize) {
+        switch source {
+        case .libraryCollection: boardOnly = true
+        case .todayCollection, .homeRecommendation, .continueReading: boardOnly = false
+        case .daily, .saved, .onboarding: return nil
+        }
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
+            (0.5...0.85).contains(size.width / size.height)
+        else { return nil }
+        self.size = size
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.size.width == rhs.size.width && lhs.size.height == rhs.size.height && lhs.boardOnly == rhs.boardOnly
+    }
+
+    func width(in viewport: CGSize) -> CGFloat {
+        max(0, min(size.width, viewport.width - 2 * Theme.Spacing.xl, viewport.height * 0.40))
+    }
+}
+
+private struct ReaderEntryCoverSizes: PreferenceKey {
+    static let defaultValue: [ReaderEntrySource: ReaderOpeningCoverGeometry] = [:]
+    static func reduce(
+        value: inout [ReaderEntrySource: ReaderOpeningCoverGeometry],
+        nextValue: () -> [ReaderEntrySource: ReaderOpeningCoverGeometry]
+    ) {
+        value.merge(nextValue(), uniquingKeysWith: { _, updated in updated })
+    }
+}
+
+private struct ReaderOpeningCoverGeometryKey: EnvironmentKey {
+    static let defaultValue: ReaderOpeningCoverGeometry? = nil
+}
+
+extension EnvironmentValues {
+    var readerOpeningCoverGeometry: ReaderOpeningCoverGeometry? {
+        get { self[ReaderOpeningCoverGeometryKey.self] }
+        set { self[ReaderOpeningCoverGeometryKey.self] = newValue }
+    }
+}
+
 struct ReaderEntryPresentation {
     struct LibraryTopics {
         let epoch: UUID
@@ -165,10 +231,18 @@ struct ReaderEntryPresentation {
 extension View {
     @ViewBuilder
     func readerEntrySource(_ source: ReaderEntrySource, in namespace: Namespace.ID?) -> some View {
+        let measured = background {
+            GeometryReader { geometry in
+                Color.clear.preference(
+                    key: ReaderEntryCoverSizes.self,
+                    value:
+                        ReaderOpeningCoverGeometry(source: source, size: geometry.size).map { [source: $0] } ?? [:])
+            }
+        }
         if #available(iOS 18, *), let namespace {
-            matchedTransitionSource(id: source, in: namespace)
+            measured.matchedTransitionSource(id: source, in: namespace)
         } else {
-            self
+            measured
         }
     }
 
@@ -180,7 +254,8 @@ extension View {
                 openPosition: target.position, targetSource: target.source, reviewedLanding: target.reviewedLanding,
                 installedTopicLanding: target.installedTopicLanding,
                 guestPosition: target.guestPosition, dailyTarget: target.dailyTarget,
-                savedHadithId: target.savedHadithId, firstReadingAnchor: target.firstReadingAnchor
+                savedHadithId: target.savedHadithId, firstReadingAnchor: target.firstReadingAnchor,
+                savedReferenceProvider: target.savedReferenceProvider
             )
         }
     }
@@ -214,6 +289,8 @@ private struct ReaderEntryCover<Destination: View>: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var retainedTarget: ReaderOpenTarget?
+    @State private var sourceSizes: [ReaderEntrySource: ReaderOpeningCoverGeometry] = [:]
+    @State private var retainedCoverGeometry: ReaderOpeningCoverGeometry?
 
     private var transitionTarget: Binding<ReaderOpenTarget?> {
         Binding(get: { item ?? retainedTarget }, set: { item = $0 })
@@ -229,15 +306,28 @@ private struct ReaderEntryCover<Destination: View>: ViewModifier {
         content.fullScreenCover(
             isPresented: isPresented,
             onDismiss: {
-                if item == nil { retainedTarget = nil }
+                if item == nil {
+                    retainedTarget = nil
+                    retainedCoverGeometry = nil
+                }
             }
         ) {
             PresentedReader(item: transitionTarget, namespace: namespace, reduceMotion: reduceMotion, reader: reader)
+                .environment(
+                    \.readerOpeningCoverGeometry,
+                    retainedCoverGeometry ?? (item?.entrySource.flatMap { sourceSizes[$0] })
+                )
                 .modifier(BetaFeedbackHost())
                 .interactiveDismissDisabled()
         }
-        .onChange(of: item, initial: true) { _, target in
-            if let target { retainedTarget = target }
+        .onPreferenceChange(ReaderEntryCoverSizes.self) { sourceSizes = $0 }
+        .onChange(of: item, initial: true) { previous, target in
+            if let target {
+                if previous?.entrySource != target.entrySource || retainedCoverGeometry == nil {
+                    retainedCoverGeometry = target.entrySource.flatMap { sourceSizes[$0] }
+                }
+                retainedTarget = target
+            }
         }
         .transaction(value: item?.id) { transaction in
             if reduceMotion {
@@ -262,6 +352,7 @@ private struct PresentedReader<Destination: View>: View {
     var body: some View {
         if let target = item {
             destination(target).id(target.id)
+                .environment(\.openSavedReader, { ref in item = .saved(ref, origin: nil) })
                 .environment(
                     \.changeReaderReference,
                     { edition, landing in

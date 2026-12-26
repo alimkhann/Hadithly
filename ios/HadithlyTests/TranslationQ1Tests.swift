@@ -181,7 +181,7 @@ final class TranslationQ1Tests: XCTestCase {
         let store = ReaderPageContentStore(capacity: 2) { request in
             calls += 1
             if fail { fail = false; throw OfflineFetchTimeout.timedOut }
-            return self.reusePage(request.index, version: "cv1:page-\(request.index)", pagination: pagination)
+            return self.reusePage(request.index, version: "cv1:volume-\(pagination)", pagination: pagination)
         }
         let request = ReaderPageContentStore.Request(collection: "bukhari", volume: "2", index: 0)
         do { _ = try await store.load(request); XCTFail("First request must fail") } catch { }
@@ -204,6 +204,24 @@ final class TranslationQ1Tests: XCTestCase {
         }
         _ = try await offline.load(request)
         XCTAssertEqual(offline.retainedPageCount, 0)
+    }
+
+    func testStoreNeverCombinesDifferentRevisionsOfSameVolume() async throws {
+        var version = "cv1:old"
+        let store = ReaderPageContentStore { request in
+            self.reusePage(request.index, version: version, volume: request.volume, totalPages: 2)
+        }
+        let first = try await store.load(.init(collection: "bukhari", volume: "2", index: 0))
+        _ = try await store.load(.init(collection: "bukhari", volume: "3", index: 0))
+        version = "cv1:new"
+        _ = try await store.load(.init(collection: "bukhari", volume: "2", index: 1))
+        XCTAssertFalse(store.isCompatible(first, collection: "bukhari"))
+        XCTAssertNil(store.peek(collection: "bukhari", volume: "2", index: 0))
+        XCTAssertNotNil(store.peek(collection: "bukhari", volume: "3", index: 0))
+        XCTAssertNil(store.knownRange(collection: "bukhari", volume: "2"))
+        _ = try await store.load(.init(collection: "bukhari", volume: "2", index: 0))
+        XCTAssertEqual(store.knownRange(collection: "bukhari", volume: "2")?.first, "1")
+        XCTAssertEqual(store.knownRange(collection: "bukhari", volume: "2")?.last, "2")
     }
 
     func testPendingTurnKeepsPageUntilSuccessAndAccountClearCancels() async throws {

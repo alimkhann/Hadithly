@@ -253,5 +253,10 @@ final class ReadingPositionTests: XCTestCase {
         ))
         XCTAssertEqual(publicTarget.hadithNumber, "7")
         XCTAssertNil(publicTarget.position)
+        let sameCollectionDaily = ReaderTargetResolver.resolve(
+            .init(
+                source: .today, collectionSlug: "bukhari", hadithNumber: "7", position: position()))
+        XCTAssertEqual(sameCollectionDaily.hadithNumber, "7")
+        XCTAssertNil(sameCollectionDaily.position)
     }
 }

@@ -668,6 +668,8 @@ internal fun MainTabs(
             settingsOpen = false
         }, onOpenReferenceEdition = { slug, name ->
             openReader(ReaderOpenTarget(slug, name))
+        }, onOpenSavedReference = { ref ->
+            openReader(ReaderOpenTarget.saved(ref, null))
         })
     }
 }
