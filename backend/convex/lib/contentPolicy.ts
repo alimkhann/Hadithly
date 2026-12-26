@@ -111,18 +111,7 @@ export function canonicalHadithIdentity(input: {
 export function authenticityForProviderHadith(
   collectionSlug: string,
 ): AuthenticityClaim {
-  if (collectionSlug === "bukhari") {
-    return {
-      kind: "collection_scope",
-      normalizedGrade: "sahih",
-      claimScope: "collection",
-      sourceLabel: "Documented Sahih collection",
-      sourceName: "Sunnah.now",
-      sourceUrl: "https://sunnah.now",
-      verificationMethod: "manual_collection_mapping",
-    };
-  }
-  if (collectionSlug === "muslim") {
+  if (collectionSlug === "bukhari" || collectionSlug === "muslim") {
     return {
       kind: "collection_scope",
       normalizedGrade: "sahih",
