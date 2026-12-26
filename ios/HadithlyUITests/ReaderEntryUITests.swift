@@ -55,6 +55,38 @@ final class ReaderEntryUITests: XCTestCase {
         }
     }
 
+    func testSavedRejectsSameNumberFromWrongProviderThenRetriesExactSource() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-ReaderEntryJourneyFixture", "-IsolatedReaderFixture", "-RejectSavedProviderOnce",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1"]
+        app.launch()
+        defer { app.terminate() }
+
+        let saved = app.buttons["reader.entry.saved"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 8))
+        saved.tap()
+        let retry = app.buttons["reader.opening.retry"]
+        let passage = app.buttons.matching(identifier: "reader.hadithLabel").firstMatch
+        let incorrect = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "Controlled original %@ text 57")
+        ).firstMatch
+        let correct = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "Shared source text 57")
+        ).firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 8))
+        XCTAssertFalse(passage.exists)
+        XCTAssertFalse(incorrect.exists)
+        retry.tap()
+        XCTAssertTrue(correct.waitForExistence(timeout: 10))
+        XCTAssertTrue(passage.label.contains("57"))
+        XCTAssertFalse(incorrect.exists)
+        XCTAssertFalse(retry.exists)
+    }
+
     func testDailyRoutesVerifyTheProviderBeforeOpeningTheReader() {
         continueAfterFailure = false
         let app = XCUIApplication()

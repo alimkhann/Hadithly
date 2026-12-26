@@ -2945,7 +2945,7 @@ final class ReaderModel {
                 }
             }
             if case .loadingOutline = phase, hasExactEntryIdentity, !hasUniqueLanding(in: result) {
-                if firstReadingAnchor != nil { pageStore.discardRejected(result, for: request) }
+                pageStore.discardRejected(result, for: request)
                 if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber) {
                     phase = .failed(.page)
                 }

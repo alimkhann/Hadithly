@@ -2409,9 +2409,7 @@ class ReaderViewModel(
                 if (_state.value.phase == Phase.LoadingOutline &&
                     !matchesEntryPage(result, jumpToHadithNumber)
                 ) {
-                    if (exactPassage != null) {
-                        pageStore.discardRejectedPage(collectionSlug, volumeId, result)
-                    }
+                    pageStore.discardRejectedPage(collectionSlug, volumeId, result)
                     if (!useOfflinePage(index, volumeId, jumpToHadithNumber)) {
                         _state.update { it.copy(phase = Phase.Failed(OpeningFailure.ExactPassage)) }
                     }
