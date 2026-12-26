@@ -24,7 +24,9 @@ class GuestFolderUndoTest {
     @Test
     fun undoRestoresUnfiledFacetsAndPreservesNewerMovesAcrossReopen() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val directory = File(context.cacheDir, "guest-folder-undo-${System.nanoTime()}").apply { mkdirs() }
+        val directory = File(context.cacheDir, "guest-folder-undo-${System.nanoTime()}").apply {
+            mkdirs()
+        }
         val localContext = object : ContextWrapper(context) {
             override fun getFilesDir(): File = directory
             override fun getCacheDir(): File = File(directory, "cache").apply { mkdirs() }
@@ -46,20 +48,28 @@ class GuestFolderUndoTest {
             withContext(Dispatchers.Main) { model.refresh() }
             val folder = withTimeout(3_000) { model.folders.first { it.size == 2 } }
                 .single { it.id == original.localId }
-            withContext(Dispatchers.Main) { model.deleteFolder(folder, "Folder deleted", model.actionScope) }
+            withContext(Dispatchers.Main) {
+                model.deleteFolder(folder, "Folder deleted", model.actionScope)
+            }
             withTimeout(3_000) { model.undo.notice.first { it != null } }
             store.assignSavedFolder("moved", other.localId)
             store.removeBookmark("removed")
             withContext(Dispatchers.Main) { model.undo.undo() }
-            withTimeout(3_000) { model.folders.first { it.any { row -> row.id == original.localId } } }
+            withTimeout(3_000) {
+                model.folders.first { it.any { row -> row.id == original.localId } }
+            }
 
             val reopened = GuestDataStore(localContext)
             val restored = reopened.snapshots()
             assertEquals(listOf(other, original), restored.savedFolders)
             assertEquals(
-                listOf("moved" to other.localId, "العربية" to original.localId,
-                    "🌙" to original.localId, "note-only" to original.localId),
-                restored.savedMemberships.map { it.hadithId to it.folderLocalId },
+                listOf(
+                    "moved" to other.localId,
+                    "العربية" to original.localId,
+                    "🌙" to original.localId,
+                    "note-only" to original.localId
+                ),
+                restored.savedMemberships.map { it.hadithId to it.folderLocalId }
             )
             reopened.restoreSavedFolder(GuestFolderDeletion(original, targets))
             assertEquals(restored, reopened.snapshots())
