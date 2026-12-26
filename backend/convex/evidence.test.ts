@@ -18,7 +18,7 @@ async function fixture() {
   const t = convexTest(schema, modules);
   const owner = t.withIdentity(asIdentity("evidence_owner"));
   const outsider = t.withIdentity(asIdentity("evidence_outsider"));
-  await owner.mutation(api.users.ensureCurrentUser, { preferredLanguage: "en" });
+  const userId = await owner.mutation(api.users.ensureCurrentUser, { preferredLanguage: "en" });
   await outsider.mutation(api.users.ensureCurrentUser, { preferredLanguage: "en" });
   const canonicalId = "sunnah_now:bukhari:1";
   const hadithId = await t.run(ctx => ctx.db.insert("hadiths", {
@@ -26,7 +26,7 @@ async function fixture() {
     arabicText: "نص", englishText: "Text", referenceDisplay: "Bukhari · Hadith 1",
     collectionName: "Sahih al-Bukhari", createdAt: 1,
   }));
-  return { t, owner, outsider, hadithId, canonicalId };
+  return { t, owner, outsider, hadithId, canonicalId, userId };
 }
 
 const urlItem = { kind: "url" as const, clientItemKey: "url_item_1", url: "https://example.org/source#section" };
@@ -219,9 +219,32 @@ describe("E1 private evidence intake", () => {
     await expect(owner.mutation(api.evidence.finalizeEvidenceDraft, { submissionId: draft.submissionId })).rejects.toThrow("not found");
   });
 
+  test("the latest private legacy proposal keeps the first submission on a timestamp tie", async () => {
+    const { t, owner, outsider, userId, hadithId, canonicalId } = await fixture();
+    const submissionId = await t.run(async ctx => {
+      const proposal = { submittedBy: userId, hadithId, language: "ur", status: "legacy_evidence_missing" as const };
+      const first = await ctx.db.insert("communitySubmissions", { ...proposal, createdAt: 2, proposedContent: "First" });
+      await ctx.db.insert("communitySubmissions", { ...proposal, createdAt: 2, proposedContent: "Tied" });
+      await ctx.db.insert("communitySubmissions", { ...proposal, createdAt: 1, proposedContent: "Earlier" });
+      await ctx.db.insert("communitySubmissions", { ...proposal, language: "ur-PK", createdAt: 3, proposedContent: "Other locale" });
+      const otherId = await ctx.db.insert("hadiths", {
+        provider: "sunnah_now", providerHadithId: "2", collectionSlug: "bukhari",
+        arabicText: "نص", referenceDisplay: "Bukhari · Hadith 2", collectionName: "Sahih al-Bukhari", createdAt: 1,
+      });
+      await ctx.db.insert("communitySubmissions", { ...proposal, hadithId: otherId, createdAt: 3, proposedContent: "Other hadith" });
+      for (let i = 0; i < 12; i++) {
+        await ctx.db.insert("communitySubmissions", { ...proposal, status: "expired", createdAt: 4 + i, proposedContent: "Expired" });
+      }
+      return first;
+    });
+    const target = { hadithInternalId: canonicalId, language: "ur" };
+    expect(await owner.query(api.evidence.getOwnEvidenceForTarget, target)).toBeNull();
+    expect(await owner.query(api.evidence.getOwnLegacyProposal, target)).toEqual({ submissionId, proposedContent: "First" });
+    expect(await outsider.query(api.evidence.getOwnLegacyProposal, target)).toBeNull();
+  });
+
   test("legacy rows cannot use old AI or admin publication paths", async () => {
-    const { t, owner, hadithId, canonicalId } = await fixture();
-    const userId = await t.run(async ctx => (await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", "evidence_owner")).unique())!._id);
+    const { t, owner, userId, hadithId, canonicalId } = await fixture();
     const legacyId = await t.run(ctx => ctx.db.insert("communitySubmissions", { hadithId, language: "ur", submittedBy: userId, proposedContent: "Old", aiReview: { model: "old", score: 1, riskFlags: [], recommendation: "approve" }, status: "pending", createdAt: 1 }));
     await t.mutation(internal.evidence.migrateLegacySubmissions, { paginationOpts: { numItems: 10, cursor: null } });
     const legacy = await t.run(ctx => ctx.db.get(legacyId));
