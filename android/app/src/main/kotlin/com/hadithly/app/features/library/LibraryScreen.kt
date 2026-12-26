@@ -100,13 +100,13 @@ import com.hadithly.app.core.offline.InstalledPublisherTopics
 import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.ReviewedTopicLanding
 import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.settings.performAppHapticFeedback
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.FloatingSheet
-import com.hadithly.app.core.settings.performAppHapticFeedback
-import com.hadithly.app.core.theme.floatingSheetScrollEdge
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.core.theme.floatingSheetScrollEdge
 import com.hadithly.app.core.theme.sheetCloseGlass
 import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.main.RootTabHeading
@@ -965,10 +965,16 @@ private fun LibraryEditionChooser(
                                 selected = active,
                                 role = Role.RadioButton,
                                 onClick = {
-                                    if (!active) view.performAppHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    if (!active) {
+                                        view.performAppHapticFeedback(
+                                            HapticFeedbackConstants.CLOCK_TICK
+                                        )
+                                    }
                                     draft = edition.slug
                                 }
-                            ).testTag("library.edition.${edition.slug}").padding(vertical = Spacing.sm),
+                            )
+                                .testTag("library.edition.${edition.slug}")
+                                .padding(vertical = Spacing.sm),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
                         ) {
@@ -980,8 +986,15 @@ private fun LibraryEditionChooser(
                                     unselectedColor = colors.textSecondary
                                 )
                             )
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                                Text(label, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                            Column(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                            ) {
+                                Text(
+                                    label,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textPrimary
+                                )
                                 ProgressSlot(summary(edition.slug), loading)
                             }
                         }
@@ -1003,7 +1016,9 @@ private fun LibraryEditionChooser(
                     containerColor = colors.interactive,
                     contentColor = colors.onInteractive
                 ),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("library.editions.save")
+                modifier = Modifier.fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .testTag("library.editions.save")
             ) { Text(nativeText("Save"), style = ChromeType.body) }
         }
     }

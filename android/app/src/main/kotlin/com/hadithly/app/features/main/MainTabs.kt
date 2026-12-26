@@ -406,11 +406,7 @@ internal fun MainTabs(
         onDispose { opening?.cancel() }
     }
 
-    fun openCollection(
-        slug: String,
-        name: String,
-        origin: ReaderEntryOrigin?
-    ) {
+    fun openCollection(slug: String, name: String, origin: ReaderEntryOrigin?) {
         opening?.cancel()
         val sourceTab = tab
         opening = scope.launch {
