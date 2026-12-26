@@ -172,6 +172,72 @@ schema 2 Dev origin rehearsal and mocked edge contract are not live schema 3
 acceptance. No hosting price, bill or production activation is inferred from a
 mock test.
 
+### Bounded artifact membership (optional, account-only)
+
+The direct edge and the Convex proxy share the same protected artifact
+authorization query. For sufficiently large manifests, an operator can opt
+into its compact, immutable artifact-membership proof. This avoids reading
+one or two full manifest documents for every Arabic/translation object.
+It does not cache grants, omit source checks, or skip search-index approval.
+The global object registry alone is never membership evidence.
+
+The projection is created **only in the verified activation transaction**.
+The existing activation verifies registered objects, and hosted R2 activation
+verifies actual object bytes and the activation receipt. The projection binds
+the exact immutable manifest digest, release ID, publication, and anchor grant.
+An SHA-256 first-hex-digit bucket contains at most 128 exact object receipts;
+each bucket has its own verified digest. The authority contains at most 16
+bucket digests. The compact path still consults live grant, license, reader
+identity, invitation generation, active Arabic and translation pointers, and
+the immutable object registry. Search chunks retain their independent
+current grant and withdrawal checks. Missing or invalid proof for an
+expected bucket denies that artifact before R2 is read.
+
+This optimization is separately off by default. On an independently approved
+hosted test deployment, set
+`HADITHLY_LAYERED_ARTIFACT_AUTHORITY_ENABLED=true` and
+`HADITHLY_LAYERED_ARTIFACT_AUTHORITY_EPOCH=<new unique 64-hex rollout revision>`.
+Explicitly re-run verified activation for the chosen active R2 edition(s)
+to materialize the proof, including the matching translation. For missing
+projections, oversized buckets and small manifests that cannot benefit, the
+original full-manifest authorization remains available. The projection is
+only written if its serialized size plus the largest bucket is under 75% of
+the immutable manifest size. Every publication lifecycle transition clears
+its prior compact authority in the same database transaction. The grant
+renewal path has no compact authorization until verified activation succeeds
+with the new grant. Live license changes, grant revocation and expiry
+continue to deny immediately without waiting for any materialization.
+
+Rollback: turn the compact flag off before rolling back this code or
+restoring an older database snapshot. Rotate the epoch before re-enabling
+after rollback, deploy revision change affecting these writes, or restore.
+Re-verify activation and query parity in the new epoch; do not reuse an older
+authority projection. Epoch mismatches deliberately use the full authoritative
+manifest path. The direct-edge feature is independent and can remain off or
+be rolled back separately.
+
+Each benefiting release adds one compact authority and at most 16
+bucket records in the verified activation transaction. Buckets are immutable
+digest/size metadata, not passage copies; invalidation deletes the authority,
+and the bounded immutable buckets can be reused on exact renewal. A retired
+authority cannot authorize through its buckets. Small editions avoid the
+projection writes. This trades bounded one-time writes and metadata storage
+for smaller repeated authorization reads; it does not reduce the number of
+necessary live rights checks or R2 object transfers.
+
+Local synthetic evidence: for a 50-shard Arabic fixture, the full release
+document serialized to 21,643 bytes, compared with 3,215 bytes for the selected
+authority and one membership bucket (85% less serialized input for this
+fixture, not a billed-byte measurement). The invited translation authorization
+used two full release indexed queries on the original/epoch-mismatched path
+versus zero full release queries/GETs and one membership bucket on the
+compact path, returning an identical receipt. The R2 mock confirms a full
+and range response each performs one object GET; 204 authorization, wrong
+account, withdrawal, and corrupted bucket cause no object read. Tests also
+exercise current invited grants, expiry, replaced/reinstated active pointers,
+independent search approval, and dormant renewal with a new grant. The feature
+has not been activated or measured on a hosted deployment.
+
 ### Private R2 staging configuration
 
 Configure the selected hosted Convex deployment with

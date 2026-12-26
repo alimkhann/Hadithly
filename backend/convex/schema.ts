@@ -9,7 +9,7 @@ import {
 } from "./lib/contentPolicy";
 import { licenseTermsValidator } from "./lib/contentLicense";
 import { contentReleaseFields, offlineReleaseGrantScope } from "./lib/contentRelease";
-import { layeredGrantScope, layeredHeadingSummary, layeredReleaseFields, passageLocation, registeredLayerObject } from "./lib/layeredRelease";
+import { layeredArtifactAuthorityFields, layeredArtifactBucketFields, layeredGrantScope, layeredHeadingSummary, layeredReleaseFields, passageLocation, registeredLayerObject } from "./lib/layeredRelease";
 import { layeredSearchIndex } from "./lib/layeredSearch";
 import { corpusAddress, reviewedCrosswalk } from "./lib/layeredContentReferences";
 import { v2GenerationJob } from "./lib/v2Generation";
@@ -815,6 +815,11 @@ export default defineSchema({
     .index("by_manifest", ["index.manifestSHA256"]),
   layeredContentObjects: defineTable(registeredLayerObject)
     .index("by_sha256", ["sha256"]),
+  layeredArtifactAuthorities: defineTable(layeredArtifactAuthorityFields)
+    .index("by_manifest", ["manifestSHA256"])
+    .index("by_release", ["releaseId"]),
+  layeredArtifactBuckets: defineTable(layeredArtifactBucketFields)
+    .index("by_release_bucket", ["releaseId", "bucket"]),
   layeredContentLocations: defineTable({
     locatorSHA256: v.string(),
     bucket: v.number(),

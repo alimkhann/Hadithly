@@ -8,7 +8,8 @@ import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
 import { layerObjects, locatorBucket } from "./lib/layeredRelease";
-import { describeArtifact, layerManifestReceipt } from "./lib/layeredContent";
+import { describeArtifact, encodeLayeredJSON, layerManifestReceipt } from "./lib/layeredContent";
+import { authorizeArtifact } from "./layeredContent";
 import type { LayerManifest } from "./lib/layeredContentContract";
 import {
   buildArabic, buildTranslation, FixtureArtifacts, fixtureTime, syntheticVolumes, verifiedLicense,
@@ -53,9 +54,20 @@ function sunnahFixtureEdition(locale: "ar" | "en") {
   };
 }
 
-async function fixture(t: Deployment, count = 20, source: "synthetic" | "sunnah" = "synthetic") {
+async function fixture(t: Deployment, count = 20, source: "synthetic" | "sunnah" = "synthetic", rowsPerVolume?: number) {
   const artifacts = new FixtureArtifacts();
-  const volumes = syntheticVolumes(count);
+  const original = syntheticVolumes(count);
+  const volumes = rowsPerVolume ? Array.from({ length: Math.ceil(count / rowsPerVolume) }, (_, index) => {
+    const id = `fixture-volume-${index}`, bookId = `${id}-book`, chapterId = `${id}-chapter`;
+    return {
+      id,
+      outline: [{ kind: "volume" as const, id, title: "Synthetic volume" },
+        { kind: "book" as const, id: bookId, title: "Synthetic book" },
+        { kind: "chapter" as const, id: chapterId, bookId, title: "Synthetic chapter" }],
+      passages: original.flatMap(volume => volume.passages)
+        .slice(index * rowsPerVolume, (index + 1) * rowsPerVolume).map(row => ({ ...row, bookId, chapterId })),
+    };
+  }) : original;
   const arabic = await buildArabic(
     artifacts, volumes, verifiedLicense, source === "sunnah" ? "bukhari" : undefined
   );
@@ -285,30 +297,46 @@ test("rejects unbound, non-English, duplicated, and non-chapter translated outli
 
 test("renews an expired private grant for the same immutable edition without reactivating it", async () => {
   const t = deployment();
-  const f = await fixture(t);
+  const f = await fixture(t, 100, "synthetic", 2);
+  vi.stubEnv("CONVEX_CLOUD_URL", "https://fixture.convex.cloud");
+  vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "true");
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_ENABLED", "true");
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_EPOCH", "d".repeat(64));
   const expiry = fixtureTime + 5_000;
   const base = await f.stage(f.base, { account: owner.tokenIdentifier, expiresAt: expiry });
   await f.publish(base.id);
   const ownerView = t.withIdentity(owner);
+  const authority = () => t.run(ctx => ctx.db.query("layeredArtifactAuthorities").withIndex("by_release", q => q.eq("releaseId", base.id)).unique());
+  const path = asset(base.sha256, base.sha256, f.base.shards[0].pack.sha256);
+  expect((await authority())?.grantId).toBe(base.grantId);
+  expect((await ownerView.fetch(path)).status).toBe(200);
   const args = { ...wire, collectionId: f.base.collectionId, locale: "ar" };
   expect(await ownerView.query(reader.getLayeredManifest, args)).not.toBeNull();
   const renewal = { manifestSHA256: base.sha256, expectedGrantId: base.grantId, expiresAt: expiry + 10_000 };
   await expect(t.mutation(admin.renewExpiredLayerGrant, renewal)).rejects.toThrow("LAYER_GRANT_NOT_RENEWABLE");
   vi.setSystemTime(expiry + 1);
+  expect((await ownerView.fetch(path)).status).toBe(404);
   await t.mutation(admin.expireLayer, { releaseId: base.id });
+  expect(await authority()).toBeNull();
   expect(await ownerView.query(reader.getLayeredManifest, args)).toBeNull();
   const grantId = await t.mutation(admin.renewExpiredLayerGrant, renewal);
   expect(grantId).not.toBe(base.grantId);
+  expect(await authority()).toBeNull();
+  expect((await ownerView.fetch(path)).status).toBe(404);
   expect(await t.mutation(admin.renewExpiredLayerGrant, renewal)).toBe(grantId);
   expect(await ownerView.query(reader.getLayeredManifest, args)).toBeNull();
   await t.mutation(admin.expireLayer, { releaseId: base.id });
   await f.publish(base.id);
+  expect((await authority())?.grantId).toBe(grantId);
+  expect((await ownerView.fetch(path)).status).toBe(200);
   expect(await ownerView.query(reader.getLayeredManifest, args)).toMatchObject({
     arabic: { access: { manifestSHA256: base.sha256, expiresAt: renewal.expiresAt } },
   });
   expect(await t.query(reader.getLayeredManifest, args)).toBeNull();
   expect(await t.withIdentity(other).query(reader.getLayeredManifest, args)).toBeNull();
   await t.mutation(admin.withdrawLayer, { releaseId: base.id });
+  expect(await authority()).toBeNull();
+  expect((await ownerView.fetch(path)).status).toBe(404);
   vi.setSystemTime(renewal.expiresAt + 1);
   await expect(t.mutation(admin.renewExpiredLayerGrant, {
     ...renewal, expectedGrantId: grantId, expiresAt: renewal.expiresAt + 5_000,
@@ -812,7 +840,9 @@ test("hosted opt-in serves exact layer bytes only to a verified account", async 
 
 test("invited hosted readers share immutable content with isolated grants, revocation and expiry", async () => {
   const t = deployment();
-  const f = await fixture(t);
+  const f = await fixture(t, 250, "synthetic", 5);
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_ENABLED", "true");
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_EPOCH", "a".repeat(64));
   const invite = internal.layeredInvitations.inviteReader;
   const revoke = internal.layeredInvitations.revokeReader;
   const expiry = fixtureTime + 50_000;
@@ -828,6 +858,11 @@ test("invited hosted readers share immutable content with isolated grants, revoc
   await expect(t.mutation(invite, ticket)).rejects.toThrow("LAYER_INVITATION_UNAVAILABLE");
   await f.publish(base.id);
   await f.publish(pack.id);
+  expect(await t.run(async ctx => {
+    const baseAuthority = await ctx.db.query("layeredArtifactAuthorities").withIndex("by_release", q => q.eq("releaseId", base.id)).unique();
+    const packAuthority = await ctx.db.query("layeredArtifactAuthorities").withIndex("by_release", q => q.eq("releaseId", pack.id)).unique();
+    return [!!baseAuthority, !!packAuthority];
+  })).toEqual([true, true]);
   await expect(t.mutation(invite, ticket)).rejects.toThrow("LAYER_INVITATION_APPROVAL_REQUIRED");
   const policy = { manifestSHA256: base.sha256, permissionRef: "https://fixture.invalid/reader-approval", approvalRevision: "a".repeat(64), expiresAt: expiry };
   const approveInvitations = internal.layeredInvitations.approveInvitations;
@@ -871,6 +906,26 @@ test("invited hosted readers share immutable content with isolated grants, revoc
     expect(await client.query(reader.getLayeredSearchIndexes, installed)).toMatchObject([{ index }]);
     for (const path of [basePath, packPath, searchPath]) expect((await client.fetch(path)).status).toBe(200);
   }
+  const compactArgs = { arabicManifestSHA256: base.sha256, layerManifestSHA256: pack.sha256, sha256: english.shards[0].pack.sha256 };
+  const trace = () => a.run(async ctx => {
+    const queries = vi.spyOn(ctx.db, "query"), gets = vi.spyOn(ctx.db, "get");
+    try {
+      const result = await authorizeArtifact(ctx, compactArgs);
+      return { result, manifestQueries: queries.mock.calls.filter(call => call[0] === "layeredContentReleases").length,
+        manifestGets: gets.mock.calls.filter(call => call[0] === "layeredContentReleases" || call[0] === base.id || call[0] === pack.id).length,
+        bucketReads: queries.mock.calls.filter(call => call[0] === "layeredArtifactBuckets").length };
+    } finally { queries.mockRestore(); gets.mockRestore(); }
+  });
+  const compactTrace = await trace();
+  expect(compactTrace.result).not.toBeNull();
+  expect(compactTrace.manifestQueries + compactTrace.manifestGets).toBe(0);
+  expect(compactTrace.bucketReads).toBe(1);
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_EPOCH", "b".repeat(64));
+  const fallbackTrace = await trace();
+  expect(fallbackTrace.result).toEqual(compactTrace.result);
+  expect(fallbackTrace.manifestQueries + fallbackTrace.manifestGets).toBeGreaterThanOrEqual(2);
+  expect(fallbackTrace.bucketReads).toBe(0);
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_EPOCH", "a".repeat(64));
   await t.mutation(invite, { manifestSHA256: pack.sha256, tokenIdentifier: identityC.tokenIdentifier, expiresAt: expiry });
   for (const denied of [t, c]) {
     expect(await denied.query(reader.listLayeredCatalog, wire)).toEqual({ items: [], next: null });
@@ -953,7 +1008,9 @@ test("requires grant scope and independently verified rights before opening arti
 
 test("registers and activates exact R2 artifacts, then denies unauthorized or corrupted reads", async () => {
   const t = deployment();
-  const { base, artifacts } = await fixture(t);
+  const { base, artifacts } = await fixture(t, 100, "synthetic", 2);
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_ENABLED", "true");
+  vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_EPOCH", "c".repeat(64));
   const account = "a".repeat(32);
   vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.eu-west-1.convex.cloud");
   vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "true");
@@ -1010,6 +1067,16 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     missing = false;
     expect(await t.action(admin.stageLayer, { manifest: base, grantId, objects })).toBe(releaseId);
     await t.action(admin.activateHostedLayer, activation);
+    const projection = await t.run(async ctx => {
+      const authority = await ctx.db.query("layeredArtifactAuthorities").withIndex("by_release", q => q.eq("releaseId", releaseId)).unique();
+      const bucket = await ctx.db.query("layeredArtifactBuckets").withIndex("by_release_bucket", q =>
+        q.eq("releaseId", releaseId).eq("bucket", hash[0])).unique();
+      if (!authority || !bucket) throw new Error("Expected bounded publication proof");
+      const stored = await ctx.db.get("layeredContentReleases", releaseId);
+      return { authority, bucket, manifestBytes: encodeLayeredJSON(stored).byteLength,
+        projectedBytes: encodeLayeredJSON(authority).byteLength + encodeLayeredJSON(bucket).byteLength };
+    });
+    expect(projection.projectedBytes).toBeLessThan(projection.manifestBytes * 0.75);
     const path = asset(manifestSHA256, manifestSHA256, hash);
     origin.mockClear();
     expect((await t.fetch(path)).status).toBe(404);
@@ -1053,6 +1120,15 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     expect(edge.headers.get("X-Hadithly-Artifact-Type")).toBe("application/json");
     expect((await edge.arrayBuffer()).byteLength).toBe(0);
     expect(origin).not.toHaveBeenCalled();
+    await t.run(ctx => ctx.db.patch("layeredArtifactBuckets", projection.bucket._id, { receipts: [] }));
+    expect((await readerA.fetch(edgePath)).status).toBe(404);
+    expect((await readerA.fetch(path)).status).toBe(404);
+    expect(origin).not.toHaveBeenCalled();
+    await t.run(ctx => ctx.db.patch("layeredArtifactBuckets", projection.bucket._id, { receipts: projection.bucket.receipts }));
+    vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_ENABLED", "false");
+    expect((await readerA.fetch(edgePath)).status).toBe(204);
+    vi.stubEnv("HADITHLY_LAYERED_ARTIFACT_AUTHORITY_ENABLED", "true");
+    expect(origin).not.toHaveBeenCalled();
     const invalidRange = { Range: `bytes=${base.shards[0].pack.byteSize}-` };
     const rejectedRange = await readerA.fetch(path, { headers: invalidRange });
     expect(rejectedRange.status).toBe(416);
@@ -1068,14 +1144,17 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     const full = await readerA.fetch(path, { headers: { ...invalidRange, "If-Range": '"previous"' } });
     expect(full.status).toBe(200);
     expect(new Uint8Array(await full.arrayBuffer())).toEqual(Uint8Array.from(await artifacts.read(receipts.get(hash)!)));
+    expect(origin).toHaveBeenCalledTimes(1);
     const response = await readerA.fetch(path, { headers: { Range: "bytes=0-7" } });
     expect(response.status).toBe(206);
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(
       Uint8Array.from(await artifacts.read(receipts.get(hash)!)).slice(0, 8),
     );
+    expect(origin).toHaveBeenCalledTimes(2);
     corrupt = true;
     expect((await readerA.fetch(path, { headers: { "If-None-Match": `"${hash}"` } })).status).toBe(404);
     await t.mutation(admin.withdrawLayer, { releaseId });
+    expect(await t.run(ctx => ctx.db.query("layeredArtifactAuthorities").withIndex("by_release", q => q.eq("releaseId", releaseId)).unique())).toBeNull();
     origin.mockClear();
     expect((await readerA.fetch(edgePath, { headers: { "If-None-Match": `"${hash}"` } })).status).toBe(404);
     expect((await readerA.fetch(path)).status).toBe(404);

@@ -302,7 +302,14 @@ can also stream exact R2 objects while Convex returns a bodyless, per-request
 authorization receipt. It is off by default; Dev and production account
 audiences, hosts, cohort approvals and immutable digest checks stay separate.
 Without the opt-in, the authenticated Convex artifact proxy remains the
-default delivery path. Use the
+default delivery path.
+Both delivery routes can separately opt into the
+[bounded artifact membership proof](HAD-66_LAYERED_BACKEND.md#bounded-artifact-membership-optional-account-only)
+created only during verified activation. The projection reads a compact
+release authority and at most one object bucket rather than repeatedly
+reading full large manifests. Publication lifecycle changes invalidate it
+transactionally, and live grants, rights and invitation checks remain shared
+with the original authorization. Use the
 origin's anonymous HTTPS routes only for permitted audiences. Keep restricted
 releases private or behind authorization that precedes cache lookup and every
 response.
