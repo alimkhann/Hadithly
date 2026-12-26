@@ -68,6 +68,32 @@ the final head and base checks.
   explicitly scoped. Return the issue ID and pending tracker update in the
   handoff. Resume Linear before selecting more roadmap work.
 
+## Inspect multiple pull requests
+
+For overlap and cleanup checks, get the relevant PRs together. Select
+the fields once and filter locally. For example, inspect the open queue
+or replace `open` with `merged` for recent history.
+
+```sh
+gh pr list --state open --limit 100 --json number,title,state,headRefName,baseRefName,headRefOid
+```
+
+Check the result covers every expected PR. Use pagination or a targeted
+lookup for missing entries, older history or details such as review threads.
+A limited list cannot establish that a branch has no dependencies.
+
+When only remote ref IDs are needed, pass the full names in one request.
+For example, check the main branch and two PR heads together.
+
+```sh
+git ls-remote origin refs/heads/main refs/pull/264/head refs/pull/265/head
+```
+
+Match output by ref name and verify each expected name is present. Git can
+return success with partial results. For commit objects, fetch the needed
+refs together. Still fetch current main and verify the exact PR head before
+merging. Refresh any ref used for a deletion lease immediately before use.
+
 ## Integrate through main
 
 1. Review the combined diff against the issue and run the smallest checks
