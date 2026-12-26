@@ -3,6 +3,7 @@
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -10,8 +11,10 @@ import shutil
 import subprocess
 import sys
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +34,25 @@ CHECKS = {
 DOC_READMES = {"backend/README.md", "backend/evidence_processor/README.md"}
 WORKFLOW_FILES = {".coderabbit.yaml", "scripts/local-ci.py", "scripts/test_local_ci.py"}
 BACKEND_LOCK = "backend/package-lock.json"
+SPLIT_PROJECT_ID = "f15769a0-8b2d-43fc-a615-da89b585dc9f"
+SPLIT_PROJECT_SLUG = "github/alimkhann/Hadithly"
+SPLIT_CONFIG_BRANCH = "dot/circleci-proof-20261226"
+SPLIT_CONFIG_PATH = ".circleci/config.yml"
+SPLIT_WORKFLOW = "hadithly_split_proof"
+SPLIT_GROUPS = ("shared", "android", "ios")
+SPLIT_GATE_PATHS = (
+    ".circleci", ".github", "scripts", ".npmrc", ".editorconfig", ".swift-format",
+    "package.json", "package-lock.json", "backend/package.json", "backend/package-lock.json", "backend/.npmrc",
+    "backend/eslint.config.mjs", "backend/tsconfig.json", "backend/convex/tsconfig.json", "backend/vitest.config.*",
+    "site/package.json", "site/package-lock.json", "tests/package.json",
+    "android/build.gradle.kts", "android/settings.gradle.kts", "android/app/build.gradle.kts",
+    "android/gradle", "android/gradle.properties", "android/gradlew", "android/gradlew.bat",
+    "ios/project.yml", "ios/Hadithly.xcodeproj", "ios/Package.swift", "ios/Package.resolved", "ios/*.xcconfig*",
+)
+SPLIT_APPROVED_CONFIG = {}
+SPLIT_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+SPLIT_SHA = re.compile(r"[0-9a-f]{40}")
+SPLIT_SHA256 = re.compile(r"[0-9a-f]{64}")
 NPM_ARTIFACT = re.compile(r"https://registry\.npmjs\.org/[^?#\\\s]+")
 SHA512_INTEGRITY = re.compile(r"sha512-[A-Za-z0-9+/]{85}[AQgw]==")
 CORPUS_AUDIT_ROOT = "docs/evidence/HAD-57/"
@@ -154,6 +176,365 @@ def publish(head, state, description):
         "-f", f"context={STATUS}", "-f", f"state={state}", "-f", f"description={description}",
         "--silent",
     )
+
+
+def split_require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def split_id(value, pattern):
+    return isinstance(value, str) and pattern.fullmatch(value) is not None
+
+
+def split_pins():
+    pins = SPLIT_APPROVED_CONFIG
+    split_require(
+        set(pins) == {"definition", "revision", "source_sha256", "compiled_sha256", "compiled_bindings",
+                      "step_command_sha256"}
+        and split_id(pins.get("definition"), SPLIT_UUID)
+        and split_id(pins.get("revision"), SPLIT_SHA)
+        and all(split_id(pins.get(key), SPLIT_SHA256) for key in ("source_sha256", "compiled_sha256"))
+        and type(pins.get("compiled_bindings")) is int and pins["compiled_bindings"] in (3, 5)
+        and isinstance(pins.get("step_command_sha256"), dict)
+        and set(pins["step_command_sha256"]) == set(SPLIT_GROUPS)
+        and all(split_id(digest, SPLIT_SHA256) for digest in pins["step_command_sha256"].values()),
+        "Split CI has no independently approved immutable configuration.",
+    )
+    return pins
+
+
+class RejectCircleRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def circleci_reader(token):
+    split_require(isinstance(token, str) and token and not any(c.isspace() for c in token),
+                  "A dedicated CircleCI read token is required.")
+    opener = build_opener(ProxyHandler({}), RejectCircleRedirect())
+
+    def fetch(path):
+        if path.startswith("v3/"):
+            split_require(path.startswith("v3/jobs/") and split_id(path.removeprefix("v3/jobs/"), SPLIT_UUID),
+                          "Unexpected CircleCI execution read route.")
+            route, auth = path, {"Authorization": f"Bearer {token}"}
+        else:
+            route, auth = f"v2/{path}", {"Circle-Token": token}
+        request = Request(
+            f"https://circleci.com/api/{route}",
+            headers={"Accept": "application/json", "Cache-Control": "no-cache", **auth},
+            method="GET",
+        )
+        try:
+            with opener.open(request, timeout=20) as response:
+                payload = response.read(4 * 1024 * 1024 + 1)
+                if response.status != 200 or len(payload) > 4 * 1024 * 1024:
+                    raise ValueError("Invalid response")
+            data = json.loads(payload, object_pairs_hook=unique_json_object)
+            if not isinstance(data, dict):
+                raise ValueError("Invalid response")
+            return data
+        except (OSError, ValueError):
+            raise ValueError("CircleCI read failed or returned malformed evidence.") from None
+
+    return fetch
+
+
+def circleci_pages(fetch, path):
+    items = []
+    seen = set()
+    token = None
+    for _ in range(10):
+        url = path if token is None else f"{path}?{urlencode({'page-token': token})}"
+        page = fetch(url)
+        split_require(
+            isinstance(page, dict) and isinstance(page.get("items"), list)
+            and all(isinstance(item, dict) for item in page["items"]) and "next_page_token" in page,
+            "Incomplete CircleCI pagination.",
+        )
+        items.extend(page["items"])
+        split_require(len(items) <= 100, "CircleCI graph exceeded its item bound.")
+        token = page["next_page_token"]
+        if token is None:
+            return items
+        split_require(isinstance(token, str) and 0 < len(token) <= 4096 and token not in seen,
+                      "Invalid or repeated CircleCI page token.")
+        seen.add(token)
+    raise ValueError("CircleCI evidence exceeded the pagination bound.")
+
+
+def split_compiled_digest(compiled, pr, head, base, bindings):
+    split_require(isinstance(compiled, str), "Missing compiled CircleCI configuration.")
+    for key, value in (("PR", str(pr)), ("HEAD", head), ("BASE", base)):
+        pattern = re.compile(
+            rf"^([ ]+PILOT_{key}:[ ]+)([\"']?){re.escape(value)}\2([ ]*)$", re.MULTILINE,
+        )
+        compiled, count = pattern.subn(
+            lambda match: f"{match[1]}{match[2]}__HADITHLY_{key}__{match[2]}{match[3]}", compiled,
+        )
+        split_require(count == bindings, f"Wrong compiled CircleCI {key} bindings.")
+    return hashlib.sha256(compiled.encode()).hexdigest()
+
+
+def split_time(value):
+    try:
+        parsed = datetime.fromisoformat(value)
+        if parsed.tzinfo is not None:
+            return parsed
+    except (ValueError, TypeError):
+        pass
+    raise ValueError("Missing or invalid CircleCI execution timestamp.")
+
+
+def verify_circleci_steps(response, pins, group, job_id, pipeline_id, workflow_id, start, stop):
+    data = response.get("data") or {}
+    attributes, references = data.get("attributes") or {}, data.get("references") or {}
+    execution = attributes.get("parallel_executions")
+    split_require(
+        not response.get("error") and data.get("id") == job_id and attributes.get("name") == f"proof_{group}"
+        and attributes.get("type") == "build" and attributes.get("phase") == "ended"
+        and attributes.get("outcome") == "succeeded" and attributes.get("errors") in (None, [])
+        and attributes.get("warnings") in (None, [])
+        and all((references.get(key) or {}).get("id") == identifier for key, identifier in (
+            ("pipeline", pipeline_id), ("workflow", workflow_id), ("project", SPLIT_PROJECT_ID),
+        ))
+        and split_time(attributes.get("started_at")) == start and split_time(attributes.get("ended_at")) == stop
+        and isinstance(execution, list) and len(execution) == 1,
+        "CircleCI execution is not one normal successful job for this exact group.",
+    )
+    split_require("index" not in execution[0] or (type(execution[0]["index"]) is int and execution[0]["index"] == 0),
+                  "CircleCI reported a noninitial execution index.")
+    steps = execution[0].get("steps")
+    split_require(isinstance(steps, list) and steps, "Missing CircleCI execution steps.")
+    expected_name = f"Verify immutable helper and run stock {group} quality proof"
+    proof_count, numbers = 0, set()
+    for step in steps:
+        name, kind, number = step.get("name"), step.get("type"), step.get("num")
+        command = step.get("command")
+        split_require(
+            isinstance(name, str) and isinstance(kind, str) and type(number) is int and number >= 0
+            and number not in numbers and not step.get("auto_rerun")
+            and "ssh" not in name.casefold() and "ssh" not in kind.casefold(),
+            "Duplicate, interactive or rerun CircleCI execution step.",
+        )
+        numbers.add(number)
+        if name == expected_name:
+            proof_count += 1
+            split_require(
+                kind == "run" and step.get("is_insignificant") is False and step.get("phase") == "ended"
+                and step.get("outcome") == "succeeded" and type(step.get("exit_code")) is int
+                and step["exit_code"] == 0 and isinstance(command, str) and command
+                and hashlib.sha256(command.encode()).hexdigest() == pins["step_command_sha256"][group]
+                and start <= split_time(step.get("started_at")) < split_time(step.get("ended_at")) <= stop,
+                "CircleCI did not execute the exact approved proof command successfully.",
+            )
+        else:
+            split_require(
+                step.get("is_insignificant") is True and kind not in {"run", "approval", "checkout"}
+                and command in (None, ""), "Unexpected additional CircleCI execution command.",
+            )
+    split_require(proof_count == 1, "Missing or duplicated CircleCI stock proof step.")
+
+
+def verify_circleci_split(pr, candidate, pipeline_id, fetch, now):
+    try:
+        return _verify_circleci_split(pr, candidate, pipeline_id, fetch, now)
+    except (AttributeError, KeyError, TypeError):
+        raise ValueError("Incomplete or malformed CircleCI evidence.") from None
+
+
+def _verify_circleci_split(pr, candidate, pipeline_id, fetch, now):
+    pins = split_pins()
+    head, base = candidate
+    split_require(
+        type(pr) is int and pr > 0 and head != base and all(split_id(sha, SPLIT_SHA) for sha in candidate)
+        and split_id(pipeline_id, SPLIT_UUID),
+        "Select an exact PR, head, base and CircleCI pipeline UUID.",
+    )
+    repo_urls = {f"https://github.com/{REPO}", f"https://github.com/{REPO}.git"}
+    definition = fetch(f"projects/{SPLIT_PROJECT_ID}/pipeline-definitions/{pins['definition']}")
+    config_source = definition.get("config_source") or {}
+    split_require(
+        definition.get("id") == pins["definition"] and config_source.get("provider") == "github_oauth"
+        and config_source.get("file_path") == SPLIT_CONFIG_PATH
+        and (config_source.get("repo") or {}).get("full_name") == REPO,
+        "CircleCI pipeline definition is not the approved configuration source.",
+    )
+    pipeline_path = f"pipeline/{pipeline_id}"
+    pipeline = fetch(pipeline_path)
+    vcs = pipeline.get("vcs") or {}
+    parameters = pipeline.get("trigger_parameters")
+    expected_parameters = {
+        "mode": "split", "run_pilot": True, "pr": str(pr), "head": head, "base": base,
+        "android_sdk_licenses": "owner-approved",
+    }
+    if isinstance(parameters, dict) and parameters.get("run_pilot") == "true":
+        parameters = {**parameters, "run_pilot": True}
+    split_require(
+        isinstance(parameters, dict) and parameters.get("run_pilot") is True
+        and parameters == expected_parameters,
+        "CircleCI pipeline parameters do not bind the exact approved PR and base.",
+    )
+    number = pipeline.get("number")
+    created = split_time(pipeline.get("created_at"))
+    split_require(
+        pipeline.get("id") == pipeline_id and pipeline.get("project_slug") == SPLIT_PROJECT_SLUG
+        and pipeline.get("state") == "created" and pipeline.get("errors") == []
+        and not pipeline.get("warnings") and type(number) is int and number > 0
+        and (pipeline.get("trigger") or {}).get("type") == "api"
+        and vcs.get("provider_name") == "GitHub" and vcs.get("target_repository_url") in repo_urls
+        and vcs.get("origin_repository_url") in repo_urls and vcs.get("branch") == SPLIT_CONFIG_BRANCH
+        and vcs.get("revision") == pins["revision"] and not vcs.get("tag")
+        and now - timedelta(hours=24) <= created <= now + timedelta(minutes=2),
+        "Wrong, failed or stale CircleCI pipeline.",
+    )
+    values = fetch(f"{pipeline_path}/values")
+    expected_values = {
+        "pipeline.id": pipeline_id, "pipeline.definition.id": pins["definition"],
+        "pipeline.project.slug": SPLIT_PROJECT_SLUG, "pipeline.git.branch": SPLIT_CONFIG_BRANCH,
+        "pipeline.git.revision": pins["revision"], "pipeline.trigger.type": "api",
+    }
+    split_require(all(values.get(key) == value for key, value in expected_values.items())
+                  and values.get("pipeline.git.repo_url") in repo_urls, "CircleCI pipeline identity mismatch.")
+    config = fetch(f"{pipeline_path}/config")
+    source = config.get("source")
+    split_require(
+        isinstance(source, str) and hashlib.sha256(source.encode()).hexdigest() == pins["source_sha256"]
+        and config.get("setup-config") in (None, "") and config.get("compiled-setup-config") in (None, "")
+        and split_compiled_digest(config.get("compiled"), pr, head, base, pins["compiled_bindings"])
+        == pins["compiled_sha256"],
+        "CircleCI source or compiled configuration does not match the approved split graph.",
+    )
+    workflows = circleci_pages(fetch, f"{pipeline_path}/workflow")
+    split_require(len(workflows) == 1, "Missing, duplicate or unexpected CircleCI workflow.")
+    workflow = workflows[0]
+    workflow_id = workflow.get("id")
+    workflow_start, workflow_stop = (split_time(workflow.get(key)) for key in ("created_at", "stopped_at"))
+    split_require(
+        split_id(workflow_id, SPLIT_UUID) and workflow.get("pipeline_id") == pipeline_id
+        and workflow.get("pipeline_number") == number and workflow.get("project_slug") == SPLIT_PROJECT_SLUG
+        and workflow.get("name") == SPLIT_WORKFLOW and workflow.get("status") == "success"
+        and not workflow.get("tag") and not workflow.get("canceled_by") and not workflow.get("errored_by")
+        and workflow.get("auto_rerun_number") in (None, 0)
+        and created <= workflow_start < workflow_stop <= now + timedelta(minutes=2),
+        "Wrong, failed or incomplete CircleCI workflow.",
+    )
+    jobs = circleci_pages(fetch, f"workflow/{workflow_id}/job")
+    groups = {f"proof_{group}": group for group in SPLIT_GROUPS}
+    split_require(len(jobs) == len(groups), "Missing, duplicate or unexpected CircleCI build jobs.")
+    receipts, job_ids, job_numbers = {}, set(), set()
+    for job in jobs:
+        group = groups.get(job.get("name"))
+        job_id, job_number = job.get("id"), job.get("job_number")
+        start, stop = (split_time(job.get(key)) for key in ("started_at", "stopped_at"))
+        split_require(
+            group is not None and group not in receipts and split_id(job_id, SPLIT_UUID)
+            and job_id not in job_ids and type(job_number) is int and job_number > 0 and job_number not in job_numbers
+            and job.get("project_slug") == SPLIT_PROJECT_SLUG and job.get("type") == "build"
+            and job.get("status") == "success" and job.get("dependencies") == [] and not job.get("requires")
+            and not any(job.get(key) for key in ("approved_by", "approval_request_id", "canceled_by"))
+            and workflow_start <= start < stop <= workflow_stop,
+            "Missing, duplicated, skipped or invalid CircleCI group job.",
+        )
+        details = fetch(f"jobs/{job_id}")
+        split_require(
+            all(details.get(key) == job.get(key) for key in ("name", "id", "job_number", "type", "status"))
+            and details.get("project_id") == SPLIT_PROJECT_ID and details.get("pipeline_id") == pipeline_id
+            and details.get("workflow_id") == workflow_id
+            and not details.get("errors") and not details.get("warnings")
+            and split_time(details.get("started_at")) == start and split_time(details.get("stopped_at")) == stop,
+            "CircleCI job detail does not match its workflow receipt.",
+        )
+        verify_circleci_steps(fetch(f"v3/jobs/{job_id}"), pins, group, job_id, pipeline_id, workflow_id, start, stop)
+        receipts[group] = job_number
+        job_ids.add(job_id)
+        job_numbers.add(job_number)
+    return receipts
+
+
+def split_github_get(path):
+    return json.loads(run("gh", "api", "--method", "GET", f"repos/{REPO}/{path}", capture=True),
+                      object_pairs_hook=unique_json_object)
+
+
+def read_split_candidate(number):
+    split_require(type(number) is int and number > 0, "Select an exact PR number.")
+    pr = split_github_get(f"pulls/{number}")
+    try:
+        head_record, base_record = pr["head"], pr["base"]
+        head, base, branch = head_record["sha"], base_record["sha"], head_record["ref"]
+        split_require(
+            pr["number"] == number and pr["state"] == "open" and base_record["ref"] == "main"
+            and head_record["repo"]["full_name"] == REPO and base_record["repo"]["full_name"] == REPO
+            and isinstance(branch, str) and branch and branch != "main" and head != base
+            and all(split_id(sha, SPLIT_SHA) for sha in (head, base)),
+            "Select an open same-repository Hadithly PR targeting main.",
+        )
+        for ref, sha in (("main", base), (branch, head)):
+            current = split_github_get(f"git/ref/heads/{quote(ref, safe='')}")
+            split_require(
+                current["ref"] == f"refs/heads/{ref}" and current["object"]["type"] == "commit"
+                and current["object"]["sha"] == sha,
+                "The live GitHub branch or main has changed.",
+            )
+    except (KeyError, TypeError):
+        raise ValueError("Incomplete GitHub candidate metadata.") from None
+    split_require(
+        clean_head() == base and not git("for-each-ref", "--format=%(refname)", "refs/replace"),
+        "Run the split publisher from a clean, trusted checkout of exact current main.",
+    )
+    split_require(git("rev-parse", "--verify", f"{head}^{{commit}}") == head,
+                  "Fetch the exact PR commit into the trusted repository without checking it out.")
+    split_require(
+        subprocess.run(["git", "--no-replace-objects", "merge-base", "--is-ancestor", base, head],
+                       cwd=ROOT).returncode == 0,
+        "Bring exact current main into the PR before requesting split proof.",
+    )
+    return head, base
+
+
+def check_split_branch_policy():
+    protection = split_github_get("branches/main/protection")
+    required = protection.get("required_status_checks") if isinstance(protection, dict) else None
+    split_require(
+        isinstance(required, dict) and required.get("strict") is True
+        and isinstance(required.get("contexts"), list) and STATUS in required["contexts"],
+        "Main must require strict Hadithly local quality.",
+    )
+
+
+def check_split_unchanged_gate(base, head):
+    split_require(
+        subprocess.run(
+            ["git", "--no-replace-objects", "diff", "--quiet", "--no-ext-diff", base, head, "--", *SPLIT_GATE_PATHS],
+            cwd=ROOT,
+        ).returncode == 0,
+        "Split verification requires unchanged gate code and configuration; use the stock local gate.",
+    )
+
+
+def verify_split(args):
+    token = os.environ.pop("HADITHLY_CIRCLECI_READ_TOKEN", None)
+    split_pins()
+    fetch = circleci_reader(token)
+    split_require(split_id(args.split_pipeline, SPLIT_UUID), "Select a CircleCI pipeline UUID.")
+    candidate = read_split_candidate(args.pr)
+    head, base = candidate
+    with check_lock(f"local-ci-{head}.lock", "Local quality is already running for this head."):
+        split_require(check_scope(base, head) == "all", "Use stock local CI for narrower scopes.")
+        check_commit_identity(base, head)
+        run("git", "diff", "--check", "--no-ext-diff", base, head)
+        check_document_links(base, head)
+        check_backend_lock(base, head)
+        check_split_unchanged_gate(base, head)
+        check_split_branch_policy()
+        receipts = verify_circleci_split(args.pr, candidate, args.split_pipeline, fetch, datetime.now(UTC))
+        split_require(set(receipts) == set(SPLIT_GROUPS), "Every required split group must pass.")
+        check_split_branch_policy()
+        split_require(read_split_candidate(args.pr) == candidate, "The PR head or main changed during verification.")
+        publish(head, "success", "Backend, shared, Android and iOS quality passed in verified split CI.")
+        print(f"Reported {STATUS} for verified split jobs: {receipts}.")
 
 
 def is_plain_copy(previous, revised):
@@ -572,21 +953,30 @@ def main():
     action.add_argument("--verify-squash", nargs=2, metavar=("COMMIT_SHA", "REVIEWED_TREE"))
     parser.add_argument("--ios-simulator", help="iPhone 18 Pro simulator UDID for iOS checks")
     parser.add_argument("--full", action="store_true", help="Run the full quality suite")
-    from quality import XCODE_BUILD
-
+    parser.add_argument("--split-pipeline", help="Verify an approved completed CircleCI split pipeline from exact main")
     cache = parser.add_mutually_exclusive_group()
     cache.add_argument(
         "--ios-derived-data", type=Path,
-        default=Path.home() / "Library" / "Caches" / "Hadithly" / f"DerivedData-{XCODE_BUILD}",
+        default=argparse.SUPPRESS,
         help="Override the local CI cache for this Xcode build",
     )
     cache.add_argument(
-        "--ios-worktree-cache", dest="ios_derived_data", action="store_const", const=None,
+        "--ios-worktree-cache", dest="ios_derived_data", action="store_const", const=None, default=argparse.SUPPRESS,
         help="Use Xcode's default per-project DerivedData location",
     )
     args = parser.parse_args()
+    if args.split_pipeline is None:
+        os.environ.pop("HADITHLY_CIRCLECI_READ_TOKEN", None)
+    if args.split_pipeline is None and not hasattr(args, "ios_derived_data"):
+        from quality import XCODE_BUILD
+
+        args.ios_derived_data = Path.home() / "Library" / "Caches" / "Hadithly" / f"DerivedData-{XCODE_BUILD}"
     try:
-        if args.check_squash_message is not None:
+        if args.split_pipeline is not None:
+            if args.pr is None or args.full or args.ios_simulator or hasattr(args, "ios_derived_data"):
+                parser.error("Use --split-pipeline with --pr only, from a trusted current-main checkout.")
+            verify_split(args)
+        elif args.check_squash_message is not None:
             message = args.check_squash_message.read_text(encoding="utf-8")
             check_squash_message(message)
             title, _, after_title = message.partition("\n")

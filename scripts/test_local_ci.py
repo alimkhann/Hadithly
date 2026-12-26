@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from copy import deepcopy
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
@@ -646,7 +648,411 @@ class StatusTests(unittest.TestCase):
         self.quality.assert_called_once_with("all", ("head", "base"), self.args)
 
 
+class CircleSplitReceiptTests(unittest.TestCase):
+    pr = 302
+    head, base, revision = "a" * 40, "b" * 40, "c" * 40
+    pipeline = "11111111-1111-4111-8111-111111111111"
+    workflow = "22222222-2222-4222-8222-222222222222"
+    definition = "77777777-7777-4777-8777-777777777777"
+    now = datetime(2026, 12, 26, 20, 30, tzinfo=UTC)
+    source = "version: 2.1\n# approved split fixture\n"
+
+    def setUp(self):
+        self.pipeline_path = f"pipeline/{self.pipeline}"
+        self.jobs_path = f"workflow/{self.workflow}/job"
+        self.definition_path = f"projects/{runner.SPLIT_PROJECT_ID}/pipeline-definitions/{self.definition}"
+        self.compiled = "jobs:\n" + "".join(
+            f'  proof_{group}:\n    environment:\n      PILOT_PR: "{self.pr}"\n'
+            f'      PILOT_HEAD: "{self.head}"\n      PILOT_BASE: "{self.base}"\n'
+            for group in ("shared", "android", "ios")
+        )
+        pins = {
+            "definition": self.definition, "revision": self.revision,
+            "source_sha256": "15383a5e324d61531541624a785cc7072be2f9f877f829fe9ed5102abbfdae85", "compiled_sha256": "a48b8bb0f00cac1b2a2b92fc68283c1e311ffddcfd64eed11a933c7d1d305484",
+        }
+        pins["compiled_bindings"] = 3
+        pins["step_command_sha256"] = {'shared': 'be4d07257b15273b4c964bc8290b68772fd9fc1c33e87c9c24acac2e0ea70609', 'android': '58092c6d8449e3395eb636e5a69233af9787b38e9f14d29be30730961e7df431', 'ios': '22cdd501679ccd89bebcdc004d33daa23e8f2315814bfd2e3a7d1bb4a341e8e2'}
+        self.enterContext(patch.object(runner, "SPLIT_APPROVED_CONFIG", pins))
+        project = runner.SPLIT_PROJECT_SLUG
+        repo_url = f"https://github.com/{runner.REPO}"
+        self.responses = {
+            self.definition_path: {
+                "id": self.definition, "config_source": {
+                    "provider": "github_oauth", "repo": {"full_name": runner.REPO},
+                    "file_path": ".circleci/config.yml",
+                },
+            },
+            self.pipeline_path: {
+                "id": self.pipeline, "number": 17, "project_slug": project, "state": "created", "errors": [],
+                "created_at": "2026-12-26T20:00:00Z", "trigger": {"type": "api"},
+                "trigger_parameters": {
+                    "mode": "split", "run_pilot": True, "pr": str(self.pr), "head": self.head,
+                    "base": self.base, "android_sdk_licenses": "owner-approved",
+                },
+                "vcs": {
+                    "provider_name": "GitHub", "target_repository_url": repo_url,
+                    "origin_repository_url": repo_url, "branch": runner.SPLIT_CONFIG_BRANCH,
+                    "revision": self.revision,
+                },
+            },
+            f"{self.pipeline_path}/values": {
+                "pipeline.id": self.pipeline, "pipeline.definition.id": self.definition,
+                "pipeline.project.slug": project, "pipeline.git.repo_url": repo_url,
+                "pipeline.git.branch": runner.SPLIT_CONFIG_BRANCH, "pipeline.git.revision": self.revision,
+                "pipeline.trigger.type": "api",
+            },
+            f"{self.pipeline_path}/config": {
+                "source": self.source, "compiled": self.compiled,
+                "setup-config": "", "compiled-setup-config": "",
+            },
+            f"{self.pipeline_path}/workflow": {
+                "items": [{
+                    "id": self.workflow, "pipeline_id": self.pipeline, "pipeline_number": 17,
+                    "name": "hadithly_split_proof", "project_slug": project, "status": "success",
+                    "created_at": "2026-12-26T20:01:00Z", "stopped_at": "2026-12-26T20:20:00Z",
+                }], "next_page_token": None,
+            },
+            self.jobs_path: {"items": [], "next_page_token": None},
+        }
+        for index, group in enumerate(("shared", "android", "ios"), 3):
+            digit = str(index)
+            job_id = f"{digit * 8}-{digit * 4}-4{digit * 3}-8{digit * 3}-{digit * 12}"
+            job = {
+                "name": f"proof_{group}", "id": job_id, "job_number": index + 98, "status": "success",
+                "type": "build", "started_at": "2026-12-26T20:02:00Z", "stopped_at": "2026-12-26T20:19:00Z",
+            }
+            self.responses[self.jobs_path]["items"].append({
+                **job, "project_slug": project, "dependencies": [], "requires": {},
+            })
+            self.responses[f"jobs/{job_id}"] = {
+                **job, "project_id": runner.SPLIT_PROJECT_ID,
+                "pipeline_id": self.pipeline, "workflow_id": self.workflow,
+            }
+            self.responses[f"v3/jobs/{job_id}"] = {"data": {
+                "id": job_id, "references": {
+                    "project": {"id": runner.SPLIT_PROJECT_ID}, "pipeline": {"id": self.pipeline},
+                    "workflow": {"id": self.workflow},
+                }, "attributes": {
+                    "name": job["name"], "type": "build", "phase": "ended", "outcome": "succeeded",
+                    "started_at": job["started_at"], "ended_at": job["stopped_at"], "errors": [], "warnings": [],
+                    "parallel_executions": [{"steps": [
+                        {"num": 0, "name": "Spin up environment", "type": "setup", "is_insignificant": True},
+                        {"num": 1, "name": f"Verify immutable helper and run stock {group} quality proof",
+                         "type": "run", "is_insignificant": False, "phase": "ended", "outcome": "succeeded",
+                         "command": f"bash verified-helper {group}", "exit_code": 0,
+                         "started_at": "2026-12-26T20:03:00Z", "ended_at": "2026-12-26T20:18:00Z"},
+                    ]}],
+                },
+            }}
+        self.fetch = Mock(side_effect=lambda path: deepcopy(self.responses[path]))
+
+    def receipt(self):
+        return runner.verify_circleci_split(self.pr, (self.head, self.base), self.pipeline, self.fetch, self.now)
+
+    def test_exact_completed_graph_returns_three_real_group_receipts(self):
+        self.assertEqual(self.receipt(), {"shared": 101, "android": 102, "ios": 103})
+
+    def test_retained_inactive_definitions_need_a_distinct_approved_compiled_pin(self):
+        additional = "".join(
+            f'  {group}:\n    environment:\n      PILOT_PR: "{self.pr}"\n'
+            f'      PILOT_HEAD: "{self.head}"\n      PILOT_BASE: "{self.base}"\n'
+            for group in ("proof", "linux_targeted")
+        )
+        self.responses[f"{self.pipeline_path}/config"]["compiled"] += additional
+        with self.assertRaises(ValueError):
+            self.receipt()
+        pins = {**runner.SPLIT_APPROVED_CONFIG, "compiled_bindings": 5, "compiled_sha256": "c6b9c7efe796c4ec73547bb2904b0e2ed5d1054c9d3ad5e697ab839bb07785d9"}
+        with patch.object(runner, "SPLIT_APPROVED_CONFIG", pins):
+            self.assertEqual(self.receipt(), {"shared": 101, "android": 102, "ios": 103})
+
+    def test_provider_parameters_serialized_as_strings_are_bound(self):
+        self.responses[self.pipeline_path]["trigger_parameters"]["run_pilot"] = "true"
+        self.assertEqual(self.receipt()["ios"], 103)
+
+    def test_complete_paginated_job_list_is_verified(self):
+        page = self.responses[self.jobs_path]
+        third = page["items"].pop()
+        page["next_page_token"] = "next /+"
+        self.responses[f"{self.jobs_path}?page-token=next+%2F%2B"] = {
+            "items": [third], "next_page_token": None,
+        }
+        self.assertEqual(self.receipt(), {"shared": 101, "android": 102, "ios": 103})
+
+    def test_altered_pipeline_head_never_returns_receipt(self):
+        self.responses[self.pipeline_path]["trigger_parameters"]["head"] = "d" * 40
+        with self.assertRaises(ValueError):
+            self.receipt()
+
+    def test_wrong_identity_or_graph_never_returns_receipt(self):
+        jobs = self.responses[self.jobs_path]["items"]
+        jobs_detail = f"jobs/{jobs[2]['id']}"
+        cases = [
+            (self.definition_path, ("config_source", "file_path"), ".circleci/split-config.yml"),
+            (self.pipeline_path, ("project_slug",), "github/other/project"),
+            (self.pipeline_path, ("state",), "errored"),
+            (self.pipeline_path, ("trigger", "type"), "webhook"),
+            (self.pipeline_path, ("trigger_parameters", "base"), "d" * 40),
+            (self.pipeline_path, ("trigger_parameters", "mode"), "smoke"),
+            (self.pipeline_path, ("trigger_parameters", "run_pilot"), 1),
+            (self.pipeline_path, ("trigger_parameters", "android_sdk_licenses"), "not-approved"),
+            (self.pipeline_path, ("trigger_parameters", "unapproved"), "extra"),
+            (self.pipeline_path, ("vcs", "revision"), "d" * 40),
+            (self.pipeline_path, ("created_at",), "2026-12-24T20:00:00Z"),
+            (f"{self.pipeline_path}/values", ("pipeline.definition.id",), self.workflow),
+            (f"{self.pipeline_path}/config", ("source",), self.source + "# changed"),
+            (f"{self.pipeline_path}/config", ("compiled",), self.compiled + "# changed"),
+            (f"{self.pipeline_path}/config", ("compiled",), self.compiled.replace(self.head, self.base)),
+            (f"{self.pipeline_path}/config", ("setup-config",), "dynamic setup"),
+            (f"{self.pipeline_path}/workflow", ("items",), []),
+            (f"{self.pipeline_path}/workflow", ("items",), [
+                self.responses[f"{self.pipeline_path}/workflow"]["items"][0],
+                self.responses[f"{self.pipeline_path}/workflow"]["items"][0],
+            ]),
+            (f"{self.pipeline_path}/workflow", ("items", 0, "name"), "some_other_workflow"),
+            (f"{self.pipeline_path}/workflow", ("items", 0, "status"), "canceled"),
+            (self.jobs_path, ("items",), jobs[:2]),
+            (self.jobs_path, ("items",), [jobs[0], jobs[1], jobs[1]]),
+            (self.jobs_path, ("items", 2, "name"), "proof_noop"),
+            (self.jobs_path, ("items", 2, "type"), "approval"),
+            (self.jobs_path, ("items", 2, "status"), "skipped"),
+            (self.jobs_path, ("items", 2, "job_number"), 101),
+            (self.jobs_path, ("items", 2, "id"), jobs[0]["id"]),
+            (self.jobs_path, ("items", 2, "dependencies"), [jobs[0]["id"]]),
+            (self.jobs_path, ("items", 2, "stopped_at"), jobs[2]["started_at"]),
+            (jobs_detail, ("project_id",), self.workflow),
+            (jobs_detail, ("pipeline_id",), self.workflow),
+            (jobs_detail, ("workflow_id",), self.pipeline),
+            (jobs_detail, ("status",), "failed"),
+            (jobs_detail, ("type",), "approval"),
+            (jobs_detail, ("job_number",), 1030),
+            (jobs_detail, ("started_at",), "2026-12-26T20:03:00Z"),
+            (self.jobs_path, ("next_page_token",), ""),
+        ]
+        original = deepcopy(self.responses)
+        for endpoint, path, value in cases:
+            with self.subTest(endpoint=endpoint, path=path, value=str(value)[:80]):
+                self.responses = deepcopy(original)
+                parent = self.responses[endpoint]
+                for key in path[:-1]:
+                    parent = parent[key]
+                parent[path[-1]] = value
+                with self.assertRaises(ValueError):
+                    self.receipt()
+
+    def test_provider_job_steps_are_required_and_cannot_be_ssh_or_noop(self):
+        job = self.responses[self.jobs_path]["items"][2]
+        endpoint = f"v3/jobs/{job['id']}"
+        original = deepcopy(self.responses[endpoint])
+        case_paths = [
+            (("data", "attributes", "parallel_executions"), []),
+            (("data", "attributes", "parallel_executions", 0, "index"), 1),
+            (("data", "attributes", "outcome"), "failed"),
+            (("data", "attributes", "warnings"), [{"type": "warning", "message": "SSH rerun"}]),
+            (("data", "references", "pipeline", "id"), self.workflow),
+            (("data", "attributes", "parallel_executions", 0, "steps", 0, "name"), "Enable SSH"),
+            (("data", "attributes", "parallel_executions", 0, "steps", 1, "command"), "true"),
+            (("data", "attributes", "parallel_executions", 0, "steps", 1, "exit_code"), 1),
+            (("data", "attributes", "parallel_executions", 0, "steps", 1, "outcome"), "not_run"),
+            (("data", "attributes", "parallel_executions", 0, "steps", 1, "auto_rerun"), {"number": 1}),
+            (("data", "attributes", "parallel_executions", 0, "steps"), []),
+        ]
+        for path, value in case_paths:
+            with self.subTest(path=path):
+                self.responses[endpoint] = deepcopy(original)
+                item = self.responses[endpoint]
+                for key in path[:-1]:
+                    item = item[key]
+                item[path[-1]] = value
+                with self.assertRaises(ValueError):
+                    self.receipt()
+        self.responses[endpoint] = deepcopy(original)
+        self.responses[endpoint]["data"]["attributes"]["parallel_executions"] *= 2
+        with self.assertRaises(ValueError):
+            self.receipt()
+
+    def test_duplicate_page_token_and_api_failure_fail_closed(self):
+        self.responses[self.jobs_path]["next_page_token"] = "again"
+        self.responses[f"{self.jobs_path}?page-token=again"] = {
+            "items": [], "next_page_token": "again",
+        }
+        with self.assertRaises(ValueError):
+            self.receipt()
+        self.fetch.side_effect = ValueError("read failed")
+        with self.assertRaises(ValueError):
+            self.receipt()
+
+    def test_unapproved_configuration_refuses_provider_reads(self):
+        with patch.object(runner, "SPLIT_APPROVED_CONFIG", {}), self.assertRaises(ValueError):
+            self.receipt()
+        self.fetch.assert_not_called()
+
+
+class SplitCandidateTests(unittest.TestCase):
+    def setUp(self):
+        self.head, self.base = "a" * 40, "b" * 40
+        self.branch = "dot/one-pr"
+        self.responses = {
+            "pulls/302": {
+                "number": 302, "state": "open",
+                "head": {"sha": self.head, "ref": self.branch, "repo": {"full_name": runner.REPO}},
+                "base": {"sha": self.base, "ref": "main", "repo": {"full_name": runner.REPO}},
+            },
+            "git/ref/heads/main": {
+                "ref": "refs/heads/main", "object": {"type": "commit", "sha": self.base},
+            },
+            "git/ref/heads/dot%2Fone-pr": {
+                "ref": f"refs/heads/{self.branch}", "object": {"type": "commit", "sha": self.head},
+            },
+        }
+        self.enterContext(patch.object(runner, "split_github_get", side_effect=lambda path: self.responses[path]))
+        self.clean = self.enterContext(patch.object(runner, "clean_head", return_value=self.base))
+        self.git = self.enterContext(patch.object(
+            runner, "git", side_effect=lambda *args: "" if args[0] == "for-each-ref" else self.head,
+        ))
+        self.ancestor = self.enterContext(patch.object(runner.subprocess, "run", return_value=Mock(returncode=0)))
+
+    def test_reads_exact_live_pr_metadata_from_trusted_main(self):
+        self.assertEqual(runner.read_split_candidate(302), (self.head, self.base))
+        self.ancestor.assert_called_once_with(
+            ["git", "--no-replace-objects", "merge-base", "--is-ancestor", self.base, self.head], cwd=runner.ROOT,
+        )
+
+    def test_stale_or_foreign_candidate_and_untrusted_controller_fail_closed(self):
+        self.responses["git/ref/heads/main"]["object"]["sha"] = "c" * 40
+        with self.assertRaises(ValueError):
+            runner.read_split_candidate(302)
+        self.responses["git/ref/heads/main"]["object"]["sha"] = self.base
+        self.responses["pulls/302"]["head"]["repo"]["full_name"] = "fork/Hadithly"
+        with self.assertRaises(ValueError):
+            runner.read_split_candidate(302)
+        self.responses["pulls/302"]["head"]["repo"]["full_name"] = runner.REPO
+        self.clean.return_value = self.head
+        with self.assertRaises(ValueError):
+            runner.read_split_candidate(302)
+
+    def test_changed_gate_and_non_strict_policy_do_not_pass(self):
+        self.ancestor.return_value.returncode = 1
+        with self.assertRaises(ValueError):
+            runner.check_split_unchanged_gate(self.base, self.head)
+        paths = self.ancestor.call_args.args[0]
+        for gate_path in ("backend/package.json", "scripts", "android/app/build.gradle.kts", "ios/Hadithly.xcodeproj"):
+            self.assertIn(gate_path, paths)
+        for required in (None, {"strict": False, "contexts": [runner.STATUS]}, {"strict": True, "contexts": []}):
+            with self.subTest(required=required), patch.object(
+                runner, "split_github_get", return_value={"required_status_checks": required},
+            ):
+                with self.assertRaises(ValueError):
+                    runner.check_split_branch_policy()
+
+
+class SplitReadTransportTests(unittest.TestCase):
+    def test_authenticated_fixed_origin_read_refuses_redirect_and_errors(self):
+        self.assertIsNone(runner.RejectCircleRedirect().redirect_request(None, None, 302, "", {}, "https://other.invalid"))
+        with patch.object(runner, "build_opener") as factory:
+            opener = factory.return_value
+            response = opener.open.return_value.__enter__.return_value
+            response.status, response.read.return_value = 200, b'{"ok":true}'
+            fetch = runner.circleci_reader("synthetic-read-token")
+            self.assertEqual(fetch("pipeline/fixture"), {"ok": True})
+            request = opener.open.call_args.args[0]
+            self.assertEqual(request.get_method(), "GET")
+            self.assertEqual(request.full_url, "https://circleci.com/api/v2/pipeline/fixture")
+            self.assertEqual(request.get_header("Circle-token"), "synthetic-read-token")
+            fetch(f"v3/jobs/{CircleSplitReceiptTests.pipeline}")
+            request = opener.open.call_args.args[0]
+            self.assertEqual(request.full_url, f"https://circleci.com/api/v3/jobs/{CircleSplitReceiptTests.pipeline}")
+            self.assertEqual(request.get_header("Authorization"), "Bearer synthetic-read-token")
+            self.assertIsNone(request.get_header("Circle-token"))
+            opener.open.side_effect = OSError("synthetic-read-token must not leak")
+            with self.assertRaises(ValueError) as error:
+                fetch("pipeline/fixture")
+            self.assertNotIn("synthetic-read-token", str(error.exception))
+
+
+class SplitPublishingTests(unittest.TestCase):
+    def setUp(self):
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(runner.Path, "home", return_value=Path(home)))
+        self.enterContext(patch.dict(os.environ, {"HADITHLY_CIRCLECI_READ_TOKEN": "synthetic"}))
+        self.args = argparse.Namespace(pr=302, split_pipeline=CircleSplitReceiptTests.pipeline)
+        self.candidate = (CircleSplitReceiptTests.head, CircleSplitReceiptTests.base)
+        self.read = Mock(return_value=self.candidate)
+        self.scope = Mock(return_value="all")
+        self.gate = Mock()
+        self.evidence = Mock(return_value={"shared": 101, "android": 102, "ios": 103})
+        self.status = Mock()
+        self.commands = Mock()
+        self.fetch = Mock()
+        for name, mock in (
+            ("split_pins", Mock(return_value={})), ("circleci_reader", Mock(return_value=self.fetch)),
+            ("read_split_candidate", self.read), ("check_scope", self.scope),
+            ("check_split_branch_policy", self.gate), ("verify_circleci_split", self.evidence),
+            ("check_split_unchanged_gate", Mock()),
+            ("publish", self.status), ("run", self.commands),
+            ("check_commit_identity", Mock()), ("check_document_links", Mock()), ("check_backend_lock", Mock()),
+        ):
+            self.enterContext(patch.object(runner, name, mock))
+
+    def test_success_only_after_all_receipts_and_fresh_git_and_branch_checks(self):
+        def assert_safe(head, state, description):
+            self.assertEqual((head, state), (self.candidate[0], "success"))
+            self.assertIn("verified split", description)
+            self.assertEqual(self.read.call_count, 2)
+            self.assertEqual(self.gate.call_count, 2)
+            self.evidence.assert_called_once()
+            self.assertNotIn("HADITHLY_CIRCLECI_READ_TOKEN", os.environ)
+        self.status.side_effect = assert_safe
+        runner.verify_split(self.args)
+        self.status.assert_called_once()
+
+    def test_failed_provider_receipt_never_publishes_any_status(self):
+        self.evidence.side_effect = ValueError("No iOS receipt")
+        with self.assertRaises(ValueError):
+            runner.verify_split(self.args)
+        self.status.assert_not_called()
+
+    def test_missing_group_or_changed_policy_never_publishes(self):
+        self.evidence.return_value = {"shared": 101, "android": 102}
+        with self.assertRaises(ValueError):
+            runner.verify_split(self.args)
+        self.status.assert_not_called()
+        self.evidence.return_value = {"shared": 101, "android": 102, "ios": 103}
+        self.gate.side_effect = ValueError("Policy changed")
+        with self.assertRaises(ValueError):
+            runner.verify_split(self.args)
+        self.status.assert_not_called()
+
+    def test_non_all_scope_and_changed_gate_do_not_read_provider(self):
+        self.scope.return_value = "ios"
+        with self.assertRaises(ValueError):
+            runner.verify_split(self.args)
+        self.evidence.assert_not_called()
+        self.scope.return_value = "all"
+        with patch.object(runner, "check_split_unchanged_gate", side_effect=ValueError("changed gate")):
+            with self.assertRaises(ValueError):
+                runner.verify_split(self.args)
+        self.evidence.assert_not_called()
+        self.status.assert_not_called()
+
+    def test_moved_base_after_receipts_never_publishes(self):
+        self.read.side_effect = [self.candidate, (self.candidate[0], "d" * 40)]
+        with self.assertRaises(ValueError):
+            runner.verify_split(self.args)
+        self.status.assert_not_called()
+
+
 class CacheArgumentTests(unittest.TestCase):
+    def test_stock_cli_does_not_expose_split_token_to_candidate_checks(self):
+        def verify(_):
+            self.assertNotIn("HADITHLY_CIRCLECI_READ_TOKEN", os.environ)
+        with (
+            patch.dict(os.environ, {"HADITHLY_CIRCLECI_READ_TOKEN": "synthetic"}),
+            patch.object(sys, "argv", ["local-ci.py", "--pr", "3"]),
+            patch.object(runner, "verify", side_effect=verify),
+            patch.object(sys, "dont_write_bytecode"),
+        ):
+            runner.main()
+
     def test_cache_default_override_and_isolation(self):
         default = Path.home() / "Library" / "Caches" / "Hadithly" / f"DerivedData-{quality.XCODE_BUILD}"
         for flags, expected in [
