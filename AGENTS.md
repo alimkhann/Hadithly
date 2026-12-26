@@ -11,9 +11,13 @@
   for Xcode, Apple devices and the full PR gate. Run independent checks on
   both hosts against the same commit. Avoid duplicate builds and keep one
   device run per host.
-- [Wait for command completion](docs/agents/issue-tracker.md#wait-for-a-running-command).
-  Keep the original process handle and collect its result. Avoid fixed sleeps
-  and repeated status calls when the command can signal completion.
+- On both hosts, [batch PR and ref reads](docs/agents/issue-tracker.md#inspect-multiple-pull-requests)
+  and [group remote checks](docs/CODE_GUIDE.md#group-remote-checks) by default.
+  Reuse a short-lived SSH connection for dependent reads. Check for missing
+  results and refresh the exact refs before a merge or deletion.
+- [Wait on the original command](docs/agents/issue-tracker.md#wait-for-a-running-command)
+  and collect its exit status. Do independent work while it runs. Use bounded
+  polling only when no completion signal is available. Honor requested schedules.
 - Use the [code guide](docs/CODE_GUIDE.md) for project conventions and checks.
   Read the [design contract](DESIGN.md) before changing UI. Update the
   [architecture map](docs/ARCHITECTURE.md) when ownership or call flow changes.
