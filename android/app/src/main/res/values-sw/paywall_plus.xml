@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paywall_widget_colors">Wijeti za kusoma</string>
+    <string name="paywall_widget_colors_detail">Ongeza kuendelea kusoma, malengo ya kila siku na wiki, na uthabiti wa kusoma kwenye skrini kuu.</string>
+    <string name="paywall_features">Vipengele vya Hadithly+</string>
+    <string name="paywall_support_development">Saidia uendelezaji wa Hadithly</string>
+    <string name="paywall_reading_free">Kusoma kunaendelea kuwa bure.</string>
+    <string name="paywall_details_expanded">Imepanuliwa</string>
+    <string name="paywall_details_collapsed">Imekunjwa</string>
+    <string name="paywall_translation_scope">Kwa matini za hadithi zinazostahili na maelezo yaliyopo ya wachapishaji. Tafsiri zilizopo hazitumii mgao wako. Tafsiri mpya huenda zisipatikane.</string>
+    <string name="paywall_app_icons">Aikoni maalum za programu</string>
+    <string name="paywall_app_icons_detail">Chagua aikoni inayolingana na mandhari yako.</string>
+</resources>

@@ -12,6 +12,6 @@
     "forceConsistentCasingInFileNames": true,
     "types": []
   },
-  "include": ["convex/**/*"],
+  "include": ["convex/**/*", "workers/**/*"],
   "exclude": ["convex/_generated"]
 }

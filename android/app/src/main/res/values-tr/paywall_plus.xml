@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paywall_widget_colors">Okuma widget’ları</string>
+    <string name="paywall_widget_colors_detail">Ana ekrana okumaya devam etme, günlük ve haftalık hedefleri ve okuma düzenini ekleyin.</string>
+    <string name="paywall_features">Hadithly+ özellikleri</string>
+    <string name="paywall_support_development">Hadithly’nin geliştirilmesini destekleyin</string>
+    <string name="paywall_reading_free">Okuma ücretsiz kalır.</string>
+    <string name="paywall_details_expanded">Genişletildi</string>
+    <string name="paywall_details_collapsed">Daraltıldı</string>
+    <string name="paywall_translation_scope">Uygun hadis metinleri ve mevcut yayınevi açıklamaları için. Mevcut çeviriler kotanızı kullanmaz. Yeni çeviriler kullanılamayabilir.</string>
+    <string name="paywall_app_icons">Özel uygulama simgeleri</string>
+    <string name="paywall_app_icons_detail">Temanıza uygun uygulama simgesini seçin.</string>
+</resources>

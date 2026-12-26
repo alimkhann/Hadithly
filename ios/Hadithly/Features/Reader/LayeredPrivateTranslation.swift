@@ -44,8 +44,9 @@ struct LayeredGenerationUpdate: Decodable {
         let content: String
         let expiresAt: Double
         var shared: CuratedTranslationState.Shared?
+        var model: String?
 
-        enum CodingKeys: String, CodingKey { case content, expiresAt }
+        enum CodingKeys: String, CodingKey { case content, expiresAt, model }
     }
 
     let target: LayeredGenerationTarget
@@ -97,6 +98,9 @@ struct LayeredTranslationTransport {
                                 to: "v2TranslationJobs:status", with: ["jobId": jobId],
                                 yielding: LayeredGenerationUpdate?.self
                             ).values {
+                                if event?.result?.model == "local-fixture" {
+                                    throw LayeredPrivateTranslationFailure.unavailable
+                                }
                                 continuation.yield(event)
                             }
                             continuation.finish()
@@ -111,7 +115,9 @@ struct LayeredTranslationTransport {
             resolveOpened: { target, subject, selected in
                 var args: [String: ConvexEncodable?] = ["target": target.arguments]
                 if let subject { args["expectedSubject"] = subject }
-                if !automatic {
+                if automatic {
+                    args["background"] = true
+                } else {
                     args["manual"] = true
                     if let selected { args["expectedTranslationManifestSHA256"] = selected }
                 }

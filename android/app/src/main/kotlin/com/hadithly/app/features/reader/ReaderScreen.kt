@@ -83,7 +83,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.automirrored.filled.Note
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -206,10 +205,11 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hadithly.app.R
+import com.hadithly.app.TranslationFeedbackReference
+import com.hadithly.app.TranslationFeedbackTarget
 import com.hadithly.app.core.data.CuratedCorrectionTarget
 import com.hadithly.app.core.data.CuratedGenerationStatus
 import com.hadithly.app.core.data.CuratedTranslationState
-import com.hadithly.app.core.theme.QuietEmptyState
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.OutlineChapter
@@ -244,18 +244,23 @@ import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.LocalReaderSheetBackdrop
+import com.hadithly.app.core.theme.QuietEmptyState
 import com.hadithly.app.core.theme.SemanticInk
 import com.hadithly.app.core.theme.Spacing
-import com.hadithly.app.core.theme.readerSheetSurface
 import com.hadithly.app.core.theme.rememberMotionAllowed
 import com.hadithly.app.core.theme.rememberReaderSheetBackdrop
 import com.hadithly.app.core.theme.rememberReaderSheetSurface
+import com.hadithly.app.core.theme.rememberStrongGlassContrast
+import com.hadithly.app.core.theme.sheetGlassSurface
 import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.activity.LocalGuestReadingActivity
+import com.hadithly.app.features.library.collectionDisplayReference
+import com.hadithly.app.features.library.collectionDisplayTitle
 import com.hadithly.app.features.library.libraryWorkCards
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
 import com.hadithly.app.features.saved.SavedFacet
 import com.hadithly.app.features.settings.LayeredTextSettings
+import com.hadithly.app.feedbackSettingsAccess
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -437,6 +442,7 @@ fun ReaderScreen(
         } else {
             com.hadithly.app.core.theme.LocalAppScenery.current
         }
+        val scenicParallax = com.hadithly.app.core.theme.rememberScenicParallax()
         com.hadithly.app.core.theme.ProvideScenery(scenery) {
             MaterialTheme(
                 colorScheme = com.hadithly.app.core.theme.nativeColorScheme(
@@ -447,6 +453,15 @@ fun ReaderScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(
+                            if (preferences.usesSeparateReaderTheme &&
+                                scenicParallax.enabled
+                            ) {
+                                Modifier.nestedScroll(scenicParallax)
+                            } else {
+                                Modifier
+                            }
+                        )
                         .graphicsLayer { renderEffect = sheetBackdrop?.effect }
                         .background(colors.background)
                 ) {
@@ -455,19 +470,20 @@ fun ReaderScreen(
                             com.hadithly.app.core.theme.WadiBackdropProfile.Reader
                         } else {
                             com.hadithly.app.core.theme.WadiBackdropProfile.Flat
-                        }
+                        },
+                        parallax = scenicParallax
                     )
                     when (val phase = state.phase) {
                         is ReaderViewModel.Phase.LoadingOutline,
                         is ReaderViewModel.Phase.Failed -> ReaderOpeningView(
                             collectionSlug,
-                            collectionName,
+                            collectionDisplayTitle(collectionSlug, collectionName),
                             (phase as? ReaderViewModel.Phase.Failed)?.failure,
                             viewModel::retryOpening,
                             ::closeReader
                         )
                         is ReaderViewModel.Phase.Reading -> ReadingView(
-                            collectionName = collectionName,
+                            collectionName = collectionDisplayTitle(collectionSlug, collectionName),
                             viewModel = viewModel,
                             state = state,
                             arabicFontSize = preferences.arabicFontSize,
@@ -527,7 +543,7 @@ fun ReaderScreen(
                                 null
                             },
                             selectedVolumeId = state.selectedVolumeId,
-                            collectionName = collectionName,
+                            collectionName = collectionDisplayTitle(collectionSlug, collectionName),
                             arabicVisible = preferences.arabicVisible,
                             readingLocale = if (preferences.translationVisible) {
                                 preferences.translationLocale
@@ -724,8 +740,6 @@ private fun ReaderOpeningView(
     onClose: () -> Unit
 ) {
     val colors = LocalHadithlyColors.current
-    val cover =
-        com.hadithly.app.core.data.Collections.all.indexOfFirst { it.first == collectionSlug } + 1
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.md, Alignment.CenterVertically),
@@ -736,16 +750,10 @@ private fun ReaderOpeningView(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = Spacing.xxl, vertical = Spacing.lg)
     ) {
-        if (cover > 0) {
-            com.hadithly.app.features.library.CollectionCover(cover, Modifier.size(62.dp, 94.dp))
-        } else {
-            Icon(
-                Icons.AutoMirrored.Filled.MenuBook,
-                contentDescription = null,
-                modifier = Modifier.size(44.dp),
-                tint = colors.interactive
-            )
-        }
+        com.hadithly.app.features.library.CollectionCover(
+            collectionSlug,
+            Modifier.size(62.dp, 94.dp)
+        )
         Text(
             collectionName,
             style = MaterialTheme.typography.headlineSmall,
@@ -2039,7 +2047,10 @@ internal fun ReaderMenuStack(
     BoxWithConstraints(modifier) {
         Surface(
             shape = ChromeShapes.panel,
-            color = colors.readerSheetSurface(blurred = LocalReaderSheetBackdrop.current != null),
+            color = colors.sheetGlassSurface(
+                blurred = LocalReaderSheetBackdrop.current != null,
+                highContrast = rememberStrongGlassContrast()
+            ),
             contentColor = colors.textPrimary,
             shadowElevation = 0.dp,
             border = androidx.compose.foundation.BorderStroke(
@@ -2048,7 +2059,7 @@ internal fun ReaderMenuStack(
             ),
             modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth().heightIn(
                 max = minOf(maxHeight, LocalConfiguration.current.screenHeightDp.dp)
-            ).wadiGlass(strength = 1.28f).testTag("reader.menu")
+            ).testTag("reader.menu")
         ) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(Spacing.xs),
@@ -4131,12 +4142,107 @@ internal fun HadithBlock(
         loadedTranslation,
         publishedPassage
     ).isNotEmpty()
+    val support = feedbackSettingsAccess()
+    val displayLocale = publishedPassage?.locale ?: requestedTranslationLocale
+    val reportLocale = LocaleFallback.canonicalizeLocaleTag(displayLocale)
+    val availablePrimary = publishedPassage?.primary as? LayeredReadingTranslation.Available
+    // Choose the exact primary edition drawn by TranslationSection; never infer a manifest from the preferred locale.
+    val renderedLayer = availablePrimary?.takeIf {
+        displayLocale != "ar" &&
+            it.option.locale == displayLocale
+    }
+    val legacyBuiltIn =
+        hadith.sourceEditions == null && displayLocale == "en" &&
+            loadedTranslation?.source != "official" &&
+            !hadith.englishText.isNullOrEmpty()
+    val renderedLegacy = loadedTranslation?.takeIf {
+        hadith.provider != "layered" &&
+            hadith.sourceEditions == null &&
+            !legacyBuiltIn &&
+            it.translation.isNotBlank()
+    }
+    val visibleEdition = editions?.get(displayLocale)?.firstOrNull()?.takeIf {
+        !it.text.isNullOrBlank()
+    }
+    val visiblePrivateDraft =
+        curatedGeneration?.result?.let {
+            curatedTranslation?.generationAvailable == true &&
+                it.expiresAt > System.currentTimeMillis() &&
+                it.content.isNotBlank()
+        } ==
+            true
+    val actuallyRendered = if (hadith.provider ==
+        "layered"
+    ) {
+        renderedLayer != null ||
+            (displayLocale != "ar" && openedTranslation?.text?.isNotBlank() == true)
+    } else {
+        renderedLegacy != null || legacyBuiltIn || visibleEdition != null || shared != null ||
+            visiblePrivateDraft
+    }
+    val supportTarget = if (showsTranslation && reportLocale != null && actuallyRendered &&
+        displayLocale != "ar"
+    ) {
+        val layered = renderedLayer?.let { value ->
+            hadith.arabicManifestDigest?.let { arabicDigest ->
+                TranslationFeedbackReference.Layered(
+                    hadith.collectionSlug,
+                    hadith.canonicalId,
+                    reportLocale,
+                    arabicDigest,
+                    value.option.manifestDigest
+                )
+            }
+        }?.takeIf { it.wire() != null }
+        val legacy = renderedLegacy?.takeIf {
+            it.translationId.length in 24..128 &&
+                it.source in setOf("official", "gemini_ai", "community")
+        }
+            ?.let { TranslationFeedbackReference.Legacy(it.translationId, reportLocale) }?.takeIf {
+                it.wire() !=
+                    null
+            }
+        val fallback = TranslationFeedbackReference.Manual(
+            hadith.collectionName.trim(),
+            (hadith.layeredPrimaryNumber ?: hadith.providerHadithId).trim(),
+            reportLocale
+        )
+        (layered ?: legacy ?: fallback).takeIf { it.wire() != null }?.let { ref ->
+            TranslationFeedbackTarget(
+                ref,
+                "${hadith.readingReference} · ${java.util.Locale.forLanguageTag(
+                    reportLocale
+                ).getDisplayName(java.util.Locale.forLanguageTag(reportLocale))}",
+                renderedLayer?.option?.label ?: renderedLegacy?.sourceLabel
+                    ?: visibleEdition?.source?.label
+                    ?: when {
+                        shared?.kind == "community" ||
+                            openedTranslation?.shared?.kind == "community" -> nativeText(
+                            "Community"
+                        )
+                        shared != null || visiblePrivateDraft ||
+                            openedTranslation != null -> stringResource(
+                            R.string.reader_ai_brand
+                        )
+                        else -> null
+                    },
+                fallback.takeIf {
+                    ref !is TranslationFeedbackReference.Manual && it.wire() != null
+                }
+            )
+        }
+    } else {
+        null
+    }
     val menuActions = localizedHadithMenuActions(
         hadithMenuActions(
             isBookmarked = deps.isBookmarked,
             isFavorite = deps.isFavorite,
             hasNote = deps.hasNote,
-            loadedTranslation = loadedTranslation.takeIf { hadith.sourceEditions == null },
+            loadedTranslation = loadedTranslation.takeIf {
+                hadith.sourceEditions == null &&
+                    showsTranslation
+            },
             onToggleBookmark = {
                 val adding = !deps.isBookmarked
                 if (!adding &&
@@ -4174,6 +4280,9 @@ internal fun HadithBlock(
             onCopy = { doCopy() },
             onShare = shareUrl?.let { { doShare(it) } },
             onReport = onReport,
+            onReportSupport = supportTarget?.let { target ->
+                support?.let { { it.translation(target) } }
+            },
             onSuggest = onSuggest.takeIf { editions == null },
             onSuggestShared = if (shared != null && onSuggestShared != null) {
                 { onSuggestShared(shared) }
@@ -4242,7 +4351,6 @@ internal fun HadithBlock(
         )
 
         val arabicOnly = showsArabic && !showsTranslation
-        val displayLocale = publishedPassage?.locale ?: requestedTranslationLocale
         val narratorText = narratorForMode(hadith, arabicOnly, displayLocale)
         if (arabicOnly) {
             NarratorLine(narratorText, preferences, arabicAligned = true)
@@ -4381,7 +4489,11 @@ internal fun HadithHeader(
     val colors = LocalHadithlyColors.current
     val claim = hadith.authenticity
     val heading = if (hadith.provider == "layered") {
-        hadith.readingReference
+        collectionDisplayReference(
+            hadith.collectionSlug,
+            hadith.collectionName,
+            hadith.readingReference
+        )
     } else {
         hadithHeaderText(hadith.collectionSlug, hadith.collectionName, hadith.providerHadithId)
     }
@@ -4855,25 +4967,26 @@ internal fun hadithMenuActions(
     onSuggest: ((ReaderTranslation?) -> Unit)?,
     onReportShared: (() -> Unit)? = null,
     onSuggestShared: (() -> Unit)? = null,
-    onPlay: (() -> Unit)? = null
+    onPlay: (() -> Unit)? = null,
+    onReportSupport: (() -> Unit)? = null
 ): List<HadithMenuAction> = buildList {
     add(
         HadithMenuAction(
             testTag = "reader.bookmark",
-            label = if (isBookmarked) "Remove bookmark" else "Bookmark",
-        ) { onToggleBookmark() },
+            label = if (isBookmarked) "Remove bookmark" else "Bookmark"
+        ) { onToggleBookmark() }
     )
     add(
         HadithMenuAction(
             testTag = "reader.favorite",
-            label = if (isFavorite) "Remove from favorites" else "Add to favorites",
-        ) { onToggleFavorite() },
+            label = if (isFavorite) "Remove from favorites" else "Add to favorites"
+        ) { onToggleFavorite() }
     )
     add(
         HadithMenuAction(
             testTag = "reader.note",
-            label = if (hasNote) "Edit note" else "Add note",
-        ) { onEditNote() },
+            label = if (hasNote) "Edit note" else "Add note"
+        ) { onEditNote() }
     )
     if (onPlay != null) {
         add(HadithMenuAction("reader.speech", "Play", onInvoke = onPlay))
@@ -4884,7 +4997,8 @@ internal fun hadithMenuActions(
     ) {
         add(HadithMenuAction(testTag = "reader.share", label = "Share", onInvoke = onShare))
     }
-    val report = onReportShared ?: loadedTranslation?.let { { onReport(it) } }
+    // Unified support is the primary report; keep the old moderation route when support is unavailable.
+    val report = onReportSupport ?: onReportShared ?: loadedTranslation?.let { { onReport(it) } }
     if (report != null) {
         add(
             HadithMenuAction(

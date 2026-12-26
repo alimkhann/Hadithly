@@ -277,7 +277,7 @@ class ReaderInkRevealTest {
         }
         tag("paywall.quota").assertIsDisplayed()
         Thread.sleep(1_200)
-        tag("paywall.keepReading").performScrollTo().performClick()
+        tag("paywall.close").performClick()
         tag("reader.quotaPaywall").assertIsDisplayed()
         Thread.sleep(900)
     }

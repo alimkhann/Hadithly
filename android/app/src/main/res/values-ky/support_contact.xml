@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="support_email_us">Бизге кат жазуу</string>
+    <string name="support_email_unavailable">Электрондук почта колдонмосу жок. Бул даректи көчүрүңүз:</string>
+</resources>

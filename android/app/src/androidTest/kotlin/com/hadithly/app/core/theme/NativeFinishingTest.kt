@@ -1,39 +1,67 @@
 package com.hadithly.app.core.theme
 
-import com.hadithly.app.core.preferences.nativeText
-import com.hadithly.app.features.settings.offlineNoticeText
-import com.hadithly.app.core.preferences.runtimeNoticeText
-
-import androidx.compose.material.icons.filled.Bookmark
 import android.graphics.Bitmap
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.bottom
+import androidx.compose.ui.test.filter
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.height
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.left
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.top
+import androidx.compose.ui.test.width
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
-import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.preferences.LocaleFallback
+import com.hadithly.app.core.preferences.ReaderTheme
+import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.preferences.runtimeNoticeText
 import com.hadithly.app.features.auth.SignInMode
 import com.hadithly.app.features.auth.SignInScreen
 import com.hadithly.app.features.main.HadithlyBottomNavigation
 import com.hadithly.app.features.onboarding.OnboardingFlow
+import com.hadithly.app.features.settings.offlineNoticeText
+import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 class NativeFinishingTest {
     @get:Rule val compose = createComposeRule()
@@ -257,92 +285,289 @@ class NativeFinishingTest {
 
     @Test fun appAppearanceLabelsLocalizeWithoutMergingReaderChoices() {
         var locale by mutableStateOf("ar")
-        compose.setContent { key(locale) { LocalizedPreview(ReaderTheme.LIGHT, locale) {
-            var prefs by remember { mutableStateOf(com.hadithly.app.core.preferences.ReaderPreferences(appTheme = ReaderTheme.LIGHT)) }
-            Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                com.hadithly.app.features.settings.AppearanceOptions(prefs,
-                    onAppTheme = { prefs = prefs.copy(appTheme = it) }, onSeparateReaderTheme = { prefs = prefs.copy(usesSeparateReaderTheme = it) }, onReaderTheme = { prefs = prefs.copy(readerTheme = it) })
+        compose.setContent {
+            key(locale) {
+                LocalizedPreview(ReaderTheme.LIGHT, locale) {
+                    var prefs by remember {
+                        mutableStateOf(
+                            com.hadithly.app.core.preferences.ReaderPreferences(
+                                appTheme = ReaderTheme.LIGHT
+                            )
+                        )
+                    }
+                    Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                        com.hadithly.app.features.settings.AppearanceOptions(
+                            prefs,
+                            onAppTheme = { prefs = prefs.copy(appTheme = it) },
+                            onSeparateReaderTheme = {
+                                prefs =
+                                    prefs.copy(usesSeparateReaderTheme = it)
+                            },
+                            onReaderTheme = {
+                                prefs =
+                                    prefs.copy(readerTheme = it)
+                            }
+                        )
+                    }
+                }
             }
-        } } }
+        }
         for ((language, labels) in listOf(
             "ar" to listOf("مظهر التطبيق", "استخدام مظهر منفصل للقارئ", "النظام", "فاتح"),
-            "ru" to listOf("Внешний вид приложения", "Использовать отдельное оформление для чтения", "Как в системе", "Светлая"),
-            "kk" to listOf("Қолданба көрінісі", "Оқу үшін бөлек көріністі пайдалану", "Жүйелік", "Ашық"),
-            "id" to listOf("Tampilan aplikasi", "Gunakan tampilan pembaca terpisah", "Sistem", "Terang"),
+            "ru" to
+                listOf(
+                    "Внешний вид приложения",
+                    "Использовать отдельное оформление для чтения",
+                    "Как в системе",
+                    "Светлая"
+                ),
+            "kk" to
+                listOf(
+                    "Қолданба көрінісі",
+                    "Оқу үшін бөлек көріністі пайдалану",
+                    "Жүйелік",
+                    "Ашық"
+                ),
+            "id" to
+                listOf(
+                    "Tampilan aplikasi",
+                    "Gunakan tampilan pembaca terpisah",
+                    "Sistem",
+                    "Terang"
+                ),
             "en" to listOf("App appearance", "Use a separate reader appearance", "System", "Light"),
-            "ky" to listOf("Колдонмонун көрүнүшү", "Окуу үчүн өзүнчө көрүнүштү колдонуу", "Тутумдук", "Жарык"),
-            "uz" to listOf("Ilova ko‘rinishi", "Oʻqish uchun alohida koʻrinishdan foydalanish", "Tizim", "Yorugʻ"),
-            "tr" to listOf("Uygulama görünümü", "Okuma için ayrı bir görünüm kullan", "Sistem", "Açık"),
-            "ur" to listOf("ایپ کی ظاہری شکل", "مطالعے کے لیے الگ ظاہری شکل استعمال کریں", "سسٹم", "روشن"),
-            "fr" to listOf("Apparence de l’application", "Utiliser une apparence de lecture distincte", "Système", "Clair"),
-            "es-419" to listOf("Apariencia de la app", "Usar una apariencia de lectura independiente", "Sistema", "Claro"),
-            "pt-BR" to listOf("Aparência do app", "Usar aparência de leitura separada", "Sistema", "Claro"),
-            "sw" to listOf("Mwonekano wa programu", "Tumia mwonekano tofauti wa usomaji", "Mfumo", "Angavu"),
+            "ky" to
+                listOf(
+                    "Колдонмонун көрүнүшү",
+                    "Окуу үчүн өзүнчө көрүнүштү колдонуу",
+                    "Тутумдук",
+                    "Жарык"
+                ),
+            "uz" to
+                listOf(
+                    "Ilova ko‘rinishi",
+                    "Oʻqish uchun alohida koʻrinishdan foydalanish",
+                    "Tizim",
+                    "Yorugʻ"
+                ),
+            "tr" to
+                listOf("Uygulama görünümü", "Okuma için ayrı bir görünüm kullan", "Sistem", "Açık"),
+            "ur" to
+                listOf(
+                    "ایپ کی ظاہری شکل",
+                    "مطالعے کے لیے الگ ظاہری شکل استعمال کریں",
+                    "سسٹم",
+                    "روشن"
+                ),
+            "fr" to
+                listOf(
+                    "Apparence de l’application",
+                    "Utiliser une apparence de lecture distincte",
+                    "Système",
+                    "Clair"
+                ),
+            "es-419" to
+                listOf(
+                    "Apariencia de la app",
+                    "Usar una apariencia de lectura independiente",
+                    "Sistema",
+                    "Claro"
+                ),
+            "pt-BR" to
+                listOf(
+                    "Aparência do app",
+                    "Usar aparência de leitura separada",
+                    "Sistema",
+                    "Claro"
+                ),
+            "sw" to
+                listOf(
+                    "Mwonekano wa programu",
+                    "Tumia mwonekano tofauti wa usomaji",
+                    "Mfumo",
+                    "Angavu"
+                ),
             "hi" to listOf("ऐप का रूप", "पढ़ने के लिए अलग रूप इस्तेमाल करें", "सिस्टम", "हल्का"),
-            "bn" to listOf("অ্যাপের চেহারা", "পড়ার জন্য আলাদা চেহারা ব্যবহার করুন", "সিস্টেম", "হালকা"),
+            "bn" to
+                listOf(
+                    "অ্যাপের চেহারা",
+                    "পড়ার জন্য আলাদা চেহারা ব্যবহার করুন",
+                    "সিস্টেম",
+                    "হালকা"
+                )
         )) {
             compose.runOnIdle { locale = language }
-            compose.onNodeWithText(labels[0]).assertIsDisplayed()
+            compose.onNodeWithTag("settings.appearance.phonePreview").assertIsDisplayed()
+            // The surrounding destination supplies the localized Appearance title;
+            // the redundant App appearance subheading is intentionally removed.
+            compose.onNodeWithText(labels[0]).assertDoesNotExist()
             compose.onNodeWithText(labels[1]).performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("settings.appearance.system").assertTextContains(labels[2])
-            compose.onNodeWithTag("settings.appearance.light").assertTextContains(labels[3]).assertIsSelected()
+            compose.onNodeWithTag(
+                "settings.appearance.light"
+            ).assertTextContains(labels[3]).assertIsSelected()
             compose.onNodeWithTag("settings.appearance.reader.system").assertDoesNotExist()
             capture("app-appearance-" + language)
         }
     }
 
     @Test fun offlineNoticesUseSelectedLanguage() = verifyOfflineNotices(false)
+
     @Test fun offlineNoticesRemainReadableAtLargeText() = verifyOfflineNotices(true)
 
     private fun verifyOfflineNotices(large: Boolean) {
-        val copy = org.json.JSONObject(InstrumentationRegistry.getInstrumentation().context.assets.open("a4-offline-copy.json").bufferedReader().use { it.readText() }).getJSONObject("locales")
+        val copy = org.json.JSONObject(
+            InstrumentationRegistry.getInstrumentation().context.assets.open(
+                "a4-offline-copy.json"
+            ).bufferedReader().use {
+                it.readText()
+            }
+        ).getJSONObject("locales")
         var locale by mutableStateOf("en")
         var index by mutableIntStateOf(0)
         var callbacks = 0
         val name = "Original %lld %@ اسم"
-        compose.setContent { LocalizedPreview(ReaderTheme.LIGHT, locale) {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, if (large) 2f else 1f)) {
-                val resources = androidx.compose.ui.platform.LocalResources.current
-                val key = com.hadithly.app.features.settings.offlineCopyKeys[index]
-                val rendered = when (index) {
-                    1 -> nativeText(key, name)
-                    4 -> nativeText(key, 42)
-                    10 -> nativeText(key, "12 MB")
-                    11 -> nativeText(key, "2.0")
-                    18 -> resources.offlineNoticeText("Not enough storage: need 12 MB, 8 MB free.")
-                    23 -> resources.offlineNoticeText("The new file is missing 2 of your saved hadiths. Your copy stays active.")
-                    else -> resources.offlineNoticeText(key)
-                }
-                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp)) {
-                    androidx.compose.material3.Text(name, modifier = Modifier.testTag("offlineAudit.name"))
-                    androidx.compose.material3.Text(rendered, modifier = Modifier.testTag("offlineAudit.notice"), fontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp))
-                    androidx.compose.material3.Button(onClick = { index = (index + 1) % 30 }, modifier = Modifier.testTag("offlineAudit.next")) { androidx.compose.material3.Text("Next fixture notice") }
-                    androidx.compose.material3.Button(onClick = { callbacks++ }, modifier = Modifier.testTag("offlineAudit.callback")) { androidx.compose.material3.Text("Local callback") }
+        compose.setContent {
+            LocalizedPreview(ReaderTheme.LIGHT, locale) {
+                CompositionLocalProvider(
+                    LocalDensity provides
+                        Density(LocalDensity.current.density, if (large) 2f else 1f)
+                ) {
+                    val resources = androidx.compose.ui.platform.LocalResources.current
+                    val key = com.hadithly.app.features.settings.offlineCopyKeys[index]
+                    val rendered = when (index) {
+                        1 -> nativeText(key, name)
+                        4 -> nativeText(key, 42)
+                        10 -> nativeText(key, "12 MB")
+                        11 -> nativeText(key, "2.0")
+                        18 -> resources.offlineNoticeText(
+                            "Not enough storage: need 12 MB, 8 MB free."
+                        )
+                        23 -> resources.offlineNoticeText(
+                            "The new file is missing 2 of your saved hadiths. Your copy stays active."
+                        )
+                        else -> resources.offlineNoticeText(key)
+                    }
+                    Column(
+                        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                            .verticalScroll(
+                                androidx.compose.foundation.rememberScrollState()
+                            ).padding(16.dp)
+                    ) {
+                        androidx.compose.material3.Text(
+                            name,
+                            modifier = Modifier.testTag("offlineAudit.name")
+                        )
+                        androidx.compose.material3.Text(
+                            rendered,
+                            modifier = Modifier.testTag("offlineAudit.notice"),
+                            fontSize = androidx.compose.ui.unit.TextUnit(
+                                12f,
+                                androidx.compose.ui.unit.TextUnitType.Sp
+                            )
+                        )
+                        androidx.compose.material3.Button(onClick = {
+                            index = (index + 1) % 30
+                        }, modifier = Modifier.testTag("offlineAudit.next")) {
+                            androidx.compose.material3.Text("Next fixture notice")
+                        }
+                        androidx.compose.material3.Button(onClick = {
+                            callbacks++
+                        }, modifier = Modifier.testTag("offlineAudit.callback")) {
+                            androidx.compose.material3.Text("Local callback")
+                        }
+                    }
                 }
             }
-        } }
-        val locales = if (large) listOf("ar", "ur", "ru", "bn") else listOf("en", "ar", "ru", "kk", "ky", "uz", "tr", "id", "ur", "fr", "es-419", "pt-BR", "sw", "hi", "bn")
+        }
+        val locales = if (large) {
+            listOf(
+                "ar",
+                "ur",
+                "ru",
+                "bn"
+            )
+        } else {
+            listOf(
+                "en",
+                "ar",
+                "ru",
+                "kk",
+                "ky",
+                "uz",
+                "tr",
+                "id",
+                "ur",
+                "fr",
+                "es-419",
+                "pt-BR",
+                "sw",
+                "hi",
+                "bn"
+            )
+        }
         for (tag in locales) {
-            compose.runOnIdle { locale = tag; index = 0; callbacks = 0 }
+            compose.runOnIdle {
+                locale = tag
+                index = 0
+                callbacks = 0
+            }
             val values = copy.getJSONArray(tag)
             for (i in 0 until values.length()) {
-                val args: Array<Any> = when (i) { 1 -> arrayOf(name); 4 -> arrayOf(42); 10 -> arrayOf("12 MB"); 11 -> arrayOf("2.0"); 18 -> arrayOf("12 MB", "8 MB"); 23 -> arrayOf(2); else -> emptyArray() }
+                val args: Array<Any> = when (i) {
+                    1 -> arrayOf(name)
+                    4 -> arrayOf(42)
+                    10 -> arrayOf("12 MB")
+                    11 -> arrayOf("2.0")
+                    18 -> arrayOf("12 MB", "8 MB")
+                    23 -> arrayOf(2)
+                    else -> emptyArray()
+                }
                 val textLocale = java.util.Locale.forLanguageTag(tag)
                 val bidi = androidx.core.text.BidiFormatter.getInstance(textLocale)
-                val expected = if (args.isEmpty()) values.getString(i) else String.format(textLocale, values.getString(i).replace("%@", "%s").replace("%lld", "%d"), *args.map { if (it is String) bidi.unicodeWrap(it) else it }.toTypedArray())
+                val expected = if (args.isEmpty()) {
+                    values.getString(i)
+                } else {
+                    String.format(
+                        textLocale,
+                        values.getString(i).replace("%@", "%s").replace("%lld", "%d"),
+                        *args.map {
+                            if (it is String) bidi.unicodeWrap(it) else it
+                        }.toTypedArray()
+                    )
+                }
                 val notice = compose.onNodeWithTag("offlineAudit.notice")
                 notice.performScrollTo().assertIsDisplayed().assertTextEquals(expected)
                 val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-                notice.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                notice.performSemanticsAction(
+                    androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult
+                ) {
+                    it(layouts)
+                }
                 val layout = layouts.single()
-                assertFalse(layout.didOverflowHeight); assertFalse(layout.multiParagraph.didExceedMaxLines)
+                assertFalse(layout.didOverflowHeight)
+                assertFalse(layout.multiParagraph.didExceedMaxLines)
                 assertEquals(expected.length, layout.getLineEnd(layout.lineCount - 1))
                 for (line in 0 until layout.lineCount) {
                     assertFalse(layout.isLineEllipsized(line))
-                    assertTrue("$tag:$i line=$line left=${layout.getLineLeft(line)} right=${layout.getLineRight(line)} width=${layout.size.width}", layout.getLineRight(line) - layout.getLineLeft(line) <= layout.size.width + 2f)
+                    assertTrue(
+                        "$tag:$i line=$line left=${layout.getLineLeft(
+                            line
+                        )} right=${layout.getLineRight(line)} width=${layout.size.width}",
+                        layout.getLineRight(line) - layout.getLineLeft(line) <=
+                            layout.size.width + 2f
+                    )
                 }
-                if (i in listOf(0,1,18,23,29)) capture("offline-$tag" + (if (large) "-large-" else "-") + i)
-                if (i < values.length() - 1) compose.onNodeWithTag("offlineAudit.next").performScrollTo().performClick()
+                if (i in
+                    listOf(0, 1, 18, 23, 29)
+                ) {
+                    capture("offline-$tag" + (if (large) "-large-" else "-") + i)
+                }
+                if (i <
+                    values.length() - 1
+                ) {
+                    compose.onNodeWithTag("offlineAudit.next").performScrollTo().performClick()
+                }
             }
             compose.onNodeWithTag("offlineAudit.name").assertTextEquals(name)
             compose.runOnIdle { assertEquals(0, callbacks) }
@@ -936,50 +1161,139 @@ class NativeFinishingTest {
         val policyLabels = mapOf(
             "en" to listOf("Privacy Policy", "Terms of Use", "How deletion works"),
             "ar" to listOf("سياسة الخصوصية", "شروط الاستخدام", "كيفية حذف البيانات"),
-            "ru" to listOf("Политика конфиденциальности", "Условия использования", "Как удаляются данные"),
+            "ru" to
+                listOf(
+                    "Политика конфиденциальности",
+                    "Условия использования",
+                    "Как удаляются данные"
+                ),
             "kk" to listOf("Құпиялық саясаты", "Пайдалану шарттары", "Деректерді жою тәртібі"),
             "ky" to listOf("Купуялык саясаты", "Колдонуу шарттары", "Маалыматтарды өчүрүү тартиби"),
-            "uz" to listOf("Maxfiylik siyosati", "Foydalanish shartlari", "Maʼlumotlar qanday oʻchiriladi"),
+            "uz" to
+                listOf(
+                    "Maxfiylik siyosati",
+                    "Foydalanish shartlari",
+                    "Maʼlumotlar qanday oʻchiriladi"
+                ),
             "tr" to listOf("Gizlilik Politikası", "Kullanım Koşulları", "Veriler nasıl silinir"),
             "id" to listOf("Kebijakan Privasi", "Ketentuan Penggunaan", "Cara penghapusan data"),
             "ur" to listOf("رازداری کی پالیسی", "استعمال کی شرائط", "ڈیٹا کیسے حذف ہوتا ہے"),
-            "fr" to listOf("Politique de confidentialité", "Conditions d’utilisation", "Fonctionnement de la suppression"),
-            "es-419" to listOf("Política de privacidad", "Términos de uso", "Cómo se eliminan los datos"),
-            "pt-BR" to listOf("Política de privacidade", "Termos de uso", "Como os dados são excluídos"),
+            "fr" to
+                listOf(
+                    "Politique de confidentialité",
+                    "Conditions d’utilisation",
+                    "Fonctionnement de la suppression"
+                ),
+            "es-419" to
+                listOf("Política de privacidad", "Términos de uso", "Cómo se eliminan los datos"),
+            "pt-BR" to
+                listOf("Política de privacidade", "Termos de uso", "Como os dados são excluídos"),
             "sw" to listOf("Sera ya faragha", "Masharti ya matumizi", "Jinsi data inavyofutwa"),
             "hi" to listOf("निजता नीति", "उपयोग की शर्तें", "डेटा कैसे मिटाया जाता है"),
             "bn" to listOf("গোপনীয়তা নীতি", "ব্যবহারের শর্তাবলি", "ডেটা কীভাবে মুছে ফেলা হয়")
         )
         val usageBefore = app.analytics.sharing.value
         val crashBefore = com.hadithly.app.core.diagnostics.CrashReporting.hasConsent
-        compose.setContent { key(locale) { LocalizedPreview(ReaderTheme.LIGHT, locale) {
-            Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                com.hadithly.app.features.settings.PrivacyDataDestination({})
+        compose.setContent {
+            key(locale) {
+                LocalizedPreview(ReaderTheme.LIGHT, locale) {
+                    Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                        com.hadithly.app.features.settings.PrivacyDataDestination({})
+                    }
+                }
             }
-        } } }
+        }
         compose.onNodeWithTag("settings.deleteAccount").assertDoesNotExist()
         for ((language, analytics, crash) in listOf(
-            Triple("ar", "شارك إحصاءات أساسية عن التطبيق للمساعدة في تحسين Hadithly. لا تتضمن مطلقًا نصوص قراءتك أو ملاحظاتك أو تفاصيل حسابك. يؤدي إيقاف هذا الخيار إلى مسح الإحصاءات التي تنتظر الإرسال.", "تساعدنا تقارير الأعطال على إصلاح المشكلات. ولا تتضمن مطلقًا نصوص قراءتك أو ملاحظاتك أو تفاصيل حسابك. يؤدي إيقافها إلى مسح التقارير المعلّقة على هذا الجهاز."),
-            Triple("ru", "Делитесь базовой статистикой работы приложения, чтобы помочь улучшить Hadithly. Текст, который вы читаете, ваши заметки и данные аккаунта никогда не включаются. Отключение удаляет статистику, ожидающую отправки.", "Отчёты о сбоях помогают нам исправлять проблемы. Они никогда не содержат текст, который вы читаете, ваши заметки или данные аккаунта. Отключение удаляет ожидающие отправки отчёты на этом устройстве."),
-            Triple("kk", "Hadithly қолданбасын жақсартуға көмектесу үшін қолданбаның негізгі статистикасын бөлісіңіз. Оқитын мәтіндеріңіз, жазбаларыңыз және тіркелгі деректеріңіз ешқашан жіберілмейді. Бұл мүмкіндікті өшірсеңіз, жіберуді күтіп тұрған статистика жойылады.", "Істен шығу туралы есептер ақауларды түзетуге көмектеседі. Оларға сіз оқитын мәтіндер, жазбаларыңыз немесе тіркелгі деректеріңіз ешқашан кірмейді. Өшіру осы құрылғыдағы жіберілуді күтіп тұрған есептерді тазалайды."),
-            Triple("id", "Bagikan statistik dasar aplikasi untuk membantu meningkatkan Hadithly. Teks bacaan, catatan, dan detail akun Anda tidak pernah disertakan. Menonaktifkan opsi ini akan menghapus statistik yang menunggu untuk dikirim.", "Laporan kerusakan membantu kami memperbaiki masalah. Laporan ini tidak pernah menyertakan teks bacaan, catatan, atau detail akun Anda. Menonaktifkannya menghapus laporan yang menunggu dikirim di perangkat ini."),
-            Triple("en", "Share basic app statistics to help improve Hadithly. Your reading text, notes and account details are never included. Turning this off clears pending statistics.", "Crash reports help us fix problems. They never include your reading text, notes or account details. Turning this off clears pending reports on this device."),
-            Triple("ky", "Hadithly тиркемесин жакшыртуу үчүн колдонмонун негизги статистикасын бөлүшүңүз. Сиз окуган текст, жазууларыңыз жана каттоо эсебиңиздин маалыматы эч качан кошулбайт. Бул мүмкүнчүлүктү өчүрсөңүз, жөнөтүүнү күтүп турган статистика тазаланат.", "Иштен чыгуу тууралуу отчеттор көйгөйлөрдү оңдоого жардам берет. Аларда сиз окуган текст, жазууларыңыз же каттоо эсебиңиздин маалыматы эч качан камтылбайт. Өчүрүү бул түзмөктөгү жөнөтүлө элек отчетторду тазалайт."),
-            Triple("uz", "Hadithly ilovasini yaxshilashga yordam berish uchun ilovaning asosiy statistikasini ulashing. Siz oʻqiyotgan matn, qaydlaringiz va hisobingizga oid maʼlumotlar hech qachon kiritilmaydi. Bu imkoniyatni oʻchirish yuborilishni kutayotgan statistikani tozalaydi.", "Nosozlik hisobotlari muammolarni tuzatishimizga yordam beradi. Ularga siz oʻqiyotgan matn, qaydlaringiz yoki hisobingizga oid maʼlumotlar hech qachon kiritilmaydi. Buni oʻchirish ushbu qurilmadagi yuborilishini kutayotgan hisobotlarni tozalaydi."),
-            Triple("tr", "Hadithly uygulamasını iyileştirmeye yardımcı olmak için temel uygulama istatistiklerini paylaşın. Okuduğunuz metinler, notlarınız ve hesap bilgileriniz hiçbir zaman dahil edilmez. Bu seçeneği kapatmak gönderilmeyi bekleyen istatistikleri temizler.", "Çökme raporları sorunları gidermemize yardımcı olur. Okuduğunuz metinleri, notlarınızı veya hesap bilgilerinizi hiçbir zaman içermezler. Kapatıldığında bu cihazda gönderilmeyi bekleyen raporlar silinir."),
-            Triple("ur", "Hadithly کو بہتر بنانے میں مدد کے لیے ایپ کے بنیادی اعداد و شمار شیئر کریں۔ آپ کے پڑھے جانے والے متن، نوٹس اور اکاؤنٹ کی تفصیلات کبھی شامل نہیں ہوتیں۔ اسے بند کرنے سے بھیجے جانے کے منتظر اعداد و شمار صاف ہو جاتے ہیں۔", "کریش رپورٹس مسائل درست کرنے میں ہماری مدد کرتی ہیں۔ ان میں آپ کے پڑھے جانے والے متن، نوٹس یا اکاؤنٹ کی تفصیلات کبھی شامل نہیں ہوتیں۔ اسے بند کرنے سے اس آلے پر بھیجے جانے کے منتظر رپورٹس صاف ہو جاتی ہیں۔"),
-            Triple("fr", "Partagez des statistiques de base sur l’application pour aider à améliorer Hadithly. Le texte que vous lisez, vos notes et les détails de votre compte ne sont jamais inclus. La désactivation efface les statistiques en attente d’envoi.", "Les rapports de plantage nous aident à corriger les problèmes. Ils ne contiennent jamais le texte que vous lisez, vos notes ni les détails de votre compte. La désactivation efface les rapports en attente sur cet appareil."),
-            Triple("es-419", "Comparte estadísticas básicas de la app para ayudar a mejorar Hadithly. Nunca se incluyen el texto que lees, tus notas ni los datos de tu cuenta. Al desactivar esta opción, se borran las estadísticas pendientes de envío.", "Los informes de cierres inesperados nos ayudan a solucionar problemas. Nunca incluyen el texto que lees, tus notas ni los datos de tu cuenta. Desactivar esta opción borra los informes pendientes de este dispositivo."),
-            Triple("pt-BR", "Compartilhe estatísticas básicas do aplicativo para ajudar a melhorar o Hadithly. O texto que você lê, suas notas e os dados da sua conta nunca são incluídos. Desativar esta opção limpa as estatísticas pendentes de envio.", "Os relatórios de falhas nos ajudam a corrigir problemas. Eles nunca incluem o texto que você lê, suas notas ou os dados da sua conta. Desativar essa opção apaga os relatórios pendentes neste dispositivo."),
-            Triple("sw", "Shiriki takwimu za msingi za programu ili kusaidia kuboresha Hadithly. Maandishi unayosoma, madokezo yako na maelezo ya akaunti yako hayajumuishwi kamwe. Kuzima chaguo hili hufuta takwimu zinazosubiri kutumwa.", "Ripoti za hitilafu hutusaidia kurekebisha matatizo. Hazijumuishi kamwe maandishi unayosoma, madokezo yako au maelezo ya akaunti yako. Kuzima chaguo hili hufuta ripoti zinazosubiri kutumwa kwenye kifaa hiki."),
-            Triple("hi", "Hadithly को बेहतर बनाने में मदद के लिए ऐप के बुनियादी आँकड़े साझा करें। आपके पढ़े जाने वाले पाठ, नोट्स और खाते की जानकारी कभी शामिल नहीं होती। इसे बंद करने पर भेजे जाने की प्रतीक्षा कर रहे आँकड़े मिट जाते हैं।", "क्रैश रिपोर्ट हमें समस्याएँ ठीक करने में मदद करती हैं। इनमें आपके पढ़े जाने वाले पाठ, नोट्स या खाते की जानकारी कभी शामिल नहीं होती। इसे बंद करने से इस डिवाइस पर भेजे जाने की प्रतीक्षा कर रही रिपोर्ट मिट जाती हैं।"),
-            Triple("bn", "Hadithly উন্নত করতে সাহায্য করার জন্য অ্যাপের মৌলিক পরিসংখ্যান শেয়ার করুন। আপনি যে লেখা পড়ছেন, আপনার নোট ও অ্যাকাউন্টের তথ্য কখনো অন্তর্ভুক্ত হয় না। এটি বন্ধ করলে পাঠানোর অপেক্ষায় থাকা পরিসংখ্যান মুছে যায়।", "ক্র্যাশ রিপোর্ট আমাদের সমস্যা ঠিক করতে সাহায্য করে। এতে আপনি যে লেখা পড়ছেন, আপনার নোট বা অ্যাকাউন্টের তথ্য কখনো অন্তর্ভুক্ত হয় না। এটি বন্ধ করলে এই ডিভাইসে পাঠানোর অপেক্ষায় থাকা রিপোর্ট মুছে যায়।"),
+            Triple(
+                "ar",
+                "شارك إحصاءات أساسية عن التطبيق للمساعدة في تحسين Hadithly. لا تتضمن مطلقًا نصوص قراءتك أو ملاحظاتك أو تفاصيل حسابك. يؤدي إيقاف هذا الخيار إلى مسح الإحصاءات التي تنتظر الإرسال.",
+                "تساعدنا تقارير الأعطال على إصلاح المشكلات. ولا تتضمن مطلقًا نصوص قراءتك أو ملاحظاتك أو تفاصيل حسابك. يؤدي إيقافها إلى مسح التقارير المعلّقة على هذا الجهاز."
+            ),
+            Triple(
+                "ru",
+                "Делитесь базовой статистикой работы приложения, чтобы помочь улучшить Hadithly. Текст, который вы читаете, ваши заметки и данные аккаунта никогда не включаются. Отключение удаляет статистику, ожидающую отправки.",
+                "Отчёты о сбоях помогают нам исправлять проблемы. Они никогда не содержат текст, который вы читаете, ваши заметки или данные аккаунта. Отключение удаляет ожидающие отправки отчёты на этом устройстве."
+            ),
+            Triple(
+                "kk",
+                "Hadithly қолданбасын жақсартуға көмектесу үшін қолданбаның негізгі статистикасын бөлісіңіз. Оқитын мәтіндеріңіз, жазбаларыңыз және тіркелгі деректеріңіз ешқашан жіберілмейді. Бұл мүмкіндікті өшірсеңіз, жіберуді күтіп тұрған статистика жойылады.",
+                "Істен шығу туралы есептер ақауларды түзетуге көмектеседі. Оларға сіз оқитын мәтіндер, жазбаларыңыз немесе тіркелгі деректеріңіз ешқашан кірмейді. Өшіру осы құрылғыдағы жіберілуді күтіп тұрған есептерді тазалайды."
+            ),
+            Triple(
+                "id",
+                "Bagikan statistik dasar aplikasi untuk membantu meningkatkan Hadithly. Teks bacaan, catatan, dan detail akun Anda tidak pernah disertakan. Menonaktifkan opsi ini akan menghapus statistik yang menunggu untuk dikirim.",
+                "Laporan kerusakan membantu kami memperbaiki masalah. Laporan ini tidak pernah menyertakan teks bacaan, catatan, atau detail akun Anda. Menonaktifkannya menghapus laporan yang menunggu dikirim di perangkat ini."
+            ),
+            Triple(
+                "en",
+                "Share basic app statistics to help improve Hadithly. Your reading text, notes and account details are never included. Turning this off clears pending statistics.",
+                "Crash reports help us fix problems. They never include your reading text, notes or account details. Turning this off clears pending reports on this device."
+            ),
+            Triple(
+                "ky",
+                "Hadithly тиркемесин жакшыртуу үчүн колдонмонун негизги статистикасын бөлүшүңүз. Сиз окуган текст, жазууларыңыз жана каттоо эсебиңиздин маалыматы эч качан кошулбайт. Бул мүмкүнчүлүктү өчүрсөңүз, жөнөтүүнү күтүп турган статистика тазаланат.",
+                "Иштен чыгуу тууралуу отчеттор көйгөйлөрдү оңдоого жардам берет. Аларда сиз окуган текст, жазууларыңыз же каттоо эсебиңиздин маалыматы эч качан камтылбайт. Өчүрүү бул түзмөктөгү жөнөтүлө элек отчетторду тазалайт."
+            ),
+            Triple(
+                "uz",
+                "Hadithly ilovasini yaxshilashga yordam berish uchun ilovaning asosiy statistikasini ulashing. Siz oʻqiyotgan matn, qaydlaringiz va hisobingizga oid maʼlumotlar hech qachon kiritilmaydi. Bu imkoniyatni oʻchirish yuborilishni kutayotgan statistikani tozalaydi.",
+                "Nosozlik hisobotlari muammolarni tuzatishimizga yordam beradi. Ularga siz oʻqiyotgan matn, qaydlaringiz yoki hisobingizga oid maʼlumotlar hech qachon kiritilmaydi. Buni oʻchirish ushbu qurilmadagi yuborilishini kutayotgan hisobotlarni tozalaydi."
+            ),
+            Triple(
+                "tr",
+                "Hadithly uygulamasını iyileştirmeye yardımcı olmak için temel uygulama istatistiklerini paylaşın. Okuduğunuz metinler, notlarınız ve hesap bilgileriniz hiçbir zaman dahil edilmez. Bu seçeneği kapatmak gönderilmeyi bekleyen istatistikleri temizler.",
+                "Çökme raporları sorunları gidermemize yardımcı olur. Okuduğunuz metinleri, notlarınızı veya hesap bilgilerinizi hiçbir zaman içermezler. Kapatıldığında bu cihazda gönderilmeyi bekleyen raporlar silinir."
+            ),
+            Triple(
+                "ur",
+                "Hadithly کو بہتر بنانے میں مدد کے لیے ایپ کے بنیادی اعداد و شمار شیئر کریں۔ آپ کے پڑھے جانے والے متن، نوٹس اور اکاؤنٹ کی تفصیلات کبھی شامل نہیں ہوتیں۔ اسے بند کرنے سے بھیجے جانے کے منتظر اعداد و شمار صاف ہو جاتے ہیں۔",
+                "کریش رپورٹس مسائل درست کرنے میں ہماری مدد کرتی ہیں۔ ان میں آپ کے پڑھے جانے والے متن، نوٹس یا اکاؤنٹ کی تفصیلات کبھی شامل نہیں ہوتیں۔ اسے بند کرنے سے اس آلے پر بھیجے جانے کے منتظر رپورٹس صاف ہو جاتی ہیں۔"
+            ),
+            Triple(
+                "fr",
+                "Partagez des statistiques de base sur l’application pour aider à améliorer Hadithly. Le texte que vous lisez, vos notes et les détails de votre compte ne sont jamais inclus. La désactivation efface les statistiques en attente d’envoi.",
+                "Les rapports de plantage nous aident à corriger les problèmes. Ils ne contiennent jamais le texte que vous lisez, vos notes ni les détails de votre compte. La désactivation efface les rapports en attente sur cet appareil."
+            ),
+            Triple(
+                "es-419",
+                "Comparte estadísticas básicas de la app para ayudar a mejorar Hadithly. Nunca se incluyen el texto que lees, tus notas ni los datos de tu cuenta. Al desactivar esta opción, se borran las estadísticas pendientes de envío.",
+                "Los informes de cierres inesperados nos ayudan a solucionar problemas. Nunca incluyen el texto que lees, tus notas ni los datos de tu cuenta. Desactivar esta opción borra los informes pendientes de este dispositivo."
+            ),
+            Triple(
+                "pt-BR",
+                "Compartilhe estatísticas básicas do aplicativo para ajudar a melhorar o Hadithly. O texto que você lê, suas notas e os dados da sua conta nunca são incluídos. Desativar esta opção limpa as estatísticas pendentes de envio.",
+                "Os relatórios de falhas nos ajudam a corrigir problemas. Eles nunca incluem o texto que você lê, suas notas ou os dados da sua conta. Desativar essa opção apaga os relatórios pendentes neste dispositivo."
+            ),
+            Triple(
+                "sw",
+                "Shiriki takwimu za msingi za programu ili kusaidia kuboresha Hadithly. Maandishi unayosoma, madokezo yako na maelezo ya akaunti yako hayajumuishwi kamwe. Kuzima chaguo hili hufuta takwimu zinazosubiri kutumwa.",
+                "Ripoti za hitilafu hutusaidia kurekebisha matatizo. Hazijumuishi kamwe maandishi unayosoma, madokezo yako au maelezo ya akaunti yako. Kuzima chaguo hili hufuta ripoti zinazosubiri kutumwa kwenye kifaa hiki."
+            ),
+            Triple(
+                "hi",
+                "Hadithly को बेहतर बनाने में मदद के लिए ऐप के बुनियादी आँकड़े साझा करें। आपके पढ़े जाने वाले पाठ, नोट्स और खाते की जानकारी कभी शामिल नहीं होती। इसे बंद करने पर भेजे जाने की प्रतीक्षा कर रहे आँकड़े मिट जाते हैं।",
+                "क्रैश रिपोर्ट हमें समस्याएँ ठीक करने में मदद करती हैं। इनमें आपके पढ़े जाने वाले पाठ, नोट्स या खाते की जानकारी कभी शामिल नहीं होती। इसे बंद करने से इस डिवाइस पर भेजे जाने की प्रतीक्षा कर रही रिपोर्ट मिट जाती हैं।"
+            ),
+            Triple(
+                "bn",
+                "Hadithly উন্নত করতে সাহায্য করার জন্য অ্যাপের মৌলিক পরিসংখ্যান শেয়ার করুন। আপনি যে লেখা পড়ছেন, আপনার নোট ও অ্যাকাউন্টের তথ্য কখনো অন্তর্ভুক্ত হয় না। এটি বন্ধ করলে পাঠানোর অপেক্ষায় থাকা পরিসংখ্যান মুছে যায়।",
+                "ক্র্যাশ রিপোর্ট আমাদের সমস্যা ঠিক করতে সাহায্য করে। এতে আপনি যে লেখা পড়ছেন, আপনার নোট বা অ্যাকাউন্টের তথ্য কখনো অন্তর্ভুক্ত হয় না। এটি বন্ধ করলে এই ডিভাইসে পাঠানোর অপেক্ষায় থাকা রিপোর্ট মুছে যায়।"
+            )
         )) {
             compose.runOnIdle { locale = language }
+            compose.onNodeWithTag("settings.privacy.analytics").performScrollTo().performClick()
             compose.onNodeWithText(analytics).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("settings.privacy.crash").performScrollTo().performClick()
             compose.onNodeWithText(crash).performScrollTo().assertIsDisplayed()
             capture("privacy-disclosures-" + language)
-            for (title in policyLabels.getValue(language)) compose.onNodeWithText(title).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            for (title in policyLabels.getValue(
+                language
+            )) {
+                compose.onNodeWithText(
+                    title
+                ).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            }
             capture("privacy-policies-" + language)
         }
         compose.runOnIdle {
@@ -1378,28 +1692,69 @@ class NativeFinishingTest {
 
     @Test fun annualPricingPrototypeShowsMonthlyEquivalentAndNativeSelection() {
         var theme by mutableStateOf(ReaderTheme.LIGHT)
-        compose.setContent { LocalizedPreview(theme) {
-            var annual by remember { mutableStateOf(true) }
-            Box(Modifier.fillMaxSize()) {
-                EntryArtworkBackdrop()
-                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-                    .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    com.hadithly.app.features.purchases.PaywallHeading()
-                    com.hadithly.app.features.purchases.PaywallPlanOption(true, annual, "$2.08", 30) { annual = true }
-                    com.hadithly.app.features.purchases.PaywallPlanOption(false, !annual, "$2.99", null) { annual = false }
-                    androidx.compose.material3.Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
-                        androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(if (annual) com.hadithly.app.R.string.la2_subscribe_annual else com.hadithly.app.R.string.la2_subscribe_monthly))
+        compose.setContent {
+            LocalizedPreview(theme) {
+                var annual by remember { mutableStateOf(true) }
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().background(Color.Black))
+                    Column(
+                        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                            .verticalScroll(
+                                androidx.compose.foundation.rememberScrollState()
+                            ).padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp)
+                    ) {
+                        com.hadithly.app.features.purchases.PaywallHeading()
+                        com.hadithly.app.features.purchases.PaywallPlanSelectionGroup(
+                            if (annual) "annual" else "monthly"
+                        ) {
+                            com.hadithly.app.features.purchases.PaywallPlanSelectionGroup(
+                                if (annual) "annual" else "monthly"
+                            ) {
+                                com.hadithly.app.features.purchases.PaywallPlanOption(
+                                    true,
+                                    annual,
+                                    "$2.08",
+                                    30,
+                                    annualTotal = "$24.96"
+                                ) {
+                                    annual =
+                                        true
+                                }
+                                com.hadithly.app.features.purchases.PaywallPlanOption(
+                                    false,
+                                    !annual,
+                                    "$2.99",
+                                    null
+                                ) {
+                                    annual =
+                                        false
+                                }
+                            }
+                        }
+                        androidx.compose.material3.Button(onClick = {
+                        }, enabled = false, modifier = Modifier.fillMaxWidth()) {
+                            androidx.compose.material3.Text(
+                                androidx.compose.ui.res.stringResource(
+                                    if (annual) {
+                                        com.hadithly.app.R.string.la2_subscribe_annual
+                                    } else {
+                                        com.hadithly.app.R.string.la2_subscribe_monthly
+                                    }
+                                )
+                            )
+                        }
+                        com.hadithly.app.features.purchases.PaywallRenewalNotice()
                     }
-                    com.hadithly.app.features.purchases.PaywallRenewalNotice()
                 }
             }
-        } }
+        }
         compose.onNodeWithTag("paywall.annual").assertIsSelected()
         compose.onNodeWithTag("paywall.quotaReason").assertExists()
-        compose.onNodeWithText("$2.08").assertIsDisplayed()
-        compose.onNodeWithText("$24.99").assertDoesNotExist()
-        compose.onNodeWithTag("paywall.monthly").performClick().assertIsSelected()
-        compose.onNodeWithTag("paywall.annual").performClick()
+        compose.onNodeWithText("$2.08").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("$24.96").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("paywall.monthly").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("paywall.annual").performScrollTo().performClick()
         compose.onNodeWithText("More AI translations").performScrollTo()
         capture("paywall-prototype-light")
         compose.runOnIdle { theme = ReaderTheme.DARK }
@@ -1408,28 +1763,53 @@ class NativeFinishingTest {
 
     @Test fun paywallPrototypeKeepsPricesReadableAtLargeRTLSize() {
         var annual by mutableStateOf(true)
-        compose.setContent { LocalizedPreview(ReaderTheme.LIGHT, "ar") {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f),
-                LocalLayoutDirection provides LayoutDirection.Rtl) {
-                Box(Modifier.fillMaxSize()) {
-                    EntryArtworkBackdrop()
-                    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-                        .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                        com.hadithly.app.features.purchases.PaywallHeading()
-                        com.hadithly.app.features.purchases.PaywallPlanOption(true, annual, "$2.08", 30) { annual = true }
-                        com.hadithly.app.features.purchases.PaywallPlanOption(false, !annual, "$2.99", null) { annual = false }
-                        com.hadithly.app.features.purchases.PaywallRenewalNotice()
+        compose.setContent {
+            LocalizedPreview(ReaderTheme.LIGHT, "ar") {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(LocalDensity.current.density, 2f),
+                    LocalLayoutDirection provides LayoutDirection.Rtl
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().background(Color.Black))
+                        Column(
+                            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                                .verticalScroll(
+                                    androidx.compose.foundation.rememberScrollState()
+                                ).padding(24.dp),
+                            verticalArrangement = Arrangement.spacedBy(20.dp)
+                        ) {
+                            com.hadithly.app.features.purchases.PaywallHeading()
+                            com.hadithly.app.features.purchases.PaywallPlanOption(
+                                true,
+                                annual,
+                                "$2.08",
+                                30,
+                                annualTotal = "$24.96"
+                            ) {
+                                annual =
+                                    true
+                            }
+                            com.hadithly.app.features.purchases.PaywallPlanOption(
+                                false,
+                                !annual,
+                                "$2.99",
+                                null
+                            ) {
+                                annual =
+                                    false
+                            }
+                            com.hadithly.app.features.purchases.PaywallRenewalNotice()
+                        }
                     }
                 }
             }
-        } }
+        }
         compose.onNodeWithTag("paywall.quotaReason").assertTextContains("استخدمت", substring = true)
         compose.onNodeWithText("$2.08").performScrollTo().assertIsDisplayed()
         capture("paywall-prototype-large-rtl-annual")
         compose.onNodeWithTag("paywall.monthly").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithText("$2.99").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("$24.99").assertDoesNotExist()
+        compose.onNodeWithText("$24.96").performScrollTo().assertIsDisplayed()
         capture("paywall-prototype-large-rtl-monthly")
     }
 

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="support_email_us">আমাদের ইমেইল করুন</string>
+    <string name="support_email_unavailable">কোনো ইমেইল অ্যাপ নেই। এই ঠিকানা কপি করুন:</string>
+</resources>

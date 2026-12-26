@@ -1,7 +1,7 @@
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx, MutationCtx } from "../_generated/server";
 import { currentPublicationPermissions, publicTranslationAvailable, PublicationReadBudget } from "./evidencePublication";
-import { RELATED_TRANSLATION_LANGUAGES, type GenerationReferenceBinding } from "./generationPolicy";
+import { aiProcessingProhibited, RELATED_TRANSLATION_LANGUAGES, type GenerationReferenceBinding } from "./generationPolicy";
 import { textDigest } from "./evidenceReviewPolicy";
 import { firstReadingPublicUrl } from "./firstReadingPolicy";
 
@@ -16,7 +16,8 @@ function citationFor(revision: Doc<"evidencePublicationRevisions">): GenerationR
   const source = revision.citations?.[0], permissions = revision.permissions;
   if (!source || !permissions?.length || permissions.length > 8 || permissions.some(permission => !permission.attribution.trim() || !permission.licenseName.trim())) return null;
   const publicUrl = firstReadingPublicUrl(source.url);
-  if (!publicUrl) return null;
+  if (!publicUrl || aiProcessingProhibited(publicUrl, source.title, source.location,
+    ...permissions.flatMap(permission => [permission.attribution, permission.licenseName]))) return null;
   let url: URL;
   try { url = new URL(publicUrl); } catch { return null; }
   if (url.protocol !== "https:" || !url.hostname || url.username || url.password || url.search || source.url.length > 2048) return null;

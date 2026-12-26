@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import XCTest
+
 @testable import Hadithly
 
 /// R6 fixes round 3: axis-locked drag paging, the Arabic-only narrator
@@ -14,8 +15,11 @@ final class ReaderR6Round3Tests: XCTestCase {
             let forward: CGFloat = direction == .ltr ? -80 : 80
             let backward = -forward
             let nextSide: CGFloat = slots.left == .next ? -1 : 1
-            XCTAssertEqual(nextSide * 400 + forward + ReaderSlideGeometry.adjustment(for: .next, offset: forward, width: 400, slots: slots), 0)
-            XCTAssertEqual(backward + ReaderSlideGeometry.adjustment(for: nil, offset: backward, width: 400, slots: slots), 0)
+            XCTAssertEqual(
+                nextSide * 400 + forward
+                    + ReaderSlideGeometry.adjustment(for: .next, offset: forward, width: 400, slots: slots), 0)
+            XCTAssertEqual(
+                backward + ReaderSlideGeometry.adjustment(for: nil, offset: backward, width: 400, slots: slots), 0)
             XCTAssertTrue(ReaderSlideGeometry.isMovingSheet(nil, offset: forward, slots: slots))
             XCTAssertTrue(ReaderSlideGeometry.isMovingSheet(.previous, offset: backward, slots: slots))
         }
@@ -26,11 +30,15 @@ final class ReaderR6Round3Tests: XCTestCase {
             let styled = ReaderSearchSheet.highlightedSnippet(snippet, query: " show mercy ", palette: palette)
             XCTAssertEqual(String(styled.characters), snippet)
             let matches = styled.runs.filter { $0.backgroundColor == palette.interactiveSoft }
-            XCTAssertEqual(matches.map { String(styled[$0.range].characters) }, ["Show mercy", "SHOW MERCY", "show mercy"])
+            XCTAssertEqual(
+                matches.map { String(styled[$0.range].characters) }, ["Show mercy", "SHOW MERCY", "show mercy"])
             XCTAssertTrue(matches.allSatisfy { $0.foregroundColor == palette.textPrimary })
-            XCTAssertGreaterThanOrEqual(contrast(palette.textPrimary, over: palette.interactiveSoft, on: palette.background), 4.5)
+            XCTAssertGreaterThanOrEqual(
+                contrast(palette.textPrimary, over: palette.interactiveSoft, on: palette.background), 4.5)
             let literal = ReaderSearchSheet.highlightedSnippet(snippet, query: "a+b", palette: palette)
-            XCTAssertEqual(literal.runs.filter { $0.backgroundColor != nil }.map { String(literal[$0.range].characters) }, ["A+B", "a+b"])
+            XCTAssertEqual(
+                literal.runs.filter { $0.backgroundColor != nil }.map { String(literal[$0.range].characters) },
+                ["A+B", "a+b"])
             let absent = ReaderSearchSheet.highlightedSnippet(snippet, query: "unknown", palette: palette)
             XCTAssertTrue(absent.runs.allSatisfy { $0.backgroundColor == nil })
         }
@@ -38,7 +46,10 @@ final class ReaderR6Round3Tests: XCTestCase {
 
     private func contrast(_ foreground: Color, over highlight: Color, on background: Color) -> Double {
         func rgba(_ color: Color) -> (channels: [Double], alpha: Double) {
-            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+            var red: CGFloat = 0
+            var green: CGFloat = 0
+            var blue: CGFloat = 0
+            var alpha: CGFloat = 0
             XCTAssertTrue(UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha))
             return ([Double(red), Double(green), Double(blue)], Double(alpha))
         }
@@ -146,26 +157,29 @@ final class ReaderR6Round3Tests: XCTestCase {
             .next
         )
         // Short slow drag cancels back.
-        XCTAssertNil(ReaderDragRelease.turn(
-            translation: .init(x: -30, y: 4),
-            velocity: .init(x: -100, y: 10),
-            lock: .horizontal,
-            pageDirection: .ltr
-        ))
+        XCTAssertNil(
+            ReaderDragRelease.turn(
+                translation: .init(x: -30, y: 4),
+                velocity: .init(x: -100, y: 10),
+                lock: .horizontal,
+                pageDirection: .ltr
+            ))
         // A vertical lock never turns, however far the finger travels.
-        XCTAssertNil(ReaderDragRelease.turn(
-            translation: .init(x: 8, y: -300),
-            velocity: .init(x: 20, y: -1_000),
-            lock: .vertical,
-            pageDirection: .ltr
-        ))
+        XCTAssertNil(
+            ReaderDragRelease.turn(
+                translation: .init(x: 8, y: -300),
+                velocity: .init(x: 20, y: -1_000),
+                lock: .vertical,
+                pageDirection: .ltr
+            ))
         // No lock, no turn.
-        XCTAssertNil(ReaderDragRelease.turn(
-            translation: .init(x: -200, y: 0),
-            velocity: .zero,
-            lock: .undecided,
-            pageDirection: .ltr
-        ))
+        XCTAssertNil(
+            ReaderDragRelease.turn(
+                translation: .init(x: -200, y: 0),
+                velocity: .zero,
+                lock: .undecided,
+                pageDirection: .ltr
+            ))
     }
 
     func testReleaseRespectsReadingDirection() {
@@ -261,59 +275,61 @@ final class ReaderR6Round3Tests: XCTestCase {
             ),
             "Narrated by Umar"
         )
-        XCTAssertNil(ReaderNarratorLine.text(
-            narrator: nil, narratorAr: "عن عمر",
-            arabicVisible: true, translationVisible: true
-        ))
-        XCTAssertNil(ReaderNarratorLine.text(
-            narrator: "Narrated by Umar", narratorAr: "عن عمر",
-            arabicVisible: false, translationVisible: false
-        ))
+        XCTAssertNil(
+            ReaderNarratorLine.text(
+                narrator: nil, narratorAr: "عن عمر",
+                arabicVisible: true, translationVisible: true
+            ))
+        XCTAssertNil(
+            ReaderNarratorLine.text(
+                narrator: "Narrated by Umar", narratorAr: "عن عمر",
+                arabicVisible: false, translationVisible: false
+            ))
     }
 
     func testNarratorArDecodesTolerantly() throws {
         // Rows cached before narratorAr existed carry no key: decoding
         // succeeds and the field stays nil (hidden).
         let legacy = """
-        {
-            "_id": "h1", "provider": "sunnah_now",
-            "canonicalId": "sunnah_now:bukhari:57",
-            "providerHadithId": "57", "collectionSlug": "bukhari",
-            "volumeId": "2", "chapterId": null,
-            "arabicText": "نَصّ", "englishText": "Text.",
-            "narrator": "Narrated by Umar",
-            "referenceDisplay": "Sahih al-Bukhari · Hadith 57",
-            "collectionName": "Sahih al-Bukhari", "chapterName": null,
-            "authenticity": {
-                "kind": "collection_scope", "normalizedGrade": "sahih",
-                "claimScope": "collection", "sourceLabel": "D",
-                "sourceName": "Sunnah.now", "sourceUrl": "https://sunnah.now",
-                "verificationMethod": "manual_collection_mapping"
+            {
+                "_id": "h1", "provider": "sunnah_now",
+                "canonicalId": "sunnah_now:bukhari:57",
+                "providerHadithId": "57", "collectionSlug": "bukhari",
+                "volumeId": "2", "chapterId": null,
+                "arabicText": "نَصّ", "englishText": "Text.",
+                "narrator": "Narrated by Umar",
+                "referenceDisplay": "Sahih al-Bukhari · Hadith 57",
+                "collectionName": "Sahih al-Bukhari", "chapterName": null,
+                "authenticity": {
+                    "kind": "collection_scope", "normalizedGrade": "sahih",
+                    "claimScope": "collection", "sourceLabel": "D",
+                    "sourceName": "Sunnah.now", "sourceUrl": "https://sunnah.now",
+                    "verificationMethod": "manual_collection_mapping"
+                }
             }
-        }
-        """.data(using: .utf8)!
+            """.data(using: .utf8)!
         let decoded = try JSONDecoder().decode(ReaderHadith.self, from: legacy)
         XCTAssertNil(decoded.narratorAr)
         XCTAssertEqual(decoded.narrator, "Narrated by Umar")
 
         let current = """
-        {
-            "_id": "h1", "provider": "sunnah_now",
-            "canonicalId": "sunnah_now:bukhari:57",
-            "providerHadithId": "57", "collectionSlug": "bukhari",
-            "volumeId": "2", "chapterId": null,
-            "arabicText": "نَصّ", "englishText": "Text.",
-            "narrator": "Narrated by Umar", "narratorAr": "عن عمر",
-            "referenceDisplay": "Sahih al-Bukhari · Hadith 57",
-            "collectionName": "Sahih al-Bukhari", "chapterName": null,
-            "authenticity": {
-                "kind": "collection_scope", "normalizedGrade": "sahih",
-                "claimScope": "collection", "sourceLabel": "D",
-                "sourceName": "Sunnah.now", "sourceUrl": "https://sunnah.now",
-                "verificationMethod": "manual_collection_mapping"
+            {
+                "_id": "h1", "provider": "sunnah_now",
+                "canonicalId": "sunnah_now:bukhari:57",
+                "providerHadithId": "57", "collectionSlug": "bukhari",
+                "volumeId": "2", "chapterId": null,
+                "arabicText": "نَصّ", "englishText": "Text.",
+                "narrator": "Narrated by Umar", "narratorAr": "عن عمر",
+                "referenceDisplay": "Sahih al-Bukhari · Hadith 57",
+                "collectionName": "Sahih al-Bukhari", "chapterName": null,
+                "authenticity": {
+                    "kind": "collection_scope", "normalizedGrade": "sahih",
+                    "claimScope": "collection", "sourceLabel": "D",
+                    "sourceName": "Sunnah.now", "sourceUrl": "https://sunnah.now",
+                    "verificationMethod": "manual_collection_mapping"
+                }
             }
-        }
-        """.data(using: .utf8)!
+            """.data(using: .utf8)!
         XCTAssertEqual(try JSONDecoder().decode(ReaderHadith.self, from: current).narratorAr, "عن عمر")
     }
 
@@ -322,7 +338,8 @@ final class ReaderR6Round3Tests: XCTestCase {
     func testCornerLocalizesGenericVolumeNamesAndPreservesNamedVolumes() {
         let russian: (Int) -> String = { "Том \($0)" }
         XCTAssertEqual(ReaderVolumeTitle.cornerTitle("Volume 2", localizedFormat: russian), "Том 2")
-        XCTAssertEqual(ReaderVolumeTitle.cornerTitle("The Book of Faith", localizedFormat: russian), "The Book of Faith")
+        XCTAssertEqual(
+            ReaderVolumeTitle.cornerTitle("The Book of Faith", localizedFormat: russian), "The Book of Faith")
     }
 
     func testCornerUsesTranslationLanguageWithEnglishAppLanguage() {
@@ -332,7 +349,9 @@ final class ReaderR6Round3Tests: XCTestCase {
         XCTAssertEqual(localizedVolumeCornerTitle("Volume 2", preferences: preferences, locale: english), "Том 2")
         preferences.translationLocale = "en"
         XCTAssertEqual(localizedVolumeCornerTitle("Volume 2", preferences: preferences, locale: english), "Volume 2")
-        XCTAssertEqual(localizedVolumeCornerTitle("The Book of Faith", preferences: preferences, locale: english), "The Book of Faith")
+        XCTAssertEqual(
+            localizedVolumeCornerTitle("The Book of Faith", preferences: preferences, locale: english),
+            "The Book of Faith")
     }
 
     func testVolumeNumberParsesOnlyVolumeN() {
@@ -446,7 +465,8 @@ final class ReaderR6Round3Tests: XCTestCase {
     }
 
     func testPageFractionIsPageWithinVolume() throws {
-        XCTAssertEqual(try XCTUnwrap(ReaderProgressBars.pageFraction(pageIndex: 0, totalPages: 4)), 0.25, accuracy: 1e-9)
+        XCTAssertEqual(
+            try XCTUnwrap(ReaderProgressBars.pageFraction(pageIndex: 0, totalPages: 4)), 0.25, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(ReaderProgressBars.pageFraction(pageIndex: 3, totalPages: 4)), 1.0, accuracy: 1e-9)
         XCTAssertNil(ReaderProgressBars.pageFraction(pageIndex: 0, totalPages: nil))
         XCTAssertNil(ReaderProgressBars.pageFraction(pageIndex: 0, totalPages: 0))
@@ -569,25 +589,25 @@ final class ReaderR6Round3Tests: XCTestCase {
 
     func testSearchRowsMapAndDropUnnavigable() throws {
         let payload = """
-        [
-            {
-                "hadithId": "h57", "canonicalId": "sunnah_now:bukhari:57",
-                "collectionSlug": "bukhari", "providerHadithId": "57",
-                "referenceDisplay": "Sahih al-Bukhari · Hadith 57",
-                "snippet": "Deeds are judged by intentions."
-            },
-            {
-                "hadithId": "h58", "canonicalId": "sunnah_now:bukhari:58",
-                "collectionSlug": "bukhari", "providerHadithId": "",
-                "referenceDisplay": "Sahih al-Bukhari · Hadith 58",
-                "snippet": "Belief."
-            },
-            {
-                "hadithId": "h59", "collectionSlug": "bukhari",
-                "providerHadithId": "59"
-            }
-        ]
-        """.data(using: .utf8)!
+            [
+                {
+                    "hadithId": "h57", "canonicalId": "sunnah_now:bukhari:57",
+                    "collectionSlug": "bukhari", "providerHadithId": "57",
+                    "referenceDisplay": "Sahih al-Bukhari · Hadith 57",
+                    "snippet": "Deeds are judged by intentions."
+                },
+                {
+                    "hadithId": "h58", "canonicalId": "sunnah_now:bukhari:58",
+                    "collectionSlug": "bukhari", "providerHadithId": "",
+                    "referenceDisplay": "Sahih al-Bukhari · Hadith 58",
+                    "snippet": "Belief."
+                },
+                {
+                    "hadithId": "h59", "collectionSlug": "bukhari",
+                    "providerHadithId": "59"
+                }
+            ]
+            """.data(using: .utf8)!
         // Defensive decode: the third row misses most keys but still maps.
         let rows = try JSONDecoder().decode([EnglishSearchResult].self, from: payload)
         XCTAssertEqual(rows.count, 3)
@@ -605,42 +625,74 @@ final class ReaderR6Round3Tests: XCTestCase {
         let samples: [(TimeInterval, DateComponents)] = [
             (-60, DateComponents(second: 0)), (0, DateComponents(second: 0)), (59, DateComponents(second: 0)),
             (60, DateComponents(minute: -1)), (119, DateComponents(minute: -1)), (120, DateComponents(minute: -2)),
-            (3_599, DateComponents(minute: -59)), (3_600, DateComponents(hour: -1)), (86_399, DateComponents(hour: -23)),
+            (3_599, DateComponents(minute: -59)), (3_600, DateComponents(hour: -1)),
+            (86_399, DateComponents(hour: -23)),
             (86_400, DateComponents(day: -1)), (6 * 86_400, DateComponents(day: -6)),
             (7 * 86_400, DateComponents(weekOfMonth: -1)), (29 * 86_400, DateComponents(weekOfMonth: -4)),
             (30 * 86_400, DateComponents(month: -1)), (60 * 86_400, DateComponents(month: -2)),
-            (364 * 86_400, DateComponents(month: -12)), (365 * 86_400, DateComponents(year: -1)), (400 * 86_400, DateComponents(year: -1)),
+            (364 * 86_400, DateComponents(month: -12)), (365 * 86_400, DateComponents(year: -1)),
+            (400 * 86_400, DateComponents(year: -1)),
         ]
-        for language in ["en", "ar", "ru", "kk", "ky", "uz", "tr", "id", "ur", "fr", "es-419", "pt-BR", "sw", "hi", "bn"] {
+        for language in [
+            "en", "ar", "ru", "kk", "ky", "uz", "tr", "id", "ur", "fr", "es-419", "pt-BR", "sw", "hi", "bn",
+        ] {
             let locale = Locale(identifier: language)
             let formatter = RelativeDateTimeFormatter()
             formatter.locale = locale
-            formatter.unitsStyle = .full
-            for (elapsed, components) in samples {
-                formatter.dateTimeStyle = components.second == 0 ? .named : .numeric
-                let expected = formatter.localizedString(from: components)
-                XCTAssertFalse(expected.isEmpty)
-                XCTAssertEqual(SavedRelativeTime.string(since: now.addingTimeInterval(-elapsed), now: now, locale: locale), expected, "\(language): \(elapsed)")
+            for unitsStyle: RelativeDateTimeFormatter.UnitsStyle in [.full, .abbreviated] {
+                formatter.unitsStyle = unitsStyle
+                for (elapsed, components) in samples {
+                    formatter.dateTimeStyle = components.second == 0 ? .named : .numeric
+                    let expected = formatter.localizedString(from: components)
+                    XCTAssertFalse(expected.isEmpty)
+                    XCTAssertEqual(
+                        SavedRelativeTime.string(
+                            since: now.addingTimeInterval(-elapsed), now: now,
+                            locale: locale, unitsStyle: unitsStyle), expected, "\(language): \(elapsed)")
+                }
             }
         }
     }
 
+    func testNotificationAgeUsesIndependentArrivalInstants() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let locale = Locale(identifier: "en")
+        let goal = now.addingTimeInterval(-61)
+        let daily = goal.addingTimeInterval(3.6)
+        XCTAssertNotEqual(
+            SavedRelativeTime.string(since: goal, now: now, locale: locale, unitsStyle: .abbreviated),
+            SavedRelativeTime.string(since: daily, now: now, locale: locale, unitsStyle: .abbreviated)
+        )
+        XCTAssertEqual(
+            SavedRelativeTime.string(since: daily, now: now, locale: locale, unitsStyle: .abbreviated), "now")
+    }
+
     func testRelativeTimeBuckets() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        XCTAssertEqual(SavedRelativeTime.string(since: now.addingTimeInterval(-10), now: now, locale: Locale(identifier: "en")), "now")
-        XCTAssertEqual(SavedRelativeTime.string(since: now.addingTimeInterval(-90), now: now, locale: Locale(identifier: "en")), "1 minute ago")
-        XCTAssertEqual(SavedRelativeTime.string(since: now.addingTimeInterval(-300), now: now, locale: Locale(identifier: "en")), "5 minutes ago")
         XCTAssertEqual(
-            SavedRelativeTime.string(since: now.addingTimeInterval(-3_600), now: now, locale: Locale(identifier: "en")), "1 hour ago"
+            SavedRelativeTime.string(since: now.addingTimeInterval(-10), now: now, locale: Locale(identifier: "en")),
+            "now")
+        XCTAssertEqual(
+            SavedRelativeTime.string(since: now.addingTimeInterval(-90), now: now, locale: Locale(identifier: "en")),
+            "1 minute ago")
+        XCTAssertEqual(
+            SavedRelativeTime.string(since: now.addingTimeInterval(-300), now: now, locale: Locale(identifier: "en")),
+            "5 minutes ago")
+        XCTAssertEqual(
+            SavedRelativeTime.string(since: now.addingTimeInterval(-3_600), now: now, locale: Locale(identifier: "en")),
+            "1 hour ago"
         )
         XCTAssertEqual(
-            SavedRelativeTime.string(since: now.addingTimeInterval(-2 * 86_400), now: now, locale: Locale(identifier: "en")), "2 days ago"
+            SavedRelativeTime.string(
+                since: now.addingTimeInterval(-2 * 86_400), now: now, locale: Locale(identifier: "en")), "2 days ago"
         )
         XCTAssertEqual(
-            SavedRelativeTime.string(since: now.addingTimeInterval(-60 * 86_400), now: now, locale: Locale(identifier: "en")), "2 months ago"
+            SavedRelativeTime.string(
+                since: now.addingTimeInterval(-60 * 86_400), now: now, locale: Locale(identifier: "en")), "2 months ago"
         )
         XCTAssertEqual(
-            SavedRelativeTime.string(since: now.addingTimeInterval(-400 * 86_400), now: now, locale: Locale(identifier: "en")), "1 year ago"
+            SavedRelativeTime.string(
+                since: now.addingTimeInterval(-400 * 86_400), now: now, locale: Locale(identifier: "en")), "1 year ago"
         )
     }
 
@@ -680,10 +732,12 @@ final class ReaderR6Round3Tests: XCTestCase {
         // No first-chapter title: the first source-provided chapter title.
         let chaptered = OutlineVolume(
             volumeId: "2", title: "Volume 2", hadithCount: 3,
-            chapters: [OutlineChapter(
-                chapterId: "42", title: "Belief", arabicTitle: "كتاب الإيمان",
-                hadithCount: 2, firstProviderHadithId: "58"
-            )]
+            chapters: [
+                OutlineChapter(
+                    chapterId: "42", title: "Belief", arabicTitle: "كتاب الإيمان",
+                    hadithCount: 2, firstProviderHadithId: "58"
+                )
+            ]
         )
         XCTAssertEqual(ReaderVolumeHeaderTitle.actualTitle(volume: chaptered), "Belief")
         // Arabic-only mode prefers the chapter's Arabic title.
@@ -733,21 +787,25 @@ final class ReaderR6Round3Tests: XCTestCase {
         XCTAssertEqual(ReaderProgressBars.pagePillFillFraction(2), 1, accuracy: 1e-9)
         // Volume pill: page index plus intra-page scroll over the total.
         XCTAssertEqual(
-            try XCTUnwrap(ReaderProgressBars.volumePillFillFraction(
-                pageIndex: 0, totalPages: 10, intraPageFraction: 0.5
-            )), 0.05, accuracy: 1e-9
+            try XCTUnwrap(
+                ReaderProgressBars.volumePillFillFraction(
+                    pageIndex: 0, totalPages: 10, intraPageFraction: 0.5
+                )), 0.05, accuracy: 1e-9
         )
         XCTAssertEqual(
-            try XCTUnwrap(ReaderProgressBars.volumePillFillFraction(
-                pageIndex: 4, totalPages: 10, intraPageFraction: 1
-            )), 0.5, accuracy: 1e-9
+            try XCTUnwrap(
+                ReaderProgressBars.volumePillFillFraction(
+                    pageIndex: 4, totalPages: 10, intraPageFraction: 1
+                )), 0.5, accuracy: 1e-9
         )
-        XCTAssertNil(ReaderProgressBars.volumePillFillFraction(
-            pageIndex: 0, totalPages: nil, intraPageFraction: 0
-        ))
-        XCTAssertNil(ReaderProgressBars.volumePillFillFraction(
-            pageIndex: 0, totalPages: 0, intraPageFraction: 0
-        ))
+        XCTAssertNil(
+            ReaderProgressBars.volumePillFillFraction(
+                pageIndex: 0, totalPages: nil, intraPageFraction: 0
+            ))
+        XCTAssertNil(
+            ReaderProgressBars.volumePillFillFraction(
+                pageIndex: 0, totalPages: 0, intraPageFraction: 0
+            ))
     }
 
     func testHapticStylesAreRestrained() {

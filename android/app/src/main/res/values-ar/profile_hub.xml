@@ -1,0 +1,24 @@
+<resources>
+    <string name="profile_member_since">عضو منذ %1$s</string>
+    <string name="profile_widgets">الأدوات</string>
+    <string name="profile_plus_detail">ترجمات بالذكاء الاصطناعي أكثر ودعم Hadithly</string>
+    <string name="profile_add_widget">إضافة أداة</string>
+    <string name="profile_widget_instruction">اضغط مطولًا على الشاشة الرئيسية لإضافة الأداة.</string>
+    <string name="profile_general">عام</string>
+    <string name="profile_personalization">التخصيص</string>
+    <string name="profile_support_legal">الدعم والشؤون القانونية</string>
+    <string name="profile_accessibility">تسهيلات الاستخدام</string>
+    <string name="profile_signout_title">تسجيل الخروج من Hadithly؟</string>
+    <string name="profile_signout_message">سيبقى حسابك متاحًا. يمكنك تسجيل الدخول مجددًا.</string>
+    <string name="profile_change_avatar">تغيير الصورة</string>
+    <string name="profile_avatar_updated">تم تحديث الصورة</string>
+    <string name="profile_avatar_failed">تعذر تحديث الصورة. حاول مجددًا.</string>
+    <string name="profile_reduce_motion">تقليل الحركة</string>
+    <string name="profile_increase_contrast">زيادة التباين</string>
+    <string name="profile_system_accessibility">يتبع Hadithly إعدادات تسهيلات الاستخدام في جهازك.</string>
+    <string name="profile_open_system_accessibility">فتح إعدادات Android</string>
+    <string name="profile_translation_details">تفاصيل الترجمة</string>
+    <string name="profile_widget_small">صغير</string>
+    <string name="profile_widget_medium">متوسط</string>
+    <string name="profile_notifications_unavailable">الإشعارات غير متاحة في هذا الإصدار.</string>
+</resources>

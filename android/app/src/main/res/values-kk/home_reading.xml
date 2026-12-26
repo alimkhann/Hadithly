@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_start_reading">Оқуды бастау</string>
+    <string name="home_reading_goals">Оқу мақсаттары</string>
+    <string name="home_keep_reading">Оқуды жалғастыру</string>
+    <string name="home_goal_of">%1$s мақсаттан</string>
+    <string name="home_activity_unavailable">Оқу статистикасы қазір қолжетімсіз.</string>
+    <string name="home_activity_local">Оқу статистикасы осы құрылғыда ғана сақталады.</string>
+</resources>

@@ -10,7 +10,78 @@ import os
 struct ReaderTurnWitness {
     weak var scene: UIWindowScene?
     let generation: Int
+    let bindingRevision: Int
     let originID: String
+}
+
+@MainActor @Observable
+final class ReaderSceneryMotion {
+    nonisolated static let defaultDim = 0.35
+    private var offsets: [String: CGFloat] = [:]
+    private var recent: [String] = []
+
+    nonisolated static func boundedOffset(_ value: CGFloat) -> CGFloat {
+        guard value.isFinite else { return 0 }
+        return min(80, max(0, value)).rounded(.toNearestOrAwayFromZero)
+    }
+
+    func record(_ offset: CGFloat, pageID: String) {
+        let next = Self.boundedOffset(offset)
+        guard offsets[pageID] != next else { return }
+        offsets[pageID] = next
+        recent.removeAll { $0 == pageID }
+        recent.append(pageID)
+        if recent.count > 3 { offsets.removeValue(forKey: recent.removeFirst()) }
+    }
+
+    func offset(for pageID: String?) -> CGFloat { pageID.flatMap { offsets[$0] } ?? 0 }
+}
+
+/// The same bounded scroll law as Home, but the Reader retains its full
+/// landscape and fixed text-contrast shading rather than fading to empty.
+struct ReaderSceneryParallax {
+    let translation: CGFloat
+    let scale: CGFloat
+
+    init(offset: CGFloat, height: CGFloat, stationary: Bool) {
+        let height = max(1, height)
+        let limited = ReaderSceneryMotion.boundedOffset(offset)
+        translation = ScenicScroll(offset: limited, height: height, reduceMotion: stationary).translation
+        scale = stationary ? 1 : 1 + 2 * abs(translation) / height
+    }
+}
+
+private struct ReaderPageScenery: View {
+    let palette: ReaderPalette
+    let motion: ReaderSceneryMotion
+    let pageID: String?
+    let stationary: Bool
+
+    var body: some View {
+        GeometryReader { viewport in
+            let parallax = ReaderSceneryParallax(
+                offset: motion.offset(for: pageID), height: viewport.size.height,
+                stationary: stationary || ProcessInfo.processInfo.isLowPowerModeEnabled)
+            WadiRumBackdrop(unshaded: true, isReader: true)
+                .scaleEffect(parallax.scale)
+                .offset(y: parallax.translation)
+                .frame(width: viewport.size.width, height: viewport.size.height)
+                .clipped()
+                .overlay {
+                    LinearGradient(
+                        stops: [
+                            .init(color: palette.background.opacity(0.48), location: 0),
+                            .init(color: palette.background.opacity(0.68), location: 0.27),
+                            .init(color: palette.background.opacity(0.62), location: 0.72),
+                            .init(color: palette.background.opacity(0.52), location: 1),
+                        ], startPoint: .top, endPoint: .bottom)
+                }
+                .transaction { $0.animation = nil }
+        }
+        .background(palette.background)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 }
 
 /// The reader: a quiet dark page. Chrome (top bar, floating pills) hides on
@@ -125,6 +196,8 @@ environment.readerExperience.pageTransition == .fastFade
     }
 
     @State private var model: ReaderModel?
+    @State private var sceneryMotion = ReaderSceneryMotion()
+    @AppStorage("scenery.reader.image") private var readerSceneryImage = true
     @State private var speechVoiceTags = Set<String>()
 
     private func refreshSpeechVoices() {
@@ -155,6 +228,7 @@ environment.readerExperience.pageTransition == .fastFade
     @State private var hadithModalPresented = false
     @State private var guestReadingPausedForMenu = false
     @State private var guestTurnReceiptGeneration = 0
+    @State private var activityRevisionAtOpen: Int?
     @State private var idleTouchActivity = ReaderIdleTouchActivity()
     @State private var orientation = ReaderOrientation()
     @State private var readerSafeInsets: UIEdgeInsets?
@@ -313,6 +387,7 @@ environment.readerExperience.pageTransition == .fastFade
         .environment(\.readerSystemDark, deviceScheme == .dark)
         .preferredColorScheme(preferredReaderScheme)
         .task {
+            activityRevisionAtOpen = boundActivityRevision
             if let model, model.isLocalPreview {
                 model.start()
                 return
@@ -392,8 +467,9 @@ environment.readerExperience.pageTransition == .fastFade
             guard let scene = notification.object as? UIWindowScene, scene === orientation.windowScene else { return }
             invalidateGuestTurnReceipts()
         }
-        .onChange(of: guestReadingAuthorized) { _, authorized in
-            if !authorized { invalidateGuestTurnReceipts() }
+        .onChange(of: readingActivityRevision) { _, _ in
+            invalidateGuestTurnReceipts()
+            guestReadingPausedForMenu = false
         }
         .onChange(of: model?.phase) { _, phase in
             if case .failed = phase {
@@ -498,15 +574,12 @@ environment.readerExperience.pageTransition == .fastFade
         }
         // Bookmark placement is a centered modal dialog (round 7), rendered
         // as an overlay in readingView — not a bottom sheet.
-        .sheet(isPresented: $showQuotaPaywall) {
-            readerSheet {
-                QuotaPaywallView(isReaderSheet: true) {
-                    Task {
-                        try? await Task.sleep(for: .seconds(1))
-                        model?.retryTranslationsAfterPurchase()
-                    }
+        .fullScreenCover(isPresented: $showQuotaPaywall) {
+            QuotaPaywallView(isReaderSheet: true) {
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    model?.retryTranslationsAfterPurchase()
                 }
-                .presentationDetents([.large])
             }
         }
         .readerBrightnessScope()
@@ -540,13 +613,11 @@ environment.readerExperience.pageTransition == .fastFade
     private func openingContent(
         viewport: CGSize, recovery: (failure: ReaderModel.OpeningFailure, retry: () -> Void)?
     ) -> some View {
-        let work = LibraryEditionGroup.workID(for: collectionSlug)
-        let position = ReaderModels.collections.firstIndex { $0.slug == work }.map { $0 + 1 } ?? 0
         let coverWidth = max(0, min(164, viewport.width - 2 * Theme.Spacing.xl, viewport.height * 0.20))
         return VStack(spacing: Theme.Spacing.lg) {
-            CollectionCover(position: position)
+            CollectionCover.catalog(slug: collectionSlug)
                 .frame(width: coverWidth)
-            Text(verbatim: collectionName)
+            Text(verbatim: LibraryEditionGroup.collectionDisplayTitle(for: collectionSlug, original: collectionName))
                 .appFont(.title2, weight: .semibold)
                 .foregroundStyle(palette.textPrimary)
                 .accessibilityAddTraits(.isHeader)
@@ -612,27 +683,36 @@ environment.readerExperience.pageTransition == .fastFade
         .frame(minHeight: 44)
     }
 
-    @ViewBuilder private var readingPageSurface: some View {
+    @ViewBuilder private func readingPageSurface(for pageID: String? = nil) -> some View {
         if reduceTransparency || !palettePreferences.usesSeparateReaderTheme {
             palette.background
         } else {
-            WadiRumBackdrop(unshaded: true, isReader: true)
-                .overlay {
-                    LinearGradient(
-                        stops: [
-                            .init(color: palette.background.opacity(0.48), location: 0),
-                            .init(color: palette.background.opacity(0.68), location: 0.27),
-                            .init(color: palette.background.opacity(0.62), location: 0.72),
-                            .init(color: palette.background.opacity(0.52), location: 1),
-                        ], startPoint: .top, endPoint: .bottom)
-                }
-                .allowsHitTesting(false)
+            ReaderPageScenery(
+                palette: palette, motion: sceneryMotion, pageID: pageID,
+                stationary: reduceMotion || voiceOverEnabled || dynamicTypeSize.isAccessibilitySize)
         }
     }
 
-    private var guestReadingAuthorized: Bool {
-        guestActivity?.isBound == true && clerk?.isLoaded == true && clerk?.session == nil && clerk?.user == nil
+    private func recordSceneryScroll(_ offset: CGFloat, for context: ReaderModel.RenderedPageContext) {
+        guard palettePreferences.usesSeparateReaderTheme, readerSceneryImage,
+            !reduceTransparency, !reduceMotion, !voiceOverEnabled, !dynamicTypeSize.isAccessibilitySize,
+            scenePhase == .active, !ProcessInfo.processInfo.isLowPowerModeEnabled
+        else { return }
+        sceneryMotion.record(offset, pageID: context.id)
     }
+
+    private var boundActivityRevision: Int? {
+        guard let scope = currentReadingActivityScope(clerk), let activity = guestActivity, activity.isBound(to: scope)
+        else { return nil }
+        return activity.bindingRevision
+    }
+
+    private var readingActivityRevision: Int? {
+        guard let revision = boundActivityRevision, revision == activityRevisionAtOpen else { return nil }
+        return revision
+    }
+
+    private var guestReadingAuthorized: Bool { readingActivityRevision != nil }
 
     private func guestReadingEligible(_ model: ReaderModel) -> Bool {
         guestReadingAuthorized && scenePhase == .active && !readerModalPresented && !showReaderMenu
@@ -666,17 +746,20 @@ environment.readerExperience.pageTransition == .fastFade
     }
 
     private func guestTurnWitness(_ model: ReaderModel) -> ReaderTurnWitness? {
-        guard guestReadingEligible(model), let scene = orientation.windowScene,
+        guard guestReadingEligible(model), let bindingRevision = readingActivityRevision,
+            let scene = orientation.windowScene,
             scene.activationState == .foregroundActive,
             let originID = model.renderedCurrentPage()?.id
         else { return nil }
-        return ReaderTurnWitness(scene: scene, generation: guestTurnReceiptGeneration, originID: originID)
+        return ReaderTurnWitness(
+            scene: scene, generation: guestTurnReceiptGeneration, bindingRevision: bindingRevision, originID: originID)
     }
 
     private func recordGuestTurn(_ witness: ReaderTurnWitness?, in model: ReaderModel) {
         guard let witness, let scene = witness.scene, orientation.windowScene === scene,
             scene.activationState == .foregroundActive,
             guestTurnReceiptGeneration == witness.generation,
+            readingActivityRevision == witness.bindingRevision,
             let destination = model.renderedCurrentPage(), destination.id != witness.originID
         else { return }
         recordGuestPageInput(model)
@@ -922,30 +1005,40 @@ environment.readerExperience.pageTransition == .fastFade
         }
         .accessibilityAction(named: "Next page") {
                 recordGuestPageInput(model)
-            turnPage(model, turn: .next)
-        }
-        // The visual reader has no permanent controls, so VoiceOver needs an
-        // equally direct way to reveal close, contents, and type controls.
-        .accessibilityAction(
-            named: Text(LocalizedStringKey(model.chromeVisible ? "Hide reader controls" : "Show reader controls"))
-        ) {
-            toggleChrome(model)
-        }
-        .onPreferenceChange(ReaderHadithModalKey.self) { hadithModalPresented = $0 }
-            .onChange(of: countsGuestReading(model), initial: true) { _, counts in
-                guestActivity?.readerVisible(counts)
+                turnPage(model, turn: .next)
             }
-            .task(id: countsGuestReading(model) && guestActivity?.progress.trackingEnabled == true) {
-                guard countsGuestReading(model), guestActivity?.progress.trackingEnabled == true else { return }
+            // The visual reader has no permanent controls, so VoiceOver needs an
+            // equally direct way to reveal close, contents, and type controls.
+            .accessibilityAction(
+                named: Text(LocalizedStringKey(model.chromeVisible ? "Hide reader controls" : "Show reader controls"))
+            ) {
+                toggleChrome(model)
+            }
+            .onPreferenceChange(ReaderHadithModalKey.self) { hadithModalPresented = $0 }
+            .onChange(of: countsGuestReading(model) ? readingActivityRevision : nil, initial: true) { _, revision in
+                let expected = countsGuestReading(model) ? readingActivityRevision : nil
+                if revision == expected, let opened = activityRevisionAtOpen, boundActivityRevision == opened {
+                    guestActivity?.readerVisible(revision != nil)
+                }
+            }
+            .task(
+                id: countsGuestReading(model) && guestActivity?.progress.trackingEnabled == true
+                    ? readingActivityRevision : nil
+            ) {
+                guard countsGuestReading(model), let revision = readingActivityRevision,
+                    guestActivity?.progress.trackingEnabled == true
+                else { return }
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(15)) } catch { return }
-                    guard countsGuestReading(model) else { return }
+                    guard readingActivityRevision == revision, countsGuestReading(model) else { return }
                     guestActivity?.checkpoint()
                 }
             }
             .onDisappear {
                 invalidateGuestTurnReceipts()
-                guestActivity?.readerVisible(false)
+                if let opened = activityRevisionAtOpen, boundActivityRevision == opened {
+                    guestActivity?.readerVisible(false)
+                }
             }
             .onChange(of: scenePhase == .active && !readerModalPresented && !showReaderMenu, initial: true) {
                 _, active in
@@ -1071,9 +1164,10 @@ environment.readerExperience.pageTransition == .fastFade
                         edgeTapsTurnPage: true,
                         scrollProgress: model.isCommitted(context) ? scrollProgress : nil,
                         onGuestMenuHold: { pauseGuestReadingForMenu(model) },
-                        onGuestPageInput: { recordGuestPageInput(model) }
+                        onGuestPageInput: { recordGuestPageInput(model) },
+                        onSceneryOffset: { recordSceneryScroll($0, for: context) }
                     )
-                    .background { readingPageSurface.ignoresSafeArea() }
+                    .background { readingPageSurface(for: context.id).ignoresSafeArea() }
                     .environment(environment)
                     .environment(clerk)
                     .environment(\.locale, uiLocale)
@@ -1149,7 +1243,8 @@ environment.readerExperience.pageTransition == .fastFade
                                 if curlViewportSnapshot != snapshot { curlViewportSnapshot = snapshot }
                                 } : nil,
                             onGuestMenuHold: { pauseGuestReadingForMenu(model) },
-                            onGuestPageInput: { recordGuestPageInput(model) }
+                            onGuestPageInput: { recordGuestPageInput(model) },
+                            onSceneryOffset: { recordSceneryScroll($0, for: context) }
                         )
                         .scrollDisabled(!active || horizontalDragging || pageSettling)
                         .allowsHitTesting(active && !pageSettling)
@@ -1160,7 +1255,8 @@ environment.readerExperience.pageTransition == .fastFade
                 }
                 .frame(width: viewportWidth)
                 .background {
-                    readingPageSurface.overlay(Color.white.opacity(moving && dark ? 0.13 * treatment : 0))
+                    readingPageSurface(for: page.context?.id).overlay(
+                        Color.white.opacity(moving && dark ? 0.13 * treatment : 0))
                 }
                 .overlay {
                     if sliding && !moving {
@@ -1176,28 +1272,38 @@ environment.readerExperience.pageTransition == .fastFade
                     }
                 }
                 .shadow(color: .black.opacity(moving ? 0.24 * treatment : 0), radius: 8)
-                .modifier(ReaderCurlSurface(turn: curling ? curlTurn : nil, page: page.turn,
-                                            offset: pageDragOffset, width: viewportWidth) { ready in
-                    if let context = page.context {
-                        ReaderPageView(
-                            model: model, context: context,
-                            arabicFontSize: readingPreferences.arabicFontSize,
-                            preferences: readingPreferences,
-                            topContentInset: pageTopInset,
-                            horizontalSafeInset: horizontalSafeInset,
-                            viewportIsResizing: { orientation.isResizing || showSettings }, palette: palette,
-                            onTurn: { _ in }, onTap: {}, onShowPaywall: {},
-                            isVisualCopy: true,
-                            visualSnapshot: page.turn == nil ? curlViewportSnapshot : nil,
-                            onVisualReady: ready
-                        )
-                        .scrollDisabled(true)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                            .background { readingPageSurface }
+                .modifier(
+                    ReaderCurlSurface(
+                        turn: curling ? curlTurn : nil, page: page.turn,
+                        offset: pageDragOffset, width: viewportWidth
+                    ) { ready in
+                        if let context = page.context {
+                            ReaderPageView(
+                                model: model, context: context,
+                                arabicFontSize: readingPreferences.arabicFontSize,
+                                preferences: readingPreferences,
+                                topContentInset: pageTopInset,
+                                horizontalSafeInset: horizontalSafeInset,
+                                viewportIsResizing: { orientation.isResizing || showSettings }, palette: palette,
+                                onTurn: { _ in }, onTap: {}, onShowPaywall: {},
+                                isVisualCopy: true,
+                                visualSnapshot: page.turn == nil ? curlViewportSnapshot : nil,
+                                onVisualReady: ready
+                            )
+                            .scrollDisabled(true)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                            .background { readingPageSurface(for: context.id) }
+                        }
                     }
-                })
-                .offset(x: (fading || curling) ? fadeAdjustment(page.turn, slots: slots, width: viewportWidth) : useFrozenStrip && !reduceMotion ? ReaderSlideGeometry.adjustment(for: page.turn, offset: pageDragOffset, width: viewportWidth, slots: slots) : 0)
+                )
+                .offset(
+                    x: (fading || curling)
+                        ? fadeAdjustment(page.turn, slots: slots, width: viewportWidth)
+                        : useFrozenStrip && !reduceMotion
+                            ? ReaderSlideGeometry.adjustment(
+                                for: page.turn, offset: pageDragOffset, width: viewportWidth, slots: slots) : 0
+                )
                 .opacity(fading && page.turn != nil ? (page.turn == fadeTurn ? fadeProgress : 0) : 1)
                 .zIndex(fading ? (page.turn == fadeTurn && fadeTurn != nil ? 2 : page.turn == nil ? 1 : 0) : curling ? ((curlTurn == .next && page.turn == nil) || (curlTurn == .previous && page.turn == .previous) ? 2 : 1) : !reduceMotion && page.turn == .previous ? 2 : page.turn == nil ? 1 : 0)
             }
@@ -2301,6 +2407,7 @@ struct ReaderPageView: View {
     var onVisualReady: (() -> Void)? = nil
     var onGuestMenuHold: () -> Void = {}
     var onGuestPageInput: () -> Void = {}
+    var onSceneryOffset: ((CGFloat) -> Void)? = nil
 
     @State private var initialLanding: ReaderVerticalLandingRequest?
     @State private var initializedLanding = false
@@ -2334,9 +2441,11 @@ struct ReaderPageView: View {
 
     private var openingCollectionTitle: String? {
         if model.usesNumericSections, context.volumeNumber == 1 {
-            return model.collectionName
+            return LibraryEditionGroup.collectionDisplayTitle(for: model.collectionSlug, original: model.collectionName)
         }
-        return collectionTitle
+        return collectionTitle.map {
+            LibraryEditionGroup.collectionDisplayTitle(for: model.collectionSlug, original: $0)
+        }
     }
 
     private var volumeCornerText: String? {
@@ -2700,8 +2809,10 @@ struct ReaderPageView: View {
                 let handleScrollState: (ReaderScrollState) -> Void = { state in
                     liveAnchorFrames.scrollState = state
                     handleFrames(liveAnchorFrames.value)
-                    guard isActive, let scrollProgress else { return }
+                    guard isActive else { return }
                     let scrolled = max(0, topContentInset - state.minY)
+                    onSceneryOffset?(scrolled)
+                    guard let scrollProgress else { return }
                     let raw = ReaderProgressBars.scrollFraction(
                         contentHeight: state.contentHeight,
                         viewportHeight: max(1, viewport.size.height - topContentInset),
@@ -3240,6 +3351,7 @@ struct HadithBlock: View {
     @AccessibilityFocusState(for: .voiceOver) private var isSourceButtonFocused: Bool
     @State private var showingPrivateTranslation = false
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.openTranslationFeedback) private var openTranslationFeedback
     @Environment(\.locale) private var locale
     @State private var pendingSavedRemoval: String?
     @Environment(\.presentSavedUndo) private var presentSavedUndo
@@ -3422,11 +3534,15 @@ struct HadithBlock: View {
                     Circle()
                         .fill(ReaderGradeDot.color(for: kind, palette: palette))
                         .frame(width: 8, height: 8)
-                    Text(verbatim: ReaderSourceLabel.headerText(for: hadith))
-                        .appFont(.caption, weight: .semibold)
-                        .foregroundStyle(palette.textPrimary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Text(
+                        verbatim: LibraryEditionGroup.collectionDisplayReference(
+                            for: hadith.collectionSlug, original: hadith.collectionName,
+                            reference: ReaderSourceLabel.headerText(for: hadith))
+                    )
+                    .appFont(.caption, weight: .semibold)
+                    .foregroundStyle(palette.textPrimary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -3477,12 +3593,11 @@ struct HadithBlock: View {
                 }
             }
             .modifier(
-                HadithReportAction(
-                    translation: model.isLocalPreview ? nil : reportableTranslation,
-                    reportedTranslation: $reportedTranslation
-                )
+                HadithReportAction(action: model.isLocalPreview ? nil : translationReportAction)
             )
-            ForEach(ReaderSavedMarkers.visible(bookmarked: bookmarked, favorited: favorited, hasNote: hasNote), id: \.self) { marker in
+            ForEach(
+                ReaderSavedMarkers.visible(bookmarked: bookmarked, favorited: favorited, hasNote: hasNote), id: \.self
+            ) { marker in
                 switch marker {
                 case .bookmark:
                     Image(systemName: "bookmark.fill")
@@ -3634,10 +3749,8 @@ struct HadithBlock: View {
             .accessibilityIdentifier("reader.privateAI.menu")
         }
 
-        if let translation = reportableTranslation {
-            Button {
-                reportedTranslation = translation
-            } label: {
+        if let action = translationReportAction {
+            Button(action: action) {
                 Label("Report translation", systemImage: "flag")
             }
             .accessibilityIdentifier("reader.reportTranslation")
@@ -4169,15 +4282,93 @@ struct HadithBlock: View {
         isSubmittingTranslation = true
     }
 
-    private var reportableTranslation: TranslationReportSelection? {
-        guard hadith.provider != "layered" else { return nil }
+    private var translationReportAction: (() -> Void)? {
+        // Community/shared revision reports already have their own moderation
+        // contract. Keep that exact report path, not a second duplicate action.
+        if model.canContribute, visibleSharedTranslation != nil, let old = reportableTranslation {
+            return { reportedTranslation = old }
+        }
+        if let openTranslationFeedback, let context = supportTranslationContext {
+            return { openTranslationFeedback(context) }
+        }
+        if model.canContribute, let old = reportableTranslation { return { reportedTranslation = old } }
+        return nil
+    }
+
+    private var supportTranslationContext: TranslationFeedbackContext? {
+        guard !model.isLocalPreview, showsSelectedText, language != "ar" else { return nil }
+        let reference = hadith.readingReference
+        func manual(_ source: String, locale: String) -> TranslationFeedbackContext? {
+            let collection = hadith.collectionName + (source.isEmpty ? "" : " · " + source)
+            let target = FeedbackTranslationTarget.manual(
+                collection: collection, reference: reference, language: locale)
+            guard target.isValid else { return nil }
+            return .init(
+                target: target, collectionLabel: hadith.collectionName, referenceLabel: reference, sourceLabel: source)
+        }
+        if hadith.provider == "layered" {
+            if let translation = activeTranslation,
+                case .available(let primary) = displayedMain,
+                primary.text.translationId == translation.translationId,
+                primary.text.translation == translation.translation,
+                primary.expiresAt > Date.now.timeIntervalSince1970 * 1000,
+                let arabicDigest = hadith.arabicManifestDigest
+            {
+                let target = FeedbackTranslationTarget.layered(
+                    collectionId: hadith.collectionSlug,
+                    canonicalId: hadith.canonicalId, language: primary.locale,
+                    arabicManifestSHA256: arabicDigest, translationManifestSHA256: primary.digest)
+                if target.isValid {
+                    return .init(
+                        target: target, collectionLabel: hadith.collectionName, referenceLabel: reference,
+                        sourceLabel: translation.layeredCreditLine)
+                }
+            }
+            if let translation = activeTranslation, !translation.translation.isEmpty {
+                return manual(translation.layeredCreditLine, locale: language)
+            }
+            if case .result(let result) = model.openedTranslation(for: hadith), !result.content.isEmpty {
+                return manual(
+                    result.shared.map { $0.kind == "gemini_ai" ? "Hadithly AI" : "Community" } ?? "Hadithly AI",
+                    locale: language)
+            }
+            return nil
+        }
+        if let publisher = hadith.sourceEditions?[language]?.first, let text = publisher.text, !text.isEmpty {
+            return manual(publisher.source.label, locale: language)
+        }
         if hadith.sourceEditions != nil {
-            guard let shared = visibleSharedTranslation,
+            if let shared = visibleSharedTranslation, !shared.content.isEmpty {
+                return manual(shared.kind == "gemini_ai" ? "Hadithly AI" : "Community", locale: shared.locale)
+            }
+            return nil
+        }
+        if language == "en", activeTranslation?.source != "official", let english = hadith.englishText, !english.isEmpty
+        {
+            return manual(hadith.authenticity.sourceName, locale: language)
+        }
+        guard let translation = activeTranslation, !translation.translation.isEmpty else { return nil }
+        let target = FeedbackTranslationTarget.legacy(translationId: translation.translationId, language: language)
+        if target.isValid {
+            return .init(
+                target: target, collectionLabel: hadith.collectionName, referenceLabel: reference,
+                sourceLabel: translation.sourceLabel)
+        }
+        return manual(translation.sourceLabel, locale: language)
+    }
+
+    private var reportableTranslation: TranslationReportSelection? {
+        guard model.canContribute, hadith.provider != "layered", showsSelectedText else { return nil }
+        if hadith.sourceEditions != nil {
+            guard let shared = visibleSharedTranslation, !shared.content.isEmpty,
+                shared.validUntil > Date.now.timeIntervalSince1970 * 1000,
                 let submit = model.sharedTranslationReport(for: hadith, translation: shared)
             else { return nil }
             return TranslationReportSelection(id: shared.revisionId, submit: submit)
         }
-        guard let activeTranslation else { return nil }
+        guard let activeTranslation, !activeTranslation.translation.isEmpty,
+            FeedbackTranslationTarget.legacy(translationId: activeTranslation.translationId, language: language).isValid
+        else { return nil }
         return TranslationReportSelection(id: activeTranslation.translationId) { reason in
             try await model.reportTranslation(activeTranslation, reason: reason)
         }
@@ -4228,14 +4419,11 @@ private struct TranslationReportSelection: Identifiable {
 
 /// Exposes the same report action to VoiceOver as the hadith menu.
 private struct HadithReportAction: ViewModifier {
-    let translation: TranslationReportSelection?
-    @Binding var reportedTranslation: TranslationReportSelection?
+    let action: (() -> Void)?
 
     func body(content: Content) -> some View {
-        if let translation {
-            content.accessibilityAction(named: "Report translation") {
-                reportedTranslation = translation
-            }
+        if let action {
+            content.accessibilityAction(named: "Report translation") { action() }
         } else {
             content
         }
@@ -4408,6 +4596,7 @@ struct HadithSourceSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(Theme.Spacing.lg)
             }
+            .sheetTopEdgeBlur()
             .navigationTitle("Sources")
             .appBarTypography()
             .navigationBarTitleDisplayMode(.inline)

@@ -275,6 +275,8 @@ class ReaderR6ATest {
         hasNote: Boolean = false,
         loadedTranslation: ReaderTranslation? = null,
         calls: MutableList<String> = mutableListOf(),
+        support: (() -> Unit)? = null,
+        shared: (() -> Unit)? = null
     ) = hadithMenuActions(
         isBookmarked = isBookmarked,
         isFavorite = isFavorite,
@@ -287,13 +289,15 @@ class ReaderR6ATest {
         onShare = { calls.add("share") },
         onReport = { calls.add("report") },
         onSuggest = { calls.add("suggest") },
+        onReportSupport = support,
+        onReportShared = shared
     )
 
     private fun loadedTranslation() = ReaderTranslation(
         translationId = "t1",
         translation = "Kazakh rendering",
         source = "gemini_ai",
-        sourceLabel = "AI",
+        sourceLabel = "AI"
     )
 
     @Test
@@ -307,10 +311,30 @@ class ReaderR6ATest {
                 "reader.copy",
                 "reader.share",
                 "reader.reportTranslation",
-                "reader.suggestTranslation",
+                "reader.suggestTranslation"
             ),
-            actions.map { it.testTag },
+            actions.map { it.testTag }
         )
+    }
+
+    @Test
+    fun `translation report uses unified support once and preserves moderation fallback`() {
+        val calls = mutableListOf<String>()
+        val supported = menuActions(
+            loadedTranslation = loadedTranslation(),
+            calls = calls,
+            support = { calls.add("support") },
+            shared = { calls.add("shared") }
+        )
+        supported.single { it.testTag == "reader.reportTranslation" }.onInvoke()
+        assertEquals(listOf("support"), calls)
+        calls.clear()
+        val fallback =
+            menuActions(loadedTranslation = loadedTranslation(), calls = calls, shared = {
+                calls.add("shared")
+            })
+        fallback.single { it.testTag == "reader.reportTranslation" }.onInvoke()
+        assertEquals(listOf("shared"), calls)
     }
 
     @Test

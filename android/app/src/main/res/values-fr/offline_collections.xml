@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_collection_actions">Actions du recueil</string>
+    <string name="offline_arabic_only">Arabe uniquement</string>
+    <string name="offline_translation_coverage">%1$s : %2$d/%3$d hadiths</string>
+    <string name="offline_arabic_download_notice">Téléchargement de l’arabe ; aucune traduction vérifiée dans votre langue.</string>
+    <string name="offline_download_arabic">Télécharger l’arabe</string>
+    <string name="offline_remove_download_hint">Seuls les fichiers téléchargés seront supprimés. Vos favoris et votre progression restent.</string>
+</resources>

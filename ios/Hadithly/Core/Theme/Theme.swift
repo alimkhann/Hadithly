@@ -1,5 +1,5 @@
-import SwiftUI
 import Observation
+import SwiftUI
 
 /// Design tokens: near-black canvas, elevated dark surfaces, neutral-white
 /// accent, serif Arabic. Hierarchy comes from luminance, not hue.
@@ -43,9 +43,33 @@ enum Theme {
         }
     }
 
+    enum WelcomeFlightLighting {
+        static let sunlight = UIColor(red: 1.0, green: 0.99, blue: 0.97, alpha: 1)
+        static let uncoatedPaper = UIColor(red: 0.72, green: 0.67, blue: 0.59, alpha: 1)
+        static let warmReveal = UIColor(red: 1.0, green: 0.91, blue: 0.82, alpha: 1)
+        static let rim = UIColor(red: 0.86, green: 0.91, blue: 1, alpha: 1)
+    }
+
+    enum SettingsConfirmation {
+        static let destructiveAction = Color(red: 0.78, green: 0.10, blue: 0.17)
+    }
+
+    enum ProfilePlusBanner {
+        static let gold = Color(hex: "F5C968")
+        static let ink = Color(hex: "30200D")
+        static let highlight = Color(hex: "F8E1A5")
+        static let shadow = Color(hex: "C98B35")
+    }
+
     enum Shape {
         static let control = RoundedRectangle(cornerRadius: 14, style: .continuous)
         static let panel = RoundedRectangle(cornerRadius: 20, style: .continuous)
+    }
+
+    enum Paywall {
+        static let plateDefaultRibbon = Color(red: 0.58, green: 0.21, blue: 0.12)
+        static let plateMetalGradient = [Color(hex: "6E4318"), Color(hex: "D9B16C"), Color(hex: "745020")]
+        static let selectedGlow = [Color(hex: "37634D"), Color(hex: "213E32"), Color(hex: "14291F")]
     }
 
     enum Typography {
@@ -94,6 +118,33 @@ enum Theme {
         case .notoSans: .custom("NotoSans-Regular", fixedSize: size)
         case .systemSerif: .system(size: size, design: .serif)
         case .monospace: .system(size: size, design: .monospaced)
+        }
+    }
+}
+
+enum PaywallAccent {
+    /// Readable scene accent for small icons and text on the app surface.
+    /// The darker existing ribbon/selected-plan color remains unchanged.
+    static func pigment(for scene: ReaderPreset, dark: Bool) -> Color {
+        if !dark { return color(for: scene) }
+        return switch scene {
+        case .original: Color(hex: "E6A188")
+        case .paper: Color(hex: "D6BB89")
+        case .quiet: Color(hex: "A7CDB2")
+        case .classic: Color(hex: "E3A9B1")
+        case .bold: Color(hex: "BFC4DD")
+        case .serene: Color(hex: "9DD0D0")
+        }
+    }
+
+    static func color(for scene: ReaderPreset) -> Color {
+        switch scene {
+        case .original: Color(red: 0.612, green: 0.314, blue: 0.212)  // Wadi Rum
+        case .paper: Color(red: 0.49, green: 0.34, blue: 0.16)
+        case .quiet: Color(red: 0.19, green: 0.39, blue: 0.26)
+        case .classic: Color(red: 0.59, green: 0.28, blue: 0.33)
+        case .bold: Color(red: 0.34, green: 0.37, blue: 0.46)
+        case .serene: Color(red: 0.12, green: 0.38, blue: 0.40)
         }
     }
 }

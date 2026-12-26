@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paywall_widget_colors">Widgets de lecture</string>
+    <string name="paywall_widget_colors_detail">Ajoutez la reprise de lecture, les objectifs quotidiens et hebdomadaires et la régularité à votre écran d’accueil.</string>
+    <string name="paywall_features">Fonctionnalités Hadithly+</string>
+    <string name="paywall_support_development">Soutenir le développement de Hadithly</string>
+    <string name="paywall_reading_free">La lecture reste gratuite.</string>
+    <string name="paywall_details_expanded">Développé</string>
+    <string name="paywall_details_collapsed">Réduit</string>
+    <string name="paywall_translation_scope">Pour les textes de hadith éligibles et les explications existantes des éditeurs. Les traductions existantes ne comptent pas dans votre quota. De nouvelles traductions peuvent être indisponibles.</string>
+    <string name="paywall_app_icons">Icônes personnalisées</string>
+    <string name="paywall_app_icons_detail">Choisissez une icône assortie à votre thème.</string>
+</resources>

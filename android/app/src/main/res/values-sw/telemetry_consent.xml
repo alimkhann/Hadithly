@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="telemetry_help_title">Saidia kuboresha Hadithly</string>
+    <string name="telemetry_help_detail">Takwimu zisizo na utambulisho na ripoti za hitilafu hutusaidia kurekebisha matatizo. Hazijumuishi maandishi ya kusoma, madokezo au taarifa za akaunti.</string>
+    <string name="telemetry_usage">Takwimu za matumizi</string>
+    <string name="telemetry_crashes">Ripoti za hitilafu</string>
+    <string name="telemetry_share">Shiriki</string>
+    <string name="telemetry_dont_share">Usishiriki</string>
+</resources>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_usage_title">Использование ИИ</string>
+    <string name="ai_usage_guest">Войдите, чтобы посмотреть лимит ИИ-переводов.</string>
+    <string name="ai_usage_preview">Локальный предпросмотр. Это не ваш реальный расход.</string>
+    <string name="ai_usage_remaining">Осталось</string>
+    <string name="ai_usage_limit">Лимит</string>
+    <string name="ai_usage_used">Использовано</string>
+    <string name="ai_usage_pending">В процессе</string>
+    <string name="ai_usage_rolling">За последние %1$d дн.</string>
+    <string name="ai_usage_available_again">Снова доступно</string>
+    <string name="ai_usage_next_credit">Следующий перевод доступен</string>
+    <string name="ai_usage_time_unknown">Время восстановления неизвестно.</string>
+    <string name="ai_usage_cached">Готовые переводы не расходуют лимит.</string>
+    <string name="ai_usage_loading">Загрузка…</string>
+    <string name="ai_usage_unavailable">Не удалось загрузить лимит.</string>
+    <string name="ai_usage_sign_in">Войти</string>
+    <string name="ai_usage_upgrade">Узнать о Hadithly+</string>
+    <string name="ai_usage_retry">Повторить</string>
+</resources>

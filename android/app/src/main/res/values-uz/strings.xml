@@ -94,10 +94,10 @@
     <string name="settings_privacy_data" formatted="false">Maxfiylik va maʼlumotlar</string>
     <string name="settings_help_support" formatted="false">Yordam va qo‘llab-quvvatlash</string>
     <string name="settings_about_legal" formatted="false">Ilova haqida va huquqiy maʼlumotlar</string>
-    <string name="q2_quota" formatted="false">Bepul reja istalgan 7 kunda 5 ta yangi AI tarjimasini, Pro esa 100 tasini o‘z ichiga oladi. Keshlangan tarjimalar limitni sarflamaydi. O‘qish va saqlangan narsalar bepul qoladi. Yangi AI tarjimalari vaqtincha mavjud bo‘lmasligi mumkin.</string>
-    <string name="q2_devices" formatted="false">Pro’dan o‘z iOS va Android qurilmalaringizda bir xil Hadithly hisobi bilan foydalaning. Family Sharing o‘chirilgan.</string>
-    <string name="q2_manage" formatted="false">To‘lovni xarid qilgan do‘koningizda boshqaring. Asl Hadithly hisobingiz bilan tiklang. Pro o‘z iOS va Android qurilmalaringizda ishlaydi; Family Sharing o‘chirilgan.</string>
-    <string name="q2_wait" formatted="false">Avvalgi tarjimalar 7 kunlik oynadan chiqqanda Pro limitingiz qaytadi. Keshlangan tarjimalar va o‘qish mavjud bo‘lib qoladi.</string>
+    <string name="q2_quota" formatted="false">Bepul reja istalgan 7 kunda 5 ta yangi AI tarjimasini, Hadithly+ esa 100 tasini o‘z ichiga oladi. Keshlangan tarjimalar limitni sarflamaydi. O‘qish va saqlangan narsalar bepul qoladi. Yangi AI tarjimalari vaqtincha mavjud bo‘lmasligi mumkin.</string>
+    <string name="q2_devices" formatted="false">Hadithly+’dan o‘z iOS va Android qurilmalaringizda bir xil Hadithly hisobi bilan foydalaning. Family Sharing o‘chirilgan.</string>
+    <string name="q2_manage" formatted="false">To‘lovni xarid qilgan do‘koningizda boshqaring. Asl Hadithly hisobingiz bilan tiklang. Hadithly+ o‘z iOS va Android qurilmalaringizda ishlaydi; Family Sharing o‘chirilgan.</string>
+    <string name="q2_wait" formatted="false">Avvalgi tarjimalar 7 kunlik oynadan chiqqanda Hadithly+ limitingiz qaytadi. Keshlangan tarjimalar va o‘qish mavjud bo‘lib qoladi.</string>
     <string name="diagnostics_consent" formatted="false">Nosozliklar haqida hisobot yuborish</string>
     <string name="diagnostics_privacy" formatted="false">Ixtiyoriy. Tahrirlangan nosozliklar va build maʼlumotlarini Sentry’ga yuboradi. O‘qish matni yoki hisob maʼlumotlari yuborilmaydi. Hisobotlar 30 kundan keyin tugaydi. O‘chirish ushbu qurilmadagi kutilayotgan hisobotlarni tozalaydi.</string>
     <plurals name="settings_languages_available">
@@ -160,6 +160,14 @@
     <string name="unified_multiple_assessments">Multiple assessments</string>
     <string name="unified_no_assessment">No assessment supplied</string>
     <string name="library_choose_edition">Choose an edition</string>
+    <string name="settings_haptics_enabled">Taktil javob</string>
+    <string name="settings_show_tab_labels">Varaq nomlarini ko‘rsatish</string>
     <string name="library_standard_edition">Standard edition</string>
     <string name="library_fawaz_arabic_edition">Fawaz · Arabic edition %1$d</string>
+    <string name="profile_acknowledgements">Minnatdorchilik</string>
+    <string name="profile_model_modified">Yorug‘lik, kadr va materiallar moslashtirilgan.</string>
+    <string name="profile_details">Tafsilotlar</string>
+    <string name="profile_background_image">Fon rasmi</string>
+    <string name="profile_dimming">Xiralashtirish</string>
+    <string name="profile_guest">Mehmon</string>
 </resources>

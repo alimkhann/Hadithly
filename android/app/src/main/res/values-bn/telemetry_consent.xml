@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="telemetry_help_title">Hadithly উন্নত করতে সাহায্য করুন</string>
+    <string name="telemetry_help_detail">বেনামী ব্যবহারের পরিসংখ্যান ও ক্র্যাশ রিপোর্ট সমস্যা ঠিক করতে সাহায্য করে। পড়ার লেখা, নোট বা অ্যাকাউন্টের তথ্য এতে থাকে না।</string>
+    <string name="telemetry_usage">ব্যবহারের পরিসংখ্যান</string>
+    <string name="telemetry_crashes">ক্র্যাশ রিপোর্ট</string>
+    <string name="telemetry_share">শেয়ার করুন</string>
+    <string name="telemetry_dont_share">শেয়ার করবেন না</string>
+</resources>

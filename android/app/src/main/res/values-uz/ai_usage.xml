@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_usage_title">SI foydalanish</string>
+    <string name="ai_usage_guest">SI tarjimalari limitini ko‘rish uchun kiring.</string>
+    <string name="ai_usage_preview">Mahalliy oldindan ko‘rish. Bu haqiqiy sarf emas.</string>
+    <string name="ai_usage_remaining">Qoldi</string>
+    <string name="ai_usage_limit">Limit</string>
+    <string name="ai_usage_used">Ishlatildi</string>
+    <string name="ai_usage_pending">Jarayonda</string>
+    <string name="ai_usage_rolling">So‘nggi %1$d kun</string>
+    <string name="ai_usage_available_again">Qayta mavjud</string>
+    <string name="ai_usage_next_credit">Keyingi tarjima mavjud</string>
+    <string name="ai_usage_time_unknown">Tiklanish vaqti noma’lum.</string>
+    <string name="ai_usage_cached">Tayyor tarjimalar limitni sarflamaydi.</string>
+    <string name="ai_usage_loading">Yuklanmoqda…</string>
+    <string name="ai_usage_unavailable">Limitni yuklab bo‘lmadi.</string>
+    <string name="ai_usage_sign_in">Kirish</string>
+    <string name="ai_usage_upgrade">Hadithly+ haqida</string>
+    <string name="ai_usage_retry">Qayta urinish</string>
+</resources>

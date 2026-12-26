@@ -248,6 +248,7 @@ final class DevelopmentContentUITests: XCTestCase {
         let app = launch(seedEnglish: true)
         defer { app.terminate() }
         app.buttons["today.settings"].tap()
+        app.enterSettingsFromProfile()
         let storage = app.buttons["settings.row.offlineStorage"]
         reveal(storage, in: app)
         storage.tap()
@@ -255,6 +256,9 @@ final class DevelopmentContentUITests: XCTestCase {
         let download = collection.buttons["settings.offline.bukhari.download"]
         XCTAssertTrue(download.waitForExistence(timeout: 15))
         XCTAssertEqual(download.label, "Download Arabic")
+        if app.buttons["profile.close"].exists || app.tabBars.buttons["Library"].isHittable == false {
+            app.closeProfileHub()
+        }
         app.tabBars.buttons["Library"].tap()
         let row = app.buttons["library.collection.bukhari"]
         reveal(row, in: app)
@@ -290,6 +294,7 @@ final class DevelopmentContentUITests: XCTestCase {
         let app = launch(seedEnglish: true)
         defer { app.terminate() }
         app.buttons["today.settings"].tap()
+        app.enterSettingsFromProfile()
         let storage = app.buttons["settings.row.offlineStorage"]
         reveal(storage, in: app)
         storage.tap()
@@ -392,6 +397,7 @@ final class DevelopmentContentUITests: XCTestCase {
         let settings = launch()
         defer { settings.terminate() }
         settings.buttons["today.settings"].tap()
+        settings.enterSettingsFromProfile()
         let storage = settings.buttons["settings.row.offlineStorage"]
         reveal(storage, in: settings)
         storage.tap()
@@ -428,6 +434,7 @@ final class DevelopmentContentUITests: XCTestCase {
         let settings = launch()
         defer { settings.terminate() }
         settings.buttons["today.settings"].tap()
+        settings.enterSettingsFromProfile()
         let storage = settings.buttons["settings.row.offlineStorage"]
         reveal(storage, in: settings)
         storage.tap()
@@ -520,6 +527,7 @@ final class DevelopmentContentUITests: XCTestCase {
         let slug = "synthetic-catalog-fixture"
         let app = launch(seedEnglish: true)
         app.buttons["today.settings"].tap()
+        app.enterSettingsFromProfile()
         let storage = app.buttons["settings.row.offlineStorage"]
         reveal(storage, in: app)
         storage.tap()
@@ -685,6 +693,7 @@ final class DevelopmentContentUITests: XCTestCase {
     private func downloadCollection(_ slug: String, profile: Bool = false) {
         let app = launch()
         app.buttons["today.settings"].tap()
+        app.enterSettingsFromProfile()
         let storage = app.buttons["settings.row.offlineStorage"]
         reveal(storage, in: app)
         storage.tap()
@@ -947,5 +956,135 @@ final class RedEarthLocalCorpusUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+// Opt in only on a disposable simulator with the functional app and the
+// existing private owner capability. Never launch on a physical device.
+final class OwnerPrivateMuslimOfflineUITests: XCTestCase {
+    func testActualFawazRussianAndSamtArabicDownloads() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HADITHLY_OWNER_QA_MUSLIM"] == "1")
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("Requires a disposable owner-local simulator")
+        #else
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.hadithly.live-preview.functional")
+        app.launchArguments = ["-onboarding.completed", "YES", "-AppleLanguages", "(en)", "-NoLiveInjection"]
+        app.launch()
+        defer { app.terminate() }
+        let profile = app.buttons["today.settings"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 30))
+        profile.tap()
+        let guest = app.staticTexts["Guest"]
+        XCTAssertTrue(guest.waitForExistence(timeout: 30), "Use a disposable confirmed guest simulator")
+        app.enterSettingsFromProfile()
+        XCTAssertFalse(app.buttons["settings.signout"].exists)
+        // Select and verify the real reading preference; AppleLanguages does not
+        // set it and NSArgumentDomain may decode a JSON argument as a dictionary.
+        let language = app.buttons["settings.row.hadithTranslation"]
+        reveal(language, in: app)
+        language.tap()
+        let russian = app.buttons["settings.language.ru"]
+        let search = app.textFields["settings.language.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 12))
+        if !russian.isHittable {
+            search.tap()
+            search.typeText("russian")
+        }
+        XCTAssertTrue(russian.waitForExistence(timeout: 10))
+        russian.tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: russian)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 8), .completed)
+        if app.buttons["settings.language.cancel"].isHittable {
+            app.buttons["settings.language.cancel"].tap()
+        }
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(language.waitForExistence(timeout: 10))
+        let storage = app.buttons["settings.row.offlineStorage"]
+        reveal(storage, in: app)
+        storage.tap()
+        let loadingSources = app.descendants(matching: .any)["settings.offline.sources.loading"].firstMatch
+        if loadingSources.waitForExistence(timeout: 3) {
+            XCTAssertTrue(loadingSources.waitForNonExistence(timeout: 30))
+        }
+
+        let fawaz = "fawaz-ara-muslim"
+        let samt = "samt-muslim"
+        let variants = [fawaz, "muslim", "fawaz-ara-muslim1", samt, "sunnah-com-muslim"]
+        var current: String?
+        for _ in 0..<25 {
+            current = variants.first { row($0, in: app).exists }
+            if current != nil { break }
+            app.swipeUp()
+        }
+        var visible = try XCTUnwrap(current)
+        func selectEdition(_ exact: String, prefix: String) {
+            if visible != exact {
+                let more = app.buttons["settings.offline.\(visible).more"]
+                reveal(more, in: app)
+                more.tap()
+                let source = app.buttons["Source"]
+                XCTAssertTrue(source.waitForExistence(timeout: 8))
+                source.tap()
+                let identified = app.buttons["settings.offline.edition.\(exact)"]
+                let named = app.buttons.matching(
+                    NSPredicate(
+                        format: "label BEGINSWITH %@ AND NOT label CONTAINS %@",
+                        prefix, "Without diacritics")
+                ).firstMatch
+                let option = identified.waitForExistence(timeout: 3) ? identified : named
+                XCTAssertTrue(option.waitForExistence(timeout: 8), "Missing admitted source: \(prefix)")
+                option.tap()
+                visible = exact
+            }
+            XCTAssertTrue(row(exact, in: app).waitForExistence(timeout: 12))
+        }
+        selectEdition(fawaz, prefix: "Fawaz")
+        XCTAssertTrue(
+            row(fawaz, in: app).staticTexts.matching(
+                NSPredicate(
+                    format:
+                        "label BEGINSWITH %@", "Fawaz")
+            ).firstMatch.exists)
+        let coverage = row(fawaz, in: app).staticTexts.matching(
+            NSPredicate(
+                format:
+                    "label CONTAINS %@ AND label CONTAINS %@", "2,668", "7,344")
+        ).firstMatch
+        if !coverage.waitForExistence(timeout: 3) {
+            let base = app.buttons["settings.offline.\(fawaz).download"]
+            let translation = app.buttons["settings.offline.\(fawaz).translation"]
+            let download = base.exists ? base : translation
+            reveal(download, in: app)
+            XCTAssertEqual(download.label, "Download translation", "Russian download is required")
+            download.tap()
+        }
+        XCTAssertTrue(coverage.waitForExistence(timeout: 150))
+
+        selectEdition(samt, prefix: "Samt")
+        let installed = row(samt, in: app).staticTexts.matching(
+            NSPredicate(
+                format:
+                    "label CONTAINS %@ AND label CONTAINS %@", "Downloaded", "Arabic only")
+        ).firstMatch
+        if !installed.waitForExistence(timeout: 3) {
+            let more = app.buttons["settings.offline.\(samt).more"]
+            reveal(more, in: app)
+            more.tap()
+            let arabic = app.buttons["Arabic only"]
+            XCTAssertTrue(arabic.waitForExistence(timeout: 8))
+            arabic.tap()
+        }
+        XCTAssertTrue(installed.waitForExistence(timeout: 150))
+        #endif
+    }
+
+    private func row(_ slug: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["settings.offline.\(slug).row"].firstMatch
+    }
+
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<25 where !element.isHittable { app.swipeUp() }
+        XCTAssertTrue(element.isHittable)
     }
 }

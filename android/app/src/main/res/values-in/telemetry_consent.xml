@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="telemetry_help_title">Bantu tingkatkan Hadithly</string>
+    <string name="telemetry_help_detail">Statistik penggunaan anonim dan laporan crash membantu kami memperbaiki masalah. Teks bacaan, catatan, dan detail akun tidak disertakan.</string>
+    <string name="telemetry_usage">Statistik penggunaan</string>
+    <string name="telemetry_crashes">Laporan crash</string>
+    <string name="telemetry_share">Bagikan</string>
+    <string name="telemetry_dont_share">Jangan bagikan</string>
+</resources>

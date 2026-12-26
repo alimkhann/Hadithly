@@ -8,26 +8,45 @@ enum DiagnosticFailure: String {
 }
 
 final class CrashReporting {
-    static let shared = CrashReporting()
+    static let shared = CrashReporting(collectionAllowed: realCaptureAllowed)
+    private static var realCaptureAllowed: Bool {
+        #if DEBUG || DIAGNOSTICS_VERIFICATION
+        return AutomationContext.allows("-LA1SyntheticCrash") && !AppMode.isPrivatePreview
+            && !AppMode.isFunctionalLocalPreview
+        #else
+        return !AppMode.isPrivatePreview && !AppMode.isFunctionalLocalPreview
+        #endif
+    }
+
     private let defaults: UserDefaults
+    private let collectionAllowed: Bool
     private let lock = NSLock()
     private var running = false
     private let cache: URL
 
-    init(defaults: UserDefaults = .standard, cache: URL? = nil) {
+    init(defaults: UserDefaults = .standard, cache: URL? = nil, collectionAllowed: Bool = true) {
         self.defaults = defaults
-        self.cache = cache ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("HadithlyDiagnostics")
+        self.collectionAllowed = collectionAllowed
+        self.cache =
+            cache
+            ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(
+                "HadithlyDiagnostics")
     }
-    var hasConsent: Bool {
-        guard let choice = defaults.object(forKey: "diagnostics.consent") as? NSNumber else { return false }
-        return CFGetTypeID(choice) == CFBooleanGetTypeID() && choice.boolValue
+    var recordedChoice: Bool? {
+        PrivacySharingChoices.recorded(PrivacySharingChoices.crashKey, defaults: defaults)
     }
+    var hasConsent: Bool { recordedChoice == true }
+    var isCapturing: Bool { collectionAllowed && hasConsent && running }
 
     func startIfConsented(dsnOverride: String? = nil, session: URLSession? = nil) {
-        guard hasConsent else { purge(); return }
-        guard !running,
-              let dsn = dsnOverride ?? Bundle.main.object(forInfoDictionaryKey: "DiagnosticsDSN") as? String,
-              dsn.hasPrefix("https://"), !dsn.contains("PLACEHOLDER") else { return }
+        guard hasConsent else {
+            purge()
+            return
+        }
+        guard collectionAllowed, !running,
+            let dsn = dsnOverride ?? Bundle.main.object(forInfoDictionaryKey: "DiagnosticsDSN") as? String,
+            dsn.hasPrefix("https://"), !dsn.contains("PLACEHOLDER")
+        else { return }
         purgeExpired()
         running = true
         let cachePath = cache.path
@@ -62,9 +81,12 @@ final class CrashReporting {
             options.beforeBreadcrumb = { _ in nil }
             installSentryPrivacyFilter(options: options) { [weak self] event, hint in
                 hint.attachments = []
-                guard let self, self.hasConsent, self.admit() else { return nil }
+                guard let self, self.collectionAllowed, self.hasConsent, self.admit() else { return nil }
                 let safe = Self.redactedPreservingCapture(event)
-                let allowed: Set<String> = ["event_id", "timestamp", "level", "platform", "release", "environment", "dist", "tags", "exception", "stacktrace", "threads", "debug_meta"]
+                let allowed: Set<String> = [
+                    "event_id", "timestamp", "level", "platform", "release", "environment", "dist", "tags", "exception",
+                    "stacktrace", "threads", "debug_meta",
+                ]
                 guard Set(safe.serialize().keys).isSubset(of: allowed) else { return nil }
                 return safe
             }
@@ -72,16 +94,23 @@ final class CrashReporting {
     }
 
     func setConsent(_ enabled: Bool) {
-        defaults.set(enabled, forKey: "diagnostics.consent")
+        let previouslyConsented = hasConsent
+        defaults.set(enabled, forKey: PrivacySharingChoices.crashKey)
         defaults.synchronize()
-        if enabled { startIfConsented() }
-        else {
-            SentrySDK.close(); running = false; purge()
+        if enabled {
+            if !previouslyConsented { purge() }
+            startIfConsented()
+        } else {
+            if running {
+                SentrySDK.close()
+                running = false
+            }
+            purge()
         }
     }
 
     func failure(_ failure: DiagnosticFailure) {
-        guard hasConsent, running else { return }
+        guard isCapturing else { return }
         let event = Event(level: .error)
         event.exceptions = [Exception(value: failure.rawValue, type: "HadithlyFailure")]
         event.tags = ["operation": failure.rawValue]

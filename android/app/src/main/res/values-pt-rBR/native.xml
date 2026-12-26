@@ -22,7 +22,7 @@
     <string name="native_3740fd6cbdff">Não foi possível abrir esta coleção</string>
     <string name="native_3ea7835d6d78">Entre para receber o hadith diário neste dispositivo.</string>
     <string name="native_48f0d3d397d4">Sair</string>
-    <string name="native_4f543e452064">Hadithly Pro está ativo</string>
+    <string name="native_4f543e452064">Hadithly+ está ativo</string>
     <string name="native_50deba1f29ea">Entre para ver sua assinatura. As compras continuam vinculadas à sua conta Hadithly em todos os dispositivos.</string>
     <string name="native_5457393ebfcc">Ainda não há tradução em inglês.</string>
     <string name="native_58d330f27985">Um leitor tranquilo para as sete principais coleções de hadiths. O texto árabe é licenciado por suas fontes; as traduções de IA são sempre identificadas.</string>
@@ -245,7 +245,7 @@
     <string name="native_24987507acda" formatted="false">Buscar nesta coleção</string>
     <string name="native_e1b6f1196ef1" formatted="false">Início da página</string>
     <string name="native_df2cdb48632f" formatted="false">Abrir ajustes do app</string>
-    <string name="native_34afebd0f332" formatted="false">Pro está ativo nesta conta</string>
+    <string name="native_34afebd0f332" formatted="false">Hadithly+ está ativo nesta conta</string>
     <string name="native_a8103c04d748" formatted="false">Compartilhar arquivo exportado</string>
     <string name="native_4787eaf7c938" formatted="false">Informações legais</string>
     <string name="native_33c8e8de41c3" formatted="false">Não verificado</string>
@@ -369,7 +369,7 @@
     <string name="native_22c5a063d631" formatted="false">Não há planos de assinatura disponíveis agora.</string>
     <string name="native_c8496fa28c59" formatted="false">Não foi possível concluir a compra. Tente novamente.</string>
     <string name="native_92fdb74afecf" formatted="false">Falha na restauração. Use as contas originais do Hadithly e da loja e tente novamente.</string>
-    <string name="native_11825b8342af" formatted="false">Nenhuma compra Pro ativa foi encontrada para esta conta do Hadithly. Use a conta que comprou Pro.</string>
+    <string name="native_11825b8342af" formatted="false">Nenhuma compra Hadithly+ ativa foi encontrada para esta conta do Hadithly. Use a conta que comprou Hadithly+.</string>
     <string name="native_76d71b7e58ff" formatted="false">Não foi possível verificar sua assinatura. Tente restaurar as compras em instantes.</string>
     <string name="native_ccc99c31e5d2" formatted="false">Não foi possível ler o estado da compra. Fale com o suporte; a leitura permanece disponível.</string>
     <string name="native_8f225162c5a6" formatted="false">As assinaturas não estão configuradas nesta compilação.</string>
@@ -408,7 +408,7 @@
     <string name="native_94ea9b1d33a0" formatted="false">Mostrar menos</string>
     <string name="native_83b794145c0c" formatted="false">Ler mais</string>
     <string name="native_f411a1fb6275" formatted="false">Grátis</string>
-    <string name="native_4324e45c8fce" formatted="false">Teste Pro</string>
+    <string name="native_4324e45c8fce" formatted="false">Teste Hadithly+</string>
     <string name="native_7e1b0d5641f2" formatted="false">Conta</string>
     <string name="native_babf2e231130" formatted="false">Confirme sua identidade antes de exportar seus dados.</string>
     <string name="native_8feb4f467a2d" formatted="false">As notificações não estão configuradas nesta compilação.</string>
@@ -462,4 +462,10 @@
     <string name="native_7dd48750a7fe" formatted="false">Buscar no texto baixado</string>
     <string name="native_7e706061399a" formatted="false">Baixe esta coleção para pesquisar no texto.</string>
     <string name="native_72a68ca0d46f" formatted="false">Busque por uma palavra, frase ou número impresso.</string>
+    <string name="native_79ffdedd4cc0" formatted="false">Nenhuma coleção disponível</string>
+    <string name="profile_avatar_title" formatted="false">Foto do perfil</string>
+    <string name="profile_avatar_initials" formatted="false">Iniciais</string>
+    <string name="profile_avatar_default" formatted="false">Ícone padrão</string>
+    <string name="profile_avatar_choose" formatted="false">Escolher foto</string>
+    <string name="profile_avatar_google" formatted="false">Foto do Google</string>
 </resources>

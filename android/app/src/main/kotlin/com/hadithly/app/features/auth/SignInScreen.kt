@@ -1,15 +1,6 @@
 package com.hadithly.app.features.auth
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.res.stringResource
-import com.hadithly.app.core.theme.wadiGlass
-import com.hadithly.app.features.onboarding.AccountBooks
-import com.hadithly.app.features.onboarding.IntroHeading
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -33,13 +24,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -56,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -67,8 +64,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.hadithly.app.core.theme.WadiBackdrop
-import com.hadithly.app.core.theme.PrimaryAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hadithly.app.BuildConfig
 import com.hadithly.app.R
@@ -77,8 +72,15 @@ import com.hadithly.app.core.theme.ChromeOpacity
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.PrimaryAction
 import com.hadithly.app.core.theme.SemanticInk
 import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.core.theme.WadiBackdrop
+import com.hadithly.app.core.theme.wadiGlass
+import com.hadithly.app.features.main.rememberApp
+import com.hadithly.app.features.onboarding.AccountBooks
+import com.hadithly.app.features.onboarding.IntroHeading
+import com.hadithly.app.features.onboarding.PreviewOnboardingCopy
 
 @Composable
 fun SignInScreen(
@@ -253,9 +255,11 @@ private fun AuthHeader(title: String, subtitle: String) {
 private fun MethodsScreen(
     state: SignInUiState,
     modifier: Modifier = Modifier,
-    onGoogle: () -> Unit,
+    onGoogle: () -> Unit
 ) {
     val colors = LocalHadithlyColors.current
+    val lastUsed = rememberLastUsedAuthProvider() == AuthProviderIdentity.GOOGLE
+    val preferences by rememberApp().preferences.preferences.collectAsStateWithLifecycle()
     Column(
         modifier.fillMaxWidth().padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -273,6 +277,8 @@ private fun MethodsScreen(
             content = colors.textPrimary,
             busy = state.isBusy,
             googleMark = true,
+            lastUsed = lastUsed,
+            locale = preferences.uiLocale,
             onClick = onGoogle
         )
         state.errorMessage?.let { AuthErrorBanner(it, Modifier.padding(top = Spacing.lg)) }
@@ -660,31 +666,61 @@ private fun ResetPasswordScreen(
  * Policy are tappable links that open the public policy pages.
  */
 @Composable
-private fun LegalLine(modifier: Modifier = Modifier) {
+internal fun LegalLine(
+    modifier: Modifier = Modifier,
+    templateOverride: String? = null,
+    termsOverride: String? = null,
+    privacyOverride: String? = null
+) {
     val colors = LocalHadithlyColors.current
     val termsUrl = BuildConfig.TERMS_OF_USE_URL
     val privacyUrl = BuildConfig.PRIVACY_POLICY_URL
 
     val templateResource = androidx.compose.ui.platform.LocalResources.current
-    val template = templateResource.getString(com.hadithly.app.R.string.native_legal_placeholder, "\uE000", "\uE001")
-    val termsLabel = nativeText("Terms of Use")
-    val privacyLabel = nativeText("Privacy Policy")
+    val template =
+        templateOverride
+            ?: templateResource.getString(
+                com.hadithly.app.R.string.native_legal_placeholder,
+                "\uE000",
+                "\uE001"
+            )
+    val termsLabel = termsOverride ?: nativeText("Terms of Use")
+    val privacyLabel = privacyOverride ?: nativeText("Privacy Policy")
     val annotated = remember(template, termsLabel, privacyLabel, termsUrl, privacyUrl, colors) {
         buildAnnotatedString {
             for (character in template) {
                 when (character) {
-                    '\uE000' -> withLink(androidx.compose.ui.text.LinkAnnotation.Url(termsUrl,
-                        androidx.compose.ui.text.TextLinkStyles(style = SpanStyle(color = colors.interactive)))) { append(termsLabel) }
-                    '\uE001' -> withLink(androidx.compose.ui.text.LinkAnnotation.Url(privacyUrl,
-                        androidx.compose.ui.text.TextLinkStyles(style = SpanStyle(color = colors.interactive)))) { append(privacyLabel) }
+                    '\uE000' -> withLink(
+                        androidx.compose.ui.text.LinkAnnotation.Url(
+                            termsUrl,
+                            androidx.compose.ui.text.TextLinkStyles(
+                                style = SpanStyle(color = colors.interactive)
+                            )
+                        )
+                    ) {
+                        append(termsLabel)
+                    }
+                    '\uE001' -> withLink(
+                        androidx.compose.ui.text.LinkAnnotation.Url(
+                            privacyUrl,
+                            androidx.compose.ui.text.TextLinkStyles(
+                                style = SpanStyle(color = colors.interactive)
+                            )
+                        )
+                    ) {
+                        append(privacyLabel)
+                    }
                     else -> append(character)
                 }
             }
         }
     }
-    Text(annotated, color = colors.textSecondary,
+    Text(
+        annotated,
+        color = colors.textSecondary,
         style = ChromeType.caption.copy(textAlign = TextAlign.Center),
-        modifier = modifier.padding(horizontal = Spacing.sm).testTag("signin.legal"))
+        modifier = modifier.padding(horizontal = Spacing.sm).testTag("signin.legal")
+    )
 }
 
 @Composable
@@ -738,39 +774,61 @@ private fun AuthTextField(
 }
 
 @Composable
-private fun ProviderButton(
+internal fun ProviderButton(
     title: String,
     container: Color,
     content: Color,
     busy: Boolean,
     googleMark: Boolean = false,
-    onClick: () -> Unit,
+    lastUsed: Boolean = false,
+    locale: String = "en",
+    onClick: () -> Unit
 ) {
-    Button(
-        onClick = onClick,
-        enabled = !busy,
-        shape = ChromeShapes.pill,
-        colors = authButtonColors(container, content, busy),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).wadiGlass(ChromeShapes.pill)
-    ) {
-        if (busy) {
-            CircularProgressIndicator(color = content, strokeWidth = 2.dp)
-        } else {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                if (googleMark) GoogleMark()
-                Text(nativeText(title), style = ChromeType.body, fontWeight = FontWeight.SemiBold)
+    Box(Modifier.fillMaxWidth()) {
+        Button(
+            onClick = onClick,
+            enabled = !busy,
+            shape = ChromeShapes.pill,
+            colors = authButtonColors(container, content, busy),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).wadiGlass(ChromeShapes.pill)
+                .testTag("auth.provider.google")
+                .lastUsedProviderSemantics(
+                    if (lastUsed) PreviewOnboardingCopy.get("Last used", locale) else null
+                )
+        ) {
+            if (busy) {
+                CircularProgressIndicator(color = content, strokeWidth = 2.dp)
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+                ) {
+                    if (googleMark) GoogleMark()
+                    Text(
+                        nativeText(title),
+                        style = ChromeType.body,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
+        }
+        if (lastUsed) {
+            LastUsedAuthBadge(
+                locale,
+                onboarding = false,
+                modifier = Modifier.align(Alignment.TopEnd)
+            )
         }
     }
 }
 
 @Composable
 private fun GoogleMark() {
-    Image(painter = painterResource(R.drawable.google_g), contentDescription = null,
-        modifier = Modifier.size(20.dp))
+    Image(
+        painter = painterResource(R.drawable.google_g),
+        contentDescription = null,
+        modifier = Modifier.size(20.dp)
+    )
 }
 
 @Composable

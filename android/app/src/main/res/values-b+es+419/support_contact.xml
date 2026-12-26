@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="support_email_us">Envíanos un correo</string>
+    <string name="support_email_unavailable">No hay una app de correo disponible. Copia esta dirección:</string>
+</resources>

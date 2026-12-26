@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_launcher_home">Домашний экран</string>
+    <string name="widget_premium_preview">Предпросмотр оформления Hadithly+</string>
+    <string name="widget_see_plus">Посмотреть Hadithly+</string>
+    <string name="widget_add_standard">Добавить стандартный виджет</string>
+    <string name="widget_apply_appearance">Применить оформление</string>
+    <string name="widget_resize_launcher">После добавления измените размер виджета на домашнем экране.</string>
+    <string name="profile_widget_large">Большой</string>
+    <string name="widget_example">Пример</string>
+</resources>

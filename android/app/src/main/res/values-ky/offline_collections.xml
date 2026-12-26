@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_collection_actions">Жыйнак аракеттери</string>
+    <string name="offline_arabic_only">Арабча гана</string>
+    <string name="offline_translation_coverage">%1$s: %2$d/%3$d хадис</string>
+    <string name="offline_arabic_download_notice">Арабча жүктөлүүдө; тандалган тилдеги котормо ырасталган жок.</string>
+    <string name="offline_download_arabic">Арабча жүктөө</string>
+    <string name="offline_remove_download_hint">Жүктөлгөн файлдар гана өчүрүлөт. Сакталган нерселер жана окуу жүрүшү калат.</string>
+</resources>

@@ -118,12 +118,18 @@ struct SharedSavedItemRow: View {
         if let ref = item.hadith {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 HStack(spacing: Theme.Spacing.sm) {
-                    Button { onOpen(ref) } label: {
+                    Button {
+                        onOpen(ref)
+                    } label: {
                         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                            Text(ref.referenceDisplay.isEmpty ? ref.collectionName : ref.referenceDisplay)
-                                .appFont(.headline)
-                                .foregroundStyle(palette.textPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
+                            Text(
+                                LibraryEditionGroup.collectionDisplayReference(
+                                    for: ref.collectionSlug, original: ref.collectionName,
+                                    reference: ref.referenceDisplay)
+                            )
+                            .appFont(.headline)
+                            .foregroundStyle(palette.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
                             HStack(spacing: Theme.Spacing.sm) {
                                 if item.bookmarkCreatedAt != nil {
                                     Image(systemName: "bookmark.fill").foregroundStyle(palette.bookmark)

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paywall_widget_colors">Oʻqish vidjetlari</string>
+    <string name="paywall_widget_colors_detail">Bosh ekranga oʻqishni davom ettirish, kunlik va haftalik maqsadlar hamda muntazamlikni qoʻshing.</string>
+    <string name="paywall_features">Hadithly+ imkoniyatlari</string>
+    <string name="paywall_support_development">Hadithly rivojlanishini qo‘llab-quvvatlang</string>
+    <string name="paywall_reading_free">O‘qish bepul qoladi.</string>
+    <string name="paywall_details_expanded">Yoyilgan</string>
+    <string name="paywall_details_collapsed">Yig‘ilgan</string>
+    <string name="paywall_translation_scope">Ruxsat etilgan hadis matnlari va nashriyotning mavjud sharhlari uchun. Mavjud tarjimalar limitingizni sarflamaydi. Yangi tarjimalar mavjud bo‘lmasligi mumkin.</string>
+    <string name="paywall_app_icons">Maxsus ilova ikonkalari</string>
+    <string name="paywall_app_icons_detail">Mavzuga mos ilova ikonkasini tanlang.</string>
+</resources>

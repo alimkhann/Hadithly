@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="telemetry_help_title">ساعد في تحسين Hadithly</string>
+    <string name="telemetry_help_detail">تساعدنا إحصاءات الاستخدام المجهولة وتقارير الأعطال في إصلاح المشكلات. لا نضمّن نصوص القراءة أو الملاحظات أو بيانات الحساب.</string>
+    <string name="telemetry_usage">إحصاءات الاستخدام</string>
+    <string name="telemetry_crashes">تقارير الأعطال</string>
+    <string name="telemetry_share">مشاركة</string>
+    <string name="telemetry_dont_share">عدم المشاركة</string>
+</resources>

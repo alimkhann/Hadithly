@@ -92,6 +92,8 @@ Only builds explicitly marked `external-beta` expose feedback. Set
 Reader each host the sheet. The iOS build script adds dictation purpose strings only to the beta plist. Android hosts it around MainTabs. Settings opens
 the same editor when the persisted shake preference is off.
 
+Android release compilation and unit tests do not require a signing key. For emulator-only release parity, run `./gradlew -PhadithlyQaRelease=true :app:assembleRelease`; it uses the debug certificate and names the APK `hadithly-qa-release.apk`. QA mode cannot package a release AAB. For a publishable APK or AAB use the real private signing configuration in `android/production.secrets.properties` (or corresponding protected environment variables); missing or debug signing fails packaging. Verify owner fixture exclusion with `python3 -B scripts/test_android_release_hygiene.py --apk <release-apk>`.
+
 Each draft owns its text, app version and optional image. Shake captures the
 window before presentation. Settings starts empty and offers a single image
 through the system picker without library access. Only the current selection

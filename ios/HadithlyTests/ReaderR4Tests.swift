@@ -72,6 +72,17 @@ final class ReaderR4Tests: XCTestCase {
 
     // MARK: Themes
 
+    func testSheetGlassUsesOpaqueSurfaceOnlyForAccessibilityOrPrivatePreview() {
+        XCTAssertFalse(
+            SheetGlassPolicy.requiresOpaque(reduceTransparency: false, increasedContrast: false, privatePreview: false))
+        XCTAssertTrue(
+            SheetGlassPolicy.requiresOpaque(reduceTransparency: true, increasedContrast: false, privatePreview: false))
+        XCTAssertTrue(
+            SheetGlassPolicy.requiresOpaque(reduceTransparency: false, increasedContrast: true, privatePreview: false))
+        XCTAssertTrue(
+            SheetGlassPolicy.requiresOpaque(reduceTransparency: false, increasedContrast: false, privatePreview: true))
+    }
+
     func testResolvedPalettesPerTheme() {
         XCTAssertEqual(ReaderPalette.resolved(.dark, systemDark: false), .dark)
         XCTAssertEqual(ReaderPalette.resolved(.dark, systemDark: true), .dark)

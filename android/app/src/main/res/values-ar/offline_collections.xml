@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_collection_actions">إجراءات المجموعة</string>
+    <string name="offline_arabic_only">العربية فقط</string>
+    <string name="offline_translation_coverage">%1$s: %2$d/%3$d حديث</string>
+    <string name="offline_arabic_download_notice">جارٍ تنزيل العربية؛ لم يتم التحقق من ترجمة للغتك المختارة.</string>
+    <string name="offline_download_arabic">تنزيل العربية</string>
+    <string name="offline_remove_download_hint">ستُحذف الملفات المنزلة فقط. تبقى المحفوظات وتقدم القراءة.</string>
+</resources>

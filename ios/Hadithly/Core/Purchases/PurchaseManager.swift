@@ -7,6 +7,15 @@ import RevenueCat
 @Observable
 final class PurchaseManager {
     enum Outcome { case idle, cancelled, pending, failed, syncing, confirmed, restoreEmpty }
+    struct RedemptionTicket: Equatable {
+        let ownerID: String
+        let revision: Int
+        let id: UUID
+    }
+    enum RedemptionResult {
+        case verified(productID: String)
+        case dismissed, cancelled, failed
+    }
     private(set) var outcome: Outcome = .idle
     var analytics: UsageStatistics?
     private(set) var packages: [Package] = []
@@ -18,6 +27,7 @@ final class PurchaseManager {
     private var verificationRevision = 0
     private var gate = PurchaseAccountGate()
     private var confirmedPro = false
+    private var redemptionTicket: RedemptionTicket?
     private let operations = PurchaseOperationQueue()
     private let pendingStore: PendingPurchaseStore
 
@@ -181,6 +191,7 @@ final class PurchaseManager {
     }
 
     func restore() async -> Bool {
+        guard redemptionTicket == nil else { return false }
         analytics?.record(.purchaseResultRestoreStarted)
         let revision = gate.revision
         if !isConfigured, gate.accepts(revision, currentAccountID: Clerk.shared.user?.id), verifyBackendAccess != nil {
@@ -204,7 +215,9 @@ final class PurchaseManager {
         }
         if !result.2 && !hadPendingOperation { pendingStore.clear(ownerID: ownerID) }
         if result.2, result.1 == nil, let info = result.0, let pending = pendingStore.pending,
-           pending.kind == .restore || (pending.productID.map { info.activeSubscriptions.contains($0) } ?? false) {
+            pending.kind == .restore || pending.kind == .redeem
+                || (pending.productID.map { info.activeSubscriptions.contains($0) } ?? false)
+        {
             pendingStore.clear(ownerID: ownerID)
         }
         if !gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) { await identifyAfterResolvedStoreOperation(); return false }
@@ -220,6 +233,108 @@ final class PurchaseManager {
         outcome = active ? .confirmed : .restoreEmpty
         analytics?.record(active ? .purchaseResultRestoreConfirmed : .purchaseResultRestoreEmpty); analytics?.flush()
         return active
+    }
+
+    var canRedeemOfferCode: Bool {
+        guard isConfigured, !isPurchasing, !hasProEntitlement, verifyBackendAccess != nil,
+            pendingStore.pending == nil
+        else { return false }
+        return gate.accepts(gate.revision, currentAccountID: Clerk.shared.user?.id)
+    }
+
+    /// Lock RevenueCat to the original identified account before Apple takes
+    /// control. Unknown outcomes remain recoverable by explicit Restore.
+    func beginOfferRedemption() -> RedemptionTicket? {
+        guard canRedeemOfferCode, let ownerID = gate.accountID,
+            pendingStore.begin(ownerID: ownerID, productID: nil, kind: .redeem)
+        else { return nil }
+        let ticket = RedemptionTicket(ownerID: ownerID, revision: gate.revision, id: UUID())
+        redemptionTicket = ticket
+        verificationRevision += 1
+        isPurchasing = true
+        outcome = .idle
+        errorMessage = nil
+        return ticket
+    }
+
+    func abandonOfferRedemption(_ ticket: RedemptionTicket) {
+        guard redemptionTicket == ticket else { return }
+        redemptionTicket = nil
+        // A disappearing presenter can't prove StoreKit cancelled. Keep
+        // the durable owner for an explicit recovery with Restore purchases.
+        if gate.revision == ticket.revision { isPurchasing = false }
+    }
+
+    func finishOfferRedemption(_ ticket: RedemptionTicket, result: RedemptionResult) async -> Bool {
+        guard redemptionTicket == ticket else { return false }
+        redemptionTicket = nil
+        defer { if gate.revision == ticket.revision { isPurchasing = false } }
+        guard pendingStore.pending?.kind == .redeem, pendingStore.pending?.ownerID == ticket.ownerID else {
+            return false
+        }
+        if case .cancelled = result {
+            pendingStore.clear(ownerID: ticket.ownerID)
+            if gate.accepts(ticket.revision, currentAccountID: Clerk.shared.user?.id) {
+                outcome = .cancelled
+            } else {
+                await identifyAfterResolvedStoreOperation()
+            }
+            return false
+        }
+        guard gate.accepts(ticket.revision, currentAccountID: Clerk.shared.user?.id) else { return false }
+        switch result {
+        case .verified(let productID):
+            guard Self.allowedProduct(productID, annual: true) || Self.allowedProduct(productID, annual: false) else {
+                outcome = .failed
+                errorMessage = "Your subscription could not be checked. Try Restore purchases again shortly."
+                return false
+            }
+            // Apple supplied a verified matching product; RevenueCat owns
+            // transaction handling. Refresh receipt for this same bound owner.
+            let synced = await operations.run { [self] in
+                guard gate.accepts(ticket.revision, currentAccountID: Clerk.shared.user?.id) else { return false }
+                do {
+                    _ = try await Purchases.shared.syncPurchases()
+                    return true
+                } catch { return false }
+            }
+            guard gate.accepts(ticket.revision, currentAccountID: Clerk.shared.user?.id) else { return false }
+            if !synced {
+                errorMessage = "Your subscription could not be checked. Try Restore purchases again shortly."
+                outcome = .failed
+                return false
+            }
+        case .dismissed:
+            // Legacy StoreKit completion is not a purchase receipt. Only
+            // the existing backend verification may conclude it succeeded.
+            break
+        case .failed:
+            outcome = .failed
+            errorMessage = "Your subscription could not be checked. Try Restore purchases again shortly."
+            return false
+        case .cancelled: return false
+        }
+
+        outcome = .syncing
+        // Allow the existing RevenueCat webhook a short bounded interval.
+        for check in 0..<3 {
+            guard gate.accepts(ticket.revision, currentAccountID: Clerk.shared.user?.id), !Task.isCancelled else {
+                return false
+            }
+            if await confirmBackend(ticket.revision) == true {
+                guard gate.accepts(ticket.revision, currentAccountID: Clerk.shared.user?.id) else { return false }
+                pendingStore.clear(ownerID: ticket.ownerID)
+                outcome = .confirmed
+                return true
+            }
+            if check < 2 {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return false }
+            }
+        }
+        guard gate.accepts(ticket.revision, currentAccountID: Clerk.shared.user?.id) else { return false }
+        outcome = .failed
+        errorMessage = "Your subscription could not be checked. Try Restore purchases again shortly."
+        return false
     }
 
     private func identifyAfterResolvedStoreOperation() async {
@@ -241,7 +356,7 @@ final class PurchaseManager {
             errorMessage =
                 active || !restoring
                 ? nil
-                : "No active Pro purchase was found for this Hadithly account. Use the account that purchased Pro."
+                : "No active Hadithly+ purchase was found for this Hadithly account. Use the account that purchased Hadithly+."
             return active
         } catch {
             guard verificationRevision == check, gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) else {

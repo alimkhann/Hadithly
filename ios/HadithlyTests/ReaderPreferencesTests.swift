@@ -1,8 +1,171 @@
-import XCTest
 import UIKit
+import XCTest
+
 @testable import Hadithly
 
 final class ReaderPreferencesTests: XCTestCase {
+    func testIconStudioDragCloseRequiresDownwardGestureFromTop() {
+        XCTAssertTrue(
+            IconStudioDragClose.shouldPop(beganAtTop: true, changing: false, delta: CGSize(width: 10, height: 130)))
+        XCTAssertFalse(
+            IconStudioDragClose.shouldPop(beganAtTop: false, changing: false, delta: CGSize(width: 10, height: 130)))
+        XCTAssertFalse(
+            IconStudioDragClose.shouldPop(beganAtTop: true, changing: true, delta: CGSize(width: 10, height: 130)))
+        XCTAssertFalse(
+            IconStudioDragClose.shouldPop(beganAtTop: true, changing: false, delta: CGSize(width: 130, height: 15)))
+        XCTAssertFalse(
+            IconStudioDragClose.shouldPop(beganAtTop: true, changing: false, delta: CGSize(width: 10, height: -130)))
+    }
+
+    func testIconStudioDragStartReservesNativeEdgeAndRejectsOffStageOrHorizontalMotion() {
+        let bounds = CGRect(x: 0, y: 0, width: 390, height: 600)
+        let center = CGPoint(x: 195, y: 130)
+        XCTAssertTrue(
+            IconStudioDragClose.acceptsStart(center, bounds: bounds, rtl: false, atTop: true, changing: false))
+        XCTAssertFalse(
+            IconStudioDragClose.acceptsStart(
+                CGPoint(x: 10, y: 130), bounds: bounds, rtl: false, atTop: true, changing: false))
+        XCTAssertFalse(
+            IconStudioDragClose.acceptsStart(
+                CGPoint(x: 380, y: 130), bounds: bounds, rtl: true, atTop: true, changing: false))
+        XCTAssertFalse(
+            IconStudioDragClose.acceptsStart(
+                CGPoint(x: 195, y: 610), bounds: bounds, rtl: false, atTop: true, changing: false))
+        XCTAssertFalse(
+            IconStudioDragClose.acceptsStart(center, bounds: bounds, rtl: false, atTop: false, changing: false))
+        XCTAssertFalse(
+            IconStudioDragClose.acceptsStart(center, bounds: bounds, rtl: false, atTop: true, changing: true))
+        XCTAssertTrue(IconStudioDragClose.acceptsDirection(CGSize(width: 15, height: 60)))
+        XCTAssertFalse(IconStudioDragClose.acceptsDirection(CGSize(width: 60, height: 15)))
+        XCTAssertFalse(IconStudioDragClose.acceptsDirection(CGSize(width: 0, height: -60)))
+    }
+
+    func testPassiveSceneSwipeReservesNativeBackEdgeAndRejectsVerticalScroll() throws {
+        let scenes = ReaderPreset.allCases
+        let middle = try XCTUnwrap(scenes.dropFirst().first)
+        XCTAssertEqual(
+            ScenicPreviewSwipe.next(
+                middle, width: 390, startX: 195,
+                delta: CGSize(width: -90, height: 8), rtl: false), scenes[2])
+        XCTAssertEqual(
+            ScenicPreviewSwipe.next(
+                middle, width: 390, startX: 195,
+                delta: CGSize(width: 90, height: 8), rtl: true), scenes[2])
+        XCTAssertNil(
+            ScenicPreviewSwipe.next(
+                middle, width: 390, startX: 8,
+                delta: CGSize(width: 90, height: 8), rtl: false))
+        XCTAssertNil(
+            ScenicPreviewSwipe.next(
+                middle, width: 390, startX: 382,
+                delta: CGSize(width: -90, height: 8), rtl: true))
+        XCTAssertNil(
+            ScenicPreviewSwipe.next(
+                middle, width: 390, startX: 195,
+                delta: CGSize(width: 50, height: 70), rtl: false))
+        XCTAssertNil(
+            ScenicPreviewSwipe.next(
+                scenes[0], width: 390, startX: 195,
+                delta: CGSize(width: 90, height: 8), rtl: false))
+    }
+
+    func testIconStudioOfferWaitsForCompletedPopAndIsConsumedOnce() throws {
+        var navigation = IconStudioNavigationState()
+        let owner = ReadingActivityScope.localAccount(.init(id: "session-a", subject: "account"))
+        navigation.start(scope: owner, verifiedPlanExpiry: 1234)
+        let route = try XCTUnwrap(navigation.route)
+        XCTAssertEqual(route.verifiedPlanExpiry, 1234)
+        navigation.queueOffer(for: route.id, scope: owner, canOffer: true)
+        navigation.queueOffer(for: route.id, scope: owner, canOffer: true)
+        XCTAssertFalse(navigation.finishPop(visible: false, scope: owner, canOffer: true))
+        navigation.markPopped(route.id)
+        XCTAssertFalse(navigation.finishPop(visible: true, scope: owner, canOffer: true))
+        XCTAssertTrue(navigation.finishPop(visible: false, scope: owner, canOffer: true))
+        XCTAssertFalse(navigation.finishPop(visible: false, scope: owner, canOffer: true))
+    }
+
+    func testIconStudioOfferCannotSurviveAnotherRouteOrAccountSession() throws {
+        var navigation = IconStudioNavigationState()
+        let owner = ReadingActivityScope.localAccount(.init(id: "session-a", subject: "account"))
+        let next = ReadingActivityScope.localAccount(.init(id: "session-b", subject: "account"))
+        navigation.start(scope: owner, verifiedPlanExpiry: 1234)
+        let old = try XCTUnwrap(navigation.route)
+        navigation.queueOffer(for: old.id, scope: owner, canOffer: true)
+        navigation.start(scope: owner, verifiedPlanExpiry: 5678)
+        let replacement = try XCTUnwrap(navigation.route)
+        navigation.markPopped(old.id)
+        XCTAssertFalse(navigation.finishPop(visible: false, scope: owner, canOffer: true))
+        navigation.queueOffer(for: replacement.id, scope: owner, canOffer: true)
+        navigation.markPopped(replacement.id)
+        XCTAssertFalse(navigation.finishPop(visible: false, scope: next, canOffer: true))
+        XCTAssertNil(navigation.route)
+    }
+
+    func testReaderAppearanceSampleRequiresExactFirstHadithAndLocaleProvenance() throws {
+        let source =
+            #"{"canonicalId":"fawaz-fc6ca3ef2fb5a723054895cc3fad084a6ab4cffff26cf392963648c6c4ae088b","collectionSlug":"fawaz-ara-bukhari","hadithNumber":1,"arabic":"synthetic fixture","source":{"publisher":"Fawaz Hadith API","edition":"pin","url":"https://example.invalid/source","licenseScope":"owner-local"},"translations":{"en":{"text":"synthetic source","kind":"source","publisher":"Exact publisher","url":"https://example.invalid/translation"},"kk":{"text":"synthetic AI","kind":"ai"},"ru":{"text":"unattributed","kind":"source"}}}"#
+        let sample = try XCTUnwrap(ReaderAppearanceSample.decode(Data(source.utf8)))
+        XCTAssertEqual(sample.translation(locale: "en")?.credit, "Exact publisher")
+        XCTAssertEqual(sample.translation(locale: "kk")?.credit, "Hadithly AI")
+        XCTAssertNil(sample.translation(locale: "ru"))
+        XCTAssertNil(sample.translation(locale: "en-US"))
+        let literal = ReaderAppearanceSample.Translation(
+            text: "one\\ntwo", kind: .source,
+            publisher: "Fawaz Hadith API", url: "https://example.invalid/source")
+        XCTAssertEqual(literal.displayText(locale: "ru"), "one\ntwo")
+        XCTAssertEqual(literal.displayText(locale: "en"), literal.text)
+        XCTAssertEqual(literal.text, "one\\ntwo")
+        XCTAssertNil(
+            ReaderAppearanceSample.decode(
+                Data(source.replacingOccurrences(of: "\"hadithNumber\":1", with: "\"hadithNumber\":2").utf8)))
+    }
+
+    func testOwnerWidgetSampleRequiresPrivateBuildCapabilityNotAClerkAccount() {
+        XCTAssertTrue(
+            WidgetGalleryResumeExample.permitsOwnerSample(functionalPreview: true, ownerLocalCapability: true))
+        XCTAssertFalse(
+            WidgetGalleryResumeExample.permitsOwnerSample(functionalPreview: false, ownerLocalCapability: true))
+        XCTAssertFalse(
+            WidgetGalleryResumeExample.permitsOwnerSample(functionalPreview: true, ownerLocalCapability: false))
+        XCTAssertFalse(LayeredContentClient.hasConfiguredOwnerLocalCapability(for: nil))
+        XCTAssertFalse(
+            LayeredContentClient.hasConfiguredOwnerLocalCapability(for: URL(string: "https://example.invalid")))
+        XCTAssertFalse(
+            LayeredContentClient.hasConfiguredOwnerLocalCapability(for: URL(string: "http://127.0.0.1:3210")))
+    }
+
+    func testWidgetOwnerSampleUsesExactSourceOrVisibleArabicAndNeverRelease() throws {
+        let source =
+            #"{"canonicalId":"fawaz-fc6ca3ef2fb5a723054895cc3fad084a6ab4cffff26cf392963648c6c4ae088b","collectionSlug":"fawaz-ara-bukhari","hadithNumber":1,"arabic":"synthetic Arabic","source":{"publisher":"Fawaz Hadith API","edition":"pin","url":"https://example.invalid/source","licenseScope":"Fawaz Hadith API: classical Arabic source · owner-local acceptance only"},"translations":{"en":{"text":"synthetic source","kind":"source","publisher":"Exact publisher","url":"https://example.invalid/translation"},"kk":{"text":"synthetic AI","kind":"ai"}}}"#
+        let sample = try XCTUnwrap(ReaderAppearanceSample.decode(Data(source.utf8)))
+        let now = Date(timeIntervalSince1970: 1000)
+        let english = DailyWidgetProjection(
+            locale: "en", timezone: "GMT", arabicVisible: true, translationVisible: true)
+        let preview = try XCTUnwrap(
+            WidgetGalleryResumeExample.ownerSample(sample, resume: nil, projection: english, allowed: true, now: now))
+        XCTAssertEqual(preview.excerpt?.text, "synthetic source")
+        XCTAssertNil(preview.progressFraction)
+        XCTAssertNil(preview.excerpt?.authenticityMark)
+        XCTAssertNil(
+            WidgetGalleryResumeExample.ownerSample(sample, resume: nil, projection: english, allowed: false, now: now))
+        let onlyTranslation = DailyWidgetProjection(
+            locale: "kk", timezone: "GMT", arabicVisible: false, translationVisible: true)
+        XCTAssertNil(
+            WidgetGalleryResumeExample.ownerSample(
+                sample, resume: nil, projection: onlyTranslation, allowed: true, now: now))
+        let both = DailyWidgetProjection(locale: "kk", timezone: "GMT", arabicVisible: true, translationVisible: true)
+        XCTAssertEqual(
+            WidgetGalleryResumeExample.ownerSample(sample, resume: nil, projection: both, allowed: true, now: now)?
+                .excerpt?.language, "ar")
+    }
+
+    func testOnlyDefaultAppIconCanBeAppliedWithoutVerifiedPlus() {
+        for preset in ReaderPreset.allCases {
+            XCTAssertEqual(preset.canApplyIcon(verifiedPlus: false), preset == .original)
+            XCTAssertTrue(preset.canApplyIcon(verifiedPlus: true))
+        }
+    }
+
     @MainActor
     func testAutomaticTranslationFollowsVerifiedSubjectAndNeverSyncs() throws {
         let suite = UUID().uuidString
@@ -18,7 +181,7 @@ final class ReaderPreferencesTests: XCTestCase {
         XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
         audience = .guest
         XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
-        XCTAssertTrue(try XCTUnwrap(store.translationDisclosure()).enabled)
+        XCTAssertFalse(try XCTUnwrap(store.translationDisclosure()).enabled)
         XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
         store.setAutomaticTranslation(true, for: .guest)
         audience = a
@@ -63,7 +226,7 @@ final class ReaderPreferencesTests: XCTestCase {
         var audience = AutomaticTranslationAudience.guest
         store.translationAudience = { audience }
         var draft = try XCTUnwrap(store.translationDisclosure())
-        XCTAssertTrue(draft.enabled)
+        XCTAssertFalse(draft.enabled)
         XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
         store.acceptTranslationDisclosure(draft, for: account)
         audience = account
@@ -78,8 +241,9 @@ final class ReaderPreferencesTests: XCTestCase {
         audience = other
         store.acceptTranslationDisclosure(draft, for: other)
         XCTAssertNil(store.readerSnapshot.automaticTranslationChoice)
-        let newChoice = try XCTUnwrap(store.translationDisclosure())
-        XCTAssertTrue(newChoice.enabled)
+        var newChoice = try XCTUnwrap(store.translationDisclosure())
+        XCTAssertFalse(newChoice.enabled)
+        newChoice.enabled = true
         store.acceptTranslationDisclosure(newChoice, for: other)
         XCTAssertEqual(store.readerSnapshot.automaticTranslationChoice, true)
         audience = .guest
@@ -184,19 +348,19 @@ final class ReaderPreferencesTests: XCTestCase {
     func testDecodingUnknownFontIdAndMissingFieldsFallsBackSafely() throws {
         // A newer build wrote a font id this build does not know.
         let json = """
-        {
-          "schemaVersion": 1,
-          "uiLocale": "en",
-          "translationLocale": "en",
-          "readingDirection": "auto",
-          "theme": "dark",
-          "arabicFont": "some-future-naskh",
-          "arabicFontSize": 30,
-          "arabicVisible": true,
-          "translationVisible": true,
-          "updatedAt": 99
-        }
-        """
+            {
+              "schemaVersion": 1,
+              "uiLocale": "en",
+              "translationLocale": "en",
+              "readingDirection": "auto",
+              "theme": "dark",
+              "arabicFont": "some-future-naskh",
+              "arabicFontSize": 30,
+              "arabicVisible": true,
+              "translationVisible": true,
+              "updatedAt": 99
+            }
+            """
         let decoded = try JSONDecoder().decode(ReaderPreferences.self, from: Data(json.utf8))
         XCTAssertEqual(decoded.arabicFont, .system)
         XCTAssertEqual(decoded.theme, .dark)

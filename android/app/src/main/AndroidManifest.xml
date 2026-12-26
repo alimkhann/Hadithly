@@ -18,11 +18,6 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Hadithly">
-        <provider android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.feedback" android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/feedback_paths" />
-        </provider>
         <meta-data android:name="io.sentry.auto-init" android:value="false" />
         <meta-data
             android:name="firebase_messaging_installation_id_enabled"
@@ -32,11 +27,7 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Hadithly">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+            android:theme="@style/Theme.Hadithly.Starting">
             <!-- F3 canonical App Link. Verification (assetlinks.json with the
                  Play signing fingerprint) is provisioned by D3G; routing works
                  regardless via deep links until then. -->
@@ -50,8 +41,83 @@
                     android:pathPrefix="/hadith/" />
             </intent-filter>
         </activity>
+        <!-- Keep MainActivity permanently available for deep links, widgets and
+             notifications; only these launcher entry points switch icons. -->
+        <activity-alias
+            android:name=".LauncherDefault"
+            android:targetActivity=".MainActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherErgChebbi"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_erg_chebbi"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherAlAhsa"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_al_ahsa"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherPetra"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_petra"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherSinai"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sinai"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherMusandamCoast"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_musandam"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <activity android:name=".features.widgets.DailyWidgetEntryActivity" android:exported="false" />
         <activity android:name=".features.widgets.ContinueWidgetEntryActivity" android:exported="false" />
+        <activity android:name=".features.widgets.ReadingWidgetEntryActivity" android:exported="false" />
         <service
             android:name=".core.push.HadithlyFirebaseMessagingService"
             android:exported="false">
@@ -66,6 +132,26 @@
         <receiver android:name=".features.widgets.ContinueReadingWidgetReceiver" android:label="@string/widget_continue_title" android:exported="true">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/continue_reading_widget_info" />
+        </receiver>
+        <receiver android:name=".features.widgets.ReadingGoalWidgetReceiver" android:label="@string/activity_goal" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/reading_goal_widget_info" />
+        </receiver>
+        <receiver android:name=".features.widgets.WeeklyGoalWidgetReceiver" android:label="@string/widget_weekly_goal" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/weekly_goal_widget_info" />
+        </receiver>
+        <receiver android:name=".features.widgets.ReadingConsistencyWidgetReceiver" android:label="@string/widget_reading_consistency" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/reading_consistency_widget_info" />
+        </receiver>
+        <receiver android:name=".features.widgets.ReadingWidgetRolloverReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.USER_PRESENT" />
+            </intent-filter>
         </receiver>
     </application>
 

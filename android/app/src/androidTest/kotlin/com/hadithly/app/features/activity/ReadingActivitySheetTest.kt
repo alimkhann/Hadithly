@@ -4,12 +4,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
-import com.hadithly.app.core.preferences.nativeText
+import android.view.KeyEvent
 import com.hadithly.app.core.theme.HadithlyTheme
 import java.nio.file.Files
 import java.time.ZoneOffset
@@ -23,7 +22,7 @@ class ReadingActivitySheetTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun guestOptInRequiresSavingAndOptOutPersists() {
+    fun guestStatisticsKeepsTrackingAndResetControls() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = Files.createTempDirectory(context.cacheDir.toPath(), "guest-goal-").toFile()
         val now = { ReadingMoment(0, 0, ZoneOffset.UTC) }
@@ -43,7 +42,6 @@ class ReadingActivitySheetTest {
                         storageUnavailable = guest.storageUnavailable,
                         optOutPending = guest.optOutPending,
                         resetPending = guest.resetPending,
-                        onGoal = guest::setGoal,
                         onTracking = guest::setTracking,
                         onReset = guest::reset,
                         onDismiss = {}
@@ -52,19 +50,23 @@ class ReadingActivitySheetTest {
             }
 
             val tracking = compose.onNodeWithTag("activity.tracking")
-            val editor = compose.onNodeWithTag("activity.editGoal")
-            val save = compose.onNodeWithTag("activity.saveGoal")
-            tracking.assertIsOff()
-
-            editor.performScrollTo().performClick()
-            save.performScrollTo().assertIsDisplayed()
-            compose.onNodeWithContentDescription(context.nativeText("Cancel")).performClick()
+            compose.onNodeWithTag("activity.basicSummary").assertIsDisplayed()
+            compose.onNodeWithTag("activity.editGoal").assertDoesNotExist()
             tracking.performScrollTo().assertIsOff()
             compose.runOnIdle { assertNull(guest.progress.goal) }
-            save.assertDoesNotExist()
+            tracking.performClick()
+            tracking.performScrollTo().assertIsOn()
+            // A disposable ledger goal represents the independent Home goal editor.
+            compose.runOnIdle { assertEquals(true, guest.setGoal(ReadingGoal(5, 127))) }
 
-            editor.performScrollTo().performClick()
-            save.performScrollTo().performClick()
+            compose.onNodeWithTag("activity.reset").performScrollTo().performClick()
+            compose.onNodeWithTag("floatingSheet.surface").assertIsDisplayed()
+            compose.onNodeWithTag("activity.reset.confirm").assertIsDisplayed()
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            compose.onNodeWithTag("activity.reset.confirm").assertDoesNotExist()
+            compose.onNodeWithTag("floatingSheet.surface").assertIsDisplayed()
+            compose.onNodeWithTag("activity.reset").performScrollTo().performClick()
+            compose.onNodeWithTag("activity.reset.cancel").performClick()
             tracking.performScrollTo().assertIsOn()
             compose.runOnIdle { assertEquals(ReadingGoal(5, 127), guest.progress.goal) }
 

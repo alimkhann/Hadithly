@@ -49,6 +49,14 @@ Contents state. In a connectivity failure, an installed edition can open
 while its local authorization receipt remains valid and matches the verified
 Arabic manifest digest.
 
+## Invited hosted account access (preparation; default deny)
+
+One active immutable manifest keeps its existing anchor grant and license. An operator may separately approve an exact hosted manifest for invitations with internal layeredInvitations:approveInvitations (verified rights receipt reference, immutable approval revision SHA-256, bounded expiry). No invitations are admitted without this explicit approval. The operator then uses inviteReader with the exact manifest digest, verified invited account token identifier and expiry. Each invitation owns a separate contentReleaseGrants ID; neither the content identity nor the original active pointer changes. Arabic and translation each require their own invitation. Catalog membership is indexed by account and collection; exact Reader, locator, installed/search index and artifact access recheck active pointer, anchor license and grant, current approval generation, token identifier, effective individual grant and expiry.
+
+Use revokeReader with its expected exact grant ID to revoke only that invitation. Re-invitation receives a new grant ID; stale revocation cannot invalidate a later grant. revokeInvitations with expected approval generation stops all invited access for that manifest, not anchor access. A new approval generation requires new individual grants. Global release withdrawal still denies all. Invitation expiry is capped by approval and anchor expiry. Offline content remains subject to its already-issued expiry and native access revalidation; disconnected devices cannot instantly learn a revocation.
+
+Invitation membership does not confer AI-generation permissions. Hosted meaning remains separately default-deny; its exact semantic approval must list the effective invited grant IDs, and result receipts bind the effective grant. The original local/public delivery and private generation admission are unchanged. The candidate manifests, grants and invitation approvals must not be configured or activated in a hosted deployment without separately authorized release operation; local synthetic tests are not native or hosted acceptance.
+
 ## Private hosted R2 storage
 
 Hosted schema 3 may use the existing private R2 bucket for immutable corpus
@@ -69,14 +77,42 @@ Convex or R2. It reports an upper bound on new objects, not the actual bucket
 delta, current quota, search-index size, or permission to distribute. It never
 selects a deployment.
 
-Storage in R2 is not direct delivery: schema 3 still relays artifact response
-bodies through the authorized Convex site endpoint. Plan a separate one-edition
-Dev test for direct private edge delivery. Keep Convex for grant checks, account
-data, and exact references. Verify the same digest, Range, conditional requests,
-and offline install; check that a withdrawn or unauthorized grant fails even
-on a warm cache before widening Dev or preparing a separate Production cutover.
-Retain the prior route for rollback; do not delete a healthy Convex object to
-force a storage move.
+The existing authenticated Convex artifact route remains the default. The
+[private Dev edge module](../scripts/content/layered-r2-edge.mjs) is a separate,
+off-by-default delivery path: it sends the user's bearer token to the configured
+Convex site `/content/layered-access/<arabic-manifest>/<layer-manifest>/<object>`
+for a fresh, bodyless 204 authorization receipt. The exact R2 key is derived from
+the authorized digest, not provided by the caller. The Worker checks the R2's
+validated SHA-256 and size before returning the stream, including conditional
+and byte-range responses. It does not use shared cache or give out signed URLs.
+Authorization is checked on every online request; revocation cannot take back
+bytes already delivered. Native offline expiry and digest checks are unchanged.
+
+For future one-edition Dev acceptance only, configure the Worker module with
+`CONTENT` bound to the private corpus bucket, `EDGE_ORIGIN` set to
+`https://content-dev.hadithly.app`, and `CONVEX_SITE_ORIGIN` set to the exact
+hosted Dev origin `https://festive-cobra-664.eu-west-1.convex.site`. Scope the
+separate Worker to the HTTPS path route `content-dev.hadithly.app/content/layered/*`
+only, in front of the existing custom domain; do not replace the existing
+schema 2 Worker, its asset routes or health check. [Cloudflare route precedence](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/#interaction-with-routes)
+allows a more specific route in front of a custom domain. Enable `HADITHLY_LAYERED_EDGE_ENABLED=true`
+separately in the Worker and selected hosted Convex deployment. Both are off by
+default. Old objects without a verified R2 SHA-256 checksum are not edge-eligible;
+new immutable single-part uploads include the expected SHA-256 in the S3 PUT
+request. Do not delete or overwrite existing objects to force edge eligibility.
+Keep the authenticated Convex route for fallback. Verify direct R2 byte delivery,
+Range, conditional requests, account isolation/withdrawal and native offline
+install in Dev before preparing any separate Production cutover. The module and
+mocked tests do not activate the route or establish hosted acceptance.
+For the signed-in native Debug Dev build or explicitly approved iOS TestFlightBeta,
+pass the same exact control-plane site origin as `HADITHLY_LAYERED_EDGE_CONVEX_SITE_ORIGIN` (iOS build setting) or
+`-PhadithlyLayeredEdgeDevSite` (Android). The native clients require the matching
+configured HTTPS site and a Clerk test publishable key, and only send bearer
+tokens to the fixed first-party Dev host. TestFlightBeta also requires its already-validated Development Clerk issuer,
+protected cohort flag and approved fingerprint. Ordinary production releases,
+guests and local LAN builds keep their existing routes. If edge returns 404/503 or is unreachable,
+the client may retry through the independently authorized Convex route. A digest
+failure is not accepted or retried as valid content.
 
 Configure the selected hosted Convex deployment with
 `HADITHLY_LAYERED_CONTENT_ENABLED`, `HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY`,

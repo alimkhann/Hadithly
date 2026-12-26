@@ -35,6 +35,10 @@
 	<string>$(CLERK_PUBLISHABLE_KEY)</string>
 	<key>ConvexURL</key>
 	<string>$(CONVEX_URL)</string>
+	<key>FeedbackServiceURL</key>
+	<string>$(FEEDBACK_SERVICE_URL)</string>
+	<key>LanguageRequestsEnabled</key>
+	<string>$(HADITHLY_LANGUAGE_REQUESTS_ENABLED)</string>
 	<key>ProtectedCorpusEnabled</key>
 	<string>$(HADITHLY_PROTECTED_CORPUS_ENABLED)</string>
 	<key>DiagnosticsDSN</key>

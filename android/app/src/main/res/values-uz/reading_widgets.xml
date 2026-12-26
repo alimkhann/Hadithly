@@ -1,0 +1,17 @@
+<resources>
+    <string name="widget_reading_consistency">O‘qish muntazamligi</string>
+    <string name="widget_reading_goal_description">Bugungi o‘qish maqsadi va jarayoni.</string>
+    <string name="widget_reading_consistency_description">Bu oydagi o‘qish kunlaringiz.</string>
+    <string name="widget_reading_open">O‘qish faolligini ko‘rish uchun Hadithly’ni oching.</string>
+    <string name="widget_goal_minutes">%1$s / %2$s daq</string>
+    <string name="widget_reading_minutes">%1$s daq</string>
+    <string name="widget_days_read">O‘qilgan kunlar: %1$s</string>
+    <string name="widget_appearance">Koʻrinish</string>
+    <string name="widget_appearance_system">Tizim</string>
+    <string name="widget_appearance_gold">Oltin</string>
+    <string name="widget_appearance_teal">Moviy-yashil</string>
+    <string name="widget_weekly_goal">Haftalik maqsad</string>
+    <string name="widget_weekly_description">Bu haftadagi oʻqish maqsadingizni koʻring.</string>
+    <string name="widget_weekly_days">%1$s / %2$s kun</string>
+    <string name="widget_requires_plus">Hadithly+ bilan mavjud</string>
+</resources>

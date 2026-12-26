@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="telemetry_help_title">Help improve Hadithly</string>
+    <string name="telemetry_help_detail">Anonymous usage statistics and crash reports help us fix problems. We never include reading text, notes or account details.</string>
+    <string name="telemetry_usage">Usage statistics</string>
+    <string name="telemetry_crashes">Crash reports</string>
+    <string name="telemetry_share">Share</string>
+    <string name="telemetry_dont_share">Don’t share</string>
+</resources>

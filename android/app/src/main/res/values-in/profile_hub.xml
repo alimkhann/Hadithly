@@ -1,0 +1,24 @@
+<resources>
+    <string name="profile_member_since">Anggota sejak %1$s</string>
+    <string name="profile_widgets">Widget</string>
+    <string name="profile_plus_detail">Lebih banyak terjemahan AI dan dukungan untuk Hadithly</string>
+    <string name="profile_add_widget">Tambahkan widget</string>
+    <string name="profile_widget_instruction">Sentuh dan tahan layar utama untuk menambahkan widget.</string>
+    <string name="profile_general">Umum</string>
+    <string name="profile_personalization">Personalisasi</string>
+    <string name="profile_support_legal">Dukungan dan hukum</string>
+    <string name="profile_accessibility">Aksesibilitas</string>
+    <string name="profile_signout_title">Keluar dari Hadithly?</string>
+    <string name="profile_signout_message">Akun Anda tetap tersedia. Anda dapat masuk kembali.</string>
+    <string name="profile_change_avatar">Ubah foto</string>
+    <string name="profile_avatar_updated">Foto diperbarui</string>
+    <string name="profile_avatar_failed">Foto tidak dapat diperbarui. Coba lagi.</string>
+    <string name="profile_reduce_motion">Kurangi gerakan</string>
+    <string name="profile_increase_contrast">Tingkatkan kontras</string>
+    <string name="profile_system_accessibility">Hadithly mengikuti pengaturan aksesibilitas perangkat Anda.</string>
+    <string name="profile_open_system_accessibility">Buka setelan Android</string>
+    <string name="profile_translation_details">Detail terjemahan</string>
+    <string name="profile_widget_small">Kecil</string>
+    <string name="profile_widget_medium">Sedang</string>
+    <string name="profile_notifications_unavailable">Notifikasi tidak tersedia pada versi ini.</string>
+</resources>

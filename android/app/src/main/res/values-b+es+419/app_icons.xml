@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_app_icon">Ícono de la aplicación</string>
+    <string name="app_icon_default">Wadi Rum</string>
+    <string name="app_icon_current">Ícono actual</string>
+    <string name="app_icon_apply">Cambiar ícono</string>
+    <string name="app_icon_unknown">Desconocido</string>
+    <string name="app_icon_failed">No se pudo cambiar el ícono. Inténtalo de nuevo.</string>
+    <string name="app_icon_erg_chebbi">Erg Chebbi</string>
+    <string name="app_icon_al_ahsa">Al-Ahsa</string>
+    <string name="app_icon_petra">Petra</string>
+    <string name="app_icon_sinai">Sinaí</string>
+    <string name="app_icon_musandam">Costa de Musandam</string>
+</resources>

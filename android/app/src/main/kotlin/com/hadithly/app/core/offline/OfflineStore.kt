@@ -123,6 +123,13 @@ class OfflineStore(
         private set
     private val layeredRuns = mutableMapOf<String, Job>()
     private val layeredProgress = mutableMapOf<String, OfflineCollectionStatus>()
+    private data class LayeredRequest(
+        val locale: String?,
+        val arabic: String?,
+        val translation: String?
+    )
+    private val layeredRequests = mutableMapOf<String, LayeredRequest>()
+    private val layeredStopped = mutableMapOf<String, OfflineCollectionStatus>()
 
     internal fun layeredAccountChanged() {
         val api = layeredHostedApi ?: layeredDevelopmentAccountApi ?: return
@@ -143,6 +150,8 @@ class OfflineStore(
         layeredRuns.values.toList().forEach { it.cancel() }
         layeredRuns.clear()
         layeredProgress.clear()
+        layeredRequests.clear()
+        layeredStopped.clear()
         layeredClient = null
         layeredInstallation = null
         layeredCatalogFile = null
@@ -483,6 +492,36 @@ class OfflineStore(
             ).distinctBy { it.first }
     }
 
+    /** Metadata-only current exact guest receipt check; opening still verifies the passage/index. */
+    internal fun guestLibraryPositionCurrent(receipt: GuestLayeredContinue): Boolean {
+        if (!permitsLocalLayeredDiscovery || !layeredScopeIsCurrent || layeredSession != null ||
+            currentLayeredSession() != null ||
+            layeredInstallation?.isDenied(receipt.manifestSHA256) != false ||
+            receipt.translation?.let {
+                layeredInstallation?.isDenied(it.manifestSHA256) != false
+            } ==
+            true
+        ) {
+            return false
+        }
+        val now = System.currentTimeMillis()
+        val installed = installedLayered[receipt.collectionId]
+        if (installed != null && receipt.matchesBase(
+                installed.arabic.manifest.collectionId,
+                installed.arabic.manifest.edition.editionId,
+                installed.arabic.access,
+                now
+            ) && installed.arabicContentSHA256 == receipt.arabicContentSHA256
+        ) {
+            return true
+        }
+        return layeredCatalog.any {
+            it.protectedAccountSubject == null && it.offlineAccessUntil > now &&
+                it.collectionId == receipt.collectionId && it.editionId == receipt.editionId &&
+                it.manifestSHA256 == receipt.manifestSHA256
+        }
+    }
+
     fun isLayeredCollection(slug: String): Boolean = layeredScopeIsCurrent &&
         (
             layeredCatalog.any { it.collectionId == slug } || installedLayered.containsKey(
@@ -490,6 +529,10 @@ class OfflineStore(
             ) ||
                 retainedLayeredCollections.any { it.first == slug }
             )
+
+    internal val usesAuthoritativeReaderCatalog: Boolean
+        get() = publishedContentProvider != null || layeredGuestClient != null ||
+            layeredHostedApi != null || layeredDevelopmentAccountApi != null
 
     internal val permitsLocalLayeredDiscovery: Boolean
         get() = layeredHostedApi == null && layeredClient != null
@@ -692,6 +735,128 @@ class OfflineStore(
             }
         }
         return null
+    }
+
+    /** Installed artifacts only. Do not call the normal location resolver: it can
+     * request a missing alias remotely. A mismatched revision/page fails closed. */
+    internal data class ContinuePreviewPage(
+        val row: ReaderHadith,
+        val session: LayeredReaderSession
+    )
+    internal suspend fun installedContinuePreview(
+        position: com.hadithly.app.core.data.ReadingPosition?,
+        guest: GuestLayeredContinue?,
+        locale: String,
+        preferredDigest: String?,
+        referenceHint: String
+    ): ContinuePreviewPage? {
+        if (!layeredScopeIsCurrent || (position == null) == (guest == null)) return null
+        val installation = layeredInstallation ?: return null
+        val client = layeredClient ?: return null
+        val collection = position?.anchor?.collectionSlug ?: guest?.collectionId ?: return null
+        val candidates = if (guest != null) {
+            listOf(collection)
+        } else {
+            (
+                listOf(referenceHint, collection) + curatedCollections().map { it.first }.filter {
+                    com.hadithly.app.features.library.libraryWorkIdentity(it) ==
+                        com.hadithly.app.features.library.libraryWorkIdentity(collection)
+                }
+                ).distinct().take(8)
+        }
+        var matched: LayeredSelection? = null
+        for (candidate in candidates) {
+            if (com.hadithly.app.features.library.libraryWorkIdentity(candidate) !=
+                com.hadithly.app.features.library.libraryWorkIdentity(collection)
+            ) {
+                continue
+            }
+            val selected = installation.active(candidate, locale, preferredDigest) ?: continue
+            if (position != null &&
+                position.contentVersion != "cv1:layered:" + selected.arabicContentSHA256
+            ) {
+                continue
+            }
+            if (guest != null &&
+                selected.arabic.access.manifestSHA256 != guest.manifestSHA256
+            ) {
+                continue
+            }
+            matched = selected
+            break
+        }
+        val selection = matched ?: return null
+        if (!client.permits(selection.arabic.access) ||
+            selection.translation?.let { !client.permits(it.access) } == true
+        ) {
+            return null
+        }
+        val location = if (position != null) {
+            if (position.contentVersion !=
+                "cv1:layered:" + selection.arabicContentSHA256
+            ) {
+                return null
+            }
+            installation.savedAlias(position.anchor, selection.arabic.access)
+                ?.takeIf { it.legacyAnchor == position.anchor && it.volumeId == position.volumeId }
+        } else {
+            val target = guest ?: return null
+            if (target.arabicContentSHA256 != selection.arabicContentSHA256 ||
+                !target.matchesBase(
+                    collection,
+                    selection.arabic.manifest.edition.editionId,
+                    selection.arabic.access,
+                    System.currentTimeMillis()
+                )
+            ) {
+                return null
+            }
+            installation.installedCanonicalLocation(
+                target.canonicalId,
+                selection.arabic,
+                target.volumeId
+            )?.takeIf(target::matchesLocation)
+        } ?: return null
+        val reader =
+            LayeredReaderSession(
+                selection,
+                installation,
+                client,
+                appVersion,
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT
+            )
+        val page = reader.page(location.volumeId, 0, location)
+        if (position != null &&
+            (position.pageKey != page.pageKey || position.contentVersion != page.contentVersion)
+        ) {
+            return null
+        }
+        val row = page.items.singleOrNull() ?: return null
+        if (position != null && row.layeredLegacyAnchor != position.anchor ||
+            guest != null && !guest.matchesPassage(row)
+        ) {
+            return null
+        }
+        if (!layeredScopeIsCurrent || client !== layeredClient ||
+            installation !== layeredInstallation ||
+            !reader.isCurrentAccount()
+        ) {
+            return null
+        }
+        return ContinuePreviewPage(row, reader)
+    }
+
+    internal fun allowsContinueWidgetExcerpt(
+        base: String,
+        translation: String?,
+        expiresAt: Long
+    ): Boolean {
+        if (!layeredScopeIsCurrent || expiresAt <= System.currentTimeMillis()) return false
+        val installation = layeredInstallation ?: return false
+        val client = layeredClient ?: return false
+        return runCatching { client.requireCurrentAccount() }.isSuccess &&
+            !installation.isDenied(base) &&
+            (translation == null || !installation.isDenied(translation))
     }
 
     internal suspend fun openLayeredReader(
@@ -977,6 +1142,10 @@ class OfflineStore(
                 translation?.layer?.access?.manifestSHA256
             )
             if (installation === layeredInstallation && layeredScopeIsCurrent) {
+                if (translation == null) {
+                    layeredStopped.remove(slug)
+                    layeredRequests.remove(slug)
+                }
                 refreshRetainedLayeredCollections()
                 updateLayeredInstallStatus(slug)
             }
@@ -1012,6 +1181,8 @@ class OfflineStore(
         }
         if (requiresWifi()) return OfflineEnqueueResult.Blocked("Wi-Fi only")
         lastError = null
+        layeredStopped.remove(slug)
+        layeredRequests[slug] = LayeredRequest(locale, expectedArabic, expectedTranslation)
         val job = ioScope.launch(start = CoroutineStart.LAZY) {
             try {
                 val old = installation.active(slug, null)
@@ -1047,6 +1218,15 @@ class OfflineStore(
                 ) {
                     throw java.io.IOException("Translation is unavailable")
                 }
+                if (layeredInstallation === installation && layeredScopeIsCurrent) {
+                    // Retry the exact selected manifest and locale, not the currently selected app language.
+                    layeredRequests[slug] =
+                        LayeredRequest(
+                            locale,
+                            selection.arabic.access.manifestSHA256,
+                            selection.translation?.access?.manifestSHA256
+                        )
+                }
                 installation.install(
                     selection,
                     locale,
@@ -1069,16 +1249,20 @@ class OfflineStore(
                 }
                 if (layeredInstallation === installation && layeredScopeIsCurrent) {
                     updateLayeredInstallStatus(slug)
+                    layeredRequests.remove(slug)
+                    layeredStopped.remove(slug)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 if (layeredInstallation === installation && layeredScopeIsCurrent) {
-                    lastError = if (failure is WifiRequired) {
-                        "Wi-Fi only"
-                    } else {
-                        "Could not download the selected edition."
-                    }
+                    val reason =
+                        if (failure is WifiRequired) {
+                            "Wi-Fi only"
+                        } else {
+                            "Could not download the selected edition."
+                        }
+                    layeredStopped[slug] = OfflineCollectionStatus.Failed(reason)
                 }
             } finally {
                 if (layeredInstallation === installation && layeredScopeIsCurrent) {
@@ -1089,13 +1273,106 @@ class OfflineStore(
             }
         }
         layeredRuns[slug] = job
+        // Lazy job may be cancelled before entering its body; clean up only that same run.
+        job.invokeOnCompletion {
+            ioScope.launch {
+                if (layeredInstallation === installation && layeredScopeIsCurrent &&
+                    layeredRuns[slug] === job
+                ) {
+                    layeredRuns.remove(slug)
+                    layeredProgress.remove(slug)
+                    changed()
+                }
+            }
+        }
         changed()
         job.start()
         return OfflineEnqueueResult.Started
     }
 
     fun pauseLayered(slug: String) {
-        layeredRuns[slug]?.cancel()
+        if (!layeredScopeIsCurrent) return
+        val job = layeredRuns[slug] ?: return
+        val progress =
+            (layeredProgress[slug] as? OfflineCollectionStatus.Downloading)?.progress ?: 0.0
+        layeredStopped[slug] = OfflineCollectionStatus.Paused(progress)
+        job.cancel()
+        changed()
+    }
+
+    internal fun retryLayered(slug: String): OfflineEnqueueResult {
+        layeredAccountChanged()
+        val request =
+            layeredRequests[slug]
+                ?: return OfflineEnqueueResult.Blocked("Could not download the selected edition.")
+        return downloadLayered(slug, request.locale, request.arabic, request.translation)
+    }
+
+    internal fun discardLayeredAttempt(slug: String) {
+        if (!layeredScopeIsCurrent || slug in layeredRuns) return
+        layeredRequests.remove(slug)
+        if (layeredStopped.remove(slug) != null) changed()
+    }
+
+    internal data class LayeredDownloadChoices(
+        val arabicDigest: String,
+        val arabicCount: Int,
+        val translations: List<LayeredTranslationOption>
+    )
+
+    /** On-demand, account-fenced choices by the exact same Arabic manifest used for download. */
+    internal suspend fun layeredDownloadChoices(slug: String): LayeredDownloadChoices? {
+        layeredAccountChanged()
+        val client = layeredClient ?: return null
+        val installation = layeredInstallation ?: return null
+        val installed = installedLayered[slug]?.arabic?.takeIf {
+            client.permits(it.access) &&
+                it.access.allowsReading(System.currentTimeMillis())
+        }
+        val catalog = layeredCatalog.firstOrNull {
+            it.collectionId == slug &&
+                it.offlineAccessUntil > System.currentTimeMillis()
+        }
+        val digest = installed?.access?.manifestSHA256 ?: catalog?.manifestSHA256 ?: return null
+        val count = installed?.manifest?.passageCount ?: catalog?.passageCount ?: return null
+        if (installation.isDenied(digest)) return null
+        val choices = linkedMapOf<String, LayeredTranslationOption>()
+        var cursor: String? = null
+        repeat(16) {
+            val page = client.localeCoverage(digest, cursor)
+            if (client !== layeredClient || !layeredScopeIsCurrent ||
+                installation !== layeredInstallation
+            ) {
+                return null
+            }
+            for (row in page.items) {
+                val hash = row.manifestSHA256 ?: continue
+                if (row.locale == "ar" || !LayeredContent.isDigest(hash) ||
+                    installation.isDenied(hash) ||
+                    row.passageCount !in 1..count
+                ) {
+                    continue
+                }
+                choices[hash] =
+                    LayeredTranslationOption(
+                        row.locale,
+                        hash,
+                        row.publisher,
+                        row.editionId,
+                        row.revision,
+                        row.passageCount,
+                        row.isDefault
+                    )
+            }
+            if (page.next ==
+                null
+            ) {
+                return LayeredDownloadChoices(digest, count, choices.values.toList())
+            }
+            if (page.next == cursor) return null
+            cursor = page.next
+        }
+        return null // Never claim a missing locale from a truncated choice list.
     }
 
     fun hasLayeredTranslation(slug: String, locale: String): Boolean =
@@ -1106,7 +1383,13 @@ class OfflineStore(
         val arabicCount: Int?,
         val translatedCount: Int?,
         val availableOffline: Boolean
-    )
+    ) {
+        // The requested locale is a preference, not evidence that its layer exists.
+        val hasVerifiedTranslation: Boolean
+            get() = locale != "ar" && arabicCount != null && translatedCount != null &&
+                translatedCount in 1..arabicCount
+        val displayLocale: String get() = if (hasVerifiedTranslation) locale else "ar"
+    }
 
     internal fun layeredLibraryAvailability(
         slug: String,
@@ -1240,6 +1523,7 @@ class OfflineStore(
             return layeredProgress[slug]
                 ?: OfflineCollectionStatus.Verifying
         }
+        layeredStopped[slug]?.let { return it }
         val installed = installedLayered[slug] ?: return OfflineCollectionStatus.NotInstalled
         val receipt = installed.arabic.access
         if (!receipt.allowsReading(
@@ -1295,6 +1579,32 @@ class OfflineStore(
         if (cursor == layeredCursor) {
             delay(300)
             if (cursor == layeredCursor) loadLayeredCatalog(cursor)
+        }
+    }
+
+    // A successful page with no continuation, not the known taxonomy, proves exhaustion.
+    internal val layeredCatalogIncomplete: Boolean
+        get() = layeredScopeIsCurrent && layeredClient != null &&
+            (!catalogLoaded || layeredCursor != null || layeredCatalogOffline)
+
+    /** Explicit Settings discovery, bounded to six lightweight catalog pages per visit/retry. */
+    internal suspend fun discoverSettingsSources() {
+        layeredAccountChanged()
+        val client = layeredClient ?: return
+        val session = layeredSession
+        val installation = layeredInstallation
+        fun remainsCurrent() = layeredScopeIsCurrent && layeredSession == session &&
+            layeredClient === client && layeredInstallation === installation
+        repeat(6) { if (layeredCatalogRequest != null) delay(150) }
+        if (!remainsCurrent() || layeredCatalogRequest != null) return
+        val visited = mutableSetOf<String?>()
+        repeat(6) {
+            if (!remainsCurrent() || layeredCatalogRequest != null) return
+            val cursor = layeredCursor
+            if (!layeredCatalogIncomplete) return
+            if (!visited.add(cursor)) return
+            loadLayeredCatalog(cursor, pageLimit = 1)
+            if (!remainsCurrent() || layeredCursor == cursor) return
         }
     }
 

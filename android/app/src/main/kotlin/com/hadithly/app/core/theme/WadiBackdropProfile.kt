@@ -6,7 +6,7 @@ internal enum class WadiBackdropProfile(
 ) {
     Welcome(1f, listOf(0f to .60f, .44f to .86f, 1f to .10f)),
     Home(.56f, scenicStops(.64f)),
-    Library(.50f, scenicStops(.56f)),
+    Library(.56f, scenicStops(.64f)),
     Reader(1f, listOf(0f to .52f, .27f to .32f, .72f to .38f, 1f to .48f)),
     Flat(0f, listOf(0f to 0f, 1f to 0f));
 
@@ -29,3 +29,7 @@ private fun scenicStops(strength: Float) = listOf(
     .99f to 0f,
     1f to 0f
 )
+
+/** Restrained travel in dp, only from actual consumed vertical scroll. */
+internal fun scenicParallax(previous: Float, consumed: Float): Float =
+    (previous + consumed * .10f).coerceIn(-18f, 18f)

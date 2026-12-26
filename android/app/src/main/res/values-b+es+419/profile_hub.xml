@@ -1,0 +1,24 @@
+<resources>
+    <string name="profile_member_since">Miembro desde %1$s</string>
+    <string name="profile_widgets">Widgets</string>
+    <string name="profile_plus_detail">Más traducciones con IA y apoyo a Hadithly</string>
+    <string name="profile_add_widget">Agregar widget</string>
+    <string name="profile_widget_instruction">Mantén presionada la pantalla de inicio para agregar el widget.</string>
+    <string name="profile_general">General</string>
+    <string name="profile_personalization">Personalización</string>
+    <string name="profile_support_legal">Soporte y aspectos legales</string>
+    <string name="profile_accessibility">Accesibilidad</string>
+    <string name="profile_signout_title">¿Cerrar sesión en Hadithly?</string>
+    <string name="profile_signout_message">Tu cuenta seguirá disponible. Puedes iniciar sesión de nuevo.</string>
+    <string name="profile_change_avatar">Cambiar foto</string>
+    <string name="profile_avatar_updated">Foto actualizada</string>
+    <string name="profile_avatar_failed">No se pudo actualizar la foto. Inténtalo de nuevo.</string>
+    <string name="profile_reduce_motion">Reducir movimiento</string>
+    <string name="profile_increase_contrast">Aumentar contraste</string>
+    <string name="profile_system_accessibility">Hadithly sigue los ajustes de accesibilidad de tu dispositivo.</string>
+    <string name="profile_open_system_accessibility">Abrir ajustes de Android</string>
+    <string name="profile_translation_details">Detalles de traducción</string>
+    <string name="profile_widget_small">Pequeño</string>
+    <string name="profile_widget_medium">Mediano</string>
+    <string name="profile_notifications_unavailable">Las notificaciones no están disponibles en esta versión.</string>
+</resources>

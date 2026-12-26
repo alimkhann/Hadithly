@@ -31,3 +31,35 @@ struct ReaderGlassGroup<Content: View>: View {
         else { content() }
     }
 }
+
+enum SheetGlassPolicy {
+    static func requiresOpaque(reduceTransparency: Bool, increasedContrast: Bool, privatePreview: Bool) -> Bool {
+        reduceTransparency || increasedContrast || privatePreview
+    }
+}
+
+struct SheetGlassSurface<Surface: Shape>: View {
+    let shape: Surface
+    var reader = false
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var solid: Color { reader ? palette.background : palette.surface }
+
+    var body: some View {
+        if SheetGlassPolicy.requiresOpaque(
+            reduceTransparency: reduceTransparency,
+            increasedContrast: contrast == .increased,
+            privatePreview: AppMode.isPrivatePreview)
+        {
+            shape.fill(solid)
+        } else if #available(iOS 26.0, *) {
+            // Same native regular glass as Reader controls, passive for the
+            // sheet itself. Let the actual background and system light win.
+            shape.fill(.clear).glassEffect(.regular, in: shape)
+        } else {
+            shape.fill(.regularMaterial)
+        }
+    }
+}

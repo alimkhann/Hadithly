@@ -32,6 +32,7 @@ final class Phase4TranslationFlowTests: XCTestCase {
         }
         app.buttons["reader.close"].tap()
         app.buttons["today.settings"].tap()
+        app.enterSettingsFromProfile()
 
         // S1 moved the admin queue out of the consumer app (E4 owns the
         // secured exception tool): Settings must not expose a review entry.

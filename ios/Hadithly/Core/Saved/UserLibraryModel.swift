@@ -91,6 +91,17 @@ struct LibraryReadTransport {
     let positions: () -> AnyPublisher<SyncPositionsSnapshot, Error>
 }
 
+/// Ephemeral bridge from exact rendered reading content to the matching widget position.
+struct ContinueWidgetExcerptBinding: Equatable {
+    enum Target: Equatable {
+        case library(ReadingPositionAnchor, contentVersion: String)
+        case guest(collection: String, canonicalID: String, manifestDigest: String)
+    }
+    let target: Target
+    let updatedAt: Double
+    let excerpt: WidgetContinueExcerpt
+}
+
 /// Single facade over the user's personal data — bookmarks, favorites, notes,
 /// reading progress — for both auth states. Signed in, everything is realtime
 /// through Convex subscriptions; guests read and write the SwiftData store,
@@ -100,6 +111,9 @@ struct LibraryReadTransport {
 final class UserLibraryModel {
     enum LoadState { case loading, ready, failed }
     private(set) var loadState: LoadState = .loading
+    private(set) var positionsLoadState: LoadState = .loading
+    /// A projected local position alone does not prove the rest of history is empty.
+    private(set) var positionsComplete = false
     private(set) var savedItems: [SavedItemEntry] = []
     private(set) var folders: [SavedFolder] = []
     private(set) var lastFolderDeletion: SavedFolderDeletion?
@@ -107,7 +121,9 @@ final class UserLibraryModel {
     /// Ends the folder-deletion undo window. Called when the undo banner's
     /// five-second deadline lapses.
     func clearFolderDeletion() {
-        lastFolderDeletion = nil; folderUndo = nil; guestFolderDeletion = nil
+        lastFolderDeletion = nil
+        folderUndo = nil
+        guestFolderDeletion = nil
     }
     private var guestFolderDeletion: GuestFolderDeletion?
     private(set) var bookmarks: [SavedEntry] = []
@@ -125,14 +141,37 @@ final class UserLibraryModel {
     private var scopedOwner: LibrarySyncOwner?
     private var scopedSession: LibrarySyncSession?
     private var epoch = UUID()
+    private(set) var continueWidgetExcerpt: ContinueWidgetExcerptBinding?
+
+    func captureContinueWidgetExcerpt(_ binding: ContinueWidgetExcerptBinding, scope: UUID?) {
+        guard isActionCurrent(scope), binding.updatedAt.isFinite,
+            binding.updatedAt >= (continueWidgetExcerpt?.updatedAt ?? 0)
+        else { return }
+        continueWidgetExcerpt = binding
+    }
+
     private var cancellables: Set<AnyCancellable> = []
     private var subscriptionsActive = false
+    private enum ReadKind: Hashable { case saved, positions }
+    private let initialReadTimeout: Duration
+    @ObservationIgnored private var initialReadDeadlines: [ReadKind: Task<Void, Never>] = [:]
+    @ObservationIgnored private var initialReadUnavailable: Set<ReadKind> = []
     private enum DeferredSnapshot {
         case saved(SyncSavedSnapshot)
         case positions(SyncPositionsSnapshot)
 
+        var kind: ReadKind {
+            switch self {
+            case .saved: .saved
+            case .positions: .positions
+            }
+        }
+
         var version: Double {
-            switch self { case .saved(let value): value.version; case .positions(let value): value.version }
+            switch self {
+            case .saved(let value): value.version
+            case .positions(let value): value.version
+            }
         }
 
         func replaces(_ other: Self) -> Bool {
@@ -149,23 +188,53 @@ final class UserLibraryModel {
     private var retryTask: Task<Void, Never>?
     private var lastIntentAt = 0.0
     private(set) var lastWriteFailed = false
-    private enum UndoScope { case guest(UUID), account(LibraryWriteContext) }
-    private struct UndoAction { let deletionID: String; let scope: UndoScope; let expiresAt: Double }
+    private enum UndoScope {
+        case guest(UUID)
+        case account(LibraryWriteContext)
+    }
+    private struct UndoAction {
+        let deletionID: String
+        let scope: UndoScope
+        let expiresAt: Double
+    }
     private var undoActions: [String: UndoAction] = [:]
     private var folderUndo: UndoAction?
 
     init(guestData: GuestDataStore) {
-        self.guestData = guestData; self.reads = nil; self.sync = nil; self.currentSession = { nil }
+        self.guestData = guestData
+        self.reads = nil
+        self.sync = nil
+        self.currentSession = { nil }
+        self.initialReadTimeout = .seconds(12)
     }
 
-    init(reads: LibraryReadTransport, guestData: GuestDataStore, sync: LibrarySync, currentSession: @escaping () -> LibrarySyncSession?) {
-        self.reads = reads; self.guestData = guestData; self.sync = sync; self.currentSession = currentSession
+    init(
+        reads: LibraryReadTransport, guestData: GuestDataStore, sync: LibrarySync,
+        currentSession: @escaping () -> LibrarySyncSession?, initialReadTimeout: Duration = .seconds(12)
+    ) {
+        self.reads = reads
+        self.guestData = guestData
+        self.sync = sync
+        self.currentSession = currentSession
+        self.initialReadTimeout = initialReadTimeout
     }
 
-    convenience init(convex: ConvexClientWithAuth<String>, guestData: GuestDataStore, sync: LibrarySync, currentSession: @escaping () -> LibrarySyncSession?) {
-        self.init(reads: .init(saved: { convex.subscribe(to: "librarySync:savedSnapshot", yielding: SyncSavedSnapshot.self).mapError { value -> Error in value }.eraseToAnyPublisher() },
-                               positions: { convex.subscribe(to: "librarySync:positionsSnapshot", yielding: SyncPositionsSnapshot.self).mapError { value -> Error in value }.eraseToAnyPublisher() }),
-                  guestData: guestData, sync: sync, currentSession: currentSession)
+    convenience init(
+        convex: ConvexClientWithAuth<String>, guestData: GuestDataStore, sync: LibrarySync,
+        currentSession: @escaping () -> LibrarySyncSession?
+    ) {
+        self.init(
+            reads: .init(
+                saved: {
+                    convex.subscribe(to: "librarySync:savedSnapshot", yielding: SyncSavedSnapshot.self).mapError {
+                        value -> Error in value
+                    }.eraseToAnyPublisher()
+                },
+                positions: {
+                    convex.subscribe(to: "librarySync:positionsSnapshot", yielding: SyncPositionsSnapshot.self).mapError
+                    { value -> Error in value }.eraseToAnyPublisher()
+                }),
+            guestData: guestData, sync: sync, currentSession: currentSession)
     }
 
     func noteReaderViewportMotion(at uptime: Double) {
@@ -182,10 +251,12 @@ final class UserLibraryModel {
 
     func latestPositionTimestamp(for collection: String) -> Double {
         let projected = progress(for: collection)?.position?.updatedAt ?? 0
-        guard let snapshot = deferredSnapshots.compactMap({ value -> SyncPositionsSnapshot? in
-            if case .positions(let snapshot) = value { return snapshot }
-            return nil
-        }).first, snapshot.version >= positionsSnapshotVersion else { return projected }
+        guard
+            let snapshot = deferredSnapshots.compactMap({ value -> SyncPositionsSnapshot? in
+                if case .positions(let snapshot) = value { return snapshot }
+                return nil
+            }).first, snapshot.version >= positionsSnapshotVersion
+        else { return projected }
         let received = snapshot.rows.first { $0.collectionSlug == collection }?.position?.updatedAt ?? 0
         return received.isFinite ? max(projected, received) : projected
     }
@@ -203,11 +274,19 @@ final class UserLibraryModel {
         let owner = sync?.owner.flatMap { $0.subject == session?.subject ? $0 : nil }
         if session != scopedSession || owner != scopedOwner {
             unsubscribe()
-            scopedSession = session; scopedOwner = owner
+            scopedSession = session
+            scopedOwner = owner
             subscriptionRetriesLeft = 5
         }
-        guard let session else { loadGuestData(); return }
-        guard let owner else { loadState = .loading; return }
+        guard let session else {
+            loadGuestData()
+            return
+        }
+        guard let owner else {
+            awaitInitialRead(.saved, session: session, owner: nil)
+            awaitInitialRead(.positions, session: session, owner: nil)
+            return
+        }
         reloadAccount(owner)
         guard !subscriptionsActive, reads != nil else { return }
         subscriptionsActive = true
@@ -226,13 +305,79 @@ final class UserLibraryModel {
         do {
             let value = try guestData.libraryProjection(owner)
             positionsSnapshotVersion = value.positionsSnapshotVersion
-            savedItems = value.items; folders = value.folders; progress = value.progress
+            positionsComplete = value.hasPositionsBase
+            savedItems = value.items
+            folders = value.folders
+            progress = value.progress
             unavailableTargets = value.unavailableTargets
-            bookmarks = value.items.compactMap { item in item.bookmarkCreatedAt.map { .init(rowId: item.hadithId, createdAt: $0, hadith: item.hadith) } }
-            favorites = value.items.compactMap { item in item.favoriteCreatedAt.map { .init(rowId: item.hadithId, createdAt: $0, hadith: item.hadith) } }
-            notes = value.items.compactMap { item in item.noteContent.map { .init(rowId: item.hadithId, createdAt: item.noteCreatedAt ?? item.createdAt, updatedAt: item.noteUpdatedAt ?? item.updatedAt, noteContent: $0, hadith: item.hadith) } }
-            loadState = value.hasSavedBase || !value.items.isEmpty ? .ready : .loading
-        } catch { loadState = .failed }
+            bookmarks = value.items.compactMap { item in
+                item.bookmarkCreatedAt.map { .init(rowId: item.hadithId, createdAt: $0, hadith: item.hadith) }
+            }
+            favorites = value.items.compactMap { item in
+                item.favoriteCreatedAt.map { .init(rowId: item.hadithId, createdAt: $0, hadith: item.hadith) }
+            }
+            notes = value.items.compactMap { item in
+                item.noteContent.map {
+                    .init(
+                        rowId: item.hadithId, createdAt: item.noteCreatedAt ?? item.createdAt,
+                        updatedAt: item.noteUpdatedAt ?? item.updatedAt, noteContent: $0, hadith: item.hadith)
+                }
+            }
+            if value.hasSavedBase || !value.items.isEmpty {
+                resolveInitialRead(.saved)
+            } else if let session = scopedSession {
+                awaitInitialRead(.saved, session: session, owner: owner)
+            }
+            if value.hasPositionsBase || !value.progress.isEmpty || !value.unavailableTargets.isEmpty {
+                resolveInitialRead(.positions)
+            } else if let session = scopedSession {
+                awaitInitialRead(.positions, session: session, owner: owner)
+            }
+        } catch {
+            loadState = .failed
+            positionsLoadState = .failed
+        }
+    }
+
+    private func state(for kind: ReadKind) -> LoadState {
+        switch kind {
+        case .saved: loadState
+        case .positions: positionsLoadState
+        }
+    }
+
+    private func setReadState(_ state: LoadState, for kind: ReadKind) {
+        switch kind {
+        case .saved: loadState = state
+        case .positions: positionsLoadState = state
+        }
+    }
+
+    private func resolveInitialRead(_ kind: ReadKind) {
+        initialReadUnavailable.remove(kind)
+        initialReadDeadlines.removeValue(forKey: kind)?.cancel()
+        setReadState(.ready, for: kind)
+    }
+
+    private func awaitInitialRead(_ kind: ReadKind, session: LibrarySyncSession, owner: LibrarySyncOwner?) {
+        setReadState(initialReadUnavailable.contains(kind) ? .failed : .loading, for: kind)
+        guard !initialReadUnavailable.contains(kind), initialReadDeadlines[kind] == nil else { return }
+        let capturedEpoch = epoch
+        let timeout = initialReadTimeout
+        initialReadDeadlines[kind] = Task { [weak self] in
+            do { try await Task.sleep(for: timeout) } catch { return }
+            guard let self, !Task.isCancelled, epoch == capturedEpoch, scopedSession == session,
+                scopedOwner == owner, currentSession() == session
+            else { return }
+            initialReadDeadlines.removeValue(forKey: kind)
+            if state(for: kind) != .ready { markInitialReadUnavailable(kind) }
+        }
+    }
+
+    private func markInitialReadUnavailable(_ kind: ReadKind) {
+        initialReadUnavailable.insert(kind)
+        initialReadDeadlines.removeValue(forKey: kind)?.cancel()
+        setReadState(.failed, for: kind)
     }
 
     private func folderReference(_ id: String?) -> SyncFolderReference {
@@ -240,32 +385,50 @@ final class UserLibraryModel {
         return id.hasPrefix("local:") ? .local(.init(key: String(id.dropFirst(6)))) : .server(.init(id: id))
     }
 
-    @discardableResult private func submit(_ make: (Double) -> SyncCommand, ref: HadithRef? = nil, removalKey: String? = nil, context captured: LibraryWriteContext? = nil) -> (LibraryLocalChange, LibraryWriteContext)? {
+    @discardableResult private func submit(
+        _ make: (Double) -> SyncCommand, ref: HadithRef? = nil, removalKey: String? = nil,
+        context captured: LibraryWriteContext? = nil
+    ) -> (LibraryLocalChange, LibraryWriteContext)? {
         guard let sync else { return nil }
         do {
             let context = try captured ?? sync.captureWriteContext()
             lastIntentAt = max(Date.now.millisecondsSinceEpoch, lastIntentAt + 1)
             let change = LibraryLocalChange(command: make(lastIntentAt), at: lastIntentAt, source: .account(ref))
             try sync.enqueue(change, context: context)
-            if let removalKey { undoActions[removalKey] = .init(deletionID: change.operation.id, scope: .account(context), expiresAt: Date.now.millisecondsSinceEpoch + SavedUndoDeadline.duration * 1_000) }
+            if let removalKey {
+                undoActions[removalKey] = .init(
+                    deletionID: change.operation.id, scope: .account(context),
+                    expiresAt: Date.now.millisecondsSinceEpoch + SavedUndoDeadline.duration * 1_000)
+            }
             if let owner = sync.owner { reloadAccount(owner) }
             lastWriteFailed = false
             return (change, context)
-        } catch { lastWriteFailed = true; loadState = .failed; return nil }
+        } catch {
+            lastWriteFailed = true
+            loadState = .failed
+            return nil
+        }
     }
 
     private func restore(_ ref: HadithRef, key: String, value: SyncCommandFacetRestoreValue) {
-        guard let undo = undoActions.removeValue(forKey: key), undo.expiresAt > Date.now.millisecondsSinceEpoch else { return }
+        guard let undo = undoActions.removeValue(forKey: key), undo.expiresAt > Date.now.millisecondsSinceEpoch else {
+            return
+        }
         guard case .account(let context) = undo.scope else { return }
-        submit({ _ in .facetRestore(.init(hadithId: ref.hadithId, deletionId: undo.deletionID, value: value)) }, ref: ref, context: context)
+        submit(
+            { _ in .facetRestore(.init(hadithId: ref.hadithId, deletionId: undo.deletionID, value: value)) }, ref: ref,
+            context: context)
     }
 
     private func recordGuestUndo(_ key: String) {
-        undoActions[key] = .init(deletionID: "guest", scope: .guest(epoch), expiresAt: Date.now.millisecondsSinceEpoch + SavedUndoDeadline.duration * 1_000)
+        undoActions[key] = .init(
+            deletionID: "guest", scope: .guest(epoch),
+            expiresAt: Date.now.millisecondsSinceEpoch + SavedUndoDeadline.duration * 1_000)
     }
     private func guestUndoAllowed(_ key: String) -> Bool {
         guard let undo = undoActions.removeValue(forKey: key), undo.expiresAt > Date.now.millisecondsSinceEpoch,
-              case .guest(let capturedEpoch) = undo.scope else { return false }
+            case .guest(let capturedEpoch) = undo.scope
+        else { return false }
         return currentSession() == nil && epoch == capturedEpoch
     }
 
@@ -293,8 +456,13 @@ final class UserLibraryModel {
 
     @discardableResult func toggleBookmark(_ ref: HadithRef) -> Bool {
         if isSignedIn() {
-            if isBookmarked(hadithId: ref.hadithId) { return submit({ _ in .bookmarkRemove(.init(hadithId: ref.hadithId)) }, ref: ref, removalKey: "bookmark:" + ref.hadithId) != nil }
-            else { return submit({ at in .bookmarkAdd(.init(hadithId: ref.hadithId, createdAt: at)) }, ref: ref) != nil }
+            if isBookmarked(hadithId: ref.hadithId) {
+                return submit(
+                    { _ in .bookmarkRemove(.init(hadithId: ref.hadithId)) }, ref: ref,
+                    removalKey: "bookmark:" + ref.hadithId) != nil
+            } else {
+                return submit({ at in .bookmarkAdd(.init(hadithId: ref.hadithId, createdAt: at)) }, ref: ref) != nil
+            }
         } else if guestData.isBookmarked(hadithId: ref.hadithId) {
             guestData.removeBookmark(hadithId: ref.hadithId)
             recordGuestUndo("bookmark:" + ref.hadithId)
@@ -317,8 +485,13 @@ final class UserLibraryModel {
 
     @discardableResult func toggleFavorite(_ ref: HadithRef) -> Bool {
         if isSignedIn() {
-            if isFavorite(hadithId: ref.hadithId) { return submit({ _ in .favoriteRemove(.init(hadithId: ref.hadithId)) }, ref: ref, removalKey: "favorite:" + ref.hadithId) != nil }
-            else { return submit({ at in .favoriteAdd(.init(hadithId: ref.hadithId, createdAt: at)) }, ref: ref) != nil }
+            if isFavorite(hadithId: ref.hadithId) {
+                return submit(
+                    { _ in .favoriteRemove(.init(hadithId: ref.hadithId)) }, ref: ref,
+                    removalKey: "favorite:" + ref.hadithId) != nil
+            } else {
+                return submit({ at in .favoriteAdd(.init(hadithId: ref.hadithId, createdAt: at)) }, ref: ref) != nil
+            }
         } else if guestData.isFavorite(hadithId: ref.hadithId) {
             guestData.removeFavorite(hadithId: ref.hadithId)
             recordGuestUndo("favorite:" + ref.hadithId)
@@ -341,21 +514,36 @@ final class UserLibraryModel {
 
     @discardableResult func removeBookmark(_ ref: HadithRef, scope: UUID) -> Bool {
         guard isActionCurrent(scope), isBookmarked(hadithId: ref.hadithId) else { return false }
-        if isSignedIn() { return submit({ _ in .bookmarkRemove(.init(hadithId: ref.hadithId)) }, ref: ref, removalKey: "bookmark:" + ref.hadithId) != nil }
-        guestData.removeBookmark(hadithId: ref.hadithId); recordGuestUndo("bookmark:" + ref.hadithId); loadGuestData()
+        if isSignedIn() {
+            return submit(
+                { _ in .bookmarkRemove(.init(hadithId: ref.hadithId)) }, ref: ref,
+                removalKey: "bookmark:" + ref.hadithId) != nil
+        }
+        guestData.removeBookmark(hadithId: ref.hadithId)
+        recordGuestUndo("bookmark:" + ref.hadithId)
+        loadGuestData()
         return !guestData.lastWriteFailed
     }
     @discardableResult func removeFavorite(_ ref: HadithRef, scope: UUID) -> Bool {
         guard isActionCurrent(scope), isFavorite(hadithId: ref.hadithId) else { return false }
-        if isSignedIn() { return submit({ _ in .favoriteRemove(.init(hadithId: ref.hadithId)) }, ref: ref, removalKey: "favorite:" + ref.hadithId) != nil }
-        guestData.removeFavorite(hadithId: ref.hadithId); recordGuestUndo("favorite:" + ref.hadithId); loadGuestData()
+        if isSignedIn() {
+            return submit(
+                { _ in .favoriteRemove(.init(hadithId: ref.hadithId)) }, ref: ref,
+                removalKey: "favorite:" + ref.hadithId) != nil
+        }
+        guestData.removeFavorite(hadithId: ref.hadithId)
+        recordGuestUndo("favorite:" + ref.hadithId)
+        loadGuestData()
         return !guestData.lastWriteFailed
     }
 
     @discardableResult func saveNote(_ ref: HadithRef, content: String) -> Bool {
         if isSignedIn() {
             let created = notes.first { $0.hadith?.hadithId == ref.hadithId }?.createdAt.millisecondsSinceEpoch
-            return submit({ at in .notePut(.init(hadithId: ref.hadithId, content: content, createdAt: created ?? at, updatedAt: at)) }, ref: ref) != nil
+            return submit(
+                { at in
+                    .notePut(.init(hadithId: ref.hadithId, content: content, createdAt: created ?? at, updatedAt: at))
+                }, ref: ref) != nil
         } else {
             guestData.saveNote(
                 hadithId: ref.hadithId,
@@ -371,9 +559,13 @@ final class UserLibraryModel {
     }
 
     @discardableResult func deleteNote(_ ref: HadithRef, scope: UUID) -> Bool {
-        guard isActionCurrent(scope), notes.contains(where: { $0.hadith?.hadithId == ref.hadithId }) else { return false }
+        guard isActionCurrent(scope), notes.contains(where: { $0.hadith?.hadithId == ref.hadithId }) else {
+            return false
+        }
         if isSignedIn() {
-            return submit({ _ in .noteRemove(.init(hadithId: ref.hadithId)) }, ref: ref, removalKey: "note:" + ref.hadithId) != nil
+            return submit(
+                { _ in .noteRemove(.init(hadithId: ref.hadithId)) }, ref: ref, removalKey: "note:" + ref.hadithId)
+                != nil
         } else {
             guestData.deleteNote(hadithId: ref.hadithId)
             recordGuestUndo("note:" + ref.hadithId)
@@ -385,9 +577,18 @@ final class UserLibraryModel {
     func createFolder(name: String, scope: UUID) {
         guard isActionCurrent(scope) else { return }
         if isSignedIn() {
-            guard GuestDataStore.validFolderName(name) else { lastWriteFailed = true; return }
+            guard GuestDataStore.validFolderName(name) else {
+                lastWriteFailed = true
+                return
+            }
             let key = UUID().uuidString
-            submit({ _ in .folderCreate(.init(key: key, name: name.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping, purpose: .create)) })
+            submit({ _ in
+                .folderCreate(
+                    .init(
+                        key: key,
+                        name: name.trimmingCharacters(in: .whitespacesAndNewlines)
+                            .precomposedStringWithCanonicalMapping, purpose: .create))
+            })
         } else {
             _ = guestData.createSavedFolder(name: name)
             loadGuestData()
@@ -398,7 +599,9 @@ final class UserLibraryModel {
         guard isActionCurrent(scope) else { return }
         if isSignedIn() {
             let ref = savedItems.first { $0.hadithId == hadithId }?.hadith
-            submit({ _ in .membershipPut(.init(hadithId: hadithId, folder: folderReference(folderId), mode: nil)) }, ref: ref)
+            submit(
+                { _ in .membershipPut(.init(hadithId: hadithId, folder: folderReference(folderId), mode: nil)) },
+                ref: ref)
         } else {
             guestData.assignSavedFolder(hadithId: hadithId, folderLocalId: folderId)
             loadGuestData()
@@ -408,14 +611,20 @@ final class UserLibraryModel {
     func deleteFolder(_ folder: SavedFolder, scope: UUID) {
         guard isActionCurrent(scope) else { return }
         if isSignedIn() {
-            guard let (change, context) = submit({ _ in .folderDelete(.init(folder: folderReference(folder.id))) }) else { return }
-            folderUndo = .init(deletionID: change.operation.id, scope: .account(context), expiresAt: Date.now.millisecondsSinceEpoch + SavedUndoDeadline.duration * 1_000)
+            guard let (change, context) = submit({ _ in .folderDelete(.init(folder: folderReference(folder.id))) })
+            else { return }
+            folderUndo = .init(
+                deletionID: change.operation.id, scope: .account(context),
+                expiresAt: Date.now.millisecondsSinceEpoch + SavedUndoDeadline.duration * 1_000)
             lastFolderDeletion = .init(name: folder.name, deletedAt: change.operation.at)
         } else {
             guard let deletion = guestData.deleteSavedFolder(localId: folder.id) else { return }
             guestFolderDeletion = deletion
-            folderUndo = .init(deletionID: "guest", scope: .guest(epoch), expiresAt: Date.now.millisecondsSinceEpoch + SavedUndoDeadline.duration * 1_000)
-            lastFolderDeletion = SavedFolderDeletion(name: deletion.folder.name, deletedAt: deletion.folder.createdAt.timeIntervalSince1970 * 1_000)
+            folderUndo = .init(
+                deletionID: "guest", scope: .guest(epoch),
+                expiresAt: Date.now.millisecondsSinceEpoch + SavedUndoDeadline.duration * 1_000)
+            lastFolderDeletion = SavedFolderDeletion(
+                name: deletion.folder.name, deletedAt: deletion.folder.createdAt.timeIntervalSince1970 * 1_000)
             loadGuestData()
         }
     }
@@ -423,13 +632,23 @@ final class UserLibraryModel {
     func undoDeleteFolder() {
         guard let deletion = lastFolderDeletion else { return }
         if isSignedIn() {
-            guard let undo = folderUndo, undo.expiresAt > Date.now.millisecondsSinceEpoch else { clearFolderDeletion(); return }
+            guard let undo = folderUndo, undo.expiresAt > Date.now.millisecondsSinceEpoch else {
+                clearFolderDeletion()
+                return
+            }
             guard case .account(let context) = undo.scope else { return }
-            submit({ _ in .folderRestore(.init(deletionId: undo.deletionID, name: deletion.name, hadithIds: [])) }, context: context)
-            folderUndo = nil; lastFolderDeletion = nil
+            submit(
+                { _ in .folderRestore(.init(deletionId: undo.deletionID, name: deletion.name, hadithIds: [])) },
+                context: context)
+            folderUndo = nil
+            lastFolderDeletion = nil
         } else if let guestFolderDeletion {
             guard let undo = folderUndo, undo.expiresAt > Date.now.millisecondsSinceEpoch,
-                  case .guest(let capturedEpoch) = undo.scope, capturedEpoch == epoch else { clearFolderDeletion(); return }
+                case .guest(let capturedEpoch) = undo.scope, capturedEpoch == epoch
+            else {
+                clearFolderDeletion()
+                return
+            }
             guestData.restoreSavedFolder(guestFolderDeletion)
             self.guestFolderDeletion = nil
             lastFolderDeletion = nil
@@ -439,7 +658,9 @@ final class UserLibraryModel {
 
     func restoreBookmark(_ ref: HadithRef, createdAt: Date) {
         if isSignedIn() {
-            restore(ref, key: "bookmark:" + ref.hadithId, value: .bookmark(.init(createdAt: createdAt.millisecondsSinceEpoch)))
+            restore(
+                ref, key: "bookmark:" + ref.hadithId,
+                value: .bookmark(.init(createdAt: createdAt.millisecondsSinceEpoch)))
         } else {
             guard guestUndoAllowed("bookmark:" + ref.hadithId) else { return }
             guestData.addBookmark(
@@ -453,7 +674,9 @@ final class UserLibraryModel {
 
     func restoreFavorite(_ ref: HadithRef, createdAt: Date) {
         if isSignedIn() {
-            restore(ref, key: "favorite:" + ref.hadithId, value: .favorite(.init(createdAt: createdAt.millisecondsSinceEpoch)))
+            restore(
+                ref, key: "favorite:" + ref.hadithId,
+                value: .favorite(.init(createdAt: createdAt.millisecondsSinceEpoch)))
         } else {
             guard guestUndoAllowed("favorite:" + ref.hadithId) else { return }
             guestData.addFavorite(
@@ -467,7 +690,12 @@ final class UserLibraryModel {
 
     func restoreNote(_ ref: HadithRef, content: String, createdAt: Date, updatedAt: Date) {
         if isSignedIn() {
-            restore(ref, key: "note:" + ref.hadithId, value: .note(.init(content: content, createdAt: createdAt.millisecondsSinceEpoch, updatedAt: updatedAt.millisecondsSinceEpoch)))
+            restore(
+                ref, key: "note:" + ref.hadithId,
+                value: .note(
+                    .init(
+                        content: content, createdAt: createdAt.millisecondsSinceEpoch,
+                        updatedAt: updatedAt.millisecondsSinceEpoch)))
         } else {
             guard guestUndoAllowed("note:" + ref.hadithId) else { return }
             guestData.addNote(
@@ -501,28 +729,46 @@ final class UserLibraryModel {
     // MARK: - Owned subscriptions
 
     private func matches(_ owner: LibrarySyncOwner, session: LibrarySyncSession, epoch: UUID) -> Bool {
-        self.epoch == epoch && scopedOwner == owner && scopedSession == session && currentSession() == session && sync?.owner == owner
+        self.epoch == epoch && scopedOwner == owner && scopedSession == session && currentSession() == session
+            && sync?.owner == owner
     }
 
     private func subscribeAll(owner: LibrarySyncOwner, session: LibrarySyncSession, epoch: UUID) {
         guard let reads else { return }
-        reads.saved().receive(on: DispatchQueue.main).sink(receiveCompletion: { [weak self] completion in
-            if case .failure = completion { self?.subscriptionFailed(owner: owner, session: session, epoch: epoch) }
-        }, receiveValue: { [weak self] snapshot in
-            guard let self, matches(owner, session: session, epoch: epoch), snapshot.ownerKey == owner.key else { return }
-            receiveSnapshot(.saved(snapshot), owner: owner, session: session, epoch: epoch)
-        }).store(in: &cancellables)
-        reads.positions().receive(on: DispatchQueue.main).sink(receiveCompletion: { [weak self] completion in
-            if case .failure = completion { self?.subscriptionFailed(owner: owner, session: session, epoch: epoch) }
-        }, receiveValue: { [weak self] snapshot in
-            guard let self, matches(owner, session: session, epoch: epoch), snapshot.ownerKey == owner.key else { return }
-            receiveSnapshot(.positions(snapshot), owner: owner, session: session, epoch: epoch)
-        }).store(in: &cancellables)
+        reads.saved().receive(on: DispatchQueue.main).sink(
+            receiveCompletion: { [weak self] completion in
+                if case .failure = completion {
+                    self?.subscriptionFailed(.saved, owner: owner, session: session, epoch: epoch)
+                }
+            },
+            receiveValue: { [weak self] snapshot in
+                guard let self, matches(owner, session: session, epoch: epoch), snapshot.ownerKey == owner.key else {
+                    return
+                }
+                receiveSnapshot(.saved(snapshot), owner: owner, session: session, epoch: epoch)
+            }
+        ).store(in: &cancellables)
+        reads.positions().receive(on: DispatchQueue.main).sink(
+            receiveCompletion: { [weak self] completion in
+                if case .failure = completion {
+                    self?.subscriptionFailed(.positions, owner: owner, session: session, epoch: epoch)
+                }
+            },
+            receiveValue: { [weak self] snapshot in
+                guard let self, matches(owner, session: session, epoch: epoch), snapshot.ownerKey == owner.key else {
+                    return
+                }
+                receiveSnapshot(.positions(snapshot), owner: owner, session: session, epoch: epoch)
+            }
+        ).store(in: &cancellables)
     }
 
-    private func receiveSnapshot(_ snapshot: DeferredSnapshot, owner: LibrarySyncOwner, session: LibrarySyncSession, epoch: UUID) {
-        guard snapshot.version.isFinite, snapshot.version >= 0, snapshot.version.rounded(.down) == snapshot.version else {
-            loadState = .failed
+    private func receiveSnapshot(
+        _ snapshot: DeferredSnapshot, owner: LibrarySyncOwner, session: LibrarySyncSession, epoch: UUID
+    ) {
+        guard snapshot.version.isFinite, snapshot.version >= 0, snapshot.version.rounded(.down) == snapshot.version
+        else {
+            markInitialReadUnavailable(snapshot.kind)
             return
         }
         if readerMotion.isQuiet, deferredSnapshots.isEmpty, deferredSnapshotsTask == nil {
@@ -540,7 +786,8 @@ final class UserLibraryModel {
             defer { if self.epoch == epoch { deferredSnapshotsTask = nil } }
             while !Task.isCancelled, matches(owner, session: session, epoch: epoch) {
                 do { try await readerMotion.waitForQuiet() } catch { return }
-                guard !Task.isCancelled, matches(owner, session: session, epoch: epoch), !deferredSnapshots.isEmpty else { return }
+                guard !Task.isCancelled, matches(owner, session: session, epoch: epoch), !deferredSnapshots.isEmpty
+                else { return }
                 applySnapshot(deferredSnapshots.removeFirst(), owner: owner)
                 guard !deferredSnapshots.isEmpty else { return }
                 await Task.yield()
@@ -559,13 +806,15 @@ final class UserLibraryModel {
                 try guestData.cachePositionsSnapshot(value, owner: owner)
                 reloadAccount(owner)
             }
-        } catch { loadState = .failed }
+        } catch { markInitialReadUnavailable(snapshot.kind) }
     }
 
-    private func subscriptionFailed(owner: LibrarySyncOwner, session: LibrarySyncSession, epoch: UUID) {
+    private func subscriptionFailed(_ kind: ReadKind, owner: LibrarySyncOwner, session: LibrarySyncSession, epoch: UUID)
+    {
         guard matches(owner, session: session, epoch: epoch) else { return }
-        if savedItems.isEmpty { loadState = .failed }
-        cancellables.removeAll(); subscriptionsActive = false
+        if state(for: kind) != .ready { markInitialReadUnavailable(kind) }
+        cancellables.removeAll()
+        subscriptionsActive = false
         guard subscriptionRetriesLeft > 0 else { return }
         subscriptionRetriesLeft -= 1
         retryTask?.cancel()
@@ -578,12 +827,20 @@ final class UserLibraryModel {
 
     private func unsubscribe() {
         guestReaderMotion.reset()
-        deferredSnapshotsTask?.cancel(); deferredSnapshotsTask = nil
+        for deadline in initialReadDeadlines.values { deadline.cancel() }
+        initialReadDeadlines.removeAll()
+        initialReadUnavailable.removeAll()
+        deferredSnapshotsTask?.cancel()
+        deferredSnapshotsTask = nil
         deferredSnapshots.removeAll()
         positionsSnapshotVersion = -1
         guestData.discardDecodedPartitions()
-        epoch = UUID(); retryTask?.cancel(); retryTask = nil
-        cancellables.removeAll(); subscriptionsActive = false
+        epoch = UUID()
+        retryTask?.cancel()
+        retryTask = nil
+        continueWidgetExcerpt = nil
+        cancellables.removeAll()
+        subscriptionsActive = false
         savedItems = []
         folders = []
         bookmarks = []
@@ -591,14 +848,23 @@ final class UserLibraryModel {
         notes = []
         progress = []
         unavailableTargets = []
-        undoActions = [:]; folderUndo = nil; guestFolderDeletion = nil; lastFolderDeletion = nil
+        positionsComplete = false
+        undoActions = [:]
+        folderUndo = nil
+        guestFolderDeletion = nil
+        lastFolderDeletion = nil
     }
 
     // MARK: - Guest data
 
     private func loadGuestData() {
         guard !isSignedIn() else { return }
-        defer { lastWriteFailed = guestData.lastWriteFailed; loadState = guestData.lastWriteFailed ? .failed : .ready }
+        defer {
+            lastWriteFailed = guestData.lastWriteFailed
+            loadState = lastWriteFailed ? .failed : .ready
+            positionsLoadState = loadState
+            positionsComplete = !lastWriteFailed
+        }
         bookmarks = guestData.bookmarkDrafts().map { draft in
             SavedEntry(
                 rowId: "guest-bookmark-\(draft.hadithId)",
@@ -639,17 +905,28 @@ final class UserLibraryModel {
         var byHadith: [String: SavedItemEntry] = [:]
         for entry in bookmarks where entry.hadith != nil {
             let ref = entry.hadith!
-            byHadith[ref.hadithId] = SavedItemEntry(hadithId: ref.hadithId, createdAt: entry.createdAt, updatedAt: entry.sortDate, bookmarkCreatedAt: entry.createdAt, favoriteCreatedAt: nil, noteContent: nil, folderId: folderByHadith[ref.hadithId], hadith: ref)
+            byHadith[ref.hadithId] = SavedItemEntry(
+                hadithId: ref.hadithId, createdAt: entry.createdAt, updatedAt: entry.sortDate,
+                bookmarkCreatedAt: entry.createdAt, favoriteCreatedAt: nil, noteContent: nil,
+                folderId: folderByHadith[ref.hadithId], hadith: ref)
         }
         for entry in favorites where entry.hadith != nil {
             let ref = entry.hadith!
             let prior = byHadith[ref.hadithId]
-            byHadith[ref.hadithId] = SavedItemEntry(hadithId: ref.hadithId, createdAt: min(prior?.createdAt ?? entry.createdAt, entry.createdAt), updatedAt: max(prior?.updatedAt ?? entry.sortDate, entry.sortDate), bookmarkCreatedAt: prior?.bookmarkCreatedAt, favoriteCreatedAt: entry.createdAt, noteContent: prior?.noteContent, folderId: folderByHadith[ref.hadithId], hadith: ref)
+            byHadith[ref.hadithId] = SavedItemEntry(
+                hadithId: ref.hadithId, createdAt: min(prior?.createdAt ?? entry.createdAt, entry.createdAt),
+                updatedAt: max(prior?.updatedAt ?? entry.sortDate, entry.sortDate),
+                bookmarkCreatedAt: prior?.bookmarkCreatedAt, favoriteCreatedAt: entry.createdAt,
+                noteContent: prior?.noteContent, folderId: folderByHadith[ref.hadithId], hadith: ref)
         }
         for entry in notes where entry.hadith != nil {
             let ref = entry.hadith!
             let prior = byHadith[ref.hadithId]
-            byHadith[ref.hadithId] = SavedItemEntry(hadithId: ref.hadithId, createdAt: min(prior?.createdAt ?? entry.createdAt, entry.createdAt), updatedAt: max(prior?.updatedAt ?? entry.sortDate, entry.sortDate), bookmarkCreatedAt: prior?.bookmarkCreatedAt, favoriteCreatedAt: prior?.favoriteCreatedAt, noteContent: entry.noteContent, folderId: folderByHadith[ref.hadithId], hadith: ref)
+            byHadith[ref.hadithId] = SavedItemEntry(
+                hadithId: ref.hadithId, createdAt: min(prior?.createdAt ?? entry.createdAt, entry.createdAt),
+                updatedAt: max(prior?.updatedAt ?? entry.sortDate, entry.sortDate),
+                bookmarkCreatedAt: prior?.bookmarkCreatedAt, favoriteCreatedAt: prior?.favoriteCreatedAt,
+                noteContent: entry.noteContent, folderId: folderByHadith[ref.hadithId], hadith: ref)
         }
         savedItems = byHadith.values.sorted { $0.sortDate > $1.sortDate }
     }
@@ -713,7 +990,6 @@ final class UserLibraryModel {
 
 }
 
-
 @MainActor
 extension LibraryLocalSource {
     var reference: HadithRef? {
@@ -731,6 +1007,7 @@ extension LibraryLocalSource {
 @MainActor
 struct LibraryProjection {
     let hasSavedBase: Bool
+    let hasPositionsBase: Bool
     let positionsSnapshotVersion: Double
     let items: [SavedItemEntry]
     let folders: [SavedFolder]
@@ -740,6 +1017,7 @@ struct LibraryProjection {
     init(_ state: LibraryPartitionState, owner: LibrarySyncOwner, observed: LibrarySavedObservation) throws {
         positionsSnapshotVersion = state.positionsSnapshot?.version ?? -1
         hasSavedBase = state.savedSnapshot != nil
+        hasPositionsBase = state.positionsSnapshot != nil
         func date(_ value: Double) -> Date { Date(timeIntervalSince1970: value / 1_000) }
         func reference(_ value: SyncHadithSummary) -> HadithRef {
             .init(
@@ -748,41 +1026,102 @@ struct LibraryProjection {
                 hadithNumber: value.providerHadithId, arabicText: value.arabicText, englishText: value.englishText,
                 referenceDisplay: value.referenceDisplay, provider: value.provider)
         }
-        var byID = Dictionary(uniqueKeysWithValues: (state.savedSnapshot?.items ?? []).map { value in
-            (value.hadithId, SavedItemEntry(hadithId: value.hadithId, createdAt: date(value.createdAt), updatedAt: date(value.updatedAt),
-                bookmarkCreatedAt: value.bookmarkCreatedAt.map(date), favoriteCreatedAt: value.favoriteCreatedAt.map(date), noteContent: value.noteContent,
-                noteCreatedAt: value.noteCreatedAt.map(date), noteUpdatedAt: value.noteUpdatedAt.map(date), folderId: value.folderId, hadith: reference(value.hadith)))
-        })
-        var byFolder = Dictionary(uniqueKeysWithValues: (state.savedSnapshot?.folders ?? []).map { ($0._id, SavedFolder(id: $0._id, name: $0.name, createdAt: date($0.createdAt))) })
-        var byCollection = Dictionary(uniqueKeysWithValues: (state.positionsSnapshot?.rows ?? []).map { ($0.collectionSlug, ProgressEntry(collectionSlug: $0.collectionSlug, hadith: reference($0.hadith), position: $0.position, updatedAt: date($0.updatedAt))) })
+        var byID = Dictionary(
+            uniqueKeysWithValues: (state.savedSnapshot?.items ?? []).map { value in
+                (
+                    value.hadithId,
+                    SavedItemEntry(
+                        hadithId: value.hadithId, createdAt: date(value.createdAt), updatedAt: date(value.updatedAt),
+                        bookmarkCreatedAt: value.bookmarkCreatedAt.map(date),
+                        favoriteCreatedAt: value.favoriteCreatedAt.map(date), noteContent: value.noteContent,
+                        noteCreatedAt: value.noteCreatedAt.map(date), noteUpdatedAt: value.noteUpdatedAt.map(date),
+                        folderId: value.folderId, hadith: reference(value.hadith))
+                )
+            })
+        var byFolder = Dictionary(
+            uniqueKeysWithValues: (state.savedSnapshot?.folders ?? []).map {
+                ($0._id, SavedFolder(id: $0._id, name: $0.name, createdAt: date($0.createdAt)))
+            })
+        var byCollection = Dictionary(
+            uniqueKeysWithValues: (state.positionsSnapshot?.rows ?? []).map {
+                (
+                    $0.collectionSlug,
+                    ProgressEntry(
+                        collectionSlug: $0.collectionSlug, hadith: reference($0.hadith), position: $0.position,
+                        updatedAt: date($0.updatedAt))
+                )
+            })
         func folderID(_ value: SyncFolderReference) -> String? {
-            switch value { case .none: nil; case .server(let value): value.id; case .local(let value): state.folderMappings[value.key] ?? "local:" + value.key }
+            switch value {
+            case .none: nil
+            case .server(let value): value.id
+            case .local(let value): state.folderMappings[value.key] ?? "local:" + value.key
+            }
         }
         func initial(_ id: String, _ change: LibraryLocalChange) -> SavedItemEntry {
-            byID[id] ?? .init(hadithId: id, createdAt: date(change.operation.at), updatedAt: date(change.operation.at), hadith: change.source.reference)
+            byID[id]
+                ?? .init(
+                    hadithId: id, createdAt: date(change.operation.at), updatedAt: date(change.operation.at),
+                    hadith: change.source.reference)
         }
         var removedBy: [String: String] = [:]
-        func hasSavedFacet(_ item: SavedItemEntry) -> Bool { item.bookmarkCreatedAt != nil || item.favoriteCreatedAt != nil || item.noteContent != nil }
-        let changes: [(LibraryLocalChange, SyncOutcome?)] = state.confirmed.map { ($0.change, $0.outcome) }
-            + (try state.projectedFrozenChanges(owner: owner, observed: observed)).map { ($0, nil) } + state.pending.map { ($0, nil) }
+        func hasSavedFacet(_ item: SavedItemEntry) -> Bool {
+            item.bookmarkCreatedAt != nil || item.favoriteCreatedAt != nil || item.noteContent != nil
+        }
+        let changes: [(LibraryLocalChange, SyncOutcome?)] =
+            state.confirmed.map { ($0.change, $0.outcome) }
+            + (try state.projectedFrozenChanges(owner: owner, observed: observed)).map { ($0, nil) }
+            + state.pending.map { ($0, nil) }
         for (change, outcome) in changes {
             let at = date(change.operation.at)
             switch change.operation.command {
             case .bookmarkAdd(let value):
-                var item = initial(value.hadithId, change); item.bookmarkCreatedAt = min(item.bookmarkCreatedAt ?? date(value.createdAt), date(value.createdAt)); item.updatedAt = max(item.updatedAt, at); byID[value.hadithId] = item
+                var item = initial(value.hadithId, change)
+                item.bookmarkCreatedAt = min(item.bookmarkCreatedAt ?? date(value.createdAt), date(value.createdAt))
+                item.updatedAt = max(item.updatedAt, at)
+                byID[value.hadithId] = item
             case .bookmarkRemove(let value):
-                if var item = byID[value.hadithId] { item.bookmarkCreatedAt = nil; item.updatedAt = max(item.updatedAt, at); byID[value.hadithId] = item; if !hasSavedFacet(item) { removedBy.removeValue(forKey: value.hadithId) } }
+                if var item = byID[value.hadithId] {
+                    item.bookmarkCreatedAt = nil
+                    item.updatedAt = max(item.updatedAt, at)
+                    byID[value.hadithId] = item
+                    if !hasSavedFacet(item) { removedBy.removeValue(forKey: value.hadithId) }
+                }
             case .favoriteAdd(let value):
-                var item = initial(value.hadithId, change); item.favoriteCreatedAt = min(item.favoriteCreatedAt ?? date(value.createdAt), date(value.createdAt)); item.updatedAt = max(item.updatedAt, at); byID[value.hadithId] = item
+                var item = initial(value.hadithId, change)
+                item.favoriteCreatedAt = min(item.favoriteCreatedAt ?? date(value.createdAt), date(value.createdAt))
+                item.updatedAt = max(item.updatedAt, at)
+                byID[value.hadithId] = item
             case .favoriteRemove(let value):
-                if var item = byID[value.hadithId] { item.favoriteCreatedAt = nil; item.updatedAt = max(item.updatedAt, at); byID[value.hadithId] = item; if !hasSavedFacet(item) { removedBy.removeValue(forKey: value.hadithId) } }
+                if var item = byID[value.hadithId] {
+                    item.favoriteCreatedAt = nil
+                    item.updatedAt = max(item.updatedAt, at)
+                    byID[value.hadithId] = item
+                    if !hasSavedFacet(item) { removedBy.removeValue(forKey: value.hadithId) }
+                }
             case .notePut(let value):
-                var item = initial(value.hadithId, change); item.noteContent = value.content; item.noteCreatedAt = item.noteCreatedAt ?? date(value.createdAt); item.noteUpdatedAt = date(value.updatedAt); item.updatedAt = max(item.updatedAt, date(value.updatedAt)); byID[value.hadithId] = item
+                var item = initial(value.hadithId, change)
+                item.noteContent = value.content
+                item.noteCreatedAt = item.noteCreatedAt ?? date(value.createdAt)
+                item.noteUpdatedAt = date(value.updatedAt)
+                item.updatedAt = max(item.updatedAt, date(value.updatedAt))
+                byID[value.hadithId] = item
             case .noteRemove(let value):
-                if var item = byID[value.hadithId] { item.noteContent = nil; item.noteCreatedAt = nil; item.noteUpdatedAt = nil; item.updatedAt = max(item.updatedAt, at); byID[value.hadithId] = item; if !hasSavedFacet(item) { removedBy.removeValue(forKey: value.hadithId) } }
+                if var item = byID[value.hadithId] {
+                    item.noteContent = nil
+                    item.noteCreatedAt = nil
+                    item.noteUpdatedAt = nil
+                    item.updatedAt = max(item.updatedAt, at)
+                    byID[value.hadithId] = item
+                    if !hasSavedFacet(item) { removedBy.removeValue(forKey: value.hadithId) }
+                }
             case .membershipPut(let value):
                 if value.mode == "claim_if_unset" && outcome == nil { break }
-                if var item = byID[value.hadithId] { item.folderId = folderID(value.folder); item.updatedAt = max(item.updatedAt, at); byID[value.hadithId] = item }
+                if var item = byID[value.hadithId] {
+                    item.folderId = folderID(value.folder)
+                    item.updatedAt = max(item.updatedAt, at)
+                    byID[value.hadithId] = item
+                }
                 removedBy.removeValue(forKey: value.hadithId)
             case .folderCreate(let value):
                 let id = state.folderMappings[value.key] ?? "local:" + value.key
@@ -790,39 +1129,82 @@ struct LibraryProjection {
             case .folderDelete(let value):
                 if let id = folderID(value.folder) {
                     byFolder.removeValue(forKey: id)
-                    for (key, var item) in byID where item.folderId == id { removedBy[key] = change.operation.id; item.folderId = nil; item.updatedAt = max(item.updatedAt, at); byID[key] = item }
+                    for (key, var item) in byID where item.folderId == id {
+                        removedBy[key] = change.operation.id
+                        item.folderId = nil
+                        item.updatedAt = max(item.updatedAt, at)
+                        byID[key] = item
+                    }
                 }
             case .folderRestore(let value):
-                let id: String; let restored: [String]
-                if case .folderRestored(let result) = outcome { id = result.folderId; restored = result.restored }
-                else { id = byFolder.values.first { $0.name.precomposedStringWithCanonicalMapping.lowercased() == value.name.precomposedStringWithCanonicalMapping.lowercased() }?.id ?? state.folderMappings["restore:" + value.deletionId] ?? "local:restore:" + value.deletionId; restored = value.hadithIds }
+                let id: String
+                let restored: [String]
+                if case .folderRestored(let result) = outcome {
+                    id = result.folderId
+                    restored = result.restored
+                } else {
+                    id =
+                        byFolder.values.first {
+                            $0.name.precomposedStringWithCanonicalMapping.lowercased()
+                                == value.name.precomposedStringWithCanonicalMapping.lowercased()
+                        }?.id ?? state.folderMappings["restore:" + value.deletionId] ?? "local:restore:"
+                        + value.deletionId
+                    restored = value.hadithIds
+                }
                 byFolder[id] = byFolder[id] ?? .init(id: id, name: value.name, createdAt: at)
                 if outcome == nil && value.hadithIds.isEmpty {
-                    for (key, var item) in byID where removedBy[key] == value.deletionId && item.folderId == nil && hasSavedFacet(item) {
-                        item.folderId = id; item.updatedAt = max(item.updatedAt, at); byID[key] = item; removedBy.removeValue(forKey: key)
+                    for (key, var item) in byID
+                    where removedBy[key] == value.deletionId && item.folderId == nil && hasSavedFacet(item) {
+                        item.folderId = id
+                        item.updatedAt = max(item.updatedAt, at)
+                        byID[key] = item
+                        removedBy.removeValue(forKey: key)
                     }
                 } else {
-                    for key in restored { if var item = byID[key] { item.folderId = id; item.updatedAt = max(item.updatedAt, at); byID[key] = item; removedBy.removeValue(forKey: key) } }
+                    for key in restored {
+                        if var item = byID[key] {
+                            item.folderId = id
+                            item.updatedAt = max(item.updatedAt, at)
+                            byID[key] = item
+                            removedBy.removeValue(forKey: key)
+                        }
+                    }
                 }
             case .facetRestore(let value):
                 var item = initial(value.hadithId, change)
                 switch value.value {
                 case .bookmark(let value): item.bookmarkCreatedAt = item.bookmarkCreatedAt ?? date(value.createdAt)
                 case .favorite(let value): item.favoriteCreatedAt = item.favoriteCreatedAt ?? date(value.createdAt)
-                case .note(let value): item.noteContent = value.content; item.noteCreatedAt = date(value.createdAt); item.noteUpdatedAt = at
+                case .note(let value):
+                    item.noteContent = value.content
+                    item.noteCreatedAt = date(value.createdAt)
+                    item.noteUpdatedAt = at
                 }
-                item.updatedAt = max(item.updatedAt, at); byID[value.hadithId] = item
+                item.updatedAt = max(item.updatedAt, at)
+                byID[value.hadithId] = item
             case .positionPut(let value):
-                byCollection[value.position.anchor.collectionSlug] = .init(collectionSlug: value.position.anchor.collectionSlug, hadith: change.source.reference, position: value.position, updatedAt: date(value.position.updatedAt))
+                byCollection[value.position.anchor.collectionSlug] = .init(
+                    collectionSlug: value.position.anchor.collectionSlug, hadith: change.source.reference,
+                    position: value.position, updatedAt: date(value.position.updatedAt))
             case .legacyPositionPut(let value):
                 let position: ReadingPosition?
-                if case .resolvedPosition(let result) = outcome { position = result.position }
-                else if case .position(let draft) = change.source { position = draft.readingPosition }
-                else { position = nil }
-                if let source = change.source.reference { byCollection[source.collectionSlug] = .init(collectionSlug: source.collectionSlug, hadith: source, position: position, updatedAt: date(value.updatedAt)) }
+                if case .resolvedPosition(let result) = outcome {
+                    position = result.position
+                } else if case .position(let draft) = change.source {
+                    position = draft.readingPosition
+                } else {
+                    position = nil
+                }
+                if let source = change.source.reference {
+                    byCollection[source.collectionSlug] = .init(
+                        collectionSlug: source.collectionSlug, hadith: source, position: position,
+                        updatedAt: date(value.updatedAt))
+                }
             }
         }
-        items = byID.values.filter { $0.bookmarkCreatedAt != nil || $0.favoriteCreatedAt != nil || $0.noteContent != nil }.sorted { $0.sortDate > $1.sortDate }
+        items = byID.values.filter {
+            $0.bookmarkCreatedAt != nil || $0.favoriteCreatedAt != nil || $0.noteContent != nil
+        }.sorted { $0.sortDate > $1.sortDate }
         folders = byFolder.values.sorted { $0.createdAt < $1.createdAt }
         let unavailable = (state.positionsSnapshot?.unavailableTargets ?? []).filter { target in
             let position = target.position

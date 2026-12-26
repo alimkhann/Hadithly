@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_launcher_home">Tela inicial</string>
+    <string name="widget_premium_preview">Prévia da aparência Hadithly+</string>
+    <string name="widget_see_plus">Ver Hadithly+</string>
+    <string name="widget_add_standard">Adicionar widget padrão</string>
+    <string name="widget_apply_appearance">Aplicar aparência</string>
+    <string name="widget_resize_launcher">Redimensione o widget na tela inicial após adicioná-lo.</string>
+    <string name="profile_widget_large">Grande</string>
+    <string name="widget_example">Exemplo</string>
+</resources>

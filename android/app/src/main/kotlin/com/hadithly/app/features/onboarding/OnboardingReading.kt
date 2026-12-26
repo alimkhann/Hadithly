@@ -42,7 +42,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.hadithly.app.BuildConfig
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.core.analytics.AnalyticsMetric
 import com.hadithly.app.core.data.FirstReadingDocument
@@ -67,45 +66,14 @@ import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import com.hadithly.app.features.settings.PreferenceSwitch
 import com.hadithly.app.features.settings.ReadingLanguageChoices
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
 
 internal fun HadithlyApplication.firstReadingSource(
     locale: String,
     fixtures: Boolean
-): Flow<FirstReadingResult> {
-    if (!BuildConfig.AUTOMATION || !fixtures) return repository.observeFirstReading(locale)
-    return flow {
-        if (locale == "en" || locale == "ar") {
-            val data = assets.open("first-reading/wadi-en.json").bufferedReader().use {
-                it.readText()
-            }
-            val result = Json.decodeFromString<FirstReadingResult>(data) as FirstReadingResult.Ready
-            if (locale == "en") {
-                emit(result)
-            } else {
-                emit(
-                    result.copy(
-                        locale = locale,
-                        reading = result.reading.copy(
-                            text = result.reading.text.copy(
-                                kind = FirstReadingTextKind.ORIGINAL,
-                                language = locale,
-                                text = result.reading.arabicText
-                            )
-                        )
-                    )
-                )
-            }
-        } else {
-            emit(FirstReadingResult.Unavailable(locale, "not_prepared", null))
-        }
-    }.flowOn(Dispatchers.IO)
-}
+): Flow<FirstReadingResult> =
+    automationFirstReading(locale, fixtures) ?: repository.observeFirstReading(locale)
 
 internal sealed interface FirstReadingPhase {
     data object Loading : FirstReadingPhase
@@ -248,7 +216,10 @@ internal fun FirstReadingContent(
             FirstReadingPhase.Loading -> ContentSkeleton(
                 kind = SkeletonKind.Daily,
                 label = nativeText("Loading…"),
-                modifier = Modifier.fillMaxWidth().testTag("onboarding.dailyLoading")
+                modifier = Modifier.fillMaxWidth().testTag("onboarding.dailyLoading"),
+                arabicVisible = selection?.showsArabic ?: true,
+                translationVisible = selection?.showsTranslation ?: true,
+                translationRTL = selection?.locale?.let(LocaleFallback::isRTL) ?: false
             )
             FirstReadingPhase.Failed -> {
                 Text(nativeText("Reading could not load"), color = colors.textPrimary)

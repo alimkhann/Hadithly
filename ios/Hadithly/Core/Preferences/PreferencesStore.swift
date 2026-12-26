@@ -148,7 +148,7 @@ final class PreferencesStore {
 
     func translationDisclosure() -> TranslationDisclosure? {
         guard let audience = translationAudience() else { return nil }
-        return TranslationDisclosure(audience: audience, enabled: automaticChoices[audience.key] ?? true)
+        return TranslationDisclosure(audience: audience, enabled: automaticChoices[audience.key] ?? false)
     }
 
     func acceptTranslationDisclosure(_ draft: TranslationDisclosure, for audience: AutomaticTranslationAudience) {

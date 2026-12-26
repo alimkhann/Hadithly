@@ -33,11 +33,14 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
+import com.clerk.api.Clerk
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.offline.DevelopmentContent
+import com.hadithly.app.core.offline.LayeredContent
 import com.hadithly.app.core.offline.LayeredContentClient
 import com.hadithly.app.core.offline.LayeredInstallation
 import com.hadithly.app.core.offline.LayeredReaderSession
+import com.hadithly.app.core.offline.LayeredReadingTranslation
 import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineDownloadState
 import com.hadithly.app.core.offline.OfflineEnqueueResult
@@ -51,19 +54,22 @@ import com.hadithly.app.core.offline.PublishedContentProvider
 import com.hadithly.app.core.preferences.ReaderPageTransition
 import com.hadithly.app.core.preferences.ReaderPageTurn
 import com.hadithly.app.core.preferences.ReadingDirection
+import com.hadithly.app.core.session.currentLibrarySession
 import com.hadithly.app.features.reader.ReaderViewModel
+import java.io.File
+import java.io.RandomAccessFile
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.io.RandomAccessFile
-import java.net.URL
 
 @OptIn(ExperimentalTestApi::class)
 class DevelopmentContentJourneyTest {
@@ -75,6 +81,194 @@ class DevelopmentContentJourneyTest {
     private val h2936 = "426c998a-702f-5c5b-9c1f-5c512f6d80d2"
     private val firstFawazNawawi =
         "fawaz-f2011baad31204d71bdd30dab48cbb6fb2819634f8721e9d40bb6aa1452ada1d"
+
+    /** Opt-in only on a disposable, unsigned-in emulator using the authorized
+     * private corpus profile. No synthetic fixture, remote provider, or AI request.
+     * Keep verified downloads in that disposable emulator for operator inspection. */
+    @Test fun ownerPrivateMuslimDownloadsExactFawazRussianAndSamtArabic() {
+        assumeTrue(
+            InstrumentationRegistry.getArguments().getString("ownerPrivateOfflineMuslim") == "1"
+        )
+        check(BuildConfig.DEBUG && !BuildConfig.AUTOMATION)
+        check(BuildConfig.LOCAL_QA_KEY.matches(Regex("[0-9a-f]{64}")))
+        val client = checkNotNull(LayeredContentClient.local(BuildConfig.CONVEX_URL))
+        val app = compose.activity.application as HadithlyApplication
+        compose.waitUntil(30_000) { Clerk.isInitialized.value }
+        check(currentLibrarySession() == null && Clerk.session == null && Clerk.user == null) {
+            "Use a disposable confirmed guest emulator"
+        }
+        val fawaz = "fawaz-ara-muslim"
+        val samt = "samt-muslim"
+        // Verify exact metadata and locate a real translated canonical row via
+        // index receipts only, before installing. Never log passage text.
+        val selected = runBlocking {
+            val arabicRussian = checkNotNull(client.selection(fawaz, "ru"))
+            val russian = checkNotNull(arabicRussian.translation)
+            assertEquals(7344, arabicRussian.arabic.manifest.passageCount)
+            assertEquals(2668, russian.manifest.passageCount)
+            assertEquals("ru", russian.manifest.locale)
+            val arabicOnly = checkNotNull(client.selection(samt, "ru"))
+            assertEquals(7733, arabicOnly.arabic.manifest.passageCount)
+            assertTrue(arabicOnly.translation == null)
+            val packedShard = russian.manifest.shards.first()
+            val sourceShard = arabicRussian.arabic.manifest.shards.single {
+                it.index.sha256 == packedShard.arabicIndexSHA256
+            }
+            val selectedRow = LayeredContent.index(
+                client.artifact(packedShard.index, arabicRussian.arabic.access, russian.access),
+                packedShard
+            ).first()
+            val sourceRow = LayeredContent.index(
+                client.artifact(
+                    sourceShard.index,
+                    arabicRussian.arabic.access,
+                    arabicRussian.arabic.access
+                ),
+                sourceShard
+            ).indexOfFirst { it.canonicalId == selectedRow.canonicalId }
+            check(sourceRow >= 0)
+            val earlier = arabicRussian.arabic.manifest.shards
+                .takeWhile {
+                    it != sourceShard
+                }.filter { it.volumeId == sourceShard.volumeId }.sumOf { it.count }
+            Triple(
+                arabicRussian,
+                arabicOnly,
+                Triple(sourceShard.volumeId, earlier + sourceRow, selectedRow.canonicalId)
+            )
+        }
+        val oldPrefs = app.preferences.preferences.value
+        val oldOnboarded = app.settings.onboardingCompleted.value
+        try {
+            prepare(app)
+            compose.runOnIdle {
+                app.preferences.setTranslationLocale("ru")
+                app.preferences.setVisibility(arabic = true, translation = true)
+            }
+            compose.waitUntil(30_000) { app.offline.curatedCollections().any { it.first == fawaz } }
+            // Ensure the source selector includes the third-page Samt variant.
+            runBlocking {
+                withContext(Dispatchers.Main.immediate) {
+                    repeat(8) {
+                        app.offline.layeredCursor?.let {
+                            app.offline.loadMoreLayeredCollections(it)
+                        }
+                    }
+                }
+            }
+            compose.waitUntil(20_000) { app.offline.curatedCollections().any { it.first == samt } }
+            check(
+                app.offline.layeredStatus(fawaz) !is OfflineCollectionStatus.Active &&
+                    app.offline.layeredStatus(samt) !is OfflineCollectionStatus.Active
+            ) {
+                "Use a fresh disposable QA app; do not overwrite existing downloads"
+            }
+            compose.onNodeWithTag("today.settings").performClick()
+            compose.onNodeWithTag("profile.settings").performScrollTo().performClick()
+            compose.onNodeWithTag("settings.row.offlineStorage").performScrollTo().performClick()
+
+            val variants = listOf(fawaz, "muslim", "fawaz-ara-muslim1", samt, "sunnah-com-muslim")
+            var current: String? = null
+            for (attempt in 0..25) {
+                current = variants.firstOrNull {
+                    compose.onAllNodesWithTag(
+                        "settings.offline.$it.row"
+                    ).fetchSemanticsNodes().isNotEmpty()
+                }
+                if (current != null) break
+                compose.onRoot().performTouchInput { swipeUp() }
+            }
+            var visible = checkNotNull(current)
+            fun selectEdition(exact: String) {
+                if (visible != exact) {
+                    val menu = "settings.offline.$visible.more"
+                    reveal(menu, maximumSwipes = 25)
+                    compose.onNodeWithTag(menu).performScrollTo().performClick()
+                    val choice = "settings.offline.edition.$exact"
+                    waitFor(choice)
+                    compose.onNodeWithTag(choice).performClick()
+                    visible = exact
+                }
+                waitFor("settings.offline.$exact.row")
+            }
+            selectEdition(fawaz)
+            val downloadRussian = "settings.offline.$fawaz.download"
+            reveal(downloadRussian)
+            compose.onNodeWithTag(downloadRussian).performScrollTo().performClick()
+            compose.waitUntil(150_000) {
+                app.offline.layeredStatus(fawaz) is OfflineCollectionStatus.Active &&
+                    app.offline.hasLayeredTranslation(fawaz, "ru")
+            }
+            val localCoverage = checkNotNull(app.offline.layeredLibraryAvailability(fawaz, "ru"))
+            assertEquals(7344, localCoverage.arabicCount)
+            assertEquals(2668, localCoverage.translatedCount)
+            assertTrue(localCoverage.availableOffline)
+
+            selectEdition(samt)
+            val downloadArabic = "settings.offline.$samt.download"
+            reveal(downloadArabic)
+            compose.onNodeWithTag(downloadArabic).performScrollTo().performClick()
+            compose.waitUntil(150_000) {
+                app.offline.layeredStatus(samt) is OfflineCollectionStatus.Active
+            }
+            assertEquals(7733, app.offline.layeredLibraryAvailability(samt, "ar")?.arabicCount)
+            assertTrue(app.offline.layeredLibraryAvailability(samt, "ar")?.availableOffline == true)
+            assertTrue(!app.offline.hasLayeredTranslation(samt, "ru"))
+
+            // Open the actual installed receipt in offline-only mode. This
+            // bypasses automatic AI and does not change the user's reading position.
+            runBlocking {
+                withContext(Dispatchers.Main.immediate) {
+                    val reader =
+                        checkNotNull(app.offline.openLayeredReader(fawaz, "ru", offlineOnly = true))
+                    assertEquals(fawaz, reader.referenceCollectionId)
+                    assertEquals(
+                        selected.first.arabic.access.manifestSHA256,
+                        reader.referenceDigest
+                    )
+                    val (volume, page, canonical) = selected.third
+                    val passage = reader.page(volume, page).items.single()
+                    assertEquals(canonical, passage.canonicalId)
+                    assertTrue(passage.arabicText.isNotBlank())
+                    val translation = reader.readingTranslation(
+                        passage,
+                        "ru",
+                        expected = selected.first.translation!!.access.manifestSHA256,
+                        networkAvailable = false
+                    )
+                    check(translation is LayeredReadingTranslation.Available)
+                    assertEquals(
+                        selected.first.translation!!.access.manifestSHA256,
+                        translation.option.manifestDigest
+                    )
+                    assertTrue(translation.text.translation.isNotBlank())
+
+                    val arabic =
+                        checkNotNull(app.offline.openLayeredReader(samt, "ar", offlineOnly = true))
+                    assertEquals(
+                        selected.second.arabic.access.manifestSHA256,
+                        arabic.referenceDigest
+                    )
+                    val row = arabic.page(
+                        selected.second.arabic.manifest.shards.first().volumeId,
+                        0
+                    ).items.single()
+                    assertEquals(samt, row.collectionSlug)
+                    assertTrue(row.arabicText.isNotBlank())
+                }
+            }
+        } finally {
+            compose.runOnIdle {
+                app.preferences.setUILocale(oldPrefs.uiLocale)
+                app.preferences.setTranslationLocale(oldPrefs.translationLocale)
+                app.preferences.setVisibility(
+                    arabic = oldPrefs.arabicVisible,
+                    translation = oldPrefs.translationVisible
+                )
+                app.settings.setOnboardingCompleted(oldOnboarded)
+            }
+        }
+    }
 
     @Test fun rendersPreparedFawazEdition() = measureRenderedArabicEdition(
         "fawaz-ara-nawawi",

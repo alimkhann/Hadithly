@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_collection_actions">مجموعے کے اختیارات</string>
+    <string name="offline_arabic_only">صرف عربی</string>
+    <string name="offline_translation_coverage">%1$s: %2$d/%3$d احادیث</string>
+    <string name="offline_arabic_download_notice">عربی ڈاؤن لوڈ ہو رہی ہے؛ منتخب زبان کے ترجمے کی تصدیق نہیں ہوئی۔</string>
+    <string name="offline_download_arabic">عربی ڈاؤن لوڈ کریں</string>
+    <string name="offline_remove_download_hint">صرف ڈاؤن لوڈ فائلیں حذف ہوں گی۔ محفوظ مواد اور مطالعے کی پیش رفت برقرار رہے گی۔</string>
+</resources>

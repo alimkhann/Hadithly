@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="telemetry_help_title">Hadithly’yi geliştirmeye yardımcı olun</string>
+    <string name="telemetry_help_detail">Anonim kullanım istatistikleri ve çökme raporları sorunları düzeltmemize yardımcı olur. Okuma metinleri, notlar veya hesap bilgileri içermez.</string>
+    <string name="telemetry_usage">Kullanım istatistikleri</string>
+    <string name="telemetry_crashes">Çökme raporları</string>
+    <string name="telemetry_share">Paylaş</string>
+    <string name="telemetry_dont_share">Paylaşma</string>
+</resources>

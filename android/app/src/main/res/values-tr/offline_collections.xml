@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_collection_actions">Külliyat işlemleri</string>
+    <string name="offline_arabic_only">Yalnızca Arapça</string>
+    <string name="offline_translation_coverage">%1$s: %2$d/%3$d hadis</string>
+    <string name="offline_arabic_download_notice">Arapça indiriliyor; seçtiğiniz dilde çeviri doğrulanamadı.</string>
+    <string name="offline_download_arabic">Arapça indir</string>
+    <string name="offline_remove_download_hint">Yalnızca indirilen dosyalar silinir. Kaydedilenler ve okuma ilerlemesi kalır.</string>
+</resources>

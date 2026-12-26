@@ -52,6 +52,12 @@ class LibraryAdaptiveGridTest {
         assertEquals(first.top, second.top, 1f)
         assertTrue(first.right < second.left)
         assertTrue(third.top > first.top)
+        val board1 = bounds("library.cover.1")
+        val board2 = bounds("library.cover.2")
+        assertEquals(board1.height, board2.height, 1f)
+        assertEquals(LIBRARY_BOARD_ASPECT, board1.width / board1.height, 0.02f)
+        compose.onNodeWithTag("collection.number.1", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("library.availability", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

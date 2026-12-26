@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_app_icon">Ilova belgisi</string>
+    <string name="app_icon_default">Vodi-Rum</string>
+    <string name="app_icon_current">Joriy belgi</string>
+    <string name="app_icon_apply">Belgini o‘zgartirish</string>
+    <string name="app_icon_unknown">Noma’lum</string>
+    <string name="app_icon_failed">Ilova belgisini o‘zgartirib bo‘lmadi. Qayta urinib ko‘ring.</string>
+    <string name="app_icon_erg_chebbi">Erg Chebbi</string>
+    <string name="app_icon_al_ahsa">Al-Ahsa</string>
+    <string name="app_icon_petra">Petra</string>
+    <string name="app_icon_sinai">Sinay</string>
+    <string name="app_icon_musandam">Musandam sohili</string>
+</resources>

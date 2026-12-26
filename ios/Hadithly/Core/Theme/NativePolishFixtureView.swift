@@ -26,6 +26,8 @@ struct NativePolishFixtureView: View {
                     case "help-audit": HelpSupportView()
                     case "auth-audit": AuthCopyAuditFixture()
                     case "auth-failure-audit": AuthFailureCopyAuditFixture()
+                    case "auth-provider-audit": AuthProviderBadgeAuditFixture()
+                    case "reading-activity-audit": ReadingActivityAuditFixture()
                     case "authenticity-copy-audit": AuthenticityCopyAuditFixture()
                     case "final-wrapper-audit": FinalWrapperCopyAuditFixture()
                     case "chrome-copy-audit": ReaderChromeAccessibilityFixture()
@@ -76,6 +78,9 @@ struct NativePolishFixtureView: View {
             }
             environment.preferences.setUILocale(values["POLISH_LOCALE"] ?? "en")
             environment.preferences.setTranslationLocale(values["POLISH_TRANSLATION_LOCALE"] ?? "en")
+            if let mode = values["POLISH_TEXT_MODE"] {
+                environment.preferences.setVisibility(arabic: mode != "translation", translation: mode != "arabic")
+            }
             if screen == "reader-translation-settings" { environment.preferences.setTranslationFontSize(16) }
             environment.preferences.setReadingDirection(ReadingDirection(rawValue: values["POLISH_DIRECTION"] ?? "auto") ?? .auto)
             UserDefaults.standard.set(0, forKey: "onboarding.la2.step")

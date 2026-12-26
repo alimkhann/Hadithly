@@ -21,6 +21,7 @@ import { caseReason, caseState } from "./lib/evidenceCasePolicy";
 import { supportFields, noticeKind } from "./lib/supportPolicy";
 import { firstReadingSource } from "./lib/firstReadingPolicy";
 import { generationFailureReason, generationReferenceBinding } from "./lib/generationPolicy";
+import { feedbackFields } from "./lib/feedbackPolicy";
 
 const authenticityGrade = v.union(
   v.literal("sahih"),
@@ -37,6 +38,25 @@ export default defineSchema({
   accountDeletionMarkers: defineTable({ subjectDigest: v.string(), requestedAt: v.number() }).index("by_subject", ["subjectDigest"]),
   accountDeletionAuthorizations: defineTable({ subjectDigest: v.string(), digest: v.string(), validUntil: v.number() })
     .index("by_subject", ["subjectDigest"]).index("by_digest", ["digest"]).index("by_expiry", ["validUntil"]),
+  languageRequestReceipts: defineTable({ code: v.string(), digest: v.string(), expiresAt: v.number() })
+    .index("by_code_digest", ["code", "digest"]).index("by_expiry", ["expiresAt"]),
+  languageRequestOnboardingReceipts: defineTable({ code: v.string(), digest: v.string(), expiresAt: v.number() })
+    .index("by_digest", ["digest"]).index("by_expiry", ["expiresAt"]),
+  languageRequestDemand: defineTable({
+    code: v.string(), requests: v.number(), day: v.string(), daily: v.number(), lastRequestedAt: v.number(),
+  }).index("by_code", ["code"]).index("by_requests", ["requests"]),
+  languageRequestBudget: defineTable({ key: v.literal("global"), day: v.string(), month: v.string(),
+    daily: v.number(), monthly: v.number(), onboardingDaily: v.optional(v.number()), onboardingMonthly: v.optional(v.number()),
+  }).index("by_key", ["key"]),
+  feedbackReports: defineTable(feedbackFields)
+    .index("by_owner_request", ["ownerDigest", "requestId"]).index("by_report", ["reportId"])
+    .index("by_expiry", ["expiresAt"]),
+  feedbackLocalMedia: defineTable({ reportId: v.string(), attemptId: v.string(), index: v.number(), storageId: v.id("_storage") })
+    .index("by_report_attempt", ["reportId", "attemptId"]).index("by_storage", ["storageId"]),
+  feedbackRates: defineTable({ ownerDigest: v.string(), day: v.string(), count: v.number(), expiresAt: v.number() })
+    .index("by_owner_day", ["ownerDigest", "day"]).index("by_expiry", ["expiresAt"]),
+  feedbackBudgets: defineTable({ day: v.string(), total: v.number(), guests: v.number(), totalBytes: v.number(), guestBytes: v.number(), expiresAt: v.number() })
+    .index("by_day", ["day"]).index("by_expiry", ["expiresAt"]),
   supportRequests: defineTable({ ...supportFields, expiresAt: v.number() })
     .index("by_reference", ["requestId"]).index("by_expiry", ["expiresAt"]),
   supportRates: defineTable({ emailHash: v.string(), count: v.number(), expiresAt: v.number() })
@@ -146,7 +166,9 @@ export default defineSchema({
   generationChallenges: defineTable({ userId: v.id("users"), hadithId: v.optional(v.id("hadiths")), language: v.string(),
     generationKey: v.string(), nonce: v.string(), createdAt: v.number(), expiresAt: v.number(),
   }).index("by_user_time", ["userId", "createdAt"]),
-  generationCredentials: defineTable({ userId: v.id("users"), keyId: v.string(), publicKey: v.string(), signCount: v.number() })
+  generationCredentials: defineTable({ userId: v.id("users"), keyId: v.string(), publicKey: v.string(), signCount: v.number(),
+    environment: v.optional(v.union(v.literal("development"), v.literal("production"))),
+  })
     .index("by_key", ["keyId"]).index("by_user", ["userId"]),
   collectionCounts: defineTable({ collectionSlug: v.string(), totalHadiths: v.number(), indexedAt: v.number() })
     .index("by_collection", ["collectionSlug"]),
@@ -763,6 +785,20 @@ export default defineSchema({
     withdrawnAt: v.optional(v.number()),
     expiredAt: v.optional(v.number()),
   }).index("by_manifest", ["manifestSHA256"]),
+  layeredInvitationApprovals: defineTable({
+    manifestSHA256: v.string(), anchorGrantId: v.id("contentReleaseGrants"),
+    permissionRef: v.string(), approvalRevision: v.string(), generation: v.number(),
+    expiresAt: v.number(), revokedAt: v.optional(v.number()),
+  }).index("by_manifest", ["manifestSHA256"]),
+  layeredReaderAccess: defineTable({
+    manifestSHA256: v.string(), tokenIdentifier: v.string(), accountDigest: v.optional(v.string()),
+    grantId: v.id("contentReleaseGrants"), anchorGrantId: v.id("contentReleaseGrants"), approvalGeneration: v.number(),
+  }).index("by_manifest_reader", ["manifestSHA256", "tokenIdentifier"])
+    .index("by_manifest_account_digest", ["manifestSHA256", "accountDigest"]),
+  layeredReaderCatalog: defineTable({
+    tokenIdentifier: v.string(), collectionId: v.string(),
+    releaseId: v.id("layeredContentReleases"),
+  }).index("by_reader_collection", ["tokenIdentifier", "collectionId"]),
   layeredContentLocales: defineTable({
     collectionId: v.string(),
     arabicContentSHA256: v.string(),
@@ -845,6 +881,7 @@ export default defineSchema({
     layeredOwnerId: v.optional(v.id("users")),
     publisherDigests: v.optional(v.array(v.string())),
     processingPolicyId: v.optional(v.id("v2TranslationProcessingPolicies")),
+    layeredDeliveryGrantId: v.optional(v.id("contentReleaseGrants")),
   }).index("by_source_locale_model", ["sourceId", "locale", "processorModel"])
     .index("by_source_account_locale_model", ["sourceId", "layeredAccount", "locale", "processorModel", "explanationProfile"])
     .index("by_source_account_locale_receipt", ["sourceId", "layeredAccount", "locale", "termsReceipt"])

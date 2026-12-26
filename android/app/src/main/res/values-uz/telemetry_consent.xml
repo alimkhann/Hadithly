@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="telemetry_help_title">Hadithly ilovasini yaxshilashga yordam bering</string>
+    <string name="telemetry_help_detail">Anonim foydalanish statistikasi va nosozlik hisobotlari muammolarni tuzatishga yordam beradi. Oʻqish matnlari, qaydlar yoki hisob maʼlumotlari kiritilmaydi.</string>
+    <string name="telemetry_usage">Foydalanish statistikasi</string>
+    <string name="telemetry_crashes">Nosozlik hisobotlari</string>
+    <string name="telemetry_share">Ulashish</string>
+    <string name="telemetry_dont_share">Ulashmaslik</string>
+</resources>

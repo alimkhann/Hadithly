@@ -90,7 +90,8 @@ final class OfflineStore {
         guestLayeredPositionURL?.deletingLastPathComponent().appendingPathComponent("recent-window-v1.json")
     }
     private var latestRecentCapture = Date.distantPast
-    private(set) var guestLayeredPosition: GuestLayeredReadingPosition?
+    private(set) var guestLayeredPositions: [GuestLayeredReadingPosition] = []
+    var guestLayeredPosition: GuestLayeredReadingPosition? { guestLayeredPositions.first }
     private let layeredHostedAPI: URL?
     private let layeredHostedAccount: @MainActor () -> LayeredContentClient.Account?
     private var layeredSession: LibrarySyncSession?
@@ -98,6 +99,7 @@ final class OfflineStore {
     private var layeredCatalog: [LayeredCatalogPage.Item] = []
     private(set) var layeredCursor: String?
     private var layeredCatalogRequest: UUID?
+    private var layeredCatalogLoaded = false
     private struct LayeredRun {
         let id: UUID
         let task: Task<Void, Never>
@@ -107,6 +109,12 @@ final class OfflineStore {
     private var retiringLayeredRuns: [String: LayeredRun] = [:]
     private var layeredMutations: Set<String?> = []
     private var layeredProgress: [String: OfflineCollectionStatus] = [:]
+    private struct LayeredInterruptedDownload {
+        let locale: String?
+        let pinned: LayeredSelection?
+        let status: OfflineCollectionStatus
+    }
+    private var interruptedLayeredDownloads: [String: LayeredInterruptedDownload] = [:]
     private var loadedRetainedCollections = false
     private(set) var layeredCatalogOffline = false
     private var installedLayered: [String: LayeredSelection] = [:]
@@ -178,11 +186,11 @@ final class OfflineStore {
             guestLayeredPositionURL = nil
         }
         if let url = guestLayeredPositionURL,
-            let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, (1...2048).contains(size),
-            let bytes = try? Data(contentsOf: url), bytes.count == size,
-            let receipt = try? JSONDecoder().decode(GuestLayeredReadingPosition.self, from: bytes), receipt.isValid
+            let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            (1...GuestLayeredPositionHistory.maximumBytes).contains(size),
+            let bytes = try? Data(contentsOf: url), bytes.count == size
         {
-            guestLayeredPosition = receipt
+            guestLayeredPositions = GuestLayeredPositionHistory.decode(bytes)
         }
         if let layeredCatalogURL, let bytes = try? Data(contentsOf: layeredCatalogURL), bytes.count <= 256 * 1024 {
             layeredCatalog = (try? JSONDecoder().decode([LayeredCatalogPage.Item].self, from: bytes)) ?? []
@@ -221,6 +229,7 @@ final class OfflineStore {
         layeredCatalog = []
         layeredCursor = nil
         layeredCatalogRequest = nil
+        layeredCatalogLoaded = false
         loadedRetainedCollections = false
         layeredCatalogOffline = false
         installedLayered.removeAll()
@@ -233,6 +242,15 @@ final class OfflineStore {
         for run in layeredRuns.values { run.task.cancel() }
         layeredRuns.removeAll()
         layeredProgress.removeAll()
+        if let lastError,
+            interruptedLayeredDownloads.values.contains(where: {
+                if case .failed(let reason) = $0.status { return reason == lastError }
+                return false
+            })
+        {
+            self.lastError = nil
+        }
+        interruptedLayeredDownloads.removeAll()
         layeredInstallation = nil
         layeredCatalogURL = nil
         layeredClient = nil
@@ -474,6 +492,7 @@ final class OfflineStore {
         if layeredScopeIsCurrent {
             collections += layeredCatalog.filter {
                 $0.offlineAccessUntil > Date.now.timeIntervalSince1970 * 1000
+                    && layeredClient?.permits(subject: $0.protectedAccountSubject) == true
             }.map { ($0.collectionId, $0.collectionName) }
             for slug in installedLayered.keys.sorted() {
                 if let active = readableInstall(slug) {
@@ -492,6 +511,10 @@ final class OfflineStore {
         layeredScopeIsCurrent
             && (layeredCatalog.contains { $0.collectionId == slug } || installedLayered[slug] != nil
                 || retainedLayeredCollections.contains { $0.slug == slug })
+    }
+
+    var usesAuthoritativeReaderCatalog: Bool {
+        publishedContentProvider != nil || layeredLocalAPI != nil || layeredHostedAPI != nil
     }
 
     var permitsLocalLayeredDiscovery: Bool { layeredHostedAPI == nil && layeredClient != nil }
@@ -519,6 +542,7 @@ final class OfflineStore {
             }
             guard layeredCatalogRequest == request, layeredScopeIsCurrent else { return }
             layeredCatalogOffline = false
+            layeredCatalogLoaded = true
             layeredCursor = cursor
             layeredCatalog = visible
             if let layeredCatalogURL, let data = try? JSONEncoder().encode(visible), data.count <= 256 * 1024 {
@@ -538,6 +562,12 @@ final class OfflineStore {
         let translated: Int?
         let total: Int
         let downloaded: Bool
+
+        /// The requested locale is only a preference until an exact layer is verified.
+        func displayLocale(requested: String) -> String {
+            guard requested != "ar", let translated, translated > 0, translated <= total else { return "ar" }
+            return requested
+        }
     }
 
     func readingInstallIdentity(_ slug: String) -> String? {
@@ -579,42 +609,53 @@ final class OfflineStore {
         return .init(translated: nil, total: total, downloaded: false)
     }
 
-    var readableGuestLayeredPosition: GuestLayeredReadingPosition? {
-        guard permitsLocalLayeredDiscovery, currentLibrarySession() == nil, let position = guestLayeredPosition,
-            let base = readableInstall(position.collection), let installer = layeredInstallation
-        else { return nil }
-        let pack = position.translation.flatMap { edition in
-            installedTranslationSlots(position.collection).first {
-                $0.isCompatible && $0.arabicDigest == position.arabic.manifestDigest
-                    && $0.current?.access.manifestSHA256 == edition.manifestDigest
-                    && !installer.isDenied(edition.manifestDigest)
-            }?.current
+    var readableGuestLayeredPositions: [GuestLayeredReadingPosition] {
+        guard permitsLocalLayeredDiscovery, currentLibrarySession() == nil, let installer = layeredInstallation
+        else { return [] }
+        let now = Date()
+        return guestLayeredPositions.filter { position in
+            guard let base = readableInstall(position.collection) else { return false }
+            let pack = position.translation.flatMap { edition in
+                installedTranslationSlots(position.collection).first {
+                    $0.isCompatible && $0.arabicDigest == position.arabic.manifestDigest
+                        && $0.current?.access.manifestSHA256 == edition.manifestDigest
+                        && !installer.isDenied(edition.manifestDigest)
+                }?.current
+            }
+            return position.matches(
+                .init(
+                    arabic: base.arabic, arabicContentSHA256: base.arabicContentSHA256,
+                    translation: pack, artifactPath: base.artifactPath), now: now)
         }
-        return position.matches(
-            .init(
-                arabic: base.arabic, arabicContentSHA256: base.arabicContentSHA256,
-                translation: pack, artifactPath: base.artifactPath), now: Date()
-        ) ? position : nil
     }
 
-    /// This receipt is outside the guest import/outbox and is never promoted to a shared position.
+    var readableGuestLayeredPosition: GuestLayeredReadingPosition? {
+        readableGuestLayeredPositions.first
+    }
+
     func storeGuestLayeredPosition(_ position: GuestLayeredReadingPosition) {
         guard permitsLocalLayeredDiscovery, layeredScopeIsCurrent, currentLibrarySession() == nil,
-            let url = guestLayeredPositionURL, position.isValid,
-            guestLayeredPosition.map({ position.updatedAt > $0.updatedAt }) != false,
-            let bytes = try? JSONEncoder().encode(position), bytes.count <= 2048
+            let next = GuestLayeredPositionHistory.inserting(position, into: guestLayeredPositions)
         else { return }
+        persistGuestLayeredPositions(next)
+    }
+
+    private func persistGuestLayeredPositions(_ positions: [GuestLayeredReadingPosition]) {
+        guard let url = guestLayeredPositionURL else { return }
         do {
-            try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try bytes.write(to: url, options: [.atomic, .completeFileProtection])
-            var protected = url
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try protected.setResourceValues(values)
-            guestLayeredPosition = position
-        } catch {
-            // A failed local write cannot create an in-memory Continue target.
-        }
+            if positions.isEmpty {
+                if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }
+            } else {
+                guard let bytes = GuestLayeredPositionHistory.encode(positions) else { return }
+                try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try bytes.write(to: url, options: [.atomic, .completeFileProtection])
+                var protected = url
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try protected.setResourceValues(values)
+            }
+            guestLayeredPositions = positions
+        } catch {}
     }
 
     func openLayeredReader(
@@ -625,7 +666,9 @@ final class OfflineStore {
         let translationDigest = guestPosition?.translation?.manifestDigest
         let installedLocale = guestPosition != nil && translationDigest == nil ? nil : locale
         if let guestPosition {
-            guard currentLibrarySession() == nil, guestPosition == readableGuestLayeredPosition else { return nil }
+            guard currentLibrarySession() == nil, readableGuestLayeredPositions.contains(guestPosition) else {
+                return nil
+            }
         }
         let installed = try await layeredInstallation.active(
             collection: slug, locale: installedLocale, translationDigest: translationDigest)
@@ -866,12 +909,12 @@ final class OfflineStore {
         do {
             try await layeredInstallation.remove(collection: slug)
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
-            if guestLayeredPosition?.collection == slug, currentLibrarySession() == nil {
-                if let guestLayeredPositionURL { try? fileManager.removeItem(at: guestLayeredPositionURL) }
-                guestLayeredPosition = nil
+            if guestLayeredPositions.contains(where: { $0.collection == slug }), currentLibrarySession() == nil {
+                persistGuestLayeredPositions(guestLayeredPositions.filter { $0.collection != slug })
             }
             await refreshRetainedLayeredCollections()
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
+            interruptedLayeredDownloads[slug] = nil
             await updateLayeredInstallStatus(slug)
         } catch {
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
@@ -905,6 +948,7 @@ final class OfflineStore {
         }
         guard !layeredDownloadNeedsWiFi else { return .blocked(reason: "Wi-Fi only") }
         lastError = nil
+        interruptedLayeredDownloads[slug] = nil
         let id = UUID()
         let prior = subject.flatMap { retiringLayeredRuns[$0]?.task }
         let task = Task {
@@ -963,19 +1007,34 @@ final class OfflineStore {
                 }
                 guard layeredInstallation === self.layeredInstallation, layeredScopeIsCurrent else { return }
                 await updateLayeredInstallStatus(slug)
-            } catch is CancellationError {
-                return
             } catch {
-                guard layeredInstallation === self.layeredInstallation, layeredScopeIsCurrent else { return }
-                if (error as? OfflineDownloadError) == .wifiOnly || layeredDownloadNeedsWiFi
-                    || (error as? URLError)?.networkUnavailableReason == .cellular
-                {
-                    lastError = "Wi-Fi only"
+                guard layeredInstallation === self.layeredInstallation, layeredScopeIsCurrent,
+                    layeredRuns[slug]?.id == id
+                else { return }
+                let status: OfflineCollectionStatus
+                if Task.isCancelled {
+                    let progress: Double
+                    if case .downloading(let value) = layeredProgress[slug] { progress = value } else { progress = 0 }
+                    status = .paused(progress: progress)
                 } else {
-                    lastError =
-                        error is LayeredContentError
-                        ? "Could not verify the selected edition." : "Could not download the selected edition."
+                    let reason: String
+                    if (error as? OfflineDownloadError) == .wifiOnly || layeredDownloadNeedsWiFi
+                        || (error as? URLError)?.networkUnavailableReason == .cellular
+                    {
+                        reason = "Wi-Fi only"
+                    } else if (error as? OfflineDownloadError) == .noData {
+                        reason = "No translation yet"
+                    } else if (error as? LayeredInstallation.Failure) == .insufficientSpace {
+                        reason = "Not enough storage"
+                    } else {
+                        reason =
+                            error is LayeredContentError
+                            ? "Could not verify the selected edition." : "Could not download the selected edition."
+                    }
+                    status = .failed(reason: reason)
+                    lastError = reason
                 }
+                interruptedLayeredDownloads[slug] = .init(locale: locale, pinned: pinned, status: status)
             }
         }
         layeredRuns[slug] = LayeredRun(id: id, task: task)
@@ -1019,6 +1078,33 @@ final class OfflineStore {
     }
 
     func pauseLayered(_ slug: String) { layeredRuns[slug]?.task.cancel() }
+
+    func retryLayered(_ slug: String) -> OfflineEnqueueResult {
+        layeredAccountChanged()
+        guard layeredScopeIsCurrent, let interrupted = interruptedLayeredDownloads[slug] else {
+            return .blocked(reason: "Download failed.")
+        }
+        return downloadLayered(slug, locale: interrupted.locale, pinned: interrupted.pinned)
+    }
+
+    func displaysLayeredFailure(_ reason: String) -> Bool {
+        layeredScopeIsCurrent
+            && interruptedLayeredDownloads.values.contains {
+                if case .failed(let failure) = $0.status { return failure == reason }
+                return false
+            }
+    }
+
+    func dismissLayeredInterruption(_ slug: String) {
+        layeredAccountChanged()
+        guard layeredScopeIsCurrent, layeredRuns[slug] == nil else { return }
+        if let interrupted = interruptedLayeredDownloads[slug], case .failed(let reason) = interrupted.status,
+            lastError == reason
+        {
+            lastError = nil
+        }
+        interruptedLayeredDownloads[slug] = nil
+    }
 
     func readableInstall(_ slug: String) -> LayeredSelection? {
         let now = Date()
@@ -1187,6 +1273,7 @@ final class OfflineStore {
     func layeredStatus(_ slug: String) -> OfflineCollectionStatus {
         guard layeredScopeIsCurrent else { return .notInstalled }
         if layeredRuns[slug] != nil { return layeredProgress[slug] ?? .verifying }
+        if let interrupted = interruptedLayeredDownloads[slug] { return interrupted.status }
         guard let installed = installedLayered[slug], installed.arabic.access.allowsReading(at: Date()) else {
             return .notInstalled
         }
@@ -1221,7 +1308,7 @@ final class OfflineStore {
         guard !Task.isCancelled, layeredScopeIsCurrent, layeredSession == session,
             layeredCatalogRequest == nil, !layeredCatalogOffline
         else { return }
-        if layeredCatalog.isEmpty {
+        if !layeredCatalogLoaded {
             await loadLayeredCatalog(after: nil, singlePage: true)
         } else if let cursor = layeredCursor {
             await loadLayeredCatalog(after: cursor, singlePage: true)
@@ -1250,6 +1337,40 @@ final class OfflineStore {
         do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
         guard cursor == layeredCursor else { return }
         await loadLayeredCatalog(after: cursor)
+    }
+
+    /// Explicit Settings discovery: fetch at most six lightweight catalog pages
+    /// per visit/retry. Never query every edition's manifest to populate menus.
+    /// A cached taxonomy is not proof that the current admitted catalog ended.
+    /// Only a successful catalog fetch with a nil continuation proves exhaustion.
+    var layeredCatalogIncomplete: Bool {
+        layeredScopeIsCurrent && layeredClient != nil
+            && (!layeredCatalogLoaded || layeredCursor != nil || layeredCatalogOffline)
+    }
+
+    func discoverSettingsSources() async {
+        layeredAccountChanged()
+        guard layeredClient != nil, layeredScopeIsCurrent else { return }
+        let session = layeredSession
+        let installation = layeredInstallation
+        func remainsCurrent() -> Bool {
+            !Task.isCancelled && layeredScopeIsCurrent && layeredSession == session
+                && layeredInstallation === installation
+        }
+        // A navigation refresh may be finishing; don't race it or reset its page.
+        for _ in 0..<6 where layeredCatalogRequest != nil {
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+        }
+        guard remainsCurrent(), layeredCatalogRequest == nil else { return }
+        var visited = Set<String>()
+        for _ in 0..<6 {
+            guard remainsCurrent(), layeredCatalogRequest == nil else { return }
+            let cursor = layeredCursor
+            guard layeredCatalogIncomplete else { return }
+            guard visited.insert(cursor ?? "").inserted else { return }
+            await loadLayeredCatalog(after: cursor, singlePage: true)
+            guard remainsCurrent(), layeredCursor != cursor else { return }
+        }
     }
 
     private func loadContentCatalogPage(after: String?) async {

@@ -286,7 +286,7 @@ class ConvexRepository internal constructor(
     }
 
     internal fun layeredGeneration(automatic: Boolean = false): LayeredGenerationTransport {
-        val mode = if (automatic) mapOf("automatic" to true) else emptyMap()
+        val mode = if (automatic) mapOf("background" to true) else emptyMap()
         return object : LayeredGenerationTransport {
             override suspend fun resolveOpened(
                 target: LayeredGenerationTarget,
@@ -296,7 +296,9 @@ class ConvexRepository internal constructor(
                 if (subject != null) requireLayeredGenerationSubject(subject)
                 val args = mutableMapOf<String, Any>("target" to target.arguments())
                 if (subject != null) args["expectedSubject"] = subject
-                if (!automatic) {
+                if (automatic) {
+                    args["background"] = true
+                } else {
                     args["manual"] = true
                     if (translationDigest != null) {
                         args["expectedTranslationManifestSHA256"] = translationDigest
@@ -342,9 +344,9 @@ class ConvexRepository internal constructor(
             }
 
             override suspend fun proof(challenge: GenerationChallenge): Map<String, String> {
-                if (!automatic) return generationRequest.proof(challenge)
-                require(challenge.allowUnavailable && challenge.playProjectNumber == null)
-                return mapOf("kind" to "unavailable")
+                // The shipping automatic path uses the same hardware challenge as
+                // manual generation; the backend alone permits development proofs.
+                return generationRequest.proof(challenge)
             }
 
             override suspend fun start(
@@ -380,7 +382,9 @@ class ConvexRepository internal constructor(
                         mapOf("jobId" to jobId)
                     ).combine(authState) { status, _ ->
                         requireLayeredGenerationSubject(subject)
-                        status
+                        // Isolated synthetic responses never belong in the reader,
+                        // even if a preview backend happens to have a fixture cached.
+                        status?.takeUnless { it.result?.model == "local-fixture" }
                     }.collect { emit(it) }
                 }.flowOn(Dispatchers.IO)
 
