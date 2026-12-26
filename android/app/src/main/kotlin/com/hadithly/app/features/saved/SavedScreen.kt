@@ -250,7 +250,10 @@ internal fun SavedScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Icon(Icons.Filled.Folder, null, tint = colors.textPrimary)
-                                    Text((folderCounts[folder.id] ?: 0).toString(), color = colors.textPrimary)
+                                    Text(
+                                        (folderCounts[folder.id] ?: 0).toString(),
+                                        color = colors.textPrimary
+                                    )
                                 }
                                 Text(
                                     folder.name,
