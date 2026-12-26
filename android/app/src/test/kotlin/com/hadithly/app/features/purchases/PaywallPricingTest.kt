@@ -21,6 +21,23 @@ class PaywallPricingTest {
         assertNull(PaywallPricing.formatAnnualMonthlyEquivalent(24_990_000, "invalid", Locale.US))
     }
 
+    @Test
+    fun fallbackUsesTheStoreCurrencyMinorUnitsEvenWithADifferentAppLocale() {
+        assertEquals(
+            "$2.08",
+            PaywallPricing.formatAnnualMonthlyEquivalent(24_990_000, "USD", Locale.JAPAN)
+        )
+        assertEquals(
+            "¥2,083",
+            PaywallPricing.formatAnnualMonthlyEquivalent(24_999_999_999, "JPY", Locale.US)
+        )
+        assertEquals(
+            "KWD2.083",
+            PaywallPricing.formatAnnualMonthlyEquivalent(24_990_000, "KWD", Locale.US)
+        )
+        assertNull(PaywallPricing.formatAnnualMonthlyEquivalent(24_990_000, "XXX", Locale.US))
+    }
+
     @Test fun calculatesSavingsFromTheCurrentMonthlyAndAnnualStorePrices() {
         assertEquals(30, PaywallPricing.annualSavingsPercent(2_990_000, "USD", 24_990_000, "USD"))
         assertEquals(17, PaywallPricing.annualSavingsPercent(2_990_000, "USD", 29_880_000, "USD"))

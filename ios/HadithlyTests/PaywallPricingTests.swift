@@ -67,6 +67,11 @@ final class PaywallPricingTests: XCTestCase {
             monthlyPrice: 0, monthlyCurrencyCode: "USD",
             annualPrice: Decimal(string: "24.99")!, annualCurrencyCode: "USD"
         ))
+        XCTAssertNil(
+            PaywallPricing.annualSavingsPercent(
+                monthlyPrice: Decimal(string: "2.99")!, monthlyCurrencyCode: "",
+                annualPrice: Decimal(string: "24.99")!, annualCurrencyCode: ""
+            ))
     }
 }
 

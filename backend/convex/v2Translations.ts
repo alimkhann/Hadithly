@@ -35,7 +35,7 @@ const releaseArgs = { collectionSlug: v.string(), contentVersion: v.string() };
 const passageArgs = { ...releaseArgs, canonicalId: v.string() };
 const processingArgs = { ...passageArgs, locale: v.string() };
 const processingTarget = v.object(processingArgs);
-const sharedTranslation = v.object({
+export const sharedTranslation = v.object({
   revisionId: v.id("v2TranslationRevisions"),
   originalRevision: v.string(),
   locale: v.string(),

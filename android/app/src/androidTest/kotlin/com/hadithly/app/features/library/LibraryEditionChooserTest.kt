@@ -2,6 +2,7 @@ package com.hadithly.app.features.library
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -69,6 +70,8 @@ class LibraryEditionChooserTest {
         val cursor = mutableStateOf<String?>("page-one")
         val requested = mutableListOf<String>()
         var opened: Pair<String, String>? = null
+        val preferred = mutableStateOf(emptyMap<String, String>())
+        var writes = 0
         compose.setContent {
             LocalizedPreview(ReaderTheme.DARK, "en") {
                 LibraryContent(
@@ -90,6 +93,11 @@ class LibraryEditionChooserTest {
                     },
                     layeredCursor = "layered-cursor",
                     onLayeredContinuation = { requested += it },
+                    preferredEditions = preferred.value,
+                    onRememberEdition = { tag, slug ->
+                        preferred.value += tag to slug
+                        writes++
+                    },
                     onOpenCollection = { slug, name, _ -> opened = slug to name }
                 )
             }
@@ -107,7 +115,23 @@ class LibraryEditionChooserTest {
 
         compose.onNodeWithTag("library.editions.open.bukhari").performClick()
         compose.onNodeWithTag("library.editions").assertIsDisplayed()
+        compose.onNodeWithTag("library.edition.fawaz-ara-bukhari").assertIsSelected()
         compose.onNodeWithTag("library.edition.fawaz-ara-bukhari1").performClick()
+        compose.onNodeWithTag("library.edition.fawaz-ara-bukhari1").assertIsSelected()
+        compose.runOnIdle { assertEquals(0, writes) }
+        compose.onNodeWithContentDescription("Cancel").performClick()
+        compose.onNodeWithTag("library.editions").assertDoesNotExist()
+        compose.onNodeWithTag("library.editions.open.bukhari").performClick()
+        compose.onNodeWithTag("library.edition.fawaz-ara-bukhari").assertIsSelected()
+        compose.onNodeWithTag("library.edition.fawaz-ara-bukhari1").performClick()
+        compose.onNodeWithTag("library.editions.save").performClick()
+        compose.onNodeWithTag("library.editions").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(1, writes)
+            assertEquals("fawaz-ara-bukhari1", preferred.value["bukhari"])
+            assertEquals("fawaz-ara-bukhari" to "Sahih al Bukhari", opened)
+        }
+        compose.onNodeWithTag("library.collection.bukhari").performClick()
         compose.runOnIdle { assertEquals("fawaz-ara-bukhari1" to "Sahih al Bukhari", opened) }
     }
 }

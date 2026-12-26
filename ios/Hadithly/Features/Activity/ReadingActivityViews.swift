@@ -555,7 +555,7 @@ struct ReadingActivitySheet: View {
         ) {
             activityText("track")
         }
-        .tint(.green)
+        .toggleStyle(SettingsToggleStyle())
         .accessibilityIdentifier("activity.tracking")
     }
 

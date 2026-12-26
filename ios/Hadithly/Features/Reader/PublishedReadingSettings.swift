@@ -8,27 +8,26 @@ struct PublishedReadingSettings: View {
     @State private var landing: ReviewedReferenceLanding?
     @State private var lookingUp = false
 
-    private var choices: [LayeredLocalePage.Coverage] { reader.publishedChoices }
     var body: some View {
-        let editions = Dictionary(grouping: choices, by: \.locale)
-        let languages = SupportedLanguages.ordered(
-            available: Array(editions.keys) + LayeredPrivateTranslation.locales + ["ar", reader.language])
         List {
             Section {
-                ReaderLanguagePicker(
-                    languages: languages,
-                    selection: Binding(get: { reader.language }, set: reader.selectPublishedLanguage)
-                )
+                NavigationLink {
+                    ReaderLanguageAndSourcePicker(
+                        selection: Binding(get: { reader.language }, set: reader.selectPublishedLanguage),
+                        available: reader.publishedTranslationLocales, reader: reader)
+                } label: {
+                    ReaderLanguageRow(selection: reader.language)
+                }
+                .accessibilityLabel("Reading language")
+                .accessibilityValue(Text(verbatim: SupportedLanguages.language(for: reader.language).name))
                 .accessibilityIdentifier("reader.translationLanguages")
                 ReadingTextPicker(store: environment.preferences, prefix: "reader")
-                AutomaticTranslationControl(store: environment.preferences, prefix: "reader")
             } header: {
                 Text("Reading")
             }
             .listRowBackground(ReaderSheetRow())
             if reader.language != "ar" {
                 DisclosureGroup("Advanced") {
-                    PublishedSourceMenu(reader: reader)
                     Toggle(
                         "Allow another edition for missing passages",
                         isOn: Binding(
@@ -150,73 +149,66 @@ private struct DownloadReadingLayer: View {
     }
 }
 
-struct ReaderTranslationChoices: View {
-    let reader: ReaderModel
-    @Environment(AppEnvironment.self) private var environment
-    @Environment(\.readerPalette) private var palette
+/// One deliberate language selection surface for Reader, its text settings and
+/// global reading preferences. The exact publisher stays separate from locale.
+struct ReaderLanguageAndSourcePicker: View {
+    @Binding var selection: String
+    var available: [String]?
+    var reader: ReaderModel?
+    var prefix = "reader"
+    var onFinished: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.locale) private var locale
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var query = ""
 
-    private var languages: [ReadingLanguage] {
-        let available = reader.publishedTranslationLocales
-        let ordered = SupportedLanguages.ordered(available: available)
-        return SupportedLanguages.matching(query, in: ordered, locale: locale)
+    private var availableLocales: [String] {
+        if let reader, reader.isLayeredReading {
+            return Array(Set((available ?? []) + ["ar", selection]))
+        }
+        return available ?? SupportedLanguages.all.map(\.code)
     }
 
     var body: some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            if let reader, reader.isLayeredReading, selection != "ar" {
+                PublishedSourceMenu(reader: reader)
+                    .padding(Theme.Spacing.lg)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background { ReaderSheetMaterial() }
+                    .clipShape(Theme.Shape.control)
+                    .padding(.horizontal, Theme.Spacing.xl)
+            }
+            LanguagePickerView(
+                selection: Binding(get: { selection }, set: select),
+                available: availableLocales, title: nil, identifierPrefix: "\(prefix).language",
+                settingsList: true, settingsContext: true
+            )
+        }
+        .nativeSheetTopEdgeBlur()
+        .padding(.top, Theme.Spacing.xs)
+        .navigationTitle("Reading language")
+        .appBarTypography()
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func select(_ code: String) {
+        selection = code
+        if reader?.isLayeredReading != true {
+            if let onFinished { onFinished() } else { dismiss() }
+        }
+    }
+}
+
+struct ReaderTranslationChoices: View {
+    let reader: ReaderModel
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
         NavigationStack {
-            List {
-                let matches = languages
-                if matches.isEmpty {
-                    Text("No results").foregroundStyle(palette.textSecondary)
-                        .listRowBackground(ReaderSheetRow())
-                }
-                ForEach(matches) { language in
-                    Button {
-                        select(language.code)
-                    } label: {
-                        HStack(spacing: Theme.Spacing.md) {
-                            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                                Text(verbatim: language.name)
-                                    .foregroundStyle(palette.textPrimary)
-                                if let localName = locale.localizedString(forIdentifier: language.code),
-                                    localName.localizedCaseInsensitiveCompare(language.name) != .orderedSame
-                                {
-                                    Text(verbatim: localName).appFont(.caption).foregroundStyle(palette.textSecondary)
-                                }
-                            }
-                            Spacer()
-                            Image(systemName: reader.language == language.code ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(
-                                    reader.language == language.code ? palette.interactive : palette.textSecondary
-                                )
-                                .accessibilityHidden(true)
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(reader.language == language.code ? .isSelected : [])
-                    .accessibilityIdentifier("reader.language.\(language.code)")
-                }
-                .listRowBackground(ReaderSheetRow())
-            }
-            .scrollContentBackground(.hidden)
-            .nativeSheetTopEdgeBlur()
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if reader.isLayeredReading, reader.language != "ar", query.isEmpty {
-                    PublishedSourceMenu(reader: reader)
-                        .padding(.horizontal, Theme.Spacing.lg)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background { ReaderSheetMaterial() }
-                }
-            }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
-            .navigationTitle("Translation")
-            .appBarTypography()
-            .navigationBarTitleDisplayMode(.inline)
+            ReaderLanguageAndSourcePicker(
+                selection: Binding(get: { reader.language }, set: reader.selectPublishedLanguage),
+                available: reader.publishedTranslationLocales, reader: reader, onFinished: { dismiss() }
+            )
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }.accessibilityIdentifier("reader.settings.close")
@@ -226,14 +218,6 @@ struct ReaderTranslationChoices: View {
         .tint(palette.interactive)
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
-    }
-
-    private func select(_ code: String) {
-        reader.selectPublishedLanguage(code)
-        query = ""
-        if !reader.isLayeredReading || reader.publishedChoices.filter({ $0.locale == code }).count <= 1 {
-            dismiss()
-        }
     }
 }
 

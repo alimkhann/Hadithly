@@ -25,10 +25,11 @@ enum PaywallPricing {
         annualCurrencyCode: String?
     ) -> Int? {
         guard monthlyPrice > 0,
-              annualPrice >= 0,
-              let monthlyCurrencyCode,
-              let annualCurrencyCode,
-              monthlyCurrencyCode.caseInsensitiveCompare(annualCurrencyCode) == .orderedSame else { return nil }
+            annualPrice >= 0,
+            let monthlyCurrencyCode, hasLocalizedCharge(monthlyCurrencyCode),
+            let annualCurrencyCode, hasLocalizedCharge(annualCurrencyCode),
+            monthlyCurrencyCode.caseInsensitiveCompare(annualCurrencyCode) == .orderedSame
+        else { return nil }
 
         let twelveMonths = monthlyPrice * 12
         guard annualPrice < twelveMonths else { return nil }

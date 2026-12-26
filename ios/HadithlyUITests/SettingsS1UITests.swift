@@ -48,6 +48,7 @@ final class SettingsS1UITests: XCTestCase {
         app.enterSettingsFromProfile()
         let settings = app.buttons["settings.row.appLanguage"]
         XCTAssertTrue(settings.waitForExistence(timeout: timeout))
+        XCTAssertFalse(appearance.exists, "Appearance already has its own route in Profile")
         for (id, target) in [
             ("settings.row.appLanguage", "settings.uiLanguage.search"),
             ("settings.row.hadithTranslation", "settings.language.search"),
@@ -61,6 +62,36 @@ final class SettingsS1UITests: XCTestCase {
         }
         app.closeProfileHub()
         XCTAssertTrue(todayProfile.isHittable)
+    }
+
+    func testSimulatedPlusManagementIsPreviewOnly() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-NativeFinishingFixture", "-IsolatedReaderFixture", "-NoLiveInjection",
+            "-debug.simulatedPlan", "pro",
+        ]
+        app.launchEnvironment = [
+            "HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "settings-auth",
+            "FINISH_THEME": "dark", "FINISH_LOCALE": "en",
+        ]
+        app.launch()
+        let avatar = app.buttons["today.settings"]
+        XCTAssertTrue(avatar.waitForExistence(timeout: timeout))
+        avatar.tap()
+        app.enterSettingsFromProfile()
+        let subscription = app.buttons["settings.row.subscription"]
+        scrollUntilHittable(subscription, in: app)
+        subscription.tap()
+        let preview = app.descendants(matching: .any)["settings.subscription.preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: timeout))
+        let manage = app.buttons["settings.subscription.manage"]
+        let restore = app.buttons["settings.subscription.restore"]
+        XCTAssertTrue(manage.waitForExistence(timeout: timeout))
+        XCTAssertTrue(restore.exists)
+        XCTAssertFalse(manage.isEnabled)
+        XCTAssertFalse(restore.isEnabled)
+        XCTAssertFalse(app.descendants(matching: .any)["settings.subscription.active"].exists)
+        app.terminate()
     }
 
     func testSignedOutSettingsNavigatesEveryDestination() throws {

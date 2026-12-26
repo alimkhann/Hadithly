@@ -7,18 +7,21 @@ import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.data.ReaderHadith
+import com.hadithly.app.core.data.ReaderPageResult
 import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.data.ReaderPrefetch.EntryFetch
 import com.hadithly.app.core.offline.LayeredEdition
 import com.hadithly.app.core.offline.sourceSectionNumber
+import com.hadithly.app.core.preferences.ReaderPageTurn
 import com.hadithly.app.features.reader.BookmarkPlacement
 import com.hadithly.app.features.reader.CONFIRMED_TAP_TIMEOUT_MILLIS
 import com.hadithly.app.features.reader.ReaderHapticKind
 import com.hadithly.app.features.reader.ReaderHaptics
+import com.hadithly.app.features.reader.ReaderPagePills
+import com.hadithly.app.features.reader.ReaderShare
 import com.hadithly.app.features.reader.ReaderVerticalLanding
 import com.hadithly.app.features.reader.ReaderVerticalLandingPage
 import com.hadithly.app.features.reader.ReaderVerticalLandingRequest
-import com.hadithly.app.features.reader.ReaderShare
 import com.hadithly.app.features.reader.bookmarkDialogRows
 import com.hadithly.app.features.reader.bookmarkPlacementTargets
 import com.hadithly.app.features.reader.pagePillsForPage
@@ -35,7 +38,6 @@ import com.hadithly.app.features.reader.volumeHeaderTitle
 import com.hadithly.app.features.reader.volumePillFillFraction
 import com.hadithly.app.features.reader.volumeProgressFraction
 import com.hadithly.app.features.reader.volumeTitleForDisplay
-import com.hadithly.app.features.reader.volumeCornerTitle
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -349,6 +351,30 @@ class ReaderR6Round3Test {
         assertEquals(settled, second)
     }
 
+    @Test
+    fun `sparse layered volume pills name the same available neighbor as swipe`() {
+        val volumes = listOf(
+            OutlineVolume(volumeId = "1", title = "The Book of Faith", hadithCount = 4.0),
+            OutlineVolume(volumeId = "2", title = "Unavailable section", hadithCount = 0.0),
+            OutlineVolume(volumeId = "3", title = "Book of Prayer", hadithCount = 6.0),
+            OutlineVolume(volumeId = "4", title = "Unavailable ending", hadithCount = 0.0)
+        )
+        val page = listOf(ReaderPageResult(page = 1.0))
+        val first = pagePillsForPage(0, page, volumes, "1", skipEmptyVolumes = true)
+        assertNull(first.previous)
+        assertEquals("Book of Prayer", first.next?.label)
+        assertEquals(ReaderPagePills.Target.VolumeFirst("3"), first.next?.target)
+        val next = ReaderPagePills.neighboringVolume(ReaderPageTurn.NEXT, volumes, "1", true)
+        assertEquals("3", next?.volumeId)
+        val last = pagePillsForPage(0, page, volumes, "3", skipEmptyVolumes = true)
+        assertNull(last.next)
+        assertEquals("The Book of Faith", last.previous?.label)
+        assertEquals(ReaderPagePills.Target.VolumeLast("1"), last.previous?.target)
+        assertNull(ReaderPagePills.neighboringVolume(ReaderPageTurn.NEXT, volumes, null, true))
+        val legacy = pagePillsForPage(0, page, volumes, "1")
+        assertEquals(ReaderPagePills.Target.VolumeFirst("2"), legacy.next?.target)
+    }
+
     // Search mapping
 
     @Test
@@ -420,6 +446,31 @@ class ReaderR6Round3Test {
     }
 
     // R6 fix round: actual volume names, pill fills, haptic mapping
+
+    @Test
+    fun `named volume is not replaced by its first chapter`() {
+        val named = OutlineVolume(
+            volumeId = "2",
+            title = "The Book of Prayer",
+            firstChapterTitle = "Call to prayer",
+            hadithCount = 5.0
+        )
+        assertEquals("The Book of Prayer", volumeHeaderTitle(named))
+        val generic = OutlineVolume(
+            volumeId = "2",
+            title = "Volume 2",
+            firstChapterTitle = "Belief",
+            chapters = listOf(
+                OutlineChapter(
+                    title = "Belief",
+                    arabicTitle = "كتاب الإيمان",
+                    firstProviderHadithId = "8"
+                )
+            )
+        )
+        assertEquals("Belief", volumeHeaderTitle(generic))
+        assertEquals("كتاب الإيمان", volumeHeaderTitle(generic, arabicOnly = true))
+    }
 
     @Test
     fun `volume header prefers the source first chapter title`() {

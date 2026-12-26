@@ -354,6 +354,39 @@ final class ReaderR6Round3Tests: XCTestCase {
             "The Book of Faith")
     }
 
+    func testHeadingLanguageFollowsReadingModeRatherThanAppLocale() {
+        var preferences = ReaderPreferences()
+        preferences.arabicVisible = true
+        preferences.translationVisible = false
+        preferences.translationLocale = "ru"
+        let englishApp = Locale(identifier: "en")
+        let arabic = AppLocalization.format("Volume %lld", locale: Locale(identifier: "ar"), 2)
+        XCTAssertEqual(localizedVolumeTitle("Volume 2", preferences: preferences, locale: englishApp), arabic)
+        XCTAssertEqual(localizedVolumeCornerTitle("Volume 2", preferences: preferences, locale: englishApp), arabic)
+        preferences.translationVisible = true
+        XCTAssertEqual(localizedVolumeTitle("Volume 2", preferences: preferences, locale: englishApp), "Том 2")
+        XCTAssertEqual(localizedVolumeCornerTitle("Volume 2", preferences: preferences, locale: englishApp), "Том 2")
+        XCTAssertEqual(
+            localizedVolumeTitle("The Book of Faith", preferences: preferences, locale: englishApp),
+            "The Book of Faith")
+    }
+
+    func testNamedVolumeRetainsItsOwnTitleInsteadOfFirstChapter() {
+        let named = OutlineVolume(
+            volumeId: "2", title: "The Book of Prayer", firstChapterTitle: "Call to prayer", hadithCount: 5)
+        XCTAssertEqual(ReaderVolumeHeaderTitle.actualTitle(volume: named), "The Book of Prayer")
+        let generic = OutlineVolume(
+            volumeId: "2", title: "Volume 2", firstChapterTitle: "Belief", hadithCount: 3,
+            chapters: [
+                OutlineChapter(
+                    chapterId: "42", title: "Belief", arabicTitle: "كتاب الإيمان",
+                    hadithCount: 3, firstProviderHadithId: "8")
+            ])
+        XCTAssertEqual(
+            ReaderVolumeHeaderTitle.actualTitle(volume: generic, arabicVisible: true, translationVisible: false),
+            "كتاب الإيمان")
+    }
+
     func testVolumeNumberParsesOnlyVolumeN() {
         XCTAssertEqual(ReaderVolumeTitle.volumeNumber(in: "Volume 2"), 2)
         XCTAssertEqual(ReaderVolumeTitle.volumeNumber(in: "volume 97"), 97)
@@ -363,7 +396,7 @@ final class ReaderR6Round3Tests: XCTestCase {
         XCTAssertNil(ReaderVolumeTitle.volumeNumber(in: "Volume 2 Extra"))
     }
 
-    func testVolumeTitleLocalizesOnlyInArabicOnlyMode() {
+    func testVolumeTitleLocalizesGenericTitleInEveryMode() {
         let format: (Int) -> String = { "VOLUME-\($0)" }
         // Arabic-only renders the localized name.
         XCTAssertEqual(
@@ -373,20 +406,20 @@ final class ReaderR6Round3Tests: XCTestCase {
             ),
             "VOLUME-2"
         )
-        // Every other mode keeps the outline title untouched.
+        // Mixed and translation-only use the selected reading-language formatter too.
         XCTAssertEqual(
             ReaderVolumeTitle.displayTitle(
                 title: "Volume 2", arabicVisible: true, translationVisible: true,
                 localizedFormat: format
             ),
-            "Volume 2"
+            "VOLUME-2"
         )
         XCTAssertEqual(
             ReaderVolumeTitle.displayTitle(
                 title: "Volume 2", arabicVisible: false, translationVisible: true,
                 localizedFormat: format
             ),
-            "Volume 2"
+            "VOLUME-2"
         )
         // Unparseable titles are never rewritten.
         XCTAssertEqual(

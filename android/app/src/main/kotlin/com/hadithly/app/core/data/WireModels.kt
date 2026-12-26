@@ -59,6 +59,10 @@ data class ReaderHadith(
     @Transient internal val arabicManifestDigest: String? = null,
     @Transient val layeredPrimaryNumber: String? = null
 ) {
+    val rangeDisplayNumber: String?
+        get() = (if (provider == "layered") layeredPrimaryNumber else providerHadithId)
+            ?.takeIf { it.isNotBlank() }
+
     internal val readingReference: String
         get() = if (provider == "layered") {
             layeredPrimaryNumber?.let { "$collectionName · $it" } ?: collectionName
@@ -112,9 +116,27 @@ data class OutlineVolume(
     val chapters: List<OutlineChapter> = emptyList(),
     val minProviderHadithId: String? = null,
     val maxProviderHadithId: String? = null,
-    @Transient val sourceSectionNumber: Int? = null
+    @Transient val sourceSectionNumber: Int? = null,
+    val firstChapterArabicTitle: String? = null
 ) {
     val displayTitle: String get() = title.ifEmpty { volumeId }
+
+    val navigationTitle: String
+        get() {
+            val name = title.trim()
+            if (name.isNotEmpty() &&
+                !Regex("^Volume\\s+\\d+$", RegexOption.IGNORE_CASE).matches(name) &&
+                name != volumeId
+            ) {
+                return name
+            }
+            (firstChapterTitle ?: chapters.firstOrNull()?.title)?.takeIf {
+                it.isNotBlank()
+            }?.let { return it }
+            if (name.isNotEmpty() && name != volumeId) return name
+            val number = volumeId.removePrefix("volume-").toIntOrNull()
+            return if (number != null && number > 0) "Volume $number" else "Volume"
+        }
 }
 
 /** Source label ranges take precedence over counts from older outlines. */

@@ -78,8 +78,8 @@ delta, current quota, search-index size, or permission to distribute. It never
 selects a deployment.
 
 The existing authenticated Convex artifact route remains the default. The
-[private Dev edge module](../scripts/content/layered-r2-edge.mjs) is a separate,
-off-by-default delivery path: it sends the user's bearer token to the configured
+[private edge module](../scripts/content/layered-r2-edge.mjs) is a separate,
+off-by-default delivery path for exact, paired Dev and Production origins: it sends the user's bearer token to the configured
 Convex site `/content/layered-access/<arabic-manifest>/<layer-manifest>/<object>`
 for a fresh, bodyless 204 authorization receipt. The exact R2 key is derived from
 the authorized digest, not provided by the caller. The Worker checks the R2's
@@ -110,9 +110,149 @@ pass the same exact control-plane site origin as `HADITHLY_LAYERED_EDGE_CONVEX_S
 configured HTTPS site and a Clerk test publishable key, and only send bearer
 tokens to the fixed first-party Dev host. TestFlightBeta also requires its already-validated Development Clerk issuer,
 protected cohort flag and approved fingerprint. Ordinary production releases,
-guests and local LAN builds keep their existing routes. If edge returns 404/503 or is unreachable,
-the client may retry through the independently authorized Convex route. A digest
-failure is not accepted or retried as valid content.
+guests and local LAN builds keep their existing routes unless a separately
+approved production build opts into the protected schema 3 transport. If edge
+returns 404/503 or is unreachable, the client may retry through the independently
+authorized Convex route. Redirects, nonavailability HTTP statuses, cancellation
+and digest failures are not accepted or retried as valid content.
+
+### Production edge preparation (not activated)
+
+The production pair is exactly `https://giddy-ox-648.eu-west-1.convex.site`
+and `https://content.hadithly.app` (the intended new first-party content
+hostname; availability and TLS are not established here). It is not an alias
+for the Dev Worker. Create a separate production Worker path and bind it to
+the approved private production corpus bucket before an authorized cutover.
+Never point the Dev Worker, account tokens or bucket at the production route.
+
+Use the same R2 and account-only Convex flags below, plus the edge flag and
+`HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED=true` on the exact production Convex
+deployment and its paired Worker. All must be explicitly approved and configured;
+the additional production flag defaults off. Worker `CONVEX_SITE_ORIGIN` and
+`EDGE_ORIGIN` must match the compiled pair; it rejects mixed or attacker
+origins before forwarding any bearer token or reading R2. Retain the Convex
+artifact route as an independently authorized fallback during rollout.
+
+A released native build still requires its correct production Clerk SDK key
+for `clerk.hadithly.app`. Gate the transport with an exact, independently
+reviewed 64-hex cohort fingerprint (a build approval marker, not a credential or
+a grant):
+
+| Build | Explicit configuration |
+| --- | --- |
+| iOS Release | `HADITHLY_LAYERED_EDGE_PRODUCTION_ENABLED=YES`, `HADITHLY_LAYERED_EDGE_PRODUCTION_SITE_ORIGIN=https://giddy-ox-648.eu-west-1.convex.site`, `HADITHLY_LAYERED_EDGE_PRODUCTION_COHORT_APPROVAL=<reviewed fingerprint>` |
+| Android publishable Release | `-PhadithlyLayeredEdgeProductionEnabled=true`, `-PhadithlyLayeredEdgeProductionSite=https://giddy-ox-648.eu-west-1.convex.site`, `-PhadithlyLayeredEdgeProductionCohortApproval=<reviewed fingerprint>` |
+
+Debug, local QA, automation, TestFlightBeta (Dev), debug-signed release and
+wrong-issuer builds cannot opt into the Production path. Omit all production
+edge settings for an ordinary build. The fingerprint is not shipped.
+This transport flag is separate from the existing protected schema 2 build
+setting. No publication pointer, public grant, collection right, AI processing
+scope or account invitation is added by this code. The production route remains
+available only to a current, authorized account with exact manifest grants;
+ordinary public/guest distribution requires its own reviewed rights and rollout.
+
+Before any production cutover, establish actual schema 3 Dev evidence using
+one explicitly approved edition and two isolated test accounts. Stage immutable
+objects with verified R2 SHA-256 and pin base and translation grants; never
+overwrite old objects just to make their checksums eligible. Verify on each
+native platform that online cold and repeated warm read, exact range and
+conditional requests, a binary search index chunk, offline install and airplane
+mode reopen return verified bytes. Verify wrong-account, revoked and expired
+grants fail before R2 access; test a permitted fallback on an unavailable route,
+invalid checksum handling, wrong-origin denial, and disabled feature flags.
+Do not expose public R2 URLs, enable shared caching, or log authorization headers.
+
+Measure the same ten-page and offline-install workload with proxy and direct
+edge in the authorized Dev cohort; capture Convex request counts, DB read
+bytes, HTTP action transfer and execution time, R2 GET/HEAD counts and bytes,
+and native transferred bytes separately, including cold/warm plus idle
+controls. Confirm that the 204 route returns no object body. The earlier
+schema 2 Dev origin rehearsal and mocked edge contract are not live schema 3
+acceptance. No hosting price, bill or production activation is inferred from a
+mock test.
+
+### Bounded artifact membership (optional, account-only)
+
+The direct edge and the Convex proxy share the same protected artifact
+authorization query. For sufficiently large manifests, an operator can opt
+into its compact, immutable artifact-membership proof. This avoids reading
+one or two full manifest documents for every Arabic/translation object.
+It does not cache grants, omit source checks, or skip search-index approval.
+The global object registry alone is never membership evidence.
+
+The projection is created **only in the verified activation transaction**.
+The existing activation verifies registered objects, and hosted R2 activation
+verifies actual object bytes and the activation receipt. The projection binds
+the exact immutable manifest digest, release ID, publication, and anchor grant
+and its activation-time expiry. An SHA-256 first-hex-digit bucket contains at most 128 exact object receipts;
+each bucket has its own verified digest. The authority contains at most 16
+bucket digests. The compact path still consults live grant, license, reader
+identity, invitation generation, active Arabic and translation pointers, and
+the immutable object registry. Search chunks retain their independent
+current grant and withdrawal checks. Missing or invalid proof for an
+expected bucket denies that artifact before R2 is read.
+
+Only the current primary Arabic, translation or translated-outline pointer
+slot can use a compact authority. Old writers already clear these pointers
+when they withdraw, expire or renew their active release, so a stale proof
+cannot bypass the original full-row authorization even if its epoch was
+accidentally reused. Historical and alternate-edition access always checks
+the full release authority, preserving any still-valid direct or invited
+grants. Expired compact anchor receipts also fall back, including expiry
+and same-edition reactivation by a pre-projection writer. Live grant and
+license reads remain mandatory.
+
+This optimization is separately off by default. On an independently approved
+hosted test deployment, set
+`HADITHLY_LAYERED_ARTIFACT_AUTHORITY_ENABLED=true` and
+`HADITHLY_LAYERED_ARTIFACT_AUTHORITY_EPOCH=<new unique 64-hex rollout revision>`.
+Explicitly re-run verified activation for the chosen active R2 edition(s)
+to materialize the proof, including the matching translation. For missing
+projections, oversized buckets and small manifests that cannot benefit, the
+original full-manifest authorization remains available. The projection is
+only written if its serialized size plus the largest bucket is under 75% of
+the immutable manifest size. Every publication lifecycle transition clears
+its prior compact authority in the same database transaction. The grant
+renewal path has no compact authorization until verified activation succeeds
+with the new grant. Live license changes, grant revocation and expiry
+continue to deny immediately without waiting for any materialization.
+
+Rollback: turn the compact flag off before rolling back this code or
+restoring an older database snapshot. Rotate the epoch before re-enabling
+after rollback, deploy revision change affecting these writes, or restore.
+The active-pointer and expiry checks are additional defenses, not permission
+to bypass this rollout procedure. Re-verify activation and query parity in
+the new epoch; do not reuse an older
+authority projection. Epoch mismatches deliberately use the full authoritative
+manifest path. The direct-edge feature is independent and can remain off or
+be rolled back separately.
+
+Each benefiting release adds one compact authority and at most 16
+bucket records in the verified activation transaction. Buckets are immutable
+digest/size metadata, not passage copies; invalidation deletes the authority,
+and the bounded immutable buckets can be reused on exact renewal. A retired
+authority cannot authorize through its buckets. Small editions avoid the
+projection writes. This trades bounded one-time writes and metadata storage
+for smaller repeated authorization reads; it does not reduce the number of
+necessary live rights checks or R2 object transfers.
+
+Local synthetic evidence: for a 50-shard Arabic fixture, the full release
+document serialized to 21,643 bytes, compared with 3,502 bytes for the selected
+authority, one membership bucket and its bounded active pointer (84% less
+serialized input for this fixture, not a billed-byte measurement). The invited
+translation authorization used two full release indexed queries on the
+original/epoch-mismatched path versus zero full release queries/GETs, one
+membership bucket and two additional bounded pointer reads on the compact
+path, returning an identical receipt. The R2 mock confirms a full
+and range response each performs one object GET; 204 authorization, wrong
+account, withdrawal, and corrupted bucket cause no object read. Tests also
+exercise current invited grants, expiry, replaced/reinstated active pointers,
+independent search approval, dormant renewal with a new grant, and old-writer
+primary and alternate withdrawal with a same-epoch stale projection. The
+feature has not been activated or measured on a hosted deployment.
+
+### Private R2 staging configuration
 
 Configure the selected hosted Convex deployment with
 `HADITHLY_LAYERED_CONTENT_ENABLED`, `HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY`,
