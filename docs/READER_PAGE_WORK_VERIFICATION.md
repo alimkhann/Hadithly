@@ -52,7 +52,7 @@ destinations and does not provide a controlled latency comparison.
 
 ## Remaining reads
 
-The warm action still reads the whole cached volume before returning one page.
+At the November baseline, the warm action still read the whole cached volume before returning one page.
 A local Saved sample with 25 bookmarks made five owner-scoped collection
 reads and 25 individual hadith lookups. The compatibility reply was 28,903
 JSON bytes. Both native apps still subscribe to that reply. The bounded
@@ -123,3 +123,66 @@ cd backend
 HADITHLY_READER_VOLUME_REPORT=/tmp/hadithly-reader-volume.jsonl \
   npm test -- convex/readerVolumePage.test.ts
 ```
+
+
+## Exact compatibility layout
+
+December 26. The unchanged native Reader action can read an explicitly prepared
+legacy Sunnah.now volume layout. The existing volume index has no source chapter
+or numeric label ordering, and a fixed offset cannot reproduce the 5,200-character
+pagination budget. The layout contains the ordered cached document and provider
+IDs, display character lengths, and the original content hash; it contains no
+passage text and does not create a release or grant. The action still uses the
+current outline count and the same public signed-out Sunnah.now Reader boundary.
+It never uses another provider's row for the same label.
+
+Preparation is an internal operation over one already-cached volume. It requires
+an exact outline count, at most 2,048 rows, no duplicate or unsupported provider
+labels, and a successful scan within the 4 MiB read budget. No provider calls or
+writes to corpus rows are required. One query transaction reads the layout and
+the requested rows, and the normal writers invalidate the layout atomically
+when text, ordering or authenticity changes. A missing, superseded, oversized,
+incomplete, or unsupported layout falls back to the existing Reader. A layout
+does not change the existing rights model or claims in its rows.
+
+The path is **off by default**. For an authorized local or Development canary,
+first prepare the exact collection and volume with
+`hadiths:materializeLegacyReaderVolume`, then set
+`HADITHLY_LEGACY_READER_PAGE_LAYOUT=true` on that same deployment. Removal of the
+flag rolls back immediately; invalidated volumes must be prepared again
+explicitly. During rollout measure read bytes including outlines, layout
+preparation, fallbacks, and actual page mix. Do not deploy, enable or backfill
+against production using this verification.
+
+| Synthetic 800-row volume, same exact open | Legacy | Prepared |
+| --- | ---: | ---: |
+| Hadith documents read | 800 | 1 (one long passage fills this page) |
+| Layout documents read | 0 | 1 |
+| Serialized JSON bytes of counted DB documents | 1,217,907 | 63,100 |
+| Serialized JSON bytes of counted DB documents, next page | not measured | 63,452 (10 hadiths + layout) |
+
+These are local Convex-test document reads and JSON sizes, excluding the unchanged
+outline. They are not hosted billing bytes, storage receipts, or a latency
+claim. The original page key and content version, all passage IDs, and the public
+response match for the tested exact, ordinal, missing-label and out-of-range
+requests.
+
+## Legacy offline dumps
+
+The separate V1 [dump generator](../backend/convex/actions/offlineDumps.ts) reads
+an entire cached collection to produce a deterministic base JSON blob, then
+stores it in Convex file storage. It is an internal action, with no checked-in
+scheduled or native generator call. V1 translation delivery is disabled:
+the format has no per-translation rights and attribution binding. Existing V1
+base manifests can still return Convex storage URLs where their own current
+offline/public redistribution check allows it; the named Development exception
+does not authorize production redistribution.
+
+Do not redirect those old URLs to the schema 3 R2 delivery route: V1 has no
+exact edition/artifact grant binding and its eligible recipients and client file
+format differ. The R2-ready replacement is to select an existing, licensed,
+immutable schema 3 release through its own catalog and delivery grants. Before
+retiring V1 storage, verify supported clients no longer rely on V1 for their
+exact collection, including signed-out behavior, installed Saved/Continue
+references, and download/revoke in the intended environment. No live artifacts
+were copied, republished, or retired by this change.

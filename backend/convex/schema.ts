@@ -1,3 +1,4 @@
+import { readerVolumeLayoutFields } from "./lib/legacyReaderVolume";
 import { collectionOutlineStorage } from "./lib/outlineStorage";
 import { syncStreamSlot } from "./lib/librarySyncPolicy";
 import { purchaseAccess } from "./lib/revenueCat";
@@ -248,6 +249,9 @@ export default defineSchema({
       searchField: "englishText",
       filterFields: ["collectionSlug"],
     }),
+
+  legacyReaderVolumeLayouts: defineTable(readerVolumeLayoutFields)
+    .index("by_collection_and_volume", ["collectionSlug", "volumeId"]),
 
   dailySelections: defineTable({
     localDate: v.string(),
