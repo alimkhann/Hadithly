@@ -2,12 +2,12 @@
 
 import { convexTest } from "convex-test";
 import type { WithoutSystemFields } from "convex/server";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import schema from "./schema";
 import { authenticityForProviderHadith, type AuthenticityClaim } from "./lib/contentPolicy";
-import { DAILY_CANDIDATE_PAGE_SIZE } from "./lib/dailyEligibility";
+import * as dailyEligibility from "./lib/dailyEligibility";
 
 const modules = import.meta.glob("./**/*.ts");
 
@@ -163,7 +163,7 @@ describe("persisted daily selection", () => {
         authenticity: authenticityForProviderHadith("tirmidhi"),
         createdAt: 1_000,
       } as const;
-      for (let number = 1; number <= DAILY_CANDIDATE_PAGE_SIZE; number++) {
+      for (let number = 1; number <= dailyEligibility.DAILY_CANDIDATE_PAGE_SIZE; number++) {
         await ctx.db.insert("hadiths", {
           ...row,
           canonicalId: `sunnah_now:bukhari:${number}`,
@@ -179,12 +179,12 @@ describe("persisted daily selection", () => {
     });
 
     const first = await t.query(internal.hadiths.listDailyCandidates, {
-      collectionSlug: "bukhari", cursor: null, pageSize: DAILY_CANDIDATE_PAGE_SIZE,
+      collectionSlug: "bukhari", cursor: null, pageSize: dailyEligibility.DAILY_CANDIDATE_PAGE_SIZE,
     });
     expect(first).toEqual({ kind: "page", cursor: expect.any(String), candidates: [] });
     if (first.kind !== "page") throw new Error("First page unavailable");
     await expect(t.query(internal.hadiths.listDailyCandidates, {
-      collectionSlug: "bukhari", cursor: first.cursor, pageSize: DAILY_CANDIDATE_PAGE_SIZE,
+      collectionSlug: "bukhari", cursor: first.cursor, pageSize: dailyEligibility.DAILY_CANDIDATE_PAGE_SIZE,
     })).resolves.toMatchObject({
       kind: "page",
       candidates: [{ _id: eligibleId, canonicalId: "sunnah_now:bukhari:2000", providerHadithId: "2000" }],
@@ -277,6 +277,39 @@ describe("persisted daily selection", () => {
     expect(payload?.readerTarget).toEqual(today?.readerTarget);
     await t.run(ctx => ctx.db.patch(hadithId, { arabicText: "  " }));
     await expect(t.action(widget, arabicOnly)).resolves.toBeNull();
+  });
+
+  test("widget keeps the selected local day when a lookup crosses midnight", async () => {
+    const t = convexTest(schema, modules);
+    const timezone = "Asia/Almaty";
+    await t.run(async ctx => {
+      const hadithId = await ctx.db.insert("hadiths", {
+        provider: "sunnah_now", canonicalId: "sunnah_now:bukhari:81", providerHadithId: "81",
+        collectionSlug: "bukhari", collectionName: "Sahih al-Bukhari", arabicText: "نص",
+        englishText: "Previous day's passage", referenceDisplay: "Bukhari · 81", volumeId: "2",
+        authenticity: authenticityForProviderHadith("bukhari"), createdAt: 1_000,
+      });
+      await ctx.db.insert("dailySelections", { localDate: "2026-09-17", timezone, hadithId, createdAt: 1 });
+    });
+    const pickedAt = Date.parse("2026-09-17T18:59:59.999Z");
+    const completedAt = Date.parse("2026-09-17T19:00:00.001Z");
+    vi.useFakeTimers();
+    vi.setSystemTime(pickedAt);
+    const actualDate = dailyEligibility.localDateInTimezone;
+    const clockBoundary = vi.spyOn(dailyEligibility, "localDateInTimezone").mockImplementationOnce((instant, zone) => {
+      const date = actualDate(instant, zone);
+      vi.setSystemTime(completedAt);
+      return date;
+    });
+    try {
+      const result = await t.action(api.actions.daily.getDailyWidgetPayload, { timezone, translationLocale: "en" });
+      expect(clockBoundary).toHaveBeenCalledWith(pickedAt, timezone);
+      expect(Date.now()).toBe(completedAt);
+      expect(result).toMatchObject({ providerHadithId: "81", text: "Previous day's passage", localDate: "2026-09-17", updatedAt: pickedAt });
+    } finally {
+      clockBoundary.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   test("widget payload uses exact N1 materialized text without generation or fallback", async () => {

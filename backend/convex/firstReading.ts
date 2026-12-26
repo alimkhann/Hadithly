@@ -160,7 +160,12 @@ export const blockTranslation = internalMutation({
     const canonicalId = `${hadith.provider}:${hadith.collectionSlug}:${hadith.providerHadithId}`;
     const existing = await ctx.db.query("firstReadingBlockedTexts").withIndex("by_exact_text", q =>
       q.eq("locale", locale).eq("canonicalId", canonicalId).eq("contentSha256", args.contentSha256)).unique();
-    if (existing) return existing._id;
+    if (existing) {
+      if (existing.reason === "unsuitable_standalone" && args.reason === "meaning_reversal") {
+        await ctx.db.patch(existing._id, { reason: args.reason });
+      }
+      return existing._id;
+    }
     return ctx.db.insert("firstReadingBlockedTexts", { locale, canonicalId, contentSha256: args.contentSha256, reason: args.reason, createdAt: Date.now() });
   },
 });
