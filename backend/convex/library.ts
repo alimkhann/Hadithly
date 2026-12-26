@@ -894,8 +894,9 @@ export async function readSavedSnapshot(ctx: QueryCtx, userId: Id<"users">) {
     const merged = new Map<string, {
       hadithId: Id<"hadiths">; bookmarkCreatedAt?: number; favoriteCreatedAt?: number; noteContent?: string; noteCreatedAt?: number; noteUpdatedAt?: number; folderId?: Id<"savedFolders">; folderUpdatedAt?: number; createdAt: number; updatedAt: number;
     }>();
+    const ownerFolders = new Map(folders.map(folder => [folder._id, folder]));
     for (const item of items) {
-      const effective = await effectiveSavedMembership(ctx, item);
+      const effective = await effectiveSavedMembership(ctx, item, ownerFolders);
       const { folderStage: _stage, ...visible } = item;
       merged.set(item.hadithId, { ...visible, folderId: effective.folderId, folderUpdatedAt: effective.at ?? undefined, updatedAt: Math.max(item.updatedAt, effective.at ?? 0) });
     }

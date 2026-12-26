@@ -53,7 +53,7 @@ async function fixture(count = 3) {
   function restoreFrame(sequence = 2, hadithIds: string[] = []): SyncFrame {
     return { clientKey: frame.clientKey, sequence, batch: { id: "public-undo", operations: [{ id: "public-undo-op", revision: "r1", at: 1_000_200, command: { kind: "folder_restore", deletionId: "public-delete-op", name: "Client cannot rename canonical folder", hadithIds } }] } };
   }
-  return { t, a, b, userId, otherId, folderId, ids, frame, v1, v2, drain, deleted, restoreFrame };
+  return { t, a, b, userId, otherId, folderId, otherFolder, ids, frame, v1, v2, drain, deleted, restoreFrame };
 }
 
 test("public manifest delete and compact Undo cover 501 members, page exact facts and publish the real alias", async () => {
@@ -258,4 +258,31 @@ test("busy preparation is retryable without a stream effect; expired public work
   const capability = (await f.a.mutation(api.librarySync.openManifestBinding, {})).capability;
   expect(committed(await f.a.query(api.librarySync.pollPending, { capability, pending })).reply.receipts[0].outcome).toEqual({ kind: "unresolved", reason: "preparation_expired" });
   expect((await f.a.query(api.librarySync.savedSnapshot, {})).folders).toMatchObject([{ _id: f.folderId }]);
+});
+
+test("Saved snapshot keeps owned folders and hides foreign or missing references", async () => {
+  const f = await fixture(3);
+  await f.t.run(async ctx => {
+    const missing = await ctx.db.insert("savedFolders", {
+      userId: f.userId, name: "Removed folder", normalizedName: "removed folder", createdAt: 1_000, updatedAt: 1_000,
+    });
+    for (const [index, folderId] of [[1, f.otherFolder], [2, missing]] as const) {
+      const item = await ctx.db.query("savedItems")
+        .withIndex("by_user_hadith", q => q.eq("userId", f.userId).eq("hadithId", f.ids[index])).unique();
+      if (!item) throw new Error("Missing saved fixture");
+      await ctx.db.patch(item._id, { folderId, folderUpdatedAt: 2_000 });
+    }
+    await ctx.db.delete(missing);
+  });
+
+  const saved = await f.a.query(api.librarySync.savedSnapshot, {});
+  expect(saved.folders).toEqual([{ _id: f.folderId, name: "Original folder", createdAt: 1_000 }]);
+  expect(saved.items.map(({ hadithId, folderId, updatedAt }) => ({ hadithId, folderId, updatedAt }))).toEqual([
+    { hadithId: f.ids[1], folderId: undefined, updatedAt: 2_000 },
+    { hadithId: f.ids[2], folderId: undefined, updatedAt: 2_000 },
+    { hadithId: f.ids[0], folderId: f.folderId, updatedAt: 1_000 },
+  ]);
+  expect((await f.b.query(api.librarySync.savedSnapshot, {})).items[0]).toMatchObject({
+    folderId: f.otherFolder, noteContent: "Other private original",
+  });
 });
