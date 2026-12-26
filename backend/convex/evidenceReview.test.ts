@@ -106,7 +106,7 @@ describe("E3 actual Convex publication boundary", () => {
       if (!eleventh) throw new Error("Missing eleventh default");
       await f.t.run(ctx => ctx.db.patch(eleventh._id, { content: "Changed after review claim" }));
       expect(await f.t.mutation(internal.evidenceReview.finish, { submissionId: f.draft.submissionId, token: claim.token, passes: passes(claim.packet) })).toBe(false);
-      expect(await f.t.run(ctx => ctx.db.query("evidencePublicationRevisions").collect())).toHaveLength(0);
+      expect(await f.t.run(ctx => ctx.db.query("evidencePublicationRevisions").first())).toBeNull();
     } else {
       expect(await f.t.mutation(internal.evidenceReview.finish, { submissionId: f.draft.submissionId, token: claim.token, passes: passes(claim.packet) })).toBe(true);
     }
