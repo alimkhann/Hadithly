@@ -29,8 +29,14 @@ class ReaderPageContentStore(
     private var generation = 0L
     private var reading = false
     private data class Volume(val collection: String, val volume: String)
-    private data class Coverage(val total: Int, val loaded: java.util.BitSet = java.util.BitSet())
+    private data class Coverage(
+        val total: Int,
+        val loaded: java.util.BitSet = java.util.BitSet(),
+        var first: String? = null,
+        var last: String? = null
+    )
     private val coverage = mutableMapOf<Volume, Coverage>()
+    private val revisionByVolume = mutableMapOf<Volume, Pair<String, Long>>()
     private val paginationByCollection = mutableMapOf<String, Pair<Double, Long>>()
     var observedIdentityChanges = 0
         private set
@@ -41,6 +47,7 @@ class ReaderPageContentStore(
         generation++
         flights.values.forEach { it.task.cancel() }
         flights.clear(); entries.clear(); latestSequences.clear(); paginationByCollection.clear(); coverage.clear()
+        revisionByVolume.clear()
         reading = false
     }
 
@@ -52,17 +59,30 @@ class ReaderPageContentStore(
     fun hasCompleteVolume(collection: String, volume: String): Boolean =
         coverage[Volume(collection, volume)]?.let { it.loaded.cardinality() == it.total } ?: false
 
+    fun knownVolumeRange(collection: String, volume: String): Pair<String, String>? {
+        val known = coverage[Volume(collection, volume)] ?: return null
+        if (known.loaded.cardinality() != known.total) return null
+        val first = known.first ?: return null
+        val last = known.last ?: return null
+        return first to last
+    }
+
     private fun rememberCoverage(page: ReaderPageResult, request: Request) {
         val index = page.pageNumber - 1
         if (index < 0 || index >= page.totalPagesInt || page.items.isEmpty()) return
         val key = Volume(request.collection, request.volume)
         val known = coverage[key]?.takeIf { it.total == page.totalPagesInt } ?: Coverage(page.totalPagesInt)
         known.loaded.set(index)
+        if (index == 0) known.first = page.items.firstOrNull()?.rangeDisplayNumber
+        if (index == page.totalPagesInt - 1) known.last = page.items.lastOrNull()?.rangeDisplayNumber
         coverage[key] = known
     }
 
-    fun isCompatible(page: ReaderPageResult, collection: String) =
-        paginationByCollection[collection]?.first?.let { it == page.paginationVersion } ?: true
+    fun isCompatible(page: ReaderPageResult, collection: String): Boolean {
+        if (paginationByCollection[collection]?.first?.let { it != page.paginationVersion } == true) return false
+        val volume = page.items.firstOrNull()?.volumeId ?: return true
+        return revisionByVolume[Volume(collection, volume)]?.first?.let { it == page.contentVersion } ?: true
+    }
 
     fun peek(collection: String, volume: String, index: Int): ReaderPageResult? {
         if (!reading) expireEntryWarmth()
@@ -151,12 +171,22 @@ class ReaderPageContentStore(
                 if (priorPagination.second > requestSequence) throw CancellationException()
                 entries.entries.removeAll { it.key.collection == request.collection }
                 coverage.keys.removeAll { it.collection == request.collection }
+                revisionByVolume.keys.removeAll { it.collection == request.collection }
             }
             if ((priorPagination?.second ?: -1) < requestSequence) paginationByCollection[request.collection] = page.paginationVersion to requestSequence
+            val priorIdentity = entries[slot]?.identity
+            val volume = Volume(request.collection, request.volume)
+            val priorVersion = revisionByVolume[volume]
+            if (priorVersion != null && priorVersion.first != page.contentVersion) {
+                if (priorVersion.second > requestSequence) throw CancellationException()
+                coverage.remove(volume)
+                entries.entries.removeAll { it.key.collection == request.collection && it.key.volume == request.volume }
+            }
+            if ((priorVersion?.second ?: -1) < requestSequence) revisionByVolume[volume] = page.contentVersion to requestSequence
             rememberCoverage(page, request)
             val identity = Identity(page.pageKey, page.contentVersion, page.paginationVersion,
                 page.items.map { "${it.provider}|${it.internalId}|${it._id}" })
-            if (entries[slot]?.identity?.let { it != identity } == true) observedIdentityChanges++
+            if (priorIdentity?.let { it != identity } == true) observedIdentityChanges++
             entries.remove(slot)
             entries[slot] = Entry(identity, page, requestSequence, System.nanoTime())
             latestSequences.remove(slot); latestSequences[slot] = requestSequence

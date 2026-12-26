@@ -1153,7 +1153,6 @@ class ReaderViewModel(
             translationAllowances = if (sameVolume) it.translationAllowances else emptyMap()) }
         if (!offline) restoreCachedNeighbors()
         trimPageSlots()
-        collapseToFocused()
         scheduleTranslationsForCurrentPage()
         if (!offline) cacheAdjacentVolumes()
         if (!offline) prefetchForwardIfNeeded()
@@ -1227,6 +1226,8 @@ class ReaderViewModel(
     }
 
     fun hasKnownVolumeRange(volume: String) = pageStore.hasCompleteVolume(collectionSlug, volume)
+
+    fun knownVolumeRange(volume: String): Pair<String, String>? = pageStore.knownVolumeRange(collectionSlug, volume)
 
     fun closeReaderSession() {
         saveCurrentProgress(flushGuest = true)
@@ -1539,6 +1540,10 @@ class ReaderViewModel(
     }
 
     fun toggleChrome() = _state.update { it.copy(chromeVisible = !it.chromeVisible) }
+
+    internal fun setChromeVisible(visible: Boolean) {
+        _state.update { if (it.chromeVisible == visible) it else it.copy(chromeVisible = visible) }
+    }
 
     /**
      * R6 round 3: any horizontal or vertical scroll collapses to the focused
@@ -2598,10 +2603,6 @@ class ReaderViewModel(
         restoreCachedNeighbors()
         requestRecentLanding(index)
         trimPageSlots()
-        // A settled scroll (user swipe or pill/edge turn) lands focused:
-        // the menu is closed by the screen observing the page index, and
-        // the chrome collapses here with no haptic.
-        collapseToFocused()
         val pages = _state.value.pages
         if (index in pages.indices && pages[index].isPlaceholder) {
             s.selectedVolumeId?.let { loadPage(index, it) }
