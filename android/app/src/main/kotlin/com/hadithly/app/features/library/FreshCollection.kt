@@ -94,7 +94,9 @@ internal suspend fun HadithlyApplication.freshCollection(
     if (library.progress.value.any {
             it.collectionSlug == preferred.slug && ReaderOpenTarget.hasExactLibraryProgress(it)
         }
-    ) return preferred
+    ) {
+        return preferred
+    }
     val coverage = offline.localReadingCoverage(
         listOf(preferred.slug) + group.editions.map { it.slug }.filterNot { it == preferred.slug },
         language
@@ -104,9 +106,12 @@ internal suspend fun HadithlyApplication.freshCollection(
     val live = card() ?: return null
     val currentPreferred = fallback(live)
     if (library.progress.value.any {
-            it.collectionSlug == currentPreferred.slug && ReaderOpenTarget.hasExactLibraryProgress(it)
+            it.collectionSlug == currentPreferred.slug &&
+                ReaderOpenTarget.hasExactLibraryProgress(it)
         }
-    ) return currentPreferred
+    ) {
+        return currentPreferred
+    }
     return live.freshEdition(currentPreferred, coverage::get)
 }
 

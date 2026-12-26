@@ -37,13 +37,17 @@ class LayeredDevelopmentScopeTest {
 
     @Test
     fun olderPublisherCoverageFallbackRequiresAnExactValidatorError() {
-        assertTrue(LayeredContentClient.unsupportedPublisherCoverage(
-            "ArgumentValidationError: Object contains extra field `includeCoverage` that is not in the validator."
-        ))
+        assertTrue(
+            LayeredContentClient.unsupportedPublisherCoverage(
+                "ArgumentValidationError: Object contains extra field `includeCoverage` that is not in the validator."
+            )
+        )
         assertFalse(LayeredContentClient.unsupportedPublisherCoverage("Authorization denied."))
-        assertFalse(LayeredContentClient.unsupportedPublisherCoverage(
-            "ArgumentValidationError: Object contains extra field `locale` that is not in the validator."
-        ))
+        assertFalse(
+            LayeredContentClient.unsupportedPublisherCoverage(
+                "ArgumentValidationError: Object contains extra field `locale` that is not in the validator."
+            )
+        )
     }
 
     @Test

@@ -1326,17 +1326,19 @@ final class OfflineStore {
     func freshOpenCoverages(_ slugs: [String], locale: String) async -> [String: FreshOpenCoverage] {
         var seen = Set<String>()
         let candidates = Array(slugs.filter { seen.insert($0).inserted }.prefix(8))
-        var result = Dictionary(uniqueKeysWithValues: candidates.compactMap { slug in
-            installedFreshOpenCoverage(slug, locale: locale).map { (slug, $0) }
-        })
+        var result = Dictionary(
+            uniqueKeysWithValues: candidates.compactMap { slug in
+                installedFreshOpenCoverage(slug, locale: locale).map { (slug, $0) }
+            })
         guard let client = layeredClient, layeredScopeIsCurrent, !layeredCatalogOffline else { return result }
         let session = layeredSession
-        let remote = Dictionary(uniqueKeysWithValues: candidates.compactMap { slug -> (String, String)? in
-            guard result[slug] == nil, let digest = readingCatalogDigest(slug),
-                readableInstall(slug).map({ $0.arabic.access.manifestSHA256 == digest }) != false
-            else { return nil }
-            return (slug, digest)
-        })
+        let remote = Dictionary(
+            uniqueKeysWithValues: candidates.compactMap { slug -> (String, String)? in
+                guard result[slug] == nil, let digest = readingCatalogDigest(slug),
+                    readableInstall(slug).map({ $0.arabic.access.manifestSHA256 == digest }) != false
+                else { return nil }
+                return (slug, digest)
+            })
         guard !remote.isEmpty else { return result }
         do {
             let rows = try await client.defaultTranslationCoverage(candidates: remote, locale: locale)
@@ -1349,7 +1351,8 @@ final class OfflineStore {
                     OfflineModels.appVersion(appVersion, satisfiesMinimum: row.translationMinAppVersion),
                     let coverage = TranslationCoverage(translated: row.translated, total: row.total)
                 else { continue }
-                let reading = FreshOpenCoverage(coverage: coverage, arabicAccess: row.arabicAccess,
+                let reading = FreshOpenCoverage(
+                    coverage: coverage, arabicAccess: row.arabicAccess,
                     translationAccess: row.translationAccess, installed: false)
                 if isCurrentFreshOpenCoverage(reading, slug: row.collectionId, locale: locale) {
                     result[row.collectionId] = reading
@@ -1368,7 +1371,7 @@ final class OfflineStore {
                 return found
             }
             result.merge(legacy) { first, _ in first }
-        } catch { }
+        } catch {}
         guard !Task.isCancelled, layeredScopeIsCurrent, layeredSession == session else { return [:] }
         for slug in candidates {
             if let reading = installedFreshOpenCoverage(slug, locale: locale) { result[slug] = reading }

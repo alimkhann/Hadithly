@@ -83,14 +83,23 @@ internal class LayeredContentClient private constructor(
         locale: String
     ): List<LayeredReadingCoverage> {
         require(candidates.size <= 8)
-        return query("getLayeredDefaultTranslationCoverage", 16 * 1024, captureFunctionFailure = true) {
+        return query(
+            "getLayeredDefaultTranslationCoverage",
+            16 * 1024,
+            captureFunctionFailure = true
+        ) {
             put("locale", locale)
-            put("candidates", kotlinx.serialization.json.JsonArray(candidates.toSortedMap().map { (collection, digest) ->
-                buildJsonObject {
-                    put("collectionId", collection)
-                    put("arabicManifestSHA256", digest)
-                }
-            }))
+            put(
+                "candidates",
+                kotlinx.serialization.json.JsonArray(
+                    candidates.toSortedMap().map { (collection, digest) ->
+                        buildJsonObject {
+                            put("collectionId", collection)
+                            put("arabicManifestSHA256", digest)
+                        }
+                    }
+                )
+            )
             if (supportsTitles && locale == "en") put("translatedOutlineVersion", 1)
         }
     }
@@ -366,7 +375,9 @@ internal class LayeredContentClient private constructor(
     private fun queryFailure(name: String, message: String): IOException = when {
         name == "getLayeredDefaultTranslationCoverage" && missingDefaultCoverageQuery(message) ->
             DefaultCoverageUnavailable()
-        name == "listLayeredLocales" && unsupportedPublisherCoverage(message) -> UnsupportedCoverage()
+        name == "listLayeredLocales" && unsupportedPublisherCoverage(
+            message
+        ) -> UnsupportedCoverage()
         else -> IOException("Layered query failed")
     }
     private class AccessRejected : IOException("Layered account access was rejected")
@@ -375,7 +386,11 @@ internal class LayeredContentClient private constructor(
 
     private fun denied() = IOException("Layered account access is unavailable")
 
-    private suspend fun request(request: Request, limit: Int, captureFunctionFailure: Boolean = false): ByteArray {
+    private suspend fun request(
+        request: Request,
+        limit: Int,
+        captureFunctionFailure: Boolean = false
+    ): ByteArray {
         requireCurrentAccount()
         val authorized = if (account == null) {
             request
@@ -393,56 +408,61 @@ internal class LayeredContentClient private constructor(
         request: Request,
         limit: Int,
         captureFunctionFailure: Boolean = false
-    ): ByteArray =
-        suspendCancellableCoroutine { transfer ->
-            val call = transport.newCall(request)
-            transfer.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    transfer.resumeWithException(e)
-                }
+    ): ByteArray = suspendCancellableCoroutine { transfer ->
+        val call = transport.newCall(request)
+        transfer.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                transfer.resumeWithException(e)
+            }
 
-                override fun onResponse(call: Call, response: Response) {
-                    val result = runCatching {
-                        response.use {
-                            if (it.code == 403) throw AccessRejected()
-                            val captured = captureFunctionFailure && it.code == 560
-                            if (!it.isSuccessful && !captured) {
-                                throw DeliveryStatus(it.code)
-                            }
-                            val source = checkNotNull(it.body).source()
-                            val responseLimit = if (captured) minOf(limit, 8192) else limit
-                            if (source.request(
-                                    responseLimit.toLong() + 1
-                                )
-                            ) {
-                                throw IOException("Oversized layered response")
-                            }
-                            val bytes = source.readByteArray()
-                            if (captured) {
-                                val failure = runCatching {
-                                    LayeredContent.json.parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true))
-                                        .jsonObject
-                                }.getOrNull()
-                                if (failure?.get("status")?.jsonPrimitive?.content == "error") {
-                                    throw ConvexFunctionFailure(failure["errorMessage"]?.jsonPrimitive?.content.orEmpty())
-                                }
-                                throw DeliveryStatus(it.code)
-                            }
-                            bytes
+            override fun onResponse(call: Call, response: Response) {
+                val result = runCatching {
+                    response.use {
+                        if (it.code == 403) throw AccessRejected()
+                        val captured = captureFunctionFailure && it.code == 560
+                        if (!it.isSuccessful && !captured) {
+                            throw DeliveryStatus(it.code)
                         }
+                        val source = checkNotNull(it.body).source()
+                        val responseLimit = if (captured) minOf(limit, 8192) else limit
+                        if (source.request(
+                                responseLimit.toLong() + 1
+                            )
+                        ) {
+                            throw IOException("Oversized layered response")
+                        }
+                        val bytes = source.readByteArray()
+                        if (captured) {
+                            val failure = runCatching {
+                                LayeredContent.json.parseToJsonElement(
+                                    bytes.decodeToString(throwOnInvalidSequence = true)
+                                )
+                                    .jsonObject
+                            }.getOrNull()
+                            if (failure?.get("status")?.jsonPrimitive?.content == "error") {
+                                throw ConvexFunctionFailure(
+                                    failure["errorMessage"]?.jsonPrimitive?.content.orEmpty()
+                                )
+                            }
+                            throw DeliveryStatus(it.code)
+                        }
+                        bytes
                     }
-                    transfer.resumeWith(result)
                 }
-            })
-        }
+                transfer.resumeWith(result)
+            }
+        })
+    }
 
     companion object {
-        internal fun missingDefaultCoverageQuery(message: String): Boolean =
-            message.contains("Could not find public function for 'layeredContent:getLayeredDefaultTranslationCoverage'.")
+        internal fun missingDefaultCoverageQuery(message: String): Boolean = message.contains(
+            "Could not find public function for 'layeredContent:getLayeredDefaultTranslationCoverage'."
+        )
 
-        internal fun unsupportedPublisherCoverage(message: String): Boolean =
-            message.contains("ArgumentValidationError: Object contains extra field `includeCoverage` that is not in the validator.")
+        internal fun unsupportedPublisherCoverage(message: String): Boolean = message.contains(
+            "ArgumentValidationError: Object contains extra field `includeCoverage` that is not in the validator."
+        )
 
         private val hostedDomain = Regex("^[a-z0-9-]+(?:\\.[a-z0-9-]+)?\\.convex\\.cloud$")
         private val bearer = Regex("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")

@@ -397,7 +397,9 @@ enum LibraryFreshOpen {
         // unpinned fresh opening without an actual position is reranked.
         if library.progress.contains(where: {
             $0.collectionSlug == initial.slug && ReaderOpenTarget.hasExactLibraryProgress($0)
-        }) { return initial }
+        }) {
+            return initial
+        }
 
         func remainsCurrent() -> Bool {
             !Task.isCancelled && library.isActionCurrent(scope) && currentLibrarySession() == session
@@ -410,17 +412,25 @@ enum LibraryFreshOpen {
         }
         guard remainsCurrent(), let group = currentGroup(), group.id == originalGroup.id else { return nil }
         let preferredStart = fallback(in: group)
-        if preference(for: preferredStart) != nil || library.progress.contains(where: {
-            $0.collectionSlug == preferredStart.slug && ReaderOpenTarget.hasExactLibraryProgress($0)
-        }) { return preferredStart }
+        if preference(for: preferredStart) != nil
+            || library.progress.contains(where: {
+                $0.collectionSlug == preferredStart.slug && ReaderOpenTarget.hasExactLibraryProgress($0)
+            })
+        {
+            return preferredStart
+        }
 
         let candidates = [preferredStart] + group.editions.filter { $0 != preferredStart }
         let evidence = await store.freshOpenCoverages(candidates.map(\.slug), locale: language)
         guard remainsCurrent(), let live = currentGroup(), live.id == group.id else { return nil }
         let currentStart = fallback(in: live)
-        if preference(for: currentStart) != nil || library.progress.contains(where: {
-            $0.collectionSlug == currentStart.slug && ReaderOpenTarget.hasExactLibraryProgress($0)
-        }) { return currentStart }
+        if preference(for: currentStart) != nil
+            || library.progress.contains(where: {
+                $0.collectionSlug == currentStart.slug && ReaderOpenTarget.hasExactLibraryProgress($0)
+            })
+        {
+            return currentStart
+        }
         return bestCoveredEdition(in: candidates.filter { live.editions.contains($0) }) { slug in
             guard let reading = evidence[slug], store.isCurrentFreshOpenCoverage(reading, slug: slug, locale: language)
             else { return nil }

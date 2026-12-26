@@ -282,8 +282,10 @@ final class LayeredContentTests: XCTestCase {
         XCTAssertTrue(LayeredContentClient.missingDefaultCoverageQuery(try failure(missing)))
         XCTAssertFalse(LayeredContentClient.missingDefaultCoverageQuery(try failure(missing, status: "success")))
         XCTAssertFalse(LayeredContentClient.missingDefaultCoverageQuery(try failure("Authorization denied.")))
-        XCTAssertFalse(LayeredContentClient.missingDefaultCoverageQuery(try failure(
-            "Could not find public function for 'layeredContent:getLayeredManifest'.")))
+        XCTAssertFalse(
+            LayeredContentClient.missingDefaultCoverageQuery(
+                try failure(
+                    "Could not find public function for 'layeredContent:getLayeredManifest'.")))
         XCTAssertFalse(LayeredContentClient.missingDefaultCoverageQuery(Data("not JSON".utf8)))
     }
 

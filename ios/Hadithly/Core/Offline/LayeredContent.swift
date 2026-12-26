@@ -753,7 +753,9 @@ struct LayeredContentClient: Sendable {
         return selection
     }
 
-    func defaultTranslationCoverage(candidates: [String: String], locale: String) async throws -> [LayeredReadingCoverage] {
+    func defaultTranslationCoverage(candidates: [String: String], locale: String) async throws
+        -> [LayeredReadingCoverage]
+    {
         guard candidates.count <= 8 else { throw LayeredContentError.invalidManifest }
         var args = argumentsForVersion
         args["locale"] = locale

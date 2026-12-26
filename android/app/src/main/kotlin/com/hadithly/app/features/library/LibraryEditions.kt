@@ -68,7 +68,9 @@ internal data class LibraryWorkCard(
             val size = coverage.arabicCount ?: continue
             val available = coverage.translatedCount ?: continue
             if (size !in 1..131_072 || available !in 1..size) continue
-            if (available.toLong() > translated || available.toLong() == translated && available * total > translated * size) {
+            if (available.toLong() > translated ||
+                available.toLong() == translated && available * total > translated * size
+            ) {
                 best = edition
                 translated = available.toLong()
                 total = size.toLong()

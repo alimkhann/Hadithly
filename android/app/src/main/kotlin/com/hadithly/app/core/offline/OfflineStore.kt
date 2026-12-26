@@ -1605,40 +1605,70 @@ class OfflineStore(
         val session = layeredSession
         val candidates = slugs.distinct().take(8)
         val installed = candidates.mapNotNull { slug ->
-            layeredLibraryAvailability(slug, locale)?.takeIf { it.availableOffline }?.let { slug to it }
+            layeredLibraryAvailability(slug, locale)?.takeIf { it.availableOffline }?.let {
+                slug to
+                    it
+            }
         }.toMap()
         val bases = candidates.filterNot { it in installed }.mapNotNull { slug ->
             val catalog = layeredCatalog.firstOrNull { it.collectionId == slug }
                 ?: return@mapNotNull null
             if (layeredCatalogOffline || catalog.offlineAccessUntil <= System.currentTimeMillis() ||
                 layeredInstallation?.isDenied(catalog.manifestSHA256) != false ||
-                installedLayered[slug]?.arabic?.access?.manifestSHA256?.let { it != catalog.manifestSHA256 } == true
-            ) return@mapNotNull null
+                installedLayered[slug]?.arabic?.access?.manifestSHA256?.let {
+                    it !=
+                        catalog.manifestSHA256
+                } ==
+                true
+            ) {
+                return@mapNotNull null
+            }
             slug to catalog
         }.toMap()
         if (bases.isEmpty()) return installed
         val remote = try {
             withTimeoutOrNull(2_000) {
-                client.defaultTranslationCoverage(bases.mapValues { it.value.manifestSHA256 }, locale)
+                client.defaultTranslationCoverage(
+                    bases.mapValues {
+                        it.value.manifestSHA256
+                    },
+                    locale
+                )
             }.orEmpty()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: LayeredContentClient.DefaultCoverageUnavailable) {
             // Older backends may not have the compact query. A denial or
             // transient failure must not fan out requests.
-            if (client !== layeredClient || !layeredScopeIsCurrent || layeredSession != session) return emptyMap()
+            if (client !== layeredClient || !layeredScopeIsCurrent ||
+                layeredSession != session
+            ) {
+                return emptyMap()
+            }
             coroutineScope {
                 bases.keys.map { slug ->
                     async(Dispatchers.IO) {
                         try {
                             withTimeoutOrNull(1_500) {
-                                val selection = client.selection(slug, locale) ?: return@withTimeoutOrNull null
-                                selection.validate(slug, locale, appVersion, System.currentTimeMillis())
+                                val selection =
+                                    client.selection(slug, locale) ?: return@withTimeoutOrNull null
+                                selection.validate(
+                                    slug,
+                                    locale,
+                                    appVersion,
+                                    System.currentTimeMillis()
+                                )
                                 val arabic = selection.arabic
                                 val pack = selection.translation ?: return@withTimeoutOrNull null
                                 LayeredReadingCoverage(
-                                    slug, locale, arabic.access, pack.access, arabic.manifest.passageCount,
-                                    pack.manifest.passageCount, arabic.manifest.minAppVersion, pack.manifest.minAppVersion
+                                    slug,
+                                    locale,
+                                    arabic.access,
+                                    pack.access,
+                                    arabic.manifest.passageCount,
+                                    pack.manifest.passageCount,
+                                    arabic.manifest.minAppVersion,
+                                    pack.manifest.minAppVersion
                                 )
                             }
                         } catch (cancelled: CancellationException) {
@@ -1652,16 +1682,29 @@ class OfflineStore(
         } catch (_: Exception) {
             emptyList()
         }
-        if (client !== layeredClient || !layeredScopeIsCurrent || layeredSession != session) return emptyMap()
+        if (client !== layeredClient || !layeredScopeIsCurrent ||
+            layeredSession != session
+        ) {
+            return emptyMap()
+        }
         val now = System.currentTimeMillis()
         val verified = remote.mapNotNull { row ->
             val base = bases[row.collectionId] ?: return@mapNotNull null
             if (row.locale != locale || layeredCatalogOffline || base !in layeredCatalog ||
-                base.offlineAccessUntil <= now || row.arabicAccess.manifestSHA256 != base.manifestSHA256 ||
-                row.total != base.passageCount || row.total !in 1..131_072 || row.translated !in 1..row.total ||
+                base.offlineAccessUntil <= now ||
+                row.arabicAccess.manifestSHA256 != base.manifestSHA256 ||
+                row.total != base.passageCount || row.total !in 1..131_072 ||
+                row.translated !in 1..row.total ||
                 !OfflineModels.appVersionSatisfiesMinimum(appVersion, row.arabicMinAppVersion) ||
-                !OfflineModels.appVersionSatisfiesMinimum(appVersion, row.translationMinAppVersion) ||
-                installedLayered[row.collectionId]?.arabic?.access?.manifestSHA256?.let { it != base.manifestSHA256 } == true ||
+                !OfflineModels.appVersionSatisfiesMinimum(
+                    appVersion,
+                    row.translationMinAppVersion
+                ) ||
+                installedLayered[row.collectionId]?.arabic?.access?.manifestSHA256?.let {
+                    it !=
+                        base.manifestSHA256
+                } ==
+                true ||
                 layeredInstallation?.isDenied(row.arabicAccess.manifestSHA256) != false ||
                 layeredInstallation?.isDenied(row.translationAccess.manifestSHA256) != false ||
                 !client.permits(row.arabicAccess) || !row.arabicAccess.allowsReading(now) ||
@@ -1672,7 +1715,10 @@ class OfflineStore(
             row.collectionId to LayeredLibraryAvailability(locale, row.total, row.translated, false)
         }.toMap()
         val retained = candidates.mapNotNull { slug ->
-            layeredLibraryAvailability(slug, locale)?.takeIf { it.availableOffline }?.let { slug to it }
+            layeredLibraryAvailability(slug, locale)?.takeIf { it.availableOffline }?.let {
+                slug to
+                    it
+            }
         }.toMap()
         return verified + retained
     }
