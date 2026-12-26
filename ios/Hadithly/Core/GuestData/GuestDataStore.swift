@@ -35,6 +35,7 @@ final class GuestDataStore {
     /// Observable so views can react to local insertions without re-fetching.
     private(set) var itemCount = 0
     private(set) var lastWriteFailed = false
+    @ObservationIgnored private(set) var savedRevision = UUID()
     var onGuestChanged: (() -> Void)?
 
     private final class DecodedPartition: NSObject {
@@ -346,7 +347,7 @@ final class GuestDataStore {
                 )
             )
         }
-        saveGuestChanges()
+        saveGuestChanges(savedChanged: false)
     }
 
     func progressDrafts() -> [GuestReadingProgressDraft] {
@@ -495,6 +496,7 @@ final class GuestDataStore {
         if before != state { try bumpOutcomeClock(subject: owner.subject, namespace: owner.namespace, in: db) }
         do { try db.save() }
         catch { db.rollback(); throw LibrarySyncFailure.storeUnavailable }
+        savedRevision = UUID()
         refreshCount()
     }
 
@@ -1153,13 +1155,16 @@ final class GuestDataStore {
 
     // MARK: - Lifecycle
 
-    /// Called only after the merge mutation reports success — the Convex copy
-    /// is authoritative from that point on.
-
-
-    private func saveGuestChanges() {
-        do { try context.save(); lastWriteFailed = false; onGuestChanged?() }
-        catch { context.rollback(); lastWriteFailed = true }
+    private func saveGuestChanges(savedChanged: Bool = true) {
+        do {
+            try context.save()
+            if savedChanged { savedRevision = UUID() }
+            lastWriteFailed = false
+            onGuestChanged?()
+        } catch {
+            context.rollback()
+            lastWriteFailed = true
+        }
     }
 
     private func refreshCount() {

@@ -175,6 +175,40 @@ final class ReadingPositionTests: XCTestCase {
         ))
     }
 
+    @MainActor
+    func testGuestProgressKeepsSavedCurrentAcrossFolderChangesAndSyncClaim() throws {
+        let store = GuestDataStore(inMemory: true)
+        let library = UserLibraryModel(guestData: store)
+        let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        store.addBookmark(draft: .init(hadithId: id, createdAt: .now, collectionSlug: "bukhari"))
+        let ref = HadithRef(
+            hadithId: id, collectionSlug: "bukhari", collectionName: "Bukhari", volumeId: "1",
+            hadithNumber: "50", arabicText: "", englishText: nil, referenceDisplay: "Bukhari 50"
+        )
+
+        library.saveProgress(position(), ref: ref)
+        XCTAssertTrue(library.isBookmarked(hadithId: id))
+        let saved = library.savedItems
+        library.saveProgress(position(updatedAt: 3_000), ref: ref)
+        library.saveProgress(position(updatedAt: 1_000), ref: ref)
+        XCTAssertEqual(library.continueReading?.position, position(updatedAt: 3_000))
+        XCTAssertEqual(library.savedItems, saved)
+        XCTAssertEqual(library.loadState, .ready)
+        XCTAssertFalse(library.lastWriteFailed)
+
+        let folder = try XCTUnwrap(store.createSavedFolder(name: "Study"))
+        store.assignSavedFolder(hadithId: id, folderLocalId: folder.localId)
+        library.saveProgress(position(updatedAt: 4_000), ref: ref)
+        XCTAssertEqual(library.savedItems.first?.folderId, folder.localId)
+        XCTAssertEqual(library.folders.first?.id, folder.localId)
+
+        try store.claimGuestForSync(.init(key: "owner-a", subject: "subject-a"))
+        library.saveProgress(position(updatedAt: 5_000), ref: ref)
+        XCTAssertTrue(library.savedItems.isEmpty)
+        XCTAssertTrue(library.folders.isEmpty)
+        XCTAssertEqual(library.continueReading?.position, position(updatedAt: 5_000))
+    }
+
     func testGuestMergeCarriesTheCompleteNewestV1Position() {
         let older = position(updatedAt: 1_000)
         let newer = position(contentVersion: "cv1:content-b", updatedAt: 2_000)
