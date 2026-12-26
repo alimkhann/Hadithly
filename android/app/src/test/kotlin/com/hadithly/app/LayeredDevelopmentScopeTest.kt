@@ -26,10 +26,21 @@ class LayeredDevelopmentScopeTest {
         val prod = "https://giddy-ox-648.eu-west-1.convex.site"
         val devSite = java.net.URI(dev)
         val prodSite = java.net.URI(prod)
-        fun resolve(site: java.net.URI, development: String?, production: String?, devOn: Boolean, prodOn: Boolean) =
-            LayeredContentClient.directArtifactOrigin(site, development, production, devOn, prodOn)
-        assertEquals("https://content-dev.hadithly.app", resolve(devSite, dev, null, true, false)?.toString())
-        assertEquals("https://content.hadithly.app", resolve(prodSite, null, prod, false, true)?.toString())
+        fun resolve(
+            site: java.net.URI,
+            development: String?,
+            production: String?,
+            devOn: Boolean,
+            prodOn: Boolean
+        ) = LayeredContentClient.directArtifactOrigin(site, development, production, devOn, prodOn)
+        assertEquals(
+            "https://content-dev.hadithly.app",
+            resolve(devSite, dev, null, true, false)?.toString()
+        )
+        assertEquals(
+            "https://content.hadithly.app",
+            resolve(prodSite, null, prod, false, true)?.toString()
+        )
         assertNull(resolve(devSite, dev, null, false, false))
         assertNull(resolve(prodSite, null, prod, false, false))
         assertNull(resolve(devSite, null, prod, false, true))
@@ -44,7 +55,12 @@ class LayeredDevelopmentScopeTest {
 
     @Test
     fun directArtifactFallbackRejectsRedirectsAndOtherFailures() {
-        for (status in listOf(404, 503)) assertTrue(LayeredContentClient.canFallbackFromDirectArtifact(status))
+        for (status in listOf(
+            404,
+            503
+        )) {
+            assertTrue(LayeredContentClient.canFallbackFromDirectArtifact(status))
+        }
         for (status in listOf(301, 307, 401, 403, 416, 429, 500)) {
             assertFalse(LayeredContentClient.canFallbackFromDirectArtifact(status))
         }

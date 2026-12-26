@@ -110,7 +110,10 @@ internal class LayeredContentClient private constructor(
         after: String?,
         includeCoverage: Boolean = false
     ): LayeredLocalePage {
-        suspend fun load(withCoverage: Boolean): LayeredLocalePage = query("listLayeredLocales", 96 * 1024) {
+        suspend fun load(withCoverage: Boolean): LayeredLocalePage = query(
+            "listLayeredLocales",
+            96 * 1024
+        ) {
             put("arabicManifestSHA256", arabicDigest)
             put("includeAlternatives", true)
             if (withCoverage) put("includeCoverage", true)
@@ -263,7 +266,8 @@ internal class LayeredContentClient private constructor(
             developmentEnabled = account != null && BuildConfig.DEBUG && !BuildConfig.AUTOMATION &&
                 BuildConfig.CLERK_PUBLISHABLE_KEY.startsWith("pk_test_"),
             productionEnabled = account != null && !BuildConfig.DEBUG && !BuildConfig.AUTOMATION &&
-                BuildConfig.LAYERED_EDGE_PRODUCTION_ENABLED && BuildConfig.CLERK_PUBLISHABLE_KEY == productionKey
+                BuildConfig.LAYERED_EDGE_PRODUCTION_ENABLED &&
+                BuildConfig.CLERK_PUBLISHABLE_KEY == productionKey
         )
         if (direct != null) {
             val bytes = try {
@@ -317,7 +321,8 @@ internal class LayeredContentClient private constructor(
             .parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)).jsonObject
         val value = result["value"]
         if (result["status"]?.jsonPrimitive?.content != "success" || value == null) {
-            if (name == "listLayeredLocales" && result["errorMessage"]?.jsonPrimitive?.content?.contains(
+            if (name == "listLayeredLocales" &&
+                result["errorMessage"]?.jsonPrimitive?.content?.contains(
                     "Object contains extra field `includeCoverage` that is not in the validator."
                 ) == true
             ) {
@@ -403,15 +408,18 @@ internal class LayeredContentClient private constructor(
             val developmentSite = "https://festive-cobra-664.eu-west-1.convex.site"
             val productionSite = "https://giddy-ox-648.eu-west-1.convex.site"
             return when {
-                developmentEnabled && development == developmentSite && site.toString() == developmentSite ->
+                developmentEnabled && development == developmentSite &&
+                    site.toString() == developmentSite ->
                     URI("https://content-dev.hadithly.app")
-                productionEnabled && production == productionSite && site.toString() == productionSite ->
+                productionEnabled && production == productionSite &&
+                    site.toString() == productionSite ->
                     URI("https://content.hadithly.app")
                 else -> null
             }
         }
 
-        internal fun canFallbackFromDirectArtifact(status: Int): Boolean = status == 404 || status == 503
+        internal fun canFallbackFromDirectArtifact(status: Int): Boolean =
+            status == 404 || status == 503
 
         private fun localQaKey(origin: URI): String? = BuildConfig.LOCAL_QA_KEY.takeIf {
             BuildConfig.DEBUG && !BuildConfig.AUTOMATION && origin.scheme == "http" &&

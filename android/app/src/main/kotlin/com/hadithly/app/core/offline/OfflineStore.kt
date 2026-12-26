@@ -1549,10 +1549,16 @@ class OfflineStore(
                     val now = System.currentTimeMillis()
                     val matching = page.coverage.orEmpty().filter { summary ->
                         summary.manifests.isNotEmpty() &&
-                            summary.manifests.toSet() == accepted.filter { it.locale == summary.locale }
+                            summary.manifests.toSet() ==
+                            accepted.filter { it.locale == summary.locale }
                                 .mapNotNull { it.manifestSHA256 }.toSet()
                     }
-                    if (matching.any { !it.validUntil.isFinite() || it.validUntil <= now }) return null
+                    if (matching.any {
+                            !it.validUntil.isFinite() || it.validUntil <= now
+                        }
+                    ) {
+                        return null
+                    }
                     aggregate += matching
                 }
                 if (page.next == null) {
@@ -1570,7 +1576,14 @@ class OfflineStore(
                         aggregate.minOfOrNull { it.validUntil } ?: Double.MAX_VALUE
                     )
                     if (expiresAt <= now) return null
-                    return CollectionCoverageSnapshot(digest, total, rows, false, expiresAt, aggregate)
+                    return CollectionCoverageSnapshot(
+                        digest,
+                        total,
+                        rows,
+                        false,
+                        expiresAt,
+                        aggregate
+                    )
                 }
                 if (page.next == cursor) return null
                 cursor = page.next

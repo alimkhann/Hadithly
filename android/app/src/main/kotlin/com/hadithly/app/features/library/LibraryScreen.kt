@@ -369,7 +369,10 @@ internal fun LibraryScreen(
             if (!app.library.isActionCurrent(libraryOwner)) {
                 null
             } else {
-                app.offline.collectionTranslationCoverage(slug, includeExactCoverage = true).takeIf {
+                app.offline.collectionTranslationCoverage(
+                    slug,
+                    includeExactCoverage = true
+                ).takeIf {
                     app.library.isActionCurrent(libraryOwner)
                 }
             }

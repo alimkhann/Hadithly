@@ -99,9 +99,15 @@ require(
         layeredEdgeDevSite == "https://festive-cobra-664.eu-west-1.convex.site"
 )
 
-val layeredEdgeProductionEnabled = providers.gradleProperty("hadithlyLayeredEdgeProductionEnabled").orElse("false").get()
-val layeredEdgeProductionSite = providers.gradleProperty("hadithlyLayeredEdgeProductionSite").orElse("").get()
-val layeredEdgeProductionCohort = providers.gradleProperty("hadithlyLayeredEdgeProductionCohortApproval").orElse("").get()
+val layeredEdgeProductionEnabled = providers.gradleProperty(
+    "hadithlyLayeredEdgeProductionEnabled"
+).orElse("false").get()
+val layeredEdgeProductionSite = providers.gradleProperty(
+    "hadithlyLayeredEdgeProductionSite"
+).orElse("").get()
+val layeredEdgeProductionCohort = providers.gradleProperty(
+    "hadithlyLayeredEdgeProductionCohortApproval"
+).orElse("").get()
 require(layeredEdgeProductionEnabled in setOf("true", "false"))
 require(
     if (layeredEdgeProductionEnabled == "true") {
@@ -242,8 +248,16 @@ android {
             buildConfigField("boolean", "AUTOMATION", "true")
         }
         release {
-            buildConfigField("String", "LAYERED_EDGE_PRODUCTION_SITE", "\"$layeredEdgeProductionSite\"")
-            buildConfigField("boolean", "LAYERED_EDGE_PRODUCTION_ENABLED", layeredEdgeProductionEnabled)
+            buildConfigField(
+                "String",
+                "LAYERED_EDGE_PRODUCTION_SITE",
+                "\"$layeredEdgeProductionSite\""
+            )
+            buildConfigField(
+                "boolean",
+                "LAYERED_EDGE_PRODUCTION_ENABLED",
+                layeredEdgeProductionEnabled
+            )
             buildConfigField(
                 "String",
                 "DIAGNOSTICS_DSN",
