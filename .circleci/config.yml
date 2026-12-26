@@ -8,7 +8,7 @@ parameters:
     default: false
   mode:
     type: enum
-    enum: [smoke, ios, full]
+    enum: [smoke, ios, full, linux-targeted]
     default: smoke
   pr:
     type: string
@@ -26,9 +26,20 @@ parameters:
 
 workflows:
   hadithly_manual_proof:
-    when: << pipeline.parameters.run_pilot >>
+    when:
+      and:
+        - << pipeline.parameters.run_pilot >>
+        - not:
+            equal: [linux-targeted, << pipeline.parameters.mode >>]
     jobs:
       - proof
+  hadithly_manual_linux_targeted:
+    when:
+      and:
+        - << pipeline.parameters.run_pilot >>
+        - equal: [linux-targeted, << pipeline.parameters.mode >>]
+    jobs:
+      - linux_targeted
 
 jobs:
   proof:
@@ -73,3 +84,41 @@ jobs:
             ' "$blob" "$digest" "$helper_dir/run-proof.sh"
             printf 'Verified immutable helper SHA-256 %s\n' "$digest"
             exec /bin/bash "$helper_dir/run-proof.sh"
+
+  linux_targeted:
+    machine:
+      image: ubuntu-2404:2026.12.1
+    resource_class: large
+    environment:
+      PILOT_MODE: << pipeline.parameters.mode >>
+      PILOT_PR: << pipeline.parameters.pr >>
+      PILOT_HEAD: << pipeline.parameters.head >>
+      PILOT_BASE: << pipeline.parameters.base >>
+    steps:
+      - run:
+          name: Verify immutable Linux helper and run targeted backend proof
+          no_output_timeout: 30m
+          command: |
+            set -euo pipefail
+            unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN CIRCLE_TOKEN
+            helper_dir="$(mktemp -d /tmp/hadithly-proof-helper.XXXXXX)"
+            blob="397f02244c1150f35c33ab9924e266f4c150d349"
+            digest="71984fa2e90465ed3c33de52b8ddfc605719ed0982876637fe839fe5288437ad"
+            env -i "HOME=$helper_dir" "PATH=$PATH" curl -q --fail --silent --show-error --retry 2 \
+              --connect-timeout 10 --max-time 30 \
+              -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/alimkhann/Hadithly/git/blobs/$blob" |
+              python3 -I -B -c '
+            import base64, hashlib, json, pathlib, sys
+            blob, digest, output = sys.argv[1:]
+            response = json.load(sys.stdin)
+            if response.get("sha") != blob or response.get("encoding") != "base64":
+                raise SystemExit("Unexpected helper blob metadata")
+            data = base64.b64decode("".join(response["content"].split()), validate=True)
+            git_hash = hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data).hexdigest()
+            if git_hash != blob or hashlib.sha256(data).hexdigest() != digest:
+                raise SystemExit("Helper blob integrity mismatch")
+            pathlib.Path(output).write_bytes(data)
+            ' "$blob" "$digest" "$helper_dir/run-proof.sh"
+            printf 'Verified immutable helper SHA-256 %s\n' "$digest"
+            exec timeout --signal=TERM --kill-after=30s 55m /bin/bash "$helper_dir/run-proof.sh"
