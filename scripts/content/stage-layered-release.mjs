@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
 import { execFile, execFileSync } from "node:child_process";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { promisify } from "node:util";
@@ -21,6 +21,7 @@ const { values } = parseArgs({ options: {
   "cloud-url": { type: "string" },
   "existing-r2": { type: "boolean" },
   plan: { type: "boolean" },
+  "local-r2": { type: "string" },
   "object-dir": { type: "string" },
 } });
 const digest = /^[a-f0-9]{64}$/;
@@ -268,18 +269,51 @@ function layerObjects(manifest) {
   return receipts;
 }
 
+function readLocalObject(directory, receipt) {
+  return boundedFile(join(directory, receipt.sha256 + ".json"), receipt.byteSize);
+}
+
 async function verifyLocalObject(directory, receipt) {
-  const object = join(directory, receipt.sha256 + ".json");
-  const bytes = await boundedFile(object, receipt.byteSize);
+  const bytes = await readLocalObject(directory, receipt);
   if (bytes.length !== receipt.byteSize || sha256(bytes) !== receipt.sha256) {
     throw new StagingInputError("Object receipt mismatch");
   }
   return bytes;
 }
 
-async function planR2() {
-  if (!values.manifest || Object.keys(values).some(key => !["plan", "manifest", "object-dir"].includes(key))) {
-    throw new StagingInputError("Use --plan with --manifest and optional --object-dir; planning never selects a deployment.");
+async function migrateLocalR2(storage, directory, objects) {
+  process.umask(0o077);
+  await mkdir(storage, { recursive: true, mode: 0o700 });
+  const info = await lstat(storage);
+  if (!info.isDirectory() || info.uid !== process.getuid() || (info.mode & 0o077) !== 0) {
+    throw new StagingInputError("--local-r2 requires a private directory owned by the current user.");
+  }
+  const { migrateLayeredObjects } = await import("./migrate-layered-r2.mjs");
+  const { Miniflare } = createRequire(import.meta.url)("miniflare");
+  const local = new Miniflare({
+    cf: false, host: "127.0.0.1", r2Persist: storage, r2Buckets: ["CONTENT"],
+    modules: true, script: "export default { fetch() { return new Response(null, { status: 404 }); } }",
+  });
+  try {
+    return await migrateLayeredObjects({
+      objects: objects.values(), bucket: await local.getR2Bucket("CONTENT"),
+      read: receipt => readLocalObject(directory, receipt),
+    });
+  } finally {
+    await local.dispose();
+  }
+}
+
+async function localR2() {
+  const storage = values["local-r2"];
+  const mode = storage === undefined ? "plan" : "local-r2";
+  if (!values.manifest || Object.keys(values).some(key => ![mode, "manifest", "object-dir"].includes(key))) {
+    throw new StagingInputError(mode === "plan"
+      ? "Use --plan with --manifest and optional --object-dir; planning never selects a deployment."
+      : "Use --local-r2 with only --manifest and optional --object-dir.");
+  }
+  if (storage !== undefined && !isAbsolute(storage)) {
+    throw new StagingInputError("--local-r2 requires an absolute path.");
   }
   const path = resolve(values.manifest);
   const directory = values["object-dir"] ? resolve(values["object-dir"]) : dirname(path);
@@ -290,9 +324,12 @@ async function planR2() {
     await verifyLocalObject(directory, receipt);
     bytes += receipt.byteSize;
   }
-  process.stdout.write(JSON.stringify({
-    mode: "local-read-only", manifestSHA256, kind: manifest.kind, objectCount: objects.size, bytes,
+  const result = storage === undefined ? {
+    mode: "local-read-only", objectCount: objects.size, bytes,
     upperBoundNewR2Objects: objects.size, upperBoundNewR2ObjectBytes: bytes,
+  } : { mode, ...await migrateLocalR2(resolve(storage), directory, objects) };
+  process.stdout.write(JSON.stringify({
+    ...result, manifestSHA256, kind: manifest.kind,
     includesSearchIndex: false, includesPrivateReviewReceipt: false,
     hostedInventoryVerified: false, distributionPermissionVerified: false,
   }) + "\n");
@@ -367,14 +404,16 @@ async function stage() {
 }
 
 try {
-  if (values.plan) await planR2();
-  else if (values["object-dir"]) throw new StagingInputError("--object-dir is for local planning only.");
+  if (values.plan || values["local-r2"] !== undefined) await localR2();
+  else if (values["object-dir"]) throw new StagingInputError("--object-dir requires --plan or --local-r2.");
   else if (values["search-index"] || values["search-permission"] || values["approve-search-manifest"]) await stageSearch();
   else await stage();
 } catch (error) {
-  const fallback = values.plan
-    ? "Local R2 plan failed. Check that the sealed manifest and all matching objects are readable."
-    : "Schema 3 staging failed. Check the selected Convex operator log.";
+  const fallback = values["local-r2"] !== undefined
+    ? "Local R2 migration failed. Check Miniflare, private storage and the sealed artifacts."
+    : values.plan
+      ? "Local R2 plan failed. Check that the sealed manifest and all matching objects are readable."
+      : "Schema 3 staging failed. Check the selected Convex operator log.";
   process.stderr.write((error instanceof StagingInputError ? error.message : fallback) + "\n");
   process.exitCode = 1;
 }
